@@ -6,7 +6,7 @@ Agent Host is a hosted platform for deploying and operating long-running agent r
 
 The core product promise:
 
-- Connect a GitHub repo
+- Run the `dari` CLI against a repo checkout
 - Deploy it once with a repo-root manifest
 - Get a stable deployment alias URL
 - Create durable sessions backed by Temporal
@@ -19,10 +19,11 @@ This document defines the initial implementation shape so engineering can start 
 ## Product Decisions
 
 - Product name: `Agent Host`
+- CLI name: `dari`
 - External doc: `README.md`
 - Internal implementation doc: `PLAN.md`
 - Deployment model: hosted control plane
-- Source flow: GitHub repo connection
+- Source flow: CLI-uploaded source snapshot
 - Runtime support in v1: Python
 - SDKs in v1:
   - Claude Agent SDK
@@ -36,7 +37,8 @@ This document defines the initial implementation shape so engineering can start 
   - `files`
 - Authentication: platform API keys
 - Async visibility: polling in v1
-- Auto-redeploy: opt-in via webhook
+- CI bridge in v1: GitHub Actions calling `dari deploy`
+- Native Git provider integration: deferred
 - Retry ownership: platform-managed, configured in manifest
 
 ## Public Interfaces
@@ -71,7 +73,7 @@ Initial semantics:
 
 `Deployment`
 
-- Represents a hosted agent definition built from a connected repo
+- Represents a hosted agent definition built from an uploaded source snapshot
 - Has one stable alias URL and many revisions
 - Alias URL always points to the active revision
 
@@ -121,7 +123,7 @@ Responsibilities:
 
 - API authentication and authorization
 - Deployment CRUD
-- Repo connection metadata
+- Source upload metadata
 - Revision tracking
 - Session creation and retrieval
 - Message creation and status retrieval
@@ -129,25 +131,35 @@ Responsibilities:
 - Secret management
 - Artifact and log metadata
 
-### GitHub Integration
+### Dari CLI
 
 Responsibilities:
 
-- Connect repo and branch
-- Resolve source for deployment revisions
-- Support manual redeploy
-- Support opt-in webhook-triggered redeploy on push
+- Read `agent-host.yaml` from the repo root
+- Validate and package a source snapshot from a local checkout or CI workspace
+- Upload source and deployment parameters to the control plane
+- Support manual deploy and redeploy flows
+- Provide a stable interface that can be invoked directly by developers or from CI
 
 ### Build and Revision Pipeline
 
 Responsibilities:
 
-- Fetch repo contents for a specific commit
+- Accept an uploaded source snapshot
 - Parse and validate `agent-host.yaml`
 - Produce an immutable deployment revision
 - Prepare runtime metadata for execution workers
 
 The first implementation can keep the build step lightweight if the selected SDK path only requires source packaging plus runtime metadata.
+
+### CI Integration
+
+Responsibilities:
+
+- Run `dari deploy` inside GitHub Actions or another CI system
+- Inject platform API keys through CI-managed secrets
+- Keep CI-triggered deploys on the same backend path as local CLI deploys
+- Avoid introducing a separate source ingestion path for Git-hosted repos in v1
 
 ### Temporal Workflows
 
@@ -232,9 +244,10 @@ When `browser.enabled` is set:
 
 Deliver:
 
-- GitHub repo connection
-- Deployment creation from repo + branch
+- `dari` CLI deploys from a local checkout or CI workspace
+- A reference GitHub Actions workflow that runs `dari deploy`
 - Manifest parsing and validation
+- Source snapshot upload
 - Revision creation
 - Stable deployment alias URL
 - Session creation
@@ -252,6 +265,7 @@ Deliver:
 
 Out of scope for this phase:
 
+- Native GitHub App integration
 - Hyperbrowser provisioning
 - Webhooks
 - UI-heavy operations
@@ -269,6 +283,8 @@ Deliver:
 
 Potential follow-ons:
 
+- Native Git provider integrations
+- Commit- and PR-aware deployment metadata
 - Webhook notifications
 - Richer operational dashboard
 - Additional languages
@@ -283,7 +299,14 @@ Potential follow-ons:
 - A redeploy creates a new immutable revision
 - The stable alias URL remains constant across revisions
 - Manual redeploy is default behavior
-- Auto-redeploy is opt-in
+- CI-triggered redeploy is opt-in
+
+### Source Behavior
+
+- The CLI uploads a source snapshot for each deploy or redeploy
+- A deployment revision is built from that uploaded snapshot, not from a mutable branch reference
+- The backend may record optional source metadata such as commit SHA when the CLI runs in CI
+- Native Git provider integrations should compile down to the same immutable revision input model
 
 ### Session Behavior
 
@@ -338,15 +361,15 @@ Potential follow-ons:
 
 ### Platform Acceptance
 
-1. A Python OpenAI Agents repo can be deployed from GitHub and used to create a durable session through a stable deployment alias.
-2. A Python Claude Agent SDK repo can be deployed from GitHub and invoked through the same public session/message model.
+1. A Python OpenAI Agents repo can be deployed with `dari` from a local checkout and used to create a durable session through a stable deployment alias.
+2. A Python Claude Agent SDK repo can be deployed with `dari` from a local checkout and invoked through the same public session/message model.
 3. A second message sent to the same session continues the same durable conversation state.
 4. A message can include uploaded file and image references.
 5. A failing message retries according to manifest policy and exposes attempt count.
 6. Logs and artifacts are available after sandbox completion.
-7. Redeploying a repo revision does not change the deployment alias URL.
+7. Redeploying a source snapshot does not change the deployment alias URL.
 8. A session created before redeploy remains pinned to its original revision.
-9. Enabling auto-redeploy causes a push on the tracked branch to create a new revision.
+9. Running `dari deploy` from GitHub Actions on push creates a new revision through the same deploy path as local CLI usage.
 10. An idle session remains resumable by `session_id` even if the prior Temporal workflow execution has already closed.
 
 ## Open Items Intentionally Deferred
@@ -356,6 +379,6 @@ Potential follow-ons:
 - Exact log storage backend
 - Exact environment variable name used for Hyperbrowser CDP URL
 - UI design for deployment, session, and message operations
-- Webhook payload contract
+- Native Git provider integration contract
 
 These are implementation details that can be decided during build-out without changing the product surface defined here.

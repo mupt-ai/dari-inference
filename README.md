@@ -2,7 +2,7 @@
 
 Agent Host is a hosted durable execution platform for long-running agents.
 
-You connect an agent repo, deploy it once, and get:
+You point the `dari` CLI at an agent repo, deploy it once, and get:
 
 - A stable deployment endpoint for creating and resuming agent sessions
 - Durable execution for long-running conversations and workflows
@@ -43,10 +43,10 @@ Each session is pinned to the deployment revision that was active when the sessi
 
 ## How It Works
 
-1. Connect a GitHub repo and choose a branch.
-2. Add an [`agent-host.yaml`](#agent-hostyaml) manifest at the repo root.
-3. Create a deployment.
-4. Agent Host builds a deployment revision from that repo state.
+1. Add an [`agent-host.yaml`](#agent-hostyaml) manifest at the repo root.
+2. Run `dari deploy` from a local checkout or CI workspace.
+3. `dari` uploads a source snapshot and deployment config to Agent Host.
+4. Agent Host builds an immutable deployment revision from that uploaded source.
 5. Clients create a session against the deployment's stable endpoint.
 6. Clients send messages, files, and images into that session.
 7. Temporal tracks session state, message execution, and retries.
@@ -96,14 +96,58 @@ env:
 
 ## Deployment Flow
 
-The first release assumes a hosted workflow:
+The first release assumes a CLI-first workflow:
 
-- Connect a GitHub repo
-- Deploy from a selected branch
+- Deploy from a local checkout or CI workspace with `dari`
 - Trigger redeploys manually by default
-- Optionally enable webhook-based auto-redeploy on push
+- Optionally run the same CLI in GitHub Actions on push
+- Keep the backend revision pipeline source-provider agnostic so native Git integrations can land later
 
 Each deploy creates a new revision. The deployment alias continues pointing at the active revision.
+
+## CLI Deploy
+
+The initial developer interface is the `dari` CLI.
+
+Example:
+
+```bash
+dari deploy .
+```
+
+The CLI is responsible for:
+
+- Reading and validating `agent-host.yaml`
+- Packaging the repo contents as a source snapshot
+- Uploading that snapshot to Agent Host
+- Creating a deployment or redeploying an existing one
+
+This same command can run locally or inside CI. A GitHub Actions integration can be a thin wrapper around `dari deploy`, rather than a separate deployment path.
+
+Example GitHub Actions workflow:
+
+```yaml
+name: Deploy Agent
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install dari
+      - run: dari deploy .
+        env:
+          AGENT_HOST_API_KEY: ${{ secrets.AGENT_HOST_API_KEY }}
+```
 
 ## API Shape
 
@@ -261,7 +305,8 @@ When this phase lands:
 Included in the initial build:
 
 - Hosted control plane
-- GitHub repo connection and deploys
+- `dari` CLI deploys from a local checkout or CI workspace
+- A reference GitHub Actions workflow that runs `dari deploy`
 - Python support
 - Claude Agent SDK support
 - OpenAI Agents SDK support
@@ -273,6 +318,7 @@ Included in the initial build:
 
 Planned after the core deploy-and-message path:
 
+- Native Git provider integrations
 - Hyperbrowser-backed browser provisioning
 - Webhooks for session lifecycle events
 - Additional languages and runtimes
