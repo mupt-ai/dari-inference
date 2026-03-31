@@ -166,6 +166,7 @@ resource "google_sql_database_instance" "postgres" {
   deletion_protection = var.db_deletion_protection
 
   settings {
+    edition           = var.db_edition
     tier              = var.db_tier
     availability_type = var.db_availability_type
     disk_size         = var.db_disk_size_gb

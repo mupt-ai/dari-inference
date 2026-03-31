@@ -18,6 +18,11 @@ variable "db_tier" {
   type        = string
 }
 
+variable "db_edition" {
+  description = "Cloud SQL edition."
+  type        = string
+}
+
 variable "db_availability_type" {
   description = "Cloud SQL availability type."
   type        = string

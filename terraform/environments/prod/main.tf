@@ -24,6 +24,7 @@ module "agent_host_stack" {
   db_backup_enabled                  = true
   db_deletion_protection             = true
   db_disk_size_gb                    = 50
+  db_edition                         = "ENTERPRISE"
   db_point_in_time_recovery_enabled  = true
   db_tier                            = var.db_tier
   environment                        = var.environment
