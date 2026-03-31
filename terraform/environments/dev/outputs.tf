@@ -1,0 +1,31 @@
+output "artifact_registry_repository_url" {
+  value = module.agent_host_stack.artifact_registry_repository_url
+}
+
+output "cloud_run_service_url" {
+  value = module.agent_host_stack.cloud_run_service_url
+}
+
+output "cloud_sql_connection_name" {
+  value = module.agent_host_stack.cloud_sql_connection_name
+}
+
+output "cloud_sql_database_name" {
+  value = module.agent_host_stack.cloud_sql_database_name
+}
+
+output "cloud_sql_private_ip" {
+  value = module.agent_host_stack.cloud_sql_private_ip
+}
+
+output "app_data_bucket_name" {
+  value = module.agent_host_stack.app_data_bucket_name
+}
+
+output "runtime_service_account_email" {
+  value = module.agent_host_stack.runtime_service_account_email
+}
+
+output "secret_names" {
+  value = module.agent_host_stack.secret_names
+}

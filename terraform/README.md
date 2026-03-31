@@ -1,0 +1,114 @@
+# Terraform
+
+This directory provisions the GCP foundation for Agent Host.
+
+## Layout
+
+- `bootstrap/dev`: one-time bootstrap for `dari-agent-host-dev`
+- `bootstrap/prod`: one-time bootstrap for `dari-agent-host-prod`
+- `environments/dev`: main dev stack
+- `environments/prod`: main prod stack
+- `modules/bootstrap`: reusable bootstrap module
+- `modules/agent_host_stack`: reusable app foundation module
+
+## Operating model
+
+- Run bootstrap once per environment from your machine.
+- After bootstrap, normal `plan` and `apply` run only in GitHub Actions.
+- Each environment keeps its own Terraform state bucket and GitHub OIDC trust.
+- No Terraform workspaces are used.
+
+## One-time bootstrap
+
+Bootstrap creates:
+
+- the remote state bucket
+- the GitHub Workload Identity Pool and Provider
+- the Terraform deployer service account
+- IAM bindings so GitHub Actions in `mupt-ai/agent-host` can impersonate that service account
+
+Run once for dev:
+
+```bash
+cd terraform/bootstrap/dev
+terraform init
+terraform apply
+```
+
+Run once for prod:
+
+```bash
+cd terraform/bootstrap/prod
+terraform init
+terraform apply
+```
+
+After each bootstrap, note the outputs:
+
+- `project_id`
+- `project_number`
+- `terraform_service_account_email`
+- `workload_identity_provider_name`
+
+## GitHub configuration
+
+Create GitHub environments:
+
+- `dev`
+- `prod`
+
+Set these environment variables in each GitHub environment:
+
+- `GCP_PROJECT_ID`
+- `GCP_PROJECT_NUMBER`
+- `GCP_REGION`
+
+Recommended values:
+
+- `dev.GCP_PROJECT_ID = dari-agent-host-dev`
+- `prod.GCP_PROJECT_ID = dari-agent-host-prod`
+- `dev.GCP_REGION = us-central1`
+- `prod.GCP_REGION = us-central1`
+
+The workflows derive these values from the naming convention:
+
+- Workload Identity Pool ID: `github-actions`
+- Workload Identity Provider ID: `github-actions`
+- Terraform deployer service account: `terraform-deployer@<project>.iam.gserviceaccount.com`
+
+Also set repository-level variables for the PR plan workflow:
+
+- `DEV_GCP_PROJECT_ID`
+- `DEV_GCP_PROJECT_NUMBER`
+- `DEV_GCP_REGION`
+- `PROD_GCP_PROJECT_ID`
+- `PROD_GCP_PROJECT_NUMBER`
+- `PROD_GCP_REGION`
+
+This keeps PR plans unblocked by protected GitHub environments while still allowing `prod` applies to require approval.
+
+## Main stack
+
+After bootstrap and GitHub environment setup, the normal workflow is:
+
+- open a PR to see Terraform plans for both envs
+- merge to `main` to apply `dev`
+- trigger the prod workflow manually to apply `prod`
+
+The main stack provisions:
+
+- Artifact Registry
+- VPC, subnet, private service access, and Serverless VPC Access
+- Cloud SQL for PostgreSQL with private IP
+- GCS app data bucket
+- Secret Manager secret containers
+- runtime service account
+- public Cloud Run API service
+
+## Placeholder image
+
+The Terraform stack deploys a default placeholder image so infra can be created before the app image pipeline exists:
+
+- `us-docker.pkg.dev/cloudrun/container/hello`
+
+Replace `cloud_run_image` in the environment root later once the app build pipeline is live.

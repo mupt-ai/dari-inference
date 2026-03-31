@@ -1,0 +1,79 @@
+variable "project_id" {
+  description = "GCP project ID."
+  type        = string
+}
+
+variable "region" {
+  description = "Primary region for regional services."
+  type        = string
+}
+
+variable "environment" {
+  description = "Environment name."
+  type        = string
+}
+
+variable "db_tier" {
+  description = "Cloud SQL machine tier."
+  type        = string
+}
+
+variable "db_availability_type" {
+  description = "Cloud SQL availability type."
+  type        = string
+}
+
+variable "db_disk_size_gb" {
+  description = "Cloud SQL disk size in GB."
+  type        = number
+}
+
+variable "db_backup_enabled" {
+  description = "Whether Cloud SQL automated backups are enabled."
+  type        = bool
+}
+
+variable "db_point_in_time_recovery_enabled" {
+  description = "Whether point-in-time recovery is enabled for Cloud SQL."
+  type        = bool
+}
+
+variable "db_deletion_protection" {
+  description = "Whether Terraform should protect the Cloud SQL instance from deletion."
+  type        = bool
+}
+
+variable "cloud_run_image" {
+  description = "Container image for the Cloud Run service."
+  type        = string
+}
+
+variable "cloud_run_min_instances" {
+  description = "Minimum Cloud Run instances."
+  type        = number
+}
+
+variable "cloud_run_max_instances" {
+  description = "Maximum Cloud Run instances."
+  type        = number
+}
+
+variable "network_cidr" {
+  description = "CIDR range for the primary subnet."
+  type        = string
+}
+
+variable "private_service_cidr_prefix_length" {
+  description = "Prefix length for the private service access range."
+  type        = number
+}
+
+variable "vpc_connector_cidr" {
+  description = "CIDR range for the Serverless VPC Access connector."
+  type        = string
+}
+
+variable "secret_names" {
+  description = "Secret Manager secret container names to create."
+  type        = list(string)
+}

@@ -1,0 +1,97 @@
+name: Terraform Plan
+
+on:
+  pull_request:
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform-*.yml"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  plan:
+    strategy:
+      fail-fast: false
+      matrix:
+        environment:
+          - dev
+          - prod
+
+    runs-on: ubuntu-latest
+
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      DEV_GCP_PROJECT_ID: ${{ vars.DEV_GCP_PROJECT_ID }}
+      DEV_GCP_PROJECT_NUMBER: ${{ vars.DEV_GCP_PROJECT_NUMBER }}
+      DEV_GCP_REGION: ${{ vars.DEV_GCP_REGION }}
+      PROD_GCP_PROJECT_ID: ${{ vars.PROD_GCP_PROJECT_ID }}
+      PROD_GCP_PROJECT_NUMBER: ${{ vars.PROD_GCP_PROJECT_NUMBER }}
+      PROD_GCP_REGION: ${{ vars.PROD_GCP_REGION }}
+      TF_WORKING_DIR: terraform/environments/${{ matrix.environment }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Select environment configuration
+        run: |
+          if [ "${{ matrix.environment }}" = "dev" ]; then
+            echo "GCP_PROJECT_ID=${DEV_GCP_PROJECT_ID}" >> "$GITHUB_ENV"
+            echo "GCP_PROJECT_NUMBER=${DEV_GCP_PROJECT_NUMBER}" >> "$GITHUB_ENV"
+            echo "GCP_REGION=${DEV_GCP_REGION}" >> "$GITHUB_ENV"
+          else
+            echo "GCP_PROJECT_ID=${PROD_GCP_PROJECT_ID}" >> "$GITHUB_ENV"
+            echo "GCP_PROJECT_NUMBER=${PROD_GCP_PROJECT_NUMBER}" >> "$GITHUB_ENV"
+            echo "GCP_REGION=${PROD_GCP_REGION}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
+          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Check backend bucket
+        id: backend
+        run: |
+          BACKEND_BUCKET="${GCP_PROJECT_ID}-tfstate"
+          if gcloud storage buckets describe "gs://${BACKEND_BUCKET}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping ${TF_WORKING_DIR} because gs://${BACKEND_BUCKET} does not exist yet." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Terraform fmt
+        run: terraform fmt -check -recursive terraform
+
+      - name: Terraform init
+        if: steps.backend.outputs.exists == 'true'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform init
+
+      - name: Terraform validate
+        if: steps.backend.outputs.exists == 'true'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform validate
+
+      - name: Terraform plan
+        if: steps.backend.outputs.exists == 'true'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform plan -no-color -out=tfplan
+
+      - name: Render plan output
+        if: steps.backend.outputs.exists == 'true'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform show -no-color tfplan > plan.txt

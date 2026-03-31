@@ -1,0 +1,258 @@
+terraform {
+  required_version = ">= 1.5.0"
+
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "~> 6.0"
+    }
+  }
+}
+
+provider "google" {
+  project = var.project_id
+  region  = var.region
+}
+
+locals {
+  service_name               = "agent-host-api"
+  artifact_registry_repo_id  = "agent-host"
+  runtime_service_account_id = "agent-host-runtime"
+  cloud_sql_instance_name    = "agent-host-postgres"
+  cloud_sql_database_name    = "agent_host"
+  network_name               = "agent-host-network"
+  subnet_name                = "agent-host-subnet"
+  connector_name             = "agent-host-vpc-connector"
+  private_service_range_name = "agent-host-private-services"
+  app_bucket_name            = "${var.project_id}-agent-host-data"
+
+  required_services = toset([
+    "artifactregistry.googleapis.com",
+    "cloudresourcemanager.googleapis.com",
+    "compute.googleapis.com",
+    "iam.googleapis.com",
+    "run.googleapis.com",
+    "secretmanager.googleapis.com",
+    "servicenetworking.googleapis.com",
+    "sqladmin.googleapis.com",
+    "storage.googleapis.com",
+    "vpcaccess.googleapis.com",
+  ])
+}
+
+resource "google_project_service" "required" {
+  for_each           = local.required_services
+  project            = var.project_id
+  service            = each.value
+  disable_on_destroy = false
+}
+
+resource "google_compute_network" "main" {
+  name                    = local.network_name
+  project                 = var.project_id
+  auto_create_subnetworks = false
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_compute_subnetwork" "main" {
+  name          = local.subnet_name
+  project       = var.project_id
+  region        = var.region
+  network       = google_compute_network.main.id
+  ip_cidr_range = var.network_cidr
+}
+
+resource "google_compute_global_address" "private_service_range" {
+  name          = local.private_service_range_name
+  project       = var.project_id
+  purpose       = "VPC_PEERING"
+  address_type  = "INTERNAL"
+  prefix_length = var.private_service_cidr_prefix_length
+  network       = google_compute_network.main.id
+}
+
+resource "google_service_networking_connection" "private_vpc_connection" {
+  network                 = google_compute_network.main.id
+  service                 = "servicenetworking.googleapis.com"
+  reserved_peering_ranges = [google_compute_global_address.private_service_range.name]
+}
+
+resource "google_vpc_access_connector" "main" {
+  name          = local.connector_name
+  project       = var.project_id
+  region        = var.region
+  network       = google_compute_network.main.name
+  ip_cidr_range = var.vpc_connector_cidr
+
+  min_instances = 2
+  max_instances = 3
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_artifact_registry_repository" "main" {
+  project       = var.project_id
+  location      = var.region
+  repository_id = local.artifact_registry_repo_id
+  format        = "DOCKER"
+  description   = "Docker images for Agent Host (${var.environment})."
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_storage_bucket" "app_data" {
+  name                        = local.app_bucket_name
+  project                     = var.project_id
+  location                    = var.region
+  storage_class               = "STANDARD"
+  uniform_bucket_level_access = true
+
+  versioning {
+    enabled = true
+  }
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_secret_manager_secret" "runtime" {
+  for_each = toset(var.secret_names)
+
+  project   = var.project_id
+  secret_id = each.value
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_service_account" "runtime" {
+  account_id   = local.runtime_service_account_id
+  display_name = "Agent Host runtime (${var.environment})"
+  description  = "Runtime identity used by the public Cloud Run API service."
+  project      = var.project_id
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_storage_bucket_iam_member" "runtime_bucket_access" {
+  bucket = google_storage_bucket.app_data.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+resource "google_project_iam_member" "runtime_cloudsql_client" {
+  project = var.project_id
+  role    = "roles/cloudsql.client"
+  member  = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "runtime_secret_access" {
+  for_each = google_secret_manager_secret.runtime
+
+  project   = var.project_id
+  secret_id = each.value.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+resource "google_sql_database_instance" "postgres" {
+  project             = var.project_id
+  name                = local.cloud_sql_instance_name
+  region              = var.region
+  database_version    = "POSTGRES_16"
+  deletion_protection = var.db_deletion_protection
+
+  settings {
+    tier              = var.db_tier
+    availability_type = var.db_availability_type
+    disk_size         = var.db_disk_size_gb
+    disk_type         = "PD_SSD"
+
+    backup_configuration {
+      enabled                        = var.db_backup_enabled
+      point_in_time_recovery_enabled = var.db_point_in_time_recovery_enabled
+    }
+
+    ip_configuration {
+      ipv4_enabled                                  = false
+      private_network                               = google_compute_network.main.id
+      enable_private_path_for_google_cloud_services = true
+    }
+  }
+
+  depends_on = [google_service_networking_connection.private_vpc_connection]
+}
+
+resource "google_sql_database" "app" {
+  project  = var.project_id
+  name     = local.cloud_sql_database_name
+  instance = google_sql_database_instance.postgres.name
+}
+
+resource "google_cloud_run_v2_service" "api" {
+  name     = local.service_name
+  project  = var.project_id
+  location = var.region
+  ingress  = "INGRESS_TRAFFIC_ALL"
+
+  template {
+    service_account = google_service_account.runtime.email
+
+    scaling {
+      min_instance_count = var.cloud_run_min_instances
+      max_instance_count = var.cloud_run_max_instances
+    }
+
+    vpc_access {
+      connector = google_vpc_access_connector.main.id
+      egress    = "PRIVATE_RANGES_ONLY"
+    }
+
+    containers {
+      image = var.cloud_run_image
+
+      env {
+        name  = "APP_ENV"
+        value = var.environment
+      }
+
+      env {
+        name  = "GCS_BUCKET"
+        value = google_storage_bucket.app_data.name
+      }
+
+      env {
+        name  = "DATABASE_HOST"
+        value = google_sql_database_instance.postgres.private_ip_address
+      }
+
+      env {
+        name  = "DATABASE_NAME"
+        value = google_sql_database.app.name
+      }
+
+      env {
+        name  = "DATABASE_PORT"
+        value = "5432"
+      }
+    }
+  }
+
+  depends_on = [
+    google_artifact_registry_repository.main,
+    google_project_iam_member.runtime_cloudsql_client,
+    google_secret_manager_secret_iam_member.runtime_secret_access,
+    google_storage_bucket_iam_member.runtime_bucket_access,
+  ]
+}
+
+resource "google_cloud_run_v2_service_iam_member" "public_invoker" {
+  name     = google_cloud_run_v2_service.api.name
+  project  = var.project_id
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
