@@ -138,8 +138,10 @@ Example response:
 {
   "id": "sess_123",
   "deployment_id": "dep_123",
-  "status": "active",
+  "status": "idle",
   "revision_id": "rev_9",
+  "last_message_id": null,
+  "last_message_status": null,
   "created_at": "2026-03-31T18:40:00Z"
 }
 ```
@@ -202,11 +204,32 @@ Example session message response:
 
 Sessions are designed for work that may outlive a single request/response cycle.
 
+Message completion and session lifetime are separate:
+
+- Check `message.status` to know whether a specific turn is done
+- Check `session.status` to know whether the session is still usable
+
+Recommended session statuses:
+
+- `active`: currently processing a message
+- `idle`: waiting for the next message
+- `completed`: explicitly closed
+- `failed`: unrecoverable session-level failure
+- `expired`: closed after idle timeout or retention policy
+
 Temporal is responsible for:
 
 - Tracking session lifecycle state
 - Persisting message execution progress
 - Managing retries
+
+Temporal workflows do not need to stay open forever:
+
+- Session state lives in the platform, not only in workflow memory
+- A workflow can stay open while a session is active
+- A workflow should use `ContinueAsNew` to cap event history for long-lived sessions
+- A workflow can close when a session is idle long enough, explicitly completed, or expired
+- A later message can resume processing for the same `session_id` without changing the public session handle
 
 The E2B sandbox is ephemeral. Any output that must survive the sandbox lifecycle should be captured as:
 

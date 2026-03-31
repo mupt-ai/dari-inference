@@ -80,7 +80,7 @@ Initial semantics:
 - Represents one durable conversation or workflow instance created from a deployment
 - Is pinned to the deployment revision active at session creation time
 - Stores canonical session state and message history
-- Is backed by a Temporal workflow
+- Is backed by durable platform state and Temporal execution while active
 
 `Message`
 
@@ -96,7 +96,7 @@ Initial semantics:
 `Execution`
 
 - Represents the internal processing unit for a message attempt
-- Is backed by a Temporal workflow
+- Is backed by Temporal workflow execution
 
 ### Initial API Surface
 
@@ -162,12 +162,22 @@ Workflow responsibilities:
 - Dispatch sandbox execution
 - Capture terminal message status
 
+Session durability and workflow lifetime are intentionally different:
+
+- `session_id` is the durable public handle
+- Session state must be persisted in the platform database, not only in workflow memory
+- A Temporal workflow may own a session while it is active, then close after idle timeout or explicit completion
+- Long-lived active sessions should use `ContinueAsNew` to keep event history bounded
+- A later message for an idle session can start or resume Temporal execution for the same `session_id`
+
 Suggested initial statuses:
 
 - Session:
   - `active`
+  - `idle`
   - `completed`
   - `failed`
+  - `expired`
 - Message:
   - `queued`
   - `running`
@@ -188,7 +198,7 @@ Sandbox policy assumptions:
 
 - Sandboxes are ephemeral
 - Persistent state must be promoted to session state, message output, or artifacts
-- The durable session lives in the platform and Temporal, not in a long-lived sandbox
+- The durable session lives in platform state and Temporal coordination, not in a long-lived sandbox
 
 ### SDK Adapters
 
@@ -280,6 +290,8 @@ Potential follow-ons:
 - A session is tied to one deployment revision at creation time
 - A session continues to target that pinned revision even if the deployment is redeployed later
 - The platform stores canonical session state and message history
+- A session remains addressable by the same `session_id` even if Temporal closes and later restarts workflow execution for it
+- Session status reflects usability, not only whether a workflow is currently open
 
 ### Message Behavior
 
@@ -288,12 +300,21 @@ Potential follow-ons:
 - Message input supports typed parts, including text, file references, and image references
 - Final outputs should be stored as structured message output when possible
 - Files produced during execution should be exported as artifacts if they must persist
+- Message status is the primary signal for whether a turn is done
 
 ### Retry Behavior
 
 - Retry policy comes from the manifest
 - Temporal owns retry execution
 - Message records should expose current attempt and terminal failure information
+
+### Workflow Lifecycle Behavior
+
+- Active sessions may be owned by an open Temporal workflow
+- Idle sessions should not require an always-open workflow
+- Idle timeout or retention policy may transition a session to `expired`
+- Explicit close transitions a session to `completed`
+- Long-running active sessions should rotate with `ContinueAsNew`
 
 ### Secrets Behavior
 
@@ -326,6 +347,7 @@ Potential follow-ons:
 7. Redeploying a repo revision does not change the deployment alias URL.
 8. A session created before redeploy remains pinned to its original revision.
 9. Enabling auto-redeploy causes a push on the tracked branch to create a new revision.
+10. An idle session remains resumable by `session_id` even if the prior Temporal workflow execution has already closed.
 
 ## Open Items Intentionally Deferred
 
