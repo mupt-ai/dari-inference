@@ -9,9 +9,10 @@ The core product promise:
 - Connect a GitHub repo
 - Deploy it once with a repo-root manifest
 - Get a stable deployment alias URL
-- Execute durable runs backed by Temporal
-- Run each execution in an isolated E2B sandbox
-- Manage secrets, logs, artifacts, retries, and later approvals
+- Create durable sessions backed by Temporal
+- Send multimodal messages into those sessions
+- Run each message execution in an isolated E2B sandbox
+- Manage secrets, logs, artifacts, and retries
 
 This document defines the initial implementation shape so engineering can start building without reopening core product decisions.
 
@@ -30,7 +31,9 @@ This document defines the initial implementation shape so engineering can start 
 - Durable orchestration: Temporal
 - Public API model:
   - `deployments`
-  - `runs`
+  - `sessions`
+  - `messages`
+  - `files`
 - Authentication: platform API keys
 - Async visibility: polling in v1
 - Auto-redeploy: opt-in via webhook
@@ -72,10 +75,27 @@ Initial semantics:
 - Has one stable alias URL and many revisions
 - Alias URL always points to the active revision
 
-`Run`
+`Session`
 
-- Represents one immutable execution of a deployment
-- Stores status, result payload, attempts, logs, and artifacts
+- Represents one durable conversation or workflow instance created from a deployment
+- Is pinned to the deployment revision active at session creation time
+- Stores canonical session state and message history
+- Is backed by a Temporal workflow
+
+`Message`
+
+- Represents one multimodal user input appended to a session
+- Accepts typed parts such as text, file references, and image references
+- Produces output, logs, artifacts, and attempt metadata
+
+`File`
+
+- Represents an uploaded asset that can later be referenced in a message part
+- Is not tied to a single SDK provider
+
+`Execution`
+
+- Represents the internal processing unit for a message attempt
 - Is backed by a Temporal workflow
 
 ### Initial API Surface
@@ -85,12 +105,13 @@ The first implementation should center on:
 - `POST /v1/deployments`
 - `GET /v1/deployments/{deployment_id}`
 - `POST /v1/deployments/{deployment_id}/redeploy`
-- `POST /v1/deployments/{deployment_id}/runs`
-- `GET /v1/runs/{run_id}`
-- `GET /v1/runs/{run_id}/logs`
-- `GET /v1/runs/{run_id}/artifacts`
+- `POST /v1/deployments/{deployment_id}/sessions`
+- `GET /v1/sessions/{session_id}`
+- `POST /v1/sessions/{session_id}/messages`
+- `GET /v1/sessions/{session_id}/messages`
+- `POST /v1/files`
 
-Approval and browser-specific APIs can be added after the core deploy-and-run path exists.
+Browser-specific APIs can be added after the core deploy-and-message path exists.
 
 ## System Architecture
 
@@ -102,7 +123,9 @@ Responsibilities:
 - Deployment CRUD
 - Repo connection metadata
 - Revision tracking
-- Run creation and status retrieval
+- Session creation and retrieval
+- Message creation and status retrieval
+- File upload metadata
 - Secret management
 - Artifact and log metadata
 
@@ -128,31 +151,34 @@ The first implementation can keep the build step lightweight if the selected SDK
 
 ### Temporal Workflows
 
-Temporal is the source of truth for durable run execution.
+Temporal is the source of truth for durable session execution state.
 
 Workflow responsibilities:
 
-- Accept run requests
-- Persist run lifecycle
+- Create and persist session state
+- Accept message requests
+- Persist message execution lifecycle
 - Coordinate retries
 - Dispatch sandbox execution
-- Capture terminal status
-- Later, pause for approvals and resume via signals
+- Capture terminal message status
 
 Suggested initial statuses:
 
-- `queued`
-- `running`
-- `succeeded`
-- `failed`
-- `awaiting_approval`
-- `cancelled`
+- Session:
+  - `active`
+  - `completed`
+  - `failed`
+- Message:
+  - `queued`
+  - `running`
+  - `completed`
+  - `failed`
 
 ### E2B Execution Layer
 
 Responsibilities:
 
-- Launch isolated sandbox per run attempt
+- Launch isolated sandbox per message attempt
 - Inject deployment env and secret material
 - Invoke the selected SDK adapter
 - Stream logs back to the platform
@@ -161,8 +187,8 @@ Responsibilities:
 Sandbox policy assumptions:
 
 - Sandboxes are ephemeral
-- Persistent state must be promoted to run result storage or artifacts
-- No long-lived sandbox session is part of the MVP product model
+- Persistent state must be promoted to session state, message output, or artifacts
+- The durable session lives in the platform and Temporal, not in a long-lived sandbox
 
 ### SDK Adapters
 
@@ -173,9 +199,9 @@ Two adapter implementations are needed first:
 
 Responsibilities:
 
-- Normalize invocation into a framework-neutral run contract
-- Translate platform input payload into SDK-specific execution calls
-- Normalize final output/result into the platform run record
+- Normalize invocation into a framework-neutral session and message contract
+- Translate typed message parts into SDK-specific execution calls
+- Normalize final output into the platform message record
 
 The platform should not expose separate public APIs per provider.
 
@@ -192,7 +218,7 @@ When `browser.enabled` is set:
 
 ## Implementation Phases
 
-### Phase 1: Deploy + Run Core
+### Phase 1: Deploy + Message Core
 
 Deliver:
 
@@ -201,10 +227,12 @@ Deliver:
 - Manifest parsing and validation
 - Revision creation
 - Stable deployment alias URL
-- Run creation
-- Polling-based run status retrieval
-- Temporal-backed durable execution
-- E2B sandbox execution
+- Session creation
+- Multimodal message creation
+- File upload support for message attachments
+- Polling-based session and message status retrieval
+- Temporal-backed durable session execution
+- E2B sandbox execution per message attempt
 - OpenAI Agents SDK adapter
 - Claude Agent SDK adapter
 - Secret injection
@@ -214,24 +242,12 @@ Deliver:
 
 Out of scope for this phase:
 
-- Approval checkpoints
 - Hyperbrowser provisioning
 - Webhooks
 - UI-heavy operations
 - Non-Python runtimes
 
-### Phase 2: Approval Checkpoints
-
-Deliver:
-
-- Run transitions into `awaiting_approval`
-- Approval/resume API
-- Temporal signal-based resume path
-- Audit trail on the run record
-
-The initial shape should be API-first. UI can follow.
-
-### Phase 3: Browser Provisioning
+### Phase 2: Browser Provisioning
 
 Deliver:
 
@@ -239,7 +255,7 @@ Deliver:
 - Browser connection env injection into E2B
 - Failure handling for browser setup errors
 
-### Phase 4: Platform Expansion
+### Phase 3: Platform Expansion
 
 Potential follow-ons:
 
@@ -259,18 +275,25 @@ Potential follow-ons:
 - Manual redeploy is default behavior
 - Auto-redeploy is opt-in
 
-### Run Behavior
+### Session Behavior
 
-- A run is tied to one deployment revision at creation time
-- A run may have multiple attempts according to retry policy
-- Final outputs should be stored as structured result data when possible
+- A session is tied to one deployment revision at creation time
+- A session continues to target that pinned revision even if the deployment is redeployed later
+- The platform stores canonical session state and message history
+
+### Message Behavior
+
+- A message is appended to one session
+- A message may have multiple attempts according to retry policy
+- Message input supports typed parts, including text, file references, and image references
+- Final outputs should be stored as structured message output when possible
 - Files produced during execution should be exported as artifacts if they must persist
 
 ### Retry Behavior
 
 - Retry policy comes from the manifest
 - Temporal owns retry execution
-- Run records should expose current attempt and terminal failure information
+- Message records should expose current attempt and terminal failure information
 
 ### Secrets Behavior
 
@@ -278,22 +301,31 @@ Potential follow-ons:
 - Manifest references only the secret names
 - Secrets are resolved by the platform and injected at runtime
 
+### File Behavior
+
+- Files are uploaded before message submission and referenced by `file_id`
+- File references are provider-neutral
+- Images are represented as file-backed message parts, not a separate upload API
+
 ## Initial Acceptance Criteria
 
 ### README Acceptance
 
 - A developer can understand what Agent Host is in under five minutes
 - The README clearly separates current scope from planned scope
-- The README includes one manifest example and one API invocation example
+- The README includes one manifest example and one session/message API example
 
 ### Platform Acceptance
 
-1. A Python OpenAI Agents repo can be deployed from GitHub and invoked through a stable deployment alias.
-2. A Python Claude Agent SDK repo can be deployed from GitHub and invoked through the same public run model.
-3. A failing run retries according to manifest policy and exposes attempt count.
-4. Logs and artifacts are available after sandbox completion.
-5. Redeploying a repo revision does not change the deployment alias URL.
-6. Enabling auto-redeploy causes a push on the tracked branch to create a new revision.
+1. A Python OpenAI Agents repo can be deployed from GitHub and used to create a durable session through a stable deployment alias.
+2. A Python Claude Agent SDK repo can be deployed from GitHub and invoked through the same public session/message model.
+3. A second message sent to the same session continues the same durable conversation state.
+4. A message can include uploaded file and image references.
+5. A failing message retries according to manifest policy and exposes attempt count.
+6. Logs and artifacts are available after sandbox completion.
+7. Redeploying a repo revision does not change the deployment alias URL.
+8. A session created before redeploy remains pinned to its original revision.
+9. Enabling auto-redeploy causes a push on the tracked branch to create a new revision.
 
 ## Open Items Intentionally Deferred
 
@@ -301,7 +333,7 @@ Potential follow-ons:
 - Exact artifact storage backend
 - Exact log storage backend
 - Exact environment variable name used for Hyperbrowser CDP URL
-- UI design for deployment and run operations
+- UI design for deployment, session, and message operations
 - Webhook payload contract
 
 These are implementation details that can be decided during build-out without changing the product surface defined here.
