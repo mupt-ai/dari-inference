@@ -1,0 +1,40 @@
+---
+title: "Get Session File Content"
+api: "GET https://api.dari.dev/v1/sessions/{session_id}/files/content"
+description: "Download file content from a session workspace path"
+---
+
+Returns the content of a file in the session workspace.
+
+## Path Parameters
+
+<ParamField path="session_id" type="string" required>
+  Session ID.
+</ParamField>
+
+## Query Parameters
+
+<ParamField query="path" type="string" required>
+  Workspace path of the file to retrieve.
+</ParamField>
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token using your Dari API key.
+</ParamField>
+
+<RequestExample>
+```bash cURL
+curl "https://api.dari.dev/v1/sessions/sess_123/files/content?path=/output/reply.md" \
+  -H "Authorization: Bearer $DARI_API_KEY"
+```
+</RequestExample>
+
+<ResponseExample>
+```text 200 OK
+Dear customer,
+
+Thanks for reaching out. Here is a summary of your ticket...
+```
+</ResponseExample>

@@ -1,29 +1,34 @@
 ---
-title: Session lifecycle
-description: How Agent Host models durable sessions, workflows, and message delivery.
+title: "Sessions"
+description: "How Dari models durable sessions, message history, and agent-version behavior."
+icon: "message-circle"
 ---
 
-# Session lifecycle
+## Durable handle
 
-Sessions are the durable public handle for an ongoing agent interaction.
+A session remains addressable by the same `session_id` across multiple turns.
 
-## Source of truth
+That gives clients a stable handle for:
 
-The platform database is the canonical source of session state and message history. Temporal owns orchestration while a session workflow is active, but workflow memory is not the durable record.
+- Sending new messages
+- Checking current status
+- Inspecting prior message history
+- Browsing the session workspace
 
-## Active and idle behavior
+## Session behavior
 
-When a session is actively receiving work:
+Sessions are intended to support ongoing interactions rather than one-off requests.
 
-- one Temporal workflow owns that session
-- new messages are signaled into that workflow
-- the workflow coordinates retries, sandbox selection, and output capture
+Each session can contain:
 
-When the session becomes idle, the workflow can close. Later traffic for the same `session_id` starts a new workflow and rehydrates context from persisted session state.
+- Multiple messages
+- Uploaded files
+- Workspace files created over time
+- Status for both the session and its messages
 
-## Suggested statuses
+## Session and message status
 
-Session states:
+Recommended session statuses:
 
 - `active`
 - `idle`
@@ -31,13 +36,21 @@ Session states:
 - `failed`
 - `expired`
 
-Message states:
+Recommended message statuses:
 
 - `queued`
 - `running`
 - `completed`
 - `failed`
 
-## Revision pinning
+Use `message.status` to determine whether a specific turn is done. Use `session.status` to determine whether the session remains usable.
 
-Sessions are pinned to the deployment revision that was active when the session was created. Redeploying creates a new revision for future sessions without changing the behavior of sessions already in progress.
+## Agent version behavior
+
+Sessions use the agent version that was active when the session was created.
+
+That means:
+
+- Publishing a new version changes future sessions
+- Existing sessions keep running against their original agent version
+- A stable session handle does not imply a mutable runtime target

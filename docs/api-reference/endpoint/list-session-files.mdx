@@ -1,0 +1,57 @@
+---
+title: "List Session Files"
+api: "GET https://api.dari.dev/v1/sessions/{session_id}/files"
+description: "Browse files in a session workspace by path"
+---
+
+Returns directory contents for a path in the session workspace.
+
+## Path Parameters
+
+<ParamField path="session_id" type="string" required>
+  Session ID.
+</ParamField>
+
+## Query Parameters
+
+<ParamField query="path" type="string">
+  Workspace path to browse. Defaults to the workspace root if omitted.
+</ParamField>
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token using your Dari API key.
+</ParamField>
+
+## Response Fields
+
+<ResponseField name="path" type="string">
+  Directory path that was listed.
+</ResponseField>
+
+<ResponseField name="entries" type="object[]">
+  Files and directories at that path.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl "https://api.dari.dev/v1/sessions/sess_123/files?path=/output" \
+  -H "Authorization: Bearer $DARI_API_KEY"
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 OK
+{
+  "path": "/output",
+  "entries": [
+    {
+      "path": "/output/reply.md",
+      "type": "file",
+      "size_bytes": 3274
+    }
+  ]
+}
+```
+</ResponseExample>

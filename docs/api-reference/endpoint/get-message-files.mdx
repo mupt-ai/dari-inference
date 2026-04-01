@@ -1,0 +1,51 @@
+---
+title: "Get Message Files"
+api: "GET https://api.dari.dev/v1/messages/{message_id}/files"
+description: "Get files changed during a message"
+---
+
+Returns the files that were created, modified, or deleted during a specific message.
+
+## Path Parameters
+
+<ParamField path="message_id" type="string" required>
+  Message ID.
+</ParamField>
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token using your Dari API key.
+</ParamField>
+
+## Response Fields
+
+<ResponseField name="message_id" type="string">
+  Message ID.
+</ResponseField>
+
+<ResponseField name="entries" type="object[]">
+  Files changed during the message.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl https://api.dari.dev/v1/messages/msg_123/files \
+  -H "Authorization: Bearer $DARI_API_KEY"
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 OK
+{
+  "message_id": "msg_123",
+  "entries": [
+    {
+      "path": "/output/reply.md",
+      "change": "created",
+      "size_bytes": 3274
+    }
+  ]
+}
+```
+</ResponseExample>

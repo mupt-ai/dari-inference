@@ -1,0 +1,54 @@
+---
+title: "Authentication"
+description: "Authenticate requests to the Dari API with platform API keys."
+icon: "key"
+---
+
+All Dari API requests are authenticated with a platform API key.
+
+## Header format
+
+Pass the key in the `Authorization` header:
+
+```http
+Authorization: Bearer $DARI_API_KEY
+```
+
+Example request:
+
+```bash
+curl https://api.dari.dev/v1/deployments/dep_123 \
+  -H "Authorization: Bearer $DARI_API_KEY"
+```
+
+## Base URL
+
+Use the `v1` API under:
+
+```text
+https://api.dari.dev/v1
+```
+
+## Recommended practices
+
+- Store API keys outside source control
+- Inject keys through CI or application secrets management
+- Rotate keys when ownership changes
+- Use separate keys for local development and automation where possible
+
+## Error shape
+
+Representative authentication failures:
+
+| Code | Meaning |
+| --- | --- |
+| `401` | Missing or invalid API key |
+| `403` | Authenticated, but not authorized for the requested resource |
+
+Example response:
+
+```json
+{
+  "detail": "Missing or invalid API key"
+}
+```
