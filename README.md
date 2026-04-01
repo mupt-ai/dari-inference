@@ -106,7 +106,9 @@ curl -X POST https://api.dari.dev/v1/sessions/sess_123/messages \
 
 Sessions are durable and remain addressable by the same `session_id` across multiple messages.
 
-Recommended session statuses:
+The API returns `session.status` and `message.status`.
+
+Session statuses include:
 
 - `active`
 - `idle`
@@ -114,7 +116,7 @@ Recommended session statuses:
 - `failed`
 - `expired`
 
-Recommended message statuses:
+Message statuses include:
 
 - `queued`
 - `running`
