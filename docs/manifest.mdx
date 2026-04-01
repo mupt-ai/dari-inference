@@ -66,7 +66,7 @@ env:
 
 | Section | Description |
 | --- | --- |
-| `runtime` | Execution settings such as language, version, and timeout |
+| `runtime` | Execution settings such as language, version, and per-message execution timeout |
 | `retries` | Default retry policy for message execution |
 | `secrets` | Platform-managed secret names to inject at runtime |
 | `env` | Non-secret environment variables |
@@ -88,6 +88,12 @@ Use `runtime` for execution settings. Representative values include:
 - `language`
 - `version`
 - `timeout_seconds`
+
+`timeout_seconds` is the maximum runtime for a single message execution. It does not limit the lifetime of the session itself.
+
+If a message reaches `timeout_seconds`, that turn stops and returns a terminal message status. The session remains addressable and can accept later messages unless it has been explicitly completed or expired.
+
+After a timeout or a long idle period, the next message may run on a freshly started runtime, so that turn can include cold-start latency.
 
 ### `retries`
 
