@@ -1,0 +1,28 @@
+---
+title: Files
+description: Upload assets once and reference them from later session messages.
+---
+
+# Files
+
+Files are uploaded separately from messages so they can be referenced by typed message parts.
+
+## Upload
+
+```http
+POST /v1/files
+```
+
+Example request:
+
+```bash
+curl -X POST https://api.agent-host.dev/v1/files \
+  -H "Authorization: Bearer $AGENT_HOST_API_KEY" \
+  -F "file=@ticket.txt"
+```
+
+## Intended use
+
+- upload supporting text files before sending a message
+- upload images that the runtime adapter should treat as image input
+- keep the public API provider-neutral instead of exposing SDK-specific upload flows

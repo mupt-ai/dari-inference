@@ -1,0 +1,111 @@
+---
+title: Quickstart
+description: Deploy an agent repo, create a session, and send a message.
+---
+
+# Quickstart
+
+## 1. Add the manifest
+
+Create `agent-host.yaml` at the repo root:
+
+```yaml
+name: support-agent
+sdk: openai-agents
+entrypoint: agent.py:agent
+
+runtime:
+  python_version: "3.11"
+  timeout_seconds: 1800
+
+retries:
+  max_attempts: 3
+
+secrets:
+  - OPENAI_API_KEY
+  - INTERNAL_API_TOKEN
+
+browser:
+  enabled: true
+  provider: hyperbrowser
+
+env:
+  APP_ENV: production
+```
+
+## 2. Deploy with `dari`
+
+```bash
+dari deploy .
+```
+
+The initial CLI flow is source-first:
+
+- `dari` reads and validates `agent-host.yaml`
+- packages the current checkout as a source snapshot
+- uploads that snapshot to Agent Host
+- creates or updates the hosted deployment
+
+## 3. Create a session
+
+```bash
+curl -X POST https://api.agent-host.dev/v1/deployments/dep_123/sessions \
+  -H "Authorization: Bearer $AGENT_HOST_API_KEY" \
+  -H "Content-Type: application/json"
+```
+
+Example response:
+
+```json
+{
+  "id": "sess_123",
+  "deployment_id": "dep_123",
+  "status": "idle",
+  "revision_id": "rev_9",
+  "last_message_id": null,
+  "last_message_status": null,
+  "created_at": "2026-03-31T18:40:00Z"
+}
+```
+
+## 4. Upload a file
+
+```bash
+curl -X POST https://api.agent-host.dev/v1/files \
+  -H "Authorization: Bearer $AGENT_HOST_API_KEY" \
+  -F "file=@ticket.txt"
+```
+
+## 5. Send a multimodal message
+
+```bash
+curl -X POST https://api.agent-host.dev/v1/sessions/sess_123/messages \
+  -H "Authorization: Bearer $AGENT_HOST_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "parts": [
+      { "type": "text", "text": "Summarize this ticket and draft a reply." },
+      { "type": "file", "file_id": "file_456" },
+      { "type": "image", "file_id": "file_789" }
+    ],
+    "metadata": {
+      "ticket_id": "T-1042"
+    }
+  }'
+```
+
+## 6. Preview docs locally
+
+From the `docs/` directory:
+
+```bash
+npx mint dev
+```
+
+Mintlify's current CLI also supports:
+
+```bash
+npx mint broken-links
+```
+
+Use that before publishing changes to catch invalid internal links.
