@@ -7,7 +7,7 @@ You point the `dari` CLI at an agent repo, deploy it once, and get:
 - A stable deployment endpoint for creating and resuming agent sessions
 - Durable execution for long-running conversations and workflows
 - Isolated execution inside an E2B sandbox
-- Managed secrets, logs, artifacts, and retries
+- Managed secrets, logs, filesystem access, and retries
 
 V1 is focused on Python repos built with:
 
@@ -22,7 +22,7 @@ Running agents in production usually means stitching together several systems:
 - Durable orchestration
 - Sandboxed execution
 - Secrets and runtime config
-- Logs and artifacts
+- Logs and file handling
 - Browser infrastructure
 
 Agent Host combines those into one hosted control plane.
@@ -37,6 +37,8 @@ Agent Host has three primary resources:
 - `Session`: a durable conversation or workflow instance created from a deployment
 - `Message`: one multimodal input appended to a session
 
+Each session also exposes a filesystem-backed workspace. Clients can upload files into that workspace, browse it by path, and inspect which files changed during each message.
+
 The stable alias URL does not change across redeploys. New revisions can be rolled out behind the same deployment alias.
 
 Each session is pinned to the deployment revision that was active when the session was created. Redeploying does not change the behavior of sessions already in progress.
@@ -48,10 +50,10 @@ Each session is pinned to the deployment revision that was active when the sessi
 3. `dari` uploads a source snapshot and deployment config to Agent Host.
 4. Agent Host builds an immutable deployment revision from that uploaded source.
 5. Clients create a session against the deployment's stable endpoint.
-6. Clients send messages, files, and images into that session.
+6. Clients send messages, files, and images into that session, and can also add files to the session workspace over time.
 7. Temporal tracks session state, message execution, and retries.
 8. Each message execution runs inside an isolated E2B sandbox.
-9. Logs, artifacts, and outputs are stored against the session and its messages.
+9. Logs, filesystem changes, and outputs are stored against the session and its messages.
 
 ## `agent-host.yaml`
 
@@ -164,6 +166,10 @@ GET    /v1/sessions/{session_id}
 POST   /v1/sessions/{session_id}/messages
 GET    /v1/sessions/{session_id}/messages
 POST   /v1/files
+GET    /v1/sessions/{session_id}/files
+POST   /v1/sessions/{session_id}/files
+GET    /v1/sessions/{session_id}/files/content
+GET    /v1/messages/{message_id}/files
 ```
 
 Authentication is via platform API keys.
@@ -231,17 +237,46 @@ Example session message response:
       }
     ]
   },
-  "artifacts": [
+  "files_changed": [
     {
-      "id": "art_321",
-      "name": "reply.md",
-      "content_type": "text/markdown"
+      "path": "/output/reply.md",
+      "change": "created",
+      "size_bytes": 3274
     }
   ],
   "attempt": 1,
   "created_at": "2026-03-31T18:40:00Z",
   "completed_at": "2026-03-31T18:40:12Z"
 }
+```
+
+Inspect the current session filesystem:
+
+```bash
+curl "https://api.agent-host.dev/v1/sessions/sess_123/files?path=/output" \
+  -H "Authorization: Bearer $AGENT_HOST_API_KEY"
+```
+
+Example response:
+
+```json
+{
+  "path": "/output",
+  "entries": [
+    {
+      "path": "/output/reply.md",
+      "type": "file",
+      "size_bytes": 3274
+    }
+  ]
+}
+```
+
+Inspect files changed by one message:
+
+```bash
+curl "https://api.agent-host.dev/v1/messages/msg_123/files" \
+  -H "Authorization: Bearer $AGENT_HOST_API_KEY"
 ```
 
 ## Durable Execution
@@ -275,19 +310,16 @@ Temporal workflows do not need to stay open forever:
 - A workflow can close when a session is idle long enough, explicitly completed, or expired
 - A later message can resume processing for the same `session_id` without changing the public session handle
 
-The E2B sandbox is ephemeral. Any output that must survive the sandbox lifecycle should be captured as:
+The underlying sandbox implementation may be paused, replaced, or recycled over time. The user-facing file model is the session filesystem: clients browse files by path and inspect per-message file diffs through the platform API.
 
-- Session and message state
-- Uploaded artifacts
-- Platform logs
-
-## Secrets, Logs, and Artifacts
+## Secrets, Logs, and Files
 
 Agent Host manages runtime concerns that typically require extra infrastructure:
 
 - Secrets are stored in the platform and injected into the sandbox at execution time
 - Logs are attached to session activity for inspection and debugging
-- Artifacts are promoted out of the sandbox and associated with the session and message that produced them
+- Files can be uploaded into a session workspace and downloaded later by path
+- Each message records which files were created, modified, or deleted
 
 ## Planned Browser Support
 
@@ -298,7 +330,7 @@ When this phase lands:
 - Agent Host provisions a Hyperbrowser session
 - The sandbox receives the browser connection details as an environment variable
 - The agent can use that browser from inside E2B
-- Browser-derived outputs can be captured in logs and artifacts
+- Browser downloads and other browser-created files appear in the session filesystem like any other file output
 
 ## Scope for V1
 
@@ -313,8 +345,10 @@ Included in the initial build:
 - Stable deployment alias URLs
 - Session creation and polling
 - Multimodal session messages with file and image attachments
+- Session filesystem browsing and path-based downloads
+- Per-message file change tracking
 - Temporal-managed retries
-- Managed secrets, logs, and artifacts
+- Managed secrets, logs, and session files
 
 Planned after the core deploy-and-message path:
 
@@ -326,4 +360,4 @@ Planned after the core deploy-and-message path:
 
 ## Status
 
-This repository is currently the planning and implementation home for Agent Host. See [PLAN.md](/Users/avyayvaradarajan/code/Mupt/core-dari-work/agent-host/PLAN.md) for the internal implementation plan.
+This repository is currently the planning and implementation home for Agent Host. See [PLAN.md](/Users/benhong/dev/agent-host/PLAN.md) for the internal implementation plan.

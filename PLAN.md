@@ -12,7 +12,7 @@ The core product promise:
 - Create durable sessions backed by Temporal
 - Send multimodal messages into those sessions
 - Run each message execution in an isolated E2B sandbox
-- Manage secrets, logs, artifacts, and retries
+- Manage secrets, logs, filesystem access, and retries
 
 This document defines the initial implementation shape so engineering can start building without reopening core product decisions.
 
@@ -81,14 +81,14 @@ Initial semantics:
 
 - Represents one durable conversation or workflow instance created from a deployment
 - Is pinned to the deployment revision active at session creation time
-- Stores canonical session state and message history
+- Stores canonical session state, message history, and a user-facing filesystem workspace
 - Is backed by durable platform state and Temporal execution while active
 
 `Message`
 
 - Represents one multimodal user input appended to a session
 - Accepts typed parts such as text, file references, and image references
-- Produces output, logs, artifacts, and attempt metadata
+- Produces output, logs, file-change metadata, and attempt metadata
 
 `File`
 
@@ -112,6 +112,10 @@ The first implementation should center on:
 - `POST /v1/sessions/{session_id}/messages`
 - `GET /v1/sessions/{session_id}/messages`
 - `POST /v1/files`
+- `GET /v1/sessions/{session_id}/files`
+- `POST /v1/sessions/{session_id}/files`
+- `GET /v1/sessions/{session_id}/files/content`
+- `GET /v1/messages/{message_id}/files`
 
 Browser-specific APIs can be added after the core deploy-and-message path exists.
 
@@ -128,8 +132,10 @@ Responsibilities:
 - Session creation and retrieval
 - Message creation and status retrieval
 - File upload metadata
+- Session filesystem metadata and path-based access
+- Per-message file diff metadata
 - Secret management
-- Artifact and log metadata
+- Log metadata
 
 ### Dari CLI
 
@@ -170,6 +176,7 @@ Workflow responsibilities:
 - Create and persist session state
 - Accept message requests
 - Persist message execution lifecycle
+- Persist per-message file change metadata
 - Coordinate retries
 - Dispatch sandbox execution
 - Capture terminal message status
@@ -203,14 +210,16 @@ Responsibilities:
 - Launch isolated sandbox per message attempt
 - Inject deployment env and secret material
 - Invoke the selected SDK adapter
+- Materialize uploaded files into the session filesystem
+- Serve filesystem reads and writes by path
+- Capture per-message filesystem diffs
 - Stream logs back to the platform
-- Export artifacts before sandbox teardown
 
 Sandbox policy assumptions:
 
-- Sandboxes are ephemeral
-- Persistent state must be promoted to session state, message output, or artifacts
-- The durable session lives in platform state and Temporal coordination, not in a long-lived sandbox
+- The sandbox filesystem is the working copy for a session while execution is active
+- The platform exposes a session-level filesystem view and per-message file diffs regardless of the exact sandbox lifecycle
+- The user-facing file model is files-by-path in the session workspace, not artifact promotion
 
 ### SDK Adapters
 
@@ -236,7 +245,7 @@ When `browser.enabled` is set:
 - Provision a Hyperbrowser session before sandbox execution
 - Inject the CDP URL into the sandbox environment
 - Let the adapter/runtime consume that value
-- Capture browser-derived outputs through normal logs and artifacts
+- Treat browser downloads and other browser-created files as normal session filesystem output
 
 ## Implementation Phases
 
@@ -253,6 +262,8 @@ Deliver:
 - Session creation
 - Multimodal message creation
 - File upload support for message attachments
+- Session filesystem browsing and path-based downloads
+- Per-message file change tracking
 - Polling-based session and message status retrieval
 - Temporal-backed durable session execution
 - E2B sandbox execution per message attempt
@@ -260,7 +271,6 @@ Deliver:
 - Claude Agent SDK adapter
 - Secret injection
 - Log capture
-- Artifact capture
 - Manifest-configured retries
 
 Out of scope for this phase:
@@ -322,7 +332,7 @@ Potential follow-ons:
 - A message may have multiple attempts according to retry policy
 - Message input supports typed parts, including text, file references, and image references
 - Final outputs should be stored as structured message output when possible
-- Files produced during execution should be exported as artifacts if they must persist
+- Each message should record which files were created, modified, or deleted during execution
 - Message status is the primary signal for whether a turn is done
 
 ### Retry Behavior
@@ -350,6 +360,10 @@ Potential follow-ons:
 - Files are uploaded before message submission and referenced by `file_id`
 - File references are provider-neutral
 - Images are represented as file-backed message parts, not a separate upload API
+- Sessions expose a filesystem view that clients can browse by path
+- Files can be written into a session workspace independently of sending a new message
+- Message records expose file diffs so clients can see what changed during one turn
+- The user-facing file model is the session filesystem rather than a separate artifact hierarchy
 
 ## Initial Acceptance Criteria
 
@@ -366,7 +380,7 @@ Potential follow-ons:
 3. A second message sent to the same session continues the same durable conversation state.
 4. A message can include uploaded file and image references.
 5. A failing message retries according to manifest policy and exposes attempt count.
-6. Logs and artifacts are available after sandbox completion.
+6. Logs, session files, and per-message file diffs are available after sandbox completion.
 7. Redeploying a source snapshot does not change the deployment alias URL.
 8. A session created before redeploy remains pinned to its original revision.
 9. Running `dari deploy` from GitHub Actions on push creates a new revision through the same deploy path as local CLI usage.
@@ -375,7 +389,7 @@ Potential follow-ons:
 ## Open Items Intentionally Deferred
 
 - Exact database schema
-- Exact artifact storage backend
+- Exact durable file storage backend
 - Exact log storage backend
 - Exact environment variable name used for Hyperbrowser CDP URL
 - UI design for deployment, session, and message operations
