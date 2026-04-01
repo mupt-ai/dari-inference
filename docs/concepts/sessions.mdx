@@ -1,0 +1,43 @@
+---
+title: Session lifecycle
+description: How Agent Host models durable sessions, workflows, and message delivery.
+---
+
+# Session lifecycle
+
+Sessions are the durable public handle for an ongoing agent interaction.
+
+## Source of truth
+
+The platform database is the canonical source of session state and message history. Temporal owns orchestration while a session workflow is active, but workflow memory is not the durable record.
+
+## Active and idle behavior
+
+When a session is actively receiving work:
+
+- one Temporal workflow owns that session
+- new messages are signaled into that workflow
+- the workflow coordinates retries, sandbox selection, and output capture
+
+When the session becomes idle, the workflow can close. Later traffic for the same `session_id` starts a new workflow and rehydrates context from persisted session state.
+
+## Suggested statuses
+
+Session states:
+
+- `active`
+- `idle`
+- `completed`
+- `failed`
+- `expired`
+
+Message states:
+
+- `queued`
+- `running`
+- `completed`
+- `failed`
+
+## Revision pinning
+
+Sessions are pinned to the deployment revision that was active when the session was created. Redeploying creates a new revision for future sessions without changing the behavior of sessions already in progress.

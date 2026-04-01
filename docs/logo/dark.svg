@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 48" role="img" aria-label="Agent Host">
+  <rect x="0" y="0" width="48" height="48" rx="12" fill="#14B8A6" />
+  <path d="M14 33V15h6l4 7 4-7h6v18h-4.5V22.5l-4.5 7.5h-2.5L18.5 22.5V33H14Z" fill="#042F2E" />
+  <text x="62" y="31" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" fill="#F8FAFC">Agent Host</text>
+</svg>

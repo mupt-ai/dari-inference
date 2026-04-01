@@ -1,0 +1,69 @@
+---
+title: Sessions and messages
+description: Create durable sessions and send multimodal messages into them.
+---
+
+# Sessions and messages
+
+Sessions represent durable workflows created from a deployment. Messages are appended to sessions and processed through the active workflow for that session when one exists.
+
+## Create a session
+
+```http
+POST /v1/deployments/{deployment_id}/sessions
+```
+
+Example response:
+
+```json
+{
+  "id": "sess_123",
+  "deployment_id": "dep_123",
+  "status": "idle",
+  "revision_id": "rev_9",
+  "last_message_id": null,
+  "last_message_status": null,
+  "created_at": "2026-03-31T18:40:00Z"
+}
+```
+
+## Get session state
+
+```http
+GET /v1/sessions/{session_id}
+```
+
+## Append a message
+
+```http
+POST /v1/sessions/{session_id}/messages
+```
+
+Messages accept typed parts such as:
+
+- text
+- file references
+- image references
+
+Example payload:
+
+```json
+{
+  "parts": [
+    { "type": "text", "text": "Summarize this ticket and draft a reply." },
+    { "type": "file", "file_id": "file_456" },
+    { "type": "image", "file_id": "file_789" }
+  ],
+  "metadata": {
+    "ticket_id": "T-1042"
+  }
+}
+```
+
+## List messages
+
+```http
+GET /v1/sessions/{session_id}/messages
+```
+
+Use polling in v1 to track execution progress and fetch normalized outputs.

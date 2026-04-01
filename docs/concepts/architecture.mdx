@@ -1,0 +1,44 @@
+---
+title: Architecture
+description: The initial control-plane and execution model behind Agent Host.
+---
+
+# Architecture
+
+Agent Host is a hosted control plane for deploying and running long-lived agent repos.
+
+## Main components
+
+### Control plane
+
+The control plane owns:
+
+- API authentication and authorization
+- deployment and revision metadata
+- session and message records
+- file upload metadata
+- secret, log, and artifact metadata
+
+### Dari CLI
+
+The `dari` CLI is the initial deployment interface. It packages a local checkout or CI workspace and sends a source snapshot to the control plane.
+
+### Build and revision pipeline
+
+Each deploy produces an immutable revision behind a stable deployment alias. The first release keeps this pipeline source-provider agnostic so local deploys and CI deploys use the same backend path.
+
+### Temporal
+
+Temporal orchestrates one active workflow per in-use session. While the workflow is active, new messages are delivered by signal rather than by spawning unrelated executions.
+
+### E2B
+
+Each message attempt runs in an isolated sandbox. Persistent state must be promoted into platform-managed session state, outputs, or artifacts instead of relying on sandbox lifetime.
+
+## Design defaults
+
+- Session state lives in the platform database
+- A session can outlive any single workflow execution
+- Idle workflows can close after roughly 30 minutes
+- A later message can start a new workflow for the same `session_id`
+- `ContinueAsNew` is deferred from the initial implementation

@@ -1,0 +1,44 @@
+---
+title: Agent Host
+description: Deploy long-running agents once and operate them through durable sessions.
+---
+
+# Agent Host
+
+Agent Host is a hosted durable execution platform for long-running agents.
+
+Use the `dari` CLI to deploy a Python agent repo once and get:
+
+- A stable deployment endpoint for creating and resuming sessions
+- Durable orchestration for long-running conversations and workflows
+- Isolated execution inside E2B sandboxes
+- Managed secrets, logs, artifacts, and retries
+
+## What it supports today
+
+V1 is centered on Python repos built with:
+
+- OpenAI Agents SDK
+- Claude Agent SDK
+
+Temporal orchestrates session workflows. E2B provides isolated execution sandboxes. Browser-backed sessions are designed into the model, but land after the initial deploy-and-message path.
+
+## Core resources
+
+Agent Host has three primary public resources:
+
+- `Deployment`: a hosted, revisioned agent with a stable alias URL
+- `Session`: a durable workflow instance created from a deployment
+- `Message`: a multimodal input appended to a session
+
+Each session is pinned to the deployment revision that was active when the session was created. Redeploying changes future sessions, not the behavior of sessions already in progress.
+
+## Typical flow
+
+1. Add `agent-host.yaml` to the repo root.
+2. Run `dari deploy`.
+3. Create a session from the deployment's stable endpoint.
+4. Send text, file, and image inputs into that session.
+5. Poll for status, outputs, logs, and artifacts.
+
+Continue to [Quickstart](/quickstart) for the initial manifest and API flow.

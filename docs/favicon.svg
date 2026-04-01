@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Agent Host">
+  <rect width="64" height="64" rx="16" fill="#0F766E" />
+  <path d="M20 44V20h8l8 14 8-14h8v24h-6V30l-7 12h-6l-7-12v14h-6Z" fill="#F8FAFC" />
+</svg>
