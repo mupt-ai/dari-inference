@@ -1,0 +1,75 @@
+---
+title: "Create Session"
+api: "POST https://api.dari.dev/v1/deployments/{deployment_id}/sessions"
+description: "Create a session for an agent"
+---
+
+Creates a durable session for an agent. The session uses the agent version that is active when the session is created.
+
+## Path Parameters
+
+<ParamField path="deployment_id" type="string" required>
+  Agent ID. This value is passed as `deployment_id` in the path.
+</ParamField>
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token using your Dari API key.
+</ParamField>
+
+<ParamField header="Content-Type" type="string">
+  If present, use `application/json`.
+</ParamField>
+
+## Response Fields
+
+<ResponseField name="id" type="string">
+  Session ID.
+</ResponseField>
+
+<ResponseField name="deployment_id" type="string">
+  Agent ID.
+</ResponseField>
+
+<ResponseField name="status" type="string">
+  Session status: `active`, `idle`, `completed`, `failed`, or `expired`.
+</ResponseField>
+
+<ResponseField name="version_id" type="string">
+  Agent version used by this session.
+</ResponseField>
+
+<ResponseField name="last_message_id" type="string">
+  Most recent message ID, if any.
+</ResponseField>
+
+<ResponseField name="last_message_status" type="string">
+  Most recent message status, if any.
+</ResponseField>
+
+<ResponseField name="created_at" type="string">
+  ISO 8601 creation timestamp.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.dari.dev/v1/deployments/dep_123/sessions \
+  -H "Authorization: Bearer $DARI_API_KEY" \
+  -H "Content-Type: application/json"
+```
+</RequestExample>
+
+<ResponseExample>
+```json 201 Created
+{
+  "id": "sess_123",
+  "deployment_id": "dep_123",
+  "status": "idle",
+  "version_id": "ver_9",
+  "last_message_id": null,
+  "last_message_status": null,
+  "created_at": "2026-03-31T18:40:00Z"
+}
+```
+</ResponseExample>

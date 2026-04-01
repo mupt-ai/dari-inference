@@ -1,5 +1,5 @@
 {
-  "name": "agent-host-docs",
+  "name": "dari-docs",
   "private": true,
   "scripts": {
     "dev": "mint dev",

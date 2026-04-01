@@ -1,21 +1,32 @@
 ---
-title: Quickstart
-description: Deploy an agent repo, create a session, and send a message.
+title: "Quickstart"
+description: "Deploy a Python or TypeScript agent repo, create a session, and send a message through Dari."
+icon: "rocket"
 ---
 
-# Quickstart
+This quickstart walks through the core Dari flow:
 
-## 1. Add the manifest
+1. Define the repo manifest
+2. Publish with `dari`
+3. Create a session
+4. Upload files
+5. Send a message
+6. Inspect session state and file output
 
-Create `agent-host.yaml` at the repo root:
+## 1. Add `dari.yml`
+
+Create `dari.yml` at the repo root.
+
+Example TypeScript repo:
 
 ```yaml
 name: support-agent
-sdk: openai-agents
-entrypoint: agent.py:agent
+sdk: opencode
+entrypoint: src/agent.ts:agent
 
 runtime:
-  python_version: "3.11"
+  language: "typescript"
+  version: "20"
   timeout_seconds: 1800
 
 retries:
@@ -25,32 +36,51 @@ secrets:
   - OPENAI_API_KEY
   - INTERNAL_API_TOKEN
 
-browser:
-  enabled: true
-  provider: hyperbrowser
+env:
+  APP_ENV: production
+```
+
+Example Python repo:
+
+```yaml
+name: support-agent
+sdk: openai-agents
+entrypoint: agent.py:agent
+
+runtime:
+  language: "python"
+  version: "3.11"
+  timeout_seconds: 1800
+
+retries:
+  max_attempts: 3
+
+secrets:
+  - OPENAI_API_KEY
+  - INTERNAL_API_TOKEN
 
 env:
   APP_ENV: production
 ```
 
-## 2. Deploy with `dari`
+## 2. Publish with `dari`
 
 ```bash
 dari deploy .
 ```
 
-The initial CLI flow is source-first:
+The CLI:
 
-- `dari` reads and validates `agent-host.yaml`
-- packages the current checkout as a source snapshot
-- uploads that snapshot to Agent Host
-- creates or updates the hosted deployment
+- Reads and validates `dari.yml`
+- Packages the current checkout for upload
+- Uploads your repo to Dari
+- Creates the agent or publishes a new version
 
 ## 3. Create a session
 
 ```bash
-curl -X POST https://api.agent-host.dev/v1/deployments/dep_123/sessions \
-  -H "Authorization: Bearer $AGENT_HOST_API_KEY" \
+curl -X POST https://api.dari.dev/v1/deployments/dep_123/sessions \
+  -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json"
 ```
 
@@ -61,7 +91,7 @@ Example response:
   "id": "sess_123",
   "deployment_id": "dep_123",
   "status": "idle",
-  "revision_id": "rev_9",
+  "version_id": "ver_9",
   "last_message_id": null,
   "last_message_status": null,
   "created_at": "2026-03-31T18:40:00Z"
@@ -71,16 +101,18 @@ Example response:
 ## 4. Upload a file
 
 ```bash
-curl -X POST https://api.agent-host.dev/v1/files \
-  -H "Authorization: Bearer $AGENT_HOST_API_KEY" \
+curl -X POST https://api.dari.dev/v1/files \
+  -H "Authorization: Bearer $DARI_API_KEY" \
   -F "file=@ticket.txt"
 ```
+
+Uploaded files can later be referenced from message parts by `file_id`.
 
 ## 5. Send a multimodal message
 
 ```bash
-curl -X POST https://api.agent-host.dev/v1/sessions/sess_123/messages \
-  -H "Authorization: Bearer $AGENT_HOST_API_KEY" \
+curl -X POST https://api.dari.dev/v1/sessions/sess_123/messages \
+  -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "parts": [
@@ -94,18 +126,70 @@ curl -X POST https://api.agent-host.dev/v1/sessions/sess_123/messages \
   }'
 ```
 
-## 6. Preview docs locally
+Example response:
 
-From the `docs/` directory:
-
-```bash
-npx mint dev
+```json
+{
+  "id": "msg_123",
+  "session_id": "sess_123",
+  "status": "completed",
+  "output": {
+    "parts": [
+      {
+        "type": "text",
+        "text": "Here is a draft response for the customer..."
+      }
+    ]
+  },
+  "files_changed": [
+    {
+      "path": "/output/reply.md",
+      "change": "created",
+      "size_bytes": 3274
+    }
+  ],
+  "attempt": 1,
+  "created_at": "2026-03-31T18:40:00Z",
+  "completed_at": "2026-03-31T18:40:12Z"
+}
 ```
 
-Mintlify's current CLI also supports:
+## 6. Inspect the session filesystem
+
+List a directory:
 
 ```bash
-npx mint broken-links
+curl "https://api.dari.dev/v1/sessions/sess_123/files?path=/output" \
+  -H "Authorization: Bearer $DARI_API_KEY"
 ```
 
-Use that before publishing changes to catch invalid internal links.
+Example response:
+
+```json
+{
+  "path": "/output",
+  "entries": [
+    {
+      "path": "/output/reply.md",
+      "type": "file",
+      "size_bytes": 3274
+    }
+  ]
+}
+```
+
+Inspect files changed by a message:
+
+```bash
+curl "https://api.dari.dev/v1/messages/msg_123/files" \
+  -H "Authorization: Bearer $DARI_API_KEY"
+```
+
+## Next steps
+
+- Read [Authentication](/authentication) for the API key model
+- Read [Manifest Reference](/manifest) for the repo contract
+- Read [Sessions](/concepts/sessions) for the durable session model
+- Read [Create Session](/api-reference/endpoint/create-session) for the session endpoint
+- Read [Create Message](/api-reference/endpoint/create-message) for the message endpoint
+- Read [Upload File](/api-reference/endpoint/upload-file) and [List Session Files](/api-reference/endpoint/list-session-files) for file handling

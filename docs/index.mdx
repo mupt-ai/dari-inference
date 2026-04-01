@@ -1,44 +1,72 @@
 ---
-title: Agent Host
-description: Deploy long-running agents once and operate them through durable sessions.
+title: "Introduction"
+description: "Publish Python and TypeScript agent repos and operate them through durable sessions on Dari."
+icon: "flag-checkered"
 ---
 
-# Agent Host
+Dari is a hosted durable execution platform for long-running agent repos. Use the `dari` CLI to publish an agent, then interact with it through a stable API for sessions, messages, and files.
 
-Agent Host is a hosted durable execution platform for long-running agents.
+## What Dari gives you
 
-Use the `dari` CLI to deploy a Python agent repo once and get:
+<CardGroup cols={2}>
+  <Card title="Published agents">
+    Each publish creates a new agent version behind the same stable agent URL.
+  </Card>
+  <Card title="Durable sessions">
+    Sessions outlive individual requests and remain addressable by the same `session_id`.
+  </Card>
+  <Card title="Managed execution">
+    Dari runs your published agent and tracks message progress, outputs, and retries.
+  </Card>
+  <Card title="Managed runtime concerns">
+    Secrets, logs, retries, and session filesystem access are handled by the platform.
+  </Card>
+</CardGroup>
 
-- A stable deployment endpoint for creating and resuming sessions
-- Durable orchestration for long-running conversations and workflows
-- Isolated execution inside E2B sandboxes
-- Managed secrets, logs, artifacts, and retries
+## Runtime support
 
-## What it supports today
-
-V1 is centered on Python repos built with:
+Dari supports Python and TypeScript repos built with:
 
 - OpenAI Agents SDK
 - Claude Agent SDK
+- OpenCode
 
-Temporal orchestrates session workflows. E2B provides isolated execution sandboxes. Browser-backed sessions are designed into the model, but land after the initial deploy-and-message path.
+The public API is provider-neutral. You publish one repo, create sessions, and send typed message parts without switching to provider-specific public endpoints.
 
 ## Core resources
 
-Agent Host has three primary public resources:
+<CardGroup cols={2}>
+  <Card title="Agents">
+    Hosted agents with one stable URL and multiple published versions.
+  </Card>
+  <Card title="Sessions">
+    Durable conversations or tasks created from an agent version.
+  </Card>
+  <Card title="Messages">
+    Multimodal user inputs appended to a session and executed durably.
+  </Card>
+  <Card title="Files">
+    Uploaded assets and session workspace files that can be referenced and browsed by path.
+  </Card>
+</CardGroup>
 
-- `Deployment`: a hosted, revisioned agent with a stable alias URL
-- `Session`: a durable workflow instance created from a deployment
-- `Message`: a multimodal input appended to a session
+## How it works
 
-Each session is pinned to the deployment revision that was active when the session was created. Redeploying changes future sessions, not the behavior of sessions already in progress.
+1. Add `dari.yml` to the repo root.
+2. Run `dari deploy` from a local checkout or CI workspace.
+3. Dari uploads your source code and agent config.
+4. The platform publishes a new agent version.
+5. Create a session from the agent's stable URL.
+6. Send text, file, and image inputs into that session.
+7. Poll for session state, message state, logs, outputs, and file changes.
 
-## Typical flow
+## Next steps
 
-1. Add `agent-host.yaml` to the repo root.
-2. Run `dari deploy`.
-3. Create a session from the deployment's stable endpoint.
-4. Send text, file, and image inputs into that session.
-5. Poll for status, outputs, logs, and artifacts.
-
-Continue to [Quickstart](/quickstart) for the initial manifest and API flow.
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Publish your first agent, create a session, and send a message.
+  </Card>
+  <Card title="Authentication" icon="key" href="/authentication">
+    Learn how to authenticate requests to `api.dari.dev`.
+  </Card>
+</CardGroup>

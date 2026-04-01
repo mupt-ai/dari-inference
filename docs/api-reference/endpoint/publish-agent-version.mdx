@@ -1,0 +1,70 @@
+---
+title: "Publish New Version"
+api: "POST https://api.dari.dev/v1/deployments/{deployment_id}/redeploy"
+description: "Publish a new agent version behind an existing agent URL"
+---
+
+Publishes a new agent version for an existing agent. The stable agent URL stays the same.
+
+## Path Parameters
+
+<ParamField path="deployment_id" type="string" required>
+  Agent ID. This value is passed as `deployment_id` in the path.
+</ParamField>
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token using your Dari API key.
+</ParamField>
+
+<ParamField header="Content-Type" type="string" required>
+  Must be `application/json`
+</ParamField>
+
+## Request Body
+
+<ParamField body="manifest" type="object">
+  Updated manifest values for the new version.
+</ParamField>
+
+<ParamField body="source" type="object">
+  Updated uploaded repo contents and publish input metadata.
+</ParamField>
+
+## Response Fields
+
+<ResponseField name="deployment_id" type="string">
+  Agent ID.
+</ResponseField>
+
+<ResponseField name="version_id" type="string">
+  New agent version ID.
+</ResponseField>
+
+<ResponseField name="deployment_url" type="string">
+  Stable agent URL.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.dari.dev/v1/deployments/dep_123/redeploy \
+  -H "Authorization: Bearer $DARI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "source": {
+      "type": "upload"
+    }
+  }'
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 OK
+{
+  "deployment_id": "dep_123",
+  "version_id": "ver_10",
+  "deployment_url": "https://api.dari.dev/v1/deployments/dep_123"
+}
+```
+</ResponseExample>

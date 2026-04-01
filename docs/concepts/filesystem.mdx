@@ -1,0 +1,45 @@
+---
+title: "Filesystem"
+description: "How the session workspace, uploads, path browsing, and file diffs work in Dari."
+icon: "folder"
+---
+
+## Mental model
+
+Think of the session workspace as the durable file surface for a conversation or task.
+
+Clients can:
+
+- Upload reusable assets before sending a message
+- Write files directly into the session workspace
+- Browse files by path
+- Download file content by path
+- Inspect per-message file diffs
+
+## Why the model is session-first
+
+The platform keeps the file contract simple by exposing:
+
+- Session filesystem paths
+- File metadata
+- Per-message change tracking
+
+instead of a separate artifact system.
+
+## Typical flow
+
+1. Upload a file with `POST /v1/files`
+2. Reference it from a message part by `file_id`
+3. Let the runtime read or create workspace files
+4. Browse the resulting workspace with `GET /v1/sessions/{session_id}/files`
+5. Inspect per-message diffs with `GET /v1/messages/{message_id}/files`
+
+## File changes
+
+Each message records which files were:
+
+- created
+- modified
+- deleted
+
+This gives clients a stable way to understand what changed during one turn without diffing the whole workspace themselves.

@@ -1,0 +1,109 @@
+---
+title: "Manifest Reference"
+description: "Define a publishable repo with `dari.yml`."
+icon: "file-code"
+---
+
+Every publishable repo declares its runtime contract in a repo-root manifest named `dari.yml`.
+
+## Example
+
+TypeScript repo:
+
+```yaml
+name: support-agent
+sdk: opencode
+entrypoint: src/agent.ts:agent
+
+runtime:
+  language: "typescript"
+  version: "20"
+  timeout_seconds: 1800
+
+retries:
+  max_attempts: 3
+
+secrets:
+  - OPENAI_API_KEY
+  - INTERNAL_API_TOKEN
+
+env:
+  APP_ENV: production
+```
+
+Python repo:
+
+```yaml
+name: support-agent
+sdk: openai-agents
+entrypoint: agent.py:agent
+
+runtime:
+  language: "python"
+  version: "3.11"
+  timeout_seconds: 1800
+
+retries:
+  max_attempts: 3
+
+secrets:
+  - OPENAI_API_KEY
+  - INTERNAL_API_TOKEN
+
+env:
+  APP_ENV: production
+```
+
+## Required fields
+
+| Field | Description |
+| --- | --- |
+| `name` | Human-readable agent name |
+| `sdk` | SDK selection. Supported values are `openai-agents`, `claude-agent-sdk`, and `opencode` |
+| `entrypoint` | Entrypoint to invoke, such as `agent.py:agent` or `src/agent.ts:agent` |
+
+## Optional sections
+
+| Section | Description |
+| --- | --- |
+| `runtime` | Execution settings such as language, version, and timeout |
+| `retries` | Default retry policy for message execution |
+| `secrets` | Platform-managed secret names to inject at runtime |
+| `env` | Non-secret environment variables |
+
+## Field behavior
+
+### `sdk`
+
+`sdk` selects the SDK integration for the agent. The public API remains the same across supported SDKs.
+
+### `entrypoint`
+
+`entrypoint` identifies the entrypoint the runtime should invoke. Keep it stable across publishes unless you are intentionally changing agent behavior.
+
+### `runtime`
+
+Use `runtime` for execution settings. Representative values include:
+
+- `language`
+- `version`
+- `timeout_seconds`
+
+### `retries`
+
+Retry policy is platform-managed. Message attempts follow the manifest policy instead of requiring client-side retry orchestration.
+
+### `secrets`
+
+List secret names only. Secret values never belong in the manifest.
+
+### `env`
+
+Use `env` for non-secret runtime configuration that should be available to the running agent.
+
+## Recommendations
+
+- Keep the manifest minimal and explicit
+- Put only stable, repo-owned runtime configuration in the manifest
+- Treat `secrets` as references to platform-managed values
+- Publish a new version for source changes instead of mutating a running session

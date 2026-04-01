@@ -1,15 +1,15 @@
 {
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
-  "name": "Agent Host",
+  "name": "Dari",
   "colors": {
-    "primary": "#0F766E",
-    "light": "#14B8A6",
-    "dark": "#115E59"
+    "primary": "#16A34A",
+    "light": "#07C983",
+    "dark": "#15803D"
   },
   "favicon": "/favicon.svg",
   "logo": {
-    "light": "/logo/light.svg",
+    "light": "/logo/dark.svg",
     "dark": "/logo/dark.svg"
   },
   "navigation": {
@@ -18,36 +18,64 @@
         "tab": "Guides",
         "groups": [
           {
-            "group": "Getting started",
+            "group": "Start Here",
             "pages": [
               "index",
-              "quickstart"
+              "quickstart",
+              "authentication"
             ]
           },
           {
-            "group": "Concepts",
+            "group": "Agents",
             "pages": [
-              "concepts/architecture",
-              "concepts/sessions"
+              "manifest",
+              "agents",
+              "ci-publishing"
             ]
           }
         ]
       },
       {
-        "tab": "API",
+        "tab": "Concepts",
         "groups": [
           {
-            "group": "Overview",
+            "group": "Runtime Model",
             "pages": [
-              "api/overview"
+              "concepts/sessions",
+              "concepts/filesystem",
+              "concepts/architecture"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Agents",
+            "pages": [
+              "api-reference/endpoint/create-agent",
+              "api-reference/endpoint/get-agent",
+              "api-reference/endpoint/publish-agent-version",
+              "api-reference/endpoint/create-session"
             ]
           },
           {
-            "group": "Resources",
+            "group": "Sessions",
             "pages": [
-              "api/deployments",
-              "api/sessions",
-              "api/files"
+              "api-reference/endpoint/get-session",
+              "api-reference/endpoint/create-message",
+              "api-reference/endpoint/list-messages"
+            ]
+          },
+          {
+            "group": "Files",
+            "pages": [
+              "api-reference/endpoint/upload-file",
+              "api-reference/endpoint/list-session-files",
+              "api-reference/endpoint/write-session-file",
+              "api-reference/endpoint/get-session-file-content",
+              "api-reference/endpoint/get-message-files"
             ]
           }
         ]

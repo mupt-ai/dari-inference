@@ -1,0 +1,84 @@
+---
+title: "Create Agent"
+api: "POST https://api.dari.dev/v1/deployments"
+description: "Create an agent from a repo"
+---
+
+Creates an agent from your repo and makes it available through a stable agent URL.
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token using your Dari API key, for example `Bearer $DARI_API_KEY`
+</ParamField>
+
+<ParamField header="Content-Type" type="string" required>
+  Must be `application/json`
+</ParamField>
+
+## Request Body
+
+<ParamField body="name" type="string" required>
+  Human-readable agent name.
+</ParamField>
+
+<ParamField body="manifest" type="object" required>
+  Parsed contents of `dari.yml`.
+</ParamField>
+
+<ParamField body="source" type="object" required>
+  Uploaded repo contents and publish input metadata.
+</ParamField>
+
+## Response Fields
+
+<ResponseField name="id" type="string">
+  Agent ID. This value is returned as `id`.
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  Agent name.
+</ResponseField>
+
+<ResponseField name="deployment_url" type="string">
+  Stable URL for this agent.
+</ResponseField>
+
+<ResponseField name="active_version_id" type="string">
+  Currently active agent version.
+</ResponseField>
+
+<ResponseField name="created_at" type="string">
+  ISO 8601 creation timestamp.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.dari.dev/v1/deployments \
+  -H "Authorization: Bearer $DARI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "support-agent",
+    "manifest": {
+      "name": "support-agent",
+      "sdk": "openai-agents",
+      "entrypoint": "agent.py:agent"
+    },
+    "source": {
+      "type": "upload"
+    }
+  }'
+```
+</RequestExample>
+
+<ResponseExample>
+```json 201 Created
+{
+  "id": "dep_123",
+  "name": "support-agent",
+  "deployment_url": "https://api.dari.dev/v1/deployments/dep_123",
+  "active_version_id": "ver_9",
+  "created_at": "2026-03-31T18:20:00Z"
+}
+```
+</ResponseExample>
