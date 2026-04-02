@@ -1,6 +1,6 @@
 ---
 title: "Create Session"
-api: "POST https://api.dari.dev/v1/deployments/{deployment_id}/sessions"
+api: "POST https://api.dari.dev/v1/agents/{agent_id}/sessions"
 description: "Create a session for an agent"
 ---
 
@@ -8,8 +8,8 @@ Creates a durable session for an agent. The session uses the agent version that 
 
 ## Path Parameters
 
-<ParamField path="deployment_id" type="string" required>
-  Agent ID. This value is passed as `deployment_id` in the path.
+<ParamField path="agent_id" type="string" required>
+  Agent ID.
 </ParamField>
 
 ## Headers
@@ -28,7 +28,7 @@ Creates a durable session for an agent. The session uses the agent version that 
   Session ID.
 </ResponseField>
 
-<ResponseField name="deployment_id" type="string">
+<ResponseField name="agent_id" type="string">
   Agent ID.
 </ResponseField>
 
@@ -54,7 +54,7 @@ Creates a durable session for an agent. The session uses the agent version that 
 
 <RequestExample>
 ```bash cURL
-curl -X POST https://api.dari.dev/v1/deployments/dep_123/sessions \
+curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
   -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json"
 ```
@@ -64,7 +64,7 @@ curl -X POST https://api.dari.dev/v1/deployments/dep_123/sessions \
 ```json 201 Created
 {
   "id": "sess_123",
-  "deployment_id": "dep_123",
+  "agent_id": "agt_123",
   "status": "idle",
   "version_id": "ver_9",
   "last_message_id": null,

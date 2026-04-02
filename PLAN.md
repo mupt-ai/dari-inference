@@ -8,7 +8,7 @@ The core product promise:
 
 - Run the `dari` CLI against a repo checkout
 - Deploy it once with a repo-root manifest
-- Get a stable deployment alias URL
+- Get a stable agent URL
 - Create durable sessions backed by Temporal
 - Send multimodal messages into those sessions
 - Run each message execution in an isolated E2B sandbox
@@ -31,12 +31,16 @@ This document defines the initial implementation shape so engineering can start 
 - Execution substrate: E2B
 - Durable orchestration: Temporal
 - Public API model:
-  - `deployments`
+  - `agents`
+  - `versions`
   - `sessions`
   - `messages`
   - `files`
 - Authentication: platform API keys
-- Async visibility: polling in v1
+- Message send modes:
+  - `async` with polling
+  - `sync` for inline terminal results
+  - `stream` for incremental agent output over a streaming response
 - CI bridge in v1: GitHub Actions calling `dari deploy`
 - Native Git provider integration: deferred
 - Retry ownership: platform-managed, configured in manifest
@@ -71,16 +75,22 @@ Initial semantics:
 
 ### Resources
 
-`Deployment`
+`Agent`
 
 - Represents a hosted agent definition built from an uploaded source snapshot
-- Has one stable alias URL and many revisions
-- Alias URL always points to the active revision
+- Has one stable agent URL and many versions
+- Agent URL always points to the active version
+
+`Version`
+
+- Represents one immutable published version of an agent
+- Is created from one uploaded source snapshot plus manifest-derived runtime metadata
+- Becomes the active version for new sessions when published
 
 `Session`
 
-- Represents one durable conversation or workflow instance created from a deployment
-- Is pinned to the deployment revision active at session creation time
+- Represents one durable conversation or workflow instance created from an agent
+- Is pinned to the agent version active at session creation time
 - Stores canonical session state, message history, and a user-facing filesystem workspace
 - Is backed by durable platform state and Temporal execution while active
 
@@ -88,7 +98,7 @@ Initial semantics:
 
 - Represents one multimodal user input appended to a session
 - Accepts typed parts such as text, file references, and image references
-- Produces output, logs, file-change metadata, and attempt metadata
+- Produces output, logs, and attempt metadata
 
 `File`
 
@@ -104,18 +114,16 @@ Initial semantics:
 
 The first implementation should center on:
 
-- `POST /v1/deployments`
-- `GET /v1/deployments/{deployment_id}`
-- `POST /v1/deployments/{deployment_id}/redeploy`
-- `POST /v1/deployments/{deployment_id}/sessions`
+- `POST /v1/agents`
+- `GET /v1/agents/{agent_id}`
+- `POST /v1/agents/{agent_id}/versions`
+- `POST /v1/agents/{agent_id}/sessions`
 - `GET /v1/sessions/{session_id}`
 - `POST /v1/sessions/{session_id}/messages`
-- `GET /v1/sessions/{session_id}/messages`
+- `POST /v1/sessions/{session_id}/messages/sync`
+- `POST /v1/sessions/{session_id}/messages/stream`
 - `POST /v1/files`
 - `GET /v1/sessions/{session_id}/files`
-- `POST /v1/sessions/{session_id}/files`
-- `GET /v1/sessions/{session_id}/files/content`
-- `GET /v1/messages/{message_id}/files`
 
 Browser-specific APIs can be added after the core deploy-and-message path exists.
 
@@ -126,14 +134,13 @@ Browser-specific APIs can be added after the core deploy-and-message path exists
 Responsibilities:
 
 - API authentication and authorization
-- Deployment CRUD
+- Agent CRUD
 - Source upload metadata
-- Revision tracking
+- Version tracking
 - Session creation and retrieval
 - Message creation and status retrieval
 - File upload metadata
 - Session filesystem metadata and path-based access
-- Per-message file diff metadata
 - Secret management
 - Log metadata
 
@@ -143,8 +150,8 @@ Responsibilities:
 
 - Read `agent-host.yaml` from the repo root
 - Validate and package a source snapshot from a local checkout or CI workspace
-- Upload source and deployment parameters to the control plane
-- Support manual deploy and redeploy flows
+- Upload source and agent publish parameters to the control plane
+- Support manual create-agent and publish-version flows
 - Provide a stable interface that can be invoked directly by developers or from CI
 
 ### Build and Revision Pipeline
@@ -153,7 +160,7 @@ Responsibilities:
 
 - Accept an uploaded source snapshot
 - Parse and validate `agent-host.yaml`
-- Produce an immutable deployment revision
+- Produce an immutable agent version
 - Prepare runtime metadata for execution workers
 
 The first implementation can keep the build step lightweight if the selected SDK path only requires source packaging plus runtime metadata.
@@ -176,7 +183,6 @@ Workflow responsibilities:
 - Create and persist session state
 - Accept message requests
 - Persist message execution lifecycle
-- Persist per-message file change metadata
 - Coordinate retries
 - Dispatch sandbox execution
 - Capture terminal message status
@@ -208,18 +214,68 @@ Suggested initial statuses:
 Responsibilities:
 
 - Launch isolated sandbox per message attempt
-- Inject deployment env and secret material
+- Inject agent-version env and secret material
 - Invoke the selected SDK adapter
 - Materialize uploaded files into the session filesystem
 - Serve filesystem reads and writes by path
-- Capture per-message filesystem diffs
 - Stream logs back to the platform
 
 Sandbox policy assumptions:
 
 - The sandbox filesystem is the working copy for a session while execution is active
-- The platform exposes a session-level filesystem view and per-message file diffs regardless of the exact sandbox lifecycle
+- The platform exposes a session-level filesystem view regardless of the exact sandbox lifecycle
 - The user-facing file model is files-by-path in the session workspace, not artifact promotion
+
+### Bucket-Backed Workspaces
+
+Bucket-backed workspaces are a supported production storage mode.
+
+Product contract:
+
+- The agent sees one session filesystem.
+- Customer-owned storage is mounted into a scoped subtree at `/workspace/customer`.
+- The platform derives one session prefix beneath a customer-approved base prefix:
+  - GCS: `gs://bucket/base_prefix/sessions/{session_id}/`
+  - S3: `s3://bucket/base_prefix/sessions/{session_id}/`
+- The repo checkout, package installs, caches, and runtime internals stay on normal local disk.
+- Start with one storage binding per session.
+
+Provider choices:
+
+- GCS:
+  - `gcsfuse`
+- AWS:
+  - `Mountpoint for Amazon S3` (`mount-s3`)
+  - do not standardize on community `s3fs-fuse`
+
+Onboarding model:
+
+- v1 uses manual customer cloud setup plus stored connection metadata in Agent Host.
+- The customer shares:
+  - provider
+  - bucket
+  - base prefix
+  - target environment
+- Customers should not upload long-lived cloud keys as the default integration path.
+
+Production access model:
+
+- GCS:
+  - Agent Host publishes one Google service account per environment.
+  - The customer grants that principal access to a dedicated bucket or a smaller scoped storage boundary when available.
+  - `roles/storage.objectUser` is the default read/write role for a session workspace.
+  - If CMEK is used, the customer must also grant access to the relevant KMS key.
+- S3:
+  - Agent Host publishes one AWS caller principal per environment and an external ID.
+  - The customer creates a cross-account IAM role trusted by that principal.
+  - The permissions policy is scoped to the bucket and base prefix only.
+  - If SSE-KMS is used, the customer must also grant access to the relevant KMS key.
+
+Operational caveats:
+
+- Mounted storage is not a full POSIX filesystem.
+- Bucket-backed workspaces are best suited to customer inputs, outputs, artifacts, and large generated files.
+- They should not be used for repo checkouts, package installs, dependency caches, or other tooling that depends on local disk semantics.
 
 ### SDK Adapters
 
@@ -257,13 +313,12 @@ Deliver:
 - A reference GitHub Actions workflow that runs `dari deploy`
 - Manifest parsing and validation
 - Source snapshot upload
-- Revision creation
-- Stable deployment alias URL
+- Version creation
+- Stable agent URL
 - Session creation
 - Multimodal message creation
 - File upload support for message attachments
 - Session filesystem browsing and path-based downloads
-- Per-message file change tracking
 - Polling-based session and message status retrieval
 - Temporal-backed durable session execution
 - E2B sandbox execution per message attempt
@@ -294,34 +349,34 @@ Deliver:
 Potential follow-ons:
 
 - Native Git provider integrations
-- Commit- and PR-aware deployment metadata
+- Commit- and PR-aware publish metadata
 - Webhook notifications
 - Richer operational dashboard
 - Additional languages
 - More SDK/runtime support
-- Stronger deployment controls and rollout options
+- Stronger publish controls and rollout options
 
 ## Data and Behavior Contracts
 
-### Deployment Behavior
+### Agent Behavior
 
-- A deployment is identified independently from its revisions
-- A redeploy creates a new immutable revision
-- The stable alias URL remains constant across revisions
-- Manual redeploy is default behavior
-- CI-triggered redeploy is opt-in
+- An agent is identified independently from its published versions
+- Publishing a new version creates a new immutable version
+- The stable agent URL remains constant across versions
+- Manual publish is default behavior
+- CI-triggered publish is opt-in
 
 ### Source Behavior
 
-- The CLI uploads a source snapshot for each deploy or redeploy
-- A deployment revision is built from that uploaded snapshot, not from a mutable branch reference
+- The CLI uploads a source snapshot for each deploy or version publish
+- An agent version is built from that uploaded snapshot, not from a mutable branch reference
 - The backend may record optional source metadata such as commit SHA when the CLI runs in CI
-- Native Git provider integrations should compile down to the same immutable revision input model
+- Native Git provider integrations should compile down to the same immutable version input model
 
 ### Session Behavior
 
-- A session is tied to one deployment revision at creation time
-- A session continues to target that pinned revision even if the deployment is redeployed later
+- A session is tied to one agent version at creation time
+- A session continues to target that pinned version even if the agent publishes a newer version later
 - The platform stores canonical session state and message history
 - A session remains addressable by the same `session_id` even if Temporal closes and later restarts workflow execution for it
 - Session status reflects usability, not only whether a workflow is currently open
@@ -329,6 +384,11 @@ Potential follow-ons:
 ### Message Behavior
 
 - A message is appended to one session
+- Sending a message supports three delivery paths:
+  - async send returns after enqueueing and relies on polling for completion
+  - sync send waits for a terminal message result
+  - stream send returns incremental agent output over a streaming response
+- Streaming should emit incremental agent output while preserving the normal persisted message record and final status.
 - A message may have multiple attempts according to retry policy
 - Message input supports typed parts, including text, file references, and image references
 - Final outputs should be stored as structured message output when possible
@@ -362,7 +422,6 @@ Potential follow-ons:
 - Images are represented as file-backed message parts, not a separate upload API
 - Sessions expose a filesystem view that clients can browse by path
 - Files can be written into a session workspace independently of sending a new message
-- Message records expose file diffs so clients can see what changed during one turn
 - The user-facing file model is the session filesystem rather than a separate artifact hierarchy
 
 ## Initial Acceptance Criteria
@@ -375,15 +434,15 @@ Potential follow-ons:
 
 ### Platform Acceptance
 
-1. A Python OpenAI Agents repo can be deployed with `dari` from a local checkout and used to create a durable session through a stable deployment alias.
+1. A Python OpenAI Agents repo can be deployed with `dari` from a local checkout and used to create a durable session through a stable agent URL.
 2. A Python Claude Agent SDK repo can be deployed with `dari` from a local checkout and invoked through the same public session/message model.
 3. A second message sent to the same session continues the same durable conversation state.
 4. A message can include uploaded file and image references.
 5. A failing message retries according to manifest policy and exposes attempt count.
-6. Logs, session files, and per-message file diffs are available after sandbox completion.
-7. Redeploying a source snapshot does not change the deployment alias URL.
-8. A session created before redeploy remains pinned to its original revision.
-9. Running `dari deploy` from GitHub Actions on push creates a new revision through the same deploy path as local CLI usage.
+6. Logs and session files are available after sandbox completion.
+7. Publishing a new source snapshot does not change the stable agent URL.
+8. A session created before a newer publish remains pinned to its original version.
+9. Running `dari deploy` from GitHub Actions on push creates a new version through the same publish path as local CLI usage.
 10. An idle session remains resumable by `session_id` even if the prior Temporal workflow execution has already closed.
 
 ## Open Items Intentionally Deferred
@@ -392,7 +451,7 @@ Potential follow-ons:
 - Exact durable file storage backend
 - Exact log storage backend
 - Exact environment variable name used for Hyperbrowser CDP URL
-- UI design for deployment, session, and message operations
+- UI design for agent, session, and message operations
 - Native Git provider integration contract
 
 These are implementation details that can be decided during build-out without changing the product surface defined here.

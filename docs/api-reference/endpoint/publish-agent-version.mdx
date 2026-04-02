@@ -1,6 +1,6 @@
 ---
 title: "Publish New Version"
-api: "POST https://api.dari.dev/v1/deployments/{deployment_id}/redeploy"
+api: "POST https://api.dari.dev/v1/agents/{agent_id}/versions"
 description: "Publish a new agent version behind an existing agent URL"
 ---
 
@@ -8,8 +8,8 @@ Publishes a new agent version for an existing agent. The stable agent URL stays 
 
 ## Path Parameters
 
-<ParamField path="deployment_id" type="string" required>
-  Agent ID. This value is passed as `deployment_id` in the path.
+<ParamField path="agent_id" type="string" required>
+  Agent ID.
 </ParamField>
 
 ## Headers
@@ -34,7 +34,7 @@ Publishes a new agent version for an existing agent. The stable agent URL stays 
 
 ## Response Fields
 
-<ResponseField name="deployment_id" type="string">
+<ResponseField name="agent_id" type="string">
   Agent ID.
 </ResponseField>
 
@@ -42,13 +42,13 @@ Publishes a new agent version for an existing agent. The stable agent URL stays 
   New agent version ID.
 </ResponseField>
 
-<ResponseField name="deployment_url" type="string">
+<ResponseField name="agent_url" type="string">
   Stable agent URL.
 </ResponseField>
 
 <RequestExample>
 ```bash cURL
-curl -X POST https://api.dari.dev/v1/deployments/dep_123/redeploy \
+curl -X POST https://api.dari.dev/v1/agents/agt_123/versions \
   -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -62,9 +62,9 @@ curl -X POST https://api.dari.dev/v1/deployments/dep_123/redeploy \
 <ResponseExample>
 ```json 200 OK
 {
-  "deployment_id": "dep_123",
+  "agent_id": "agt_123",
   "version_id": "ver_10",
-  "deployment_url": "https://api.dari.dev/v1/deployments/dep_123"
+  "agent_url": "https://api.dari.dev/v1/agents/agt_123"
 }
 ```
 </ResponseExample>

@@ -1,6 +1,6 @@
 ---
 title: "Create Agent"
-api: "POST https://api.dari.dev/v1/deployments"
+api: "POST https://api.dari.dev/v1/agents"
 description: "Create an agent from a repo"
 ---
 
@@ -40,7 +40,7 @@ Creates an agent from your repo and makes it available through a stable agent UR
   Agent name.
 </ResponseField>
 
-<ResponseField name="deployment_url" type="string">
+<ResponseField name="agent_url" type="string">
   Stable URL for this agent.
 </ResponseField>
 
@@ -54,7 +54,7 @@ Creates an agent from your repo and makes it available through a stable agent UR
 
 <RequestExample>
 ```bash cURL
-curl -X POST https://api.dari.dev/v1/deployments \
+curl -X POST https://api.dari.dev/v1/agents \
   -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -74,9 +74,9 @@ curl -X POST https://api.dari.dev/v1/deployments \
 <ResponseExample>
 ```json 201 Created
 {
-  "id": "dep_123",
+  "id": "agt_123",
   "name": "support-agent",
-  "deployment_url": "https://api.dari.dev/v1/deployments/dep_123",
+  "agent_url": "https://api.dari.dev/v1/agents/agt_123",
   "active_version_id": "ver_9",
   "created_at": "2026-03-31T18:20:00Z"
 }

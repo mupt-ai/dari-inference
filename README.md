@@ -25,7 +25,7 @@ Full docs live at `https://dari.dev`.
 5. Clients create a session from the agent's stable URL.
 6. Clients send text, file, and image inputs into that session.
 7. Dari processes the request and tracks its status.
-8. Outputs, logs, and file changes are attached to the session and its messages.
+8. Outputs and logs are attached to the session and its messages.
 
 ## Core resources
 
@@ -72,7 +72,7 @@ dari deploy .
 Create a session:
 
 ```bash
-curl -X POST https://api.dari.dev/v1/deployments/dep_123/sessions \
+curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
   -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json"
 ```
@@ -131,6 +131,7 @@ Dari manages runtime concerns that normally require extra infrastructure:
 - Logs are attached to session activity for inspection and debugging
 - Clients can browse the session filesystem by path
 - Files can be written into a session workspace over time
+- Optional bucket-backed workspace mounts can expose a customer-approved GCS or S3 session prefix inside the session workspace
 - Each message records which files were created, modified, or deleted
 - Retry policy is configured in the manifest and applied by the platform
 
