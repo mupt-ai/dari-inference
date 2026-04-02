@@ -6,6 +6,10 @@ terraform {
       source  = "hashicorp/google"
       version = "~> 6.0"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.7"
+    }
   }
 }
 
@@ -20,6 +24,8 @@ locals {
   runtime_service_account_id = "agent-host-runtime"
   cloud_sql_instance_name    = "agent-host-postgres"
   cloud_sql_database_name    = "agent_host"
+  cloud_sql_app_user_name    = "agent_host_app"
+  db_password_secret_name    = "agent-host-database-password"
   network_name               = "agent-host-network"
   subnet_name                = "agent-host-subnet"
   connector_name             = "agent-host-vpc-connector"
@@ -128,6 +134,22 @@ resource "google_secret_manager_secret" "runtime" {
   depends_on = [google_project_service.required]
 }
 
+resource "google_secret_manager_secret" "database_password" {
+  project   = var.project_id
+  secret_id = local.db_password_secret_name
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.required]
+}
+
+resource "random_password" "database_password" {
+  length  = 32
+  special = false
+}
+
 resource "google_service_account" "runtime" {
   account_id   = local.runtime_service_account_id
   display_name = "Agent Host runtime (${var.environment})"
@@ -154,6 +176,13 @@ resource "google_secret_manager_secret_iam_member" "runtime_secret_access" {
 
   project   = var.project_id
   secret_id = each.value.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "runtime_database_password_access" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.database_password.secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.runtime.email}"
 }
@@ -191,6 +220,18 @@ resource "google_sql_database" "app" {
   project  = var.project_id
   name     = local.cloud_sql_database_name
   instance = google_sql_database_instance.postgres.name
+}
+
+resource "google_sql_user" "app" {
+  project  = var.project_id
+  instance = google_sql_database_instance.postgres.name
+  name     = local.cloud_sql_app_user_name
+  password = random_password.database_password.result
+}
+
+resource "google_secret_manager_secret_version" "database_password" {
+  secret      = google_secret_manager_secret.database_password.id
+  secret_data = random_password.database_password.result
 }
 
 resource "google_cloud_run_v2_service" "api" {
@@ -236,8 +277,24 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       env {
+        name  = "DATABASE_USER"
+        value = google_sql_user.app.name
+      }
+
+      env {
         name  = "DATABASE_PORT"
         value = "5432"
+      }
+
+      env {
+        name = "DATABASE_PASSWORD"
+
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.database_password.secret_id
+            version = "latest"
+          }
+        }
       }
     }
   }
@@ -245,7 +302,9 @@ resource "google_cloud_run_v2_service" "api" {
   depends_on = [
     google_artifact_registry_repository.main,
     google_project_iam_member.runtime_cloudsql_client,
+    google_secret_manager_secret_iam_member.runtime_database_password_access,
     google_secret_manager_secret_iam_member.runtime_secret_access,
+    google_secret_manager_secret_version.database_password,
     google_storage_bucket_iam_member.runtime_bucket_access,
   ]
 }

@@ -14,12 +14,20 @@ output "cloud_sql_database_name" {
   value = module.agent_host_stack.cloud_sql_database_name
 }
 
+output "cloud_sql_user_name" {
+  value = module.agent_host_stack.cloud_sql_user_name
+}
+
 output "cloud_sql_private_ip" {
   value = module.agent_host_stack.cloud_sql_private_ip
 }
 
 output "app_data_bucket_name" {
   value = module.agent_host_stack.app_data_bucket_name
+}
+
+output "database_password_secret_name" {
+  value = module.agent_host_stack.database_password_secret_name
 }
 
 output "runtime_service_account_email" {
