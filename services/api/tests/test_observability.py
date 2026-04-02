@@ -27,6 +27,7 @@ def test_access_log_includes_request_id(caplog) -> None:
     assert getattr(access_logs[-1], "request_id", None) == "req_access_log"
     assert getattr(access_logs[-1], "path", None) == "/healthz"
     assert getattr(access_logs[-1], "status_code", None) == 200
+    assert not hasattr(access_logs[-1], "client_ip")
 
 
 def test_unhandled_exceptions_are_logged_with_request_id(caplog) -> None:
@@ -99,3 +100,20 @@ def test_json_formatter_includes_severity() -> None:
     assert payload["severity"] == "INFO"
     assert payload["level"] == "INFO"
     assert payload["message"] == "hello"
+
+
+def test_json_formatter_excludes_asyncio_task_name() -> None:
+    formatter = JsonFormatter()
+    record = logging.LogRecord(
+        name="tests.logging.task_name",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=0,
+        msg="hello",
+        args=(),
+        exc_info=None,
+    )
+    record.taskName = "Task-3"
+
+    payload = json.loads(formatter.format(record))
+    assert "taskName" not in payload
