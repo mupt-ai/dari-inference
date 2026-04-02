@@ -1,12 +1,12 @@
 ---
 title: "Send Message Async"
 api: "POST https://api.dari.dev/v1/sessions/{session_id}/messages"
-description: "Send a message asynchronously"
+description: "Send a message and return immediately"
 ---
 
 Sends a message to a session and returns immediately after the message is queued.
 
-Use this endpoint when you want to poll for completion later with the session and message APIs.
+Use this endpoint when you want background execution. Poll the resulting message resource or attach to the message event stream to observe progress.
 
 ## Path Parameters
 
@@ -45,6 +45,15 @@ Use this endpoint when you want to poll for completion later with the session an
 <ParamField body="metadata" type="object">
   Optional metadata attached to the message.
 </ParamField>
+
+## Successful async response
+
+A successful async submission returns `202 Accepted`.
+
+The response should include:
+
+- `Location`: the URL of the created message resource
+- `Retry-After`: suggested polling interval in seconds
 
 ## Response Fields
 
@@ -102,3 +111,5 @@ curl -X POST https://api.dari.dev/v1/sessions/sess_123/messages \
 }
 ```
 </ResponseExample>
+
+Use [Get Message](/api-reference/endpoint/get-message) to poll this message and [Stream Message Events](/api-reference/endpoint/stream-message-events) to follow live logs and output.

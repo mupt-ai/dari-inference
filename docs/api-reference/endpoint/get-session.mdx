@@ -1,10 +1,10 @@
 ---
 title: "Get Session"
 api: "GET https://api.dari.dev/v1/sessions/{session_id}"
-description: "Get the current state of a session"
+description: "Get the current session record"
 ---
 
-Returns the current session state, including the session status, agent version, and most recent message references.
+Returns the current session record, including the agent version and most recent message references.
 
 ## Path Parameters
 
@@ -26,10 +26,6 @@ Returns the current session state, including the session status, agent version, 
 
 <ResponseField name="agent_id" type="string">
   Agent ID.
-</ResponseField>
-
-<ResponseField name="status" type="string">
-  Session status.
 </ResponseField>
 
 <ResponseField name="version_id" type="string">
@@ -60,7 +56,6 @@ curl https://api.dari.dev/v1/sessions/sess_123 \
 {
   "id": "sess_123",
   "agent_id": "agt_123",
-  "status": "idle",
   "version_id": "ver_9",
   "last_message_id": "msg_123",
   "last_message_status": "completed",

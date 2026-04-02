@@ -69,6 +69,8 @@ Publish the repo:
 dari deploy .
 ```
 
+On the first publish, `dari deploy .` creates the agent and its initial active version. Later publishes for the same agent create a new version behind the same stable agent URL.
+
 Create a session:
 
 ```bash
@@ -106,15 +108,15 @@ curl -X POST https://api.dari.dev/v1/sessions/sess_123/messages \
 
 Sessions are durable and remain addressable by the same `session_id` across multiple messages.
 
-The API returns `session.status` and `message.status`.
+## Message model
 
-Session statuses include:
+Each message is one turn appended to a session.
 
-- `active`
-- `idle`
-- `completed`
-- `failed`
-- `expired`
+Use `POST /v1/sessions/{session_id}/messages` for async submission and `POST /v1/sessions/{session_id}/messages/sync` when you want the terminal result inline.
+
+After async submission, use `GET /v1/sessions/{session_id}/messages/{message_id}` to poll status and `GET /v1/sessions/{session_id}/messages/{message_id}/events` to follow logs and output over SSE.
+
+Use `message.status` to track the progress of a specific turn.
 
 Message statuses include:
 

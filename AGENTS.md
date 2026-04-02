@@ -18,9 +18,9 @@ This repository is the planning and implementation home for Agent Host.
 - Treat `README.md` as the external product description and `PLAN.md` as the internal implementation plan.
 - Keep session behavior aligned with the current plan:
   - session state lives in the platform database
-  - Temporal orchestrates one active workflow per session while in use
-  - new messages signal the active workflow when it exists
-  - idle workflows can close and later messages can start a new workflow for the same `session_id`
+  - at most one active execution handles a session while it is in use
+  - new messages are queued against the active session execution when it exists
+  - idle sessions can stop active execution and later resume under the same `session_id`
 
 ## Terraform
 
@@ -67,8 +67,7 @@ This repository is the planning and implementation home for Agent Host.
 - GCP projects:
   - `dari-agent-host-dev`
   - `dari-agent-host-prod`
-- Session workflow idle timeout target: about 30 minutes, aligned with the E2B idle window
-- `ContinueAsNew` is not required in the initial implementation
+- Session idle timeout target: about 30 minutes, aligned with the E2B idle window
 
 ## When In Doubt
 

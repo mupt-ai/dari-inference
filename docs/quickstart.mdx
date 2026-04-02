@@ -100,7 +100,6 @@ Example response:
 {
   "id": "sess_123",
   "agent_id": "agt_123",
-  "status": "idle",
   "version_id": "ver_9",
   "last_message_id": null,
   "last_message_status": null,
@@ -136,7 +135,7 @@ curl -X POST https://api.dari.dev/v1/sessions/sess_123/messages/sync \
 }'
 ```
 
-This quickstart uses the sync endpoint so the request returns the completed message result directly. Use the async endpoint if you want to return immediately and poll later, or the stream endpoint if you want incremental agent output over the same request.
+This quickstart uses the sync endpoint so the request returns the completed message result directly. Use the async endpoint if you want to return immediately, then poll the message record or attach to the message event stream.
 
 Example response:
 

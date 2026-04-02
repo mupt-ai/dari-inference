@@ -32,10 +32,6 @@ Creates a durable session for an agent. The session uses the agent version that 
   Agent ID.
 </ResponseField>
 
-<ResponseField name="status" type="string">
-  Session status: `active`, `idle`, `completed`, `failed`, or `expired`.
-</ResponseField>
-
 <ResponseField name="version_id" type="string">
   Agent version used by this session.
 </ResponseField>
@@ -65,7 +61,6 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
 {
   "id": "sess_123",
   "agent_id": "agt_123",
-  "status": "idle",
   "version_id": "ver_9",
   "last_message_id": null,
   "last_message_status": null,

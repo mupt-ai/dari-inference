@@ -50,8 +50,8 @@ Files give you:
 ## Design defaults
 
 - Session state lives in the platform database.
-- Temporal orchestrates one active workflow per session while that session is in use.
-- New messages signal the active workflow when it exists.
-- Idle workflows can close and later messages can start a new workflow for the same `session_id`.
+- At most one active execution handles a session while that session is in use.
+- New messages are queued against the session and processed in order.
+- Idle sessions can stop active execution and later resume under the same `session_id`.
 - Sessions stay on the agent version they started with.
 - The session filesystem is the user-facing file surface.

@@ -9,7 +9,7 @@ The core product promise:
 - Run the `dari` CLI against a repo checkout
 - Deploy it once with a repo-root manifest
 - Get a stable agent URL
-- Create durable sessions backed by Temporal
+- Create durable sessions backed by platform state
 - Send multimodal messages into those sessions
 - Run each message execution in an isolated E2B sandbox
 - Manage secrets, logs, filesystem access, and retries
@@ -30,7 +30,7 @@ This document defines the initial implementation shape so engineering can start 
   - OpenAI Agents SDK
   - OpenCode
 - Execution substrate: E2B
-- Durable orchestration: Temporal
+- Durable execution model: platform-managed session execution
 - Public API model:
   - `agents`
   - `versions`
@@ -38,10 +38,12 @@ This document defines the initial implementation shape so engineering can start 
   - `messages`
   - `files`
 - Authentication: platform API keys
-- Message send modes:
-  - `async` with polling
+- Message submission:
+  - `async` returning `202 Accepted` plus a message resource
   - `sync` for inline terminal results
-  - `stream` for incremental agent output over a streaming response
+- Message observation:
+  - polling the message resource
+  - SSE event streaming for live logs, output deltas, and terminal status
 - CI bridge in v1: GitHub Actions calling `dari deploy`
 - Native Git provider integration: deferred
 - Retry ownership: platform-managed, configured in manifest
@@ -93,10 +95,10 @@ Initial semantics:
 
 `Session`
 
-- Represents one durable conversation or workflow instance created from an agent
+- Represents one durable conversation or task instance created from an agent
 - Is pinned to the agent version active at session creation time
 - Stores canonical session state, message history, and a user-facing filesystem workspace
-- Is backed by durable platform state and Temporal execution while active
+- Is backed by durable platform state with platform-managed active execution
 
 `Message`
 
@@ -112,7 +114,7 @@ Initial semantics:
 `Execution`
 
 - Represents the internal processing unit for a message attempt
-- Is backed by Temporal workflow execution
+- Is backed by platform-managed message execution
 
 ### Initial API Surface
 
@@ -125,7 +127,8 @@ The first implementation should center on:
 - `GET /v1/sessions/{session_id}`
 - `POST /v1/sessions/{session_id}/messages`
 - `POST /v1/sessions/{session_id}/messages/sync`
-- `POST /v1/sessions/{session_id}/messages/stream`
+- `GET /v1/sessions/{session_id}/messages/{message_id}`
+- `GET /v1/sessions/{session_id}/messages/{message_id}/events`
 - `POST /v1/files`
 - `GET /v1/sessions/{session_id}/files`
 
@@ -142,7 +145,7 @@ Responsibilities:
 - Source upload metadata
 - Version tracking
 - Session creation and retrieval
-- Message creation and status retrieval
+- Message creation, retrieval, and event streaming
 - File upload metadata
 - Session filesystem metadata and path-based access
 - Secret management
@@ -178,11 +181,11 @@ Responsibilities:
 - Keep CI-triggered deploys on the same backend path as local CLI deploys
 - Avoid introducing a separate source ingestion path for Git-hosted repos in v1
 
-### Temporal Workflows
+### Active Session Execution
 
-The platform database is the source of truth for durable session state. Temporal orchestrates active session execution.
+The platform database is the source of truth for durable session state. The platform starts active session execution when a session is in use.
 
-Workflow responsibilities:
+Execution responsibilities:
 
 - Create and persist session state
 - Accept message requests
@@ -191,27 +194,20 @@ Workflow responsibilities:
 - Dispatch sandbox execution
 - Capture terminal message status
 
-Session durability and workflow lifetime are intentionally different:
+Session durability and active execution lifetime are intentionally different:
 
 - `session_id` is the durable public handle
-- Session state must be persisted in the platform database, not only in workflow memory
-- A Temporal workflow may own a session while it is active, then close after idle timeout or explicit completion
-- `ContinueAsNew` is not required in the initial implementation
-- A later message for an idle session can start or resume Temporal execution for the same `session_id`
+- Session state must be persisted in the platform database, not only in worker memory
+- At most one active execution handles a session while it is in use
+- Active execution can stop after idle timeout or explicit completion
+- A later message for a session with no active execution can start active execution again for the same `session_id`
 
-Suggested initial statuses:
+Suggested initial message statuses:
 
-- Session:
-  - `active`
-  - `idle`
-  - `completed`
-  - `failed`
-  - `expired`
-- Message:
-  - `queued`
-  - `running`
-  - `completed`
-  - `failed`
+- `queued`
+- `running`
+- `completed`
+- `failed`
 
 ### E2B Execution Layer
 
@@ -324,8 +320,9 @@ Deliver:
 - Multimodal message creation
 - File upload support for message attachments
 - Session filesystem browsing and path-based downloads
-- Polling-based session and message status retrieval
-- Temporal-backed durable session execution
+- Polling-based session retrieval and message status retrieval
+- SSE event streaming for async message observation
+- Database-backed durable session execution
 - E2B sandbox execution per message attempt
 - OpenAI Agents SDK adapter
 - Claude Agent SDK adapter
@@ -384,17 +381,18 @@ Potential follow-ons:
 - A session is tied to one agent version at creation time
 - A session continues to target that pinned version even if the agent publishes a newer version later
 - The platform stores canonical session state and message history
-- A session remains addressable by the same `session_id` even if Temporal closes and later restarts workflow execution for it
-- Session status reflects usability, not only whether a workflow is currently open
+- A session remains addressable by the same `session_id` even if active execution stops and later restarts for it
 
 ### Message Behavior
 
 - A message is appended to one session
-- Sending a message supports three delivery paths:
-  - async send returns after enqueueing and relies on polling for completion
+- Sending a message supports two submission paths:
+  - async send returns `202 Accepted` plus a created message handle
   - sync send waits for a terminal message result
-  - stream send returns incremental agent output over a streaming response
-- Streaming should emit incremental agent output while preserving the normal persisted message record and final status.
+- Async submission should return `Location` for the created message resource and `Retry-After` guidance for polling.
+- `GET /v1/sessions/{session_id}/messages/{message_id}` is the canonical status and result resource for a message.
+- `GET /v1/sessions/{session_id}/messages/{message_id}/events` should stream logs, output deltas, and terminal status for an existing message.
+- Event streaming is an observation path for an existing message, not a third submission mode.
 - A message may have multiple attempts according to retry policy
 - Message input supports typed parts, including text, file references, and image references
 - Final outputs should be stored as structured message output when possible
@@ -404,16 +402,14 @@ Potential follow-ons:
 ### Retry Behavior
 
 - Retry policy comes from the manifest
-- Temporal owns retry execution
+- The platform owns retry execution
 - Message records should expose current attempt and terminal failure information
 
-### Workflow Lifecycle Behavior
+### Active Execution Behavior
 
-- Active sessions may be owned by an open Temporal workflow
-- Idle sessions should not require an always-open workflow
-- Idle timeout or retention policy may transition a session to `expired`
-- Explicit close transitions a session to `completed`
-- `ContinueAsNew` is not required in the initial implementation
+- Active sessions may have an attached execution worker
+- Sessions with no live work should not require an always-running execution worker
+- Retention policy may eventually make an old session unavailable for reuse
 
 ### Secrets Behavior
 
@@ -446,11 +442,12 @@ Potential follow-ons:
 4. A second message sent to the same session continues the same durable conversation state.
 5. A message can include uploaded file and image references.
 6. A failing message retries according to manifest policy and exposes attempt count.
-7. Logs and session files are available after sandbox completion.
-8. Publishing a new source snapshot does not change the stable agent URL.
-9. A session created before a newer publish remains pinned to its original version.
-10. Running `dari deploy` from GitHub Actions on push creates a new version through the same publish path as local CLI usage.
-11. An idle session remains resumable by `session_id` even if the prior Temporal workflow execution has already closed.
+7. An async message can be observed through either message polling or message event streaming and reaches a terminal message record.
+8. Logs and session files are available after sandbox completion.
+9. Publishing a new source snapshot does not change the stable agent URL.
+10. A session created before a newer publish remains pinned to its original version.
+11. Running `dari deploy` from GitHub Actions on push creates a new version through the same publish path as local CLI usage.
+12. An idle session remains resumable by `session_id` even if prior active execution for that session has already stopped.
 
 ## Open Items Intentionally Deferred
 

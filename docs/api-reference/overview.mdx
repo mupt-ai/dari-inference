@@ -1,6 +1,6 @@
 ---
 title: "API Overview"
-description: "How authentication, resources, and message delivery modes work in the Dari API."
+description: "How authentication, resources, message submission, and message observation work in the Dari API."
 icon: "brackets-curly"
 ---
 
@@ -41,29 +41,39 @@ Read [Authentication](/authentication) for the full auth guide.
   </Card>
 </CardGroup>
 
-## Choose a message mode
+## Submit a message
 
-All three message endpoints create a message record under the same session. They differ only in how the HTTP request returns:
+The Dari API supports two message submission paths:
 
-- `async`: returns after the message is accepted and queued
-- `sync`: waits for a terminal message result
-- `stream`: returns incremental output over the same request
+- `async`: `POST /v1/sessions/{session_id}/messages` returns `202 Accepted` and creates a message resource
+- `sync`: `POST /v1/sessions/{session_id}/messages/sync` waits for a terminal message result
 
-Read [Send Message Async](/api-reference/endpoint/send-message-async), [Send Message Sync](/api-reference/endpoint/send-message-sync), and [Send Message Stream](/api-reference/endpoint/send-message-stream) for the request and response details.
+Async responses should point clients at the canonical message resource with `Location` and suggest a poll cadence with `Retry-After`.
+
+## Observe async execution
+
+After async submission, clients can observe the message in two standard ways:
+
+- Poll [Get Message](/api-reference/endpoint/get-message) for status and final output
+- Attach to [Stream Message Events](/api-reference/endpoint/stream-message-events) for live logs, output deltas, and terminal status over SSE
 
 ## Common flow
 
 1. Create or publish an agent.
 2. Create a session from that agent.
 3. Upload any files you want to reference in a message.
-4. Send a message to the session.
-5. Poll the session or inspect the session filesystem as needed.
+4. Submit a message with either the async or sync endpoint.
+5. If you submitted async work, poll the message resource or attach to its event stream.
+6. Inspect session files as needed.
 
 ## Start with these endpoints
 
 - [Create Agent](/api-reference/endpoint/create-agent)
 - [Publish New Version](/api-reference/endpoint/publish-agent-version)
 - [Create Session](/api-reference/endpoint/create-session)
+- [Send Message Async](/api-reference/endpoint/send-message-async)
+- [Get Message](/api-reference/endpoint/get-message)
+- [Stream Message Events](/api-reference/endpoint/stream-message-events)
 - [Send Message Sync](/api-reference/endpoint/send-message-sync)
 - [Upload File](/api-reference/endpoint/upload-file)
 - [List Session Files](/api-reference/endpoint/list-session-files)
