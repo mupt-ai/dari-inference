@@ -1,10 +1,12 @@
 ---
-title: "Create Message"
-api: "POST https://api.dari.dev/v1/sessions/{session_id}/messages"
-description: "Append a message to a session"
+title: "Send Message Sync"
+api: "POST https://api.dari.dev/v1/sessions/{session_id}/messages/sync"
+description: "Send a message and wait for the terminal result"
 ---
 
-Appends a message to a session. Messages can contain text, file references, and image references.
+Sends a message to a session and waits for the terminal message result before responding.
+
+Use this endpoint when you want the completed message output inline.
 
 ## Path Parameters
 
@@ -55,15 +57,11 @@ Appends a message to a session. Messages can contain text, file references, and 
 </ResponseField>
 
 <ResponseField name="status" type="string">
-  Message status: `queued`, `running`, `completed`, or `failed`.
+  Terminal message status, such as `completed` or `failed`.
 </ResponseField>
 
 <ResponseField name="output" type="object">
   Structured output when available.
-</ResponseField>
-
-<ResponseField name="files_changed" type="object[]">
-  Files created, modified, or deleted during this message.
 </ResponseField>
 
 <ResponseField name="attempt" type="integer">
@@ -75,12 +73,12 @@ Appends a message to a session. Messages can contain text, file references, and 
 </ResponseField>
 
 <ResponseField name="completed_at" type="string">
-  ISO 8601 completion timestamp, if completed.
+  ISO 8601 completion timestamp.
 </ResponseField>
 
 <RequestExample>
 ```bash cURL
-curl -X POST https://api.dari.dev/v1/sessions/sess_123/messages \
+curl -X POST https://api.dari.dev/v1/sessions/sess_123/messages/sync \
   -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -97,9 +95,9 @@ curl -X POST https://api.dari.dev/v1/sessions/sess_123/messages \
 </RequestExample>
 
 <ResponseExample>
-```json 202 Accepted
+```json 200 OK
 {
-  "id": "msg_123",
+  "id": "msg_124",
   "session_id": "sess_123",
   "status": "completed",
   "output": {
@@ -110,13 +108,6 @@ curl -X POST https://api.dari.dev/v1/sessions/sess_123/messages \
       }
     ]
   },
-  "files_changed": [
-    {
-      "path": "/output/reply.md",
-      "change": "created",
-      "size_bytes": 3274
-    }
-  ],
   "attempt": 1,
   "created_at": "2026-03-31T18:40:00Z",
   "completed_at": "2026-03-31T18:40:12Z"

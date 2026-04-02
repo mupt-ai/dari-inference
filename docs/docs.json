@@ -32,18 +32,13 @@
               "agents",
               "ci-publishing"
             ]
-          }
-        ]
-      },
-      {
-        "tab": "Concepts",
-        "groups": [
+          },
           {
-            "group": "Runtime Model",
+            "group": "Storage",
             "pages": [
-              "concepts/sessions",
-              "concepts/filesystem",
-              "concepts/architecture"
+              "connect-storage",
+              "connect-storage-gcp",
+              "connect-storage-s3"
             ]
           }
         ]
@@ -64,18 +59,16 @@
             "group": "Sessions",
             "pages": [
               "api-reference/endpoint/get-session",
-              "api-reference/endpoint/create-message",
-              "api-reference/endpoint/list-messages"
+              "api-reference/endpoint/send-message-async",
+              "api-reference/endpoint/send-message-sync",
+              "api-reference/endpoint/send-message-stream"
             ]
           },
           {
             "group": "Files",
             "pages": [
               "api-reference/endpoint/upload-file",
-              "api-reference/endpoint/list-session-files",
-              "api-reference/endpoint/write-session-file",
-              "api-reference/endpoint/get-session-file-content",
-              "api-reference/endpoint/get-message-files"
+              "api-reference/endpoint/list-session-files"
             ]
           }
         ]

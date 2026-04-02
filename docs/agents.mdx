@@ -65,11 +65,11 @@ Read [CI Publishing](/ci-publishing) for the GitHub Actions example.
 
 ## Related API endpoints
 
-The HTTP API exposes agent resources under `/deployments`:
+The HTTP API exposes agent resources under `/agents`:
 
-- `POST https://api.dari.dev/v1/deployments`
-- `GET https://api.dari.dev/v1/deployments/{deployment_id}`
-- `POST https://api.dari.dev/v1/deployments/{deployment_id}/redeploy`
-- `POST https://api.dari.dev/v1/deployments/{deployment_id}/sessions`
+- `POST https://api.dari.dev/v1/agents`
+- `GET https://api.dari.dev/v1/agents/{agent_id}`
+- `POST https://api.dari.dev/v1/agents/{agent_id}/versions`
+- `POST https://api.dari.dev/v1/agents/{agent_id}/sessions`
 
 Read [Create Agent](/api-reference/endpoint/create-agent), [Get Agent](/api-reference/endpoint/get-agent), and [Publish New Version](/api-reference/endpoint/publish-agent-version) for the endpoint-level reference.

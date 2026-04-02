@@ -24,7 +24,7 @@ Returns the current session state, including the session status, agent version, 
   Session ID.
 </ResponseField>
 
-<ResponseField name="deployment_id" type="string">
+<ResponseField name="agent_id" type="string">
   Agent ID.
 </ResponseField>
 
@@ -59,7 +59,7 @@ curl https://api.dari.dev/v1/sessions/sess_123 \
 ```json 200 OK
 {
   "id": "sess_123",
-  "deployment_id": "dep_123",
+  "agent_id": "agt_123",
   "status": "idle",
   "version_id": "ver_9",
   "last_message_id": "msg_123",

@@ -1,6 +1,6 @@
 ---
 title: "Get Agent"
-api: "GET https://api.dari.dev/v1/deployments/{deployment_id}"
+api: "GET https://api.dari.dev/v1/agents/{agent_id}"
 description: "Get agent metadata and current version information"
 ---
 
@@ -8,8 +8,8 @@ Returns agent metadata, including the stable agent URL and active agent version.
 
 ## Path Parameters
 
-<ParamField path="deployment_id" type="string" required>
-  Agent ID. This value is passed as `deployment_id` in the path.
+<ParamField path="agent_id" type="string" required>
+  Agent ID.
 </ParamField>
 
 ## Headers
@@ -28,7 +28,7 @@ Returns agent metadata, including the stable agent URL and active agent version.
   Agent name.
 </ResponseField>
 
-<ResponseField name="deployment_url" type="string">
+<ResponseField name="agent_url" type="string">
   Stable agent URL.
 </ResponseField>
 
@@ -42,7 +42,7 @@ Returns agent metadata, including the stable agent URL and active agent version.
 
 <RequestExample>
 ```bash cURL
-curl https://api.dari.dev/v1/deployments/dep_123 \
+curl https://api.dari.dev/v1/agents/agt_123 \
   -H "Authorization: Bearer $DARI_API_KEY"
 ```
 </RequestExample>
@@ -50,9 +50,9 @@ curl https://api.dari.dev/v1/deployments/dep_123 \
 <ResponseExample>
 ```json 200 OK
 {
-  "id": "dep_123",
+  "id": "agt_123",
   "name": "support-agent",
-  "deployment_url": "https://api.dari.dev/v1/deployments/dep_123",
+  "agent_url": "https://api.dari.dev/v1/agents/agt_123",
   "active_version_id": "ver_9",
   "created_at": "2026-03-31T18:20:00Z"
 }
