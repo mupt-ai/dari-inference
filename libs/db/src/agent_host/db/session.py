@@ -27,14 +27,11 @@ def build_async_engine(
 
 
 def build_async_session_factory(
-    settings: DbSettings | None = None, **kwargs: Any
+    bind: AsyncEngine, **kwargs: Any
 ) -> async_sessionmaker[AsyncSession]:
-    """Create an async session factory bound to the configured engine."""
-    bind = kwargs.pop("bind", None)
-    engine = bind or build_async_engine(settings)
-
+    """Create an async session factory bound to an existing engine."""
     session_kwargs = {
-        "bind": engine,
+        "bind": bind,
         "expire_on_commit": False,
         **kwargs,
     }
