@@ -11,6 +11,44 @@ This repository is the planning and implementation home for Agent Host.
 - Environments: `dev` and `prod`
 - Terraform root: `terraform/`
 
+## Code Layout
+
+- `services/api`
+  - the HTTP control-plane service
+  - owns request auth, routing, validation, API responses, and SSE streaming
+  - should start or signal background execution, not implement long-running execution inline
+- `services/worker`
+  - the background execution service
+  - owns Temporal workflows and activities
+  - should run session/message orchestration and sandbox-backed execution
+- `services/cli`
+  - the `dari` CLI
+  - owns manifest parsing, source packaging, and publish/deploy client flows
+
+- `libs/application`
+  - shared use-case layer called by both `api` and `worker`
+  - examples: create agent, publish version, create session, enqueue message, complete message
+- `libs/domain`
+  - core business rules and entities
+  - examples: agents, versions, sessions, messages, files, and their allowed state transitions
+- `libs/db`
+  - shared persistence layer
+  - owns database models, repositories, queries, engine/session setup, and Alembic migrations
+- `libs/contracts`
+  - schemas and payload shapes that cross boundaries
+  - examples: API request/response shapes, SSE event payloads, manifest schema, workflow/activity payloads
+- `libs/execution`
+  - runtime and integration layer for actually running work
+  - owns E2B integration, Python/TypeScript runtime bootstrap, SDK adapters, and bucket-backed workspace mount logic
+
+## Dependency Rules
+
+- `services/api` and `services/worker` should both call shared code in `libs/`, not duplicate business logic.
+- Do not make the worker call the API just to mutate platform state. Internal state changes should go through shared `application` and `db` code.
+- Put the canonical database schema and Alembic setup in `libs/db`, not in `services/api` or `services/worker`.
+- Keep provider-specific runtime code out of `api` and `worker`. It belongs in `libs/execution`.
+- Keep the public API provider-neutral even when the execution layer supports multiple SDK adapters.
+
 ## Working Rules
 
 - Prefer updating docs and infra definitions in this repo over making undocumented product or platform changes.

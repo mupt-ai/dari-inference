@@ -16,11 +16,14 @@ The core product promise:
 
 This document defines the initial implementation shape so engineering can start building without reopening core product decisions.
 
+The published user-facing contract lives in `docs/` and `README.md`. This plan should add implementation detail behind that contract, not expand or contradict it.
+
 ## Product Decisions
 
 - Product name: `Dari`
 - CLI name: `dari`
-- External doc: `README.md`
+- External product description: `README.md`
+- Published product and API spec: `docs/`
 - Internal implementation doc: `PLAN.md`
 - Deployment model: hosted control plane
 - Source flow: CLI-uploaded source snapshot
@@ -67,7 +70,7 @@ Initial supported sections:
 - `secrets`
 - `env`
 
-Future section:
+Post-v1 extension point, intentionally outside the current docs contract:
 
 - `browser`
 
@@ -108,7 +111,8 @@ Initial semantics:
 
 `File`
 
-- Represents an uploaded asset that can later be referenced in a message part
+- Represents either an uploaded asset for later message use or a file visible in the session workspace
+- Supports the session-first file model exposed by the public API
 - Is not tied to a single SDK provider
 
 `Execution`
@@ -189,6 +193,7 @@ Execution responsibilities:
 
 - Create and persist session state
 - Accept message requests
+- Queue new messages against the active session and process them in order
 - Persist message execution lifecycle
 - Coordinate retries
 - Dispatch sandbox execution
@@ -199,6 +204,7 @@ Session durability and active execution lifetime are intentionally different:
 - `session_id` is the durable public handle
 - Session state must be persisted in the platform database, not only in worker memory
 - At most one active execution handles a session while it is in use
+- New messages for an active session are queued and processed in order
 - Active execution can stop after idle timeout or explicit completion
 - A later message for a session with no active execution can start active execution again for the same `session_id`
 
@@ -319,7 +325,7 @@ Deliver:
 - Session creation
 - Multimodal message creation
 - File upload support for message attachments
-- Session filesystem browsing and path-based downloads
+- Session filesystem browsing by path
 - Polling-based session retrieval and message status retrieval
 - SSE event streaming for async message observation
 - Database-backed durable session execution
@@ -381,6 +387,8 @@ Potential follow-ons:
 - A session is tied to one agent version at creation time
 - A session continues to target that pinned version even if the agent publishes a newer version later
 - The platform stores canonical session state and message history
+- The session record should expose the pinned `version_id` plus `last_message_id` and `last_message_status` when present
+- If a session already has active execution, new messages are queued against that session and processed in order
 - A session remains addressable by the same `session_id` even if active execution stops and later restarts for it
 
 ### Message Behavior
@@ -388,15 +396,15 @@ Potential follow-ons:
 - A message is appended to one session
 - Sending a message supports two submission paths:
   - async send returns `202 Accepted` plus a created message handle
-  - sync send waits for a terminal message result
-- Async submission should return `Location` for the created message resource and `Retry-After` guidance for polling.
+  - sync send returns the terminal message record inline
+- Async submission should return `Location` for the created message resource and `Retry-After` guidance for polling
 - `GET /v1/sessions/{session_id}/messages/{message_id}` is the canonical status and result resource for a message.
 - `GET /v1/sessions/{session_id}/messages/{message_id}/events` should stream logs, output deltas, and terminal status for an existing message.
 - Event streaming is an observation path for an existing message, not a third submission mode.
 - A message may have multiple attempts according to retry policy
 - Message input supports typed parts, including text, file references, and image references
+- Message records should expose `id`, `session_id`, `status`, `attempt`, `created_at`, `completed_at`, and `output` when available
 - Final outputs should be stored as structured message output when possible
-- Each message should record which files were created, modified, or deleted during execution
 - Message status is the primary signal for whether a turn is done
 
 ### Retry Behavior
@@ -423,7 +431,8 @@ Potential follow-ons:
 - File references are provider-neutral
 - Images are represented as file-backed message parts, not a separate upload API
 - Sessions expose a filesystem view that clients can browse by path
-- Files can be written into a session workspace independently of sending a new message
+- The runtime may create or update files in the session workspace over time
+- Clients should treat the session filesystem as the source of truth rather than depending on per-message file diffs
 - The user-facing file model is the session filesystem rather than a separate artifact hierarchy
 
 ## Initial Acceptance Criteria
