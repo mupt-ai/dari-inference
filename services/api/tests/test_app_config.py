@@ -1,0 +1,36 @@
+from tests.helpers import build_settings, build_test_client
+
+
+def test_public_api_prefix_is_fixed_to_v1(monkeypatch) -> None:
+    monkeypatch.setenv("API_PREFIX", "/v2")
+
+    settings = build_settings(docs_enabled=True, openapi_enabled=True)
+
+    assert not hasattr(settings, "api_prefix")
+
+    with build_test_client(docs_enabled=True, openapi_enabled=True) as client:
+        v1_openapi_response = client.get("/v1/openapi.json")
+        v2_openapi_response = client.get("/v2/openapi.json")
+
+    assert v1_openapi_response.status_code == 200
+    assert v2_openapi_response.status_code == 404
+
+
+def test_docs_and_openapi_are_disabled_when_configured() -> None:
+    with build_test_client() as client:
+        docs_response = client.get("/docs")
+        openapi_response = client.get("/v1/openapi.json")
+
+    assert docs_response.status_code == 404
+    assert openapi_response.status_code == 404
+
+
+def test_docs_and_openapi_can_be_enabled_for_local_dev() -> None:
+    with build_test_client(docs_enabled=True, openapi_enabled=True) as client:
+        docs_response = client.get("/docs")
+        openapi_response = client.get("/v1/openapi.json")
+
+    assert docs_response.status_code == 200
+    assert "text/html" in docs_response.headers["content-type"]
+    assert openapi_response.status_code == 200
+    assert openapi_response.json()["info"]["title"] == "Dari API"

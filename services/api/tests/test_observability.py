@@ -1,0 +1,101 @@
+import logging
+from io import StringIO
+import json
+
+from fastapi import APIRouter
+from fastapi.testclient import TestClient
+from fastapi.responses import StreamingResponse
+
+from app.logging import JsonFormatter
+from tests.helpers import build_test_app, build_test_client
+
+
+def test_access_log_includes_request_id(caplog) -> None:
+    caplog.set_level(logging.INFO)
+
+    with build_test_client() as client:
+        response = client.get("/healthz", headers={"X-Request-Id": "req_access_log"})
+
+    assert response.status_code == 200
+
+    access_logs = [
+        record
+        for record in caplog.records
+        if record.name == "dari.api.access" and record.message == "request.completed"
+    ]
+    assert access_logs
+    assert getattr(access_logs[-1], "request_id", None) == "req_access_log"
+    assert getattr(access_logs[-1], "path", None) == "/healthz"
+    assert getattr(access_logs[-1], "status_code", None) == 200
+
+
+def test_unhandled_exceptions_are_logged_with_request_id(caplog) -> None:
+    app = build_test_app()
+    router = APIRouter()
+
+    @router.get("/boom")
+    async def boom() -> None:
+        raise RuntimeError("boom")
+
+    app.include_router(router)
+
+    caplog.set_level(logging.ERROR)
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.get("/boom", headers={"X-Request-Id": "req_boom"})
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Internal server error"
+    assert response.json()["request_id"] == "req_boom"
+
+    error_logs = [
+        record
+        for record in caplog.records
+        if record.name == "dari.api.errors"
+        and record.message == "request.unhandled_exception"
+    ]
+    assert error_logs
+    assert getattr(error_logs[-1], "request_id", None) == "req_boom"
+    assert getattr(error_logs[-1], "path", None) == "/boom"
+
+
+def test_request_id_middleware_supports_streaming_responses() -> None:
+    app = build_test_app()
+    router = APIRouter()
+
+    async def event_stream():
+        yield "data: hello\n\n"
+
+    @router.get("/stream")
+    async def stream() -> StreamingResponse:
+        return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+    app.include_router(router)
+
+    with TestClient(app) as client:
+        response = client.get("/stream", headers={"X-Request-Id": "req_stream"})
+
+    assert response.status_code == 200
+    assert response.headers["X-Request-Id"] == "req_stream"
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.text == "data: hello\n\n"
+
+
+def test_json_formatter_includes_severity() -> None:
+    logger = logging.getLogger("tests.logging")
+    stream = StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonFormatter())
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+
+    try:
+        logger.info("hello")
+    finally:
+        logger.removeHandler(handler)
+
+    payload = json.loads(stream.getvalue())
+    assert payload["severity"] == "INFO"
+    assert payload["level"] == "INFO"
+    assert payload["message"] == "hello"

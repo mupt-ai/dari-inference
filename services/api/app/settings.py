@@ -1,0 +1,74 @@
+"""Application settings for the Dari API service."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import AliasChoices, Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Typed application settings loaded from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        populate_by_name=True,
+    )
+
+    app_env: Literal["dev", "prod", "test"] = Field(
+        default="dev",
+        validation_alias=AliasChoices("APP_ENV", "DARI_APP_ENV"),
+    )
+    host: str = Field(
+        default="0.0.0.0",
+        validation_alias=AliasChoices("HOST", "DARI_HOST"),
+    )
+    port: int = Field(
+        default=8080,
+        validation_alias=AliasChoices("PORT", "DARI_PORT"),
+    )
+    log_level: str = Field(
+        default="INFO",
+        validation_alias=AliasChoices("LOG_LEVEL", "DARI_LOG_LEVEL"),
+    )
+    api_title: str = "Dari API"
+    api_version: str = "0.1.0"
+    docs_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("DOCS_ENABLED", "DARI_DOCS_ENABLED"),
+    )
+    openapi_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("OPENAPI_ENABLED", "DARI_OPENAPI_ENABLED"),
+    )
+    cors_allow_origins: list[str] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices(
+            "CORS_ALLOW_ORIGINS",
+            "DARI_CORS_ALLOW_ORIGINS",
+        ),
+    )
+    request_id_header: str = Field(
+        default="X-Request-Id",
+        validation_alias=AliasChoices("REQUEST_ID_HEADER", "DARI_REQUEST_ID_HEADER"),
+    )
+
+    @field_validator("cors_allow_origins", mode="before")
+    @classmethod
+    def parse_cors_allow_origins(cls, value: object) -> object:
+        """Support comma-separated origins from environment variables."""
+        if value in (None, "", []):
+            return []
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return a cached settings object for process-wide reuse."""
+    return Settings()
