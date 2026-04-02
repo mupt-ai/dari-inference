@@ -1,6 +1,6 @@
 ---
 title: "Messages"
-description: "How Dari models typed message input, retries, output, and per-turn status."
+description: "How Dari models typed message input, submission modes, event streaming, and per-turn status."
 icon: "comment-dots"
 ---
 
@@ -16,13 +16,27 @@ Messages accept ordered typed parts:
 
 File and image parts reference previously uploaded files by `file_id`.
 
-## Message lifecycle
+## Submission modes
 
-Every message send creates a message record under a session. The delivery mode changes how the HTTP request returns:
+Every message belongs to a session and creates one durable message record.
+
+Dari supports two submission modes:
 
 - `async` returns after the message is queued
 - `sync` waits for a terminal result
-- `stream` returns incremental output while the same message executes
+
+Async submission returns a message ID immediately. That message record becomes the canonical place to poll for status and final output.
+
+## Observing async execution
+
+After an async submission, clients can:
+
+- Poll the message record for status and final output
+- Attach to the message event stream for live logs, output deltas, and terminal status
+
+Streaming is an observation mode for an existing message, not a separate way to submit work.
+
+## Message lifecycle
 
 The message record then moves through one of these statuses:
 
@@ -31,7 +45,7 @@ The message record then moves through one of these statuses:
 - `completed`
 - `failed`
 
-If the session already has active execution, the new message signals that workflow. If the session is idle, the same `session_id` can start a new workflow for the new turn.
+If the session already has active execution, the new message is queued onto that session. If the session is idle, the same `session_id` can reactivate and process the new turn.
 
 ## Retries
 
@@ -50,6 +64,7 @@ Use the message record when you need per-turn execution details. Use the session
 
 - [Send Message Async](/api-reference/endpoint/send-message-async)
 - [Send Message Sync](/api-reference/endpoint/send-message-sync)
-- [Send Message Stream](/api-reference/endpoint/send-message-stream)
+- [Get Message](/api-reference/endpoint/get-message)
+- [Stream Message Events](/api-reference/endpoint/stream-message-events)
 - [Get Session](/api-reference/endpoint/get-session)
 - [Upload File](/api-reference/endpoint/upload-file)

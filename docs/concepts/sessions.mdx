@@ -11,7 +11,7 @@ A session remains addressable by the same `session_id` across multiple turns.
 That gives clients a stable handle for:
 
 - Sending new messages
-- Checking current status
+- Reading the latest session record
 - Inspecting prior message history
 - Browsing the session workspace
 
@@ -24,28 +24,18 @@ Each session can contain:
 - Multiple messages
 - Uploaded files
 - Workspace files created over time
-- Status for both the session and its messages
+- Message history and latest message references
 
-## Workflow lifetime
+## Active execution
 
-Session durability and workflow lifetime are intentionally different.
+Session durability and active execution lifetime are intentionally different.
 
 - The same `session_id` stays valid across multiple turns.
-- One Temporal workflow can own the session while it is active.
-- That workflow can close after idle time or terminal completion.
-- A later message can start a new workflow for the same `session_id`.
+- At most one active execution handles the session while it is active.
+- That execution can stop after idle time or terminal completion.
+- A later message can reactivate the same `session_id`.
 
-## Session and message status
-
-The API returns `session.status` and `message.status`.
-
-Session statuses include:
-
-- `active`
-- `idle`
-- `completed`
-- `failed`
-- `expired`
+## Tracking progress
 
 Message statuses include:
 
@@ -54,7 +44,7 @@ Message statuses include:
 - `completed`
 - `failed`
 
-Use `message.status` to track the progress of a specific turn. Use `session.status` to determine whether the session is still active.
+Use `message.status` to track the progress of a specific turn. Use the session record for pinned version and latest message metadata.
 
 ## Agent version behavior
 

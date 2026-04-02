@@ -18,7 +18,7 @@ Publishing is CLI-first:
 
 1. Run `dari deploy` from a local checkout or CI workspace
 2. The CLI uploads your code and manifest-derived config
-3. Dari publishes a new agent version
+3. Dari calls `POST /v1/agents` for a first publish or `POST /v1/agents/{agent_id}/versions` for a later publish
 4. The stable agent URL continues pointing at the active version
 
 ## What controls an agent

@@ -1,0 +1,83 @@
+---
+title: "Get Message"
+api: "GET https://api.dari.dev/v1/sessions/{session_id}/messages/{message_id}"
+description: "Get the current state of a message"
+---
+
+Returns the current message record, including status, attempts, and terminal output when available.
+
+This is the canonical polling resource for async message execution.
+
+## Path Parameters
+
+<ParamField path="session_id" type="string" required>
+  Session ID.
+</ParamField>
+
+<ParamField path="message_id" type="string" required>
+  Message ID.
+</ParamField>
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token using your Dari API key.
+</ParamField>
+
+## Response Fields
+
+<ResponseField name="id" type="string">
+  Message ID.
+</ResponseField>
+
+<ResponseField name="session_id" type="string">
+  Session ID.
+</ResponseField>
+
+<ResponseField name="status" type="string">
+  Current message status: `queued`, `running`, `completed`, or `failed`.
+</ResponseField>
+
+<ResponseField name="attempt" type="integer">
+  Current attempt count.
+</ResponseField>
+
+<ResponseField name="output" type="object">
+  Structured output when available. Null while the message is still running.
+</ResponseField>
+
+<ResponseField name="created_at" type="string">
+  ISO 8601 creation timestamp.
+</ResponseField>
+
+<ResponseField name="completed_at" type="string">
+  ISO 8601 completion timestamp. Null until the message reaches a terminal state.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl https://api.dari.dev/v1/sessions/sess_123/messages/msg_123 \
+  -H "Authorization: Bearer $DARI_API_KEY"
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 OK
+{
+  "id": "msg_123",
+  "session_id": "sess_123",
+  "status": "completed",
+  "attempt": 1,
+  "output": {
+    "parts": [
+      {
+        "type": "text",
+        "text": "Here is a draft response for the customer..."
+      }
+    ]
+  },
+  "created_at": "2026-03-31T18:40:00Z",
+  "completed_at": "2026-03-31T18:40:12Z"
+}
+```
+</ResponseExample>
