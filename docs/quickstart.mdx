@@ -25,9 +25,8 @@ The examples below assume:
 
 Create `dari.yml` at the repo root.
 
-Example TypeScript repo:
-
-```yaml
+<CodeGroup>
+```yaml TypeScript
 name: support-agent
 sdk: opencode
 entrypoint: src/agent.ts:agent
@@ -48,9 +47,7 @@ env:
   APP_ENV: production
 ```
 
-Example Python repo:
-
-```yaml
+```yaml Python
 name: support-agent
 sdk: openai-agents
 entrypoint: agent.py:agent
@@ -70,6 +67,7 @@ secrets:
 env:
   APP_ENV: production
 ```
+</CodeGroup>
 
 `timeout_seconds` is the maximum runtime for one message execution. It is not the lifetime of the session. If a turn times out, the session can still receive later messages.
 

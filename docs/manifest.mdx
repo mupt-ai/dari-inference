@@ -8,9 +8,8 @@ Every publishable repo declares its runtime contract in a repo-root manifest nam
 
 ## Example
 
-TypeScript repo:
-
-```yaml
+<CodeGroup>
+```yaml TypeScript
 name: support-agent
 sdk: opencode
 entrypoint: src/agent.ts:agent
@@ -31,9 +30,7 @@ env:
   APP_ENV: production
 ```
 
-Python repo:
-
-```yaml
+```yaml Python
 name: support-agent
 sdk: openai-agents
 entrypoint: agent.py:agent
@@ -53,6 +50,7 @@ secrets:
 env:
   APP_ENV: production
 ```
+</CodeGroup>
 
 ## Required fields
 
