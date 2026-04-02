@@ -1,8 +1,8 @@
-# Agent Host Implementation Plan
+# Dari Implementation Plan
 
 ## Summary
 
-Agent Host is a hosted platform for deploying and operating long-running agent repos. It starts with Python support for Claude Agent SDK and OpenAI Agents SDK.
+Dari is a hosted platform for deploying and operating long-running agent repos. It starts with Python and TypeScript support for Claude Agent SDK, OpenAI Agents SDK, and OpenCode.
 
 The core product promise:
 
@@ -18,16 +18,17 @@ This document defines the initial implementation shape so engineering can start 
 
 ## Product Decisions
 
-- Product name: `Agent Host`
+- Product name: `Dari`
 - CLI name: `dari`
 - External doc: `README.md`
 - Internal implementation doc: `PLAN.md`
 - Deployment model: hosted control plane
 - Source flow: CLI-uploaded source snapshot
-- Runtime support in v1: Python
+- Runtime support in v1: Python and TypeScript
 - SDKs in v1:
   - Claude Agent SDK
   - OpenAI Agents SDK
+  - OpenCode
 - Execution substrate: E2B
 - Durable orchestration: Temporal
 - Public API model:
@@ -49,7 +50,7 @@ This document defines the initial implementation shape so engineering can start 
 
 ### Manifest
 
-The repo-root manifest is `agent-host.yaml`.
+The repo-root manifest is `dari.yml`.
 
 Initial required fields:
 
@@ -62,16 +63,19 @@ Initial supported sections:
 - `runtime`
 - `retries`
 - `secrets`
-- `browser`
 - `env`
+
+Future section:
+
+- `browser`
 
 Initial semantics:
 
 - `sdk` selects the adapter layer
-- `entrypoint` identifies the Python object to invoke
+- `entrypoint` identifies the Python object or TypeScript export to invoke
 - `secrets` references platform-managed secret names, not inline values
-- `browser.enabled: true` requests browser provisioning through Hyperbrowser
-- Browser connection details are injected into the E2B sandbox as an environment variable
+- A future `browser.enabled: true` setting can request browser provisioning through Hyperbrowser
+- Browser connection details would be injected into the E2B sandbox as an environment variable
 
 ### Resources
 
@@ -148,7 +152,7 @@ Responsibilities:
 
 Responsibilities:
 
-- Read `agent-host.yaml` from the repo root
+- Read `dari.yml` from the repo root
 - Validate and package a source snapshot from a local checkout or CI workspace
 - Upload source and agent publish parameters to the control plane
 - Support manual create-agent and publish-version flows
@@ -159,7 +163,7 @@ Responsibilities:
 Responsibilities:
 
 - Accept an uploaded source snapshot
-- Parse and validate `agent-host.yaml`
+- Parse and validate `dari.yml`
 - Produce an immutable agent version
 - Prepare runtime metadata for execution workers
 
@@ -176,7 +180,7 @@ Responsibilities:
 
 ### Temporal Workflows
 
-Temporal is the source of truth for durable session execution state.
+The platform database is the source of truth for durable session state. Temporal orchestrates active session execution.
 
 Workflow responsibilities:
 
@@ -192,7 +196,7 @@ Session durability and workflow lifetime are intentionally different:
 - `session_id` is the durable public handle
 - Session state must be persisted in the platform database, not only in workflow memory
 - A Temporal workflow may own a session while it is active, then close after idle timeout or explicit completion
-- Long-lived active sessions should use `ContinueAsNew` to keep event history bounded
+- `ContinueAsNew` is not required in the initial implementation
 - A later message for an idle session can start or resume Temporal execution for the same `session_id`
 
 Suggested initial statuses:
@@ -250,7 +254,7 @@ Provider choices:
 
 Onboarding model:
 
-- v1 uses manual customer cloud setup plus stored connection metadata in Agent Host.
+- v1 uses manual customer cloud setup plus stored connection metadata in Dari.
 - The customer shares:
   - provider
   - bucket
@@ -261,12 +265,12 @@ Onboarding model:
 Production access model:
 
 - GCS:
-  - Agent Host publishes one Google service account per environment.
+  - Dari publishes one Google service account per environment.
   - The customer grants that principal access to a dedicated bucket or a smaller scoped storage boundary when available.
   - `roles/storage.objectUser` is the default read/write role for a session workspace.
   - If CMEK is used, the customer must also grant access to the relevant KMS key.
 - S3:
-  - Agent Host publishes one AWS caller principal per environment and an external ID.
+  - Dari publishes one AWS caller principal per environment and an external ID.
   - The customer creates a cross-account IAM role trusted by that principal.
   - The permissions policy is scoped to the bucket and base prefix only.
   - If SSE-KMS is used, the customer must also grant access to the relevant KMS key.
@@ -279,10 +283,11 @@ Operational caveats:
 
 ### SDK Adapters
 
-Two adapter implementations are needed first:
+Three adapter implementations are needed first:
 
 - Claude Agent SDK adapter
 - OpenAI Agents SDK adapter
+- OpenCode adapter
 
 Responsibilities:
 
@@ -296,7 +301,7 @@ The platform should not expose separate public APIs per provider.
 
 This is post-MVP but should be designed now to avoid interface churn.
 
-When `browser.enabled` is set:
+When a future `browser.enabled` setting is added:
 
 - Provision a Hyperbrowser session before sandbox execution
 - Inject the CDP URL into the sandbox environment
@@ -324,6 +329,7 @@ Deliver:
 - E2B sandbox execution per message attempt
 - OpenAI Agents SDK adapter
 - Claude Agent SDK adapter
+- OpenCode adapter
 - Secret injection
 - Log capture
 - Manifest-configured retries
@@ -334,7 +340,7 @@ Out of scope for this phase:
 - Hyperbrowser provisioning
 - Webhooks
 - UI-heavy operations
-- Non-Python runtimes
+- Additional runtimes beyond Python and TypeScript
 
 ### Phase 2: Browser Provisioning
 
@@ -407,7 +413,7 @@ Potential follow-ons:
 - Idle sessions should not require an always-open workflow
 - Idle timeout or retention policy may transition a session to `expired`
 - Explicit close transitions a session to `completed`
-- Long-running active sessions should rotate with `ContinueAsNew`
+- `ContinueAsNew` is not required in the initial implementation
 
 ### Secrets Behavior
 
@@ -428,7 +434,7 @@ Potential follow-ons:
 
 ### README Acceptance
 
-- A developer can understand what Agent Host is in under five minutes
+- A developer can understand what Dari is in under five minutes
 - The README clearly separates current scope from planned scope
 - The README includes one manifest example and one session/message API example
 
@@ -436,14 +442,15 @@ Potential follow-ons:
 
 1. A Python OpenAI Agents repo can be deployed with `dari` from a local checkout and used to create a durable session through a stable agent URL.
 2. A Python Claude Agent SDK repo can be deployed with `dari` from a local checkout and invoked through the same public session/message model.
-3. A second message sent to the same session continues the same durable conversation state.
-4. A message can include uploaded file and image references.
-5. A failing message retries according to manifest policy and exposes attempt count.
-6. Logs and session files are available after sandbox completion.
-7. Publishing a new source snapshot does not change the stable agent URL.
-8. A session created before a newer publish remains pinned to its original version.
-9. Running `dari deploy` from GitHub Actions on push creates a new version through the same publish path as local CLI usage.
-10. An idle session remains resumable by `session_id` even if the prior Temporal workflow execution has already closed.
+3. A TypeScript OpenCode repo can be deployed with `dari` from a local checkout and invoked through the same public session/message model.
+4. A second message sent to the same session continues the same durable conversation state.
+5. A message can include uploaded file and image references.
+6. A failing message retries according to manifest policy and exposes attempt count.
+7. Logs and session files are available after sandbox completion.
+8. Publishing a new source snapshot does not change the stable agent URL.
+9. A session created before a newer publish remains pinned to its original version.
+10. Running `dari deploy` from GitHub Actions on push creates a new version through the same publish path as local CLI usage.
+11. An idle session remains resumable by `session_id` even if the prior Temporal workflow execution has already closed.
 
 ## Open Items Intentionally Deferred
 

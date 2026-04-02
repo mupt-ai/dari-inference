@@ -1,0 +1,69 @@
+---
+title: "API Overview"
+description: "How authentication, resources, and message delivery modes work in the Dari API."
+icon: "brackets-curly"
+---
+
+Use the Dari API to create agents, start durable sessions, send messages, and inspect session files.
+
+## Base URL
+
+All endpoints are rooted at:
+
+```text
+https://api.dari.dev/v1
+```
+
+## Authentication
+
+Send your API key in the `Authorization` header on every request:
+
+```http
+Authorization: Bearer $DARI_API_KEY
+```
+
+Read [Authentication](/authentication) for the full auth guide.
+
+## Core resources
+
+<CardGroup cols={2}>
+  <Card title="Agents" icon="box">
+    Hosted agent definitions with a stable URL and version history.
+  </Card>
+  <Card title="Sessions" icon="play">
+    Durable conversations or tasks pinned to the agent version active at creation time.
+  </Card>
+  <Card title="Messages" icon="comment-dots">
+    Per-turn inputs and outputs for a session.
+  </Card>
+  <Card title="Files" icon="folder">
+    Uploaded assets and session workspace files.
+  </Card>
+</CardGroup>
+
+## Choose a message mode
+
+All three message endpoints create a message record under the same session. They differ only in how the HTTP request returns:
+
+- `async`: returns after the message is accepted and queued
+- `sync`: waits for a terminal message result
+- `stream`: returns incremental output over the same request
+
+Read [Send Message Async](/api-reference/endpoint/send-message-async), [Send Message Sync](/api-reference/endpoint/send-message-sync), and [Send Message Stream](/api-reference/endpoint/send-message-stream) for the request and response details.
+
+## Common flow
+
+1. Create or publish an agent.
+2. Create a session from that agent.
+3. Upload any files you want to reference in a message.
+4. Send a message to the session.
+5. Poll the session or inspect the session filesystem as needed.
+
+## Start with these endpoints
+
+- [Create Agent](/api-reference/endpoint/create-agent)
+- [Publish New Version](/api-reference/endpoint/publish-agent-version)
+- [Create Session](/api-reference/endpoint/create-session)
+- [Send Message Sync](/api-reference/endpoint/send-message-sync)
+- [Upload File](/api-reference/endpoint/upload-file)
+- [List Session Files](/api-reference/endpoint/list-session-files)

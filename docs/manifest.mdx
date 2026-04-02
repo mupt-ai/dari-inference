@@ -77,6 +77,12 @@ env:
 
 `sdk` selects the SDK integration for the agent. The public API remains the same across supported SDKs.
 
+Current values:
+
+- `openai-agents`
+- `claude-agent-sdk`
+- `opencode`
+
 ### `entrypoint`
 
 `entrypoint` identifies the entrypoint the runtime should invoke. Keep it stable across publishes unless you are intentionally changing agent behavior.
@@ -92,8 +98,6 @@ Use `runtime` for execution settings. Representative values include:
 `timeout_seconds` is the maximum runtime for a single message execution. It does not limit the lifetime of the session itself.
 
 If a message reaches `timeout_seconds`, that turn stops and returns a terminal message status. The session remains addressable and can accept later messages unless it has been explicitly completed or expired.
-
-After a timeout or a long idle period, the next message may run on a freshly started runtime, so that turn can include cold-start latency.
 
 ### `retries`
 

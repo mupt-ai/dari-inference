@@ -1,8 +1,10 @@
 ---
-title: "Architecture"
-description: "The user-facing model behind agents, sessions, messages, and files."
+title: "Core Concepts"
+description: "The user-facing model behind agents, sessions, messages, and files in Dari."
 icon: "building"
 ---
+
+Dari exposes a small public model: publish an agent, create a durable session from that agent, send messages into the session, and inspect the resulting files and outputs.
 
 ## Product model
 
@@ -29,7 +31,6 @@ Messages give you:
 - Text, file, and image inputs
 - Status tracking for each turn
 - Structured outputs when available
-- Per-message file change tracking
 
 ### Files
 
@@ -39,9 +40,18 @@ Files give you:
 - A session workspace that can be browsed by path
 - A consistent file model across inputs and outputs
 
+## How the pieces fit together
+
+1. Publish a repo to create or update an agent.
+2. Create a session from that agent's active version.
+3. Send one or more messages to the session.
+4. Inspect message output, session state, and session files as work completes.
+
 ## Design defaults
 
-- Sessions are durable
-- Sessions stay on the agent version they started with
-- The session filesystem is the user-facing file surface
-- Polling is the supported async model
+- Session state lives in the platform database.
+- Temporal orchestrates one active workflow per session while that session is in use.
+- New messages signal the active workflow when it exists.
+- Idle workflows can close and later messages can start a new workflow for the same `session_id`.
+- Sessions stay on the agent version they started with.
+- The session filesystem is the user-facing file surface.
