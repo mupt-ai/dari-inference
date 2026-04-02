@@ -101,9 +101,11 @@ Example permissions policy for read and write session storage:
 }
 ```
 
+<Info>
 If you want a read-only bucket-backed workspace, remove the write and delete actions.
 
 If the bucket uses SSE-KMS, also grant the role access to the relevant KMS key.
+</Info>
 
 ## 4. Register the connection with Dari
 

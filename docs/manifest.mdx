@@ -93,9 +93,11 @@ Use `runtime` for execution settings. Representative values include:
 - `version`
 - `timeout_seconds`
 
+<Note>
 `timeout_seconds` is the maximum runtime for a single message execution. It does not limit the lifetime of the session itself.
 
 If a message reaches `timeout_seconds`, that turn stops and returns a terminal message status. The session remains addressable and can accept later messages unless it has been explicitly completed or expired.
+</Note>
 
 ### `retries`
 

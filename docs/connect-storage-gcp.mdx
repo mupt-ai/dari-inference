@@ -42,25 +42,25 @@ Recommended role for read and write session storage:
 
 - `roles/storage.objectUser`
 
-Bucket-level example:
-
-```bash
+<CodeGroup>
+```bash Bucket
 gcloud storage buckets add-iam-policy-binding gs://BUCKET_NAME \
   --member="serviceAccount:DARI_SERVICE_ACCOUNT_EMAIL" \
   --role="roles/storage.objectUser"
 ```
 
-Managed-folder example:
-
-```bash
+```bash Managed Folder
 gcloud storage managed-folders add-iam-policy-binding gs://BUCKET_NAME/BASE_PREFIX/ \
   --member="serviceAccount:DARI_SERVICE_ACCOUNT_EMAIL" \
   --role="roles/storage.objectUser"
 ```
+</CodeGroup>
 
+<Info>
 If you want a read-only bucket-backed workspace, use `roles/storage.objectViewer` instead.
 
 If the bucket uses CMEK, also grant the same principal access to the relevant Cloud KMS key.
+</Info>
 
 ## 3. Register the connection with Dari
 
