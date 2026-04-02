@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: agent_host
+      POSTGRES_USER: agent_host_app
+      POSTGRES_PASSWORD: agent_host_dev
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agent_host_app -d agent_host"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - agent-host-postgres-data:/var/lib/postgresql/data
+
+volumes:
+  agent-host-postgres-data:

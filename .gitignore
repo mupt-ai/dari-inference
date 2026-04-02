@@ -11,3 +11,7 @@ override.tf.json
 .codex/
 .mcp.json
 node_modules/
+.venv/
+.pytest_cache/
+__pycache__/
+*.egg-info/
