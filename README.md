@@ -20,7 +20,7 @@ Full docs live at `https://dari.dev`.
 
 1. Add `dari.yml` at the repo root.
 2. Run `dari deploy` from a local checkout or CI workspace.
-3. Dari uploads your source code and agent config.
+3. The CLI uploads your source code and manifest-derived config.
 4. The platform publishes a new agent version.
 5. Clients create a session from the agent's stable URL.
 6. Clients send text, file, and image inputs into that session.
@@ -130,9 +130,9 @@ Dari manages runtime concerns that normally require extra infrastructure:
 - Secrets are stored in the platform and injected at execution time
 - Logs are attached to session activity for inspection and debugging
 - Clients can browse the session filesystem by path
-- Files can be written into a session workspace over time
+- Files written by the runtime remain available in the session workspace over time
 - Optional bucket-backed workspace mounts can expose a customer-approved GCS or S3 session prefix inside the session workspace
-- Each message records which files were created, modified, or deleted
+- The session workspace is the canonical place to inspect generated files
 - Retry policy is configured in the manifest and applied by the platform
 
 ## Repository

@@ -13,6 +13,14 @@ This quickstart walks through the core Dari flow:
 5. Send a message
 6. Inspect session state and file output
 
+## Before you begin
+
+The examples below assume:
+
+- `dari` is installed
+- `DARI_API_KEY` is set in your shell
+- you have a Python or TypeScript repo ready to publish
+
 ## 1. Add `dari.yml`
 
 Create `dari.yml` at the repo root.
@@ -63,7 +71,7 @@ env:
   APP_ENV: production
 ```
 
-`timeout_seconds` is the maximum runtime for one message execution. It is not the lifetime of the session. If a turn times out, the session can still receive later messages, and a later turn may incur a cold start.
+`timeout_seconds` is the maximum runtime for one message execution. It is not the lifetime of the session. If a turn times out, the session can still receive later messages.
 
 ## 2. Publish with `dari`
 
@@ -178,9 +186,8 @@ Example response:
 ## Next steps
 
 - Read [Authentication](/authentication) for the API key model
-- Read [Manifest Reference](/manifest) for the repo contract
+- Read [Core Concepts](/concepts/architecture) for the agent, session, and message model
+- Read [Manifest Reference](/manifest) for the full `dari.yml` contract
+- Read [Agents and Versions](/agents) for publishing behavior
+- Read [API Overview](/api-reference/overview) for endpoint layout and delivery modes
 - Read [Storage Overview](/connect-storage) to mount a customer-approved GCS or S3 prefix into a session workspace
-- Read [Agents](/agents) for the agent/version model
-- Read [Create Session](/api-reference/endpoint/create-session) for the session endpoint
-- Read [Send Message Async](/api-reference/endpoint/send-message-async), [Send Message Sync](/api-reference/endpoint/send-message-sync), and [Send Message Stream](/api-reference/endpoint/send-message-stream) for the message delivery options
-- Read [Upload File](/api-reference/endpoint/upload-file) and [List Session Files](/api-reference/endpoint/list-session-files) for file handling

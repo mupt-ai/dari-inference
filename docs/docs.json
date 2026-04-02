@@ -9,13 +9,13 @@
   },
   "favicon": "/favicon.svg",
   "logo": {
-    "light": "/logo/dark.svg",
+    "light": "/logo/light.svg",
     "dark": "/logo/dark.svg"
   },
   "navigation": {
     "tabs": [
       {
-        "tab": "Guides",
+        "tab": "Documentation",
         "groups": [
           {
             "group": "Start Here",
@@ -26,7 +26,16 @@
             ]
           },
           {
-            "group": "Agents",
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/architecture",
+              "concepts/sessions",
+              "concepts/messages",
+              "concepts/filesystem"
+            ]
+          },
+          {
+            "group": "Deploying Agents",
             "pages": [
               "manifest",
               "agents",
@@ -47,17 +56,23 @@
         "tab": "API Reference",
         "groups": [
           {
+            "group": "Overview",
+            "pages": [
+              "api-reference/overview"
+            ]
+          },
+          {
             "group": "Agents",
             "pages": [
               "api-reference/endpoint/create-agent",
               "api-reference/endpoint/get-agent",
-              "api-reference/endpoint/publish-agent-version",
-              "api-reference/endpoint/create-session"
+              "api-reference/endpoint/publish-agent-version"
             ]
           },
           {
             "group": "Sessions",
             "pages": [
+              "api-reference/endpoint/create-session",
               "api-reference/endpoint/get-session",
               "api-reference/endpoint/send-message-async",
               "api-reference/endpoint/send-message-sync",

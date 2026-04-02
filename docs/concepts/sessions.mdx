@@ -26,6 +26,15 @@ Each session can contain:
 - Workspace files created over time
 - Status for both the session and its messages
 
+## Workflow lifetime
+
+Session durability and workflow lifetime are intentionally different.
+
+- The same `session_id` stays valid across multiple turns.
+- One Temporal workflow can own the session while it is active.
+- That workflow can close after idle time or terminal completion.
+- A later message can start a new workflow for the same `session_id`.
+
 ## Session and message status
 
 The API returns `session.status` and `message.status`.

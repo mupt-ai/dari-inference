@@ -11,9 +11,8 @@ Think of the session workspace as the durable file surface for a conversation or
 Clients can:
 
 - Upload reusable assets before sending a message
-- Write files directly into the session workspace
 - Browse files by path
-- Download file content by path
+- Inspect the files the runtime created over time
 
 ## Why the model is session-first
 
@@ -39,6 +38,4 @@ Read [Storage Overview](/connect-storage) for the production access model and cl
 
 ## File changes
 
-File writes are reflected in the session workspace directly.
-
-For now, clients should treat the session filesystem as the source of truth and inspect paths in the workspace rather than relying on per-message file diffs.
+File writes are reflected in the session workspace directly. Clients should treat the session filesystem as the source of truth and inspect paths in the workspace rather than relying on per-message file diffs.

@@ -1,6 +1,6 @@
 ---
 title: "Introduction"
-description: "Publish Python and TypeScript agent repos and operate them through durable sessions on Dari."
+description: "Publish Python and TypeScript agent repos to Dari and operate them through durable sessions."
 icon: "flag-checkered"
 ---
 
@@ -54,19 +54,31 @@ The public API is provider-neutral. You publish one repo, create sessions, and s
 
 1. Add `dari.yml` to the repo root.
 2. Run `dari deploy` from a local checkout or CI workspace.
-3. Dari uploads your source code and agent config.
+3. The CLI uploads your source code and manifest-derived config.
 4. The platform publishes a new agent version.
 5. Create a session from the agent's stable URL.
 6. Send text, file, and image inputs into that session.
 7. Poll for session state and message state, inspect logs, and browse session files.
 
-## Next steps
+## Choose a path
 
-<CardGroup cols={2}>
+<CardGroup cols={3}>
   <Card title="Quickstart" icon="rocket" href="/quickstart">
     Publish your first agent, create a session, and send a message.
   </Card>
+  <Card title="Core Concepts" icon="building" href="/concepts/architecture">
+    Learn how agents, sessions, messages, and files fit together.
+  </Card>
   <Card title="Authentication" icon="key" href="/authentication">
     Learn how to authenticate requests to `api.dari.dev`.
+  </Card>
+  <Card title="Manifest Reference" icon="file-code" href="/manifest">
+    See the full `dari.yml` contract.
+  </Card>
+  <Card title="Agents and Versions" icon="box" href="/agents">
+    Understand publishing, versioning, and stable agent URLs.
+  </Card>
+  <Card title="API Overview" icon="brackets-curly" href="/api-reference/overview">
+    Jump into the HTTP API structure and delivery modes.
   </Card>
 </CardGroup>
