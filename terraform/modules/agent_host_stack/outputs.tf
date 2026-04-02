@@ -33,9 +33,19 @@ output "cloud_sql_database_name" {
   value       = google_sql_database.app.name
 }
 
+output "cloud_sql_user_name" {
+  description = "Application database user name."
+  value       = google_sql_user.app.name
+}
+
 output "app_data_bucket_name" {
   description = "GCS bucket for source bundles, uploads, and artifacts."
   value       = google_storage_bucket.app_data.name
+}
+
+output "database_password_secret_name" {
+  description = "Secret Manager secret containing the database password."
+  value       = google_secret_manager_secret.database_password.secret_id
 }
 
 output "runtime_service_account_email" {
@@ -45,5 +55,8 @@ output "runtime_service_account_email" {
 
 output "secret_names" {
   description = "Secret Manager secret container names created by the stack."
-  value       = [for secret in google_secret_manager_secret.runtime : secret.secret_id]
+  value = sort(concat(
+    [for secret in google_secret_manager_secret.runtime : secret.secret_id],
+    [google_secret_manager_secret.database_password.secret_id],
+  ))
 }
