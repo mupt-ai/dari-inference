@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.logging import bind_request_id, reset_request_id
+
+_REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
 class RequestIdMiddleware:
@@ -24,9 +27,11 @@ class RequestIdMiddleware:
             return
 
         headers = dict(scope.get("headers", []))
+        raw_request_id = headers.get(self._header_name_lower, b"").decode("latin-1")
         request_id = (
-            headers.get(self._header_name_lower, b"").decode("latin-1")
-            or f"req_{uuid.uuid4().hex}"
+            raw_request_id
+            if raw_request_id and _REQUEST_ID_PATTERN.fullmatch(raw_request_id)
+            else f"req_{uuid.uuid4().hex}"
         )
         scope.setdefault("state", {})["request_id"] = request_id
 
