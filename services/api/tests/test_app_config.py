@@ -168,3 +168,4 @@ def test_cors_middleware_uses_configured_origins() -> None:
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "https://app.example.com"
     assert "X-Request-Id" in response.headers["access-control-expose-headers"]
+    assert "access-control-allow-credentials" not in response.headers
