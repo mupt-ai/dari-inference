@@ -172,7 +172,9 @@ class Version(Base):
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     agent_id: Mapped[str] = mapped_column(
         Text,
-        ForeignKey("agents.id", name="fk_versions_agent_id_agents", ondelete="RESTRICT"),
+        ForeignKey(
+            "agents.id", name="fk_versions_agent_id_agents", ondelete="RESTRICT"
+        ),
         nullable=False,
         index=True,
     )
@@ -231,13 +233,17 @@ class Session(Base):
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     agent_id: Mapped[str] = mapped_column(
         Text,
-        ForeignKey("agents.id", name="fk_sessions_agent_id_agents", ondelete="RESTRICT"),
+        ForeignKey(
+            "agents.id", name="fk_sessions_agent_id_agents", ondelete="RESTRICT"
+        ),
         nullable=False,
         index=True,
     )
     version_id: Mapped[str] = mapped_column(
         Text,
-        ForeignKey("versions.id", name="fk_sessions_version_id_versions", ondelete="RESTRICT"),
+        ForeignKey(
+            "versions.id", name="fk_sessions_version_id_versions", ondelete="RESTRICT"
+        ),
         nullable=False,
         index=True,
     )
@@ -294,7 +300,9 @@ class Message(Base):
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     session_id: Mapped[str] = mapped_column(
         Text,
-        ForeignKey("sessions.id", name="fk_messages_session_id_sessions", ondelete="RESTRICT"),
+        ForeignKey(
+            "sessions.id", name="fk_messages_session_id_sessions", ondelete="RESTRICT"
+        ),
         nullable=False,
     )
     parts: Mapped[list[dict[str, Any]]] = mapped_column(JSON_TYPE, nullable=False)

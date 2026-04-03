@@ -31,9 +31,7 @@ def test_build_source_snapshot_archive_is_deterministic_and_git_aware(
     subprocess.run(
         ["git", "config", "user.email", "test@example.com"], cwd=repo, check=True
     )
-    subprocess.run(
-        ["git", "config", "user.name", "Test User"], cwd=repo, check=True
-    )
+    subprocess.run(["git", "config", "user.name", "Test User"], cwd=repo, check=True)
     (repo / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
     (repo / "dari.yml").write_text("name: support-agent\n", encoding="utf-8")
     (repo / "agent.py").write_text("print('hello')\n", encoding="utf-8")
@@ -126,6 +124,5 @@ def test_detect_source_snapshot_origin_prefers_ci_when_environment_marks_it() ->
         is SourceSnapshotOrigin.CI
     )
     assert (
-        detect_source_snapshot_origin({"CI": "false"})
-        is SourceSnapshotOrigin.LOCAL_CLI
+        detect_source_snapshot_origin({"CI": "false"}) is SourceSnapshotOrigin.LOCAL_CLI
     )

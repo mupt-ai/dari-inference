@@ -57,7 +57,9 @@ def test_cors_preflight_includes_request_id_and_access_log(caplog) -> None:
     assert getattr(access_logs[-1], "method", None) == "OPTIONS"
     assert getattr(access_logs[-1], "path", None) == "/healthz"
     assert getattr(access_logs[-1], "status_code", None) == 200
-    assert getattr(access_logs[-1], "request_id", None) == response.headers["X-Request-Id"]
+    assert (
+        getattr(access_logs[-1], "request_id", None) == response.headers["X-Request-Id"]
+    )
 
 
 def test_unhandled_exceptions_are_logged_with_request_id(caplog) -> None:
