@@ -117,3 +117,21 @@ def test_json_formatter_excludes_asyncio_task_name() -> None:
 
     payload = json.loads(formatter.format(record))
     assert "taskName" not in payload
+
+
+def test_json_formatter_excludes_uvicorn_color_message() -> None:
+    formatter = JsonFormatter()
+    record = logging.LogRecord(
+        name="uvicorn.error",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=0,
+        msg="Started server process [12345]",
+        args=(),
+        exc_info=None,
+    )
+    record.color_message = "Started server process [\u001b[36m%d\u001b[0m]"
+
+    payload = json.loads(formatter.format(record))
+    assert payload["message"] == "Started server process [12345]"
+    assert "color_message" not in payload

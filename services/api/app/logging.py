@@ -19,6 +19,7 @@ _STANDARD_LOG_RECORD_FIELDS = {
     "args",
     "asctime",
     "created",
+    "color_message",
     "exc_info",
     "exc_text",
     "filename",
