@@ -19,20 +19,19 @@ provider "google" {
 }
 
 locals {
-  service_name                    = "agent-host-api"
-  db_migration_job_name           = "agent-host-db-migrate"
-  artifact_registry_repo_id       = "agent-host"
-  api_service_account_id          = "agent-host-api"
-  db_migration_service_account_id = "agent-host-db-migrate"
-  cloud_sql_instance_name         = "agent-host-postgres"
-  cloud_sql_database_name         = "agent_host"
-  cloud_sql_app_user_name         = "agent_host_app"
-  db_password_secret_name         = "agent-host-database-password"
-  network_name                    = "agent-host-network"
-  subnet_name                     = "agent-host-subnet"
-  connector_name                  = "agent-host-vpc-connector"
-  private_service_range_name      = "agent-host-private-services"
-  app_bucket_name                 = "${var.project_id}-agent-host-data"
+  service_name               = "agent-host-api"
+  db_migration_job_name      = "agent-host-db-migrate"
+  artifact_registry_repo_id  = "agent-host"
+  runtime_service_account_id = "agent-host-runtime"
+  cloud_sql_instance_name    = "agent-host-postgres"
+  cloud_sql_database_name    = "agent_host"
+  cloud_sql_app_user_name    = "agent_host_app"
+  db_password_secret_name    = "agent-host-database-password"
+  network_name               = "agent-host-network"
+  subnet_name                = "agent-host-subnet"
+  connector_name             = "agent-host-vpc-connector"
+  private_service_range_name = "agent-host-private-services"
+  app_bucket_name            = "${var.project_id}-agent-host-data"
 
   required_services = toset([
     "artifactregistry.googleapis.com",
@@ -152,44 +151,41 @@ resource "random_password" "database_password" {
   special = false
 }
 
-resource "google_service_account" "api" {
-  account_id   = local.api_service_account_id
-  display_name = "Agent Host API (${var.environment})"
+resource "google_service_account" "runtime" {
+  account_id   = local.runtime_service_account_id
+  display_name = "Agent Host runtime (${var.environment})"
   description  = "Runtime identity used by the public Cloud Run API service."
   project      = var.project_id
 
   depends_on = [google_project_service.required]
 }
 
-resource "google_service_account" "db_migration" {
-  account_id   = local.db_migration_service_account_id
-  display_name = "Agent Host DB migrate (${var.environment})"
-  description  = "Runtime identity used by the Cloud Run database migration job."
-  project      = var.project_id
-
-  depends_on = [google_project_service.required]
+resource "google_storage_bucket_iam_member" "runtime_bucket_access" {
+  bucket = google_storage_bucket.app_data.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.runtime.email}"
 }
 
-resource "google_project_iam_member" "db_migration_cloudsql_client" {
+resource "google_project_iam_member" "runtime_cloudsql_client" {
   project = var.project_id
   role    = "roles/cloudsql.client"
-  member  = "serviceAccount:${google_service_account.db_migration.email}"
+  member  = "serviceAccount:${google_service_account.runtime.email}"
 }
 
-resource "google_secret_manager_secret_iam_member" "db_migration_database_password_access" {
-  project   = var.project_id
-  secret_id = google_secret_manager_secret.database_password.secret_id
-  role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.db_migration.email}"
-}
-
-resource "google_secret_manager_secret_iam_member" "api_runtime_secret_access" {
+resource "google_secret_manager_secret_iam_member" "runtime_secret_access" {
   for_each = google_secret_manager_secret.runtime
 
   project   = var.project_id
   secret_id = each.value.secret_id
   role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.api.email}"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "runtime_database_password_access" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.database_password.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
 }
 
 resource "google_sql_database_instance" "postgres" {
@@ -252,11 +248,16 @@ resource "google_cloud_run_v2_service" "api" {
   }
 
   template {
-    service_account = google_service_account.api.email
+    service_account = google_service_account.runtime.email
 
     scaling {
       min_instance_count = var.cloud_run_min_instances
       max_instance_count = var.cloud_run_max_instances
+    }
+
+    vpc_access {
+      connector = google_vpc_access_connector.main.id
+      egress    = "PRIVATE_RANGES_ONLY"
     }
 
     containers {
@@ -267,17 +268,38 @@ resource "google_cloud_run_v2_service" "api" {
         value = var.environment
       }
 
-      dynamic "env" {
-        for_each = google_secret_manager_secret.runtime
+      env {
+        name  = "GCS_BUCKET"
+        value = google_storage_bucket.app_data.name
+      }
 
-        content {
-          name = env.value.secret_id
+      env {
+        name  = "DATABASE_HOST"
+        value = google_sql_database_instance.postgres.private_ip_address
+      }
 
-          value_source {
-            secret_key_ref {
-              secret  = env.value.secret_id
-              version = "latest"
-            }
+      env {
+        name  = "DATABASE_NAME"
+        value = google_sql_database.app.name
+      }
+
+      env {
+        name  = "DATABASE_USER"
+        value = google_sql_user.app.name
+      }
+
+      env {
+        name  = "DATABASE_PORT"
+        value = "5432"
+      }
+
+      env {
+        name = "DATABASE_PASSWORD"
+
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.database_password.secret_id
+            version = "latest"
           }
         }
       }
@@ -286,7 +308,11 @@ resource "google_cloud_run_v2_service" "api" {
 
   depends_on = [
     google_artifact_registry_repository.main,
-    google_secret_manager_secret_iam_member.api_runtime_secret_access,
+    google_project_iam_member.runtime_cloudsql_client,
+    google_secret_manager_secret_iam_member.runtime_database_password_access,
+    google_secret_manager_secret_iam_member.runtime_secret_access,
+    google_secret_manager_secret_version.database_password,
+    google_storage_bucket_iam_member.runtime_bucket_access,
   ]
 }
 
@@ -298,7 +324,7 @@ resource "google_cloud_run_v2_job" "db_migrate" {
 
   template {
     template {
-      service_account = google_service_account.db_migration.email
+      service_account = google_service_account.runtime.email
       timeout         = "600s"
       max_retries     = 0
 
@@ -353,8 +379,8 @@ resource "google_cloud_run_v2_job" "db_migrate" {
 
   depends_on = [
     google_artifact_registry_repository.main,
-    google_project_iam_member.db_migration_cloudsql_client,
-    google_secret_manager_secret_iam_member.db_migration_database_password_access,
+    google_project_iam_member.runtime_cloudsql_client,
+    google_secret_manager_secret_iam_member.runtime_database_password_access,
     google_secret_manager_secret_version.database_password,
   ]
 }

@@ -53,14 +53,9 @@ output "database_password_secret_name" {
   value       = google_secret_manager_secret.database_password.secret_id
 }
 
-output "api_service_account_email" {
-  description = "Service account used by the Cloud Run API service."
-  value       = google_service_account.api.email
-}
-
-output "db_migration_service_account_email" {
-  description = "Service account used by the Cloud Run database migration job."
-  value       = google_service_account.db_migration.email
+output "runtime_service_account_email" {
+  description = "Runtime service account used by Cloud Run."
+  value       = google_service_account.runtime.email
 }
 
 output "secret_names" {

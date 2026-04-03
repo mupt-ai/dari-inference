@@ -135,13 +135,13 @@ jobs:
               changed_files="$(git diff --name-only "${before_sha}" "${{ inputs.after_sha }}")"
             fi
 
-            if [ "${current_api_image}" = "${PLACEHOLDER_IMAGE}" ] || printf '%s\n' "${changed_files}" | grep -q '^services/api/'; then
-              should_build_api=true
-            fi
-
             if printf '%s\n' "${changed_files}" | grep -Eq '^(terraform/|libs/db/|pyproject\.toml$|uv\.lock$|Dockerfile\.db-migrate$|\.dockerignore$|\.github/workflows/terraform-.*\.yml$|\.github/workflows/db-migration-checks\.yml$)'; then
               should_apply_infra=true
               should_run_db_migrations=true
+            fi
+
+            if [ "${current_api_image}" = "${PLACEHOLDER_IMAGE}" ] || printf '%s\n' "${changed_files}" | grep -q '^services/api/'; then
+              should_build_api=true
             fi
           fi
 
@@ -171,6 +171,7 @@ jobs:
       GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
       GCP_REGION: ${{ vars.GCP_REGION }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
+      DB_MIGRATION_JOB_NAME: agent-host-db-migrate
 
     steps:
       - name: Check out repository
@@ -207,6 +208,7 @@ jobs:
     needs:
       - check-backend
       - resolve-release-plan
+      - apply-infra
     if: ${{ (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') && needs.resolve-release-plan.outputs.should_run_db_migrations == 'true' }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target_environment }}
@@ -386,7 +388,7 @@ jobs:
       - build-db-migration-image
       - run-db-migrations
       - build-api-image
-    if: ${{ always() && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') && needs.resolve-release-plan.outputs.should_build_api == 'true' && (needs.apply-infra.result == 'success' || needs.apply-infra.result == 'skipped') && needs.build-api-image.result == 'success' && (needs.build-db-migration-image.result == 'success' || needs.build-db-migration-image.result == 'skipped') && (needs.run-db-migrations.result == 'success' || needs.run-db-migrations.result == 'skipped') }}
+    if: ${{ always() && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') && needs.resolve-release-plan.outputs.should_build_api == 'true' && (needs.apply-infra.result == 'success' || needs.apply-infra.result == 'skipped') && (needs.build-db-migration-image.result == 'success' || needs.build-db-migration-image.result == 'skipped') && (needs.run-db-migrations.result == 'success' || needs.run-db-migrations.result == 'skipped') && needs.build-api-image.result == 'success' }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target_environment }}
 
