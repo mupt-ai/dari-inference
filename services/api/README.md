@@ -120,6 +120,7 @@ CORS notes:
 - CORS is off unless `CORS_ALLOW_ORIGINS` is configured
 - when enabled, the current policy allows cross-origin browser requests but does **not** allow credentialed CORS requests
 - that is intentional for the current CLI/API-first product shape
+- this policy is covered by a regression test in [`tests/test_app_config.py`](./tests/test_app_config.py) and should only be changed deliberately
 - if a future dashboard talks directly to this API with browser session cookies from another origin, you would need to intentionally revisit this policy:
   - use an explicit origin allowlist
   - never use `"*"` with credentialed browser access
