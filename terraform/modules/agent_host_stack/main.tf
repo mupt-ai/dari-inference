@@ -20,7 +20,6 @@ provider "google" {
 
 locals {
   service_name               = "agent-host-api"
-  db_migration_job_name      = "agent-host-db-migrate"
   artifact_registry_repo_id  = "agent-host"
   runtime_service_account_id = "agent-host-runtime"
   cloud_sql_instance_name    = "agent-host-postgres"
@@ -307,75 +306,6 @@ resource "google_cloud_run_v2_service" "api" {
     google_secret_manager_secret_iam_member.runtime_secret_access,
     google_secret_manager_secret_version.database_password,
     google_storage_bucket_iam_member.runtime_bucket_access,
-  ]
-}
-
-resource "google_cloud_run_v2_job" "db_migrate" {
-  name                = local.db_migration_job_name
-  project             = var.project_id
-  location            = var.region
-  deletion_protection = false
-
-  template {
-    template {
-      service_account = google_service_account.runtime.email
-      timeout         = "600s"
-      max_retries     = 0
-
-      vpc_access {
-        connector = google_vpc_access_connector.main.id
-        egress    = "PRIVATE_RANGES_ONLY"
-      }
-
-      containers {
-        image   = var.db_migration_image
-        command = ["alembic"]
-        args    = ["-c", "libs/db/alembic.ini", "upgrade", "head"]
-
-        env {
-          name  = "APP_ENV"
-          value = var.environment
-        }
-
-        env {
-          name  = "DATABASE_HOST"
-          value = google_sql_database_instance.postgres.private_ip_address
-        }
-
-        env {
-          name  = "DATABASE_NAME"
-          value = google_sql_database.app.name
-        }
-
-        env {
-          name  = "DATABASE_USER"
-          value = google_sql_user.app.name
-        }
-
-        env {
-          name  = "DATABASE_PORT"
-          value = "5432"
-        }
-
-        env {
-          name = "DATABASE_PASSWORD"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.database_password.secret_id
-              version = "latest"
-            }
-          }
-        }
-      }
-    }
-  }
-
-  depends_on = [
-    google_artifact_registry_repository.main,
-    google_project_iam_member.runtime_cloudsql_client,
-    google_secret_manager_secret_iam_member.runtime_database_password_access,
-    google_secret_manager_secret_version.database_password,
   ]
 }
 

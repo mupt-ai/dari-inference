@@ -53,11 +53,6 @@ variable "cloud_run_image" {
   type        = string
 }
 
-variable "db_migration_image" {
-  description = "Container image for the Cloud Run database migration job."
-  type        = string
-}
-
 variable "cloud_run_min_instances" {
   description = "Minimum Cloud Run instances."
   type        = number
