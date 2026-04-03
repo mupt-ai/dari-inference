@@ -3,6 +3,10 @@
 Local database development uses a local Postgres 16 container, not the shared
 Cloud SQL instance.
 
+Alembic migrations live under `libs/db/alembic`. Keep schema history here so
+`services/api`, `services/worker`, and CI all use one canonical migration
+chain.
+
 ## Local Postgres
 
 Start Postgres:
@@ -37,6 +41,9 @@ Run the baseline migration against the local database:
 uv run alembic -c libs/db/alembic.ini upgrade head
 ```
 
+The current `0001_baseline` revision is intentionally a no-op. It anchors the
+migration chain until platform tables are added in later issues.
+
 Show the current Alembic revision:
 
 ```bash
@@ -48,6 +55,15 @@ If you want to roll back to base:
 ```bash
 uv run alembic -c libs/db/alembic.ini downgrade base
 ```
+
+Create a new migration revision when the SQLAlchemy metadata changes:
+
+```bash
+uv run alembic -c libs/db/alembic.ini revision -m "add sessions table"
+```
+
+Write the upgrade and downgrade logic in the generated revision file under
+`libs/db/alembic/versions/`.
 
 Stop the local database:
 
@@ -65,3 +81,29 @@ docker compose down
 
 This keeps normal development local. Use the shared Cloud SQL `dev` instance
 only for environment-level verification.
+
+## CI validation
+
+GitHub Actions validates the migration chain against an ephemeral Postgres 16
+instance in the dedicated `Database Migration Checks` workflow. CI runs:
+
+```bash
+uv run alembic -c libs/db/alembic.ini upgrade head
+uv run alembic -c libs/db/alembic.ini current
+uv run alembic -c libs/db/alembic.ini downgrade base
+```
+
+CI does not apply migrations to the shared `dev` or `prod` databases.
+
+## Environment migrations
+
+Shared environment migrations run through a Terraform-managed Cloud Run Job in
+the target GCP project.
+
+- `dev`: the `Terraform Apply Dev` workflow builds the migration image, updates
+  the job image, and executes `upgrade head` after the apply on `main`.
+- `prod`: the `Terraform Apply Prod` workflow does the same sequence when
+  triggered manually.
+
+This keeps the actual database connection inside GCP so the job can reach the
+private-IP Cloud SQL instance over the Serverless VPC connector.
