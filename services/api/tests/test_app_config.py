@@ -1,6 +1,29 @@
 from tests.helpers import build_settings, build_test_client
 
 
+def test_settings_default_to_prod_safe_values() -> None:
+    settings = build_settings(
+        app_env="prod",
+        docs_enabled=None,
+        openapi_enabled=None,
+    )
+
+    assert settings.app_env == "prod"
+    assert settings.docs_enabled is False
+    assert settings.openapi_enabled is False
+
+
+def test_dev_environment_opt_in_enables_docs_and_openapi_by_default() -> None:
+    settings = build_settings(
+        app_env="dev",
+        docs_enabled=None,
+        openapi_enabled=None,
+    )
+
+    assert settings.docs_enabled is True
+    assert settings.openapi_enabled is True
+
+
 def test_public_api_prefix_is_fixed_to_v1(monkeypatch) -> None:
     monkeypatch.setenv("API_PREFIX", "/v2")
 

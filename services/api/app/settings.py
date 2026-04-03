@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     )
 
     app_env: Literal["dev", "prod", "test"] = Field(
-        default="dev",
+        default="prod",
         validation_alias=AliasChoices("APP_ENV", "DARI_APP_ENV"),
     )
     host: str = Field(
@@ -37,12 +37,12 @@ class Settings(BaseSettings):
     )
     api_title: str = "Dari API"
     api_version: str = "0.1.0"
-    docs_enabled: bool = Field(
-        default=True,
+    docs_enabled: bool | None = Field(
+        default=None,
         validation_alias=AliasChoices("DOCS_ENABLED", "DARI_DOCS_ENABLED"),
     )
-    openapi_enabled: bool = Field(
-        default=True,
+    openapi_enabled: bool | None = Field(
+        default=None,
         validation_alias=AliasChoices("OPENAPI_ENABLED", "DARI_OPENAPI_ENABLED"),
     )
     cors_allow_origins: list[str] = Field(
@@ -66,6 +66,15 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
+
+    @model_validator(mode="after")
+    def apply_environment_defaults(self) -> "Settings":
+        """Use prod-safe defaults unless callers explicitly opt into dev mode."""
+        if self.docs_enabled is None:
+            self.docs_enabled = self.app_env == "dev"
+        if self.openapi_enabled is None:
+            self.openapi_enabled = self.app_env == "dev"
+        return self
 
 
 @lru_cache(maxsize=1)
