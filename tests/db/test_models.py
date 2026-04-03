@@ -163,9 +163,7 @@ def test_agent_model_exposes_owner_and_active_version_relationship() -> None:
         "active_version_id",
         "created_at",
     } == set(table.c.keys())
-    assert {index.name for index in table.indexes} == {
-        "ix_agents_owner_principal_id"
-    }
+    assert {index.name for index in table.indexes} == {"ix_agents_owner_principal_id"}
     foreign_key_targets = {
         element.target_fullname
         for constraint in table.foreign_key_constraints

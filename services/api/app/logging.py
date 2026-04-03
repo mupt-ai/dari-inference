@@ -10,9 +10,7 @@ from typing import Optional
 
 from app.settings import Settings
 
-_request_id_context: ContextVar[Optional[str]] = ContextVar(
-    "request_id", default=None
-)
+_request_id_context: ContextVar[Optional[str]] = ContextVar("request_id", default=None)
 _DARI_ROOT_HANDLER_ATTR = "_dari_root_handler"
 
 _STANDARD_LOG_RECORD_FIELDS = {
