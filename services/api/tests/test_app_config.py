@@ -108,9 +108,7 @@ def test_helpers_import_cleanly_with_cors_env_configured() -> None:
         cwd=service_root,
         env={
             **os.environ,
-            "CORS_ALLOW_ORIGINS": (
-                "https://app.example.com,https://admin.example.com"
-            ),
+            "CORS_ALLOW_ORIGINS": ("https://app.example.com,https://admin.example.com"),
         },
         capture_output=True,
         text=True,

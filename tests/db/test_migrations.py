@@ -34,5 +34,10 @@ def render_upgrade_sql() -> str:
 def test_baseline_sql_adds_deferred_foreign_keys() -> None:
     sql = render_upgrade_sql()
 
-    assert "ALTER TABLE agents ADD CONSTRAINT fk_agents_active_version_id_versions" in sql
-    assert "ALTER TABLE sessions ADD CONSTRAINT fk_sessions_last_message_id_messages" in sql
+    assert (
+        "ALTER TABLE agents ADD CONSTRAINT fk_agents_active_version_id_versions" in sql
+    )
+    assert (
+        "ALTER TABLE sessions ADD CONSTRAINT fk_sessions_last_message_id_messages"
+        in sql
+    )

@@ -17,11 +17,16 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+  "pre-commit>=4.2,<5",
   "pytest>=8.3,<9",
+  "ruff>=0.15,<1",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py312"
 
 [tool.setuptools]
 package-dir = {"" = "libs/db/src"}

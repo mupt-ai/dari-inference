@@ -46,6 +46,8 @@ def test_configure_logging_routes_uvicorn_error_to_root_json_handler() -> None:
     root_logger = logging.getLogger()
     uvicorn_error = logging.getLogger("uvicorn.error")
 
-    assert any(isinstance(handler.formatter, JsonFormatter) for handler in root_logger.handlers)
+    assert any(
+        isinstance(handler.formatter, JsonFormatter) for handler in root_logger.handlers
+    )
     assert uvicorn_error.handlers == []
     assert uvicorn_error.propagate is True
