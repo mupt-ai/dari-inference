@@ -37,14 +37,6 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     )
     app.state.settings = resolved_settings
 
-    install_exception_handlers(app)
-
-    app.add_middleware(AccessLogMiddleware)
-    app.add_middleware(
-        RequestIdMiddleware,
-        header_name=resolved_settings.request_id_header,
-    )
-
     if resolved_settings.cors_allow_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -54,6 +46,14 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             allow_headers=["*"],
             expose_headers=[resolved_settings.request_id_header],
         )
+
+    install_exception_handlers(app)
+
+    app.add_middleware(
+        RequestIdMiddleware,
+        header_name=resolved_settings.request_id_header,
+    )
+    app.add_middleware(AccessLogMiddleware)
 
     app.include_router(health_router)
     app.include_router(v1_router)

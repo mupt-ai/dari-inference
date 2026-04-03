@@ -30,6 +30,36 @@ def test_access_log_includes_request_id(caplog) -> None:
     assert not hasattr(access_logs[-1], "client_ip")
 
 
+def test_cors_preflight_includes_request_id_and_access_log(caplog) -> None:
+    caplog.set_level(logging.INFO)
+
+    with build_test_client(
+        cors_allow_origins=["https://app.example.com"],
+    ) as client:
+        response = client.options(
+            "/healthz",
+            headers={
+                "Origin": "https://app.example.com",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://app.example.com"
+    assert response.headers["X-Request-Id"].startswith("req_")
+
+    access_logs = [
+        record
+        for record in caplog.records
+        if record.name == "dari.api.access" and record.message == "request.completed"
+    ]
+    assert access_logs
+    assert getattr(access_logs[-1], "method", None) == "OPTIONS"
+    assert getattr(access_logs[-1], "path", None) == "/healthz"
+    assert getattr(access_logs[-1], "status_code", None) == 200
+    assert getattr(access_logs[-1], "request_id", None) == response.headers["X-Request-Id"]
+
+
 def test_unhandled_exceptions_are_logged_with_request_id(caplog) -> None:
     app = build_test_app()
     router = APIRouter()
