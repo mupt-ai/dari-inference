@@ -6,10 +6,6 @@ output "cloud_run_service_url" {
   value = module.agent_host_stack.cloud_run_service_url
 }
 
-output "db_migration_job_name" {
-  value = module.agent_host_stack.db_migration_job_name
-}
-
 output "cloud_sql_connection_name" {
   value = module.agent_host_stack.cloud_sql_connection_name
 }

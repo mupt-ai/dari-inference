@@ -17,7 +17,6 @@ provider "google" {
 module "agent_host_stack" {
   source = "../../modules/agent_host_stack"
 
-  db_migration_image                 = var.db_migration_image
   cloud_run_image                    = var.cloud_run_image
   cloud_run_max_instances            = var.cloud_run_max_instances
   cloud_run_min_instances            = var.cloud_run_min_instances

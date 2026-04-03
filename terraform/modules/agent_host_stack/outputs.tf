@@ -18,11 +18,6 @@ output "cloud_run_service_url" {
   value       = google_cloud_run_v2_service.api.uri
 }
 
-output "db_migration_job_name" {
-  description = "Cloud Run database migration job name."
-  value       = google_cloud_run_v2_job.db_migrate.name
-}
-
 output "cloud_sql_connection_name" {
   description = "Cloud SQL connection name."
   value       = google_sql_database_instance.postgres.connection_name

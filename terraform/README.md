@@ -95,9 +95,6 @@ After bootstrap and GitHub environment setup, the normal workflow is:
 - merge to `main` to apply `dev`
 - trigger the prod workflow manually to apply `prod`
 
-Terraform provisions database infrastructure, but it does not run Alembic
-schema migrations. Treat schema upgrades as a separate application operation.
-
 The main stack provisions:
 
 - Artifact Registry
@@ -107,25 +104,6 @@ The main stack provisions:
 - Secret Manager secret containers
 - runtime service account
 - public Cloud Run API service
-
-## Database migrations
-
-- Alembic migrations live in `libs/db/alembic`.
-- Local development runs migrations against the Docker Compose Postgres
-  instance documented in `libs/db/README.md`.
-- CI validates the migration chain against an ephemeral Postgres instance in
-  the `Database Migration Checks` workflow.
-- The main stack provisions a Cloud Run Job named `agent-host-db-migrate`.
-- `Terraform Apply Dev` builds the migration image, applies the job image
-  update, and executes the job after `dev` apply runs on `main`.
-- `Terraform Apply Prod` performs the same image update and job execution after
-  the manual `prod` apply.
-- Application rollouts must not assume a new schema is present until the
-  matching Alembic migration has been applied in that environment.
-
-The migration job runs inside GCP with the same VPC connector used by the API
-service so it can reach the private-IP Cloud SQL instance without exposing the
-database publicly.
 
 ## Placeholder image
 

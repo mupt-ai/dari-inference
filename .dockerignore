@@ -1,8 +1,0 @@
-.git
-.github
-.pytest_cache
-.terraform
-.venv
-docs/node_modules
-terraform/.terraform
-terraform/**/.terraform
