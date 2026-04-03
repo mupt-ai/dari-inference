@@ -8,6 +8,7 @@ from .models import (
     Message,
     MessageStatus,
     Session,
+    SourceSnapshot,
     Version,
 )
 from .session import build_async_engine, build_async_session_factory
@@ -22,6 +23,7 @@ __all__ = [
     "Message",
     "MessageStatus",
     "Session",
+    "SourceSnapshot",
     "Version",
     "build_async_engine",
     "build_async_session_factory",

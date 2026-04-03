@@ -54,6 +54,7 @@ This repository is the planning and implementation home for Agent Host.
 - Prefer updating docs and infra definitions in this repo over making undocumented product or platform changes.
 - Do not revert unrelated user changes.
 - Treat `README.md` as the external product description and `PLAN.md` as the internal implementation plan.
+- Generate new Alembic revisions with `alembic revision --autogenerate`. Do not hand-write new migrations from scratch. If the generated migration is wrong, fix the SQLAlchemy metadata and regenerate.
 - Keep session behavior aligned with the current plan:
   - session state lives in the platform database
   - at most one active execution handles a session while it is in use

@@ -8,30 +8,46 @@ from agent_host.db import (
     Message,
     MessageStatus,
     Session,
+    SourceSnapshot,
     Version,
+    metadata,
 )
+
+
+def test_models_are_registered_with_metadata() -> None:
+    assert Agent.__table__ is metadata.tables["agents"]
+    assert File.__table__ is metadata.tables["files"]
+    assert Message.__table__ is metadata.tables["messages"]
+    assert Session.__table__ is metadata.tables["sessions"]
+    assert SourceSnapshot.__table__ is metadata.tables["source_snapshots"]
+    assert Version.__table__ is metadata.tables["versions"]
 
 
 def test_message_status_values_are_stable() -> None:
     assert tuple(status.value for status in MessageStatus) == MESSAGE_STATUS_VALUES
 
 
-def test_version_model_tracks_manifest_and_source_bundle() -> None:
+def test_version_model_tracks_snapshot_and_runtime_metadata() -> None:
     table = Version.__table__
 
     assert {
         "id",
         "agent_id",
+        "source_snapshot_id",
         "manifest_json",
         "source_bundle_key",
         "source_metadata",
+        "runtime_metadata_json",
+        "created_by_principal_id",
         "created_at",
     } <= set(table.c.keys())
     assert {index.name for index in table.indexes} == {
         "ix_versions_agent_id",
+        "ix_versions_source_snapshot_id",
     }
     assert isinstance(table.c.manifest_json.type, JSONB)
     assert isinstance(table.c.source_metadata.type, JSONB)
+    assert isinstance(table.c.runtime_metadata_json.type, JSONB)
 
     foreign_key_targets = {
         element.target_fullname
@@ -39,7 +55,39 @@ def test_version_model_tracks_manifest_and_source_bundle() -> None:
         for element in constraint.elements
     }
 
-    assert foreign_key_targets == {"agents.id"}
+    assert foreign_key_targets == {"agents.id", "source_snapshots.id"}
+
+
+def test_source_snapshot_table_has_expected_indexes() -> None:
+    table = SourceSnapshot.__table__
+
+    assert {
+        "id",
+        "status",
+        "storage_provider",
+        "bucket",
+        "object_key",
+        "archive_format",
+        "size_bytes",
+        "archive_sha256",
+        "origin",
+        "git_commit_sha",
+        "git_ref",
+        "git_dirty",
+        "ci_provider",
+        "ci_run_id",
+        "ci_run_url",
+        "metadata_json",
+        "created_by_principal_id",
+        "failure_reason",
+        "created_at",
+        "uploaded_at",
+        "verified_at",
+    } == set(table.c.keys())
+    assert {index.name for index in table.indexes} == {
+        "ix_source_snapshots_created_by_principal_id",
+        "ix_source_snapshots_status",
+    }
 
 
 def test_session_model_tracks_last_message_summary() -> None:
@@ -105,10 +153,19 @@ def test_file_model_tracks_uploaded_file_metadata() -> None:
     assert "size_bytes >= 0" in constraints["ck_files_size_bytes_non_negative"]
 
 
-def test_agent_model_exposes_active_version_relationship() -> None:
+def test_agent_model_exposes_owner_and_active_version_relationship() -> None:
     table = Agent.__table__
 
-    assert {"id", "name", "active_version_id", "created_at"} == set(table.c.keys())
+    assert {
+        "id",
+        "name",
+        "owner_principal_id",
+        "active_version_id",
+        "created_at",
+    } == set(table.c.keys())
+    assert {index.name for index in table.indexes} == {
+        "ix_agents_owner_principal_id"
+    }
     foreign_key_targets = {
         element.target_fullname
         for constraint in table.foreign_key_constraints
