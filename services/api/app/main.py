@@ -1,4 +1,4 @@
-"""FastAPI entrypoint for the Dari control-plane API."""
+"""FastAPI app factory for the Dari control-plane API."""
 
 from __future__ import annotations
 
@@ -58,6 +58,3 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.include_router(health_router)
     app.include_router(v1_router)
     return app
-
-
-app = create_app()

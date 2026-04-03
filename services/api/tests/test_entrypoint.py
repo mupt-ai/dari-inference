@@ -18,7 +18,8 @@ def test_main_uses_structured_logging_for_uvicorn(monkeypatch) -> None:
 
     main()
 
-    assert captured["args"] == ("app.main:app",)
+    assert captured["args"] == ("app.main:create_app",)
+    assert captured["kwargs"]["factory"] is True
     assert captured["kwargs"]["log_config"] is None
     assert captured["kwargs"]["access_log"] is False
     assert captured["kwargs"]["reload"] is False

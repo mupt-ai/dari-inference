@@ -80,8 +80,8 @@ Normal startup and request flow looks like this:
 
 1. `python -m app` runs [`app/__main__.py`](./app/__main__.py)
 2. `__main__.py` loads settings, configures logging, and starts Uvicorn
-3. Uvicorn imports [`app/main.py`](./app/main.py)
-4. `create_app()` assembles the FastAPI app
+3. Uvicorn imports [`app/main.py`](./app/main.py) and calls `create_app()` as an app factory
+4. `create_app()` assembles the FastAPI app without relying on a module-level global app object
 5. Lifespan startup in [`app/lifespan.py`](./app/lifespan.py) attaches settings and logs startup
 6. Middleware runs around each HTTP request
 7. Routing dispatches to `health.py` or the `/v1` route groups

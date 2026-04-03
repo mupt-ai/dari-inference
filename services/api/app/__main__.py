@@ -13,7 +13,8 @@ def main() -> None:
     settings = get_settings()
     configure_logging(settings)
     uvicorn.run(
-        "app.main:app",
+        "app.main:create_app",
+        factory=True,
         host=settings.host,
         port=settings.port,
         reload=settings.app_env == "dev",

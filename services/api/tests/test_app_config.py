@@ -1,3 +1,9 @@
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from app.settings import Settings
 from tests.helpers import build_settings, build_test_client
 
 
@@ -24,6 +30,20 @@ def test_dev_environment_opt_in_enables_docs_and_openapi_by_default() -> None:
     assert settings.openapi_enabled is True
 
 
+def test_settings_support_comma_separated_cors_env(monkeypatch) -> None:
+    monkeypatch.setenv(
+        "CORS_ALLOW_ORIGINS",
+        "https://app.example.com,https://admin.example.com",
+    )
+
+    settings = Settings()
+
+    assert settings.cors_allow_origins == [
+        "https://app.example.com",
+        "https://admin.example.com",
+    ]
+
+
 def test_build_settings_is_hermetic_against_ambient_environment(monkeypatch) -> None:
     monkeypatch.setenv("HOST", "127.0.0.1")
     monkeypatch.setenv("PORT", "9090")
@@ -41,6 +61,26 @@ def test_build_settings_is_hermetic_against_ambient_environment(monkeypatch) -> 
     assert settings.log_level == "INFO"
     assert settings.request_id_header == "X-Request-Id"
     assert settings.cors_allow_origins == []
+
+
+def test_helpers_import_cleanly_with_cors_env_configured() -> None:
+    service_root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, "-c", "import tests.helpers; print('ok')"],
+        cwd=service_root,
+        env={
+            **os.environ,
+            "CORS_ALLOW_ORIGINS": (
+                "https://app.example.com,https://admin.example.com"
+            ),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "ok"
 
 
 def test_public_api_prefix_is_fixed_to_v1(monkeypatch) -> None:
@@ -76,3 +116,17 @@ def test_docs_and_openapi_can_be_enabled_for_local_dev() -> None:
     assert "text/html" in docs_response.headers["content-type"]
     assert openapi_response.status_code == 200
     assert openapi_response.json()["info"]["title"] == "Dari API"
+
+
+def test_cors_middleware_uses_configured_origins() -> None:
+    with build_test_client(
+        cors_allow_origins=["https://app.example.com"],
+    ) as client:
+        response = client.get(
+            "/healthz",
+            headers={"Origin": "https://app.example.com"},
+        )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://app.example.com"
+    assert "X-Request-Id" in response.headers["access-control-expose-headers"]
