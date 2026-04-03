@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import json
+import logging
 from typing import Annotated, Literal
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
@@ -64,8 +66,27 @@ class Settings(BaseSettings):
         if value in (None, "", []):
             return []
         if isinstance(value, str):
+            stripped = value.strip()
+            if stripped.startswith("["):
+                decoded = json.loads(stripped)
+                if not isinstance(decoded, list):
+                    msg = "CORS_ALLOW_ORIGINS JSON value must be a list"
+                    raise ValueError(msg)
+                return decoded
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def normalize_log_level(cls, value: object) -> object:
+        """Normalize and validate log levels before logging is configured."""
+        if not isinstance(value, str):
+            return value
+        normalized = value.upper()
+        if normalized not in logging.getLevelNamesMapping():
+            msg = f"Unsupported log level: {value}"
+            raise ValueError(msg)
+        return normalized
 
     @model_validator(mode="after")
     def apply_environment_defaults(self) -> "Settings":

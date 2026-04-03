@@ -3,6 +3,9 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+from pydantic import ValidationError
+
 from app.settings import Settings
 from tests.helpers import build_settings, build_test_client
 
@@ -42,6 +45,41 @@ def test_settings_support_comma_separated_cors_env(monkeypatch) -> None:
         "https://app.example.com",
         "https://admin.example.com",
     ]
+
+
+def test_settings_support_json_array_cors_env(monkeypatch) -> None:
+    monkeypatch.setenv(
+        "CORS_ALLOW_ORIGINS",
+        '["https://app.example.com","https://admin.example.com"]',
+    )
+
+    settings = Settings()
+
+    assert settings.cors_allow_origins == [
+        "https://app.example.com",
+        "https://admin.example.com",
+    ]
+
+
+def test_settings_normalize_log_level() -> None:
+    settings = Settings(
+        app_env="test",
+        docs_enabled=False,
+        openapi_enabled=False,
+        log_level="debug",
+    )
+
+    assert settings.log_level == "DEBUG"
+
+
+def test_settings_reject_unsupported_log_level() -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="test",
+            docs_enabled=False,
+            openapi_enabled=False,
+            log_level="TRACE",
+        )
 
 
 def test_build_settings_is_hermetic_against_ambient_environment(monkeypatch) -> None:

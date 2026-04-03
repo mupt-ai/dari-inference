@@ -25,6 +25,21 @@ def test_main_uses_structured_logging_for_uvicorn(monkeypatch) -> None:
     assert captured["kwargs"]["reload"] is False
 
 
+def test_main_enables_reload_in_dev(monkeypatch) -> None:
+    settings = build_settings(app_env="dev")
+    captured: dict[str, object] = {}
+
+    def fake_run(*args, **kwargs) -> None:
+        captured["kwargs"] = kwargs
+
+    monkeypatch.setattr("app.__main__.get_settings", lambda: settings)
+    monkeypatch.setattr("app.__main__.uvicorn.run", fake_run)
+
+    main()
+
+    assert captured["kwargs"]["reload"] is True
+
+
 def test_configure_logging_routes_uvicorn_error_to_root_json_handler() -> None:
     configure_logging(build_settings())
 
