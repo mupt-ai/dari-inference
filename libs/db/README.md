@@ -31,6 +31,16 @@ export DATABASE_USER=agent_host_app
 export DATABASE_PASSWORD=agent_host_dev
 ```
 
+Create a new migration from the current SQLAlchemy metadata:
+
+```bash
+uv run alembic -c libs/db/alembic.ini revision --autogenerate -m "describe change"
+```
+
+Alembic revisions in this repo should be generated from metadata, not written by
+hand. If the generated migration needs structural cleanup, fix the SQLAlchemy
+models first and regenerate instead of editing the revision logic manually.
+
 Run the baseline migration against the local database:
 
 ```bash

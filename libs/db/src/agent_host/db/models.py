@@ -39,6 +39,7 @@ class Agent(Base):
             "versions.id",
             name="fk_agents_active_version_id_versions",
             ondelete="RESTRICT",
+            use_alter=True,
         ),
         nullable=True,
     )
@@ -123,6 +124,7 @@ class Session(Base):
             "messages.id",
             name="fk_sessions_last_message_id_messages",
             ondelete="RESTRICT",
+            use_alter=True,
         ),
         nullable=True,
         index=True,
