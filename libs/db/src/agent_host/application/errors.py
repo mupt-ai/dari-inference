@@ -1,0 +1,21 @@
+"""Application-layer exceptions."""
+
+
+class SourceSnapshotNotFoundError(LookupError):
+    """Raised when a source snapshot does not exist."""
+
+
+class SourceSnapshotAccessError(PermissionError):
+    """Raised when a principal cannot access a source snapshot."""
+
+
+class SourceSnapshotNotReadyError(RuntimeError):
+    """Raised when a snapshot has not reached the ready state."""
+
+
+class AgentNotFoundError(LookupError):
+    """Raised when an agent does not exist."""
+
+
+class AgentAccessError(PermissionError):
+    """Raised when a principal cannot publish to an agent."""

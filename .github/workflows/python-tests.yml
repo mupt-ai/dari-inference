@@ -15,8 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         suite:
-          - name: db-tests
-            pytest_target: tests/db
+          - name: python-tests
+            pytest_target: tests
 
     steps:
       - name: Check out repository
