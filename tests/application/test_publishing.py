@@ -1,0 +1,271 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import StaticPool
+
+from agent_host.application import (
+    AgentPublishingService,
+    SourceSnapshotNotReadyError,
+    SourceSnapshotService,
+)
+from agent_host.contracts import (
+    CreateAgentRequest,
+    CreateSourceSnapshotRequest,
+    PublishAgentVersionRequest,
+)
+from agent_host.db import (
+    Agent,
+    SourceSnapshot,
+    Version,
+    metadata,
+)
+from agent_host.domain import (
+    ArchiveFormat,
+    SourceSnapshotOrigin,
+    SourceSnapshotStatus,
+)
+from agent_host.execution import InMemorySourceSnapshotObjectStore
+
+
+async def build_session() -> tuple[
+    AsyncSession, AsyncEngine, InMemorySourceSnapshotObjectStore
+]:
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
+    )
+    async with engine.begin() as connection:
+        await connection.run_sync(metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    session = session_factory()
+    store = InMemorySourceSnapshotObjectStore()
+    return session, engine, store
+
+
+@pytest.mark.asyncio
+async def test_create_and_finalize_source_snapshot() -> None:
+    session, engine, store = await build_session()
+    service = SourceSnapshotService(bucket="dev-bucket", object_store=store)
+    request = CreateSourceSnapshotRequest(
+        archive_sha256="15e2b0d3c33891ebb0f1ef609ec419420c20e320ce94c65fbc8c3312448eb225",
+        size_bytes=9,
+        archive_format=ArchiveFormat.TAR_GZ,
+        origin=SourceSnapshotOrigin.LOCAL_CLI,
+    )
+
+    reserved = await service.create_source_snapshot(
+        session, request, principal_id="principal_123"
+    )
+    await store.upload_bytes(reserved.upload_url, b"123456789")
+
+    finalized = await service.finalize_source_snapshot(
+        session, reserved.source_snapshot_id, principal_id="principal_123"
+    )
+    snapshot = await session.get(SourceSnapshot, reserved.source_snapshot_id)
+
+    assert reserved.bucket == "dev-bucket"
+    assert reserved.object_key.startswith(
+        f"source-snapshots/{reserved.source_snapshot_id}/sha256-"
+    )
+    assert finalized.status is SourceSnapshotStatus.READY
+    assert snapshot is not None
+    assert snapshot.status is SourceSnapshotStatus.READY
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_finalize_marks_snapshot_failed_on_checksum_mismatch() -> None:
+    session, engine, store = await build_session()
+    service = SourceSnapshotService(bucket="dev-bucket", object_store=store)
+    reserved = await service.create_source_snapshot(
+        session,
+        CreateSourceSnapshotRequest(
+            archive_sha256="3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7",
+            size_bytes=4,
+        ),
+        principal_id="principal_123",
+    )
+    await store.upload_bytes(reserved.upload_url, b"oops")
+
+    finalized = await service.finalize_source_snapshot(
+        session, reserved.source_snapshot_id, principal_id="principal_123"
+    )
+
+    assert finalized.status is SourceSnapshotStatus.FAILED
+    assert finalized.failure_reason == "Uploaded archive checksum did not match."
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_delete_expired_unreferenced_snapshots_removes_failed_rows() -> None:
+    session, engine, store = await build_session()
+    service = SourceSnapshotService(bucket="dev-bucket", object_store=store)
+    reserved = await service.create_source_snapshot(
+        session,
+        CreateSourceSnapshotRequest(
+            archive_sha256="3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7",
+            size_bytes=4,
+        ),
+        principal_id="principal_123",
+    )
+    await store.upload_bytes(reserved.upload_url, b"oops")
+    await service.finalize_source_snapshot(
+        session, reserved.source_snapshot_id, principal_id="principal_123"
+    )
+
+    snapshot = await session.get(SourceSnapshot, reserved.source_snapshot_id)
+    assert snapshot is not None
+    snapshot.created_at = datetime.now(timezone.utc) - timedelta(days=8)
+    await session.commit()
+
+    deleted_ids = await service.delete_expired_unreferenced_snapshots(
+        session,
+        older_than=datetime.now(timezone.utc) - timedelta(days=7),
+    )
+    remaining = await session.get(SourceSnapshot, reserved.source_snapshot_id)
+
+    assert deleted_ids == [reserved.source_snapshot_id]
+    assert remaining is None
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> None:
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket", object_store=store
+    )
+    publishing_service = AgentPublishingService()
+
+    initial = await source_snapshot_service.create_source_snapshot(
+        session,
+        CreateSourceSnapshotRequest(
+            archive_sha256="8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
+            size_bytes=6,
+        ),
+        principal_id="principal_123",
+    )
+    await store.upload_bytes(initial.upload_url, b"123456")
+    await source_snapshot_service.finalize_source_snapshot(
+        session, initial.source_snapshot_id, principal_id="principal_123"
+    )
+
+    created = await publishing_service.create_agent(
+        session,
+        CreateAgentRequest(
+            name="support-agent",
+            source_snapshot_id=initial.source_snapshot_id,
+            manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+            runtime_metadata={"language": "python"},
+        ),
+        principal_id="principal_123",
+    )
+
+    next_snapshot = await source_snapshot_service.create_source_snapshot(
+        session,
+        CreateSourceSnapshotRequest(
+            archive_sha256="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            size_bytes=3,
+            origin=SourceSnapshotOrigin.CI,
+        ),
+        principal_id="principal_123",
+    )
+    await store.upload_bytes(next_snapshot.upload_url, b"abc")
+    await source_snapshot_service.finalize_source_snapshot(
+        session, next_snapshot.source_snapshot_id, principal_id="principal_123"
+    )
+
+    published = await publishing_service.publish_agent_version(
+        session,
+        PublishAgentVersionRequest(
+            agent_id=created.agent_id,
+            source_snapshot_id=next_snapshot.source_snapshot_id,
+        ),
+        principal_id="principal_123",
+    )
+    agent = await session.get(Agent, created.agent_id)
+    version = await session.get(Version, published.version_id)
+
+    assert created.active_version_id == created.version_id
+    assert published.agent_id == created.agent_id
+    assert agent is not None
+    assert agent.active_version_id == published.version_id
+    assert version is not None
+    assert version.source_snapshot_id == next_snapshot.source_snapshot_id
+    assert version.source_bundle_key == next_snapshot.object_key
+    assert version.manifest_json == {
+        "name": "support-agent",
+        "entrypoint": "agent.py:agent",
+    }
+    assert version.runtime_metadata_json == {"language": "python"}
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_publish_rejects_pending_snapshot() -> None:
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket", object_store=store
+    )
+    publishing_service = AgentPublishingService()
+
+    ready_snapshot = await source_snapshot_service.create_source_snapshot(
+        session,
+        CreateSourceSnapshotRequest(
+            archive_sha256="8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
+            size_bytes=6,
+        ),
+        principal_id="principal_123",
+    )
+    await store.upload_bytes(ready_snapshot.upload_url, b"123456")
+    await source_snapshot_service.finalize_source_snapshot(
+        session, ready_snapshot.source_snapshot_id, principal_id="principal_123"
+    )
+    created = await publishing_service.create_agent(
+        session,
+        CreateAgentRequest(
+            name="support-agent",
+            source_snapshot_id=ready_snapshot.source_snapshot_id,
+            manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+        ),
+        principal_id="principal_123",
+    )
+    pending_snapshot = await source_snapshot_service.create_source_snapshot(
+        session,
+        CreateSourceSnapshotRequest(
+            archive_sha256="039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
+            size_bytes=7,
+        ),
+        principal_id="principal_123",
+    )
+
+    with pytest.raises(SourceSnapshotNotReadyError):
+        await publishing_service.publish_agent_version(
+            session,
+            PublishAgentVersionRequest(
+                agent_id=created.agent_id,
+                source_snapshot_id=pending_snapshot.source_snapshot_id,
+                manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+            ),
+            principal_id="principal_123",
+        )
+
+    await session.close()
+    await engine.dispose()
