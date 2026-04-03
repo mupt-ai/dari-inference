@@ -6,6 +6,7 @@ from .manifest import (
     ManifestValidationError,
     RetryPolicy,
     load_manifest,
+    parse_manifest_text,
 )
 
 __all__ = [
@@ -14,4 +15,5 @@ __all__ = [
     "ManifestValidationError",
     "RetryPolicy",
     "load_manifest",
+    "parse_manifest_text",
 ]

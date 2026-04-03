@@ -170,9 +170,10 @@ def parse_manifest_text(raw_text: str, manifest_path: str | Path = "dari.yml") -
 def _report_unknown_keys(
     mapping: Mapping[str, Any], allowed: set[str], issues: list[ManifestIssue], prefix: str = ""
 ) -> None:
-    for key in sorted(mapping):
+    for key in sorted(mapping, key=str):
         if key not in allowed:
-            path = f"{prefix}.{key}" if prefix else key
+            key_text = str(key)
+            path = f"{prefix}.{key_text}" if prefix else key_text
             issues.append(ManifestIssue(path, "unsupported field"))
 
 
@@ -193,6 +194,8 @@ def _require_sdk(
     data: Mapping[str, Any], issues: list[ManifestIssue]
 ) -> Literal["openai-agents", "claude-agent-sdk", "opencode"]:
     raw_sdk = _require_non_empty_string(data, "sdk", issues)
+    if not raw_sdk:
+        return "openai-agents"
     if raw_sdk not in SUPPORTED_SDKS:
         issues.append(
             ManifestIssue(
@@ -225,21 +228,21 @@ def _parse_runtime(value: Any, issues: list[ManifestIssue]) -> ManifestRuntime |
         return None
 
     _report_unknown_keys(value, RUNTIME_FIELDS, issues, prefix="runtime")
-    language = _optional_non_empty_string(value, "runtime.language", value.get("language"), issues)
-    version = _optional_non_empty_string(value, "runtime.version", value.get("version"), issues)
-
-    timeout_seconds = value.get("timeout_seconds")
-    parsed_timeout: int | None = None
-    if timeout_seconds is not None:
-        if not isinstance(timeout_seconds, int) or timeout_seconds <= 0:
-            issues.append(
-                ManifestIssue(
-                    "runtime.timeout_seconds",
-                    "expected a positive integer",
-                )
-            )
-        else:
-            parsed_timeout = timeout_seconds
+    language = _optional_non_empty_string(
+        "runtime.language",
+        value.get("language"),
+        issues,
+    )
+    version = _optional_non_empty_string(
+        "runtime.version",
+        value.get("version"),
+        issues,
+    )
+    parsed_timeout = _optional_positive_int(
+        "runtime.timeout_seconds",
+        value.get("timeout_seconds"),
+        issues,
+    )
 
     return ManifestRuntime(
         language=language,
@@ -256,18 +259,11 @@ def _parse_retries(value: Any, issues: list[ManifestIssue]) -> RetryPolicy | Non
         return None
 
     _report_unknown_keys(value, RETRIES_FIELDS, issues, prefix="retries")
-    max_attempts = value.get("max_attempts")
-    parsed_attempts: int | None = None
-    if max_attempts is not None:
-        if not isinstance(max_attempts, int) or max_attempts <= 0:
-            issues.append(
-                ManifestIssue(
-                    "retries.max_attempts",
-                    "expected a positive integer",
-                )
-            )
-        else:
-            parsed_attempts = max_attempts
+    parsed_attempts = _optional_positive_int(
+        "retries.max_attempts",
+        value.get("max_attempts"),
+        issues,
+    )
 
     return RetryPolicy(max_attempts=parsed_attempts)
 
@@ -315,12 +311,26 @@ def _parse_env(value: Any, issues: list[ManifestIssue]) -> dict[str, str] | None
 
 
 def _optional_non_empty_string(
-    mapping: Mapping[str, Any], path: str, value: Any, issues: list[ManifestIssue]
+    path: str,
+    value: Any,
+    issues: list[ManifestIssue],
 ) -> str | None:
-    del mapping
     if value is None:
         return None
     if not isinstance(value, str) or not value.strip():
         issues.append(ManifestIssue(path, "expected a non-empty string"))
         return None
     return value.strip()
+
+
+def _optional_positive_int(
+    path: str,
+    value: Any,
+    issues: list[ManifestIssue],
+) -> int | None:
+    if value is None:
+        return None
+    if type(value) is not int or value <= 0:
+        issues.append(ManifestIssue(path, "expected a positive integer"))
+        return None
+    return value

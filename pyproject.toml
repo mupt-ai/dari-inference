@@ -11,22 +11,22 @@ requires-python = ">=3.12"
 dependencies = [
   "alembic>=1.16,<2",
   "asyncpg>=0.30,<1",
+  "pyyaml>=6.0,<7",
   "psycopg[binary]>=3.2,<4",
   "sqlalchemy>=2.0.40,<3",
 ]
 
+[project.scripts]
+dari = "dari_cli.__main__:main"
+
 [dependency-groups]
 dev = [
-  "pyyaml>=6.0,<7",
   "pytest>=8.3,<9",
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-
-[tool.setuptools]
-package-dir = {"" = "libs/db/src"}
+testpaths = ["tests", "services/cli/tests"]
 
 [tool.setuptools.packages.find]
-where = ["libs/db/src"]
-include = ["agent_host*"]
+where = ["libs/db/src", "services/cli"]
+include = ["agent_host*", "dari_cli*"]
