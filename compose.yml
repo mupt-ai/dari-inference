@@ -1,4 +1,19 @@
 services:
+  api:
+    build:
+      context: ./services/api
+      dockerfile: Dockerfile.dev
+    environment:
+      APP_ENV: dev
+      HOST: 0.0.0.0
+      PORT: 8080
+      WATCHFILES_FORCE_POLLING: "true"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./services/api/app:/app/app
+    restart: unless-stopped
+
   postgres:
     image: postgres:16
     environment:

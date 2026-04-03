@@ -5,13 +5,18 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN pip install --no-cache-dir uv
+RUN groupadd --system app && useradd --system --gid app --home-dir /app app \
+    && pip install --no-cache-dir uv
 
 COPY pyproject.toml uv.lock ./
 
 RUN uv sync --frozen --no-dev
 
 COPY app ./app
+
+RUN chown -R app:app /app
+
+USER app
 
 EXPOSE 8080
 
