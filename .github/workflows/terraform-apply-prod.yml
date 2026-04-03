@@ -1,4 +1,4 @@
-name: Deploy Prod Infra + API + DB Migrate
+name: Deploy Prod Infra + DB Migrate
 
 on:
   workflow_dispatch:
@@ -16,6 +16,3 @@ jobs:
       target_environment: prod
       tf_working_dir: terraform/environments/prod
       skip_if_backend_missing: false
-      caller_event_name: ${{ github.event_name }}
-      before_sha: ${{ github.event.before || '' }}
-      after_sha: ${{ github.sha }}

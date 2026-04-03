@@ -1,11 +1,10 @@
-name: Deploy Dev Infra + API + DB Migrate
+name: Deploy Dev Infra + DB Migrate
 
 on:
   push:
     branches:
       - main
     paths:
-      - "services/api/**"
       - "terraform/**"
       - "libs/db/**"
       - "pyproject.toml"
@@ -29,6 +28,3 @@ jobs:
       target_environment: dev
       tf_working_dir: terraform/environments/dev
       skip_if_backend_missing: true
-      caller_event_name: ${{ github.event_name }}
-      before_sha: ${{ github.event.before || '' }}
-      after_sha: ${{ github.sha }}

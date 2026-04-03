@@ -1,4 +1,4 @@
-name: Terraform Apply and Release
+name: Terraform Apply
 
 on:
   workflow_call:
@@ -13,16 +13,6 @@ on:
         required: false
         type: boolean
         default: false
-      caller_event_name:
-        required: true
-        type: string
-      before_sha:
-        required: false
-        type: string
-        default: ""
-      after_sha:
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -70,97 +60,10 @@ jobs:
             fi
           fi
 
-  resolve-release-plan:
-    name: Resolve ${{ inputs.target_environment }} release plan
-    needs: check-backend
-    if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
-    runs-on: ubuntu-latest
-    environment: ${{ inputs.target_environment }}
-    outputs:
-      should_apply_infra: ${{ steps.resolve.outputs.should_apply_infra }}
-      should_build_api: ${{ steps.resolve.outputs.should_build_api }}
-      should_run_db_migrations: ${{ steps.resolve.outputs.should_run_db_migrations }}
-      should_verify_api: ${{ steps.resolve.outputs.should_verify_api }}
-
-    env:
-      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
-      GCP_REGION: ${{ vars.GCP_REGION }}
-      PLACEHOLDER_IMAGE: us-docker.pkg.dev/cloudrun/container/hello
-      CLOUD_RUN_SERVICE_NAME: agent-host-api
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
-          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
-
-      - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v2
-        with:
-          project_id: ${{ env.GCP_PROJECT_ID }}
-
-      - name: Resolve release actions
-        id: resolve
-        run: |
-          set -euo pipefail
-
-          current_api_image="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --format='value(spec.template.spec.containers[0].image)' 2>/dev/null || true)"
-          if [ -z "${current_api_image}" ]; then
-            current_api_image="${PLACEHOLDER_IMAGE}"
-          fi
-
-          should_apply_infra=false
-          should_build_api=false
-          should_run_db_migrations=false
-
-          if [ "${{ inputs.caller_event_name }}" = "workflow_dispatch" ]; then
-            should_apply_infra=true
-            should_build_api=true
-            should_run_db_migrations=true
-          else
-            before_sha="${{ inputs.before_sha }}"
-            if [ -z "${before_sha}" ] || [ "${before_sha}" = "0000000000000000000000000000000000000000" ]; then
-              changed_files="$(git ls-tree -r --name-only "${{ inputs.after_sha }}")"
-            else
-              changed_files="$(git diff --name-only "${before_sha}" "${{ inputs.after_sha }}")"
-            fi
-
-            if printf '%s\n' "${changed_files}" | grep -Eq '^(terraform/|libs/db/|pyproject\.toml$|uv\.lock$|Dockerfile\.db-migrate$|\.dockerignore$|\.github/workflows/terraform-.*\.yml$|\.github/workflows/db-migration-checks\.yml$)'; then
-              should_apply_infra=true
-              should_run_db_migrations=true
-            fi
-
-            if [ "${current_api_image}" = "${PLACEHOLDER_IMAGE}" ] || printf '%s\n' "${changed_files}" | grep -q '^services/api/'; then
-              should_build_api=true
-            fi
-          fi
-
-          should_verify_api=false
-          if [ "${current_api_image}" != "${PLACEHOLDER_IMAGE}" ] || [ "${should_build_api}" = "true" ]; then
-            should_verify_api=true
-          fi
-
-          echo "should_apply_infra=${should_apply_infra}" >> "$GITHUB_OUTPUT"
-          echo "should_build_api=${should_build_api}" >> "$GITHUB_OUTPUT"
-          echo "should_run_db_migrations=${should_run_db_migrations}" >> "$GITHUB_OUTPUT"
-          echo "should_verify_api=${should_verify_api}" >> "$GITHUB_OUTPUT"
-
   apply-infra:
     name: Apply ${{ inputs.target_environment }} infrastructure
-    needs:
-      - check-backend
-      - resolve-release-plan
-    if: ${{ (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') && needs.resolve-release-plan.outputs.should_apply_infra == 'true' }}
+    needs: check-backend
+    if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target_environment }}
 
@@ -207,9 +110,8 @@ jobs:
     name: Build ${{ inputs.target_environment }} db migration image
     needs:
       - check-backend
-      - resolve-release-plan
       - apply-infra
-    if: ${{ (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') && needs.resolve-release-plan.outputs.should_run_db_migrations == 'true' }}
+    if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target_environment }}
     outputs:
@@ -253,10 +155,8 @@ jobs:
     name: Run ${{ inputs.target_environment }} db migrations
     needs:
       - check-backend
-      - resolve-release-plan
-      - apply-infra
       - build-db-migration-image
-    if: ${{ always() && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') && needs.resolve-release-plan.outputs.should_run_db_migrations == 'true' && needs.apply-infra.result == 'success' && needs.build-db-migration-image.result == 'success' }}
+    if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target_environment }}
 
@@ -297,203 +197,4 @@ jobs:
         run: terraform apply -auto-approve -var="db_migration_image=${DB_MIGRATION_IMAGE}"
 
       - name: Execute migration job
-        run: |
-          gcloud run jobs execute "${DB_MIGRATION_JOB_NAME}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --wait
-
-  build-api-image:
-    name: Build ${{ inputs.target_environment }} API image
-    needs:
-      - check-backend
-      - resolve-release-plan
-    if: ${{ (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') && needs.resolve-release-plan.outputs.should_build_api == 'true' }}
-    runs-on: ubuntu-latest
-    environment: ${{ inputs.target_environment }}
-    outputs:
-      api_image: ${{ steps.image.outputs.api_image }}
-
-    env:
-      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
-      GCP_REGION: ${{ vars.GCP_REGION }}
-      ARTIFACT_REGISTRY_REPOSITORY: agent-host
-      API_IMAGE_NAME: agent-host-api
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          python-version: "3.12"
-          enable-cache: true
-
-      - name: Install API dependencies
-        working-directory: services/api
-        run: uv sync --group dev --frozen
-
-      - name: Lint API service
-        working-directory: services/api
-        run: uv run ruff check app tests
-
-      - name: Run API tests
-        working-directory: services/api
-        run: uv run pytest -q
-
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
-          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
-
-      - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v2
-        with:
-          project_id: ${{ env.GCP_PROJECT_ID }}
-
-      - name: Configure Docker for Artifact Registry
-        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
-
-      - name: Build and push API image
-        id: image
-        run: |
-          set -euo pipefail
-
-          api_image_tag="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${ARTIFACT_REGISTRY_REPOSITORY}/${API_IMAGE_NAME}:${GITHUB_SHA}"
-
-          docker build \
-            --file services/api/Dockerfile \
-            --tag "${api_image_tag}" \
-            services/api
-
-          docker push "${api_image_tag}"
-
-          api_image_digest_ref="$(docker image inspect "${api_image_tag}" --format='{{index .RepoDigests 0}}')"
-          if [ -z "${api_image_digest_ref}" ]; then
-            echo "Failed to resolve API image digest after push." >&2
-            exit 1
-          fi
-
-          echo "api_image=${api_image_digest_ref}" >> "$GITHUB_OUTPUT"
-
-  deploy-api:
-    name: Deploy ${{ inputs.target_environment }} API image
-    needs:
-      - check-backend
-      - resolve-release-plan
-      - apply-infra
-      - build-db-migration-image
-      - run-db-migrations
-      - build-api-image
-    if: ${{ always() && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') && needs.resolve-release-plan.outputs.should_build_api == 'true' && (needs.apply-infra.result == 'success' || needs.apply-infra.result == 'skipped') && (needs.build-db-migration-image.result == 'success' || needs.build-db-migration-image.result == 'skipped') && (needs.run-db-migrations.result == 'success' || needs.run-db-migrations.result == 'skipped') && needs.build-api-image.result == 'success' }}
-    runs-on: ubuntu-latest
-    environment: ${{ inputs.target_environment }}
-
-    env:
-      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
-      GCP_REGION: ${{ vars.GCP_REGION }}
-      CLOUD_RUN_SERVICE_NAME: agent-host-api
-      API_IMAGE: ${{ needs.build-api-image.outputs.api_image }}
-
-    steps:
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
-          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
-
-      - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v2
-        with:
-          project_id: ${{ env.GCP_PROJECT_ID }}
-
-      - name: Deploy API image
-        run: |
-          gcloud run deploy "${CLOUD_RUN_SERVICE_NAME}" \
-            --image "${API_IMAGE}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --quiet
-
-  verify-api-health:
-    name: Verify ${{ inputs.target_environment }} API health
-    needs:
-      - check-backend
-      - resolve-release-plan
-      - apply-infra
-      - build-db-migration-image
-      - run-db-migrations
-      - build-api-image
-      - deploy-api
-    if: ${{ always() && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') && needs.resolve-release-plan.outputs.should_verify_api == 'true' && (needs.apply-infra.result == 'success' || needs.apply-infra.result == 'skipped') && (needs.build-db-migration-image.result == 'success' || needs.build-db-migration-image.result == 'skipped') && (needs.run-db-migrations.result == 'success' || needs.run-db-migrations.result == 'skipped') && (needs.build-api-image.result == 'success' || needs.build-api-image.result == 'skipped') && (needs.deploy-api.result == 'success' || needs.deploy-api.result == 'skipped') }}
-    runs-on: ubuntu-latest
-    environment: ${{ inputs.target_environment }}
-
-    env:
-      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
-      GCP_REGION: ${{ vars.GCP_REGION }}
-      CLOUD_RUN_SERVICE_NAME: agent-host-api
-
-    steps:
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
-          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
-
-      - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v2
-        with:
-          project_id: ${{ env.GCP_PROJECT_ID }}
-
-      - name: Verify deployed API health
-        run: |
-          set -euo pipefail
-
-          service_url="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --format='value(status.url)')"
-
-          if [ -z "${service_url}" ]; then
-            echo "Failed to resolve ${GCP_PROJECT_ID} API service URL." >&2
-            exit 1
-          fi
-
-          echo "Verifying ${service_url}/healthz"
-
-          for attempt in $(seq 1 12); do
-            body_file="$(mktemp)"
-            status_code="$(curl --silent --show-error --output "${body_file}" --write-out '%{http_code}' "${service_url}/healthz" || true)"
-
-            if [ "${status_code}" = "200" ] && grep -q '"status":"ok"' "${body_file}"; then
-              rm -f "${body_file}"
-              break
-            fi
-
-            if [ "${attempt}" -eq 12 ]; then
-              echo "API health check failed after deployment." >&2
-              echo "Status: ${status_code}" >&2
-              cat "${body_file}" >&2
-              rm -f "${body_file}"
-              exit 1
-            fi
-
-            rm -f "${body_file}"
-            sleep 10
-          done
-
-          docs_status="$(curl --silent --output /dev/null --write-out '%{http_code}' "${service_url}/docs" || true)"
-          openapi_status="$(curl --silent --output /dev/null --write-out '%{http_code}' "${service_url}/v1/openapi.json" || true)"
-
-          if [ "${docs_status}" != "404" ] || [ "${openapi_status}" != "404" ]; then
-            echo "Docs or OpenAPI endpoints are unexpectedly exposed." >&2
-            echo "/docs -> ${docs_status}" >&2
-            echo "/v1/openapi.json -> ${openapi_status}" >&2
-            exit 1
-          fi
+        run: gcloud run jobs execute "${DB_MIGRATION_JOB_NAME}" --region "${GCP_REGION}" --wait
