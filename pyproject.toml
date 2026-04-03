@@ -28,8 +28,19 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 
 [tool.setuptools]
-package-dir = {"" = "libs/db/src"}
+packages = [
+  "agent_host",
+  "agent_host.application",
+  "agent_host.contracts",
+  "agent_host.db",
+  "agent_host.domain",
+  "agent_host.execution",
+]
 
-[tool.setuptools.packages.find]
-where = ["libs/db/src"]
-include = ["agent_host*"]
+[tool.setuptools.package-dir]
+agent_host = "libs/db/src/agent_host"
+"agent_host.application" = "libs/application/src/agent_host/application"
+"agent_host.contracts" = "libs/contracts/src/agent_host/contracts"
+"agent_host.db" = "libs/db/src/agent_host/db"
+"agent_host.domain" = "libs/domain/src/agent_host/domain"
+"agent_host.execution" = "libs/execution/src/agent_host/execution"
