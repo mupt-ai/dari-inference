@@ -9,20 +9,24 @@ chain.
 
 ## Local Postgres
 
-Start Postgres:
+Start the local stack:
 
 ```bash
-docker compose up -d postgres
+docker compose up --build
 ```
 
-The container creates the local database, user, and password automatically on
-first startup from the `POSTGRES_*` values in `compose.yml`.
+This starts Postgres, runs `alembic upgrade head` in the dedicated
+`db-migrate` service, and then starts the API once migrations complete
+successfully.
+
+The Postgres container creates the local database, user, and password
+automatically on first startup from the `POSTGRES_*` values in `compose.yml`.
 
 If you want a fresh local database, remove the volume and start again:
 
 ```bash
 docker compose down -v
-docker compose up -d postgres
+docker compose up --build
 ```
 
 Export the local-only connection settings:
@@ -35,14 +39,24 @@ export DATABASE_USER=agent_host_app
 export DATABASE_PASSWORD=agent_host_dev
 ```
 
-Run the baseline migration against the local database:
+Create a new migration from the current SQLAlchemy metadata:
+
+```bash
+uv run alembic -c libs/db/alembic.ini revision --autogenerate -m "describe change"
+```
+
+Alembic revisions in this repo should be generated from metadata, not written by
+hand. If the generated migration needs structural cleanup, fix the SQLAlchemy
+models first and regenerate instead of editing the revision logic manually.
+
+Run the migrations manually against the local database:
 
 ```bash
 uv run alembic -c libs/db/alembic.ini upgrade head
 ```
 
-The current `0001_baseline` revision is intentionally a no-op. It anchors the
-migration chain until platform tables are added in later issues.
+The current `0001_baseline` revision creates the durable resource tables in
+this worktree.
 
 Show the current Alembic revision:
 
@@ -100,10 +114,11 @@ CI does not apply migrations to the shared `dev` or `prod` databases.
 Shared environment migrations run through a Terraform-managed Cloud Run Job in
 the target GCP project.
 
-- `dev`: the `Terraform Apply Dev` workflow builds the migration image, updates
-  the job image, and executes `upgrade head` after the apply on `main`.
-- `prod`: the `Terraform Apply Prod` workflow does the same sequence when
-  triggered manually.
+- `dev`: the `Deploy Dev Infra + DB Migrate` workflow runs on `main` for
+  infra/database changes. It splits the environment rollout into separate jobs
+  for Terraform apply, migration-image build/push, and migration execution.
+- `prod`: the `Deploy Prod Infra + DB Migrate` workflow runs the same phases
+  when triggered manually.
 
 This keeps the actual database connection inside GCP so the job can reach the
 private-IP Cloud SQL instance over the Serverless VPC connector.
