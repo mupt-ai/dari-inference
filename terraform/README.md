@@ -113,16 +113,19 @@ The main stack provisions:
 - Alembic migrations live in `libs/db/alembic`.
 - Local development runs migrations against the Docker Compose Postgres
   instance documented in `libs/db/README.md`.
-- CI validates the migration chain against an ephemeral Postgres instance; it
-  does not touch shared environment databases.
-- `dev` and `prod` schema upgrades must be run explicitly outside Terraform.
+- CI validates the migration chain against an ephemeral Postgres instance in
+  the `Database Migration Checks` workflow.
+- The main stack provisions a Cloud Run Job named `agent-host-db-migrate`.
+- `Terraform Apply Dev` builds the migration image, applies the job image
+  update, and executes the job after `dev` apply runs on `main`.
+- `Terraform Apply Prod` performs the same image update and job execution after
+  the manual `prod` apply.
 - Application rollouts must not assume a new schema is present until the
   matching Alembic migration has been applied in that environment.
 
-The current GitHub-hosted Terraform workflows do not provide a dedicated
-private-network migration runner for the Cloud SQL instance. This repo
-therefore keeps live environment migrations manual until a VPC-attached runner
-or equivalent job is introduced.
+The migration job runs inside GCP with the same VPC connector used by the API
+service so it can reach the private-IP Cloud SQL instance without exposing the
+database publicly.
 
 ## Placeholder image
 

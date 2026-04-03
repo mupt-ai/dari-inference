@@ -19,6 +19,7 @@ jobs:
       GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
       GCP_REGION: ${{ vars.GCP_REGION }}
       TF_WORKING_DIR: terraform/environments/prod
+      DB_MIGRATION_JOB_NAME: agent-host-db-migrate
 
     steps:
       - name: Check out repository
@@ -49,3 +50,20 @@ jobs:
       - name: Terraform apply
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: terraform apply -auto-approve
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Build and push migration image
+        run: |
+          DB_MIGRATION_IMAGE="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-db-migrate:${GITHUB_SHA}"
+          echo "DB_MIGRATION_IMAGE=${DB_MIGRATION_IMAGE}" >> "$GITHUB_ENV"
+          docker build -f Dockerfile.db-migrate -t "${DB_MIGRATION_IMAGE}" .
+          docker push "${DB_MIGRATION_IMAGE}"
+
+      - name: Terraform apply migration image
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform apply -auto-approve -var="db_migration_image=${DB_MIGRATION_IMAGE}"
+
+      - name: Execute migration job
+        run: gcloud run jobs execute "${DB_MIGRATION_JOB_NAME}" --region "${GCP_REGION}" --wait
