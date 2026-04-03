@@ -17,6 +17,8 @@ jobs:
         suite:
           - name: db-tests
             pytest_target: tests/db
+          - name: cli-tests
+            pytest_target: services/cli/tests
 
     steps:
       - name: Check out repository
