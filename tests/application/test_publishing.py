@@ -23,12 +23,15 @@ from agent_host.contracts import (
 )
 from agent_host.db import (
     Agent,
-    AgentVersion,
     SourceSnapshot,
-    SourceSnapshotStatus,
+    Version,
     metadata,
 )
-from agent_host.domain import ArchiveFormat, SourceSnapshotOrigin
+from agent_host.domain import (
+    ArchiveFormat,
+    SourceSnapshotOrigin,
+    SourceSnapshotStatus,
+)
 from agent_host.execution import InMemorySourceSnapshotObjectStore
 
 
@@ -196,7 +199,7 @@ async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> No
         principal_id="principal_123",
     )
     agent = await session.get(Agent, created.agent_id)
-    version = await session.get(AgentVersion, published.version_id)
+    version = await session.get(Version, published.version_id)
 
     assert created.active_version_id == created.version_id
     assert published.agent_id == created.agent_id
@@ -204,6 +207,7 @@ async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> No
     assert agent.active_version_id == published.version_id
     assert version is not None
     assert version.source_snapshot_id == next_snapshot.source_snapshot_id
+    assert version.source_bundle_key == next_snapshot.object_key
     assert version.manifest_json == {
         "name": "support-agent",
         "entrypoint": "agent.py:agent",

@@ -8,15 +8,9 @@ permissions:
   contents: read
 
 jobs:
-  test-suite:
-    name: ${{ matrix.suite.name }}
+  db-tests:
+    name: db-tests
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        suite:
-          - name: python-tests
-            pytest_target: tests
 
     steps:
       - name: Check out repository
@@ -32,4 +26,30 @@ jobs:
         run: uv sync --group dev --frozen
 
       - name: Run test suite
-        run: uv run pytest ${{ matrix.suite.pytest_target }}
+        run: uv run pytest tests
+
+  api-tests:
+    name: api-tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        working-directory: services/api
+        run: uv sync --group dev --frozen
+
+      - name: Lint API service
+        working-directory: services/api
+        run: uv run ruff check app tests
+
+      - name: Run API tests
+        working-directory: services/api
+        run: uv run pytest -q

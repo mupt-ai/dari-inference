@@ -1,11 +1,26 @@
-"""ORM models for Agent Host publish resources."""
+"""ORM models for durable Agent Host resources."""
 
 from __future__ import annotations
 
 from datetime import datetime
+from enum import Enum
 from typing import Any
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, JSON, String, func
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Enum as SQLEnum,
+    ForeignKey,
+    Index,
+    Integer,
+    JSON,
+    Text,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from agent_host.domain import (
@@ -13,36 +28,44 @@ from agent_host.domain import (
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
     StorageProvider,
-    generate_prefixed_id,
 )
 
 from .base import Base
 
-ID_LENGTH = 40
-NAME_LENGTH = 255
-CHECKSUM_LENGTH = 64
-BUCKET_LENGTH = 255
-OBJECT_KEY_LENGTH = 1024
+JSON_TYPE = JSONB().with_variant(JSON(), "sqlite")
+
+
+class MessageStatus(str, Enum):
+    """Supported message lifecycle states."""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+MESSAGE_STATUS_VALUES = tuple(status.value for status in MessageStatus)
+MESSAGE_STATUS_SQL = ", ".join(f"'{status}'" for status in MESSAGE_STATUS_VALUES)
 
 
 class Agent(Base):
-    """Hosted agent definition with a stable URL across versions."""
+    """Hosted agent definition with one stable public handle."""
 
     __tablename__ = "agents"
 
-    id: Mapped[str] = mapped_column(
-        String(ID_LENGTH),
-        primary_key=True,
-        default=lambda: generate_prefixed_id("agt"),
-    )
-    name: Mapped[str] = mapped_column(String(NAME_LENGTH), nullable=False)
-    owner_principal_id: Mapped[str] = mapped_column(
-        String(NAME_LENGTH), nullable=False
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    owner_principal_id: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+        index=True,
     )
     active_version_id: Mapped[str | None] = mapped_column(
+        Text,
         ForeignKey(
-            "agent_versions.id",
-            name="fk_agents_active_version_id",
+            "versions.id",
+            name="fk_agents_active_version_id_versions",
+            ondelete="RESTRICT",
             use_alter=True,
         ),
         nullable=True,
@@ -53,18 +76,17 @@ class Agent(Base):
         server_default=func.now(),
     )
 
-    versions: Mapped[list["AgentVersion"]] = relationship(
+    versions: Mapped[list["Version"]] = relationship(
         back_populates="agent",
-        cascade="all, delete-orphan",
-        foreign_keys="AgentVersion.agent_id",
+        foreign_keys="Version.agent_id",
     )
-    active_version: Mapped["AgentVersion | None"] = relationship(
+    sessions: Mapped[list["Session"]] = relationship(
+        back_populates="agent",
+        foreign_keys="Session.agent_id",
+    )
+    active_version: Mapped["Version | None"] = relationship(
         foreign_keys=[active_version_id],
         post_update=True,
-    )
-
-    __table_args__ = (
-        Index("ix_agents_owner_principal_id", "owner_principal_id"),
     )
 
 
@@ -73,13 +95,9 @@ class SourceSnapshot(Base):
 
     __tablename__ = "source_snapshots"
 
-    id: Mapped[str] = mapped_column(
-        String(ID_LENGTH),
-        primary_key=True,
-        default=lambda: generate_prefixed_id("src"),
-    )
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
     status: Mapped[SourceSnapshotStatus] = mapped_column(
-        Enum(
+        SQLEnum(
             SourceSnapshotStatus,
             name="source_snapshot_status",
             native_enum=False,
@@ -87,66 +105,54 @@ class SourceSnapshot(Base):
         nullable=False,
     )
     storage_provider: Mapped[StorageProvider] = mapped_column(
-        Enum(StorageProvider, name="storage_provider", native_enum=False),
+        SQLEnum(StorageProvider, name="storage_provider", native_enum=False),
         nullable=False,
     )
-    bucket: Mapped[str] = mapped_column(String(BUCKET_LENGTH), nullable=False)
-    object_key: Mapped[str] = mapped_column(
-        String(OBJECT_KEY_LENGTH), nullable=False, unique=True
-    )
+    bucket: Mapped[str] = mapped_column(Text, nullable=False)
+    object_key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     archive_format: Mapped[ArchiveFormat] = mapped_column(
-        Enum(ArchiveFormat, name="archive_format", native_enum=False),
+        SQLEnum(ArchiveFormat, name="archive_format", native_enum=False),
         nullable=False,
     )
-    size_bytes: Mapped[int] = mapped_column(nullable=False)
-    archive_sha256: Mapped[str] = mapped_column(
-        String(CHECKSUM_LENGTH), nullable=False
-    )
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    archive_sha256: Mapped[str] = mapped_column(Text, nullable=False)
     origin: Mapped[SourceSnapshotOrigin] = mapped_column(
-        Enum(
+        SQLEnum(
             SourceSnapshotOrigin,
             name="source_snapshot_origin",
             native_enum=False,
         ),
         nullable=False,
     )
-    git_commit_sha: Mapped[str | None] = mapped_column(
-        String(NAME_LENGTH), nullable=True
-    )
-    git_ref: Mapped[str | None] = mapped_column(String(NAME_LENGTH), nullable=True)
-    git_dirty: Mapped[bool | None] = mapped_column(nullable=True)
-    ci_provider: Mapped[str | None] = mapped_column(
-        String(NAME_LENGTH), nullable=True
-    )
-    ci_run_id: Mapped[str | None] = mapped_column(
-        String(NAME_LENGTH), nullable=True
-    )
-    ci_run_url: Mapped[str | None] = mapped_column(
-        String(OBJECT_KEY_LENGTH), nullable=True
-    )
+    git_commit_sha: Mapped[str | None] = mapped_column(Text, nullable=True)
+    git_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
+    git_dirty: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    ci_provider: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ci_run_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ci_run_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     metadata_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSON, nullable=True
+        JSON_TYPE,
+        nullable=True,
     )
-    created_by_principal_id: Mapped[str] = mapped_column(
-        String(NAME_LENGTH), nullable=False
-    )
-    failure_reason: Mapped[str | None] = mapped_column(
-        String(OBJECT_KEY_LENGTH), nullable=True
-    )
+    created_by_principal_id: Mapped[str] = mapped_column(Text, nullable=False)
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
     )
     uploaded_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        DateTime(timezone=True),
+        nullable=True,
     )
     verified_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        DateTime(timezone=True),
+        nullable=True,
     )
 
-    versions: Mapped[list["AgentVersion"]] = relationship(
-        back_populates="source_snapshot"
+    versions: Mapped[list["Version"]] = relationship(
+        back_populates="source_snapshot",
+        foreign_keys="Version.source_snapshot_id",
     )
 
     __table_args__ = (
@@ -158,33 +164,39 @@ class SourceSnapshot(Base):
     )
 
 
-class AgentVersion(Base):
+class Version(Base):
     """Immutable published version of an agent."""
 
-    __tablename__ = "agent_versions"
+    __tablename__ = "versions"
 
-    id: Mapped[str] = mapped_column(
-        String(ID_LENGTH),
-        primary_key=True,
-        default=lambda: generate_prefixed_id("ver"),
-    )
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
     agent_id: Mapped[str] = mapped_column(
-        ForeignKey("agents.id", name="fk_agent_versions_agent_id"),
+        Text,
+        ForeignKey("agents.id", name="fk_versions_agent_id_agents", ondelete="RESTRICT"),
         nullable=False,
+        index=True,
     )
-    source_snapshot_id: Mapped[str] = mapped_column(
+    source_snapshot_id: Mapped[str | None] = mapped_column(
+        Text,
         ForeignKey(
-            "source_snapshots.id", name="fk_agent_versions_source_snapshot_id"
+            "source_snapshots.id",
+            name="fk_versions_source_snapshot_id_source_snapshots",
+            ondelete="RESTRICT",
         ),
-        nullable=False,
+        nullable=True,
+        index=True,
     )
-    manifest_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    manifest_json: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE, nullable=False)
+    source_bundle_key: Mapped[str] = mapped_column(Text, nullable=False)
+    source_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
+    )
     runtime_metadata_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSON, nullable=True
+        JSON_TYPE,
+        nullable=True,
     )
-    created_by_principal_id: Mapped[str] = mapped_column(
-        String(NAME_LENGTH), nullable=False
-    )
+    created_by_principal_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -192,13 +204,143 @@ class AgentVersion(Base):
     )
 
     agent: Mapped[Agent] = relationship(
-        back_populates="versions", foreign_keys=[agent_id]
+        back_populates="versions",
+        foreign_keys=[agent_id],
     )
-    source_snapshot: Mapped[SourceSnapshot] = relationship(
-        back_populates="versions"
+    source_snapshot: Mapped["SourceSnapshot | None"] = relationship(
+        back_populates="versions",
+        foreign_keys=[source_snapshot_id],
+    )
+    sessions: Mapped[list["Session"]] = relationship(
+        back_populates="version",
+        foreign_keys="Session.version_id",
     )
 
+
+class Session(Base):
+    """Durable session pinned to one agent version."""
+
+    __tablename__ = "sessions"
     __table_args__ = (
-        Index("ix_agent_versions_agent_id", "agent_id"),
-        Index("ix_agent_versions_source_snapshot_id", "source_snapshot_id"),
+        CheckConstraint(
+            f"last_message_status IS NULL OR last_message_status IN ({MESSAGE_STATUS_SQL})",
+            name="ck_sessions_last_message_status_valid",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    agent_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey("agents.id", name="fk_sessions_agent_id_agents", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    version_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey("versions.id", name="fk_sessions_version_id_versions", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    last_message_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "messages.id",
+            name="fk_sessions_last_message_id_messages",
+            ondelete="RESTRICT",
+            use_alter=True,
+        ),
+        nullable=True,
+        index=True,
+    )
+    last_message_status: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    agent: Mapped[Agent] = relationship(
+        back_populates="sessions",
+        foreign_keys=[agent_id],
+    )
+    version: Mapped[Version] = relationship(
+        back_populates="sessions",
+        foreign_keys=[version_id],
+    )
+    messages: Mapped[list["Message"]] = relationship(
+        back_populates="session",
+        foreign_keys="Message.session_id",
+        order_by="Message.created_at",
+    )
+    last_message: Mapped["Message | None"] = relationship(
+        foreign_keys=[last_message_id],
+        post_update=True,
+    )
+
+
+class Message(Base):
+    """One durable turn appended to a session."""
+
+    __tablename__ = "messages"
+    __table_args__ = (
+        CheckConstraint(
+            f"status IN ({MESSAGE_STATUS_SQL})",
+            name="ck_messages_status_valid",
+        ),
+        CheckConstraint("attempt >= 1", name="ck_messages_attempt_positive"),
+        Index("ix_messages_session_id_created_at", "session_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    session_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey("sessions.id", name="fk_messages_session_id_sessions", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    parts: Mapped[list[dict[str, Any]]] = mapped_column(JSON_TYPE, nullable=False)
+    message_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+        "metadata",
+        JSON_TYPE,
+        nullable=True,
+    )
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    attempt: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("1"),
+    )
+    output: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    session: Mapped[Session] = relationship(
+        back_populates="messages",
+        foreign_keys=[session_id],
+    )
+
+
+class File(Base):
+    """Uploaded file metadata stored by the platform."""
+
+    __tablename__ = "files"
+    __table_args__ = (
+        CheckConstraint("size_bytes >= 0", name="ck_files_size_bytes_non_negative"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    filename: Mapped[str] = mapped_column(Text, nullable=False)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    content_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    storage_key: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
     )

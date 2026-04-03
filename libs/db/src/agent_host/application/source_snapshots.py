@@ -14,7 +14,7 @@ from agent_host.contracts import (
     CreateSourceSnapshotResponse,
     FinalizeSourceSnapshotResponse,
 )
-from agent_host.db import AgentVersion, SourceSnapshot
+from agent_host.db import SourceSnapshot, Version
 from agent_host.domain import (
     SourceSnapshotStatus,
     StorageProvider,
@@ -182,8 +182,8 @@ class SourceSnapshotService:
         statement = (
             select(SourceSnapshot)
             .outerjoin(
-                AgentVersion,
-                AgentVersion.source_snapshot_id == SourceSnapshot.id,
+                Version,
+                Version.source_snapshot_id == SourceSnapshot.id,
             )
             .where(
                 SourceSnapshot.status.in_(
@@ -193,7 +193,7 @@ class SourceSnapshotService:
                     ]
                 ),
                 SourceSnapshot.created_at < older_than,
-                AgentVersion.id.is_(None),
+                Version.id.is_(None),
             )
         )
         result = await session.execute(statement)

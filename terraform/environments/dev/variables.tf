@@ -28,6 +28,12 @@ variable "cloud_run_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
 
+variable "db_migration_image" {
+  description = "Database migration image for dev."
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/hello"
+}
+
 variable "cloud_run_min_instances" {
   description = "Minimum Cloud Run instances in dev."
   type        = number

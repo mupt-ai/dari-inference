@@ -13,7 +13,7 @@ from agent_host.contracts import (
     PublishAgentVersionRequest,
     PublishAgentVersionResponse,
 )
-from agent_host.db import Agent, AgentVersion, SourceSnapshot
+from agent_host.db import Agent, SourceSnapshot, Version
 from agent_host.domain import SourceSnapshotStatus, generate_prefixed_id
 
 from .errors import (
@@ -48,11 +48,13 @@ class AgentPublishingService:
             name=request.name,
             owner_principal_id=principal_id,
         )
-        version = AgentVersion(
+        version = Version(
             id=generate_prefixed_id("ver"),
             agent=agent,
             source_snapshot=snapshot,
             manifest_json=request.manifest,
+            source_bundle_key=snapshot.object_key,
+            source_metadata=self._build_source_metadata(snapshot),
             runtime_metadata_json=request.runtime_metadata,
             created_by_principal_id=principal_id,
         )
@@ -91,11 +93,13 @@ class AgentPublishingService:
         prior_manifest, prior_runtime_metadata = await self._get_active_version_data(
             session, agent
         )
-        version = AgentVersion(
+        version = Version(
             id=generate_prefixed_id("ver"),
             agent=agent,
             source_snapshot=snapshot,
             manifest_json=request.manifest or prior_manifest,
+            source_bundle_key=snapshot.object_key,
+            source_metadata=self._build_source_metadata(snapshot),
             runtime_metadata_json=(
                 request.runtime_metadata
                 if request.runtime_metadata is not None
@@ -145,12 +149,30 @@ class AgentPublishingService:
                 f"Agent {agent.id!r} does not have an active version."
             )
 
-        statement = select(AgentVersion).where(
-            AgentVersion.id == agent.active_version_id
-        )
+        statement = select(Version).where(Version.id == agent.active_version_id)
         result = await session.execute(statement)
         version = result.scalar_one()
         return version.manifest_json, version.runtime_metadata_json
+
+    @staticmethod
+    def _build_source_metadata(snapshot: SourceSnapshot) -> dict[str, Any]:
+        return {
+            "source_snapshot_id": snapshot.id,
+            "storage_provider": snapshot.storage_provider.value,
+            "bucket": snapshot.bucket,
+            "object_key": snapshot.object_key,
+            "archive_format": snapshot.archive_format.value,
+            "archive_sha256": snapshot.archive_sha256,
+            "size_bytes": snapshot.size_bytes,
+            "origin": snapshot.origin.value,
+            "git_commit_sha": snapshot.git_commit_sha,
+            "git_ref": snapshot.git_ref,
+            "git_dirty": snapshot.git_dirty,
+            "ci_provider": snapshot.ci_provider,
+            "ci_run_id": snapshot.ci_run_id,
+            "ci_run_url": snapshot.ci_run_url,
+            "metadata": snapshot.metadata_json,
+        }
 
     def _build_agent_url(self, agent_id: str) -> str:
         return f"{self._api_base_url}/agents/{agent_id}"
