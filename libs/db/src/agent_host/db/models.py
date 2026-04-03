@@ -8,11 +8,14 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
+    Enum as SQLEnum,
     ForeignKey,
     Index,
     Integer,
+    JSON,
     Text,
     func,
     text,
@@ -20,7 +23,16 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from agent_host.domain import (
+    ArchiveFormat,
+    SourceSnapshotOrigin,
+    SourceSnapshotStatus,
+    StorageProvider,
+)
+
 from .base import Base
+
+JSON_TYPE = JSONB().with_variant(JSON(), "sqlite")
 
 
 class MessageStatus(str, Enum):
@@ -43,6 +55,11 @@ class Agent(Base):
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     name: Mapped[str] = mapped_column(Text, nullable=False)
+    owner_principal_id: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+        index=True,
+    )
     active_version_id: Mapped[str | None] = mapped_column(
         Text,
         ForeignKey(
@@ -73,6 +90,80 @@ class Agent(Base):
     )
 
 
+class SourceSnapshot(Base):
+    """Immutable uploaded source archive for a publish."""
+
+    __tablename__ = "source_snapshots"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    status: Mapped[SourceSnapshotStatus] = mapped_column(
+        SQLEnum(
+            SourceSnapshotStatus,
+            name="source_snapshot_status",
+            native_enum=False,
+        ),
+        nullable=False,
+    )
+    storage_provider: Mapped[StorageProvider] = mapped_column(
+        SQLEnum(StorageProvider, name="storage_provider", native_enum=False),
+        nullable=False,
+    )
+    bucket: Mapped[str] = mapped_column(Text, nullable=False)
+    object_key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    archive_format: Mapped[ArchiveFormat] = mapped_column(
+        SQLEnum(ArchiveFormat, name="archive_format", native_enum=False),
+        nullable=False,
+    )
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    archive_sha256: Mapped[str] = mapped_column(Text, nullable=False)
+    origin: Mapped[SourceSnapshotOrigin] = mapped_column(
+        SQLEnum(
+            SourceSnapshotOrigin,
+            name="source_snapshot_origin",
+            native_enum=False,
+        ),
+        nullable=False,
+    )
+    git_commit_sha: Mapped[str | None] = mapped_column(Text, nullable=True)
+    git_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
+    git_dirty: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    ci_provider: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ci_run_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ci_run_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    metadata_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
+    )
+    created_by_principal_id: Mapped[str] = mapped_column(Text, nullable=False)
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    uploaded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    versions: Mapped[list["Version"]] = relationship(
+        back_populates="source_snapshot",
+        foreign_keys="Version.source_snapshot_id",
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_source_snapshots_created_by_principal_id",
+            "created_by_principal_id",
+        ),
+        Index("ix_source_snapshots_status", "status"),
+    )
+
+
 class Version(Base):
     """Immutable published version of an agent."""
 
@@ -87,9 +178,27 @@ class Version(Base):
         nullable=False,
         index=True,
     )
-    manifest_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    source_snapshot_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "source_snapshots.id",
+            name="fk_versions_source_snapshot_id_source_snapshots",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
+    manifest_json: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE, nullable=False)
     source_bundle_key: Mapped[str] = mapped_column(Text, nullable=False)
-    source_metadata: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    source_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
+    )
+    runtime_metadata_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
+    )
+    created_by_principal_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -99,6 +208,10 @@ class Version(Base):
     agent: Mapped[Agent] = relationship(
         back_populates="versions",
         foreign_keys=[agent_id],
+    )
+    source_snapshot: Mapped["SourceSnapshot | None"] = relationship(
+        back_populates="versions",
+        foreign_keys=[source_snapshot_id],
     )
     sessions: Mapped[list["Session"]] = relationship(
         back_populates="version",
@@ -192,10 +305,10 @@ class Message(Base):
         ),
         nullable=False,
     )
-    parts: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+    parts: Mapped[list[dict[str, Any]]] = mapped_column(JSON_TYPE, nullable=False)
     message_metadata: Mapped[dict[str, Any] | None] = mapped_column(
         "metadata",
-        JSONB,
+        JSON_TYPE,
         nullable=True,
     )
     status: Mapped[str] = mapped_column(Text, nullable=False)
@@ -204,7 +317,7 @@ class Message(Base):
         nullable=False,
         server_default=text("1"),
     )
-    output: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    output: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

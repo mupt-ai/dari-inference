@@ -46,7 +46,7 @@ jobs:
         run: uv sync --group dev --frozen
 
       - name: Run test suite
-        run: uv run pytest tests/db
+        run: uv run pytest tests
 
   api-tests:
     name: api-tests

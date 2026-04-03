@@ -8,5 +8,6 @@ def test_metadata_export_matches_declarative_base() -> None:
         "files",
         "messages",
         "sessions",
+        "source_snapshots",
         "versions",
     }
