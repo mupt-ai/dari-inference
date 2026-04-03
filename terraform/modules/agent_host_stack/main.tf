@@ -245,6 +245,12 @@ resource "google_cloud_run_v2_service" "api" {
   location = var.region
   ingress  = "INGRESS_TRAFFIC_ALL"
 
+  lifecycle {
+    ignore_changes = [
+      template[0].containers[0].image,
+    ]
+  }
+
   template {
     service_account = google_service_account.api.email
 
@@ -289,6 +295,12 @@ resource "google_cloud_run_v2_job" "db_migrate" {
   project             = var.project_id
   location            = var.region
   deletion_protection = false
+
+  lifecycle {
+    ignore_changes = [
+      template[0].template[0].containers[0].image,
+    ]
+  }
 
   template {
     template {

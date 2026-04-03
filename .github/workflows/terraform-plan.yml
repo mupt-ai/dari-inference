@@ -51,9 +51,6 @@ jobs:
       PROD_GCP_PROJECT_NUMBER: ${{ vars.PROD_GCP_PROJECT_NUMBER }}
       PROD_GCP_REGION: ${{ vars.PROD_GCP_REGION }}
       TF_WORKING_DIR: terraform/environments/${{ matrix.environment }}
-      PLACEHOLDER_IMAGE: us-docker.pkg.dev/cloudrun/container/hello
-      CLOUD_RUN_SERVICE_NAME: agent-host-api
-      DB_MIGRATION_JOB_NAME: agent-host-db-migrate
 
     steps:
       - name: Check out repository
@@ -105,30 +102,6 @@ jobs:
         if: steps.backend.outputs.exists == 'true'
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: terraform validate
-
-      - name: Preserve currently deployed images for planning
-        if: steps.backend.outputs.exists == 'true'
-        run: |
-          set -euo pipefail
-
-          current_api_image="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --format='value(spec.template.spec.containers[0].image)' 2>/dev/null || true)"
-          if [ -z "${current_api_image}" ]; then
-            current_api_image="${PLACEHOLDER_IMAGE}"
-          fi
-
-          current_db_migration_image="$(gcloud run jobs describe "${DB_MIGRATION_JOB_NAME}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --format='value(spec.template.spec.template.spec.containers[0].image)' 2>/dev/null || true)"
-          if [ -z "${current_db_migration_image}" ]; then
-            current_db_migration_image="${PLACEHOLDER_IMAGE}"
-          fi
-
-          echo "TF_VAR_cloud_run_image=${current_api_image}" >> "$GITHUB_ENV"
-          echo "TF_VAR_db_migration_image=${current_db_migration_image}" >> "$GITHUB_ENV"
 
       - name: Terraform plan
         if: steps.backend.outputs.exists == 'true'

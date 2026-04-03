@@ -29,4 +29,6 @@ jobs:
       target_environment: dev
       tf_working_dir: terraform/environments/dev
       skip_if_backend_missing: true
-      enable_api_deploy: true
+      caller_event_name: ${{ github.event_name }}
+      before_sha: ${{ github.event.before || '' }}
+      after_sha: ${{ github.sha }}
