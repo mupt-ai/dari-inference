@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 import logging
 from typing import Optional
 
@@ -20,6 +21,24 @@ def _request_id_for_response(request: Request) -> Optional[str]:
     if request_id:
         return request_id
     return get_request_id()
+
+
+def _make_json_safe(value: object) -> object:
+    """Coerce validation details into values that JSONResponse can encode."""
+    if value is None or isinstance(value, str | int | float | bool):
+        return value
+    if isinstance(value, BaseException):
+        return str(value)
+    if isinstance(value, Mapping):
+        return {str(key): _make_json_safe(item) for key, item in value.items()}
+    if isinstance(value, Sequence) and not isinstance(value, str | bytes | bytearray):
+        return [_make_json_safe(item) for item in value]
+    return str(value)
+
+
+def _validation_errors_for_response(exc: RequestValidationError) -> list[object]:
+    """Return request validation details in a stable JSON-safe shape."""
+    return [_make_json_safe(error) for error in exc.errors()]
 
 
 def install_exception_handlers(app: FastAPI) -> None:
@@ -46,7 +65,7 @@ def install_exception_handlers(app: FastAPI) -> None:
             status_code=422,
             content={
                 "detail": "Request validation failed",
-                "errors": exc.errors(),
+                "errors": _validation_errors_for_response(exc),
                 "request_id": _request_id_for_response(request),
             },
         )
