@@ -114,10 +114,11 @@ CI does not apply migrations to the shared `dev` or `prod` databases.
 Shared environment migrations run through a Terraform-managed Cloud Run Job in
 the target GCP project.
 
-- `dev`: the `Terraform Apply Dev` workflow builds the migration image, updates
-  the job image, and executes `upgrade head` after the apply on `main`.
-- `prod`: the `Terraform Apply Prod` workflow does the same sequence when
-  triggered manually.
+- `dev`: the `Deploy Dev Infra + DB Migrate` workflow runs on `main` for
+  infra/database changes. It splits the environment rollout into separate jobs
+  for Terraform apply, migration-image build/push, and migration execution.
+- `prod`: the `Deploy Prod Infra + DB Migrate` workflow runs the same phases
+  when triggered manually.
 
 This keeps the actual database connection inside GCP so the job can reach the
 private-IP Cloud SQL instance over the Serverless VPC connector.
