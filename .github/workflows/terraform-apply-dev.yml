@@ -5,6 +5,7 @@ on:
     branches:
       - main
     paths:
+      - "services/api/**"
       - "terraform/**"
       - ".github/workflows/terraform-*.yml"
   workflow_dispatch:
@@ -17,6 +18,9 @@ jobs:
   apply-dev:
     runs-on: ubuntu-latest
     environment: dev
+    concurrency:
+      group: terraform-apply-dev
+      cancel-in-progress: false
 
     env:
       TF_IN_AUTOMATION: "true"
@@ -25,10 +29,17 @@ jobs:
       GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
       GCP_REGION: ${{ vars.GCP_REGION }}
       TF_WORKING_DIR: terraform/environments/dev
+      PLACEHOLDER_IMAGE: us-docker.pkg.dev/cloudrun/container/hello
+      CLOUD_RUN_SERVICE_NAME: agent-host-api
+      DB_MIGRATION_JOB_NAME: agent-host-db-migrate
+      ARTIFACT_REGISTRY_REPOSITORY: agent-host
+      API_IMAGE_NAME: agent-host-api
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
@@ -55,6 +66,110 @@ jobs:
             echo "Skipping dev apply because gs://${BACKEND_BUCKET} does not exist yet." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Resolve currently deployed images
+        if: steps.backend.outputs.exists == 'true'
+        id: current-images
+        run: |
+          set -euo pipefail
+
+          current_api_image="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format='value(spec.template.spec.containers[0].image)' 2>/dev/null || true)"
+          if [ -z "${current_api_image}" ]; then
+            current_api_image="${PLACEHOLDER_IMAGE}"
+          fi
+
+          current_db_migration_image="$(gcloud run jobs describe "${DB_MIGRATION_JOB_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format='value(spec.template.spec.template.spec.containers[0].image)' 2>/dev/null || true)"
+          if [ -z "${current_db_migration_image}" ]; then
+            current_db_migration_image="${PLACEHOLDER_IMAGE}"
+          fi
+
+          echo "current_api_image=${current_api_image}" >> "$GITHUB_OUTPUT"
+          echo "current_db_migration_image=${current_db_migration_image}" >> "$GITHUB_OUTPUT"
+          echo "TF_VAR_cloud_run_image=${current_api_image}" >> "$GITHUB_ENV"
+          echo "TF_VAR_db_migration_image=${current_db_migration_image}" >> "$GITHUB_ENV"
+
+      - name: Decide whether to build the API image
+        if: steps.backend.outputs.exists == 'true'
+        id: build-api
+        run: |
+          set -euo pipefail
+
+          build_api=false
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            build_api=true
+          elif [ "${{ steps.current-images.outputs.current_api_image }}" = "${PLACEHOLDER_IMAGE}" ]; then
+            build_api=true
+          else
+            before_sha="${{ github.event.before }}"
+            if [ -z "${before_sha}" ] || [ "${before_sha}" = "0000000000000000000000000000000000000000" ]; then
+              changed_files="$(git ls-tree -r --name-only "${{ github.sha }}")"
+            else
+              changed_files="$(git diff --name-only "${before_sha}" "${{ github.sha }}")"
+            fi
+
+            if printf '%s\n' "${changed_files}" | grep -q '^services/api/'; then
+              build_api=true
+            fi
+          fi
+
+          echo "build=${build_api}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up uv
+        if: steps.backend.outputs.exists == 'true' && steps.build-api.outputs.build == 'true'
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install API dependencies
+        if: steps.backend.outputs.exists == 'true' && steps.build-api.outputs.build == 'true'
+        working-directory: services/api
+        run: uv sync --group dev --frozen
+
+      - name: Lint API service
+        if: steps.backend.outputs.exists == 'true' && steps.build-api.outputs.build == 'true'
+        working-directory: services/api
+        run: uv run ruff check app tests
+
+      - name: Run API tests
+        if: steps.backend.outputs.exists == 'true' && steps.build-api.outputs.build == 'true'
+        working-directory: services/api
+        run: uv run pytest -q
+
+      - name: Configure Docker auth for Artifact Registry
+        if: steps.backend.outputs.exists == 'true' && steps.build-api.outputs.build == 'true'
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Build and push API image
+        if: steps.backend.outputs.exists == 'true' && steps.build-api.outputs.build == 'true'
+        id: push-api-image
+        run: |
+          set -euo pipefail
+
+          api_image_tag="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${ARTIFACT_REGISTRY_REPOSITORY}/${API_IMAGE_NAME}:${GITHUB_SHA}"
+
+          docker build \
+            --file services/api/Dockerfile \
+            --tag "${api_image_tag}" \
+            services/api
+
+          docker push "${api_image_tag}"
+
+          api_image_digest_ref="$(docker image inspect "${api_image_tag}" --format='{{index .RepoDigests 0}}')"
+          if [ -z "${api_image_digest_ref}" ]; then
+            echo "Failed to resolve API image digest after push." >&2
+            exit 1
+          fi
+
+          echo "image_tag=${api_image_tag}" >> "$GITHUB_OUTPUT"
+          echo "image_digest_ref=${api_image_digest_ref}" >> "$GITHUB_OUTPUT"
+          echo "TF_VAR_cloud_run_image=${api_image_digest_ref}" >> "$GITHUB_ENV"
+
       - name: Terraform init
         if: steps.backend.outputs.exists == 'true'
         working-directory: ${{ env.TF_WORKING_DIR }}
@@ -69,3 +184,43 @@ jobs:
         if: steps.backend.outputs.exists == 'true'
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: terraform apply -auto-approve
+
+      - name: Verify deployed API health
+        if: steps.backend.outputs.exists == 'true'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          set -euo pipefail
+
+          service_url="$(terraform output -raw cloud_run_service_url)"
+          echo "Verifying ${service_url}/healthz"
+
+          for attempt in $(seq 1 12); do
+            body_file="$(mktemp)"
+            status_code="$(curl --silent --show-error --output "${body_file}" --write-out '%{http_code}' "${service_url}/healthz" || true)"
+
+            if [ "${status_code}" = "200" ] && grep -q '"status":"ok"' "${body_file}"; then
+              rm -f "${body_file}"
+              break
+            fi
+
+            if [ "${attempt}" -eq 12 ]; then
+              echo "API health check failed after deployment." >&2
+              echo "Status: ${status_code}" >&2
+              cat "${body_file}" >&2
+              rm -f "${body_file}"
+              exit 1
+            fi
+
+            rm -f "${body_file}"
+            sleep 10
+          done
+
+          docs_status="$(curl --silent --output /dev/null --write-out '%{http_code}' "${service_url}/docs" || true)"
+          openapi_status="$(curl --silent --output /dev/null --write-out '%{http_code}' "${service_url}/v1/openapi.json" || true)"
+
+          if [ "${docs_status}" != "404" ] || [ "${openapi_status}" != "404" ]; then
+            echo "Docs or OpenAPI endpoints are unexpectedly exposed." >&2
+            echo "/docs -> ${docs_status}" >&2
+            echo "/v1/openapi.json -> ${openapi_status}" >&2
+            exit 1
+          fi

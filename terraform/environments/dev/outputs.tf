@@ -34,8 +34,12 @@ output "database_password_secret_name" {
   value = module.agent_host_stack.database_password_secret_name
 }
 
-output "runtime_service_account_email" {
-  value = module.agent_host_stack.runtime_service_account_email
+output "api_service_account_email" {
+  value = module.agent_host_stack.api_service_account_email
+}
+
+output "db_migration_service_account_email" {
+  value = module.agent_host_stack.db_migration_service_account_email
 }
 
 output "secret_names" {

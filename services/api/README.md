@@ -110,8 +110,8 @@ service.
 Important behavior:
 
 - defaults are production-safe
-- `APP_ENV=dev` opts into local-dev behavior
-- docs and OpenAPI are off by default and only auto-enable in `dev`
+- `APP_ENV=dev` opts into local runtime behavior such as autoreload
+- docs and OpenAPI are off by default unless explicitly enabled
 - `PORT`, `HOST`, `LOG_LEVEL`, `CORS_ALLOW_ORIGINS`, and `REQUEST_ID_HEADER` are all configurable
 - settings are cached process-wide via `get_settings()`
 
@@ -269,7 +269,7 @@ From `services/api/`:
 
 ```bash
 uv sync --group dev --frozen
-APP_ENV=dev uv run python -m app
+APP_ENV=dev DOCS_ENABLED=true OPENAPI_ENABLED=true uv run python -m app
 ```
 
 Useful commands:

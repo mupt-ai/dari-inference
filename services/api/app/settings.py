@@ -90,11 +90,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def apply_environment_defaults(self) -> "Settings":
-        """Use prod-safe defaults unless callers explicitly opt into dev mode."""
+        """Keep docs/OpenAPI closed unless callers explicitly opt in."""
         if self.docs_enabled is None:
-            self.docs_enabled = self.app_env == "dev"
+            self.docs_enabled = False
         if self.openapi_enabled is None:
-            self.openapi_enabled = self.app_env == "dev"
+            self.openapi_enabled = False
         return self
 
 
