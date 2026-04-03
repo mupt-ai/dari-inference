@@ -77,6 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ inputs.target_environment }}
     outputs:
+      should_apply_infra: ${{ steps.resolve.outputs.should_apply_infra }}
       should_build_api: ${{ steps.resolve.outputs.should_build_api }}
       should_run_db_migrations: ${{ steps.resolve.outputs.should_run_db_migrations }}
       should_verify_api: ${{ steps.resolve.outputs.should_verify_api }}
@@ -87,7 +88,6 @@ jobs:
       GCP_REGION: ${{ vars.GCP_REGION }}
       PLACEHOLDER_IMAGE: us-docker.pkg.dev/cloudrun/container/hello
       CLOUD_RUN_SERVICE_NAME: agent-host-api
-      DB_MIGRATION_JOB_NAME: agent-host-db-migrate
 
     steps:
       - name: Check out repository
@@ -119,18 +119,12 @@ jobs:
             current_api_image="${PLACEHOLDER_IMAGE}"
           fi
 
-          current_db_migration_image="$(gcloud run jobs describe "${DB_MIGRATION_JOB_NAME}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --format='value(spec.template.spec.template.spec.containers[0].image)' 2>/dev/null || true)"
-          if [ -z "${current_db_migration_image}" ]; then
-            current_db_migration_image="${PLACEHOLDER_IMAGE}"
-          fi
-
+          should_apply_infra=false
           should_build_api=false
           should_run_db_migrations=false
 
           if [ "${{ inputs.caller_event_name }}" = "workflow_dispatch" ]; then
+            should_apply_infra=true
             should_build_api=true
             should_run_db_migrations=true
           else
@@ -145,7 +139,8 @@ jobs:
               should_build_api=true
             fi
 
-            if [ "${current_db_migration_image}" = "${PLACEHOLDER_IMAGE}" ] || printf '%s\n' "${changed_files}" | grep -Eq '^(terraform/|libs/db/|pyproject\.toml$|uv\.lock$|Dockerfile\.db-migrate$|\.dockerignore$|\.github/workflows/terraform-.*\.yml$|\.github/workflows/db-migration-checks\.yml$)'; then
+            if printf '%s\n' "${changed_files}" | grep -Eq '^(terraform/|libs/db/|pyproject\.toml$|uv\.lock$|Dockerfile\.db-migrate$|\.dockerignore$|\.github/workflows/terraform-.*\.yml$|\.github/workflows/db-migration-checks\.yml$)'; then
+              should_apply_infra=true
               should_run_db_migrations=true
             fi
           fi
@@ -155,6 +150,7 @@ jobs:
             should_verify_api=true
           fi
 
+          echo "should_apply_infra=${should_apply_infra}" >> "$GITHUB_OUTPUT"
           echo "should_build_api=${should_build_api}" >> "$GITHUB_OUTPUT"
           echo "should_run_db_migrations=${should_run_db_migrations}" >> "$GITHUB_OUTPUT"
           echo "should_verify_api=${should_verify_api}" >> "$GITHUB_OUTPUT"
@@ -164,7 +160,7 @@ jobs:
     needs:
       - check-backend
       - resolve-release-plan
-    if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
+    if: ${{ (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') && needs.resolve-release-plan.outputs.should_apply_infra == 'true' }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target_environment }}
 
@@ -211,7 +207,6 @@ jobs:
     needs:
       - check-backend
       - resolve-release-plan
-      - apply-infra
     if: ${{ (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') && needs.resolve-release-plan.outputs.should_run_db_migrations == 'true' }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target_environment }}
@@ -222,8 +217,6 @@ jobs:
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
       GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
       GCP_REGION: ${{ vars.GCP_REGION }}
-      ARTIFACT_REGISTRY_REPOSITORY: agent-host
-      DB_MIGRATION_IMAGE_NAME: agent-host-db-migrate
 
     steps:
       - name: Check out repository
@@ -243,23 +236,16 @@ jobs:
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
 
-      - name: Build and push migration image
+      - name: Set migration image name
         id: image
         run: |
-          set -euo pipefail
+          echo "db_migration_image=${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-db-migrate:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
-          db_migration_image_tag="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${ARTIFACT_REGISTRY_REPOSITORY}/${DB_MIGRATION_IMAGE_NAME}:${GITHUB_SHA}"
-
-          docker build -f Dockerfile.db-migrate -t "${db_migration_image_tag}" .
-          docker push "${db_migration_image_tag}"
-
-          db_migration_image_digest_ref="$(docker image inspect "${db_migration_image_tag}" --format='{{index .RepoDigests 0}}')"
-          if [ -z "${db_migration_image_digest_ref}" ]; then
-            echo "Failed to resolve DB migration image digest after push." >&2
-            exit 1
-          fi
-
-          echo "db_migration_image=${db_migration_image_digest_ref}" >> "$GITHUB_OUTPUT"
+      - name: Build and push migration image
+        run: |
+          DB_MIGRATION_IMAGE="${{ steps.image.outputs.db_migration_image }}"
+          docker build -f Dockerfile.db-migrate -t "${DB_MIGRATION_IMAGE}" .
+          docker push "${DB_MIGRATION_IMAGE}"
 
   run-db-migrations:
     name: Run ${{ inputs.target_environment }} db migrations
@@ -273,13 +259,22 @@ jobs:
     environment: ${{ inputs.target_environment }}
 
     env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
       GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
       GCP_REGION: ${{ vars.GCP_REGION }}
+      TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
       DB_MIGRATION_JOB_NAME: agent-host-db-migrate
       DB_MIGRATION_IMAGE: ${{ needs.build-db-migration-image.outputs.db_migration_image }}
 
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
@@ -291,13 +286,13 @@ jobs:
         with:
           project_id: ${{ env.GCP_PROJECT_ID }}
 
-      - name: Update migration job image
-        run: |
-          gcloud run jobs update "${DB_MIGRATION_JOB_NAME}" \
-            --image "${DB_MIGRATION_IMAGE}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --quiet
+      - name: Terraform init
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform init
+
+      - name: Terraform apply migration image
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform apply -auto-approve -var="db_migration_image=${DB_MIGRATION_IMAGE}"
 
       - name: Execute migration job
         run: |
@@ -311,7 +306,6 @@ jobs:
     needs:
       - check-backend
       - resolve-release-plan
-      - apply-infra
     if: ${{ (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') && needs.resolve-release-plan.outputs.should_build_api == 'true' }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target_environment }}
@@ -392,7 +386,7 @@ jobs:
       - build-db-migration-image
       - run-db-migrations
       - build-api-image
-    if: ${{ always() && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') && needs.resolve-release-plan.outputs.should_build_api == 'true' && needs.apply-infra.result == 'success' && needs.build-api-image.result == 'success' && (needs.build-db-migration-image.result == 'success' || needs.build-db-migration-image.result == 'skipped') && (needs.run-db-migrations.result == 'success' || needs.run-db-migrations.result == 'skipped') }}
+    if: ${{ always() && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') && needs.resolve-release-plan.outputs.should_build_api == 'true' && (needs.apply-infra.result == 'success' || needs.apply-infra.result == 'skipped') && needs.build-api-image.result == 'success' && (needs.build-db-migration-image.result == 'success' || needs.build-db-migration-image.result == 'skipped') && (needs.run-db-migrations.result == 'success' || needs.run-db-migrations.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target_environment }}
 
@@ -433,7 +427,7 @@ jobs:
       - run-db-migrations
       - build-api-image
       - deploy-api
-    if: ${{ always() && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') && needs.resolve-release-plan.outputs.should_verify_api == 'true' && needs.apply-infra.result == 'success' && (needs.build-db-migration-image.result == 'success' || needs.build-db-migration-image.result == 'skipped') && (needs.run-db-migrations.result == 'success' || needs.run-db-migrations.result == 'skipped') && (needs.build-api-image.result == 'success' || needs.build-api-image.result == 'skipped') && (needs.deploy-api.result == 'success' || needs.deploy-api.result == 'skipped') }}
+    if: ${{ always() && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') && needs.resolve-release-plan.outputs.should_verify_api == 'true' && (needs.apply-infra.result == 'success' || needs.apply-infra.result == 'skipped') && (needs.build-db-migration-image.result == 'success' || needs.build-db-migration-image.result == 'skipped') && (needs.run-db-migrations.result == 'success' || needs.run-db-migrations.result == 'skipped') && (needs.build-api-image.result == 'success' || needs.build-api-image.result == 'skipped') && (needs.deploy-api.result == 'success' || needs.deploy-api.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target_environment }}
 
