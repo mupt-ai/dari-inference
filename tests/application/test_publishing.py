@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -13,13 +14,18 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
     AgentPublishingService,
+    InlineAgentPublishingService,
+    SourceSnapshotFinalizeError,
     SourceSnapshotNotReadyError,
     SourceSnapshotService,
 )
 from agent_host.contracts import (
     CreateAgentRequest,
+    CreateInlineAgentRequest,
     CreateSourceSnapshotRequest,
+    InlineSourceBundle,
     PublishAgentVersionRequest,
+    PublishInlineAgentVersionRequest,
 )
 from agent_host.db import (
     Agent,
@@ -263,6 +269,86 @@ async def test_publish_rejects_pending_snapshot() -> None:
                 agent_id=created.agent_id,
                 source_snapshot_id=pending_snapshot.source_snapshot_id,
                 manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+            ),
+            principal_id="principal_123",
+        )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_inline_publishing_creates_agent_and_persists_ready_snapshot() -> None:
+    session, engine, store = await build_session()
+    inline_publishing_service = InlineAgentPublishingService(
+        session=session,
+        source_snapshot_service=SourceSnapshotService(
+            bucket="dev-bucket",
+            object_store=store,
+        ),
+        publishing_service=AgentPublishingService(),
+    )
+
+    created = await inline_publishing_service.create_agent(
+        CreateInlineAgentRequest(
+            name="support-agent",
+            manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+            source=InlineSourceBundle(
+                archive_bytes=b"123456",
+                archive_sha256=(
+                    "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92"
+                ),
+                size_bytes=6,
+                metadata={
+                    "commit_sha": "deadbeef",
+                    "github_run_id": "42",
+                },
+            ),
+            runtime_metadata={"language": "python"},
+        ),
+        principal_id="principal_123",
+    )
+
+    agent = await session.get(Agent, created.agent_id)
+    version = await session.get(Version, created.version_id)
+    snapshots = list((await session.execute(select(SourceSnapshot))).scalars())
+
+    assert agent is not None
+    assert version is not None
+    assert agent.active_version_id == created.version_id
+    assert len(snapshots) == 1
+    assert snapshots[0].status is SourceSnapshotStatus.READY
+    assert snapshots[0].git_commit_sha == "deadbeef"
+    assert snapshots[0].ci_provider == "github_actions"
+    assert snapshots[0].ci_run_id == "42"
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_inline_publishing_raises_when_snapshot_verification_fails() -> None:
+    session, engine, store = await build_session()
+    inline_publishing_service = InlineAgentPublishingService(
+        session=session,
+        source_snapshot_service=SourceSnapshotService(
+            bucket="dev-bucket",
+            object_store=store,
+        ),
+        publishing_service=AgentPublishingService(),
+    )
+
+    with pytest.raises(SourceSnapshotFinalizeError):
+        await inline_publishing_service.publish_agent_version(
+            PublishInlineAgentVersionRequest(
+                agent_id="agt_missing",
+                source=InlineSourceBundle(
+                    archive_bytes=b"bad",
+                    archive_sha256=(
+                        "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92"
+                    ),
+                    size_bytes=6,
+                ),
             ),
             principal_id="principal_123",
         )

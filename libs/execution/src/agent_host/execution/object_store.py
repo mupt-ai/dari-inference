@@ -149,42 +149,25 @@ class GcsSourceSnapshotObjectStore:
         del size_bytes
 
         expires_at = datetime.now(timezone.utc) + self._upload_url_ttl
-
-        def _create_signed_upload() -> SignedUpload:
-            blob = self._get_client().bucket(bucket).blob(object_key)
-            upload_url = blob.generate_signed_url(
-                version="v4",
-                expiration=expires_at,
-                method="PUT",
-                content_type=content_type,
-            )
-            return SignedUpload(
-                upload_url=upload_url,
-                upload_headers={"Content-Type": content_type},
-                expires_at=expires_at,
-            )
-
-        return await asyncio.to_thread(_create_signed_upload)
+        return await asyncio.to_thread(
+            self._create_signed_upload_sync,
+            bucket,
+            object_key,
+            content_type,
+            expires_at,
+        )
 
     async def get_object_metadata(
         self, *, bucket: str, object_key: str
     ) -> StoredObjectMetadata | None:
-        def _get_object_metadata() -> StoredObjectMetadata | None:
-            blob = self._get_client().bucket(bucket).get_blob(object_key)
-            if blob is None or blob.size is None:
-                return None
-            return StoredObjectMetadata(size_bytes=int(blob.size))
-
-        return await asyncio.to_thread(_get_object_metadata)
+        return await asyncio.to_thread(
+            self._get_object_metadata_sync,
+            bucket,
+            object_key,
+        )
 
     async def delete_object(self, *, bucket: str, object_key: str) -> None:
-        def _delete_object() -> None:
-            blob = self._get_client().bucket(bucket).blob(object_key)
-            not_found = self._get_not_found_error()
-            with suppress(not_found):
-                blob.delete()
-
-        await asyncio.to_thread(_delete_object)
+        await asyncio.to_thread(self._delete_object_sync, bucket, object_key)
 
     async def write_object(
         self,
@@ -194,27 +177,77 @@ class GcsSourceSnapshotObjectStore:
         content_type: str,
         payload: bytes,
     ) -> None:
-        def _write_object() -> None:
-            blob = self._get_client().bucket(bucket).blob(object_key)
-            blob.upload_from_string(payload, content_type=content_type)
-
-        await asyncio.to_thread(_write_object)
+        await asyncio.to_thread(
+            self._write_object_sync,
+            bucket,
+            object_key,
+            content_type,
+            payload,
+        )
 
     async def read_object_chunks(
         self, *, bucket: str, object_key: str, chunk_size: int = 65536
     ) -> AsyncIterator[bytes]:
-        def _download_bytes() -> bytes:
-            blob = self._get_client().bucket(bucket).blob(object_key)
-            try:
-                return blob.download_as_bytes()
-            except self._get_not_found_error() as exc:
-                raise FileNotFoundError(
-                    f"No object stored at {bucket}/{object_key}."
-                ) from exc
-
-        payload = await asyncio.to_thread(_download_bytes)
+        payload = await asyncio.to_thread(
+            self._download_bytes_sync,
+            bucket,
+            object_key,
+        )
         for index in range(0, len(payload), chunk_size):
             yield payload[index : index + chunk_size]
+
+    def _create_signed_upload_sync(
+        self,
+        bucket: str,
+        object_key: str,
+        content_type: str,
+        expires_at: datetime,
+    ) -> SignedUpload:
+        blob = self._get_client().bucket(bucket).blob(object_key)
+        upload_url = blob.generate_signed_url(
+            version="v4",
+            expiration=expires_at,
+            method="PUT",
+            content_type=content_type,
+        )
+        return SignedUpload(
+            upload_url=upload_url,
+            upload_headers={"Content-Type": content_type},
+            expires_at=expires_at,
+        )
+
+    def _get_object_metadata_sync(
+        self,
+        bucket: str,
+        object_key: str,
+    ) -> StoredObjectMetadata | None:
+        blob = self._get_client().bucket(bucket).get_blob(object_key)
+        if blob is None or blob.size is None:
+            return None
+        return StoredObjectMetadata(size_bytes=int(blob.size))
+
+    def _delete_object_sync(self, bucket: str, object_key: str) -> None:
+        blob = self._get_client().bucket(bucket).blob(object_key)
+        not_found = self._get_not_found_error()
+        with suppress(not_found):
+            blob.delete()
+
+    def _write_object_sync(
+        self,
+        bucket: str,
+        object_key: str,
+        content_type: str,
+        payload: bytes,
+    ) -> None:
+        blob = self._get_client().bucket(bucket).blob(object_key)
+        blob.upload_from_string(payload, content_type=content_type)
+
+    def _download_bytes_sync(self, bucket: str, object_key: str) -> bytes:
+        blob = self._get_client().bucket(bucket).blob(object_key)
+        try:
+            return blob.download_as_bytes()
+        except self._get_not_found_error() as exc:
+            raise FileNotFoundError(f"No object stored at {bucket}/{object_key}.") from exc
 
     def _get_client(self) -> Any:
         if self._client is None:

@@ -13,6 +13,10 @@ class SourceSnapshotNotReadyError(RuntimeError):
     """Raised when a snapshot has not reached the ready state."""
 
 
+class SourceSnapshotFinalizeError(RuntimeError):
+    """Raised when inline snapshot ingestion fails verification."""
+
+
 class AgentNotFoundError(LookupError):
     """Raised when an agent does not exist."""
 
