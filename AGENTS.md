@@ -77,6 +77,8 @@ This repository is the planning and implementation home for Agent Host.
 - If a console or `gcloud` change is unavoidable, reflect it back into Terraform as soon as possible.
 - Keep `dev` and `prod` as separate Terraform environment roots. Do not introduce Terraform workspaces here.
 - Commit `.terraform.lock.hcl` files. Do not commit `.terraform/` directories or state files.
+- When adding new GCP resource types or load-balancer/networking features, check whether the GitHub Actions Terraform deployer service account needs additional project roles first. Do not assume the existing bootstrap IAM is sufficient.
+- If an infrastructure change depends on new deployer permissions or new Google APIs, update `terraform/bootstrap/dev` and `terraform/bootstrap/prod` in the same change or explicitly call out that bootstrap must be applied before the environment stack can succeed in CI.
 
 ## Terraform Layout
 
@@ -93,6 +95,7 @@ This repository is the planning and implementation home for Agent Host.
 - `dev` applies on push to `main`.
 - `prod` applies via manual GitHub Actions workflow.
 - If bootstrap resources change, local bootstrap apply may still be needed before CI can use them.
+- Before merging infra that introduces new control-plane resources, anticipate the first CI apply failure mode: missing bootstrap IAM or missing enabled APIs. Check that proactively instead of waiting for the environment apply to discover it.
 
 ## Branching / Safety
 
