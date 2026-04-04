@@ -1,4 +1,4 @@
-name: Terraform Apply Dev
+name: Deploy Dev Infra + DB Migrate
 
 on:
   push:
@@ -6,7 +6,13 @@ on:
       - main
     paths:
       - "terraform/**"
+      - "libs/db/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "Dockerfile.db-migrate"
+      - ".dockerignore"
       - ".github/workflows/terraform-*.yml"
+      - ".github/workflows/db-migration-checks.yml"
   workflow_dispatch:
 
 permissions:
@@ -14,58 +20,11 @@ permissions:
   id-token: write
 
 jobs:
-  apply-dev:
-    runs-on: ubuntu-latest
-    environment: dev
-
-    env:
-      TF_IN_AUTOMATION: "true"
-      TF_INPUT: "false"
-      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
-      GCP_REGION: ${{ vars.GCP_REGION }}
-      TF_WORKING_DIR: terraform/environments/dev
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Terraform
-        uses: hashicorp/setup-terraform@v3
-
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
-          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
-
-      - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v2
-        with:
-          project_id: ${{ env.GCP_PROJECT_ID }}
-
-      - name: Check backend bucket
-        id: backend
-        run: |
-          BACKEND_BUCKET="${GCP_PROJECT_ID}-tfstate"
-          if gcloud storage buckets describe "gs://${BACKEND_BUCKET}" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping dev apply because gs://${BACKEND_BUCKET} does not exist yet." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Terraform init
-        if: steps.backend.outputs.exists == 'true'
-        working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform init
-
-      - name: Terraform validate
-        if: steps.backend.outputs.exists == 'true'
-        working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform validate
-
-      - name: Terraform apply
-        if: steps.backend.outputs.exists == 'true'
-        working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform apply -auto-approve
+  deploy:
+    name: deploy
+    uses: ./.github/workflows/terraform-apply-reusable.yml
+    secrets: inherit
+    with:
+      target_environment: dev
+      tf_working_dir: terraform/environments/dev
+      skip_if_backend_missing: true

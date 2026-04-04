@@ -16,6 +16,7 @@ from .manifest import (
     ManifestValidationError,
     RetryPolicy,
     load_manifest,
+    parse_manifest_text,
 )
 
 __all__ = [
@@ -32,4 +33,5 @@ __all__ = [
     "deploy_checkout",
     "load_manifest",
     "prepare_deploy_request",
+    "parse_manifest_text",
 ]

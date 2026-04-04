@@ -1,4 +1,4 @@
-"""Test configuration for the CLI package."""
+"""Test configuration for the API service."""
 
 from __future__ import annotations
 

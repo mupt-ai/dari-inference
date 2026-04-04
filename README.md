@@ -63,6 +63,12 @@ env:
   APP_ENV: production
 ```
 
+Validate the manifest locally:
+
+```bash
+dari manifest validate .
+```
+
 Publish the repo:
 
 ```bash
