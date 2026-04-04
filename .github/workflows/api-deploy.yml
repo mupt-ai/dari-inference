@@ -6,6 +6,9 @@ on:
       - main
     paths:
       - "services/api/**"
+      - "libs/**"
+      - "pyproject.toml"
+      - "uv.lock"
       - ".github/workflows/api-deploy.yml"
   workflow_dispatch:
     inputs:
@@ -50,16 +53,13 @@ jobs:
           enable-cache: true
 
       - name: Install API dependencies
-        working-directory: services/api
         run: uv sync --group dev --frozen
 
       - name: Lint API service
-        working-directory: services/api
-        run: uv run ruff check app tests
+        run: uv run ruff check services/api/app services/api/tests libs
 
       - name: Run API tests
-        working-directory: services/api
-        run: uv run pytest -q
+        run: uv run pytest -q services/api/tests
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
@@ -92,7 +92,7 @@ jobs:
             -f services/api/Dockerfile \
             -t "${api_image_repo}:${GITHUB_SHA}" \
             -t "${api_image_repo}:latest" \
-            services/api
+            .
 
           docker push --all-tags "${api_image_repo}"
 

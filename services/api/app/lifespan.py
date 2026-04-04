@@ -4,10 +4,20 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from typing import AsyncIterator
 
 from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import StaticPool
 
+from agent_host.application import AgentPublishingService, SourceSnapshotService
+from agent_host.db import build_async_engine, build_async_session_factory, metadata
+from agent_host.execution import (
+    GcsSourceSnapshotObjectStore,
+    InMemorySourceSnapshotObjectStore,
+)
 from app.constants import PUBLIC_API_PREFIX
 from app.settings import Settings
 
@@ -19,15 +29,53 @@ def create_lifespan(settings: Settings):
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        engine = _build_engine(settings)
+        session_factory = build_async_session_factory(engine)
+        object_store = _build_object_store(settings)
+
+        if settings.app_env == "test":
+            async with engine.begin() as connection:
+                await connection.run_sync(metadata.create_all)
+
         app.state.settings = settings
+        app.state.db_engine = engine
+        app.state.db_session_factory = session_factory
+        app.state.source_snapshot_object_store = object_store
+        app.state.source_snapshot_service = SourceSnapshotService(
+            bucket=settings.source_snapshot_bucket,
+            object_store=object_store,
+        )
+        app.state.agent_publishing_service = AgentPublishingService()
         logger.info(
             "service.startup",
             extra={
                 "app_env": settings.app_env,
                 "api_prefix": PUBLIC_API_PREFIX,
+                "source_snapshot_store_backend": settings.source_snapshot_store_backend,
+                "source_snapshot_bucket": settings.source_snapshot_bucket,
             },
         )
         yield
+        await engine.dispose()
         logger.info("service.shutdown", extra={"app_env": settings.app_env})
 
     return lifespan
+
+
+def _build_engine(settings: Settings) -> AsyncEngine:
+    if settings.app_env == "test":
+        return create_async_engine(
+            "sqlite+aiosqlite:///:memory:",
+            poolclass=StaticPool,
+        )
+    return build_async_engine()
+
+
+def _build_object_store(settings: Settings):
+    if settings.source_snapshot_store_backend == "memory":
+        return InMemorySourceSnapshotObjectStore()
+    return GcsSourceSnapshotObjectStore(
+        upload_url_ttl=timedelta(
+            seconds=settings.source_snapshot_upload_url_ttl_seconds
+        )
+    )

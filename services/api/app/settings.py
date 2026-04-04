@@ -58,6 +58,24 @@ class Settings(BaseSettings):
         default="X-Request-Id",
         validation_alias=AliasChoices("REQUEST_ID_HEADER", "DARI_REQUEST_ID_HEADER"),
     )
+    source_snapshot_store_backend: Literal["memory", "gcs"] | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "SOURCE_SNAPSHOT_STORE_BACKEND",
+            "DARI_SOURCE_SNAPSHOT_STORE_BACKEND",
+        ),
+    )
+    source_snapshot_bucket: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("GCS_BUCKET", "SOURCE_SNAPSHOT_BUCKET"),
+    )
+    source_snapshot_upload_url_ttl_seconds: int = Field(
+        default=900,
+        validation_alias=AliasChoices(
+            "SOURCE_SNAPSHOT_UPLOAD_URL_TTL_SECONDS",
+            "DARI_SOURCE_SNAPSHOT_UPLOAD_URL_TTL_SECONDS",
+        ),
+    )
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod
@@ -95,6 +113,12 @@ class Settings(BaseSettings):
             self.docs_enabled = self.app_env == "dev"
         if self.openapi_enabled is None:
             self.openapi_enabled = self.app_env == "dev"
+        if self.source_snapshot_store_backend is None:
+            self.source_snapshot_store_backend = (
+                "gcs" if self.source_snapshot_bucket else "memory"
+            )
+        if self.source_snapshot_bucket is None:
+            self.source_snapshot_bucket = f"dari-source-snapshots-{self.app_env}"
         return self
 
 

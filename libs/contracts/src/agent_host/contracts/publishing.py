@@ -17,6 +17,26 @@ class CreateAgentRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class InlineSourceBundle:
+    """Inline source bundle payload already decoded from transport."""
+
+    archive_bytes: bytes
+    archive_sha256: str
+    size_bytes: int
+    metadata: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CreateInlineAgentRequest:
+    """Create an agent from an inline source bundle."""
+
+    name: str
+    manifest: dict[str, Any]
+    source: InlineSourceBundle
+    runtime_metadata: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class CreateAgentResponse:
     """Agent create response payload."""
 
@@ -32,6 +52,16 @@ class PublishAgentVersionRequest:
 
     agent_id: str
     source_snapshot_id: str
+    manifest: dict[str, Any] | None = None
+    runtime_metadata: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PublishInlineAgentVersionRequest:
+    """Publish a new version from an inline source bundle."""
+
+    agent_id: str
+    source: InlineSourceBundle
     manifest: dict[str, Any] | None = None
     runtime_metadata: dict[str, Any] | None = None
 

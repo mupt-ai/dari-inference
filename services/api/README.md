@@ -30,15 +30,19 @@ or signal background work, not perform it inline.
 
 ## Current status
 
-This service is intentionally still a scaffold.
+This service now has the first real control-plane publish path wired through the
+shared application layer.
 
 - `GET /healthz` is implemented
-- `/v1` is reserved for the public API surface
-- route groups for `agents`, `sessions`, `messages`, and `files` exist
-- the real endpoint logic is not implemented yet
+- `POST /v1/agents` creates an agent and its initial active version
+- `POST /v1/agents/{agent_id}/versions` publishes a new version
+- source bundles posted by the CLI are persisted as source snapshots before
+  publish
+- route groups for `sessions`, `messages`, and `files` still exist as
+  placeholders
 
-That is deliberate. The HTTP shell is in place so later endpoint work can stay
-cleanly separated from shared application logic.
+The important boundary has not changed: HTTP handlers stay thin and call shared
+code from `libs/` for persistence and publish behavior.
 
 ## Layout
 

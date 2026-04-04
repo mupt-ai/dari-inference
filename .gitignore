@@ -9,6 +9,7 @@ override.tf.json
 
 .DS_Store
 .codex/
+.dari/
 .mcp.json
 node_modules/
 .venv/

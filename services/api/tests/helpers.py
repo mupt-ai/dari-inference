@@ -41,6 +41,8 @@ def build_settings(**overrides: Any) -> Settings:
         "openapi_enabled": False,
         "cors_allow_origins": [],
         "request_id_header": "X-Request-Id",
+        "source_snapshot_store_backend": "memory",
+        "source_snapshot_bucket": "test-source-snapshots",
     }
     defaults.update(overrides)
     return TestSettings(**defaults)

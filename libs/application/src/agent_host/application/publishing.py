@@ -78,14 +78,11 @@ class AgentPublishingService:
         principal_id: str,
     ) -> PublishAgentVersionResponse:
         """Publish a new version for an existing agent."""
-        agent = await session.get(Agent, request.agent_id)
-        if agent is None:
-            raise AgentNotFoundError(f"Unknown agent {request.agent_id!r}.")
-        if agent.owner_principal_id != principal_id:
-            raise AgentAccessError(
-                f"Principal {principal_id!r} cannot publish to agent "
-                f"{request.agent_id!r}."
-            )
+        agent = await self._require_publishable_agent(
+            session,
+            request.agent_id,
+            principal_id=principal_id,
+        )
 
         snapshot = await self._require_ready_snapshot(
             session, request.source_snapshot_id, principal_id=principal_id
@@ -116,6 +113,20 @@ class AgentPublishingService:
             agent_id=agent.id,
             version_id=version.id,
             agent_url=self._build_agent_url(agent.id),
+        )
+
+    async def ensure_can_publish_agent(
+        self,
+        session: AsyncSession,
+        agent_id: str,
+        *,
+        principal_id: str,
+    ) -> None:
+        """Validate that an agent exists and is publishable by the caller."""
+        await self._require_publishable_agent(
+            session,
+            agent_id,
+            principal_id=principal_id,
         )
 
     async def _require_ready_snapshot(
@@ -153,6 +164,23 @@ class AgentPublishingService:
         result = await session.execute(statement)
         version = result.scalar_one()
         return version.manifest_json, version.runtime_metadata_json
+
+    @staticmethod
+    async def _require_publishable_agent(
+        session: AsyncSession,
+        agent_id: str,
+        *,
+        principal_id: str,
+    ) -> Agent:
+        agent = await session.get(Agent, agent_id)
+        if agent is None:
+            raise AgentNotFoundError(f"Unknown agent {agent_id!r}.")
+        if agent.owner_principal_id != principal_id:
+            raise AgentAccessError(
+                f"Principal {principal_id!r} cannot publish to agent "
+                f"{agent_id!r}."
+            )
+        return agent
 
     @staticmethod
     def _build_source_metadata(snapshot: SourceSnapshot) -> dict[str, Any]:

@@ -3,8 +3,11 @@
 from .publishing import (
     CreateAgentRequest,
     CreateAgentResponse,
+    CreateInlineAgentRequest,
+    InlineSourceBundle,
     PublishAgentVersionRequest,
     PublishAgentVersionResponse,
+    PublishInlineAgentVersionRequest,
 )
 from .source_snapshots import (
     CreateSourceSnapshotRequest,
@@ -15,9 +18,12 @@ from .source_snapshots import (
 __all__ = [
     "CreateAgentRequest",
     "CreateAgentResponse",
+    "CreateInlineAgentRequest",
     "CreateSourceSnapshotRequest",
     "CreateSourceSnapshotResponse",
     "FinalizeSourceSnapshotResponse",
+    "InlineSourceBundle",
     "PublishAgentVersionRequest",
     "PublishAgentVersionResponse",
+    "PublishInlineAgentVersionRequest",
 ]

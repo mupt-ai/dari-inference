@@ -19,6 +19,15 @@ from agent_host.domain import (
 )
 
 CHUNK_SIZE = 64 * 1024
+EXCLUDED_FALLBACK_DIRECTORY_NAMES = {
+    ".dari",
+    ".git",
+    ".pytest_cache",
+    ".venv",
+    "__pycache__",
+    "node_modules",
+}
+EXCLUDED_FALLBACK_FILE_NAMES = {".DS_Store"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,14 +167,22 @@ def _select_snapshot_paths(deploy_root: Path) -> list[str]:
         return git_paths
 
     selected_paths: list[str] = []
-    for path in sorted(deploy_root.rglob("*")):
-        if path.is_dir():
-            continue
-        relative_path = path.relative_to(deploy_root)
-        if relative_path.parts[0] == ".git":
-            continue
-        _ensure_allowed_snapshot_path(path, relative_path)
-        selected_paths.append(relative_path.as_posix())
+    for current_root, directory_names, file_names in os.walk(deploy_root):
+        directory_names[:] = sorted(
+            name
+            for name in directory_names
+            if name not in EXCLUDED_FALLBACK_DIRECTORY_NAMES
+        )
+
+        root_path = Path(current_root)
+        for file_name in sorted(file_names):
+            if file_name in EXCLUDED_FALLBACK_FILE_NAMES:
+                continue
+
+            full_path = root_path / file_name
+            relative_path = full_path.relative_to(deploy_root)
+            _ensure_allowed_snapshot_path(full_path, relative_path)
+            selected_paths.append(relative_path.as_posix())
 
     return selected_paths
 
