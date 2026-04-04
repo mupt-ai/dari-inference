@@ -68,6 +68,12 @@ variable "cloud_run_max_instances" {
   type        = number
 }
 
+variable "api_hostname" {
+  description = "Optional public hostname served through a global HTTPS load balancer for the API."
+  type        = string
+  default     = null
+}
+
 variable "network_cidr" {
   description = "CIDR range for the primary subnet."
   type        = string

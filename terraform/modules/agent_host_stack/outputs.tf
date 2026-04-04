@@ -18,6 +18,34 @@ output "cloud_run_service_url" {
   value       = google_cloud_run_v2_service.api.uri
 }
 
+output "api_base_url" {
+  description = "Preferred public base URL for the API."
+  value = (
+    var.api_hostname == null
+    ? google_cloud_run_v2_service.api.uri
+    : "https://${var.api_hostname}"
+  )
+}
+
+output "api_v1_base_url" {
+  description = "Preferred public base URL for versioned API requests."
+  value = (
+    var.api_hostname == null
+    ? "${google_cloud_run_v2_service.api.uri}/v1"
+    : "https://${var.api_hostname}/v1"
+  )
+}
+
+output "api_hostname" {
+  description = "Configured public hostname for the API load balancer."
+  value       = var.api_hostname
+}
+
+output "api_load_balancer_ip_address" {
+  description = "Reserved global IPv4 address for the API load balancer."
+  value       = try(google_compute_global_address.api_lb[0].address, null)
+}
+
 output "db_migration_job_name" {
   description = "Cloud Run database migration job name."
   value       = google_cloud_run_v2_job.db_migrate.name

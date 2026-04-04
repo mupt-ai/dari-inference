@@ -6,6 +6,22 @@ output "cloud_run_service_url" {
   value = module.agent_host_stack.cloud_run_service_url
 }
 
+output "api_base_url" {
+  value = module.agent_host_stack.api_base_url
+}
+
+output "api_v1_base_url" {
+  value = module.agent_host_stack.api_v1_base_url
+}
+
+output "api_hostname" {
+  value = module.agent_host_stack.api_hostname
+}
+
+output "api_load_balancer_ip_address" {
+  value = module.agent_host_stack.api_load_balancer_ip_address
+}
+
 output "db_migration_job_name" {
   value = module.agent_host_stack.db_migration_job_name
 }
