@@ -14,7 +14,7 @@ Dari supports Python and TypeScript repos built with:
 - Claude Agent SDK
 - OpenCode
 
-Full docs live at `https://dari.dev`.
+Full docs live at `https://docs.dari.dev`.
 
 ## How Dari works
 
@@ -145,7 +145,7 @@ Dari manages runtime concerns that normally require extra infrastructure:
 
 ## Repository
 
-This repository contains the docs, planning, and infrastructure definitions for Dari. External docs live at `https://dari.dev`, with the docs source in [`docs/`](docs/).
+This repository contains the docs source and infrastructure definitions for Dari. Published docs live at `https://docs.dari.dev`, with the docs source in [`docs/`](docs/). Planning and implementation tracking live in Linear.
 
 ## Local quality checks
 
