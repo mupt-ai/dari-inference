@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 from logging.config import fileConfig
 from pathlib import Path
 import sys
@@ -28,7 +29,9 @@ def _prepend_source_roots() -> None:
 
 _prepend_source_roots()
 
-from agent_host.db import DbSettings, metadata
+db_module = importlib.import_module("agent_host.db")
+DbSettings = db_module.DbSettings
+metadata = db_module.metadata
 
 config = context.config
 

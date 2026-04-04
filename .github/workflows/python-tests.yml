@@ -28,6 +28,9 @@ jobs:
       - name: Run pre-commit checks
         run: uv run pre-commit run --all-files --show-diff-on-failure
 
+      - name: Run deploy lint gate
+        run: bash scripts/check_api_lint.sh
+
   db-tests:
     name: db-tests
     runs-on: ubuntu-latest

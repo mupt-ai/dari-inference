@@ -247,7 +247,9 @@ class GcsSourceSnapshotObjectStore:
         try:
             return blob.download_as_bytes()
         except self._get_not_found_error() as exc:
-            raise FileNotFoundError(f"No object stored at {bucket}/{object_key}.") from exc
+            raise FileNotFoundError(
+                f"No object stored at {bucket}/{object_key}."
+            ) from exc
 
     def _get_client(self) -> Any:
         if self._client is None:

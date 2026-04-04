@@ -156,9 +156,7 @@ class AgentPublishingService:
         self, session: AsyncSession, agent: Agent
     ) -> tuple[dict[str, Any], dict[str, Any] | None]:
         if agent.active_version_id is None:
-            raise RuntimeError(
-                f"Agent {agent.id!r} does not have an active version."
-            )
+            raise RuntimeError(f"Agent {agent.id!r} does not have an active version.")
 
         statement = select(Version).where(Version.id == agent.active_version_id)
         result = await session.execute(statement)
@@ -177,8 +175,7 @@ class AgentPublishingService:
             raise AgentNotFoundError(f"Unknown agent {agent_id!r}.")
         if agent.owner_principal_id != principal_id:
             raise AgentAccessError(
-                f"Principal {principal_id!r} cannot publish to agent "
-                f"{agent_id!r}."
+                f"Principal {principal_id!r} cannot publish to agent {agent_id!r}."
             )
         return agent
 

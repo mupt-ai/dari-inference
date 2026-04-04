@@ -57,6 +57,5 @@ def build_source_snapshot_object_key(
         raise ValueError("archive_sha256 must be non-empty.")
 
     return (
-        f"source-snapshots/{normalized_snapshot_id}/"
-        f"sha256-{normalized_checksum}.tar.gz"
+        f"source-snapshots/{normalized_snapshot_id}/sha256-{normalized_checksum}.tar.gz"
     )
