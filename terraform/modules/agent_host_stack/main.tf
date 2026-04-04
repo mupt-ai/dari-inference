@@ -32,6 +32,17 @@ locals {
   connector_name             = "agent-host-vpc-connector"
   private_service_range_name = "agent-host-private-services"
   app_bucket_name            = "${var.project_id}-agent-host-data"
+  api_lb_prefix              = "agent-host-api-${var.environment}-lb"
+  api_lb_ip_name             = "${local.api_lb_prefix}-ip"
+  api_lb_neg_name            = "${local.api_lb_prefix}-neg"
+  api_lb_backend_name        = "${local.api_lb_prefix}-backend"
+  api_lb_certificate_name    = "${local.api_lb_prefix}-cert"
+  api_lb_url_map_name        = "${local.api_lb_prefix}-url-map"
+  api_lb_http_redirect_name  = "${local.api_lb_prefix}-http-redirect"
+  api_lb_https_proxy_name    = "${local.api_lb_prefix}-https-proxy"
+  api_lb_http_proxy_name     = "${local.api_lb_prefix}-http-proxy"
+  api_lb_https_rule_name     = "${local.api_lb_prefix}-https-forwarding-rule"
+  api_lb_http_rule_name      = "${local.api_lb_prefix}-http-forwarding-rule"
 
   required_services = toset([
     "artifactregistry.googleapis.com",
@@ -391,4 +402,115 @@ resource "google_cloud_run_v2_service_iam_member" "public_invoker" {
   location = var.region
   role     = "roles/run.invoker"
   member   = "allUsers"
+}
+
+resource "google_compute_global_address" "api_lb" {
+  count = var.api_hostname == null ? 0 : 1
+
+  name    = local.api_lb_ip_name
+  project = var.project_id
+}
+
+resource "google_compute_region_network_endpoint_group" "api_lb" {
+  count = var.api_hostname == null ? 0 : 1
+
+  name                  = local.api_lb_neg_name
+  project               = var.project_id
+  region                = var.region
+  network_endpoint_type = "SERVERLESS"
+
+  cloud_run {
+    service = google_cloud_run_v2_service.api.name
+  }
+}
+
+resource "google_compute_backend_service" "api_lb" {
+  count = var.api_hostname == null ? 0 : 1
+
+  name                  = local.api_lb_backend_name
+  project               = var.project_id
+  protocol              = "HTTPS"
+  load_balancing_scheme = "EXTERNAL"
+
+  backend {
+    group = google_compute_region_network_endpoint_group.api_lb[0].id
+  }
+
+  log_config {
+    enable      = true
+    sample_rate = 1.0
+  }
+}
+
+resource "google_compute_managed_ssl_certificate" "api_lb" {
+  count = var.api_hostname == null ? 0 : 1
+
+  name    = local.api_lb_certificate_name
+  project = var.project_id
+
+  managed {
+    domains = [var.api_hostname]
+  }
+}
+
+resource "google_compute_url_map" "api_lb" {
+  count = var.api_hostname == null ? 0 : 1
+
+  name            = local.api_lb_url_map_name
+  project         = var.project_id
+  default_service = google_compute_backend_service.api_lb[0].id
+}
+
+resource "google_compute_url_map" "api_lb_http_redirect" {
+  count = var.api_hostname == null ? 0 : 1
+
+  name    = local.api_lb_http_redirect_name
+  project = var.project_id
+
+  default_url_redirect {
+    https_redirect         = true
+    redirect_response_code = "MOVED_PERMANENTLY_DEFAULT"
+    strip_query            = false
+  }
+}
+
+resource "google_compute_target_https_proxy" "api_lb" {
+  count = var.api_hostname == null ? 0 : 1
+
+  name             = local.api_lb_https_proxy_name
+  project          = var.project_id
+  url_map          = google_compute_url_map.api_lb[0].id
+  ssl_certificates = [google_compute_managed_ssl_certificate.api_lb[0].id]
+}
+
+resource "google_compute_target_http_proxy" "api_lb_http_redirect" {
+  count = var.api_hostname == null ? 0 : 1
+
+  name    = local.api_lb_http_proxy_name
+  project = var.project_id
+  url_map = google_compute_url_map.api_lb_http_redirect[0].id
+}
+
+resource "google_compute_global_forwarding_rule" "api_lb_https" {
+  count = var.api_hostname == null ? 0 : 1
+
+  name                  = local.api_lb_https_rule_name
+  project               = var.project_id
+  ip_address            = google_compute_global_address.api_lb[0].id
+  ip_protocol           = "TCP"
+  load_balancing_scheme = "EXTERNAL"
+  port_range            = "443"
+  target                = google_compute_target_https_proxy.api_lb[0].id
+}
+
+resource "google_compute_global_forwarding_rule" "api_lb_http_redirect" {
+  count = var.api_hostname == null ? 0 : 1
+
+  name                  = local.api_lb_http_rule_name
+  project               = var.project_id
+  ip_address            = google_compute_global_address.api_lb[0].id
+  ip_protocol           = "TCP"
+  load_balancing_scheme = "EXTERNAL"
+  port_range            = "80"
+  target                = google_compute_target_http_proxy.api_lb_http_redirect[0].id
 }

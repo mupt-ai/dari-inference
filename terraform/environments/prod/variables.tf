@@ -45,3 +45,9 @@ variable "cloud_run_max_instances" {
   type        = number
   default     = 4
 }
+
+variable "api_hostname" {
+  description = "Public hostname for the prod API load balancer."
+  type        = string
+  default     = "api.dari.dev"
+}

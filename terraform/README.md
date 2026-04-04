@@ -107,6 +107,12 @@ The main stack provisions:
 - Secret Manager secret containers
 - runtime service account
 - public Cloud Run API service
+- optional global HTTPS load balancer in front of the API service
+
+## API ingress
+
+- `dev` serves the API at `https://dev-api.dari.dev`
+- `prod` serves the API at `https://api.dari.dev`
 
 ## Database migrations
 
