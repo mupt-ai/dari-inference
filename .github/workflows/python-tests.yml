@@ -1,4 +1,4 @@
-name: Python Tests
+name: Python Checks
 
 on:
   pull_request:
@@ -8,17 +8,29 @@ permissions:
   contents: read
 
 jobs:
-  test-suite:
-    name: ${{ matrix.suite.name }}
+  quality:
+    name: quality
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        suite:
-          - name: db-tests
-            pytest_target: tests/db
-          - name: cli-tests
-            pytest_target: services/cli/tests
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install quality dependencies
+        run: uv sync --group dev --frozen
+
+      - name: Run pre-commit checks
+        run: uv run pre-commit run --all-files --show-diff-on-failure
+
+  db-tests:
+    name: db-tests
+    runs-on: ubuntu-latest
 
     steps:
       - name: Check out repository
@@ -34,4 +46,46 @@ jobs:
         run: uv sync --group dev --frozen
 
       - name: Run test suite
-        run: uv run pytest ${{ matrix.suite.pytest_target }}
+        run: uv run pytest tests
+
+  cli-tests:
+    name: cli-tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --group dev --frozen
+
+      - name: Run CLI tests
+        run: uv run pytest services/cli/tests -q
+
+  api-tests:
+    name: api-tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        working-directory: services/api
+        run: uv sync --group dev --frozen
+
+      - name: Run API tests
+        working-directory: services/api
+        run: uv run pytest -q

@@ -15,5 +15,38 @@ services:
     volumes:
       - agent-host-postgres-data:/var/lib/postgresql/data
 
+  db-migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.db-migrate
+    environment:
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: agent_host
+      DATABASE_USER: agent_host_app
+      DATABASE_PASSWORD: agent_host_dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: ./services/api
+      dockerfile: Dockerfile.dev
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+    environment:
+      APP_ENV: dev
+      HOST: 0.0.0.0
+      PORT: 8080
+      WATCHFILES_FORCE_POLLING: "true"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./services/api/app:/app/app
+    restart: unless-stopped
+
 volumes:
   agent-host-postgres-data:

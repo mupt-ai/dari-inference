@@ -3,9 +3,30 @@
 from __future__ import annotations
 
 from logging.config import fileConfig
+from pathlib import Path
+import sys
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
+
+
+def _prepend_source_roots() -> None:
+    """Make the shared namespace packages importable for Alembic."""
+    repo_root = Path(__file__).resolve().parents[3]
+    source_roots = [
+        repo_root / "libs/db/src",
+        repo_root / "libs/application/src",
+        repo_root / "libs/contracts/src",
+        repo_root / "libs/domain/src",
+        repo_root / "libs/execution/src",
+    ]
+    for source_root in reversed(source_roots):
+        source_path = str(source_root)
+        if source_path not in sys.path:
+            sys.path.insert(0, source_path)
+
+
+_prepend_source_roots()
 
 from agent_host.db import DbSettings, metadata
 

@@ -12,6 +12,7 @@ dependencies = [
   "alembic>=1.16,<2",
   "asyncpg>=0.30,<1",
   "pyyaml>=6.0,<7",
+  "greenlet>=3.1,<4",
   "psycopg[binary]>=3.2,<4",
   "sqlalchemy>=2.0.40,<3",
 ]
@@ -21,12 +22,36 @@ dari = "dari_cli.__main__:main"
 
 [dependency-groups]
 dev = [
+  "pre-commit>=4.2,<5",
+  "ruff>=0.15,<1",
+  "aiosqlite>=0.20,<1",
   "pytest>=8.3,<9",
+  "pytest-asyncio>=0.25,<1",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "services/cli/tests"]
+asyncio_mode = "auto"
 
-[tool.setuptools.packages.find]
-where = ["libs/db/src", "services/cli"]
-include = ["agent_host*", "dari_cli*"]
+[tool.ruff]
+target-version = "py312"
+
+[tool.setuptools]
+packages = [
+  "agent_host",
+  "agent_host.application",
+  "agent_host.contracts",
+  "agent_host.db",
+  "agent_host.domain",
+  "agent_host.execution",
+  "dari_cli",
+]
+
+[tool.setuptools.package-dir]
+agent_host = "libs/db/src/agent_host"
+"agent_host.application" = "libs/application/src/agent_host/application"
+"agent_host.contracts" = "libs/contracts/src/agent_host/contracts"
+"agent_host.db" = "libs/db/src/agent_host/db"
+"agent_host.domain" = "libs/domain/src/agent_host/domain"
+"agent_host.execution" = "libs/execution/src/agent_host/execution"
+dari_cli = "services/cli/dari_cli"

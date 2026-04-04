@@ -1,4 +1,4 @@
-name: Terraform Apply Prod
+name: Deploy Prod Infra + DB Migrate
 
 on:
   workflow_dispatch:
@@ -8,44 +8,11 @@ permissions:
   id-token: write
 
 jobs:
-  apply-prod:
-    runs-on: ubuntu-latest
-    environment: prod
-
-    env:
-      TF_IN_AUTOMATION: "true"
-      TF_INPUT: "false"
-      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
-      GCP_REGION: ${{ vars.GCP_REGION }}
-      TF_WORKING_DIR: terraform/environments/prod
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Terraform
-        uses: hashicorp/setup-terraform@v3
-
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
-          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
-
-      - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v2
-        with:
-          project_id: ${{ env.GCP_PROJECT_ID }}
-
-      - name: Terraform init
-        working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform init
-
-      - name: Terraform validate
-        working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform validate
-
-      - name: Terraform apply
-        working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform apply -auto-approve
+  deploy:
+    name: deploy
+    uses: ./.github/workflows/terraform-apply-reusable.yml
+    secrets: inherit
+    with:
+      target_environment: prod
+      tf_working_dir: terraform/environments/prod
+      skip_if_backend_missing: false
