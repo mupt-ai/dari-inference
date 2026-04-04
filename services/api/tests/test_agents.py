@@ -198,3 +198,29 @@ def test_create_agent_rejects_mismatched_source_checksum() -> None:
         store = app.state.source_snapshot_object_store
         assert isinstance(store, InMemorySourceSnapshotObjectStore)
         assert store._objects == {}
+
+
+def test_publish_unknown_agent_does_not_persist_uploaded_snapshot() -> None:
+    app = build_test_app()
+    archive_bytes = _build_archive_bytes()
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/agents/agt_missing/versions",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "source": _build_upload_payload(archive_bytes),
+            },
+        )
+
+        assert response.status_code == 404
+
+        store = app.state.source_snapshot_object_store
+        assert isinstance(store, InMemorySourceSnapshotObjectStore)
+        assert store._objects == {}
+
+        agent, versions, snapshots = asyncio.run(_load_agent_state(app, "agt_missing"))
+
+    assert agent is None
+    assert versions == []
+    assert snapshots == []

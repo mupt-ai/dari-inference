@@ -14,6 +14,7 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
     AgentPublishingService,
+    AgentNotFoundError,
     InlineAgentPublishingService,
     SourceSnapshotFinalizeError,
     SourceSnapshotNotReadyError,
@@ -338,10 +339,36 @@ async def test_inline_publishing_raises_when_snapshot_verification_fails() -> No
         publishing_service=AgentPublishingService(),
     )
 
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket",
+        object_store=store,
+    )
+    initial = await source_snapshot_service.create_source_snapshot(
+        session,
+        CreateSourceSnapshotRequest(
+            archive_sha256="8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
+            size_bytes=6,
+        ),
+        principal_id="principal_123",
+    )
+    await store.upload_bytes(initial.upload_url, b"123456")
+    await source_snapshot_service.finalize_source_snapshot(
+        session, initial.source_snapshot_id, principal_id="principal_123"
+    )
+    created = await AgentPublishingService().create_agent(
+        session,
+        CreateAgentRequest(
+            name="support-agent",
+            source_snapshot_id=initial.source_snapshot_id,
+            manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+        ),
+        principal_id="principal_123",
+    )
+
     with pytest.raises(SourceSnapshotFinalizeError):
         await inline_publishing_service.publish_agent_version(
             PublishInlineAgentVersionRequest(
-                agent_id="agt_missing",
+                agent_id=created.agent_id,
                 source=InlineSourceBundle(
                     archive_bytes=b"bad",
                     archive_sha256=(
@@ -352,6 +379,41 @@ async def test_inline_publishing_raises_when_snapshot_verification_fails() -> No
             ),
             principal_id="principal_123",
         )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_inline_publishing_preflights_agent_before_ingesting_snapshot() -> None:
+    session, engine, store = await build_session()
+    inline_publishing_service = InlineAgentPublishingService(
+        session=session,
+        source_snapshot_service=SourceSnapshotService(
+            bucket="dev-bucket",
+            object_store=store,
+        ),
+        publishing_service=AgentPublishingService(),
+    )
+
+    with pytest.raises(AgentNotFoundError):
+        await inline_publishing_service.publish_agent_version(
+            PublishInlineAgentVersionRequest(
+                agent_id="agt_missing",
+                source=InlineSourceBundle(
+                    archive_bytes=b"123456",
+                    archive_sha256=(
+                        "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92"
+                    ),
+                    size_bytes=6,
+                ),
+            ),
+            principal_id="principal_123",
+        )
+
+    snapshots = list((await session.execute(select(SourceSnapshot))).scalars())
+    assert snapshots == []
+    assert store._objects == {}
 
     await session.close()
     await engine.dispose()

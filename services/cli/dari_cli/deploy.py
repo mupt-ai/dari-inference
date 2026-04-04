@@ -4,26 +4,22 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import io
 import json
 import os
-import tarfile
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, Callable, Mapping
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from .manifest import AgentManifest, load_manifest
 
-EXCLUDED_DIRECTORY_NAMES = {
-    ".git",
-    ".pytest_cache",
-    ".venv",
-    "__pycache__",
-    "node_modules",
-}
-EXCLUDED_FILE_NAMES = {".DS_Store"}
+DEPLOY_STATE_DIRNAME = ".dari"
+DEPLOY_STATE_FILENAME = "deploy-state.json"
+DEPLOY_STATE_SCHEMA_VERSION = 1
+DEPLOY_STATE_KEY = "agents"
 
 
 @dataclass(frozen=True)
@@ -120,32 +116,20 @@ def build_source_bundle(
     metadata: Mapping[str, str] | None = None,
 ) -> SourceBundle:
     """Create a deterministic source bundle for the checkout."""
+    from agent_host.execution import build_source_snapshot_archive
+
     resolved_root = Path(repo_root).resolve()
-    file_paths = list(_iter_checkout_files(resolved_root))
-
-    buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT) as archive:
-        for file_path in file_paths:
-            relative_path = file_path.relative_to(resolved_root)
-            tar_info = archive.gettarinfo(
-                str(file_path),
-                arcname=relative_path.as_posix(),
-            )
-            tar_info.uid = 0
-            tar_info.gid = 0
-            tar_info.uname = ""
-            tar_info.gname = ""
-            tar_info.mtime = 0
-
-            with file_path.open("rb") as handle:
-                archive.addfile(tar_info, handle)
-
-    content = buffer.getvalue()
+    with NamedTemporaryFile(suffix=".tar.gz") as archive_file:
+        built_archive = build_source_snapshot_archive(
+            resolved_root,
+            Path(archive_file.name),
+        )
+        content = Path(archive_file.name).read_bytes()
     return SourceBundle(
         content=content,
-        sha256=hashlib.sha256(content).hexdigest(),
-        size_bytes=len(content),
-        file_count=len(file_paths),
+        sha256=built_archive.archive_sha256,
+        size_bytes=built_archive.size_bytes,
+        file_count=len(built_archive.included_paths),
         metadata=metadata,
     )
 
@@ -154,9 +138,15 @@ def prepare_deploy_request(
     repo_root: str | Path,
     *,
     agent_id: str | None = None,
+    api_url: str | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> PreparedDeployRequest:
     """Build the endpoint and JSON payload for a deploy request."""
+    resolved_agent_id = _resolve_agent_id(
+        repo_root,
+        agent_id=agent_id,
+        api_url=api_url,
+    )
     manifest = load_manifest(repo_root)
     source_metadata = collect_source_metadata(environ)
     bundle = build_source_bundle(
@@ -164,8 +154,12 @@ def prepare_deploy_request(
         metadata=source_metadata or None,
     )
     return PreparedDeployRequest(
-        endpoint=build_publish_endpoint(agent_id),
-        payload=_build_publish_payload(manifest, bundle, agent_id=agent_id),
+        endpoint=build_publish_endpoint(resolved_agent_id),
+        payload=_build_publish_payload(
+            manifest,
+            bundle,
+            agent_id=resolved_agent_id,
+        ),
     )
 
 
@@ -179,9 +173,11 @@ def deploy_checkout(
     opener: Callable[..., Any] = urlopen,
 ) -> dict[str, Any]:
     """Package the checkout and submit the publish request."""
+    resolved_repo_root = Path(repo_root).resolve()
     prepared = prepare_deploy_request(
-        repo_root,
+        resolved_repo_root,
         agent_id=agent_id,
+        api_url=api_url,
         environ=environ,
     )
     request = Request(
@@ -205,7 +201,13 @@ def deploy_checkout(
 
     if not response_body:
         return {}
-    return json.loads(response_body)
+    response_json = json.loads(response_body)
+    _persist_agent_id_if_present(
+        resolved_repo_root,
+        api_url=api_url,
+        response_payload=response_json,
+    )
+    return response_json
 
 
 def _build_publish_payload(
@@ -223,16 +225,94 @@ def _build_publish_payload(
     return payload
 
 
-def _iter_checkout_files(repo_root: Path) -> list[Path]:
-    paths: list[Path] = []
-    for current_root, directory_names, file_names in os.walk(repo_root):
-        directory_names[:] = sorted(
-            name for name in directory_names if name not in EXCLUDED_DIRECTORY_NAMES
-        )
+def _resolve_agent_id(
+    repo_root: str | Path,
+    *,
+    agent_id: str | None,
+    api_url: str | None,
+) -> str | None:
+    if agent_id:
+        return agent_id
+    if not api_url:
+        return None
+    state = _load_deploy_state(Path(repo_root).resolve())
+    return state.get(_normalize_api_url(api_url))
 
-        root_path = Path(current_root)
-        for file_name in sorted(file_names):
-            if file_name in EXCLUDED_FILE_NAMES:
-                continue
-            paths.append(root_path / file_name)
-    return paths
+
+def _persist_agent_id_if_present(
+    repo_root: Path,
+    *,
+    api_url: str,
+    response_payload: Mapping[str, Any],
+) -> None:
+    raw_agent_id = response_payload.get("agent_id", response_payload.get("id"))
+    if not isinstance(raw_agent_id, str):
+        return
+    agent_id = raw_agent_id.strip()
+    if not agent_id:
+        return
+    _save_deploy_state(
+        repo_root,
+        api_url=api_url,
+        agent_id=agent_id,
+    )
+
+
+def _load_deploy_state(repo_root: Path) -> dict[str, str]:
+    path = _deploy_state_path(repo_root)
+    if not path.exists():
+        return {}
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"Deploy state file must contain an object: {path}")
+    version = payload.get("version")
+    if version != DEPLOY_STATE_SCHEMA_VERSION:
+        raise ValueError(f"Unsupported deploy state schema version in {path}")
+    raw_agents = payload.get(DEPLOY_STATE_KEY, {})
+    if not isinstance(raw_agents, dict):
+        raise ValueError(f"Deploy state agents map must be an object: {path}")
+
+    agents: dict[str, str] = {}
+    for raw_api_url, raw_agent_id in raw_agents.items():
+        if not isinstance(raw_api_url, str) or not isinstance(raw_agent_id, str):
+            raise ValueError(f"Deploy state entries must be string pairs: {path}")
+        normalized_api_url = _normalize_api_url(raw_api_url)
+        agent_id = raw_agent_id.strip()
+        if normalized_api_url and agent_id:
+            agents[normalized_api_url] = agent_id
+    return agents
+
+
+def _save_deploy_state(
+    repo_root: Path,
+    *,
+    api_url: str,
+    agent_id: str,
+) -> None:
+    normalized_api_url = _normalize_api_url(api_url)
+    state = _load_deploy_state(repo_root)
+    state[normalized_api_url] = agent_id
+
+    path = _deploy_state_path(repo_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "version": DEPLOY_STATE_SCHEMA_VERSION,
+                DEPLOY_STATE_KEY: state,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
+def _deploy_state_path(repo_root: Path) -> Path:
+    return repo_root / DEPLOY_STATE_DIRNAME / DEPLOY_STATE_FILENAME
+
+
+def _normalize_api_url(api_url: str) -> str:
+    return api_url.rstrip("/")

@@ -114,6 +114,7 @@ def _handle_deploy(args: argparse.Namespace) -> int:
     prepared = prepare_deploy_request(
         args.repo_root,
         agent_id=args.agent_id,
+        api_url=args.api_url,
         environ=os.environ,
     )
 

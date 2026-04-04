@@ -70,6 +70,11 @@ class InlineAgentPublishingService:
         principal_id: str,
     ) -> PublishAgentVersionResponse:
         """Publish a new version after ingesting an inline source bundle."""
+        await self._publishing_service.ensure_can_publish_agent(
+            self._session,
+            request.agent_id,
+            principal_id=principal_id,
+        )
         source_snapshot_id = await self._create_ready_source_snapshot(
             request.source,
             principal_id=principal_id,
