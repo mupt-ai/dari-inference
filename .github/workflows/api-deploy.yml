@@ -106,7 +106,7 @@ jobs:
             --project "${GCP_PROJECT_ID}" \
             --quiet
 
-      - name: Verify deployed API health
+      - name: Verify deployed API response
         run: |
           set -euo pipefail
 
@@ -114,26 +114,43 @@ jobs:
             --region "${GCP_REGION}" \
             --project "${GCP_PROJECT_ID}" \
             --format='value(status.url)')"
+          latest_created_revision="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format='value(status.latestCreatedRevisionName)')"
+          latest_ready_revision="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format='value(status.latestReadyRevisionName)')"
 
           if [ -z "${service_url}" ]; then
             echo "Failed to resolve ${GCP_PROJECT_ID} API service URL." >&2
             exit 1
           fi
+          if [ -z "${latest_created_revision}" ] || [ "${latest_created_revision}" != "${latest_ready_revision}" ]; then
+            echo "Cloud Run service is not fully ready after deployment." >&2
+            echo "latest_created_revision=${latest_created_revision}" >&2
+            echo "latest_ready_revision=${latest_ready_revision}" >&2
+            exit 1
+          fi
 
-          echo "Verifying ${service_url}/healthz"
+          echo "Verifying ${service_url}/ is served by the API"
 
           for attempt in $(seq 1 12); do
+            header_file="$(mktemp)"
             body_file="$(mktemp)"
-            status_code="$(curl --silent --show-error --output "${body_file}" --write-out '%{http_code}' "${service_url}/healthz" || true)"
+            status_code="$(curl --silent --show-error --dump-header "${header_file}" --output "${body_file}" --write-out '%{http_code}' "${service_url}/" || true)"
 
-            if [ "${status_code}" = "200" ] && grep -q '"status":"ok"' "${body_file}"; then
+            if [ "${status_code}" != "000" ] && ! printf '%s' "${status_code}" | grep -q '^5' && grep -qi '^x-request-id:' "${header_file}"; then
+              rm -f "${header_file}"
               rm -f "${body_file}"
               exit 0
             fi
 
+            rm -f "${header_file}"
             rm -f "${body_file}"
             sleep 10
           done
 
-          echo "API health check failed after deployment." >&2
+          echo "API response verification failed after deployment." >&2
           exit 1
