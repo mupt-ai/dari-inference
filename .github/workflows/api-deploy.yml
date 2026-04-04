@@ -1,0 +1,139 @@
+name: Deploy API to Cloud Run
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "services/api/**"
+      - ".github/workflows/api-deploy.yml"
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: "Environment to deploy"
+        required: true
+        type: choice
+        options:
+          - dev
+          - prod
+        default: prod
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: terraform-apply-${{ github.event_name == 'workflow_dispatch' && github.event.inputs.target_environment || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.target_environment || 'dev' }}
+
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+      ARTIFACT_REGISTRY_REPOSITORY: agent-host
+      API_IMAGE_NAME: agent-host-api
+      CLOUD_RUN_SERVICE_NAME: agent-host-api
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install API dependencies
+        working-directory: services/api
+        run: uv sync --group dev --frozen
+
+      - name: Lint API service
+        working-directory: services/api
+        run: uv run ruff check app tests
+
+      - name: Run API tests
+        working-directory: services/api
+        run: uv run pytest -q
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
+          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Ensure API service exists
+        run: |
+          gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            >/dev/null
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Build and push API image
+        run: |
+          set -euo pipefail
+
+          api_image_repo="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${ARTIFACT_REGISTRY_REPOSITORY}/${API_IMAGE_NAME}"
+
+          docker build \
+            -f services/api/Dockerfile \
+            -t "${api_image_repo}:${GITHUB_SHA}" \
+            -t "${api_image_repo}:latest" \
+            services/api
+
+          docker push --all-tags "${api_image_repo}"
+
+          echo "API_IMAGE=${api_image_repo}:${GITHUB_SHA}" >> "$GITHUB_ENV"
+
+      - name: Deploy API image
+        run: |
+          gcloud run deploy "${CLOUD_RUN_SERVICE_NAME}" \
+            --image "${API_IMAGE}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet
+
+      - name: Verify deployed API health
+        run: |
+          set -euo pipefail
+
+          service_url="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format='value(status.url)')"
+
+          if [ -z "${service_url}" ]; then
+            echo "Failed to resolve ${GCP_PROJECT_ID} API service URL." >&2
+            exit 1
+          fi
+
+          echo "Verifying ${service_url}/healthz"
+
+          for attempt in $(seq 1 12); do
+            body_file="$(mktemp)"
+            status_code="$(curl --silent --show-error --output "${body_file}" --write-out '%{http_code}' "${service_url}/healthz" || true)"
+
+            if [ "${status_code}" = "200" ] && grep -q '"status":"ok"' "${body_file}"; then
+              rm -f "${body_file}"
+              exit 0
+            fi
+
+            rm -f "${body_file}"
+            sleep 10
+          done
+
+          echo "API health check failed after deployment." >&2
+          exit 1
