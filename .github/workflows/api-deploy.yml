@@ -56,7 +56,7 @@ jobs:
         run: uv sync --group dev --frozen
 
       - name: Lint API service
-        run: uv run ruff check services/api/app services/api/tests libs
+        run: bash scripts/check_api_lint.sh
 
       - name: Run API tests
         run: uv run pytest -q services/api/tests

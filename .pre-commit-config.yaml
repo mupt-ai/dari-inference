@@ -17,12 +17,12 @@ repos:
     hooks:
       - id: ruff
         name: ruff (shared python)
-        files: ^(libs/db/src|tests)/.*\.py$
+        files: ^(libs|tests)/.*\.py$
         args:
           - --config=pyproject.toml
       - id: ruff-format
         name: ruff-format (shared python)
-        files: ^(libs/db/src|tests)/.*\.py$
+        files: ^(libs|tests)/.*\.py$
         args:
           - --check
           - --config=pyproject.toml
@@ -37,3 +37,13 @@ repos:
         args:
           - --check
           - --config=services/api/pyproject.toml
+
+  - repo: local
+    hooks:
+      - id: api-deploy-lint
+        name: api deploy lint
+        entry: bash scripts/check_api_lint.sh
+        language: system
+        pass_filenames: false
+        stages:
+          - pre-push

@@ -156,6 +156,14 @@ uv sync --group dev --frozen
 uv run pre-commit install
 ```
 
+You need to run `uv run pre-commit install` in each local checkout or git
+worktree where you plan to commit or push. Without it, the local `pre-commit`
+and `pre-push` guardrails will not run.
+
 This repository configures `pre-commit install` to install both `pre-commit` and
 `pre-push` hooks, so `git push` runs the configured checks locally before the
 push is sent. CI in GitHub Actions still remains the merge gate.
+
+The `pre-push` hook also runs the same API Ruff command used by the deploy
+workflow, via `scripts/check_api_lint.sh`, so deploy-only lint failures should
+surface locally before push.

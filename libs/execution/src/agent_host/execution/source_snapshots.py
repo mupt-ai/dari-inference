@@ -211,7 +211,11 @@ def _git_snapshot_paths(deploy_root: Path) -> list[str] | None:
         return None
 
     selected_paths: list[str] = []
-    prefix = PurePosixPath(relative_prefix.as_posix()) if relative_prefix != Path(".") else None
+    prefix = (
+        PurePosixPath(relative_prefix.as_posix())
+        if relative_prefix != Path(".")
+        else None
+    )
     for raw_path in output.split(b"\x00"):
         if not raw_path:
             continue
@@ -259,8 +263,7 @@ def _ensure_allowed_snapshot_path(full_path: Path, relative_path: Path) -> None:
     file_mode = full_path.stat().st_mode
     if not stat.S_ISREG(file_mode):
         raise ValueError(
-            f"Source snapshot can only include regular files, found "
-            f"{relative_path!s}."
+            f"Source snapshot can only include regular files, found {relative_path!s}."
         )
 
 
@@ -317,7 +320,11 @@ def _run_git(
     )
     if completed.returncode != 0:
         if check:
-            stderr = completed.stderr.decode("utf-8") if isinstance(completed.stderr, bytes) else completed.stderr
+            stderr = (
+                completed.stderr.decode("utf-8")
+                if isinstance(completed.stderr, bytes)
+                else completed.stderr
+            )
             raise RuntimeError(stderr.strip() or "git command failed")
         return None
 
