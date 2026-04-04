@@ -50,31 +50,11 @@ class SourceSnapshotService:
     ) -> CreateSourceSnapshotResponse:
         """Reserve storage for a future source snapshot upload."""
         self._validate_create_request(request)
-
-        source_snapshot_id = generate_prefixed_id("src")
-        snapshot = SourceSnapshot(
-            id=source_snapshot_id,
-            status=SourceSnapshotStatus.PENDING_UPLOAD,
-            storage_provider=StorageProvider.GCS,
-            bucket=self._bucket,
-            object_key=build_source_snapshot_object_key(
-                source_snapshot_id, request.archive_sha256
-            ),
-            archive_format=request.archive_format,
-            size_bytes=request.size_bytes,
-            archive_sha256=request.archive_sha256.lower(),
-            origin=request.origin,
-            git_commit_sha=request.audit_metadata.git_commit_sha,
-            git_ref=request.audit_metadata.git_ref,
-            git_dirty=request.audit_metadata.git_dirty,
-            ci_provider=request.audit_metadata.ci_provider,
-            ci_run_id=request.audit_metadata.ci_run_id,
-            ci_run_url=request.audit_metadata.ci_run_url,
-            metadata_json=request.metadata,
-            created_by_principal_id=principal_id,
+        snapshot = await self._reserve_snapshot(
+            session,
+            request,
+            principal_id=principal_id,
         )
-        session.add(snapshot)
-        await session.flush()
 
         signed_upload = await self._object_store.create_signed_upload(
             bucket=snapshot.bucket,
@@ -92,6 +72,34 @@ class SourceSnapshotService:
             upload_headers=dict(signed_upload.upload_headers),
             expires_at=signed_upload.expires_at,
             status=snapshot.status,
+        )
+
+    async def ingest_source_snapshot(
+        self,
+        session: AsyncSession,
+        request: CreateSourceSnapshotRequest,
+        *,
+        archive_bytes: bytes,
+        principal_id: str,
+    ) -> FinalizeSourceSnapshotResponse:
+        """Persist inline archive bytes and mark the snapshot ready."""
+        self._validate_create_request(request)
+        snapshot = await self._reserve_snapshot(
+            session,
+            request,
+            principal_id=principal_id,
+        )
+        await session.commit()
+        await self._object_store.write_object(
+            bucket=snapshot.bucket,
+            object_key=snapshot.object_key,
+            content_type=ARCHIVE_CONTENT_TYPE,
+            payload=archive_bytes,
+        )
+        return await self.finalize_source_snapshot(
+            session,
+            snapshot.id,
+            principal_id=principal_id,
         )
 
     async def finalize_source_snapshot(
@@ -243,3 +251,36 @@ class SourceSnapshotService:
             raise ValueError("size_bytes must be a positive integer.")
         if request.metadata is not None and not isinstance(request.metadata, dict):
             raise ValueError("metadata must be a JSON-like object when provided.")
+
+    async def _reserve_snapshot(
+        self,
+        session: AsyncSession,
+        request: CreateSourceSnapshotRequest,
+        *,
+        principal_id: str,
+    ) -> SourceSnapshot:
+        source_snapshot_id = generate_prefixed_id("src")
+        snapshot = SourceSnapshot(
+            id=source_snapshot_id,
+            status=SourceSnapshotStatus.PENDING_UPLOAD,
+            storage_provider=StorageProvider.GCS,
+            bucket=self._bucket,
+            object_key=build_source_snapshot_object_key(
+                source_snapshot_id, request.archive_sha256
+            ),
+            archive_format=request.archive_format,
+            size_bytes=request.size_bytes,
+            archive_sha256=request.archive_sha256.lower(),
+            origin=request.origin,
+            git_commit_sha=request.audit_metadata.git_commit_sha,
+            git_ref=request.audit_metadata.git_ref,
+            git_dirty=request.audit_metadata.git_dirty,
+            ci_provider=request.audit_metadata.ci_provider,
+            ci_run_id=request.audit_metadata.ci_run_id,
+            ci_run_url=request.audit_metadata.ci_run_url,
+            metadata_json=request.metadata,
+            created_by_principal_id=principal_id,
+        )
+        session.add(snapshot)
+        await session.flush()
+        return snapshot

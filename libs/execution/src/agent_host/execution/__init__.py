@@ -1,6 +1,7 @@
 """Execution-layer helpers."""
 
 from .object_store import (
+    GcsSourceSnapshotObjectStore,
     InMemorySourceSnapshotObjectStore,
     SignedUpload,
     SourceSnapshotObjectStore,
@@ -16,6 +17,7 @@ from .source_snapshots import (
 
 __all__ = [
     "BuiltSourceSnapshot",
+    "GcsSourceSnapshotObjectStore",
     "InMemorySourceSnapshotObjectStore",
     "SignedUpload",
     "SourceSnapshotObjectStore",

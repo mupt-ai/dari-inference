@@ -32,8 +32,8 @@ services:
 
   api:
     build:
-      context: ./services/api
-      dockerfile: Dockerfile.dev
+      context: .
+      dockerfile: services/api/Dockerfile.dev
     depends_on:
       db-migrate:
         condition: service_completed_successfully
@@ -45,7 +45,9 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
-      - ./services/api/app:/app/app
+      - ./services/api/app:/app/services/api/app
+      - ./libs:/app/libs
+      - ./services/cli/dari_cli:/app/services/cli/dari_cli
     restart: unless-stopped
 
 volumes:

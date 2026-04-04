@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
+from collections.abc import AsyncIterator
 from typing import Optional
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from agent_host.application import AgentPublishingService, SourceSnapshotService
+from agent_host.execution import SourceSnapshotObjectStore
 from app.settings import Settings, get_settings
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -37,3 +42,46 @@ def require_bearer_token(token: Optional[str] = Depends(get_bearer_token)) -> st
             detail="Missing or invalid API key",
         )
     return token
+
+
+def get_principal_id(token: str = Depends(require_bearer_token)) -> str:
+    """Map the presented API key into a stable principal identifier."""
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    return f"api_key:{digest}"
+
+
+async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
+    """Yield a request-scoped async database session."""
+    session_factory = getattr(request.app.state, "db_session_factory", None)
+    if session_factory is None:
+        raise RuntimeError("Database session factory is not configured.")
+
+    if not isinstance(session_factory, async_sessionmaker):
+        raise RuntimeError("Invalid database session factory configured.")
+
+    async with session_factory() as session:
+        yield session
+
+
+def get_source_snapshot_object_store(request: Request) -> SourceSnapshotObjectStore:
+    """Return the configured source snapshot object store."""
+    object_store = getattr(request.app.state, "source_snapshot_object_store", None)
+    if object_store is None:
+        raise RuntimeError("Source snapshot object store is not configured.")
+    return object_store
+
+
+def get_source_snapshot_service(request: Request) -> SourceSnapshotService:
+    """Return the shared source snapshot application service."""
+    service = getattr(request.app.state, "source_snapshot_service", None)
+    if service is None:
+        raise RuntimeError("Source snapshot service is not configured.")
+    return service
+
+
+def get_agent_publishing_service(request: Request) -> AgentPublishingService:
+    """Return the shared agent publishing application service."""
+    service = getattr(request.app.state, "agent_publishing_service", None)
+    if service is None:
+        raise RuntimeError("Agent publishing service is not configured.")
+    return service
