@@ -128,12 +128,15 @@ def parse_manifest_text(raw_text: str, manifest_path: str | Path = "dari.yml") -
     resolved_path = Path(manifest_path)
 
     try:
-        loaded = yaml.safe_load(raw_text) or {}
+        loaded = yaml.safe_load(raw_text)
     except yaml.YAMLError as exc:
         raise ManifestValidationError(
             resolved_path,
             [ManifestIssue("manifest", f"invalid YAML: {exc}")],
         ) from exc
+
+    if loaded is None and yaml.compose(raw_text) is None:
+        loaded = {}
 
     if not isinstance(loaded, dict):
         raise ManifestValidationError(
@@ -210,7 +213,7 @@ def _require_sdk(
 
 def _require_entrypoint(data: Mapping[str, Any], issues: list[ManifestIssue]) -> str:
     entrypoint = _require_non_empty_string(data, "entrypoint", issues)
-    if entrypoint and ":" not in entrypoint:
+    if entrypoint and not _is_valid_entrypoint_reference(entrypoint):
         issues.append(
             ManifestIssue(
                 "entrypoint",
@@ -218,6 +221,16 @@ def _require_entrypoint(data: Mapping[str, Any], issues: list[ManifestIssue]) ->
             )
         )
     return entrypoint
+
+
+def _is_valid_entrypoint_reference(entrypoint: str) -> bool:
+    module_or_path, separator, export_name = entrypoint.partition(":")
+    return (
+        separator == ":"
+        and bool(module_or_path.strip())
+        and bool(export_name.strip())
+        and ":" not in export_name
+    )
 
 
 def _parse_runtime(value: Any, issues: list[ManifestIssue]) -> ManifestRuntime | None:

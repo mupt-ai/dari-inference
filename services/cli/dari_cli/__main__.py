@@ -49,6 +49,10 @@ def _run_manifest_validate(args: argparse.Namespace) -> int:
     repo_root = Path(args.repo_root)
     manifest_path = repo_root / "dari.yml"
 
+    if repo_root.exists() and not repo_root.is_dir():
+        print(f"Repository root must be a directory: {repo_root}", file=sys.stderr)
+        return 1
+
     try:
         manifest = load_manifest(repo_root)
     except FileNotFoundError:
