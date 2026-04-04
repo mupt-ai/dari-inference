@@ -17,7 +17,9 @@ from tests.helpers import build_test_app
 
 def _build_archive_bytes(*, suffix: bytes = b"") -> bytes:
     buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT) as archive:
+    with tarfile.open(
+        fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
+    ) as archive:
         payload = b'export const agent = { name: "support-agent" };\n' + suffix
         member = tarfile.TarInfo("src/agent.ts")
         member.size = len(payload)

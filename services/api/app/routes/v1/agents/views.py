@@ -91,9 +91,7 @@ async def create_agent(
     source_snapshot_service: SourceSnapshotService = Depends(
         get_source_snapshot_service
     ),
-    publishing_service: AgentPublishingService = Depends(
-        get_agent_publishing_service
-    ),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> CreateAgentResponseBody:
     """Create an agent and its initial active version."""
     agent_name = _resolve_agent_name(payload.name, payload.manifest)
@@ -136,9 +134,7 @@ async def publish_agent_version(
     source_snapshot_service: SourceSnapshotService = Depends(
         get_source_snapshot_service
     ),
-    publishing_service: AgentPublishingService = Depends(
-        get_agent_publishing_service
-    ),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> PublishAgentVersionResponseBody:
     """Publish a new immutable version for an existing agent."""
     source_snapshot_id = await _create_ready_source_snapshot(
@@ -243,9 +239,9 @@ def _build_create_source_snapshot_request(
         ),
         metadata=metadata or None,
     )
-def _resolve_agent_name(
-    explicit_name: str | None, manifest: dict[str, Any]
-) -> str:
+
+
+def _resolve_agent_name(explicit_name: str | None, manifest: dict[str, Any]) -> str:
     manifest_name = manifest.get("name")
     if explicit_name and manifest_name and explicit_name != manifest_name:
         raise HTTPException(
