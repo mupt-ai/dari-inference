@@ -146,3 +146,16 @@ Dari manages runtime concerns that normally require extra infrastructure:
 ## Repository
 
 This repository contains the docs, planning, and infrastructure definitions for Dari. External docs live at `https://dari.dev`, with the docs source in [`docs/`](docs/).
+
+## Local quality checks
+
+Install the repo hooks after syncing dev dependencies:
+
+```bash
+uv sync --group dev --frozen
+uv run pre-commit install
+```
+
+This repository configures `pre-commit install` to install both `pre-commit` and
+`pre-push` hooks, so `git push` runs the configured checks locally before the
+push is sent. CI in GitHub Actions still remains the merge gate.
