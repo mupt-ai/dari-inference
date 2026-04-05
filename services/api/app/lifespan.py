@@ -14,6 +14,7 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
     AgentPublishingService,
+    MessageService,
     SessionService,
     SourceSnapshotService,
 )
@@ -50,6 +51,7 @@ def create_lifespan(settings: Settings):
             object_store=object_store,
         )
         app.state.agent_publishing_service = AgentPublishingService()
+        app.state.message_service = MessageService()
         app.state.session_service = SessionService()
         logger.info(
             "service.startup",

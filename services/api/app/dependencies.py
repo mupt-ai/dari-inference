@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.application import (
     AgentPublishingService,
+    MessageService,
     SessionService,
     SourceSnapshotService,
 )
@@ -54,15 +55,20 @@ def get_principal_id(token: str = Depends(require_bearer_token)) -> str:
     return f"api_key:{digest}"
 
 
-async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
-    """Yield a request-scoped async database session."""
+def get_db_session_factory(request: Request) -> async_sessionmaker[AsyncSession]:
+    """Return the configured async database session factory."""
     session_factory = getattr(request.app.state, "db_session_factory", None)
     if session_factory is None:
         raise RuntimeError("Database session factory is not configured.")
 
     if not isinstance(session_factory, async_sessionmaker):
         raise RuntimeError("Invalid database session factory configured.")
+    return session_factory
 
+
+async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
+    """Yield a request-scoped async database session."""
+    session_factory = get_db_session_factory(request)
     async with session_factory() as session:
         yield session
 
@@ -96,4 +102,12 @@ def get_session_service(request: Request) -> SessionService:
     service = getattr(request.app.state, "session_service", None)
     if service is None:
         raise RuntimeError("Session service is not configured.")
+    return service
+
+
+def get_message_service(request: Request) -> MessageService:
+    """Return the shared message application service."""
+    service = getattr(request.app.state, "message_service", None)
+    if service is None:
+        raise RuntimeError("Message service is not configured.")
     return service

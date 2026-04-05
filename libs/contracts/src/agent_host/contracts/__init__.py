@@ -6,6 +6,15 @@ from .agents_api import (
     PublishAgentVersionPayload,
     PublishAgentVersionResponseBody,
 )
+from .messages import MessageResponse
+from .messages_api import (
+    FileMessagePart,
+    ImageMessagePart,
+    MessagePart,
+    MessageResponseBody,
+    SendMessagePayload,
+    TextMessagePart,
+)
 from .publishing import (
     CreateAgentRequest,
     CreateAgentResponse,
@@ -38,14 +47,21 @@ __all__ = [
     "CreateSourceSnapshotRequest",
     "CreateSourceSnapshotResponse",
     "CreateSourceSnapshotResponseBody",
+    "FileMessagePart",
     "FinalizeSourceSnapshotResponse",
+    "ImageMessagePart",
     "FinalizeSourceSnapshotResponseBody",
     "InlineSourceBundle",
+    "MessagePart",
+    "MessageResponse",
+    "MessageResponseBody",
     "PublishAgentVersionPayload",
     "PublishAgentVersionRequest",
     "PublishAgentVersionResponse",
     "PublishAgentVersionResponseBody",
     "PublishInlineAgentVersionRequest",
+    "SendMessagePayload",
     "SessionResponse",
     "SessionResponseBody",
+    "TextMessagePart",
 ]

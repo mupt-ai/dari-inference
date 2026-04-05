@@ -14,11 +14,13 @@ from .source_snapshots import (
     detect_source_snapshot_origin,
     extract_source_snapshot_archive,
 )
+from .openai_agents import OpenAIAgentsAdapter
 
 __all__ = [
     "BuiltSourceSnapshot",
     "GcsSourceSnapshotObjectStore",
     "InMemorySourceSnapshotObjectStore",
+    "OpenAIAgentsAdapter",
     "SignedUpload",
     "SourceSnapshotObjectStore",
     "StoredObjectMetadata",

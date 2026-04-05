@@ -29,7 +29,7 @@ class SessionService:
         principal_id: str,
     ) -> SessionResponse:
         """Create a session pinned to the agent version active right now."""
-        agent = await self._require_accessible_agent(
+        agent = await self.require_accessible_agent(
             session,
             agent_id,
             principal_id=principal_id,
@@ -66,7 +66,7 @@ class SessionService:
         principal_id: str,
     ) -> SessionResponse:
         """Return the canonical session record visible to the caller."""
-        record = await self._require_accessible_session(
+        record = await self.require_accessible_session(
             session,
             session_id,
             principal_id=principal_id,
@@ -74,7 +74,7 @@ class SessionService:
         return self._build_response(record)
 
     @staticmethod
-    async def _require_accessible_agent(
+    async def require_accessible_agent(
         session: AsyncSession,
         agent_id: str,
         *,
@@ -89,7 +89,7 @@ class SessionService:
             )
         return agent
 
-    async def _require_accessible_session(
+    async def require_accessible_session(
         self,
         session: AsyncSession,
         session_id: str,
@@ -101,7 +101,7 @@ class SessionService:
             raise SessionNotFoundError(f"Unknown session {session_id!r}.")
 
         try:
-            await self._require_accessible_agent(
+            await self.require_accessible_agent(
                 session,
                 record.agent_id,
                 principal_id=principal_id,
