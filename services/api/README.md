@@ -291,6 +291,14 @@ From the repo root:
 docker compose up --build api
 ```
 
+By default Compose publishes the API on host port `8081`. If that is already in
+use on your machine, pick a different host port first:
+
+```bash
+export API_HOST_PORT=8081
+docker compose up --build api
+```
+
 This uses [`Dockerfile.dev`](./Dockerfile.dev), sets `APP_ENV=dev`, and mounts
 `services/api/app` into the container so local code changes trigger reload.
 
