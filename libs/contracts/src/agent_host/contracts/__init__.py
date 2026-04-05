@@ -1,5 +1,11 @@
 """Cross-boundary contract types."""
 
+from .agents_api import (
+    CreateAgentPayload,
+    CreateAgentResponseBody,
+    PublishAgentVersionPayload,
+    PublishAgentVersionResponseBody,
+)
 from .publishing import (
     CreateAgentRequest,
     CreateAgentResponse,
@@ -14,16 +20,28 @@ from .source_snapshots import (
     CreateSourceSnapshotResponse,
     FinalizeSourceSnapshotResponse,
 )
+from .source_snapshots_api import (
+    CreateSourceSnapshotPayload,
+    CreateSourceSnapshotResponseBody,
+    FinalizeSourceSnapshotResponseBody,
+)
 
 __all__ = [
+    "CreateAgentPayload",
     "CreateAgentRequest",
     "CreateAgentResponse",
+    "CreateAgentResponseBody",
     "CreateInlineAgentRequest",
+    "CreateSourceSnapshotPayload",
     "CreateSourceSnapshotRequest",
     "CreateSourceSnapshotResponse",
+    "CreateSourceSnapshotResponseBody",
     "FinalizeSourceSnapshotResponse",
+    "FinalizeSourceSnapshotResponseBody",
     "InlineSourceBundle",
+    "PublishAgentVersionPayload",
     "PublishAgentVersionRequest",
     "PublishAgentVersionResponse",
+    "PublishAgentVersionResponseBody",
     "PublishInlineAgentVersionRequest",
 ]

@@ -20,10 +20,7 @@ from agent_host.domain import (
 
 from .errors import SourceSnapshotFinalizeError
 from .publishing import AgentPublishingService
-from .source_snapshots import (
-    SourceSnapshotService,
-    build_create_source_snapshot_request,
-)
+from .source_snapshots import SourceSnapshotService
 
 
 class InlineAgentPublishingService:
@@ -97,9 +94,11 @@ class InlineAgentPublishingService:
     ) -> str:
         finalized = await self._source_snapshot_service.ingest_source_snapshot(
             self._session,
-            self._build_create_source_snapshot_request(
-                archive_sha256=source.archive_sha256,
+            CreateSourceSnapshotRequest(
+                archive_sha256=source.archive_sha256.lower(),
                 size_bytes=source.size_bytes,
+                origin=source.origin,
+                audit_metadata=source.audit_metadata,
                 metadata=source.metadata,
             ),
             archive_bytes=source.archive_bytes,
@@ -111,16 +110,3 @@ class InlineAgentPublishingService:
             )
             raise SourceSnapshotFinalizeError(detail)
         return finalized.source_snapshot_id
-
-    @staticmethod
-    def _build_create_source_snapshot_request(
-        *,
-        archive_sha256: str,
-        size_bytes: int,
-        metadata: dict[str, object] | None,
-    ) -> CreateSourceSnapshotRequest:
-        return build_create_source_snapshot_request(
-            archive_sha256=archive_sha256,
-            size_bytes=size_bytes,
-            metadata=dict(metadata or {}),
-        )

@@ -48,11 +48,21 @@ def build_create_source_snapshot_request(
     if ci_provider is None and ci_run_id is not None:
         ci_provider = "github_actions"
 
-    origin = (
-        SourceSnapshotOrigin.CI
-        if ci_provider is not None
-        else SourceSnapshotOrigin.LOCAL_CLI
-    )
+    raw_origin = _optional_string(resolved_metadata.get("origin"))
+    if raw_origin == SourceSnapshotOrigin.CI.value:
+        origin = SourceSnapshotOrigin.CI
+    elif raw_origin == SourceSnapshotOrigin.LOCAL_CLI.value:
+        origin = SourceSnapshotOrigin.LOCAL_CLI
+    elif any(
+        (
+            ci_run_id,
+            ci_provider,
+            _optional_string(resolved_metadata.get("ci_run_url")),
+        )
+    ):
+        origin = SourceSnapshotOrigin.CI
+    else:
+        origin = SourceSnapshotOrigin.LOCAL_CLI
 
     return CreateSourceSnapshotRequest(
         archive_sha256=archive_sha256.lower(),
@@ -60,7 +70,8 @@ def build_create_source_snapshot_request(
         archive_format=ArchiveFormat.TAR_GZ,
         origin=origin,
         audit_metadata=SourceSnapshotAuditMetadata(
-            git_commit_sha=_optional_string(resolved_metadata.get("commit_sha")),
+            git_commit_sha=_optional_string(resolved_metadata.get("git_commit_sha"))
+            or _optional_string(resolved_metadata.get("commit_sha")),
             git_ref=_optional_string(resolved_metadata.get("git_ref")),
             git_dirty=_optional_bool(resolved_metadata.get("git_dirty")),
             ci_provider=ci_provider,

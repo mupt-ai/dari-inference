@@ -6,12 +6,12 @@ from agent_host.db import (
     File,
     MESSAGE_STATUS_VALUES,
     Message,
-    MessageStatus,
     Session,
     SourceSnapshot,
     Version,
     metadata,
 )
+from agent_host.domain import MessageStatus
 
 
 def test_models_are_registered_with_metadata() -> None:

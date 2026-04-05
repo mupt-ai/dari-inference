@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
-
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
@@ -14,6 +11,11 @@ from agent_host.application import (
     SourceSnapshotService,
     build_create_source_snapshot_request,
 )
+from agent_host.contracts import (
+    CreateSourceSnapshotPayload,
+    CreateSourceSnapshotResponseBody,
+    FinalizeSourceSnapshotResponseBody,
+)
 from app.dependencies import (
     get_db_session,
     get_principal_id,
@@ -21,35 +23,6 @@ from app.dependencies import (
 )
 
 router = APIRouter(prefix="/source-snapshots", tags=["source-snapshots"])
-
-
-class CreateSourceSnapshotPayload(BaseModel):
-    """Reserve-upload request payload."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    format: Literal["tar.gz"]
-    sha256: str = Field(min_length=1)
-    size_bytes: int = Field(gt=0)
-    metadata: dict[str, Any] | None = None
-
-
-class CreateSourceSnapshotResponseBody(BaseModel):
-    """Reserved upload target plus snapshot identity."""
-
-    source_snapshot_id: str
-    upload_url: str
-    upload_headers: dict[str, str]
-    expires_at: str
-    status: str
-
-
-class FinalizeSourceSnapshotResponseBody(BaseModel):
-    """Finalize response payload."""
-
-    source_snapshot_id: str
-    status: str
-    failure_reason: str | None = None
 
 
 @router.post(

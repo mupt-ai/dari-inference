@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
@@ -17,8 +14,12 @@ from agent_host.application import (
     SourceSnapshotNotReadyError,
 )
 from agent_host.contracts import (
+    CreateAgentPayload,
     CreateAgentRequest,
+    CreateAgentResponseBody,
+    PublishAgentVersionPayload,
     PublishAgentVersionRequest,
+    PublishAgentVersionResponseBody,
 )
 from app.constants import PUBLIC_API_PREFIX
 from app.dependencies import (
@@ -26,47 +27,9 @@ from app.dependencies import (
     get_db_session,
     get_principal_id,
 )
+from app.routes.v1.agents.translation import resolve_agent_name
 
 router = APIRouter(prefix="/agents", tags=["agents"])
-
-
-class CreateAgentPayload(BaseModel):
-    """Create-agent request payload."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str | None = None
-    manifest: dict[str, Any]
-    source_snapshot_id: str = Field(min_length=1)
-    runtime_metadata: dict[str, Any] | None = None
-
-
-class PublishAgentVersionPayload(BaseModel):
-    """Publish-version request payload."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    manifest: dict[str, Any] | None = None
-    source_snapshot_id: str = Field(min_length=1)
-    runtime_metadata: dict[str, Any] | None = None
-
-
-class CreateAgentResponseBody(BaseModel):
-    """Create-agent response payload."""
-
-    id: str
-    agent_id: str
-    version_id: str
-    agent_url: str
-    active_version_id: str
-
-
-class PublishAgentVersionResponseBody(BaseModel):
-    """Publish-version response payload."""
-
-    agent_id: str
-    version_id: str
-    agent_url: str
 
 
 @router.post(
@@ -86,7 +49,7 @@ async def create_agent(
         created = await publishing_service.create_agent(
             session,
             CreateAgentRequest(
-                name=_resolve_agent_name(payload.name, payload.manifest),
+                name=resolve_agent_name(payload.name, payload.manifest),
                 manifest=payload.manifest,
                 source_snapshot_id=payload.source_snapshot_id,
                 runtime_metadata=payload.runtime_metadata,
@@ -154,17 +117,3 @@ async def publish_agent_version(
 
 def _build_agent_url(request: Request, agent_id: str) -> str:
     return f"{str(request.base_url).rstrip('/')}{PUBLIC_API_PREFIX}/agents/{agent_id}"
-
-
-def _resolve_agent_name(explicit_name: str | None, manifest: dict[str, Any]) -> str:
-    manifest_name = manifest.get("name")
-    if explicit_name and manifest_name and explicit_name != manifest_name:
-        raise HTTPException(
-            status_code=400,
-            detail="Request name did not match manifest.name",
-        )
-    if explicit_name:
-        return explicit_name
-    if isinstance(manifest_name, str) and manifest_name.strip():
-        return manifest_name.strip()
-    raise HTTPException(status_code=400, detail="Agent name is required")
