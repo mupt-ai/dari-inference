@@ -15,11 +15,13 @@ from .source_snapshots import (
     extract_source_snapshot_archive,
 )
 from .temporal import connect_temporal_client
+from .openai_agents import OpenAIAgentsAdapter
 
 __all__ = [
     "BuiltSourceSnapshot",
     "GcsSourceSnapshotObjectStore",
     "InMemorySourceSnapshotObjectStore",
+    "OpenAIAgentsAdapter",
     "SignedUpload",
     "SourceSnapshotObjectStore",
     "StoredObjectMetadata",

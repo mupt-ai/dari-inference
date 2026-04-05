@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.application import (
     MessageService,
+    MessageWaitTimeoutError,
     SessionAccessError,
     SessionNotFoundError,
 )
 from agent_host.contracts import CreateMessagePayload, MessageResponseBody
+from agent_host.execution import OpenAIAgentsAdapter
 from app.dependencies import (
     get_app_settings,
     get_db_session,
+    get_db_session_factory,
     get_message_service,
     get_principal_id,
     get_temporal_client,
@@ -60,3 +63,35 @@ async def create_message(
     )
 
     return build_message_response(created)
+
+
+@router.post(
+    "/sessions/{session_id}/messages/sync",
+    response_model=MessageResponseBody,
+)
+async def send_message_sync(
+    session_id: str,
+    payload: CreateMessagePayload,
+    principal_id: str = Depends(get_principal_id),
+    session: AsyncSession = Depends(get_db_session),
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_db_session_factory),
+    message_service: MessageService = Depends(get_message_service),
+) -> MessageResponseBody:
+    """Send a message and wait for the terminal stored message record inline."""
+    try:
+        record = await message_service.send_message_sync(
+            session,
+            session_id=session_id,
+            principal_id=principal_id,
+            parts=payload.parts,
+            metadata=payload.metadata,
+            processor=OpenAIAgentsAdapter(session_factory),
+        )
+    except SessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SessionAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except MessageWaitTimeoutError as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from exc
+
+    return build_message_response(record)
