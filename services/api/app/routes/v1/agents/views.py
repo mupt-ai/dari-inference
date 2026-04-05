@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
-
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field
 
 from agent_host.application import (
     AgentAccessError,
@@ -14,7 +11,11 @@ from agent_host.application import (
     SourceSnapshotFinalizeError,
 )
 from agent_host.contracts import (
+    CreateAgentPayload,
+    CreateAgentResponseBody,
     CreateInlineAgentRequest,
+    PublishAgentVersionPayload,
+    PublishAgentVersionResponseBody,
     PublishInlineAgentVersionRequest,
 )
 from app.constants import PUBLIC_API_PREFIX
@@ -28,53 +29,6 @@ from app.routes.v1.agents.translation import (
 )
 
 router = APIRouter(prefix="/agents", tags=["agents"])
-
-
-class SourceUploadPayload(BaseModel):
-    """Inline upload payload posted by the CLI."""
-
-    type: Literal["upload"]
-    format: Literal["tar.gz"]
-    sha256: str
-    size_bytes: int = Field(gt=0)
-    file_count: int = Field(gt=0)
-    bundle_base64: str
-    metadata: dict[str, Any] | None = None
-
-
-class CreateAgentPayload(BaseModel):
-    """Create-agent request payload."""
-
-    name: str | None = None
-    manifest: dict[str, Any]
-    source: SourceUploadPayload
-    runtime_metadata: dict[str, Any] | None = None
-
-
-class PublishAgentVersionPayload(BaseModel):
-    """Publish-version request payload."""
-
-    manifest: dict[str, Any] | None = None
-    source: SourceUploadPayload
-    runtime_metadata: dict[str, Any] | None = None
-
-
-class CreateAgentResponseBody(BaseModel):
-    """Create-agent response payload."""
-
-    id: str
-    agent_id: str
-    version_id: str
-    agent_url: str
-    active_version_id: str
-
-
-class PublishAgentVersionResponseBody(BaseModel):
-    """Publish-version response payload."""
-
-    agent_id: str
-    version_id: str
-    agent_url: str
 
 
 @router.post(
