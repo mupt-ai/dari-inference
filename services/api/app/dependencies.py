@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.application import (
     AgentPublishingService,
+    SessionService,
     SourceSnapshotService,
 )
 from agent_host.execution import SourceSnapshotObjectStore
@@ -87,4 +88,12 @@ def get_agent_publishing_service(request: Request) -> AgentPublishingService:
     service = getattr(request.app.state, "agent_publishing_service", None)
     if service is None:
         raise RuntimeError("Agent publishing service is not configured.")
+    return service
+
+
+def get_session_service(request: Request) -> SessionService:
+    """Return the shared session application service."""
+    service = getattr(request.app.state, "session_service", None)
+    if service is None:
+        raise RuntimeError("Session service is not configured.")
     return service

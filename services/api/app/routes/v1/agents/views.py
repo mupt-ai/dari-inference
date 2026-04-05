@@ -12,6 +12,7 @@ from agent_host.application import (
     SourceSnapshotAccessError,
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
+    SessionService,
 )
 from agent_host.contracts import (
     CreateAgentPayload,
@@ -20,12 +21,15 @@ from agent_host.contracts import (
     PublishAgentVersionPayload,
     PublishAgentVersionRequest,
     PublishAgentVersionResponseBody,
+    SessionResponse,
+    SessionResponseBody,
 )
 from app.constants import PUBLIC_API_PREFIX
 from app.dependencies import (
     get_agent_publishing_service,
     get_db_session,
     get_principal_id,
+    get_session_service,
 )
 from app.routes.v1.agents.translation import resolve_agent_name
 
@@ -115,5 +119,42 @@ async def publish_agent_version(
     )
 
 
+@router.post(
+    "/{agent_id}/sessions",
+    response_model=SessionResponseBody,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_session(
+    agent_id: str,
+    principal_id: str = Depends(get_principal_id),
+    session: AsyncSession = Depends(get_db_session),
+    session_service: SessionService = Depends(get_session_service),
+) -> SessionResponseBody:
+    """Create a session from the agent version active at request time."""
+    try:
+        created = await session_service.create_session(
+            session=session,
+            agent_id=agent_id,
+            principal_id=principal_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    return _build_session_response(created)
+
+
 def _build_agent_url(request: Request, agent_id: str) -> str:
     return f"{str(request.base_url).rstrip('/')}{PUBLIC_API_PREFIX}/agents/{agent_id}"
+
+
+def _build_session_response(session: SessionResponse) -> SessionResponseBody:
+    return SessionResponseBody(
+        id=session.id,
+        agent_id=session.agent_id,
+        version_id=session.version_id,
+        last_message_id=session.last_message_id,
+        last_message_status=session.last_message_status,
+        created_at=session.created_at,
+    )

@@ -15,6 +15,8 @@ from .publishing import (
     PublishAgentVersionResponse,
     PublishInlineAgentVersionRequest,
 )
+from .sessions import SessionResponse
+from .sessions_api import SessionResponseBody
 from .source_snapshots import (
     CreateSourceSnapshotRequest,
     CreateSourceSnapshotResponse,
@@ -44,4 +46,6 @@ __all__ = [
     "PublishAgentVersionResponse",
     "PublishAgentVersionResponseBody",
     "PublishInlineAgentVersionRequest",
+    "SessionResponse",
+    "SessionResponseBody",
 ]
