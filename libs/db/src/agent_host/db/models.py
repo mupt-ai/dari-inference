@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime
-from enum import Enum
 from typing import Any
 
 from sqlalchemy import (
@@ -25,6 +24,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from agent_host.domain import (
     ArchiveFormat,
+    MessageStatus,
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
     StorageProvider,
@@ -33,17 +33,6 @@ from agent_host.domain import (
 from .base import Base
 
 JSON_TYPE = JSONB().with_variant(JSON(), "sqlite")
-
-
-class MessageStatus(str, Enum):
-    """Supported message lifecycle states."""
-
-    QUEUED = "queued"
-    RUNNING = "running"
-    COMPLETED = "completed"
-    FAILED = "failed"
-
-
 MESSAGE_STATUS_VALUES = tuple(status.value for status in MessageStatus)
 MESSAGE_STATUS_SQL = ", ".join(f"'{status}'" for status in MESSAGE_STATUS_VALUES)
 

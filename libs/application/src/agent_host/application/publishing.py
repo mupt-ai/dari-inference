@@ -28,9 +28,6 @@ from .errors import (
 class AgentPublishingService:
     """Create agents and publish immutable versions from ready snapshots."""
 
-    def __init__(self, *, api_base_url: str = "https://api.dari.dev/v1") -> None:
-        self._api_base_url = api_base_url.rstrip("/")
-
     async def create_agent(
         self,
         session: AsyncSession,
@@ -66,7 +63,6 @@ class AgentPublishingService:
         return CreateAgentResponse(
             agent_id=agent.id,
             version_id=version.id,
-            agent_url=self._build_agent_url(agent.id),
             active_version_id=version.id,
         )
 
@@ -112,7 +108,6 @@ class AgentPublishingService:
         return PublishAgentVersionResponse(
             agent_id=agent.id,
             version_id=version.id,
-            agent_url=self._build_agent_url(agent.id),
         )
 
     async def ensure_can_publish_agent(
@@ -198,6 +193,3 @@ class AgentPublishingService:
             "ci_run_url": snapshot.ci_run_url,
             "metadata": snapshot.metadata_json,
         }
-
-    def _build_agent_url(self, agent_id: str) -> str:
-        return f"{self._api_base_url}/agents/{agent_id}"

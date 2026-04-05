@@ -36,6 +36,7 @@ from agent_host.db import (
 )
 from agent_host.domain import (
     ArchiveFormat,
+    SourceSnapshotAuditMetadata,
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
 )
@@ -300,6 +301,12 @@ async def test_inline_publishing_creates_agent_and_persists_ready_snapshot() -> 
                     "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92"
                 ),
                 size_bytes=6,
+                origin=SourceSnapshotOrigin.CI,
+                audit_metadata=SourceSnapshotAuditMetadata(
+                    git_commit_sha="deadbeef",
+                    ci_provider="github_actions",
+                    ci_run_id="42",
+                ),
                 metadata={
                     "commit_sha": "deadbeef",
                     "github_run_id": "42",
@@ -319,6 +326,7 @@ async def test_inline_publishing_creates_agent_and_persists_ready_snapshot() -> 
     assert agent.active_version_id == created.version_id
     assert len(snapshots) == 1
     assert snapshots[0].status is SourceSnapshotStatus.READY
+    assert snapshots[0].origin is SourceSnapshotOrigin.CI
     assert snapshots[0].git_commit_sha == "deadbeef"
     assert snapshots[0].ci_provider == "github_actions"
     assert snapshots[0].ci_run_id == "42"

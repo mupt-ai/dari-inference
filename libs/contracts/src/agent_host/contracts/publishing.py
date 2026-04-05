@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+
+from agent_host.domain import SourceSnapshotAuditMetadata, SourceSnapshotOrigin
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +25,10 @@ class InlineSourceBundle:
     archive_bytes: bytes
     archive_sha256: str
     size_bytes: int
+    origin: SourceSnapshotOrigin = SourceSnapshotOrigin.LOCAL_CLI
+    audit_metadata: SourceSnapshotAuditMetadata = field(
+        default_factory=SourceSnapshotAuditMetadata
+    )
     metadata: dict[str, Any] | None = None
 
 
@@ -38,11 +44,10 @@ class CreateInlineAgentRequest:
 
 @dataclass(frozen=True, slots=True)
 class CreateAgentResponse:
-    """Agent create response payload."""
+    """Result returned after creating an agent."""
 
     agent_id: str
     version_id: str
-    agent_url: str
     active_version_id: str
 
 
@@ -68,8 +73,7 @@ class PublishInlineAgentVersionRequest:
 
 @dataclass(frozen=True, slots=True)
 class PublishAgentVersionResponse:
-    """Publish-version response payload."""
+    """Result returned after publishing a new version."""
 
     agent_id: str
     version_id: str
-    agent_url: str
