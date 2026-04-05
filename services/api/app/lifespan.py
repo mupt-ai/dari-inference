@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -45,6 +46,7 @@ def create_lifespan(settings: Settings):
         app.state.settings = settings
         app.state.db_engine = engine
         app.state.db_session_factory = session_factory
+        app.state.message_background_tasks = set()
         app.state.source_snapshot_object_store = object_store
         app.state.source_snapshot_service = SourceSnapshotService(
             bucket=settings.source_snapshot_bucket,
@@ -63,6 +65,11 @@ def create_lifespan(settings: Settings):
             },
         )
         yield
+        background_tasks = tuple(getattr(app.state, "message_background_tasks", ()))
+        for task in background_tasks:
+            task.cancel()
+        if background_tasks:
+            await asyncio.gather(*background_tasks, return_exceptions=True)
         await engine.dispose()
         logger.info("service.shutdown", extra={"app_env": settings.app_env})
 

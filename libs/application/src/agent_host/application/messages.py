@@ -100,6 +100,22 @@ class MessageService:
             timeout_seconds=timeout_seconds,
         )
 
+    async def process_session_queue(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        *,
+        session_id: str,
+        processor: Callable[
+            [QueuedMessageWorkItem], Awaitable[MessageProcessingResult]
+        ],
+    ) -> bool:
+        """Drive queued work for one session using the shared queue coordinator."""
+        return await self._queue_service.process_session_queue(
+            session_factory,
+            session_id=session_id,
+            processor=processor,
+        )
+
     async def get_message(
         self,
         session: AsyncSession,
