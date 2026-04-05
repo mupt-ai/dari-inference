@@ -9,7 +9,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from .deploy import deploy_checkout, prepare_deploy_request
+from .deploy import deploy_checkout, prepare_deploy_flow
 from .manifest import ManifestValidationError, load_manifest
 
 
@@ -111,7 +111,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _handle_deploy(args: argparse.Namespace) -> int:
-    prepared = prepare_deploy_request(
+    prepared = prepare_deploy_flow(
         args.repo_root,
         agent_id=args.agent_id,
         api_url=args.api_url,
@@ -122,8 +122,7 @@ def _handle_deploy(args: argparse.Namespace) -> int:
         print(
             json.dumps(
                 {
-                    "endpoint": prepared.endpoint,
-                    "payload": prepared.payload,
+                    "steps": prepared.to_dict()["steps"],
                 },
                 indent=2,
                 sort_keys=True,

@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.application import (
     AgentPublishingService,
-    InlineAgentPublishingService,
     SourceSnapshotService,
 )
 from agent_host.execution import SourceSnapshotObjectStore
@@ -89,18 +88,3 @@ def get_agent_publishing_service(request: Request) -> AgentPublishingService:
     if service is None:
         raise RuntimeError("Agent publishing service is not configured.")
     return service
-
-
-def get_inline_agent_publishing_service(
-    session: AsyncSession = Depends(get_db_session),
-    source_snapshot_service: SourceSnapshotService = Depends(
-        get_source_snapshot_service
-    ),
-    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
-) -> InlineAgentPublishingService:
-    """Return a request-scoped inline publishing flow service."""
-    return InlineAgentPublishingService(
-        session=session,
-        source_snapshot_service=source_snapshot_service,
-        publishing_service=publishing_service,
-    )

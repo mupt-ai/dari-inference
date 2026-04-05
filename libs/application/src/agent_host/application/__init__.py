@@ -10,7 +10,10 @@ from .errors import (
 )
 from .inline_publishing import InlineAgentPublishingService
 from .publishing import AgentPublishingService
-from .source_snapshots import SourceSnapshotService
+from .source_snapshots import (
+    SourceSnapshotService,
+    build_create_source_snapshot_request,
+)
 
 __all__ = [
     "AgentAccessError",
@@ -22,4 +25,5 @@ __all__ = [
     "SourceSnapshotNotFoundError",
     "SourceSnapshotNotReadyError",
     "SourceSnapshotService",
+    "build_create_source_snapshot_request",
 ]

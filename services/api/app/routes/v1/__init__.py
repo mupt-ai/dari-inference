@@ -9,9 +9,11 @@ from app.routes.v1.agents import router as agents_router
 from app.routes.v1.files import router as files_router
 from app.routes.v1.messages import router as messages_router
 from app.routes.v1.sessions import router as sessions_router
+from app.routes.v1.source_snapshots import router as source_snapshots_router
 
 router = APIRouter(prefix=PUBLIC_API_PREFIX)
 router.include_router(agents_router)
+router.include_router(source_snapshots_router)
 router.include_router(sessions_router)
 router.include_router(messages_router)
 router.include_router(files_router)

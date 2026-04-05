@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
@@ -17,14 +15,15 @@ from agent_host.contracts import (
     PublishInlineAgentVersionRequest,
 )
 from agent_host.domain import (
-    ArchiveFormat,
-    SourceSnapshotAuditMetadata,
     SourceSnapshotStatus,
 )
 
 from .errors import SourceSnapshotFinalizeError
 from .publishing import AgentPublishingService
-from .source_snapshots import SourceSnapshotService
+from .source_snapshots import (
+    SourceSnapshotService,
+    build_create_source_snapshot_request,
+)
 
 
 class InlineAgentPublishingService:
@@ -118,52 +117,10 @@ class InlineAgentPublishingService:
         *,
         archive_sha256: str,
         size_bytes: int,
-        metadata: dict[str, Any] | None,
+        metadata: dict[str, object] | None,
     ) -> CreateSourceSnapshotRequest:
-        resolved_metadata = dict(metadata or {})
-        ci_run_id = InlineAgentPublishingService._optional_string(
-            resolved_metadata.get("github_run_id")
-        ) or InlineAgentPublishingService._optional_string(
-            resolved_metadata.get("ci_run_id")
-        )
-        ci_provider = InlineAgentPublishingService._optional_string(
-            resolved_metadata.get("ci_provider")
-        )
-        if ci_provider is None and ci_run_id is not None:
-            ci_provider = "github_actions"
-
-        return CreateSourceSnapshotRequest(
-            archive_sha256=archive_sha256.lower(),
+        return build_create_source_snapshot_request(
+            archive_sha256=archive_sha256,
             size_bytes=size_bytes,
-            archive_format=ArchiveFormat.TAR_GZ,
-            audit_metadata=SourceSnapshotAuditMetadata(
-                git_commit_sha=InlineAgentPublishingService._optional_string(
-                    resolved_metadata.get("commit_sha")
-                ),
-                git_ref=InlineAgentPublishingService._optional_string(
-                    resolved_metadata.get("git_ref")
-                ),
-                git_dirty=InlineAgentPublishingService._optional_bool(
-                    resolved_metadata.get("git_dirty")
-                ),
-                ci_provider=ci_provider,
-                ci_run_id=ci_run_id,
-                ci_run_url=InlineAgentPublishingService._optional_string(
-                    resolved_metadata.get("ci_run_url")
-                ),
-            ),
-            metadata=resolved_metadata or None,
+            metadata=dict(metadata or {}),
         )
-
-    @staticmethod
-    def _optional_string(value: object) -> str | None:
-        if not isinstance(value, str):
-            return None
-        stripped = value.strip()
-        return stripped or None
-
-    @staticmethod
-    def _optional_bool(value: object) -> bool | None:
-        if isinstance(value, bool):
-            return value
-        return None

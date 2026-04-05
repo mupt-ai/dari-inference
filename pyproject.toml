@@ -13,16 +13,12 @@ dependencies = [
   "asyncpg>=0.30,<1",
   "fastapi>=0.135,<1",
   "google-cloud-storage>=3.4,<4",
-  "pyyaml>=6.0,<7",
   "greenlet>=3.1,<4",
   "pydantic-settings>=2.13,<3",
   "psycopg[binary]>=3.2,<4",
   "sqlalchemy>=2.0.40,<3",
   "uvicorn[standard]>=0.42,<1",
 ]
-
-[project.scripts]
-dari = "dari_cli.__main__:main"
 
 [dependency-groups]
 dev = [
@@ -35,7 +31,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "services/cli/tests"]
+testpaths = ["tests"]
 asyncio_mode = "auto"
 
 [tool.ruff]
@@ -49,7 +45,6 @@ packages = [
   "agent_host.db",
   "agent_host.domain",
   "agent_host.execution",
-  "dari_cli",
 ]
 
 [tool.setuptools.package-dir]
@@ -59,4 +54,3 @@ agent_host = "libs/db/src/agent_host"
 "agent_host.db" = "libs/db/src/agent_host/db"
 "agent_host.domain" = "libs/domain/src/agent_host/domain"
 "agent_host.execution" = "libs/execution/src/agent_host/execution"
-dari_cli = "services/cli/dari_cli"

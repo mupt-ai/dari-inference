@@ -2,59 +2,52 @@
 
 from __future__ import annotations
 
-import base64
-import hashlib
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
     AgentAccessError,
     AgentNotFoundError,
-    InlineAgentPublishingService,
-    SourceSnapshotFinalizeError,
+    AgentPublishingService,
+    SourceSnapshotAccessError,
+    SourceSnapshotNotFoundError,
+    SourceSnapshotNotReadyError,
 )
 from agent_host.contracts import (
-    CreateInlineAgentRequest,
-    InlineSourceBundle,
-    PublishInlineAgentVersionRequest,
+    CreateAgentRequest,
+    PublishAgentVersionRequest,
 )
 from app.constants import PUBLIC_API_PREFIX
 from app.dependencies import (
-    get_inline_agent_publishing_service,
+    get_agent_publishing_service,
+    get_db_session,
     get_principal_id,
 )
 
 router = APIRouter(prefix="/agents", tags=["agents"])
 
 
-class SourceUploadPayload(BaseModel):
-    """Inline upload payload posted by the CLI."""
-
-    type: Literal["upload"]
-    format: Literal["tar.gz"]
-    sha256: str
-    size_bytes: int = Field(gt=0)
-    file_count: int = Field(gt=0)
-    bundle_base64: str
-    metadata: dict[str, Any] | None = None
-
-
 class CreateAgentPayload(BaseModel):
     """Create-agent request payload."""
 
+    model_config = ConfigDict(extra="forbid")
+
     name: str | None = None
     manifest: dict[str, Any]
-    source: SourceUploadPayload
+    source_snapshot_id: str = Field(min_length=1)
     runtime_metadata: dict[str, Any] | None = None
 
 
 class PublishAgentVersionPayload(BaseModel):
     """Publish-version request payload."""
 
+    model_config = ConfigDict(extra="forbid")
+
     manifest: dict[str, Any] | None = None
-    source: SourceUploadPayload
+    source_snapshot_id: str = Field(min_length=1)
     runtime_metadata: dict[str, Any] | None = None
 
 
@@ -84,24 +77,29 @@ class PublishAgentVersionResponseBody(BaseModel):
 async def create_agent(
     request: Request,
     payload: CreateAgentPayload,
+    session: AsyncSession = Depends(get_db_session),
     principal_id: str = Depends(get_principal_id),
-    inline_publishing_service: InlineAgentPublishingService = Depends(
-        get_inline_agent_publishing_service
-    ),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> CreateAgentResponseBody:
     """Create an agent and its initial active version."""
     try:
-        created = await inline_publishing_service.create_agent(
-            CreateInlineAgentRequest(
+        created = await publishing_service.create_agent(
+            session,
+            CreateAgentRequest(
                 name=_resolve_agent_name(payload.name, payload.manifest),
                 manifest=payload.manifest,
-                source=_build_inline_source_bundle(payload.source),
+                source_snapshot_id=payload.source_snapshot_id,
                 runtime_metadata=payload.runtime_metadata,
             ),
             principal_id=principal_id,
         )
-    except SourceSnapshotFinalizeError as exc:
+    except SourceSnapshotNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SourceSnapshotAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SourceSnapshotNotReadyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     return CreateAgentResponseBody(
         id=created.agent_id,
         agent_id=created.agent_id,
@@ -120,17 +118,17 @@ async def publish_agent_version(
     request: Request,
     agent_id: str,
     payload: PublishAgentVersionPayload,
+    session: AsyncSession = Depends(get_db_session),
     principal_id: str = Depends(get_principal_id),
-    inline_publishing_service: InlineAgentPublishingService = Depends(
-        get_inline_agent_publishing_service
-    ),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> PublishAgentVersionResponseBody:
     """Publish a new immutable version for an existing agent."""
     try:
-        published = await inline_publishing_service.publish_agent_version(
-            PublishInlineAgentVersionRequest(
+        published = await publishing_service.publish_agent_version(
+            session,
+            PublishAgentVersionRequest(
                 agent_id=agent_id,
-                source=_build_inline_source_bundle(payload.source),
+                source_snapshot_id=payload.source_snapshot_id,
                 manifest=payload.manifest,
                 runtime_metadata=payload.runtime_metadata,
             ),
@@ -140,7 +138,11 @@ async def publish_agent_version(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except SourceSnapshotFinalizeError as exc:
+    except SourceSnapshotNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SourceSnapshotAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SourceSnapshotNotReadyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return PublishAgentVersionResponseBody(
@@ -148,40 +150,6 @@ async def publish_agent_version(
         version_id=published.version_id,
         agent_url=_build_agent_url(request, published.agent_id),
     )
-
-
-def _build_inline_source_bundle(source: SourceUploadPayload) -> InlineSourceBundle:
-    return InlineSourceBundle(
-        archive_bytes=_decode_inline_source_payload(source),
-        archive_sha256=source.sha256.lower(),
-        size_bytes=source.size_bytes,
-        metadata=dict(source.metadata or {}) or None,
-    )
-
-
-def _decode_inline_source_payload(source: SourceUploadPayload) -> bytes:
-    try:
-        payload = base64.b64decode(source.bundle_base64, validate=True)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail="source.bundle_base64 must be valid base64 data",
-        ) from exc
-
-    if len(payload) != source.size_bytes:
-        raise HTTPException(
-            status_code=400,
-            detail="source.size_bytes did not match the decoded bundle size",
-        )
-
-    digest = hashlib.sha256(payload).hexdigest()
-    if digest != source.sha256.lower():
-        raise HTTPException(
-            status_code=400,
-            detail="source.sha256 did not match the decoded bundle checksum",
-        )
-
-    return payload
 
 
 def _build_agent_url(request: Request, agent_id: str) -> str:

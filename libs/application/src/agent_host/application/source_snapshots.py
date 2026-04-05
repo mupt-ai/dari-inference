@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from datetime import datetime, timezone
 import hashlib
 import re
@@ -16,6 +17,9 @@ from agent_host.contracts import (
 )
 from agent_host.db import SourceSnapshot, Version
 from agent_host.domain import (
+    ArchiveFormat,
+    SourceSnapshotAuditMetadata,
+    SourceSnapshotOrigin,
     SourceSnapshotStatus,
     StorageProvider,
     build_source_snapshot_object_key,
@@ -27,6 +31,57 @@ from .errors import SourceSnapshotAccessError, SourceSnapshotNotFoundError
 
 CHECKSUM_RE = re.compile(r"^[0-9a-f]{64}$")
 ARCHIVE_CONTENT_TYPE = "application/gzip"
+
+
+def build_create_source_snapshot_request(
+    *,
+    archive_sha256: str,
+    size_bytes: int,
+    metadata: dict[str, Any] | None,
+) -> CreateSourceSnapshotRequest:
+    """Build a validated create request from CLI-provided metadata."""
+    resolved_metadata = dict(metadata or {})
+    ci_run_id = _optional_string(
+        resolved_metadata.get("github_run_id")
+    ) or _optional_string(resolved_metadata.get("ci_run_id"))
+    ci_provider = _optional_string(resolved_metadata.get("ci_provider"))
+    if ci_provider is None and ci_run_id is not None:
+        ci_provider = "github_actions"
+
+    origin = (
+        SourceSnapshotOrigin.CI
+        if ci_provider is not None
+        else SourceSnapshotOrigin.LOCAL_CLI
+    )
+
+    return CreateSourceSnapshotRequest(
+        archive_sha256=archive_sha256.lower(),
+        size_bytes=size_bytes,
+        archive_format=ArchiveFormat.TAR_GZ,
+        origin=origin,
+        audit_metadata=SourceSnapshotAuditMetadata(
+            git_commit_sha=_optional_string(resolved_metadata.get("commit_sha")),
+            git_ref=_optional_string(resolved_metadata.get("git_ref")),
+            git_dirty=_optional_bool(resolved_metadata.get("git_dirty")),
+            ci_provider=ci_provider,
+            ci_run_id=ci_run_id,
+            ci_run_url=_optional_string(resolved_metadata.get("ci_run_url")),
+        ),
+        metadata=resolved_metadata or None,
+    )
+
+
+def _optional_string(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    stripped = value.strip()
+    return stripped or None
+
+
+def _optional_bool(value: object) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    return None
 
 
 class SourceSnapshotService:
