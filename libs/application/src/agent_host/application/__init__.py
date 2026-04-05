@@ -5,6 +5,7 @@ from .errors import (
     AgentNotFoundError,
     SourceSnapshotFinalizeError,
     SourceSnapshotAccessError,
+    SourceSnapshotInUseError,
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
 )
@@ -22,6 +23,7 @@ __all__ = [
     "InlineAgentPublishingService",
     "SourceSnapshotFinalizeError",
     "SourceSnapshotAccessError",
+    "SourceSnapshotInUseError",
     "SourceSnapshotNotFoundError",
     "SourceSnapshotNotReadyError",
     "SourceSnapshotService",

@@ -5,6 +5,7 @@ import hashlib
 
 from fastapi.testclient import TestClient
 
+from agent_host.db import SourceSnapshot
 from agent_host.execution import InMemorySourceSnapshotObjectStore
 from tests.helpers import build_test_app
 
@@ -16,6 +17,38 @@ def _build_reserve_payload(archive_bytes: bytes) -> dict[str, object]:
         "size_bytes": len(archive_bytes),
         "metadata": {"commit_sha": "deadbeef"},
     }
+
+
+def _create_ready_source_snapshot(
+    *,
+    app,
+    client: TestClient,
+    archive_bytes: bytes,
+) -> dict[str, object]:
+    created = client.post(
+        "/v1/source-snapshots",
+        headers={"Authorization": "Bearer test-api-key"},
+        json=_build_reserve_payload(archive_bytes),
+    )
+    assert created.status_code == 201
+    created_payload = created.json()
+
+    store = app.state.source_snapshot_object_store
+    assert isinstance(store, InMemorySourceSnapshotObjectStore)
+    asyncio.run(store.upload_bytes(created_payload["upload_url"], archive_bytes))
+
+    finalized = client.post(
+        f"/v1/source-snapshots/{created_payload['source_snapshot_id']}/finalize",
+        headers={"Authorization": "Bearer test-api-key"},
+    )
+    assert finalized.status_code == 200
+    assert finalized.json()["status"] == "ready"
+    return created_payload
+
+
+async def _load_source_snapshot(app, source_snapshot_id: str) -> SourceSnapshot | None:
+    async with app.state.db_session_factory() as session:
+        return await session.get(SourceSnapshot, source_snapshot_id)
 
 
 def test_create_source_snapshot_returns_signed_upload_instructions() -> None:
@@ -119,3 +152,73 @@ def test_finalize_source_snapshot_reports_checksum_mismatch() -> None:
         "source_snapshot_id": created_payload["source_snapshot_id"],
         "status": "failed",
     }
+
+
+def test_delete_source_snapshot_removes_unreferenced_ready_snapshot() -> None:
+    app = build_test_app()
+    archive_bytes = b"123456"
+
+    with TestClient(app) as client:
+        created_payload = _create_ready_source_snapshot(
+            app=app,
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+
+        deleted = client.delete(
+            f"/v1/source-snapshots/{created_payload['source_snapshot_id']}",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+
+        store = app.state.source_snapshot_object_store
+        assert isinstance(store, InMemorySourceSnapshotObjectStore)
+        snapshot = asyncio.run(
+            _load_source_snapshot(app, created_payload["source_snapshot_id"])
+        )
+
+    assert deleted.status_code == 204
+    assert snapshot is None
+    assert store._objects == {}
+
+
+def test_delete_source_snapshot_rejects_referenced_ready_snapshot() -> None:
+    app = build_test_app()
+    archive_bytes = b"123456"
+
+    with TestClient(app) as client:
+        created_payload = _create_ready_source_snapshot(
+            app=app,
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+
+        created_agent = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": {
+                    "name": "support-agent",
+                    "sdk": "openai-agents",
+                    "entrypoint": "agent.py:agent",
+                },
+                "source_snapshot_id": created_payload["source_snapshot_id"],
+            },
+        )
+        assert created_agent.status_code == 201
+
+        deleted = client.delete(
+            f"/v1/source-snapshots/{created_payload['source_snapshot_id']}",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+
+        store = app.state.source_snapshot_object_store
+        assert isinstance(store, InMemorySourceSnapshotObjectStore)
+        snapshot = asyncio.run(
+            _load_source_snapshot(app, created_payload["source_snapshot_id"])
+        )
+
+    assert deleted.status_code == 409
+    assert "already referenced by version" in deleted.json()["detail"]
+    assert snapshot is not None
+    assert list(store._objects.values()) == [archive_bytes]

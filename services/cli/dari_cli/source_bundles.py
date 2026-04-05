@@ -12,7 +12,7 @@ import subprocess
 import tarfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Iterable
+from typing import Iterable, Mapping
 
 CHUNK_SIZE = 64 * 1024
 EXCLUDED_FALLBACK_DIRECTORY_NAMES = {
@@ -24,6 +24,7 @@ EXCLUDED_FALLBACK_DIRECTORY_NAMES = {
     "node_modules",
 }
 EXCLUDED_FALLBACK_FILE_NAMES = {".DS_Store"}
+SourceBundleMetadataValue = str | bool
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,15 @@ class BuiltSourceBundleArchive:
     content: bytes
     archive_sha256: str
     included_paths: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class GitSourceBundleMetadata:
+    """Best-effort Git provenance for a deploy root."""
+
+    git_commit_sha: str | None = None
+    git_ref: str | None = None
+    git_dirty: bool | None = None
 
 
 def build_source_bundle_archive(deploy_root: Path) -> BuiltSourceBundleArchive:
@@ -69,6 +79,45 @@ def build_source_bundle_archive(deploy_root: Path) -> BuiltSourceBundleArchive:
         archive_sha256=_sha256_bytes(content),
         included_paths=selected_paths,
     )
+
+
+def collect_source_bundle_metadata(
+    deploy_root: Path,
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, SourceBundleMetadataValue]:
+    """Collect best-effort Git and CI metadata for a deploy root."""
+    env = os.environ if environ is None else environ
+    metadata: dict[str, SourceBundleMetadataValue] = {
+        "origin": _detect_source_bundle_origin(env),
+    }
+
+    git_metadata = _collect_git_metadata(deploy_root)
+    git_commit_sha = git_metadata.git_commit_sha or env.get("GITHUB_SHA")
+    if git_commit_sha is not None:
+        metadata["git_commit_sha"] = git_commit_sha
+
+    git_ref = git_metadata.git_ref or env.get("GITHUB_REF")
+    if git_ref is not None:
+        metadata["git_ref"] = git_ref
+
+    if git_metadata.git_dirty is not None:
+        metadata["git_dirty"] = git_metadata.git_dirty
+
+    if env.get("GITHUB_ACTIONS") == "true":
+        metadata["ci_provider"] = "github_actions"
+        github_run_id = env.get("GITHUB_RUN_ID")
+        if github_run_id:
+            metadata["github_run_id"] = github_run_id
+
+        server_url = env.get("GITHUB_SERVER_URL")
+        repository = env.get("GITHUB_REPOSITORY")
+        if server_url and repository and github_run_id:
+            metadata["ci_run_url"] = (
+                f"{server_url.rstrip('/')}/{repository}/actions/runs/{github_run_id}"
+            )
+
+    return metadata
 
 
 def _select_snapshot_paths(deploy_root: Path) -> list[str]:
@@ -162,6 +211,32 @@ def _build_tar_member(
     return tar_info, full_path.open("rb")
 
 
+def _collect_git_metadata(deploy_root: Path) -> GitSourceBundleMetadata:
+    repo_root_text = _run_git(
+        deploy_root, ["rev-parse", "--show-toplevel"], check=False
+    )
+    if repo_root_text is None:
+        return GitSourceBundleMetadata()
+
+    repo_root = Path(repo_root_text).resolve()
+    relative_prefix = deploy_root.resolve().relative_to(repo_root)
+    commit_sha = _run_git(repo_root, ["rev-parse", "HEAD"], check=True)
+    branch = _run_git(
+        repo_root, ["symbolic-ref", "--quiet", "--short", "HEAD"], check=False
+    )
+
+    dirty_args = ["status", "--porcelain", "--untracked-files=normal", "-z"]
+    if relative_prefix != Path("."):
+        dirty_args.extend(["--", relative_prefix.as_posix()])
+    dirty_output = _run_git(repo_root, dirty_args, check=True, text=False)
+
+    return GitSourceBundleMetadata(
+        git_commit_sha=commit_sha,
+        git_ref=branch,
+        git_dirty=bool(dirty_output),
+    )
+
+
 def _ensure_allowed_snapshot_path(full_path: Path, relative_path: Path) -> None:
     if full_path.is_symlink():
         raise ValueError(f"Source bundle cannot include symlink {relative_path}.")
@@ -206,6 +281,12 @@ def _run_git(
         return output.strip()
     assert isinstance(output, bytes)
     return output
+
+
+def _detect_source_bundle_origin(env: Mapping[str, str]) -> str:
+    if env.get("GITHUB_ACTIONS") == "true" or env.get("CI") == "true":
+        return "ci"
+    return "local_cli"
 
 
 def _sha256_bytes(payload: bytes) -> str:

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
     SourceSnapshotAccessError,
+    SourceSnapshotInUseError,
     SourceSnapshotNotFoundError,
     SourceSnapshotService,
     build_create_source_snapshot_request,
@@ -90,3 +91,33 @@ async def finalize_source_snapshot(
         status=finalized.status.value,
         failure_reason=finalized.failure_reason,
     )
+
+
+@router.delete(
+    "/{source_snapshot_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+)
+async def delete_source_snapshot(
+    source_snapshot_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    principal_id: str = Depends(get_principal_id),
+    source_snapshot_service: SourceSnapshotService = Depends(
+        get_source_snapshot_service
+    ),
+) -> Response:
+    """Delete an unreferenced source snapshot and its stored object."""
+    try:
+        await source_snapshot_service.delete_source_snapshot(
+            session,
+            source_snapshot_id,
+            principal_id=principal_id,
+        )
+    except SourceSnapshotNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SourceSnapshotAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SourceSnapshotInUseError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -11,7 +10,11 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from .manifest import load_manifest
-from .source_bundles import build_source_bundle_archive
+from .source_bundles import (
+    SourceBundleMetadataValue,
+    build_source_bundle_archive,
+    collect_source_bundle_metadata,
+)
 
 DEPLOY_STATE_DIRNAME = ".dari"
 DEPLOY_STATE_FILENAME = "deploy-state.json"
@@ -31,7 +34,7 @@ class SourceBundle:
     sha256: str
     size_bytes: int
     file_count: int
-    metadata: Mapping[str, str] | None = None
+    metadata: Mapping[str, SourceBundleMetadataValue] | None = None
 
     def to_snapshot_payload(self) -> dict[str, Any]:
         """Render the bundle as a source snapshot reservation payload."""
@@ -134,35 +137,12 @@ class DariApiClient:
 
 
 def collect_source_metadata(
+    repo_root: str | Path,
+    *,
     environ: Mapping[str, str] | None = None,
-) -> dict[str, str]:
-    """Collect optional source metadata from the current environment."""
-    values = os.environ if environ is None else environ
-    metadata: dict[str, str] = {}
-
-    commit_sha = values.get("GITHUB_SHA")
-    if commit_sha:
-        metadata["commit_sha"] = commit_sha
-
-    git_ref = values.get("GITHUB_REF")
-    if git_ref:
-        metadata["git_ref"] = git_ref
-
-    github_run_id = values.get("GITHUB_RUN_ID")
-    if github_run_id:
-        metadata["github_run_id"] = github_run_id
-
-    if values.get("GITHUB_ACTIONS") == "true":
-        metadata["ci_provider"] = "github_actions"
-
-    server_url = values.get("GITHUB_SERVER_URL")
-    repository = values.get("GITHUB_REPOSITORY")
-    if server_url and repository and github_run_id:
-        metadata["ci_run_url"] = (
-            f"{server_url.rstrip('/')}/{repository}/actions/runs/{github_run_id}"
-        )
-
-    return metadata
+) -> dict[str, SourceBundleMetadataValue]:
+    """Collect optional source metadata from the checkout and environment."""
+    return collect_source_bundle_metadata(Path(repo_root), environ=environ)
 
 
 def build_publish_endpoint(agent_id: str | None = None) -> str:
@@ -177,10 +157,15 @@ def build_finalize_source_snapshot_endpoint(source_snapshot_id: str) -> str:
     return f"{SOURCE_SNAPSHOTS_ENDPOINT}/{source_snapshot_id}/finalize"
 
 
+def build_delete_source_snapshot_endpoint(source_snapshot_id: str) -> str:
+    """Return the delete endpoint for a reserved source snapshot."""
+    return f"{SOURCE_SNAPSHOTS_ENDPOINT}/{source_snapshot_id}"
+
+
 def build_source_bundle(
     repo_root: str | Path,
     *,
-    metadata: Mapping[str, str] | None = None,
+    metadata: Mapping[str, SourceBundleMetadataValue] | None = None,
 ) -> SourceBundle:
     """Create a deterministic source bundle for the checkout."""
     built_archive = build_source_bundle_archive(Path(repo_root))
@@ -207,7 +192,7 @@ def prepare_deploy_flow(
         api_url=api_url,
     )
     manifest = load_manifest(repo_root)
-    source_metadata = collect_source_metadata(environ)
+    source_metadata = collect_source_metadata(repo_root, environ=environ)
     bundle = build_source_bundle(
         repo_root,
         metadata=source_metadata or None,
@@ -290,13 +275,29 @@ def deploy_checkout(
             f"Source snapshot {source_snapshot_id} did not become ready: {detail}"
         )
 
-    response_json = _api_json_request(
-        api_url,
-        prepared.publish_endpoint,
-        api_key=api_key,
-        payload=prepared.build_publish_payload(source_snapshot_id),
-        opener=opener,
-    )
+    try:
+        response_json = _api_json_request(
+            api_url,
+            prepared.publish_endpoint,
+            api_key=api_key,
+            payload=prepared.build_publish_payload(source_snapshot_id),
+            opener=opener,
+        )
+    except DariApiError as publish_error:
+        cleanup_error = _delete_source_snapshot_best_effort(
+            api_url,
+            source_snapshot_id,
+            api_key=api_key,
+            opener=opener,
+        )
+        if cleanup_error is not None:
+            raise DariApiError(
+                "Publishing failed after snapshot finalize and cleanup also failed "
+                f"for source snapshot {source_snapshot_id}: {publish_error}; "
+                f"cleanup error: {cleanup_error}"
+            ) from publish_error
+        raise
+
     _persist_agent_id_if_present(
         resolved_repo_root,
         api_url=api_url,
@@ -312,18 +313,42 @@ def _api_json_request(
     api_key: str,
     payload: Mapping[str, Any] | None,
     opener: Callable[..., Any],
+    method: str = "POST",
 ) -> dict[str, Any]:
     data = None if payload is None else json.dumps(payload).encode("utf-8")
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+    }
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
     request = Request(
         url=f"{api_url.rstrip('/')}{endpoint}",
         data=data,
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
+        headers=headers,
+        method=method,
     )
     return _read_json_response(request, opener=opener, context=endpoint)
+
+
+def _delete_source_snapshot_best_effort(
+    api_url: str,
+    source_snapshot_id: str,
+    *,
+    api_key: str,
+    opener: Callable[..., Any],
+) -> DariApiError | None:
+    try:
+        _api_json_request(
+            api_url,
+            build_delete_source_snapshot_endpoint(source_snapshot_id),
+            api_key=api_key,
+            payload=None,
+            opener=opener,
+            method="DELETE",
+        )
+    except DariApiError as exc:
+        return exc
+    return None
 
 
 def _upload_bundle(
@@ -366,7 +391,12 @@ def _read_json_response(
 
     if not response_body:
         return {}
-    response_json = json.loads(response_body)
+    try:
+        response_json = json.loads(response_body)
+    except json.JSONDecodeError as exc:
+        raise DariApiError(
+            f"Dari API response for {context} was not valid JSON."
+        ) from exc
     if not isinstance(response_json, dict):
         raise DariApiError(f"Dari API response for {context} was not a JSON object.")
     return response_json

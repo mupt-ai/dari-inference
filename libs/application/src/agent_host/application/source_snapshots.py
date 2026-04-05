@@ -27,7 +27,11 @@ from agent_host.domain import (
 )
 from agent_host.execution import SourceSnapshotObjectStore
 
-from .errors import SourceSnapshotAccessError, SourceSnapshotNotFoundError
+from .errors import (
+    SourceSnapshotAccessError,
+    SourceSnapshotInUseError,
+    SourceSnapshotNotFoundError,
+)
 
 CHECKSUM_RE = re.compile(r"^[0-9a-f]{64}$")
 ARCHIVE_CONTENT_TYPE = "application/gzip"
@@ -282,6 +286,36 @@ class SourceSnapshotService:
 
         await session.commit()
         return deleted_ids
+
+    async def delete_source_snapshot(
+        self,
+        session: AsyncSession,
+        source_snapshot_id: str,
+        *,
+        principal_id: str,
+    ) -> None:
+        """Delete an unreferenced snapshot and its stored object."""
+        snapshot = await self.get_source_snapshot(
+            session,
+            source_snapshot_id,
+            principal_id=principal_id,
+        )
+
+        referenced_version_id = await session.scalar(
+            select(Version.id).where(Version.source_snapshot_id == snapshot.id).limit(1)
+        )
+        if referenced_version_id is not None:
+            raise SourceSnapshotInUseError(
+                f"Source snapshot {source_snapshot_id!r} is already referenced by "
+                f"version {referenced_version_id!r}."
+            )
+
+        await self._object_store.delete_object(
+            bucket=snapshot.bucket,
+            object_key=snapshot.object_key,
+        )
+        await session.delete(snapshot)
+        await session.commit()
 
     async def get_source_snapshot(
         self,
