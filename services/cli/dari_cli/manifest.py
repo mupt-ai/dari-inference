@@ -12,6 +12,7 @@ SUPPORTED_SDKS = (
     "openai-agents",
     "claude-agent-sdk",
     "opencode",
+    "pi",
 )
 TOP_LEVEL_FIELDS = {
     "name",
@@ -73,7 +74,7 @@ class AgentManifest:
     """Validated manifest values."""
 
     name: str
-    sdk: Literal["openai-agents", "claude-agent-sdk", "opencode"]
+    sdk: Literal["openai-agents", "claude-agent-sdk", "opencode", "pi"]
     entrypoint: str
     runtime: ManifestRuntime | None = None
     retries: RetryPolicy | None = None
@@ -195,7 +196,7 @@ def _require_non_empty_string(
 
 def _require_sdk(
     data: Mapping[str, Any], issues: list[ManifestIssue]
-) -> Literal["openai-agents", "claude-agent-sdk", "opencode"]:
+) -> Literal["openai-agents", "claude-agent-sdk", "opencode", "pi"]:
     raw_sdk = _require_non_empty_string(data, "sdk", issues)
     if not raw_sdk:
         return "openai-agents"
