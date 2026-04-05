@@ -19,6 +19,15 @@ This starts Postgres, runs `alembic upgrade head` in the dedicated
 `db-migrate` service, and then starts the API once migrations complete
 successfully.
 
+By default Compose publishes Postgres on host port `54330`. If that is already
+in use on your machine, pick a different host port before
+starting Compose:
+
+```bash
+export POSTGRES_HOST_PORT=54330
+docker compose up --build
+```
+
 The Postgres container creates the local database, user, and password
 automatically on first startup from the `POSTGRES_*` values in `compose.yml`.
 
@@ -33,7 +42,7 @@ Export the local-only connection settings:
 
 ```bash
 export DATABASE_HOST=127.0.0.1
-export DATABASE_PORT=54329
+export DATABASE_PORT="${POSTGRES_HOST_PORT:-54330}"
 export DATABASE_NAME=agent_host
 export DATABASE_USER=agent_host_app
 export DATABASE_PASSWORD=agent_host_dev
@@ -88,7 +97,7 @@ docker compose down
 ## Local connection settings
 
 - host: `127.0.0.1`
-- port: `54329`
+- port: `${POSTGRES_HOST_PORT:-54330}` on the host, `5432` inside Compose
 - database: `agent_host`
 - user: `agent_host_app`
 - password: `agent_host_dev`

@@ -1,4 +1,4 @@
-"""Agent Host shared Python namespace package."""
+"""Agent Host shared Python packages."""
 
 from pkgutil import extend_path
 
