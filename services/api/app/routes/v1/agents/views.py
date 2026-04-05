@@ -3,30 +3,31 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
     AgentAccessError,
     AgentNotFoundError,
-    InlineAgentPublishingService,
-    SourceSnapshotFinalizeError,
+    AgentPublishingService,
+    SourceSnapshotAccessError,
+    SourceSnapshotNotFoundError,
+    SourceSnapshotNotReadyError,
 )
 from agent_host.contracts import (
     CreateAgentPayload,
+    CreateAgentRequest,
     CreateAgentResponseBody,
-    CreateInlineAgentRequest,
     PublishAgentVersionPayload,
+    PublishAgentVersionRequest,
     PublishAgentVersionResponseBody,
-    PublishInlineAgentVersionRequest,
 )
 from app.constants import PUBLIC_API_PREFIX
 from app.dependencies import (
-    get_inline_agent_publishing_service,
+    get_agent_publishing_service,
+    get_db_session,
     get_principal_id,
 )
-from app.routes.v1.agents.translation import (
-    build_inline_source_bundle,
-    resolve_agent_name,
-)
+from app.routes.v1.agents.translation import resolve_agent_name
 
 router = APIRouter(prefix="/agents", tags=["agents"])
 
@@ -39,24 +40,29 @@ router = APIRouter(prefix="/agents", tags=["agents"])
 async def create_agent(
     request: Request,
     payload: CreateAgentPayload,
+    session: AsyncSession = Depends(get_db_session),
     principal_id: str = Depends(get_principal_id),
-    inline_publishing_service: InlineAgentPublishingService = Depends(
-        get_inline_agent_publishing_service
-    ),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> CreateAgentResponseBody:
     """Create an agent and its initial active version."""
     try:
-        created = await inline_publishing_service.create_agent(
-            CreateInlineAgentRequest(
+        created = await publishing_service.create_agent(
+            session,
+            CreateAgentRequest(
                 name=resolve_agent_name(payload.name, payload.manifest),
                 manifest=payload.manifest,
-                source=build_inline_source_bundle(payload.source),
+                source_snapshot_id=payload.source_snapshot_id,
                 runtime_metadata=payload.runtime_metadata,
             ),
             principal_id=principal_id,
         )
-    except SourceSnapshotFinalizeError as exc:
+    except SourceSnapshotNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SourceSnapshotAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SourceSnapshotNotReadyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     return CreateAgentResponseBody(
         id=created.agent_id,
         agent_id=created.agent_id,
@@ -75,17 +81,17 @@ async def publish_agent_version(
     request: Request,
     agent_id: str,
     payload: PublishAgentVersionPayload,
+    session: AsyncSession = Depends(get_db_session),
     principal_id: str = Depends(get_principal_id),
-    inline_publishing_service: InlineAgentPublishingService = Depends(
-        get_inline_agent_publishing_service
-    ),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> PublishAgentVersionResponseBody:
     """Publish a new immutable version for an existing agent."""
     try:
-        published = await inline_publishing_service.publish_agent_version(
-            PublishInlineAgentVersionRequest(
+        published = await publishing_service.publish_agent_version(
+            session,
+            PublishAgentVersionRequest(
                 agent_id=agent_id,
-                source=build_inline_source_bundle(payload.source),
+                source_snapshot_id=payload.source_snapshot_id,
                 manifest=payload.manifest,
                 runtime_metadata=payload.runtime_metadata,
             ),
@@ -95,7 +101,11 @@ async def publish_agent_version(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except SourceSnapshotFinalizeError as exc:
+    except SourceSnapshotNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SourceSnapshotAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SourceSnapshotNotReadyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return PublishAgentVersionResponseBody(

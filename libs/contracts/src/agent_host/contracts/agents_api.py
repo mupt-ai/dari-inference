@@ -2,37 +2,29 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any
 
-from pydantic import BaseModel, Field
-
-
-class SourceUploadPayload(BaseModel):
-    """Inline upload payload posted by the CLI."""
-
-    type: Literal["upload"]
-    format: Literal["tar.gz"]
-    sha256: str
-    size_bytes: int = Field(gt=0)
-    file_count: int = Field(gt=0)
-    bundle_base64: str
-    metadata: dict[str, Any] | None = None
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CreateAgentPayload(BaseModel):
     """Create-agent request payload."""
 
+    model_config = ConfigDict(extra="forbid")
+
     name: str | None = None
     manifest: dict[str, Any]
-    source: SourceUploadPayload
+    source_snapshot_id: str = Field(min_length=1)
     runtime_metadata: dict[str, Any] | None = None
 
 
 class PublishAgentVersionPayload(BaseModel):
     """Publish-version request payload."""
 
+    model_config = ConfigDict(extra="forbid")
+
     manifest: dict[str, Any] | None = None
-    source: SourceUploadPayload
+    source_snapshot_id: str = Field(min_length=1)
     runtime_metadata: dict[str, Any] | None = None
 
 

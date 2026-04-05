@@ -17,6 +17,7 @@ from agent_host.application import (
     AgentNotFoundError,
     InlineAgentPublishingService,
     SourceSnapshotFinalizeError,
+    SourceSnapshotInUseError,
     SourceSnapshotNotReadyError,
     SourceSnapshotService,
 )
@@ -147,6 +148,90 @@ async def test_delete_expired_unreferenced_snapshots_removes_failed_rows() -> No
 
     assert deleted_ids == [reserved.source_snapshot_id]
     assert remaining is None
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_delete_source_snapshot_removes_unreferenced_ready_snapshot() -> None:
+    session, engine, store = await build_session()
+    service = SourceSnapshotService(bucket="dev-bucket", object_store=store)
+    reserved = await service.create_source_snapshot(
+        session,
+        CreateSourceSnapshotRequest(
+            archive_sha256="8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
+            size_bytes=6,
+        ),
+        principal_id="principal_123",
+    )
+    await store.upload_bytes(reserved.upload_url, b"123456")
+    await service.finalize_source_snapshot(
+        session, reserved.source_snapshot_id, principal_id="principal_123"
+    )
+
+    await service.delete_source_snapshot(
+        session,
+        reserved.source_snapshot_id,
+        principal_id="principal_123",
+    )
+    snapshot = await session.get(SourceSnapshot, reserved.source_snapshot_id)
+    object_metadata = await store.get_object_metadata(
+        bucket="dev-bucket",
+        object_key=reserved.object_key,
+    )
+
+    assert snapshot is None
+    assert object_metadata is None
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_delete_source_snapshot_rejects_referenced_snapshot() -> None:
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket", object_store=store
+    )
+    publishing_service = AgentPublishingService()
+    ready_snapshot = await source_snapshot_service.create_source_snapshot(
+        session,
+        CreateSourceSnapshotRequest(
+            archive_sha256="8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
+            size_bytes=6,
+        ),
+        principal_id="principal_123",
+    )
+    await store.upload_bytes(ready_snapshot.upload_url, b"123456")
+    await source_snapshot_service.finalize_source_snapshot(
+        session, ready_snapshot.source_snapshot_id, principal_id="principal_123"
+    )
+    await publishing_service.create_agent(
+        session,
+        CreateAgentRequest(
+            name="support-agent",
+            source_snapshot_id=ready_snapshot.source_snapshot_id,
+            manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+        ),
+        principal_id="principal_123",
+    )
+
+    with pytest.raises(SourceSnapshotInUseError):
+        await source_snapshot_service.delete_source_snapshot(
+            session,
+            ready_snapshot.source_snapshot_id,
+            principal_id="principal_123",
+        )
+
+    snapshot = await session.get(SourceSnapshot, ready_snapshot.source_snapshot_id)
+    object_metadata = await store.get_object_metadata(
+        bucket="dev-bucket",
+        object_key=ready_snapshot.object_key,
+    )
+
+    assert snapshot is not None
+    assert object_metadata is not None
 
     await session.close()
     await engine.dispose()

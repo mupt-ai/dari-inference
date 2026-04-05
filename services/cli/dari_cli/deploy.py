@@ -1,25 +1,29 @@
-"""Checkout packaging and deploy request preparation for the Dari CLI."""
+"""Checkout packaging and deploy orchestration for the Dari CLI."""
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import json
-import os
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Any, Callable, Mapping
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from .manifest import AgentManifest, load_manifest
+from .manifest import load_manifest
+from .source_bundles import (
+    SourceBundleMetadataValue,
+    build_source_bundle_archive,
+    collect_source_bundle_metadata,
+)
 
 DEPLOY_STATE_DIRNAME = ".dari"
 DEPLOY_STATE_FILENAME = "deploy-state.json"
 DEPLOY_STATE_SCHEMA_VERSION = 1
 DEPLOY_STATE_KEY = "agents"
+SOURCE_SNAPSHOTS_ENDPOINT = "/v1/source-snapshots"
+SOURCE_SNAPSHOT_ID_PLACEHOLDER = "<source_snapshot_id from reserve step>"
+SIGNED_UPLOAD_URL_PLACEHOLDER = "<signed upload URL from reserve step>"
+UPLOAD_HEADERS_PLACEHOLDER = "<upload_headers from reserve step>"
 
 
 @dataclass(frozen=True)
@@ -30,17 +34,14 @@ class SourceBundle:
     sha256: str
     size_bytes: int
     file_count: int
-    metadata: Mapping[str, str] | None = None
+    metadata: Mapping[str, SourceBundleMetadataValue] | None = None
 
-    def to_payload(self) -> dict[str, Any]:
-        """Render the source bundle as a publish payload."""
+    def to_snapshot_payload(self) -> dict[str, Any]:
+        """Render the bundle as a source snapshot reservation payload."""
         payload: dict[str, Any] = {
-            "type": "upload",
             "format": "tar.gz",
             "sha256": self.sha256,
             "size_bytes": self.size_bytes,
-            "file_count": self.file_count,
-            "bundle_base64": base64.b64encode(self.content).decode("ascii"),
         }
         if self.metadata:
             payload["metadata"] = dict(self.metadata)
@@ -48,20 +49,70 @@ class SourceBundle:
 
 
 @dataclass(frozen=True)
-class PreparedDeployRequest:
-    """The endpoint and JSON body for a publish request."""
+class PreparedDeployFlow:
+    """The local deploy flow for dry runs and live publishes."""
 
-    endpoint: str
-    payload: Mapping[str, Any]
+    bundle: SourceBundle
+    publish_endpoint: str
+    manifest_payload: Mapping[str, Any]
+    agent_name: str | None = None
+
+    def build_publish_payload(self, source_snapshot_id: str) -> dict[str, Any]:
+        """Build the final publish payload using a reserved snapshot ID."""
+        payload: dict[str, Any] = {
+            "manifest": dict(self.manifest_payload),
+            "source_snapshot_id": source_snapshot_id,
+        }
+        if self.agent_name is not None:
+            payload["name"] = self.agent_name
+        return payload
+
+    def to_dict(self) -> dict[str, Any]:
+        """Render the deploy flow for `--dry-run` output."""
+        return {
+            "steps": [
+                {
+                    "action": "reserve_source_snapshot",
+                    "method": "POST",
+                    "endpoint": SOURCE_SNAPSHOTS_ENDPOINT,
+                    "payload": self.bundle.to_snapshot_payload(),
+                },
+                {
+                    "action": "upload_source_bundle",
+                    "method": "PUT",
+                    "upload_url": SIGNED_UPLOAD_URL_PLACEHOLDER,
+                    "headers": UPLOAD_HEADERS_PLACEHOLDER,
+                    "size_bytes": self.bundle.size_bytes,
+                    "sha256": self.bundle.sha256,
+                },
+                {
+                    "action": "finalize_source_snapshot",
+                    "method": "POST",
+                    "endpoint": build_finalize_source_snapshot_endpoint(
+                        SOURCE_SNAPSHOT_ID_PLACEHOLDER
+                    ),
+                },
+                {
+                    "action": "publish_agent_version"
+                    if self.agent_name is None
+                    else "create_agent",
+                    "method": "POST",
+                    "endpoint": self.publish_endpoint,
+                    "payload": self.build_publish_payload(
+                        SOURCE_SNAPSHOT_ID_PLACEHOLDER
+                    ),
+                },
+            ]
+        }
 
 
 class DariApiError(RuntimeError):
-    """Raised when the Dari API rejects a publish request."""
+    """Raised when the Dari API rejects a deploy request."""
 
 
 @dataclass(frozen=True)
 class DariApiClient:
-    """Small HTTP client for the Dari publish endpoints."""
+    """Small HTTP client for the Dari deploy endpoints."""
 
     api_url: str
     api_key: str
@@ -86,21 +137,12 @@ class DariApiClient:
 
 
 def collect_source_metadata(
+    repo_root: str | Path,
+    *,
     environ: Mapping[str, str] | None = None,
-) -> dict[str, str]:
-    """Collect optional source metadata from the current environment."""
-    values = os.environ if environ is None else environ
-    metadata: dict[str, str] = {}
-
-    commit_sha = values.get("GITHUB_SHA")
-    if commit_sha:
-        metadata["commit_sha"] = commit_sha
-
-    github_run_id = values.get("GITHUB_RUN_ID")
-    if github_run_id:
-        metadata["github_run_id"] = github_run_id
-
-    return metadata
+) -> dict[str, SourceBundleMetadataValue]:
+    """Collect optional source metadata from the checkout and environment."""
+    return collect_source_bundle_metadata(Path(repo_root), environ=environ)
 
 
 def build_publish_endpoint(agent_id: str | None = None) -> str:
@@ -110,56 +152,56 @@ def build_publish_endpoint(agent_id: str | None = None) -> str:
     return "/v1/agents"
 
 
+def build_finalize_source_snapshot_endpoint(source_snapshot_id: str) -> str:
+    """Return the finalize endpoint for a reserved source snapshot."""
+    return f"{SOURCE_SNAPSHOTS_ENDPOINT}/{source_snapshot_id}/finalize"
+
+
+def build_delete_source_snapshot_endpoint(source_snapshot_id: str) -> str:
+    """Return the delete endpoint for a reserved source snapshot."""
+    return f"{SOURCE_SNAPSHOTS_ENDPOINT}/{source_snapshot_id}"
+
+
 def build_source_bundle(
     repo_root: str | Path,
     *,
-    metadata: Mapping[str, str] | None = None,
+    metadata: Mapping[str, SourceBundleMetadataValue] | None = None,
 ) -> SourceBundle:
     """Create a deterministic source bundle for the checkout."""
-    from agent_host.execution import build_source_snapshot_archive
-
-    resolved_root = Path(repo_root).resolve()
-    with NamedTemporaryFile(suffix=".tar.gz") as archive_file:
-        built_archive = build_source_snapshot_archive(
-            resolved_root,
-            Path(archive_file.name),
-        )
-        content = Path(archive_file.name).read_bytes()
+    built_archive = build_source_bundle_archive(Path(repo_root))
     return SourceBundle(
-        content=content,
+        content=built_archive.content,
         sha256=built_archive.archive_sha256,
-        size_bytes=built_archive.size_bytes,
+        size_bytes=len(built_archive.content),
         file_count=len(built_archive.included_paths),
         metadata=metadata,
     )
 
 
-def prepare_deploy_request(
+def prepare_deploy_flow(
     repo_root: str | Path,
     *,
     agent_id: str | None = None,
     api_url: str | None = None,
     environ: Mapping[str, str] | None = None,
-) -> PreparedDeployRequest:
-    """Build the endpoint and JSON payload for a deploy request."""
+) -> PreparedDeployFlow:
+    """Build the local deploy flow before any network calls."""
     resolved_agent_id = _resolve_agent_id(
         repo_root,
         agent_id=agent_id,
         api_url=api_url,
     )
     manifest = load_manifest(repo_root)
-    source_metadata = collect_source_metadata(environ)
+    source_metadata = collect_source_metadata(repo_root, environ=environ)
     bundle = build_source_bundle(
         repo_root,
         metadata=source_metadata or None,
     )
-    return PreparedDeployRequest(
-        endpoint=build_publish_endpoint(resolved_agent_id),
-        payload=_build_publish_payload(
-            manifest,
-            bundle,
-            agent_id=resolved_agent_id,
-        ),
+    return PreparedDeployFlow(
+        bundle=bundle,
+        publish_endpoint=build_publish_endpoint(resolved_agent_id),
+        manifest_payload=manifest.to_dict(),
+        agent_name=None if resolved_agent_id else manifest.name,
     )
 
 
@@ -172,36 +214,90 @@ def deploy_checkout(
     environ: Mapping[str, str] | None = None,
     opener: Callable[..., Any] = urlopen,
 ) -> dict[str, Any]:
-    """Package the checkout and submit the publish request."""
+    """Package the checkout, upload it, and publish it."""
     resolved_repo_root = Path(repo_root).resolve()
-    prepared = prepare_deploy_request(
+    prepared = prepare_deploy_flow(
         resolved_repo_root,
         agent_id=agent_id,
         api_url=api_url,
         environ=environ,
     )
-    request = Request(
-        url=f"{api_url.rstrip('/')}{prepared.endpoint}",
-        data=json.dumps(prepared.payload).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
+
+    reserved_snapshot = _api_json_request(
+        api_url,
+        SOURCE_SNAPSHOTS_ENDPOINT,
+        api_key=api_key,
+        payload=prepared.bundle.to_snapshot_payload(),
+        opener=opener,
+    )
+    source_snapshot_id = _require_string(
+        reserved_snapshot,
+        "source_snapshot_id",
+        context="source snapshot reserve response",
+    )
+    upload_url = _require_string(
+        reserved_snapshot,
+        "upload_url",
+        context="source snapshot reserve response",
+    )
+    upload_headers = _require_string_mapping(
+        reserved_snapshot.get("upload_headers"),
+        context="source snapshot reserve response",
     )
 
-    try:
-        with opener(request) as response:
-            response_body = response.read().decode("utf-8")
-    except HTTPError as exc:
-        error_body = exc.read().decode("utf-8")
-        raise DariApiError(
-            f"Dari API request failed with {exc.code}: {error_body}"
-        ) from exc
+    _upload_bundle(
+        upload_url,
+        prepared.bundle.content,
+        headers=upload_headers,
+        opener=opener,
+    )
 
-    if not response_body:
-        return {}
-    response_json = json.loads(response_body)
+    finalized_snapshot = _api_json_request(
+        api_url,
+        build_finalize_source_snapshot_endpoint(source_snapshot_id),
+        api_key=api_key,
+        payload=None,
+        opener=opener,
+    )
+    finalize_status = _require_string(
+        finalized_snapshot,
+        "status",
+        context="source snapshot finalize response",
+    )
+    if finalize_status != "ready":
+        failure_reason = finalized_snapshot.get("failure_reason")
+        detail = (
+            str(failure_reason)
+            if isinstance(failure_reason, str) and failure_reason.strip()
+            else "Source snapshot failed verification."
+        )
+        raise DariApiError(
+            f"Source snapshot {source_snapshot_id} did not become ready: {detail}"
+        )
+
+    try:
+        response_json = _api_json_request(
+            api_url,
+            prepared.publish_endpoint,
+            api_key=api_key,
+            payload=prepared.build_publish_payload(source_snapshot_id),
+            opener=opener,
+        )
+    except DariApiError as publish_error:
+        cleanup_error = _delete_source_snapshot_best_effort(
+            api_url,
+            source_snapshot_id,
+            api_key=api_key,
+            opener=opener,
+        )
+        if cleanup_error is not None:
+            raise DariApiError(
+                "Publishing failed after snapshot finalize and cleanup also failed "
+                f"for source snapshot {source_snapshot_id}: {publish_error}; "
+                f"cleanup error: {cleanup_error}"
+            ) from publish_error
+        raise
+
     _persist_agent_id_if_present(
         resolved_repo_root,
         api_url=api_url,
@@ -210,19 +306,130 @@ def deploy_checkout(
     return response_json
 
 
-def _build_publish_payload(
-    manifest: AgentManifest,
-    bundle: SourceBundle,
+def _api_json_request(
+    api_url: str,
+    endpoint: str,
     *,
-    agent_id: str | None = None,
+    api_key: str,
+    payload: Mapping[str, Any] | None,
+    opener: Callable[..., Any],
+    method: str = "POST",
 ) -> dict[str, Any]:
-    payload: dict[str, Any] = {
-        "manifest": manifest.to_dict(),
-        "source": bundle.to_payload(),
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    headers = {
+        "Authorization": f"Bearer {api_key}",
     }
-    if agent_id is None:
-        payload["name"] = manifest.name
-    return payload
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+    request = Request(
+        url=f"{api_url.rstrip('/')}{endpoint}",
+        data=data,
+        headers=headers,
+        method=method,
+    )
+    return _read_json_response(request, opener=opener, context=endpoint)
+
+
+def _delete_source_snapshot_best_effort(
+    api_url: str,
+    source_snapshot_id: str,
+    *,
+    api_key: str,
+    opener: Callable[..., Any],
+) -> DariApiError | None:
+    try:
+        _api_json_request(
+            api_url,
+            build_delete_source_snapshot_endpoint(source_snapshot_id),
+            api_key=api_key,
+            payload=None,
+            opener=opener,
+            method="DELETE",
+        )
+    except DariApiError as exc:
+        return exc
+    return None
+
+
+def _upload_bundle(
+    upload_url: str,
+    bundle_content: bytes,
+    *,
+    headers: Mapping[str, str],
+    opener: Callable[..., Any],
+) -> None:
+    request = Request(
+        url=upload_url,
+        data=bundle_content,
+        headers=dict(headers),
+        method="PUT",
+    )
+    try:
+        with opener(request) as response:
+            response.read()
+    except HTTPError as exc:
+        error_body = exc.read().decode("utf-8", errors="replace")
+        raise DariApiError(
+            f"Bundle upload failed with {exc.code}: {error_body}"
+        ) from exc
+
+
+def _read_json_response(
+    request: Request,
+    *,
+    opener: Callable[..., Any],
+    context: str,
+) -> dict[str, Any]:
+    try:
+        with opener(request) as response:
+            response_body = response.read().decode("utf-8")
+    except HTTPError as exc:
+        error_body = exc.read().decode("utf-8", errors="replace")
+        raise DariApiError(
+            f"Dari API request failed for {context} with {exc.code}: {error_body}"
+        ) from exc
+
+    if not response_body:
+        return {}
+    try:
+        response_json = json.loads(response_body)
+    except json.JSONDecodeError as exc:
+        raise DariApiError(
+            f"Dari API response for {context} was not valid JSON."
+        ) from exc
+    if not isinstance(response_json, dict):
+        raise DariApiError(f"Dari API response for {context} was not a JSON object.")
+    return response_json
+
+
+def _require_string(
+    payload: Mapping[str, Any],
+    field_name: str,
+    *,
+    context: str,
+) -> str:
+    raw_value = payload.get(field_name)
+    if not isinstance(raw_value, str) or not raw_value.strip():
+        raise DariApiError(f"{context} is missing a valid {field_name!r} field.")
+    return raw_value.strip()
+
+
+def _require_string_mapping(
+    raw_value: object,
+    *,
+    context: str,
+) -> dict[str, str]:
+    if raw_value is None:
+        return {}
+    if not isinstance(raw_value, Mapping):
+        raise DariApiError(f"{context} contained invalid upload headers.")
+
+    headers: dict[str, str] = {}
+    for key, value in raw_value.items():
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise DariApiError(f"{context} contained invalid upload headers.")
+        headers[key] = value
+    return headers
 
 
 def _resolve_agent_id(

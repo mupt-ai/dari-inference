@@ -5,7 +5,6 @@ from .agents_api import (
     CreateAgentResponseBody,
     PublishAgentVersionPayload,
     PublishAgentVersionResponseBody,
-    SourceUploadPayload,
 )
 from .publishing import (
     CreateAgentRequest,
@@ -21,6 +20,11 @@ from .source_snapshots import (
     CreateSourceSnapshotResponse,
     FinalizeSourceSnapshotResponse,
 )
+from .source_snapshots_api import (
+    CreateSourceSnapshotPayload,
+    CreateSourceSnapshotResponseBody,
+    FinalizeSourceSnapshotResponseBody,
+)
 
 __all__ = [
     "CreateAgentPayload",
@@ -28,14 +32,16 @@ __all__ = [
     "CreateAgentResponse",
     "CreateAgentResponseBody",
     "CreateInlineAgentRequest",
+    "CreateSourceSnapshotPayload",
     "CreateSourceSnapshotRequest",
     "CreateSourceSnapshotResponse",
+    "CreateSourceSnapshotResponseBody",
     "FinalizeSourceSnapshotResponse",
+    "FinalizeSourceSnapshotResponseBody",
     "InlineSourceBundle",
     "PublishAgentVersionPayload",
     "PublishAgentVersionRequest",
     "PublishAgentVersionResponse",
     "PublishAgentVersionResponseBody",
     "PublishInlineAgentVersionRequest",
-    "SourceUploadPayload",
 ]

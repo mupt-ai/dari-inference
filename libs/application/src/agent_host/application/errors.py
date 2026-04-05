@@ -17,6 +17,10 @@ class SourceSnapshotFinalizeError(RuntimeError):
     """Raised when inline snapshot ingestion fails verification."""
 
 
+class SourceSnapshotInUseError(RuntimeError):
+    """Raised when a source snapshot is already referenced by a version."""
+
+
 class AgentNotFoundError(LookupError):
     """Raised when an agent does not exist."""
 

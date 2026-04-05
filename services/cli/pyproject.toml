@@ -18,3 +18,6 @@ dari = "dari_cli.__main__:main"
 dev = [
   "pytest>=8.3,<9",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

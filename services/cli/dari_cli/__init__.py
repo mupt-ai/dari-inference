@@ -2,13 +2,13 @@
 
 from .deploy import (
     DariApiClient,
-    PreparedDeployRequest,
+    PreparedDeployFlow,
     SourceBundle,
     build_publish_endpoint,
     build_source_bundle,
     collect_source_metadata,
     deploy_checkout,
-    prepare_deploy_request,
+    prepare_deploy_flow,
 )
 from .manifest import (
     AgentManifest,
@@ -24,7 +24,7 @@ __all__ = [
     "DariApiClient",
     "ManifestRuntime",
     "ManifestValidationError",
-    "PreparedDeployRequest",
+    "PreparedDeployFlow",
     "RetryPolicy",
     "SourceBundle",
     "build_publish_endpoint",
@@ -32,6 +32,6 @@ __all__ = [
     "collect_source_metadata",
     "deploy_checkout",
     "load_manifest",
-    "prepare_deploy_request",
+    "prepare_deploy_flow",
     "parse_manifest_text",
 ]
