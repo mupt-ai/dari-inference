@@ -27,3 +27,11 @@ class AgentNotFoundError(LookupError):
 
 class AgentAccessError(PermissionError):
     """Raised when a principal cannot publish to an agent."""
+
+
+class SessionNotFoundError(LookupError):
+    """Raised when a session does not exist."""
+
+
+class SessionAccessError(PermissionError):
+    """Raised when a principal cannot access a session."""

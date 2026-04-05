@@ -3,6 +3,8 @@
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
+    SessionAccessError,
+    SessionNotFoundError,
     SourceSnapshotFinalizeError,
     SourceSnapshotAccessError,
     SourceSnapshotInUseError,
@@ -22,6 +24,8 @@ __all__ = [
     "AgentNotFoundError",
     "AgentPublishingService",
     "InlineAgentPublishingService",
+    "SessionAccessError",
+    "SessionNotFoundError",
     "SessionService",
     "SourceSnapshotFinalizeError",
     "SourceSnapshotAccessError",
