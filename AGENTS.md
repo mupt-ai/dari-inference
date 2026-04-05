@@ -24,6 +24,7 @@ This repository is the planning and implementation home for Agent Host.
 - `services/cli`
   - the `dari` CLI
   - owns manifest parsing, source packaging, and publish/deploy client flows
+  - should remain publishable as a standalone package and OSS-friendly
 
 - `libs/application`
   - shared use-case layer called by both `api` and `worker`
@@ -37,6 +38,7 @@ This repository is the planning and implementation home for Agent Host.
 - `libs/contracts`
   - schemas and payload shapes that cross boundaries
   - examples: API request/response shapes, SSE event payloads, manifest schema, workflow/activity payloads
+  - reusable public HTTP transport schemas belong here, not inline in API route modules
 - `libs/execution`
   - runtime and integration layer for actually running work
   - owns E2B integration, Python/TypeScript runtime bootstrap, SDK adapters, and bucket-backed workspace mount logic
@@ -48,12 +50,15 @@ This repository is the planning and implementation home for Agent Host.
 - Put the canonical database schema and Alembic setup in `libs/db`, not in `services/api` or `services/worker`.
 - Keep provider-specific runtime code out of `api` and `worker`. It belongs in `libs/execution`.
 - Keep the public API provider-neutral even when the execution layer supports multiple SDK adapters.
+- Do not define reusable public API request/response models inline in `services/api/.../views.py`. Put them in `libs/contracts`. Route modules may keep only route-local HTTP translation or validation helpers.
+- Keep `services/cli` standalone. Do not make the CLI depend on `agent_host.*` packages that drag in server/runtime/platform concerns. If the CLI needs a shared helper or schema, extract a small CLI-safe package or duplicate the wire shape deliberately instead of coupling it to the monorepo internals.
 
 ## Working Rules
 
 - Prefer updating docs and infra definitions in this repo over making undocumented product or platform changes.
 - Do not revert unrelated user changes.
 - Treat `README.md` as the external product description and Linear as the internal implementation plan.
+- When a public API wire shape is used by more than one component, prefer a shared schema in `libs/contracts`. When a shape is only consumed by the standalone CLI, prefer keeping it inside `services/cli` unless and until there is a truly standalone shared package for it.
 - Generate new Alembic revisions with `alembic revision --autogenerate`. Do not hand-write new migrations from scratch. If the generated migration is wrong, fix the SQLAlchemy metadata and regenerate.
 - Keep session behavior aligned with the current plan:
   - session state lives in the platform database
