@@ -137,7 +137,7 @@ def test_collect_source_metadata_includes_git_provenance(tmp_path) -> None:
     commit_sha = _init_git_repo(tmp_path)
     (tmp_path / "agent.py").write_text("agent = 'dirty'\n", encoding="utf-8")
 
-    metadata = collect_source_metadata(tmp_path)
+    metadata = collect_source_metadata(tmp_path, environ={})
 
     assert metadata == {
         "git_commit_sha": commit_sha,
