@@ -92,7 +92,10 @@ def test_create_agent_persists_uploaded_source_snapshot_and_active_version() -> 
         payload = response.json()
         assert payload["id"].startswith("agt_")
         assert payload["active_version_id"] == payload["version_id"]
-        assert payload["agent_url"] == f"https://dev-api.dari.dev/v1/agents/{payload['id']}"
+        assert (
+            payload["agent_url"]
+            == f"https://dev-api.dari.dev/v1/agents/{payload['id']}"
+        )
 
         store = app.state.source_snapshot_object_store
         assert isinstance(store, InMemorySourceSnapshotObjectStore)
