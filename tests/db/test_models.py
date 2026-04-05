@@ -7,6 +7,7 @@ from agent_host.db import (
     MESSAGE_STATUS_VALUES,
     Message,
     Session,
+    SessionExecution,
     SourceSnapshot,
     Version,
     metadata,
@@ -18,6 +19,7 @@ def test_models_are_registered_with_metadata() -> None:
     assert Agent.__table__ is metadata.tables["agents"]
     assert File.__table__ is metadata.tables["files"]
     assert Message.__table__ is metadata.tables["messages"]
+    assert SessionExecution.__table__ is metadata.tables["session_executions"]
     assert Session.__table__ is metadata.tables["sessions"]
     assert SourceSnapshot.__table__ is metadata.tables["source_snapshots"]
     assert Version.__table__ is metadata.tables["versions"]
@@ -115,6 +117,7 @@ def test_session_model_tracks_last_message_summary() -> None:
 def test_message_model_uses_metadata_column_name_and_status_checks() -> None:
     table = Message.__table__
 
+    assert "sequence_number" in table.c.keys()
     assert isinstance(table.c.parts.type, JSONB)
     assert isinstance(table.c["metadata"].type, JSONB)
     assert Message.message_metadata.property.columns[0].name == "metadata"
@@ -127,9 +130,37 @@ def test_message_model_uses_metadata_column_name_and_status_checks() -> None:
 
     assert "attempt >= 1" in constraints["ck_messages_attempt_positive"]
     assert "completed" in constraints["ck_messages_status_valid"]
+    assert "sequence_number >= 1" in constraints["ck_messages_sequence_number_positive"]
     assert {index.name for index in table.indexes} == {
         "ix_messages_session_id_created_at"
     }
+    assert {
+        constraint.name
+        for constraint in table.constraints
+        if getattr(constraint, "name", None)
+    } >= {"uq_messages_session_id_sequence_number"}
+
+
+def test_session_execution_model_tracks_lease_state() -> None:
+    table = SessionExecution.__table__
+
+    assert set(table.c.keys()) == {
+        "session_id",
+        "state",
+        "lease_token",
+        "lease_expires_at",
+        "created_at",
+        "updated_at",
+    }
+
+    constraints = {
+        constraint.name: str(constraint.sqltext)
+        for constraint in table.constraints
+        if isinstance(constraint, CheckConstraint)
+    }
+
+    assert "ck_session_executions_state_valid" in constraints
+    assert "idle" in constraints["ck_session_executions_state_valid"]
 
 
 def test_file_model_tracks_uploaded_file_metadata() -> None:

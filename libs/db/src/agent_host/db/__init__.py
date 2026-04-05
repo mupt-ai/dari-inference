@@ -7,6 +7,7 @@ from .models import (
     MESSAGE_STATUS_VALUES,
     Message,
     Session,
+    SessionExecution,
     SourceSnapshot,
     Version,
 )
@@ -21,6 +22,7 @@ __all__ = [
     "MESSAGE_STATUS_VALUES",
     "Message",
     "Session",
+    "SessionExecution",
     "SourceSnapshot",
     "Version",
     "build_async_engine",

@@ -31,7 +31,7 @@ def render_upgrade_sql() -> str:
     return result.stdout
 
 
-def test_migration_sql_adds_deferred_foreign_keys_and_source_snapshots() -> None:
+def test_migration_sql_adds_queue_infrastructure_and_deferred_foreign_keys() -> None:
     sql = render_upgrade_sql()
 
     assert (
@@ -46,4 +46,14 @@ def test_migration_sql_adds_deferred_foreign_keys_and_source_snapshots() -> None
     assert (
         "ALTER TABLE versions ADD CONSTRAINT "
         "fk_versions_source_snapshot_id_source_snapshots"
+    ) in sql
+    assert "CREATE TABLE session_executions" in sql
+    assert "ALTER TABLE messages ADD COLUMN sequence_number INTEGER" in sql
+    assert (
+        "ALTER TABLE messages ADD CONSTRAINT "
+        "ck_messages_sequence_number_positive CHECK (sequence_number >= 1)"
+    ) in sql
+    assert (
+        "ALTER TABLE messages ADD CONSTRAINT "
+        "uq_messages_session_id_sequence_number UNIQUE (session_id, sequence_number)"
     ) in sql
