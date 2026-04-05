@@ -6,7 +6,7 @@ import base64
 import hashlib
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from agent_host.application import (
@@ -20,6 +20,7 @@ from agent_host.contracts import (
     InlineSourceBundle,
     PublishInlineAgentVersionRequest,
 )
+from app.constants import PUBLIC_API_PREFIX
 from app.dependencies import (
     get_inline_agent_publishing_service,
     get_principal_id,
@@ -81,6 +82,7 @@ class PublishAgentVersionResponseBody(BaseModel):
     status_code=status.HTTP_201_CREATED,
 )
 async def create_agent(
+    request: Request,
     payload: CreateAgentPayload,
     principal_id: str = Depends(get_principal_id),
     inline_publishing_service: InlineAgentPublishingService = Depends(
@@ -104,7 +106,7 @@ async def create_agent(
         id=created.agent_id,
         agent_id=created.agent_id,
         version_id=created.version_id,
-        agent_url=created.agent_url,
+        agent_url=_build_agent_url(request, created.agent_id),
         active_version_id=created.active_version_id,
     )
 
@@ -115,6 +117,7 @@ async def create_agent(
     status_code=status.HTTP_201_CREATED,
 )
 async def publish_agent_version(
+    request: Request,
     agent_id: str,
     payload: PublishAgentVersionPayload,
     principal_id: str = Depends(get_principal_id),
@@ -143,7 +146,7 @@ async def publish_agent_version(
     return PublishAgentVersionResponseBody(
         agent_id=published.agent_id,
         version_id=published.version_id,
-        agent_url=published.agent_url,
+        agent_url=_build_agent_url(request, published.agent_id),
     )
 
 
@@ -179,6 +182,10 @@ def _decode_inline_source_payload(source: SourceUploadPayload) -> bytes:
         )
 
     return payload
+
+
+def _build_agent_url(request: Request, agent_id: str) -> str:
+    return f"{str(request.base_url).rstrip('/')}{PUBLIC_API_PREFIX}/agents/{agent_id}"
 
 
 def _resolve_agent_name(explicit_name: str | None, manifest: dict[str, Any]) -> str:

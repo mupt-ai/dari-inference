@@ -73,7 +73,7 @@ def test_create_agent_persists_uploaded_source_snapshot_and_active_version() -> 
     app = build_test_app()
     archive_bytes = _build_archive_bytes()
 
-    with TestClient(app) as client:
+    with TestClient(app, base_url="https://dev-api.dari.dev") as client:
         response = client.post(
             "/v1/agents",
             headers={"Authorization": "Bearer test-api-key"},
@@ -92,6 +92,10 @@ def test_create_agent_persists_uploaded_source_snapshot_and_active_version() -> 
         payload = response.json()
         assert payload["id"].startswith("agt_")
         assert payload["active_version_id"] == payload["version_id"]
+        assert (
+            payload["agent_url"]
+            == f"https://dev-api.dari.dev/v1/agents/{payload['id']}"
+        )
 
         store = app.state.source_snapshot_object_store
         assert isinstance(store, InMemorySourceSnapshotObjectStore)
@@ -113,7 +117,7 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
     initial_archive = _build_archive_bytes()
     next_archive = _build_archive_bytes(suffix=b"// v2\n")
 
-    with TestClient(app) as client:
+    with TestClient(app, base_url="https://dev-api.dari.dev") as client:
         created = client.post(
             "/v1/agents",
             headers={"Authorization": "Bearer test-api-key"},
@@ -143,6 +147,10 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
         published_payload = published.json()
         assert published_payload["agent_id"] == created_payload["id"]
         assert published_payload["version_id"] != created_payload["version_id"]
+        assert (
+            published_payload["agent_url"]
+            == f"https://dev-api.dari.dev/v1/agents/{created_payload['id']}"
+        )
 
         store = app.state.source_snapshot_object_store
         assert isinstance(store, InMemorySourceSnapshotObjectStore)
