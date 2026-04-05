@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from agent_host.db import Agent, SourceSnapshot, Version
-from agent_host.domain import SourceSnapshotStatus
+from agent_host.domain import SourceSnapshotOrigin, SourceSnapshotStatus
 from agent_host.execution import InMemorySourceSnapshotObjectStore
 from tests.helpers import build_test_app
 
@@ -109,6 +109,7 @@ def test_create_agent_persists_uploaded_source_snapshot_and_active_version() -> 
     assert len(snapshots) == 1
     assert versions[0].source_snapshot_id == snapshots[0].id
     assert versions[0].source_bundle_key == snapshots[0].object_key
+    assert snapshots[0].origin is SourceSnapshotOrigin.CI
     assert snapshots[0].status is SourceSnapshotStatus.READY
 
 
