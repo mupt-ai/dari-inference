@@ -1,6 +1,7 @@
 """Domain helpers for Agent Host."""
 
 from .ids import generate_prefixed_id
+from .messages import MessageStatus
 from .source_snapshots import (
     ArchiveFormat,
     SourceSnapshotAuditMetadata,
@@ -12,6 +13,7 @@ from .source_snapshots import (
 
 __all__ = [
     "ArchiveFormat",
+    "MessageStatus",
     "SourceSnapshotAuditMetadata",
     "SourceSnapshotOrigin",
     "SourceSnapshotStatus",

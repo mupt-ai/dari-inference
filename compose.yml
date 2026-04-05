@@ -11,7 +11,7 @@ services:
       timeout: 5s
       retries: 20
     ports:
-      - "127.0.0.1:54329:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-54330}:5432"
     volumes:
       - agent-host-postgres-data:/var/lib/postgresql/data
 
@@ -41,9 +41,14 @@ services:
       APP_ENV: dev
       HOST: 0.0.0.0
       PORT: 8080
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: agent_host
+      DATABASE_USER: agent_host_app
+      DATABASE_PASSWORD: agent_host_dev
       WATCHFILES_FORCE_POLLING: "true"
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${API_HOST_PORT:-8081}:8080"
     volumes:
       - ./services/api/app:/app/services/api/app
       - ./libs:/app/libs
