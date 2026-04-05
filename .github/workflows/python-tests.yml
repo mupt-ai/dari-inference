@@ -66,10 +66,12 @@ jobs:
           enable-cache: true
 
       - name: Install dependencies
+        working-directory: services/cli
         run: uv sync --group dev --frozen
 
       - name: Run CLI tests
-        run: uv run pytest services/cli/tests -q
+        working-directory: services/cli
+        run: uv run pytest tests -q
 
   api-tests:
     name: api-tests
