@@ -13,6 +13,12 @@ Dari supports Python and TypeScript repos built with:
 - OpenAI Agents SDK
 - Claude Agent SDK
 - OpenCode
+- Pi
+
+Language support by harness:
+
+- Python + TypeScript: OpenAI Agents SDK, Claude Agent SDK
+- TypeScript only: OpenCode, Pi
 
 Full docs live at `https://docs.dari.dev`.
 

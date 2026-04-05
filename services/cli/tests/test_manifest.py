@@ -210,6 +210,16 @@ def test_missing_sdk_reports_only_the_required_issue() -> None:
     assert "sdk: expected one of" not in message
 
 
+def test_pi_sdk_is_accepted_for_typescript_manifests() -> None:
+    manifest = parse_manifest_text(build_manifest(sdk="pi"))
+
+    assert manifest.to_dict() == {
+        "name": "support-agent",
+        "sdk": "pi",
+        "entrypoint": "src/agent.ts:agent",
+    }
+
+
 def test_dari_console_script_validates_manifest(tmp_path) -> None:
     manifest_path = tmp_path / "dari.yml"
     manifest_path.write_text(build_manifest(), encoding="utf-8")

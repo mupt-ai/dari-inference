@@ -6,6 +6,8 @@ icon: "file-code"
 
 Every publishable repo declares its runtime contract in a repo-root manifest named `dari.yml`.
 
+`sdk` selects the harness integration for the repo. Some harnesses have official Python and TypeScript SDKs, while others are TypeScript-first integrations in Dari.
+
 ## Example
 
 <CodeGroup>
@@ -52,12 +54,20 @@ env:
 ```
 </CodeGroup>
 
+<Note>
+TypeScript repos can use `openai-agents`, `claude-agent-sdk`, `opencode`, or `pi`.
+
+Python repos can use `openai-agents` or `claude-agent-sdk`.
+
+There is no Python-only harness integration today.
+</Note>
+
 ## Required fields
 
 | Field | Description |
 | --- | --- |
 | `name` | Human-readable agent name |
-| `sdk` | SDK selection. Supported values are `openai-agents`, `claude-agent-sdk`, and `opencode` |
+| `sdk` | Harness selection. Supported values are `openai-agents`, `claude-agent-sdk`, `opencode`, and `pi` |
 | `entrypoint` | Entrypoint to invoke, such as `agent.py:agent` or `src/agent.ts:agent` |
 
 ## Optional sections
@@ -73,13 +83,22 @@ env:
 
 ### `sdk`
 
-`sdk` selects the SDK integration for the agent. The public API remains the same across supported SDKs.
+`sdk` selects the harness integration for the agent. The public API remains the same across supported integrations.
 
-Current values:
+Current values by language support:
 
-- `openai-agents`
-- `claude-agent-sdk`
-- `opencode`
+- Python + TypeScript: `openai-agents`, `claude-agent-sdk`
+- TypeScript only: `opencode`, `pi`
+- Python only: none
+
+Use the matrix below when you want to match the manifest value to the harness' upstream surface and the repo language Dari supports for that integration.
+
+| `sdk` | Harness | Official upstream surface | Repo language support in Dari |
+| --- | --- | --- | --- |
+| `openai-agents` | [OpenAI Agents SDK](https://developers.openai.com/api/docs/guides/agents-sdk) | Official Python SDK and official TypeScript SDK | Python or TypeScript |
+| `claude-agent-sdk` | [Claude Agent SDK](https://platform.claude.com/docs/en/agent-sdk/overview) | Official Python SDK and official TypeScript SDK | Python or TypeScript |
+| `opencode` | [OpenCode](https://opencode.ai/docs/sdk/) | Official JS/TS SDK | TypeScript |
+| `pi` | [Pi](https://pi.dev) | TypeScript extensions and packages, plus RPC for non-Node integrations | TypeScript |
 
 ### `entrypoint`
 
