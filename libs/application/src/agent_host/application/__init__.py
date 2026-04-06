@@ -15,12 +15,14 @@ from .source_snapshots import (
     SourceSnapshotService,
     build_create_source_snapshot_request,
 )
+from .sessions import SessionService
 
 __all__ = [
     "AgentAccessError",
     "AgentNotFoundError",
     "AgentPublishingService",
     "InlineAgentPublishingService",
+    "SessionService",
     "SourceSnapshotFinalizeError",
     "SourceSnapshotAccessError",
     "SourceSnapshotInUseError",

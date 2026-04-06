@@ -8,7 +8,7 @@ import tarfile
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from agent_host.db import Agent, SourceSnapshot, Version
+from agent_host.db import Agent, Session, SourceSnapshot, Version
 from agent_host.domain import SourceSnapshotOrigin, SourceSnapshotStatus
 from agent_host.execution import InMemorySourceSnapshotObjectStore
 from tests.helpers import build_test_app
@@ -63,6 +63,18 @@ async def _load_agent_state(
             ).scalars()
         )
     return agent, versions, snapshots
+
+
+async def _load_sessions(app) -> list[Session]:
+    async with app.state.db_session_factory() as session:
+        sessions = list(
+            (
+                await session.execute(
+                    select(Session).order_by(Session.created_at.asc(), Session.id.asc())
+                )
+            ).scalars()
+        )
+    return sessions
 
 
 def _create_ready_source_snapshot(
@@ -307,3 +319,120 @@ def test_inline_source_payload_is_rejected() -> None:
         )
 
         assert response.status_code == 422
+
+
+def test_create_session_pins_version_active_at_creation_time() -> None:
+    app = build_test_app()
+    initial_archive = _build_archive_bytes()
+    next_archive = _build_archive_bytes(suffix=b"// v2\n")
+
+    with TestClient(app, base_url="https://dev-api.dari.dev") as client:
+        initial_source_snapshot_id = _create_ready_source_snapshot(
+            app=app,
+            client=client,
+            archive_bytes=initial_archive,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": {
+                    "name": "support-agent",
+                    "sdk": "opencode",
+                    "entrypoint": "src/agent.ts:agent",
+                },
+                "source_snapshot_id": initial_source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        created_payload = created.json()
+
+        first_session = client.post(
+            f"/v1/agents/{created_payload['id']}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+
+        next_source_snapshot_id = _create_ready_source_snapshot(
+            app=app,
+            client=client,
+            archive_bytes=next_archive,
+        )
+        published = client.post(
+            f"/v1/agents/{created_payload['id']}/versions",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={"source_snapshot_id": next_source_snapshot_id},
+        )
+        assert published.status_code == 201
+        published_payload = published.json()
+
+        second_session = client.post(
+            f"/v1/agents/{created_payload['id']}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+
+        sessions = asyncio.run(_load_sessions(app))
+
+    first_payload = first_session.json()
+    second_payload = second_session.json()
+    assert first_session.status_code == 201
+    assert second_session.status_code == 201
+    assert first_payload["id"].startswith("sess_")
+    assert first_payload["agent_id"] == created_payload["id"]
+    assert first_payload["version_id"] == created_payload["version_id"]
+    assert first_payload["last_message_id"] is None
+    assert first_payload["last_message_status"] is None
+    assert first_payload["created_at"].endswith("Z")
+    assert second_payload["version_id"] == published_payload["version_id"]
+    assert len(sessions) == 2
+    assert sessions[0].version_id == created_payload["version_id"]
+    assert sessions[0].last_message_id is None
+    assert sessions[0].last_message_status is None
+    assert sessions[1].version_id == published_payload["version_id"]
+
+
+def test_create_session_returns_403_for_non_owner() -> None:
+    app = build_test_app()
+    archive_bytes = _build_archive_bytes()
+
+    with TestClient(app) as client:
+        source_snapshot_id = _create_ready_source_snapshot(
+            app=app,
+            client=client,
+            archive_bytes=archive_bytes,
+            api_key="owner-key",
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer owner-key"},
+            json={
+                "name": "support-agent",
+                "manifest": {
+                    "name": "support-agent",
+                    "sdk": "opencode",
+                    "entrypoint": "src/agent.ts:agent",
+                },
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        created_payload = created.json()
+
+        response = client.post(
+            f"/v1/agents/{created_payload['id']}/sessions",
+            headers={"Authorization": "Bearer other-key"},
+        )
+
+    assert response.status_code == 403
+
+
+def test_create_session_returns_404_for_unknown_agent() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/agents/agt_missing/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+
+    assert response.status_code == 404

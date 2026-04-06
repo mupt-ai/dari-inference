@@ -12,7 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from agent_host.application import AgentPublishingService, SourceSnapshotService
+from agent_host.application import (
+    AgentPublishingService,
+    SessionService,
+    SourceSnapshotService,
+)
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
     GcsSourceSnapshotObjectStore,
@@ -46,6 +50,7 @@ def create_lifespan(settings: Settings):
             object_store=object_store,
         )
         app.state.agent_publishing_service = AgentPublishingService()
+        app.state.session_service = SessionService()
         logger.info(
             "service.startup",
             extra={
