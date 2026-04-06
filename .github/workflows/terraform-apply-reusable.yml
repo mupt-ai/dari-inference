@@ -25,7 +25,7 @@ concurrency:
 jobs:
   check-backend:
     name: Check ${{ inputs.target_environment }} backend
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
     outputs:
       backend_exists: ${{ steps.backend.outputs.exists }}
@@ -64,7 +64,7 @@ jobs:
     name: Apply ${{ inputs.target_environment }} infrastructure
     needs: check-backend
     if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
 
     env:
@@ -112,7 +112,7 @@ jobs:
       - check-backend
       - apply-infra
     if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
     outputs:
       db_migration_image: ${{ steps.image.outputs.db_migration_image }}
@@ -157,7 +157,7 @@ jobs:
       - check-backend
       - build-db-migration-image
     if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
 
     env:
