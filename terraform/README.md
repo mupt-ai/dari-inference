@@ -124,11 +124,14 @@ Current defaults:
 Before enabling Temporal Cloud in Terraform, create an initial bootstrap API key
 manually in Temporal Cloud. Terraform uses that one-time bootstrap credential to
 create and manage namespaces and other Temporal Cloud resources later.
+The current runtime wiring reuses that key for Cloud Run until a narrower
+runtime-scoped credential is introduced.
 
 Local Terraform commands should export:
 
 - `TEMPORAL_CLOUD_API_KEY`
 - `TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID`
+- `TF_VAR_temporal_api_key`
 
 GitHub Actions should be configured with:
 

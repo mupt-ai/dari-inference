@@ -68,12 +68,14 @@ jobs:
             echo "GCP_REGION=${DEV_GCP_REGION}" >> "$GITHUB_ENV"
             echo "TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID=${DEV_TEMPORAL_CLOUD_ACCOUNT_ID}" >> "$GITHUB_ENV"
             echo "TEMPORAL_CLOUD_API_KEY=${DEV_TEMPORAL_CLOUD_API_KEY}" >> "$GITHUB_ENV"
+            echo "TF_VAR_temporal_api_key=${DEV_TEMPORAL_CLOUD_API_KEY}" >> "$GITHUB_ENV"
           else
             echo "GCP_PROJECT_ID=${PROD_GCP_PROJECT_ID}" >> "$GITHUB_ENV"
             echo "GCP_PROJECT_NUMBER=${PROD_GCP_PROJECT_NUMBER}" >> "$GITHUB_ENV"
             echo "GCP_REGION=${PROD_GCP_REGION}" >> "$GITHUB_ENV"
             echo "TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID=${PROD_TEMPORAL_CLOUD_ACCOUNT_ID}" >> "$GITHUB_ENV"
             echo "TEMPORAL_CLOUD_API_KEY=${PROD_TEMPORAL_CLOUD_API_KEY}" >> "$GITHUB_ENV"
+            echo "TF_VAR_temporal_api_key=${PROD_TEMPORAL_CLOUD_API_KEY}" >> "$GITHUB_ENV"
           fi
 
       - name: Set up Terraform

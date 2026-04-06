@@ -87,3 +87,10 @@ variable "temporal_namespace_api_key_auth" {
   type        = bool
   default     = true
 }
+
+variable "temporal_api_key" {
+  description = "Temporal API key injected into prod runtime services when API key auth is enabled."
+  type        = string
+  default     = null
+  sensitive   = true
+}

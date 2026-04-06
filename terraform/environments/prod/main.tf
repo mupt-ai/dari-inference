@@ -40,8 +40,20 @@ module "agent_host_stack" {
   private_service_cidr_prefix_length = 16
   project_id                         = var.project_id
   region                             = var.region
-  secret_names                       = ["OPENAI_API_KEY", "INTERNAL_API_TOKEN"]
-  vpc_connector_cidr                 = "10.21.0.0/28"
+  secret_names = concat(
+    ["OPENAI_API_KEY", "INTERNAL_API_TOKEN"],
+    var.temporal_namespace_api_key_auth ? ["TEMPORAL_API_KEY"] : [],
+  )
+  temporal_address = try(module.temporal_cloud_namespace[0].grpc_endpoint, null)
+  temporal_api_key = (
+    var.temporal_namespace_api_key_auth
+    ? var.temporal_api_key
+    : null
+  )
+  temporal_namespace       = try(module.temporal_cloud_namespace[0].name, null)
+  temporal_require_api_key = var.temporal_namespace_api_key_auth
+  temporal_task_queue      = "dari-sessions-${var.environment}"
+  vpc_connector_cidr       = "10.21.0.0/28"
 }
 
 module "temporal_cloud_namespace" {

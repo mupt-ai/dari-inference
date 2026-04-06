@@ -68,6 +68,37 @@ variable "cloud_run_max_instances" {
   type        = number
 }
 
+variable "temporal_address" {
+  description = "Temporal gRPC endpoint for runtime clients."
+  type        = string
+  default     = null
+}
+
+variable "temporal_namespace" {
+  description = "Temporal namespace for runtime clients."
+  type        = string
+  default     = null
+}
+
+variable "temporal_task_queue" {
+  description = "Temporal task queue name used by session execution."
+  type        = string
+  default     = null
+}
+
+variable "temporal_api_key" {
+  description = "Temporal API key made available to runtime services."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "temporal_require_api_key" {
+  description = "Whether runtime services should wait for a Temporal API key before enabling Temporal."
+  type        = bool
+  default     = false
+}
+
 variable "api_hostname" {
   description = "Optional public hostname served through a global HTTPS load balancer for the API."
   type        = string

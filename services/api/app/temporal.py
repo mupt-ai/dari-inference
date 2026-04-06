@@ -15,6 +15,14 @@ from agent_host.execution import connect_temporal_client
 from app.settings import Settings
 
 
+class TemporalNotConfiguredError(RuntimeError):
+    """Raised when a request needs Temporal before infra has been updated."""
+
+
+class DisabledTemporalClient:
+    """Sentinel client used when Temporal runtime config is not available yet."""
+
+
 class _InMemoryWorkflowHandle:
     """No-op workflow handle used by API tests."""
 
@@ -48,19 +56,30 @@ class InMemoryTemporalClient:
         )
 
 
-TemporalClientLike = Client | InMemoryTemporalClient
+TemporalClientLike = Client | InMemoryTemporalClient | DisabledTemporalClient
 
 
 async def create_temporal_client(settings: Settings) -> TemporalClientLike:
     """Create a Temporal client for the configured environment."""
     if settings.app_env == "test":
         return InMemoryTemporalClient()
+    if not settings.temporal_configured:
+        return DisabledTemporalClient()
+    assert settings.temporal_address is not None
+    assert settings.temporal_namespace is not None
 
     return await connect_temporal_client(
         address=settings.temporal_address,
         namespace=settings.temporal_namespace,
         api_key=settings.temporal_api_key,
     )
+
+
+def require_temporal_client(client: TemporalClientLike) -> None:
+    """Fail fast when runtime config has not caught up with the deployed image."""
+    if isinstance(client, DisabledTemporalClient):
+        msg = "Temporal session execution is not configured."
+        raise TemporalNotConfiguredError(msg)
 
 
 async def start_or_signal_session_workflow(
@@ -71,6 +90,7 @@ async def start_or_signal_session_workflow(
     trigger: str = "message_enqueued",
 ) -> None:
     """Ensure a per-session workflow exists and is woken for new work."""
+    require_temporal_client(client)
     workflow_id = build_session_workflow_id(session_id)
     try:
         await client.start_workflow(
