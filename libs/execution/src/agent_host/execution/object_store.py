@@ -9,6 +9,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, AsyncIterator, Protocol
 from uuid import uuid4
 
+from google.auth import credentials as google_auth_credentials
+from google.auth.transport import requests as google_auth_requests
+
 
 @dataclass(frozen=True, slots=True)
 class SignedUpload:
@@ -203,18 +206,45 @@ class GcsSourceSnapshotObjectStore:
         content_type: str,
         expires_at: datetime,
     ) -> SignedUpload:
-        blob = self._get_client().bucket(bucket).blob(object_key)
+        client = self._get_client()
+        blob = client.bucket(bucket).blob(object_key)
         upload_url = blob.generate_signed_url(
             version="v4",
             expiration=expires_at,
             method="PUT",
             content_type=content_type,
+            **self._get_signed_url_auth_kwargs(client),
         )
         return SignedUpload(
             upload_url=upload_url,
             upload_headers={"Content-Type": content_type},
             expires_at=expires_at,
         )
+
+    def _get_signed_url_auth_kwargs(self, client: Any) -> dict[str, str]:
+        credentials = getattr(client, "_credentials", None)
+        if credentials is None or isinstance(
+            credentials, google_auth_credentials.Signing
+        ):
+            return {}
+
+        if not getattr(credentials, "valid", False) or getattr(
+            credentials, "service_account_email", None
+        ) in (None, "", "default"):
+            credentials.refresh(google_auth_requests.Request())
+
+        service_account_email = getattr(credentials, "service_account_email", None)
+        access_token = getattr(credentials, "token", None)
+        if service_account_email in (None, "", "default") or not access_token:
+            raise RuntimeError(
+                "GCS signed URL generation requires a service account email and "
+                "access token when runtime credentials do not expose a private key."
+            )
+
+        return {
+            "service_account_email": service_account_email,
+            "access_token": access_token,
+        }
 
     def _get_object_metadata_sync(
         self,

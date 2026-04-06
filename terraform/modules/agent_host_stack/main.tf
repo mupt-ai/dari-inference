@@ -189,6 +189,12 @@ resource "google_project_iam_member" "runtime_cloudsql_client" {
   member  = "serviceAccount:${google_service_account.runtime.email}"
 }
 
+resource "google_service_account_iam_member" "runtime_self_token_creator" {
+  service_account_id = google_service_account.runtime.name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${google_service_account.runtime.email}"
+}
+
 resource "google_secret_manager_secret_iam_member" "runtime_secret_access" {
   for_each = google_secret_manager_secret.runtime
 
