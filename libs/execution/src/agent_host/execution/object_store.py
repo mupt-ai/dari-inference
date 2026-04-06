@@ -9,8 +9,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, AsyncIterator, Protocol
 from uuid import uuid4
 
+import google.auth
 from google.auth import credentials as google_auth_credentials
 from google.auth.transport import requests as google_auth_requests
+
+SIGNED_URL_SIGNING_SCOPES = ("https://www.googleapis.com/auth/cloud-platform",)
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +143,8 @@ class GcsSourceSnapshotObjectStore:
     ) -> None:
         self._client = client
         self._upload_url_ttl = upload_url_ttl
+        self._signed_url_credentials: Any | None = None
+        self._auth_request: Any | None = None
 
     async def create_signed_upload(
         self,
@@ -222,16 +227,14 @@ class GcsSourceSnapshotObjectStore:
         )
 
     def _get_signed_url_auth_kwargs(self, client: Any) -> dict[str, str]:
-        credentials = getattr(client, "_credentials", None)
-        if credentials is None or isinstance(
-            credentials, google_auth_credentials.Signing
-        ):
-            return {}
+        credentials = self._get_signed_url_credentials(client)
+        if isinstance(credentials, google_auth_credentials.Signing):
+            return {"credentials": credentials}
 
         if not getattr(credentials, "valid", False) or getattr(
             credentials, "service_account_email", None
         ) in (None, "", "default"):
-            credentials.refresh(google_auth_requests.Request())
+            credentials.refresh(self._get_auth_request())
 
         service_account_email = getattr(credentials, "service_account_email", None)
         access_token = getattr(credentials, "token", None)
@@ -245,6 +248,35 @@ class GcsSourceSnapshotObjectStore:
             "service_account_email": service_account_email,
             "access_token": access_token,
         }
+
+    def _get_signed_url_credentials(self, client: Any) -> Any:
+        if self._signed_url_credentials is not None:
+            return self._signed_url_credentials
+
+        client_credentials = getattr(client, "_credentials", None)
+        if client_credentials is None:
+            credentials, _ = google.auth.default(scopes=SIGNED_URL_SIGNING_SCOPES)
+            self._signed_url_credentials = credentials
+            return credentials
+
+        if isinstance(client_credentials, google_auth_credentials.Signing):
+            self._signed_url_credentials = client_credentials
+            return client_credentials
+
+        if hasattr(client_credentials, "with_scopes"):
+            self._signed_url_credentials = client_credentials.with_scopes(
+                SIGNED_URL_SIGNING_SCOPES
+            )
+            return self._signed_url_credentials
+
+        credentials, _ = google.auth.default(scopes=SIGNED_URL_SIGNING_SCOPES)
+        self._signed_url_credentials = credentials
+        return credentials
+
+    def _get_auth_request(self) -> Any:
+        if self._auth_request is None:
+            self._auth_request = google_auth_requests.Request()
+        return self._auth_request
 
     def _get_object_metadata_sync(
         self,

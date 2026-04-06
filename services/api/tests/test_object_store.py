@@ -6,6 +6,7 @@ import pytest
 from google.auth import credentials as google_auth_credentials
 
 from agent_host.execution import GcsSourceSnapshotObjectStore
+from agent_host.execution.object_store import SIGNED_URL_SIGNING_SCOPES
 
 
 class _FakeBlob:
@@ -27,14 +28,26 @@ class _FakeBucket:
 
 
 class _FakeTokenCredentials:
-    def __init__(self) -> None:
+    def __init__(self, *, scopes: tuple[str, ...] = ("storage",)) -> None:
+        self.scopes = scopes
         self.service_account_email = "default"
         self.token: str | None = None
         self.refresh_calls = 0
+        self.scoped_calls: list[tuple[str, ...]] = []
+        self.scoped_credentials: list[_FakeTokenCredentials] = []
 
     @property
     def valid(self) -> bool:
         return self.token is not None
+
+    def with_scopes(
+        self, scopes: tuple[str, ...], default_scopes=None
+    ) -> "_FakeTokenCredentials":
+        del default_scopes
+        scoped = _FakeTokenCredentials(scopes=scopes)
+        self.scoped_calls.append(scopes)
+        self.scoped_credentials.append(scoped)
+        return scoped
 
     def refresh(self, request: object) -> None:
         assert request is not None
@@ -82,9 +95,7 @@ class _FakeClient:
 
 
 @pytest.mark.asyncio
-async def test_gcs_signed_upload_uses_access_token_for_non_signing_credentials() -> (
-    None
-):
+async def test_gcs_signed_upload_rescopes_non_signing_client_credentials() -> None:
     blob = _FakeBlob()
     credentials = _FakeTokenCredentials()
     store = GcsSourceSnapshotObjectStore(
@@ -101,7 +112,9 @@ async def test_gcs_signed_upload_uses_access_token_for_non_signing_credentials()
 
     assert signed_upload.upload_url == "https://signed.example/upload"
     assert signed_upload.upload_headers == {"Content-Type": "application/gzip"}
-    assert credentials.refresh_calls == 1
+    assert credentials.scoped_calls == [SIGNED_URL_SIGNING_SCOPES]
+    assert credentials.refresh_calls == 0
+    assert credentials.scoped_credentials[0].refresh_calls == 1
     assert blob.calls == [
         {
             "version": "v4",
@@ -138,5 +151,6 @@ async def test_gcs_signed_upload_keeps_direct_signing_credentials_path() -> None
             "expiration": signed_upload.expires_at,
             "method": "PUT",
             "content_type": "application/gzip",
+            "credentials": credentials,
         }
     ]
