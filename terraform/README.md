@@ -108,14 +108,13 @@ The main stack provisions:
 - runtime service account
 - public Cloud Run API service
 - optional global HTTPS load balancer in front of the API service
-- optional Temporal Cloud namespace management
+- Temporal Cloud namespace management
 
 ## Temporal Cloud
 
-Temporal Cloud management is optional and is disabled by default in both
-environment roots.
+Temporal Cloud namespace management is enabled in both environment roots.
 
-When enabled:
+Current defaults:
 
 - `terraform/environments/dev` defaults the namespace name to `dari-agent-host-dev`
 - `terraform/environments/prod` defaults the namespace name to `dari-agent-host-prod`
