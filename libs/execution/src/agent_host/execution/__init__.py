@@ -15,7 +15,7 @@ from .source_snapshots import (
     extract_source_snapshot_archive,
 )
 from .temporal import connect_temporal_client
-from .openai_agents import OpenAIAgentsAdapter
+from .adapters.openai_agents_sdk import OpenAIAgentsAdapter
 
 __all__ = [
     "BuiltSourceSnapshot",
