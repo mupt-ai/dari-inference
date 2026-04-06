@@ -6,7 +6,13 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from temporalio.exceptions import WorkflowAlreadyStartedError
 
-from app.temporal import InMemoryTemporalClient, start_or_signal_session_workflow
+from app.temporal import (
+    DisabledTemporalClient,
+    InMemoryTemporalClient,
+    TemporalNotConfiguredError,
+    create_temporal_client,
+    start_or_signal_session_workflow,
+)
 from tests.helpers import build_test_client, build_settings
 
 
@@ -53,6 +59,19 @@ def test_api_startup_fails_when_temporal_connection_fails(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_create_temporal_client_returns_disabled_client_without_config() -> None:
+    client = await create_temporal_client(
+        build_settings(
+            app_env="prod",
+            temporal_address=None,
+            temporal_namespace=None,
+        )
+    )
+
+    assert isinstance(client, DisabledTemporalClient)
+
+
+@pytest.mark.asyncio
 async def test_start_or_signal_session_workflow_starts_missing_workflow() -> None:
     client = SimpleNamespace(start_workflow=AsyncMock(), get_workflow_handle=Mock())
     settings = build_settings()
@@ -91,3 +110,17 @@ async def test_start_or_signal_session_workflow_signals_existing_workflow() -> N
 
     client.get_workflow_handle.assert_called_once_with("session:sess_123")
     handle.signal.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_start_or_signal_session_workflow_rejects_disabled_temporal() -> None:
+    with pytest.raises(TemporalNotConfiguredError):
+        await start_or_signal_session_workflow(
+            DisabledTemporalClient(),
+            settings=build_settings(
+                app_env="prod",
+                temporal_address=None,
+                temporal_namespace=None,
+            ),
+            session_id="sess_123",
+        )

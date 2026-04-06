@@ -23,7 +23,12 @@ from app.dependencies import (
 )
 from app.routes.v1.messages.translation import build_message_response
 from app.settings import Settings
-from app.temporal import TemporalClientLike, start_or_signal_session_workflow
+from app.temporal import (
+    TemporalClientLike,
+    TemporalNotConfiguredError,
+    require_temporal_client,
+    start_or_signal_session_workflow,
+)
 
 router = APIRouter(tags=["messages"])
 
@@ -44,6 +49,7 @@ async def create_message(
 ) -> MessageResponseBody:
     """Append an async message to a durable session."""
     try:
+        require_temporal_client(temporal_client)
         created = await message_service.enqueue_message(
             session,
             session_id=session_id,
@@ -51,6 +57,8 @@ async def create_message(
             parts=payload.parts,
             metadata=payload.metadata,
         )
+    except TemporalNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except SessionNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except SessionAccessError as exc:

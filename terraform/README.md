@@ -108,6 +108,47 @@ The main stack provisions:
 - runtime service account
 - public Cloud Run API service
 - optional global HTTPS load balancer in front of the API service
+- Temporal Cloud namespace management
+
+## Temporal Cloud
+
+Temporal Cloud namespace management is enabled in both environment roots.
+
+Current defaults:
+
+- `terraform/environments/dev` defaults the namespace name to `dari-agent-host-dev`
+- `terraform/environments/prod` defaults the namespace name to `dari-agent-host-prod`
+- both environments default to the `gcp-us-central1` Temporal Cloud region
+- both environments enable API key authentication on the namespace
+
+Before enabling Temporal Cloud in Terraform, create an initial bootstrap API key
+manually in Temporal Cloud. Terraform uses that one-time bootstrap credential to
+create and manage namespaces and other Temporal Cloud resources later.
+The current runtime wiring reuses that key for Cloud Run until a narrower
+runtime-scoped credential is introduced.
+
+Local Terraform commands should export:
+
+- `TEMPORAL_CLOUD_API_KEY`
+- `TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID`
+- `TF_VAR_temporal_api_key`
+
+GitHub Actions should be configured with:
+
+- environment variables:
+  - `TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID`
+- environment secrets:
+  - `TEMPORAL_CLOUD_API_KEY`
+- repository variables for the PR plan workflow:
+  - `DEV_TEMPORAL_CLOUD_ACCOUNT_ID`
+  - `PROD_TEMPORAL_CLOUD_ACCOUNT_ID`
+- repository secrets for the PR plan workflow:
+  - `DEV_TEMPORAL_CLOUD_API_KEY`
+  - `PROD_TEMPORAL_CLOUD_API_KEY`
+
+If both environments live in the same Temporal Cloud account, both account ID
+variables can use the same value. Likewise, the same bootstrap API key can be
+used for both environments if that key has the required permissions.
 
 ## API ingress
 

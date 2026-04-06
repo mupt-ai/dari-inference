@@ -3,6 +3,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from app.temporal import DisabledTemporalClient
 from tests.helpers import (
     build_archive_bytes,
     build_test_client,
@@ -215,6 +216,61 @@ def test_create_message_starts_or_signals_session_workflow(monkeypatch) -> None:
     assert (
         start_or_signal.await_args.kwargs["session_id"] == session_created.json()["id"]
     )
+
+
+def test_create_message_returns_503_when_temporal_is_not_configured(
+    monkeypatch,
+) -> None:
+    archive_bytes = build_archive_bytes()
+
+    async def fake_create_temporal_client(settings):  # noqa: ANN001
+        return DisabledTemporalClient()
+
+    monkeypatch.setattr(
+        "app.lifespan.create_temporal_client",
+        fake_create_temporal_client,
+    )
+    with build_test_client() as client:
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": {
+                    "name": "support-agent",
+                    "sdk": "opencode",
+                    "entrypoint": "src/agent.ts:agent",
+                },
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+
+        session_created = client.post(
+            f"/v1/agents/{created.json()['id']}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+        assert session_created.status_code == 201
+
+        response = client.post(
+            f"/v1/sessions/{session_created.json()['id']}/messages",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={"parts": [{"type": "text", "text": "hello"}]},
+        )
+        session_response = client.get(
+            f"/v1/sessions/{session_created.json()['id']}",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Temporal session execution is not configured."
+    assert session_response.status_code == 200
+    assert session_response.json()["last_message_id"] is None
+    assert session_response.json()["last_message_status"] is None
 
 
 def test_send_message_sync_returns_403_for_non_owner() -> None:

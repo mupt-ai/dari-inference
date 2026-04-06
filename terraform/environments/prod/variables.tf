@@ -51,3 +51,46 @@ variable "api_hostname" {
   type        = string
   default     = "api.dari.dev"
 }
+
+variable "temporal_cloud_enabled" {
+  description = "Whether to manage the prod Temporal Cloud namespace."
+  type        = bool
+  default     = true
+}
+
+variable "temporal_namespace_name" {
+  description = "Override for the prod Temporal Cloud namespace name. Defaults to the GCP project ID when null."
+  type        = string
+  default     = null
+}
+
+variable "temporal_namespace_regions" {
+  description = "Temporal Cloud region codes for the prod namespace."
+  type        = list(string)
+  default     = ["gcp-us-central1"]
+}
+
+variable "temporal_namespace_retention_days" {
+  description = "Workflow retention period in days for the prod Temporal Cloud namespace."
+  type        = number
+  default     = 14
+}
+
+variable "temporal_namespace_delete_protection" {
+  description = "Whether to enable delete protection on the prod Temporal Cloud namespace."
+  type        = bool
+  default     = true
+}
+
+variable "temporal_namespace_api_key_auth" {
+  description = "Whether to enable API key authentication on the prod Temporal Cloud namespace."
+  type        = bool
+  default     = true
+}
+
+variable "temporal_api_key" {
+  description = "Temporal API key injected into prod runtime services when API key auth is enabled."
+  type        = string
+  default     = null
+  sensitive   = true
+}

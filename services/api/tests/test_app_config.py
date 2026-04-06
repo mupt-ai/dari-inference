@@ -115,6 +115,18 @@ def test_settings_default_temporal_task_queue_tracks_environment() -> None:
     assert settings.temporal_task_queue == "dari-sessions-test"
 
 
+def test_settings_allow_temporal_to_be_unconfigured() -> None:
+    settings = Settings(
+        app_env="prod",
+        docs_enabled=False,
+        openapi_enabled=False,
+    )
+
+    assert settings.temporal_configured is False
+    assert settings.temporal_address is None
+    assert settings.temporal_namespace is None
+
+
 def test_settings_reject_partial_temporal_configuration() -> None:
     with pytest.raises(ValidationError):
         Settings(
@@ -123,6 +135,16 @@ def test_settings_reject_partial_temporal_configuration() -> None:
             openapi_enabled=False,
             temporal_address="temporal.example:7233",
         )
+
+
+def test_settings_support_legacy_gcs_bucket_env(monkeypatch) -> None:
+    monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
+    monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
+    monkeypatch.setenv("GCS_BUCKET", "legacy-source-bucket")
+
+    settings = Settings()
+
+    assert settings.source_snapshot_bucket == "legacy-source-bucket"
 
 
 def test_helpers_import_cleanly_with_cors_env_configured() -> None:
