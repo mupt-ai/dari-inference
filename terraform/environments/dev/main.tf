@@ -6,6 +6,10 @@ terraform {
       source  = "hashicorp/google"
       version = "~> 6.0"
     }
+    temporalcloud = {
+      source  = "temporalio/temporalcloud"
+      version = "~> 1.3"
+    }
   }
 }
 
@@ -13,6 +17,8 @@ provider "google" {
   project = var.project_id
   region  = var.region
 }
+
+provider "temporalcloud" {}
 
 module "agent_host_stack" {
   source = "../../modules/agent_host_stack"
@@ -36,4 +42,16 @@ module "agent_host_stack" {
   region                             = var.region
   secret_names                       = ["OPENAI_API_KEY", "INTERNAL_API_TOKEN"]
   vpc_connector_cidr                 = "10.11.0.0/28"
+}
+
+module "temporal_cloud_namespace" {
+  count = var.temporal_cloud_enabled ? 1 : 0
+
+  source = "../../modules/temporal_cloud_namespace"
+
+  api_key_auth             = var.temporal_namespace_api_key_auth
+  enable_delete_protection = var.temporal_namespace_delete_protection
+  namespace_name           = coalesce(var.temporal_namespace_name, var.project_id)
+  regions                  = var.temporal_namespace_regions
+  retention_days           = var.temporal_namespace_retention_days
 }

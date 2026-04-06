@@ -57,3 +57,27 @@ output "runtime_service_account_email" {
 output "secret_names" {
   value = module.agent_host_stack.secret_names
 }
+
+output "temporal_namespace_id" {
+  value = try(module.temporal_cloud_namespace[0].id, null)
+}
+
+output "temporal_namespace_name" {
+  value = try(module.temporal_cloud_namespace[0].name, null)
+}
+
+output "temporal_namespace_regions" {
+  value = try(module.temporal_cloud_namespace[0].regions, null)
+}
+
+output "temporal_grpc_endpoint" {
+  value = try(module.temporal_cloud_namespace[0].grpc_endpoint, null)
+}
+
+output "temporal_mtls_grpc_endpoint" {
+  value = try(module.temporal_cloud_namespace[0].mtls_grpc_endpoint, null)
+}
+
+output "temporal_web_address" {
+  value = try(module.temporal_cloud_namespace[0].web_address, null)
+}
