@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable, Mapping
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from agent_host.application import MessageProcessingResult
+from agent_host.application.messages import MessageProcessingResult
 from agent_host.contracts import MessageResponse
 from agent_host.db import Session, Version
 
