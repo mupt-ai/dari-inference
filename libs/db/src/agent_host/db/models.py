@@ -16,6 +16,7 @@ from sqlalchemy import (
     Integer,
     JSON,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -265,7 +266,7 @@ class Session(Base):
     messages: Mapped[list["Message"]] = relationship(
         back_populates="session",
         foreign_keys="Message.session_id",
-        order_by="Message.created_at",
+        order_by="Message.sequence_number",
     )
     last_message: Mapped["Message | None"] = relationship(
         foreign_keys=[last_message_id],
@@ -283,6 +284,15 @@ class Message(Base):
             name="ck_messages_status_valid",
         ),
         CheckConstraint("attempt >= 1", name="ck_messages_attempt_positive"),
+        CheckConstraint(
+            "sequence_number >= 1",
+            name="ck_messages_sequence_number_positive",
+        ),
+        UniqueConstraint(
+            "session_id",
+            "sequence_number",
+            name="uq_messages_session_id_sequence_number",
+        ),
         Index("ix_messages_session_id_created_at", "session_id", "created_at"),
     )
 
@@ -294,6 +304,7 @@ class Message(Base):
         ),
         nullable=False,
     )
+    sequence_number: Mapped[int] = mapped_column(Integer, nullable=False)
     parts: Mapped[list[dict[str, Any]]] = mapped_column(JSON_TYPE, nullable=False)
     message_metadata: Mapped[dict[str, Any] | None] = mapped_column(
         "metadata",

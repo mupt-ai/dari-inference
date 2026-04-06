@@ -280,7 +280,7 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       env {
-        name  = "GCS_BUCKET"
+        name  = "SOURCE_SNAPSHOT_BUCKET"
         value = google_storage_bucket.app_data.name
       }
 

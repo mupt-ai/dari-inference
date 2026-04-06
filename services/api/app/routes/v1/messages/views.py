@@ -1,5 +1,62 @@
 """Public message routes, including async, sync, and SSE surfaces."""
 
-from fastapi import APIRouter
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from agent_host.application import (
+    MessageService,
+    SessionAccessError,
+    SessionNotFoundError,
+)
+from agent_host.contracts import CreateMessagePayload, MessageResponseBody
+from app.dependencies import (
+    get_app_settings,
+    get_db_session,
+    get_message_service,
+    get_principal_id,
+    get_temporal_client,
+)
+from app.routes.v1.messages.translation import build_message_response
+from app.settings import Settings
+from app.temporal import TemporalClientLike, start_or_signal_session_workflow
 
 router = APIRouter(tags=["messages"])
+
+
+@router.post(
+    "/sessions/{session_id}/messages",
+    response_model=MessageResponseBody,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_message(
+    session_id: str,
+    payload: CreateMessagePayload,
+    principal_id: str = Depends(get_principal_id),
+    session: AsyncSession = Depends(get_db_session),
+    message_service: MessageService = Depends(get_message_service),
+    temporal_client: TemporalClientLike = Depends(get_temporal_client),
+    settings: Settings = Depends(get_app_settings),
+) -> MessageResponseBody:
+    """Append an async message to a durable session."""
+    try:
+        created = await message_service.enqueue_message(
+            session,
+            session_id=session_id,
+            principal_id=principal_id,
+            parts=payload.parts,
+            metadata=payload.metadata,
+        )
+    except SessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SessionAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    await start_or_signal_session_workflow(
+        temporal_client,
+        settings=settings,
+        session_id=session_id,
+    )
+
+    return build_message_response(created)

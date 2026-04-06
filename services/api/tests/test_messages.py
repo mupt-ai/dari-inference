@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from tests.helpers import (
+    build_archive_bytes,
+    build_test_client,
+    create_ready_source_snapshot,
+)
+
+
+def test_create_message_enqueues_message_and_updates_session_summary() -> None:
+    archive_bytes = build_archive_bytes()
+
+    with build_test_client() as client:
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": {
+                    "name": "support-agent",
+                    "sdk": "opencode",
+                    "entrypoint": "src/agent.ts:agent",
+                },
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+
+        session_created = client.post(
+            f"/v1/agents/{created.json()['id']}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+        assert session_created.status_code == 201
+
+        response = client.post(
+            f"/v1/sessions/{session_created.json()['id']}/messages",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "parts": [{"type": "text", "text": "Summarize this ticket."}],
+                "metadata": {"ticket_id": "T-1042"},
+            },
+        )
+        session_response = client.get(
+            f"/v1/sessions/{session_created.json()['id']}",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+
+    assert response.status_code == 201
+    assert response.json()["session_id"] == session_created.json()["id"]
+    assert response.json()["sequence_number"] == 1
+    assert response.json()["status"] == "queued"
+    assert response.json()["metadata"] == {"ticket_id": "T-1042"}
+    assert session_response.status_code == 200
+    assert session_response.json()["last_message_id"] == response.json()["id"]
+    assert session_response.json()["last_message_status"] == "queued"
+
+
+def test_create_message_returns_403_for_non_owner() -> None:
+    archive_bytes = build_archive_bytes()
+
+    with build_test_client() as client:
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+            api_key="owner-key",
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer owner-key"},
+            json={
+                "name": "support-agent",
+                "manifest": {
+                    "name": "support-agent",
+                    "sdk": "opencode",
+                    "entrypoint": "src/agent.ts:agent",
+                },
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+
+        session_created = client.post(
+            f"/v1/agents/{created.json()['id']}/sessions",
+            headers={"Authorization": "Bearer owner-key"},
+        )
+        assert session_created.status_code == 201
+
+        response = client.post(
+            f"/v1/sessions/{session_created.json()['id']}/messages",
+            headers={"Authorization": "Bearer other-key"},
+            json={"parts": [{"type": "text", "text": "hello"}]},
+        )
+
+    assert response.status_code == 403
+
+
+def test_create_message_starts_or_signals_session_workflow(monkeypatch) -> None:
+    archive_bytes = build_archive_bytes()
+    connected_client = SimpleNamespace(name="temporal-client")
+    start_or_signal = AsyncMock()
+
+    async def fake_create_temporal_client(settings):  # noqa: ANN001
+        return connected_client
+
+    monkeypatch.setattr(
+        "app.lifespan.create_temporal_client",
+        fake_create_temporal_client,
+    )
+    monkeypatch.setattr(
+        "app.routes.v1.messages.views.start_or_signal_session_workflow",
+        start_or_signal,
+    )
+
+    with build_test_client(
+        temporal_address="temporal.example:7233",
+        temporal_namespace="agents",
+    ) as client:
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": {
+                    "name": "support-agent",
+                    "sdk": "opencode",
+                    "entrypoint": "src/agent.ts:agent",
+                },
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+
+        session_created = client.post(
+            f"/v1/agents/{created.json()['id']}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+        assert session_created.status_code == 201
+
+        response = client.post(
+            f"/v1/sessions/{session_created.json()['id']}/messages",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={"parts": [{"type": "text", "text": "hello"}]},
+        )
+
+    assert response.status_code == 201
+    start_or_signal.assert_awaited_once()
+    assert start_or_signal.await_args.args[0] is connected_client
+    assert (
+        start_or_signal.await_args.kwargs["session_id"] == session_created.json()["id"]
+    )
