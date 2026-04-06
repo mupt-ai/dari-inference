@@ -101,6 +101,22 @@ def test_build_settings_is_hermetic_against_ambient_environment(monkeypatch) -> 
     assert settings.cors_allow_origins == []
 
 
+def test_settings_default_temporal_task_queue_tracks_environment() -> None:
+    settings = build_settings(app_env="test")
+
+    assert settings.temporal_task_queue == "dari-sessions-test"
+
+
+def test_settings_reject_partial_temporal_configuration() -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="test",
+            docs_enabled=False,
+            openapi_enabled=False,
+            temporal_address="temporal.example:7233",
+        )
+
+
 def test_helpers_import_cleanly_with_cors_env_configured() -> None:
     service_root = Path(__file__).resolve().parents[1]
     result = subprocess.run(

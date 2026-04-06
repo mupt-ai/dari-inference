@@ -9,6 +9,7 @@ from typing import Optional
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from temporalio.client import Client
 
 from agent_host.application import (
     AgentPublishingService,
@@ -97,3 +98,8 @@ def get_session_service(request: Request) -> SessionService:
     if service is None:
         raise RuntimeError("Session service is not configured.")
     return service
+
+
+def get_temporal_client(request: Request) -> Client | None:
+    """Return the configured Temporal client if this API instance uses one."""
+    return getattr(request.app.state, "temporal_client", None)

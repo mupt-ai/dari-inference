@@ -76,6 +76,35 @@ class Settings(BaseSettings):
             "DARI_SOURCE_SNAPSHOT_UPLOAD_URL_TTL_SECONDS",
         ),
     )
+    temporal_address: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "TEMPORAL_ADDRESS",
+            "DARI_TEMPORAL_ADDRESS",
+        ),
+    )
+    temporal_namespace: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "TEMPORAL_NAMESPACE",
+            "DARI_TEMPORAL_NAMESPACE",
+        ),
+    )
+    temporal_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "TEMPORAL_API_KEY",
+            "TEMPORAL_CLOUD_API_KEY",
+            "DARI_TEMPORAL_API_KEY",
+        ),
+    )
+    temporal_task_queue: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "TEMPORAL_TASK_QUEUE",
+            "DARI_TEMPORAL_TASK_QUEUE",
+        ),
+    )
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod
@@ -119,6 +148,14 @@ class Settings(BaseSettings):
             )
         if self.source_snapshot_bucket is None:
             self.source_snapshot_bucket = f"dari-source-snapshots-{self.app_env}"
+        if bool(self.temporal_address) != bool(self.temporal_namespace):
+            msg = (
+                "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE must both be set or both"
+                " be unset"
+            )
+            raise ValueError(msg)
+        if self.temporal_task_queue is None:
+            self.temporal_task_queue = f"dari-sessions-{self.app_env}"
         return self
 
 

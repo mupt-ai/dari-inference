@@ -24,6 +24,7 @@ from agent_host.execution import (
 )
 from app.constants import PUBLIC_API_PREFIX
 from app.settings import Settings
+from app.temporal import create_temporal_client, is_temporal_configured
 
 logger = logging.getLogger(__name__)
 
@@ -36,14 +37,19 @@ def create_lifespan(settings: Settings):
         engine = _build_engine(settings)
         session_factory = build_async_session_factory(engine)
         object_store = _build_object_store(settings)
+        temporal_client = None
 
         if settings.app_env == "test":
             async with engine.begin() as connection:
                 await connection.run_sync(metadata.create_all)
 
+        if is_temporal_configured(settings):
+            temporal_client = await create_temporal_client(settings)
+
         app.state.settings = settings
         app.state.db_engine = engine
         app.state.db_session_factory = session_factory
+        app.state.temporal_client = temporal_client
         app.state.source_snapshot_object_store = object_store
         app.state.source_snapshot_service = SourceSnapshotService(
             bucket=settings.source_snapshot_bucket,
@@ -58,6 +64,8 @@ def create_lifespan(settings: Settings):
                 "api_prefix": PUBLIC_API_PREFIX,
                 "source_snapshot_store_backend": settings.source_snapshot_store_backend,
                 "source_snapshot_bucket": settings.source_snapshot_bucket,
+                "temporal_enabled": temporal_client is not None,
+                "temporal_task_queue": settings.temporal_task_queue,
             },
         )
         yield

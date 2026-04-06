@@ -17,6 +17,11 @@ from .publishing import (
 )
 from .sessions import SessionResponse
 from .sessions_api import SessionResponseBody
+from .temporal import (
+    SessionWorkflowInput,
+    SessionWorkflowWakeSignal,
+    build_session_workflow_id,
+)
 from .source_snapshots import (
     CreateSourceSnapshotRequest,
     CreateSourceSnapshotResponse,
@@ -48,4 +53,7 @@ __all__ = [
     "PublishInlineAgentVersionRequest",
     "SessionResponse",
     "SessionResponseBody",
+    "SessionWorkflowInput",
+    "SessionWorkflowWakeSignal",
+    "build_session_workflow_id",
 ]
