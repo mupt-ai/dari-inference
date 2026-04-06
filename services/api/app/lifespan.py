@@ -22,6 +22,7 @@ from agent_host.db import build_async_engine, build_async_session_factory, metad
 from agent_host.execution import (
     GcsSourceSnapshotObjectStore,
     InMemorySourceSnapshotObjectStore,
+    VersionedMessageProcessor,
 )
 from app.constants import PUBLIC_API_PREFIX
 from app.settings import Settings
@@ -61,6 +62,7 @@ def create_lifespan(settings: Settings):
         )
         app.state.agent_publishing_service = AgentPublishingService()
         app.state.message_service = MessageService()
+        app.state.message_processor = VersionedMessageProcessor(session_factory)
         app.state.session_service = SessionService()
         logger.info(
             "service.startup",

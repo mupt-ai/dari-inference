@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
     MessageService,
@@ -12,11 +12,11 @@ from agent_host.application import (
     SessionNotFoundError,
 )
 from agent_host.contracts import CreateMessagePayload, MessageResponseBody
-from agent_host.execution import OpenAIAgentsAdapter
+from agent_host.execution import VersionedMessageProcessor
 from app.dependencies import (
     get_app_settings,
     get_db_session,
-    get_db_session_factory,
+    get_message_processor,
     get_message_service,
     get_principal_id,
     get_temporal_client,
@@ -82,8 +82,8 @@ async def send_message_sync(
     payload: CreateMessagePayload,
     principal_id: str = Depends(get_principal_id),
     session: AsyncSession = Depends(get_db_session),
-    session_factory: async_sessionmaker[AsyncSession] = Depends(get_db_session_factory),
     message_service: MessageService = Depends(get_message_service),
+    message_processor: VersionedMessageProcessor = Depends(get_message_processor),
 ) -> MessageResponseBody:
     """Send a message and wait for the terminal stored message record inline."""
     try:
@@ -93,7 +93,7 @@ async def send_message_sync(
             principal_id=principal_id,
             parts=payload.parts,
             metadata=payload.metadata,
-            processor=OpenAIAgentsAdapter(session_factory),
+            processor=message_processor,
         )
     except SessionNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
