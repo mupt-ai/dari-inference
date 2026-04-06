@@ -50,6 +50,8 @@ packages = [
   "agent_host.db",
   "agent_host.domain",
   "agent_host.execution",
+  "agent_host.execution.adapters",
+  "agent_host.execution.adapters.openai_agents_sdk",
   "dari_cli",
 ]
 
@@ -60,4 +62,6 @@ agent_host = "libs/db/src/agent_host"
 "agent_host.db" = "libs/db/src/agent_host/db"
 "agent_host.domain" = "libs/domain/src/agent_host/domain"
 "agent_host.execution" = "libs/execution/src/agent_host/execution"
+"agent_host.execution.adapters" = "libs/execution/src/agent_host/execution/adapters"
+"agent_host.execution.adapters.openai_agents_sdk" = "libs/execution/src/agent_host/execution/adapters/openai_agents_sdk"
 dari_cli = "services/cli/dari_cli"
