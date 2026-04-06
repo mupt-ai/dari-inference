@@ -6,13 +6,13 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from temporalio.exceptions import WorkflowAlreadyStartedError
 
-from app.temporal import start_or_signal_session_workflow
+from app.temporal import InMemoryTemporalClient, start_or_signal_session_workflow
 from tests.helpers import build_test_client, build_settings
 
 
-def test_api_startup_leaves_temporal_client_unset_when_temporal_is_disabled() -> None:
+def test_api_startup_uses_in_memory_temporal_client_in_tests() -> None:
     with build_test_client() as client:
-        assert client.app.state.temporal_client is None
+        assert isinstance(client.app.state.temporal_client, InMemoryTemporalClient)
 
 
 def test_api_startup_connects_temporal_client_when_configured(monkeypatch) -> None:

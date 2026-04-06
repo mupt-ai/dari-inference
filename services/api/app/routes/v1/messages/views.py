@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from temporalio.client import Client
 
 from agent_host.application import (
     MessageService,
@@ -21,7 +20,7 @@ from app.dependencies import (
 )
 from app.routes.v1.messages.translation import build_message_response
 from app.settings import Settings
-from app.temporal import start_or_signal_session_workflow
+from app.temporal import TemporalClientLike, start_or_signal_session_workflow
 
 router = APIRouter(tags=["messages"])
 
@@ -37,7 +36,7 @@ async def create_message(
     principal_id: str = Depends(get_principal_id),
     session: AsyncSession = Depends(get_db_session),
     message_service: MessageService = Depends(get_message_service),
-    temporal_client: Client | None = Depends(get_temporal_client),
+    temporal_client: TemporalClientLike = Depends(get_temporal_client),
     settings: Settings = Depends(get_app_settings),
 ) -> MessageResponseBody:
     """Append an async message to a durable session."""
@@ -54,11 +53,10 @@ async def create_message(
     except SessionAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
-    if temporal_client is not None:
-        await start_or_signal_session_workflow(
-            temporal_client,
-            settings=settings,
-            session_id=session_id,
-        )
+    await start_or_signal_session_workflow(
+        temporal_client,
+        settings=settings,
+        session_id=session_id,
+    )
 
     return build_message_response(created)

@@ -15,15 +15,46 @@ from agent_host.execution import connect_temporal_client
 from app.settings import Settings
 
 
-def is_temporal_configured(settings: Settings) -> bool:
-    """Return whether this API instance should connect to Temporal."""
-    return bool(settings.temporal_address and settings.temporal_namespace)
+class _InMemoryWorkflowHandle:
+    """No-op workflow handle used by API tests."""
+
+    async def signal(self, signal_name: str, signal_arg: object) -> None:
+        del signal_name, signal_arg
 
 
-async def create_temporal_client(settings: Settings) -> Client:
+class InMemoryTemporalClient:
+    """Minimal in-memory Temporal client for hermetic API tests."""
+
+    def __init__(self) -> None:
+        self._workflow_handles: dict[str, _InMemoryWorkflowHandle] = {}
+
+    async def start_workflow(
+        self,
+        workflow_name: str,
+        workflow_input: SessionWorkflowInput,
+        *,
+        id: str,
+        task_queue: str,
+    ) -> None:
+        del workflow_input, task_queue
+        if id in self._workflow_handles:
+            raise WorkflowAlreadyStartedError(id, workflow_name)
+        self._workflow_handles[id] = _InMemoryWorkflowHandle()
+
+    def get_workflow_handle(self, workflow_id: str) -> _InMemoryWorkflowHandle:
+        return self._workflow_handles.setdefault(
+            workflow_id,
+            _InMemoryWorkflowHandle(),
+        )
+
+
+TemporalClientLike = Client | InMemoryTemporalClient
+
+
+async def create_temporal_client(settings: Settings) -> TemporalClientLike:
     """Create a Temporal client for the configured environment."""
-    if not is_temporal_configured(settings):
-        raise RuntimeError("Temporal is not configured.")
+    if settings.app_env == "test":
+        return InMemoryTemporalClient()
 
     return await connect_temporal_client(
         address=settings.temporal_address,
@@ -33,7 +64,7 @@ async def create_temporal_client(settings: Settings) -> Client:
 
 
 async def start_or_signal_session_workflow(
-    client: Client,
+    client: TemporalClientLike,
     *,
     settings: Settings,
     session_id: str,

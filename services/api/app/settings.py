@@ -7,7 +7,7 @@ import json
 import logging
 from typing import Annotated, Literal
 
-from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -23,87 +23,59 @@ class Settings(BaseSettings):
 
     app_env: Literal["dev", "prod", "test"] = Field(
         default="prod",
-        validation_alias=AliasChoices("APP_ENV", "DARI_APP_ENV"),
+        validation_alias="APP_ENV",
     )
     host: str = Field(
         default="0.0.0.0",
-        validation_alias=AliasChoices("HOST", "DARI_HOST"),
+        validation_alias="HOST",
     )
     port: int = Field(
         default=8080,
-        validation_alias=AliasChoices("PORT", "DARI_PORT"),
+        validation_alias="PORT",
     )
     log_level: str = Field(
         default="INFO",
-        validation_alias=AliasChoices("LOG_LEVEL", "DARI_LOG_LEVEL"),
+        validation_alias="LOG_LEVEL",
     )
     api_title: str = "Dari API"
     api_version: str = "0.1.0"
     docs_enabled: bool | None = Field(
         default=None,
-        validation_alias=AliasChoices("DOCS_ENABLED", "DARI_DOCS_ENABLED"),
+        validation_alias="DOCS_ENABLED",
     )
     openapi_enabled: bool | None = Field(
         default=None,
-        validation_alias=AliasChoices("OPENAPI_ENABLED", "DARI_OPENAPI_ENABLED"),
+        validation_alias="OPENAPI_ENABLED",
     )
     cors_allow_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
-        validation_alias=AliasChoices(
-            "CORS_ALLOW_ORIGINS",
-            "DARI_CORS_ALLOW_ORIGINS",
-        ),
+        validation_alias="CORS_ALLOW_ORIGINS",
     )
     request_id_header: str = Field(
         default="X-Request-Id",
-        validation_alias=AliasChoices("REQUEST_ID_HEADER", "DARI_REQUEST_ID_HEADER"),
+        validation_alias="REQUEST_ID_HEADER",
     )
     source_snapshot_store_backend: Literal["memory", "gcs"] | None = Field(
         default=None,
-        validation_alias=AliasChoices(
-            "SOURCE_SNAPSHOT_STORE_BACKEND",
-            "DARI_SOURCE_SNAPSHOT_STORE_BACKEND",
-        ),
+        validation_alias="SOURCE_SNAPSHOT_STORE_BACKEND",
     )
     source_snapshot_bucket: str | None = Field(
         default=None,
-        validation_alias=AliasChoices("GCS_BUCKET", "SOURCE_SNAPSHOT_BUCKET"),
+        validation_alias="SOURCE_SNAPSHOT_BUCKET",
     )
     source_snapshot_upload_url_ttl_seconds: int = Field(
         default=900,
-        validation_alias=AliasChoices(
-            "SOURCE_SNAPSHOT_UPLOAD_URL_TTL_SECONDS",
-            "DARI_SOURCE_SNAPSHOT_UPLOAD_URL_TTL_SECONDS",
-        ),
+        validation_alias="SOURCE_SNAPSHOT_UPLOAD_URL_TTL_SECONDS",
     )
-    temporal_address: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices(
-            "TEMPORAL_ADDRESS",
-            "DARI_TEMPORAL_ADDRESS",
-        ),
-    )
-    temporal_namespace: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices(
-            "TEMPORAL_NAMESPACE",
-            "DARI_TEMPORAL_NAMESPACE",
-        ),
-    )
+    temporal_address: str = Field(validation_alias="TEMPORAL_ADDRESS")
+    temporal_namespace: str = Field(validation_alias="TEMPORAL_NAMESPACE")
     temporal_api_key: str | None = Field(
         default=None,
-        validation_alias=AliasChoices(
-            "TEMPORAL_API_KEY",
-            "TEMPORAL_CLOUD_API_KEY",
-            "DARI_TEMPORAL_API_KEY",
-        ),
+        validation_alias="TEMPORAL_API_KEY",
     )
     temporal_task_queue: str | None = Field(
         default=None,
-        validation_alias=AliasChoices(
-            "TEMPORAL_TASK_QUEUE",
-            "DARI_TEMPORAL_TASK_QUEUE",
-        ),
+        validation_alias="TEMPORAL_TASK_QUEUE",
     )
 
     @field_validator("cors_allow_origins", mode="before")
@@ -148,12 +120,6 @@ class Settings(BaseSettings):
             )
         if self.source_snapshot_bucket is None:
             self.source_snapshot_bucket = f"dari-source-snapshots-{self.app_env}"
-        if bool(self.temporal_address) != bool(self.temporal_namespace):
-            msg = (
-                "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE must both be set or both"
-                " be unset"
-            )
-            raise ValueError(msg)
         if self.temporal_task_queue is None:
             self.temporal_task_queue = f"dari-sessions-{self.app_env}"
         return self

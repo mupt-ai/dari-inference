@@ -34,6 +34,8 @@ def test_dev_environment_opt_in_enables_docs_and_openapi_by_default() -> None:
 
 
 def test_settings_support_comma_separated_cors_env(monkeypatch) -> None:
+    monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
+    monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
     monkeypatch.setenv(
         "CORS_ALLOW_ORIGINS",
         "https://app.example.com,https://admin.example.com",
@@ -48,6 +50,8 @@ def test_settings_support_comma_separated_cors_env(monkeypatch) -> None:
 
 
 def test_settings_support_json_array_cors_env(monkeypatch) -> None:
+    monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
+    monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
     monkeypatch.setenv(
         "CORS_ALLOW_ORIGINS",
         '["https://app.example.com","https://admin.example.com"]',
@@ -67,6 +71,8 @@ def test_settings_normalize_log_level() -> None:
         docs_enabled=False,
         openapi_enabled=False,
         log_level="debug",
+        temporal_address="temporal.example:7233",
+        temporal_namespace="agents",
     )
 
     assert settings.log_level == "DEBUG"
@@ -79,6 +85,8 @@ def test_settings_reject_unsupported_log_level() -> None:
             docs_enabled=False,
             openapi_enabled=False,
             log_level="TRACE",
+            temporal_address="temporal.example:7233",
+            temporal_namespace="agents",
         )
 
 
