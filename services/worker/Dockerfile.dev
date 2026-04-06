@@ -1,0 +1,26 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    APP_ENV=dev \
+    PYTHONPATH=/app/services/worker
+
+WORKDIR /app
+
+RUN pip install --no-cache-dir uv
+
+COPY pyproject.toml uv.lock README.md ./
+COPY libs ./libs
+COPY services/cli/dari_cli ./services/cli/dari_cli
+COPY services/worker/pyproject.toml ./services/worker/pyproject.toml
+COPY services/worker/uv.lock ./services/worker/uv.lock
+
+WORKDIR /app/services/worker
+
+RUN uv sync --group dev --frozen
+
+COPY services/worker/app ./app
+
+EXPOSE 8080
+
+CMD ["uv", "run", "python", "-m", "app"]

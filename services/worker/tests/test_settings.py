@@ -1,0 +1,41 @@
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+
+from app.settings import Settings
+
+
+def test_settings_require_temporal_address_and_namespace() -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="test",
+            temporal_namespace="default",
+        )
+
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="test",
+            temporal_address="localhost:7233",
+        )
+
+
+def test_settings_default_temporal_task_queue_tracks_environment() -> None:
+    settings = Settings(
+        app_env="test",
+        temporal_address="localhost:7233",
+        temporal_namespace="default",
+    )
+
+    assert settings.temporal_task_queue == "dari-sessions-test"
+
+
+def test_settings_honor_idle_timeout_override() -> None:
+    settings = Settings(
+        app_env="test",
+        temporal_address="localhost:7233",
+        temporal_namespace="default",
+        session_idle_timeout_seconds=12,
+    )
+
+    assert settings.session_idle_timeout_seconds == 12

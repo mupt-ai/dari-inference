@@ -14,6 +14,7 @@ from .source_snapshots import (
     detect_source_snapshot_origin,
     extract_source_snapshot_archive,
 )
+from .temporal import connect_temporal_client
 
 __all__ = [
     "BuiltSourceSnapshot",
@@ -24,6 +25,7 @@ __all__ = [
     "StoredObjectMetadata",
     "build_source_snapshot_archive",
     "collect_source_snapshot_audit_metadata",
+    "connect_temporal_client",
     "detect_source_snapshot_origin",
     "extract_source_snapshot_archive",
 ]

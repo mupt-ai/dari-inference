@@ -115,6 +115,7 @@ def test_session_model_tracks_last_message_summary() -> None:
 def test_message_model_uses_metadata_column_name_and_status_checks() -> None:
     table = Message.__table__
 
+    assert "sequence_number" in table.c.keys()
     assert isinstance(table.c.parts.type, JSONB)
     assert isinstance(table.c["metadata"].type, JSONB)
     assert Message.message_metadata.property.columns[0].name == "metadata"
@@ -127,9 +128,15 @@ def test_message_model_uses_metadata_column_name_and_status_checks() -> None:
 
     assert "attempt >= 1" in constraints["ck_messages_attempt_positive"]
     assert "completed" in constraints["ck_messages_status_valid"]
+    assert "sequence_number >= 1" in constraints["ck_messages_sequence_number_positive"]
     assert {index.name for index in table.indexes} == {
         "ix_messages_session_id_created_at"
     }
+    assert {
+        constraint.name
+        for constraint in table.constraints
+        if getattr(constraint, "name", None)
+    } >= {"uq_messages_session_id_sequence_number"}
 
 
 def test_file_model_tracks_uploaded_file_metadata() -> None:

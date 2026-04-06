@@ -14,6 +14,7 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
     AgentPublishingService,
+    MessageService,
     SessionService,
     SourceSnapshotService,
 )
@@ -24,6 +25,7 @@ from agent_host.execution import (
 )
 from app.constants import PUBLIC_API_PREFIX
 from app.settings import Settings
+from app.temporal import create_temporal_client
 
 logger = logging.getLogger(__name__)
 
@@ -41,15 +43,19 @@ def create_lifespan(settings: Settings):
             async with engine.begin() as connection:
                 await connection.run_sync(metadata.create_all)
 
+        temporal_client = await create_temporal_client(settings)
+
         app.state.settings = settings
         app.state.db_engine = engine
         app.state.db_session_factory = session_factory
+        app.state.temporal_client = temporal_client
         app.state.source_snapshot_object_store = object_store
         app.state.source_snapshot_service = SourceSnapshotService(
             bucket=settings.source_snapshot_bucket,
             object_store=object_store,
         )
         app.state.agent_publishing_service = AgentPublishingService()
+        app.state.message_service = MessageService()
         app.state.session_service = SessionService()
         logger.info(
             "service.startup",
@@ -58,6 +64,7 @@ def create_lifespan(settings: Settings):
                 "api_prefix": PUBLIC_API_PREFIX,
                 "source_snapshot_store_backend": settings.source_snapshot_store_backend,
                 "source_snapshot_bucket": settings.source_snapshot_bucket,
+                "temporal_task_queue": settings.temporal_task_queue,
             },
         )
         yield

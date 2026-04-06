@@ -34,6 +34,8 @@ def test_dev_environment_opt_in_enables_docs_and_openapi_by_default() -> None:
 
 
 def test_settings_support_comma_separated_cors_env(monkeypatch) -> None:
+    monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
+    monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
     monkeypatch.setenv(
         "CORS_ALLOW_ORIGINS",
         "https://app.example.com,https://admin.example.com",
@@ -48,6 +50,8 @@ def test_settings_support_comma_separated_cors_env(monkeypatch) -> None:
 
 
 def test_settings_support_json_array_cors_env(monkeypatch) -> None:
+    monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
+    monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
     monkeypatch.setenv(
         "CORS_ALLOW_ORIGINS",
         '["https://app.example.com","https://admin.example.com"]',
@@ -67,6 +71,8 @@ def test_settings_normalize_log_level() -> None:
         docs_enabled=False,
         openapi_enabled=False,
         log_level="debug",
+        temporal_address="temporal.example:7233",
+        temporal_namespace="agents",
     )
 
     assert settings.log_level == "DEBUG"
@@ -79,6 +85,8 @@ def test_settings_reject_unsupported_log_level() -> None:
             docs_enabled=False,
             openapi_enabled=False,
             log_level="TRACE",
+            temporal_address="temporal.example:7233",
+            temporal_namespace="agents",
         )
 
 
@@ -99,6 +107,22 @@ def test_build_settings_is_hermetic_against_ambient_environment(monkeypatch) -> 
     assert settings.log_level == "INFO"
     assert settings.request_id_header == "X-Request-Id"
     assert settings.cors_allow_origins == []
+
+
+def test_settings_default_temporal_task_queue_tracks_environment() -> None:
+    settings = build_settings(app_env="test")
+
+    assert settings.temporal_task_queue == "dari-sessions-test"
+
+
+def test_settings_reject_partial_temporal_configuration() -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="test",
+            docs_enabled=False,
+            openapi_enabled=False,
+            temporal_address="temporal.example:7233",
+        )
 
 
 def test_helpers_import_cleanly_with_cors_env_configured() -> None:
