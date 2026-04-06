@@ -43,13 +43,13 @@ MessagePart = Annotated[
 ]
 
 
-class SendMessagePayload(BaseModel):
-    """Request body for message submission endpoints."""
+class CreateMessagePayload(BaseModel):
+    """Documented async message submission payload."""
 
     model_config = ConfigDict(extra="forbid")
 
-    parts: list[MessagePart]
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    parts: list[MessagePart] = Field(min_length=1)
+    metadata: dict[str, Any] | None = None
 
 
 class MessageResponseBody(BaseModel):
@@ -59,8 +59,11 @@ class MessageResponseBody(BaseModel):
 
     id: str
     session_id: str
+    sequence_number: int
+    parts: list[dict[str, Any]]
+    metadata: dict[str, Any] | None = None
     status: MessageStatus
-    output: dict[str, Any] | None = None
     attempt: int
+    output: dict[str, Any] | None = None
     created_at: datetime
     completed_at: datetime | None = None

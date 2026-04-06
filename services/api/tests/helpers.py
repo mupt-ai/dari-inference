@@ -49,6 +49,8 @@ def build_settings(**overrides: Any) -> Settings:
         "request_id_header": "X-Request-Id",
         "source_snapshot_store_backend": "memory",
         "source_snapshot_bucket": "test-source-snapshots",
+        "temporal_address": "temporal.example:7233",
+        "temporal_namespace": "test",
     }
     defaults.update(overrides)
     return TestSettings(**defaults)

@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import StaticPool
+
+from agent_host.application import (
+    MessageService,
+    SessionAccessError,
+    SessionNotFoundError,
+)
+from agent_host.db import Agent, Message, Session, Version, metadata
+from agent_host.domain import MessageStatus
+
+
+async def build_session() -> tuple[AsyncSession, AsyncEngine]:
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
+    )
+    async with engine.begin() as connection:
+        await connection.run_sync(metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    return session_factory(), engine
+
+
+async def seed_session(session: AsyncSession) -> Session:
+    now = datetime.now(timezone.utc)
+    agent = Agent(
+        id="agt_123",
+        name="support-agent",
+        owner_principal_id="principal_123",
+        active_version_id=None,
+        created_at=now,
+    )
+    version = Version(
+        id="ver_123",
+        agent_id=agent.id,
+        source_snapshot_id=None,
+        manifest_json={"name": "support-agent", "entrypoint": "src/agent.ts:agent"},
+        source_bundle_key="source-bundles/ver_123.tar.gz",
+        source_metadata=None,
+        runtime_metadata_json=None,
+        created_by_principal_id="principal_123",
+        created_at=now,
+    )
+    agent.active_version_id = version.id
+    session_record = Session(
+        id="sess_123",
+        agent_id=agent.id,
+        version_id=version.id,
+        last_message_id=None,
+        last_message_status=None,
+        created_at=now,
+    )
+    session.add_all([agent, version, session_record])
+    await session.commit()
+    return session_record
+
+
+@pytest.mark.asyncio
+async def test_enqueue_message_persists_fifo_sequence_numbers() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = MessageService()
+
+    first = await service.enqueue_message(
+        session,
+        session_id="sess_123",
+        principal_id="principal_123",
+        parts=[{"type": "text", "text": "first"}],
+        metadata={"ticket_id": "T-1"},
+    )
+    second = await service.enqueue_message(
+        session,
+        session_id="sess_123",
+        principal_id="principal_123",
+        parts=[{"type": "text", "text": "second"}],
+    )
+
+    messages = list(
+        (
+            await session.execute(
+                select(Message)
+                .where(Message.session_id == "sess_123")
+                .order_by(Message.sequence_number.asc())
+            )
+        ).scalars()
+    )
+    session_record = await session.get(Session, "sess_123")
+
+    assert first.sequence_number == 1
+    assert second.sequence_number == 2
+    assert [message.sequence_number for message in messages] == [1, 2]
+    assert [message.status for message in messages] == ["queued", "queued"]
+    assert session_record is not None
+    assert session_record.last_message_id == second.id
+    assert session_record.last_message_status == MessageStatus.QUEUED.value
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_enqueue_message_rejects_non_owner() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = MessageService()
+
+    with pytest.raises(SessionAccessError):
+        await service.enqueue_message(
+            session,
+            session_id="sess_123",
+            principal_id="principal_other",
+            parts=[{"type": "text", "text": "hello"}],
+        )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_enqueue_message_rejects_unknown_session() -> None:
+    session, engine = await build_session()
+    service = MessageService()
+
+    with pytest.raises(SessionNotFoundError):
+        await service.enqueue_message(
+            session,
+            session_id="sess_missing",
+            principal_id="principal_123",
+            parts=[{"type": "text", "text": "hello"}],
+        )
+
+    await session.close()
+    await engine.dispose()

@@ -8,11 +8,11 @@ from .agents_api import (
 )
 from .messages import MessageResponse
 from .messages_api import (
+    CreateMessagePayload,
     FileMessagePart,
     ImageMessagePart,
     MessagePart,
     MessageResponseBody,
-    SendMessagePayload,
     TextMessagePart,
 )
 from .publishing import (
@@ -26,6 +26,13 @@ from .publishing import (
 )
 from .sessions import SessionResponse
 from .sessions_api import SessionResponseBody
+from .temporal import (
+    SESSION_WORKFLOW_NAME,
+    SessionWorkflowInput,
+    SessionWorkflowState,
+    SessionWorkflowWakeSignal,
+    build_session_workflow_id,
+)
 from .source_snapshots import (
     CreateSourceSnapshotRequest,
     CreateSourceSnapshotResponse,
@@ -43,6 +50,7 @@ __all__ = [
     "CreateAgentResponse",
     "CreateAgentResponseBody",
     "CreateInlineAgentRequest",
+    "CreateMessagePayload",
     "CreateSourceSnapshotPayload",
     "CreateSourceSnapshotRequest",
     "CreateSourceSnapshotResponse",
@@ -60,8 +68,12 @@ __all__ = [
     "PublishAgentVersionResponse",
     "PublishAgentVersionResponseBody",
     "PublishInlineAgentVersionRequest",
-    "SendMessagePayload",
+    "SESSION_WORKFLOW_NAME",
     "SessionResponse",
     "SessionResponseBody",
+    "SessionWorkflowInput",
+    "SessionWorkflowState",
+    "SessionWorkflowWakeSignal",
     "TextMessagePart",
+    "build_session_workflow_id",
 ]

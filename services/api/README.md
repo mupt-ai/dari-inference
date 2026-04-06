@@ -291,8 +291,14 @@ From the repo root:
 docker compose up --build api
 ```
 
-By default Compose publishes the API on host port `8081`. If that is already in
-use on your machine, pick a different host port first:
+By default Compose lets Docker choose an available host port for the API. Show
+the assigned port after startup with:
+
+```bash
+docker compose port api 8080
+```
+
+If you want a fixed host port instead, set it explicitly before startup:
 
 ```bash
 export API_HOST_PORT=8081

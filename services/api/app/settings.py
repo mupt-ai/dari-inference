@@ -45,7 +45,10 @@ class Settings(BaseSettings):
     )
     openapi_enabled: bool | None = Field(
         default=None,
-        validation_alias=AliasChoices("OPENAPI_ENABLED", "DARI_OPENAPI_ENABLED"),
+        validation_alias=AliasChoices(
+            "OPENAPI_ENABLED",
+            "DARI_OPENAPI_ENABLED",
+        ),
     )
     cors_allow_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
@@ -56,7 +59,10 @@ class Settings(BaseSettings):
     )
     request_id_header: str = Field(
         default="X-Request-Id",
-        validation_alias=AliasChoices("REQUEST_ID_HEADER", "DARI_REQUEST_ID_HEADER"),
+        validation_alias=AliasChoices(
+            "REQUEST_ID_HEADER",
+            "DARI_REQUEST_ID_HEADER",
+        ),
     )
     source_snapshot_store_backend: Literal["memory", "gcs"] | None = Field(
         default=None,
@@ -67,13 +73,44 @@ class Settings(BaseSettings):
     )
     source_snapshot_bucket: str | None = Field(
         default=None,
-        validation_alias=AliasChoices("GCS_BUCKET", "SOURCE_SNAPSHOT_BUCKET"),
+        validation_alias=AliasChoices(
+            "SOURCE_SNAPSHOT_BUCKET",
+            "GCS_BUCKET",
+        ),
     )
     source_snapshot_upload_url_ttl_seconds: int = Field(
         default=900,
         validation_alias=AliasChoices(
             "SOURCE_SNAPSHOT_UPLOAD_URL_TTL_SECONDS",
             "DARI_SOURCE_SNAPSHOT_UPLOAD_URL_TTL_SECONDS",
+        ),
+    )
+    temporal_address: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "TEMPORAL_ADDRESS",
+            "DARI_TEMPORAL_ADDRESS",
+        ),
+    )
+    temporal_namespace: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "TEMPORAL_NAMESPACE",
+            "DARI_TEMPORAL_NAMESPACE",
+        ),
+    )
+    temporal_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "TEMPORAL_API_KEY",
+            "DARI_TEMPORAL_API_KEY",
+        ),
+    )
+    temporal_task_queue: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "TEMPORAL_TASK_QUEUE",
+            "DARI_TEMPORAL_TASK_QUEUE",
         ),
     )
 
@@ -119,7 +156,17 @@ class Settings(BaseSettings):
             )
         if self.source_snapshot_bucket is None:
             self.source_snapshot_bucket = f"dari-source-snapshots-{self.app_env}"
+        if self.temporal_task_queue is None:
+            self.temporal_task_queue = f"dari-sessions-{self.app_env}"
+        if (self.temporal_address is None) != (self.temporal_namespace is None):
+            msg = "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE must be set together"
+            raise ValueError(msg)
         return self
+
+    @property
+    def temporal_configured(self) -> bool:
+        """Return whether the service has enough config to use Temporal."""
+        return self.temporal_address is not None and self.temporal_namespace is not None
 
 
 @lru_cache(maxsize=1)

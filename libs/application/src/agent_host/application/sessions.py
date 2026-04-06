@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import SessionResponse
-from agent_host.db import Agent, Session, SessionExecution
+from agent_host.db import Agent, Session
 from agent_host.domain import MessageStatus, generate_prefixed_id
 
 from .errors import (
@@ -46,14 +46,7 @@ class SessionService:
             last_message_status=None,
             created_at=created_at,
         )
-        execution = SessionExecution(
-            session_id=created.id,
-            state="idle",
-            created_at=created_at,
-            updated_at=created_at,
-        )
         session.add(created)
-        session.add(execution)
         await session.commit()
 
         return self._build_response(created)

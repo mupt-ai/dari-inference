@@ -1,4 +1,4 @@
-"""Contracts for durable message resources."""
+"""Contracts for durable session messages."""
 
 from __future__ import annotations
 
@@ -15,8 +15,11 @@ class MessageResponse:
 
     id: str
     session_id: str
+    sequence_number: int
+    parts: list[dict[str, Any]]
+    metadata: dict[str, Any] | None
     status: MessageStatus
-    output: dict[str, Any] | None
     attempt: int
+    output: dict[str, Any] | None
     created_at: datetime
     completed_at: datetime | None

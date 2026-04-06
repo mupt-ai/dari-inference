@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -26,6 +25,7 @@ from agent_host.execution import (
 )
 from app.constants import PUBLIC_API_PREFIX
 from app.settings import Settings
+from app.temporal import DisabledTemporalClient, create_temporal_client
 
 logger = logging.getLogger(__name__)
 
@@ -43,10 +43,17 @@ def create_lifespan(settings: Settings):
             async with engine.begin() as connection:
                 await connection.run_sync(metadata.create_all)
 
+        temporal_client = await create_temporal_client(settings)
+        if isinstance(temporal_client, DisabledTemporalClient):
+            logger.warning(
+                "service.temporal_disabled",
+                extra={"app_env": settings.app_env},
+            )
+
         app.state.settings = settings
         app.state.db_engine = engine
         app.state.db_session_factory = session_factory
-        app.state.message_background_tasks = set()
+        app.state.temporal_client = temporal_client
         app.state.source_snapshot_object_store = object_store
         app.state.source_snapshot_service = SourceSnapshotService(
             bucket=settings.source_snapshot_bucket,
@@ -62,14 +69,11 @@ def create_lifespan(settings: Settings):
                 "api_prefix": PUBLIC_API_PREFIX,
                 "source_snapshot_store_backend": settings.source_snapshot_store_backend,
                 "source_snapshot_bucket": settings.source_snapshot_bucket,
+                "temporal_configured": settings.temporal_configured,
+                "temporal_task_queue": settings.temporal_task_queue,
             },
         )
         yield
-        background_tasks = tuple(getattr(app.state, "message_background_tasks", ()))
-        for task in background_tasks:
-            task.cancel()
-        if background_tasks:
-            await asyncio.gather(*background_tasks, return_exceptions=True)
         await engine.dispose()
         logger.info("service.shutdown", extra={"app_env": settings.app_env})
 

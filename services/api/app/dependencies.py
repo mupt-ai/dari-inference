@@ -18,6 +18,7 @@ from agent_host.application import (
 )
 from agent_host.execution import SourceSnapshotObjectStore
 from app.settings import Settings, get_settings
+from app.temporal import TemporalClientLike
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -111,3 +112,11 @@ def get_message_service(request: Request) -> MessageService:
     if service is None:
         raise RuntimeError("Message service is not configured.")
     return service
+
+
+def get_temporal_client(request: Request) -> TemporalClientLike:
+    """Return the configured Temporal client."""
+    client = getattr(request.app.state, "temporal_client", None)
+    if client is None:
+        raise RuntimeError("Temporal client is not configured.")
+    return client

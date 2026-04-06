@@ -1,28 +1,21 @@
-"""HTTP translation helpers for message responses."""
+"""Route-local translation helpers for message resources."""
 
 from __future__ import annotations
-
-from datetime import UTC, datetime
 
 from agent_host.contracts import MessageResponse, MessageResponseBody
 
 
-def build_message_response(record: MessageResponse) -> MessageResponseBody:
-    """Convert the canonical message contract into the API response shape."""
+def build_message_response(message: MessageResponse) -> MessageResponseBody:
+    """Convert an application message record into the public response body."""
     return MessageResponseBody(
-        id=record.id,
-        session_id=record.session_id,
-        status=record.status,
-        output=record.output,
-        attempt=record.attempt,
-        created_at=_normalize_datetime(record.created_at),
-        completed_at=_normalize_datetime(record.completed_at),
+        id=message.id,
+        session_id=message.session_id,
+        sequence_number=message.sequence_number,
+        parts=message.parts,
+        metadata=message.metadata,
+        status=message.status,
+        attempt=message.attempt,
+        output=message.output,
+        created_at=message.created_at,
+        completed_at=message.completed_at,
     )
-
-
-def _normalize_datetime(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        return value.replace(tzinfo=UTC)
-    return value

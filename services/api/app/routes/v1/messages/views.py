@@ -2,26 +2,30 @@
 
 from __future__ import annotations
 
-import asyncio
-
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
     MessageService,
-    MessageWaitTimeoutError,
     SessionAccessError,
     SessionNotFoundError,
 )
-from agent_host.contracts import MessageResponseBody, SendMessagePayload
-from agent_host.execution import OpenAIAgentsAdapter
+from agent_host.contracts import CreateMessagePayload, MessageResponseBody
 from app.dependencies import (
+    get_app_settings,
     get_db_session,
-    get_db_session_factory,
     get_message_service,
     get_principal_id,
+    get_temporal_client,
 )
 from app.routes.v1.messages.translation import build_message_response
+from app.settings import Settings
+from app.temporal import (
+    TemporalClientLike,
+    TemporalNotConfiguredError,
+    require_temporal_client,
+    start_or_signal_session_workflow,
+)
 
 router = APIRouter(tags=["messages"])
 
@@ -31,80 +35,36 @@ router = APIRouter(tags=["messages"])
     response_model=MessageResponseBody,
     status_code=status.HTTP_202_ACCEPTED,
 )
-async def send_message_async(
+async def create_message(
     session_id: str,
-    message: SendMessagePayload,
-    response: Response,
-    request: Request,
+    payload: CreateMessagePayload,
     principal_id: str = Depends(get_principal_id),
     session: AsyncSession = Depends(get_db_session),
-    session_factory: async_sessionmaker[AsyncSession] = Depends(get_db_session_factory),
     message_service: MessageService = Depends(get_message_service),
+    temporal_client: TemporalClientLike = Depends(get_temporal_client),
+    settings: Settings = Depends(get_app_settings),
 ) -> MessageResponseBody:
-    """Queue a message and return its durable queued record immediately."""
+    """Append an async message to a durable session."""
     try:
-        record = await message_service.enqueue_message(
+        require_temporal_client(temporal_client)
+        created = await message_service.enqueue_message(
             session,
             session_id=session_id,
             principal_id=principal_id,
-            parts=[part.model_dump() for part in message.parts],
-            metadata=message.metadata or None,
+            parts=[part.model_dump() for part in payload.parts],
+            metadata=payload.metadata,
         )
+    except TemporalNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except SessionNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except SessionAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
-    background_tasks = getattr(request.app.state, "message_background_tasks", None)
-    if not isinstance(background_tasks, set):
-        raise RuntimeError("Message background task set is not configured.")
-
-    task = asyncio.create_task(
-        message_service.process_session_queue(
-            session_factory,
-            session_id=session_id,
-            processor=OpenAIAgentsAdapter(session_factory),
-        )
+    await start_or_signal_session_workflow(
+        temporal_client,
+        settings=settings,
+        session_id=session_id,
     )
-    background_tasks.add(task)
-    task.add_done_callback(background_tasks.discard)
 
-    response.headers["Location"] = (
-        f"{str(request.base_url).rstrip('/')}/v1/sessions/"
-        f"{session_id}/messages/{record.id}"
-    )
-    response.headers["Retry-After"] = "1"
-    return build_message_response(record)
-
-
-@router.post(
-    "/sessions/{session_id}/messages/sync",
-    response_model=MessageResponseBody,
-)
-async def send_message_sync(
-    session_id: str,
-    message: SendMessagePayload,
-    principal_id: str = Depends(get_principal_id),
-    session: AsyncSession = Depends(get_db_session),
-    session_factory: async_sessionmaker[AsyncSession] = Depends(get_db_session_factory),
-    message_service: MessageService = Depends(get_message_service),
-) -> MessageResponseBody:
-    """Send a message and wait for the terminal stored message record inline."""
-    try:
-        record = await message_service.send_message_sync(
-            session,
-            session_factory,
-            session_id=session_id,
-            principal_id=principal_id,
-            parts=[part.model_dump() for part in message.parts],
-            metadata=message.metadata or None,
-            processor=OpenAIAgentsAdapter(session_factory),
-        )
-    except SessionNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except SessionAccessError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except MessageWaitTimeoutError as exc:
-        raise HTTPException(status_code=504, detail=str(exc)) from exc
-
-    return build_message_response(record)
+    return build_message_response(created)
