@@ -29,6 +29,10 @@ class AgentAccessError(PermissionError):
     """Raised when a principal cannot publish to an agent."""
 
 
+class FileTooLargeError(RuntimeError):
+    """Raised when an uploaded file exceeds the configured size limit."""
+
+
 class SessionNotFoundError(LookupError):
     """Raised when a session does not exist."""
 
