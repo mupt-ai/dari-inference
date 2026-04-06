@@ -43,6 +43,12 @@ locals {
   api_lb_http_proxy_name     = "${local.api_lb_prefix}-http-proxy"
   api_lb_https_rule_name     = "${local.api_lb_prefix}-https-forwarding-rule"
   api_lb_http_rule_name      = "${local.api_lb_prefix}-http-forwarding-rule"
+  temporal_task_queue        = coalesce(var.temporal_task_queue, "dari-sessions-${var.environment}")
+  temporal_runtime_enabled = (
+    var.temporal_address != null
+    && var.temporal_namespace != null
+    && (!var.temporal_require_api_key || var.temporal_api_key != null)
+  )
 
   required_services = toset([
     "artifactregistry.googleapis.com",
@@ -246,6 +252,13 @@ resource "google_secret_manager_secret_version" "database_password" {
   secret_data = random_password.database_password.result
 }
 
+resource "google_secret_manager_secret_version" "temporal_api_key" {
+  count = var.temporal_api_key == null ? 0 : 1
+
+  secret      = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].id
+  secret_data = var.temporal_api_key
+}
+
 resource "google_cloud_run_v2_service" "api" {
   name     = local.service_name
   project  = var.project_id
@@ -314,12 +327,55 @@ resource "google_cloud_run_v2_service" "api" {
           }
         }
       }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_enabled ? [var.temporal_address] : []
+
+        content {
+          name  = "TEMPORAL_ADDRESS"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_enabled ? [var.temporal_namespace] : []
+
+        content {
+          name  = "TEMPORAL_NAMESPACE"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_enabled ? [local.temporal_task_queue] : []
+
+        content {
+          name  = "TEMPORAL_TASK_QUEUE"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_enabled && var.temporal_api_key != null ? [google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].secret_id] : []
+
+        content {
+          name = "TEMPORAL_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = env.value
+              version = "latest"
+            }
+          }
+        }
+      }
     }
   }
 
   depends_on = [
     google_artifact_registry_repository.main,
     google_project_iam_member.runtime_cloudsql_client,
+    google_secret_manager_secret_version.temporal_api_key,
     google_secret_manager_secret_iam_member.runtime_database_password_access,
     google_secret_manager_secret_iam_member.runtime_secret_access,
     google_secret_manager_secret_version.database_password,

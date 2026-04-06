@@ -75,6 +75,7 @@ jobs:
       GCP_REGION: ${{ vars.GCP_REGION }}
       TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID: ${{ vars.TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID }}
       TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
+      TF_VAR_temporal_api_key: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
       DB_MIGRATION_JOB_NAME: agent-host-db-migrate
 
@@ -170,6 +171,7 @@ jobs:
       GCP_REGION: ${{ vars.GCP_REGION }}
       TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID: ${{ vars.TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID }}
       TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
+      TF_VAR_temporal_api_key: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
       DB_MIGRATION_JOB_NAME: agent-host-db-migrate
       DB_MIGRATION_IMAGE: ${{ needs.build-db-migration-image.outputs.db_migration_image }}

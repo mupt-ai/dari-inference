@@ -25,7 +25,7 @@ from agent_host.execution import (
 )
 from app.constants import PUBLIC_API_PREFIX
 from app.settings import Settings
-from app.temporal import create_temporal_client
+from app.temporal import DisabledTemporalClient, create_temporal_client
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +44,11 @@ def create_lifespan(settings: Settings):
                 await connection.run_sync(metadata.create_all)
 
         temporal_client = await create_temporal_client(settings)
+        if isinstance(temporal_client, DisabledTemporalClient):
+            logger.warning(
+                "service.temporal_disabled",
+                extra={"app_env": settings.app_env},
+            )
 
         app.state.settings = settings
         app.state.db_engine = engine
@@ -64,6 +69,7 @@ def create_lifespan(settings: Settings):
                 "api_prefix": PUBLIC_API_PREFIX,
                 "source_snapshot_store_backend": settings.source_snapshot_store_backend,
                 "source_snapshot_bucket": settings.source_snapshot_bucket,
+                "temporal_configured": settings.temporal_configured,
                 "temporal_task_queue": settings.temporal_task_queue,
             },
         )
