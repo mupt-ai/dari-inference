@@ -36,10 +36,6 @@ from .base import Base
 JSON_TYPE = JSONB().with_variant(JSON(), "sqlite")
 MESSAGE_STATUS_VALUES = tuple(status.value for status in MessageStatus)
 MESSAGE_STATUS_SQL = ", ".join(f"'{status}'" for status in MESSAGE_STATUS_VALUES)
-SESSION_EXECUTION_STATE_VALUES = ("idle", "active")
-SESSION_EXECUTION_STATE_SQL = ", ".join(
-    f"'{state}'" for state in SESSION_EXECUTION_STATE_VALUES
-)
 
 
 class Agent(Base):
@@ -276,11 +272,6 @@ class Session(Base):
         foreign_keys=[last_message_id],
         post_update=True,
     )
-    execution: Mapped["SessionExecution | None"] = relationship(
-        back_populates="session",
-        uselist=False,
-        foreign_keys="SessionExecution.session_id",
-    )
 
 
 class Message(Base):
@@ -339,49 +330,6 @@ class Message(Base):
 
     session: Mapped[Session] = relationship(
         back_populates="messages",
-        foreign_keys=[session_id],
-    )
-
-
-class SessionExecution(Base):
-    """Durable lease record for one active session processor."""
-
-    __tablename__ = "session_executions"
-    __table_args__ = (
-        CheckConstraint(
-            f"state IN ({SESSION_EXECUTION_STATE_SQL})",
-            name="ck_session_executions_state_valid",
-        ),
-    )
-
-    session_id: Mapped[str] = mapped_column(
-        Text,
-        ForeignKey(
-            "sessions.id",
-            name="fk_session_executions_session_id_sessions",
-            ondelete="CASCADE",
-        ),
-        primary_key=True,
-    )
-    state: Mapped[str] = mapped_column(Text, nullable=False)
-    lease_token: Mapped[str | None] = mapped_column(Text, nullable=True)
-    lease_expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    )
-
-    session: Mapped[Session] = relationship(
-        back_populates="execution",
         foreign_keys=[session_id],
     )
 

@@ -48,6 +48,7 @@ def test_migration_sql_adds_queue_infrastructure_and_deferred_foreign_keys() -> 
         "fk_versions_source_snapshot_id_source_snapshots"
     ) in sql
     assert "CREATE TABLE session_executions" in sql
+    assert "DROP TABLE session_executions" in sql
     assert "ALTER TABLE messages ADD COLUMN sequence_number INTEGER" in sql
     assert (
         "ALTER TABLE messages ADD CONSTRAINT "

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+SESSION_WORKFLOW_NAME = "session_workflow"
 SessionWorkflowTrigger = Literal["message_enqueued", "resume", "manual"]
 
 
@@ -20,7 +21,16 @@ class SessionWorkflowInput:
 class SessionWorkflowWakeSignal:
     """Signal payload used to wake an existing session workflow."""
 
-    trigger: SessionWorkflowTrigger
+    trigger: str
+
+
+@dataclass(frozen=True, slots=True)
+class SessionWorkflowState:
+    """Queryable session workflow state for tests and observability."""
+
+    session_id: str | None
+    wake_count: int
+    shutdown_requested: bool
 
 
 def build_session_workflow_id(session_id: str) -> str:

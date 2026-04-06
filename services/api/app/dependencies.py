@@ -13,6 +13,7 @@ from temporalio.client import Client
 
 from agent_host.application import (
     AgentPublishingService,
+    MessageService,
     SessionService,
     SourceSnapshotService,
 )
@@ -97,6 +98,14 @@ def get_session_service(request: Request) -> SessionService:
     service = getattr(request.app.state, "session_service", None)
     if service is None:
         raise RuntimeError("Session service is not configured.")
+    return service
+
+
+def get_message_service(request: Request) -> MessageService:
+    """Return the shared message application service."""
+    service = getattr(request.app.state, "message_service", None)
+    if service is None:
+        raise RuntimeError("Message service is not configured.")
     return service
 
 

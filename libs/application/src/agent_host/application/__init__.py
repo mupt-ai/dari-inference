@@ -12,11 +12,7 @@ from .errors import (
     SourceSnapshotNotReadyError,
 )
 from .inline_publishing import InlineAgentPublishingService
-from .message_queue import (
-    MessageProcessingResult,
-    MessageQueueService,
-    QueuedMessageWorkItem,
-)
+from .messages import MessageService
 from .publishing import AgentPublishingService
 from .source_snapshots import (
     SourceSnapshotService,
@@ -29,9 +25,7 @@ __all__ = [
     "AgentNotFoundError",
     "AgentPublishingService",
     "InlineAgentPublishingService",
-    "MessageProcessingResult",
-    "MessageQueueService",
-    "QueuedMessageWorkItem",
+    "MessageService",
     "SessionAccessError",
     "SessionNotFoundError",
     "SessionService",

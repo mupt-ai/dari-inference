@@ -7,7 +7,6 @@ def test_metadata_export_matches_declarative_base() -> None:
         "agents",
         "files",
         "messages",
-        "session_executions",
         "sessions",
         "source_snapshots",
         "versions",

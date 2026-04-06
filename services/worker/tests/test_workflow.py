@@ -6,6 +6,7 @@ import pytest
 
 import app.workflow as workflow_module
 from agent_host.contracts import (
+    SessionWorkflowState,
     SessionWorkflowInput,
     SessionWorkflowWakeSignal,
     build_session_workflow_id,
@@ -62,3 +63,14 @@ async def test_session_workflow_shutdown_signal_exits_immediately() -> None:
 
 def test_build_session_workflow_id_is_deterministic() -> None:
     assert build_session_workflow_id("sess_123") == "session:sess_123"
+
+
+def test_session_workflow_query_exposes_current_state() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+
+    assert workflow_instance.get_state() == SessionWorkflowState(
+        session_id=None,
+        wake_count=1,
+        shutdown_requested=False,
+    )
