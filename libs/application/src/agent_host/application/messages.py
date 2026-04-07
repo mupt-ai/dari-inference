@@ -42,6 +42,14 @@ class MessageProcessingResult:
     events: tuple[MessageEventSpec, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class MessageEventSnapshot:
+    """One polled snapshot of a message's persisted event stream."""
+
+    status: MessageStatus
+    events: tuple[MessageEventRecord, ...]
+
+
 class MessageService:
     """Append durable messages to a session and optionally execute them inline."""
 
@@ -209,6 +217,36 @@ class MessageService:
             .order_by(MessageEvent.sequence_number.asc())
         )
         return [self._build_event_record(event) for event in result.scalars()]
+
+    async def get_message_event_snapshot(
+        self,
+        session: AsyncSession,
+        *,
+        session_id: str,
+        message_id: str,
+        principal_id: str,
+        after_sequence: int = 0,
+    ) -> MessageEventSnapshot:
+        """Return one message status snapshot plus events after a sequence cursor."""
+        record = await self._get_message_record(
+            session,
+            session_id=session_id,
+            message_id=message_id,
+            principal_id=principal_id,
+        )
+        result = await session.execute(
+            select(MessageEvent)
+            .where(
+                MessageEvent.message_id == record.id,
+                MessageEvent.session_id == session_id,
+                MessageEvent.sequence_number > after_sequence,
+            )
+            .order_by(MessageEvent.sequence_number.asc())
+        )
+        return MessageEventSnapshot(
+            status=MessageStatus(record.status),
+            events=tuple(self._build_event_record(event) for event in result.scalars()),
+        )
 
     async def _set_message_status(
         self,

@@ -40,6 +40,7 @@ from app.temporal import (
 
 logger = logging.getLogger("dari.api.messages")
 router = APIRouter(tags=["messages"])
+STREAM_POLL_INTERVAL_SECONDS = 0.25
 
 
 @router.post(
@@ -189,22 +190,16 @@ async def stream_message_events(
                 break
 
             async with session_factory() as session:
-                events = await message_service.list_message_events(
+                snapshot = await message_service.get_message_event_snapshot(
                     session,
                     session_id=session_id,
                     message_id=message_id,
                     principal_id=principal_id,
                     after_sequence=next_sequence,
                 )
-                record = await message_service.get_message(
-                    session,
-                    session_id=session_id,
-                    message_id=message_id,
-                    principal_id=principal_id,
-                )
 
             saw_terminal = False
-            for event in events:
+            for event in snapshot.events:
                 next_sequence = event.sequence_number
                 yield _format_sse_event(
                     event_id=event.event_id,
@@ -217,10 +212,10 @@ async def stream_message_events(
             if saw_terminal:
                 break
 
-            if record.status in {MessageStatus.COMPLETED, MessageStatus.FAILED}:
+            if snapshot.status in {MessageStatus.COMPLETED, MessageStatus.FAILED}:
                 break
 
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(STREAM_POLL_INTERVAL_SECONDS)
 
     return StreamingResponse(
         event_stream(),
