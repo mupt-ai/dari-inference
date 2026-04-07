@@ -6,6 +6,7 @@ from agent_host.db import (
     File,
     MESSAGE_STATUS_VALUES,
     Message,
+    MessageEvent,
     Session,
     SourceSnapshot,
     Version,
@@ -18,6 +19,7 @@ def test_models_are_registered_with_metadata() -> None:
     assert Agent.__table__ is metadata.tables["agents"]
     assert File.__table__ is metadata.tables["files"]
     assert Message.__table__ is metadata.tables["messages"]
+    assert MessageEvent.__table__ is metadata.tables["message_events"]
     assert Session.__table__ is metadata.tables["sessions"]
     assert SourceSnapshot.__table__ is metadata.tables["source_snapshots"]
     assert Version.__table__ is metadata.tables["versions"]
@@ -158,6 +160,35 @@ def test_file_model_tracks_uploaded_file_metadata() -> None:
     }
 
     assert "size_bytes >= 0" in constraints["ck_files_size_bytes_non_negative"]
+
+
+def test_message_event_model_tracks_ordered_message_events() -> None:
+    table = MessageEvent.__table__
+
+    assert set(table.c.keys()) == {
+        "message_id",
+        "sequence_number",
+        "session_id",
+        "event_type",
+        "data",
+        "created_at",
+    }
+    assert isinstance(table.c.data.type, JSONB)
+    assert {column.name for column in table.primary_key.columns} == {
+        "message_id",
+        "sequence_number",
+    }
+    assert {index.name for index in table.indexes} == {"ix_message_events_session_id"}
+
+    constraints = {
+        constraint.name: str(constraint.sqltext)
+        for constraint in table.constraints
+        if isinstance(constraint, CheckConstraint)
+    }
+    assert (
+        "sequence_number >= 1"
+        in constraints["ck_message_events_sequence_number_positive"]
+    )
 
 
 def test_agent_model_exposes_owner_and_active_version_relationship() -> None:

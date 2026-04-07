@@ -334,6 +334,46 @@ class Message(Base):
     )
 
 
+class MessageEvent(Base):
+    """One durable event emitted for a message lifecycle."""
+
+    __tablename__ = "message_events"
+    __table_args__ = (
+        CheckConstraint(
+            "sequence_number >= 1",
+            name="ck_message_events_sequence_number_positive",
+        ),
+        Index("ix_message_events_session_id", "session_id"),
+    )
+
+    message_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "messages.id",
+            name="fk_message_events_message_id_messages",
+            ondelete="RESTRICT",
+        ),
+        primary_key=True,
+    )
+    sequence_number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "sessions.id",
+            name="fk_message_events_session_id_sessions",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+    )
+    event_type: Mapped[str] = mapped_column(Text, nullable=False)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
 class File(Base):
     """Uploaded file metadata stored by the platform."""
 

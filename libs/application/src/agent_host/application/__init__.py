@@ -14,7 +14,7 @@ from .errors import (
     SourceSnapshotNotReadyError,
 )
 from .inline_publishing import InlineAgentPublishingService
-from .messages import MessageProcessingResult, MessageService
+from .messages import MessageEventSpec, MessageProcessingResult, MessageService
 from .publishing import AgentPublishingService
 from .source_snapshots import (
     SourceSnapshotService,
@@ -27,6 +27,7 @@ __all__ = [
     "AgentNotFoundError",
     "AgentPublishingService",
     "InlineAgentPublishingService",
+    "MessageEventSpec",
     "MessageNotFoundError",
     "MessageProcessingResult",
     "MessageService",
