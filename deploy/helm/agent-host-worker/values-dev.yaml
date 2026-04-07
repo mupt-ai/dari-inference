@@ -1,0 +1,2 @@
+appEnv: dev
+replicaCount: 1

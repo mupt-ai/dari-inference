@@ -1,0 +1,2 @@
+appEnv: prod
+replicaCount: 2
