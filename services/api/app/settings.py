@@ -67,10 +67,7 @@ class Settings(BaseSettings):
     )
     public_api_base_url: str | None = Field(
         default=None,
-        validation_alias=AliasChoices(
-            "PUBLIC_API_BASE_URL",
-            "DARI_PUBLIC_API_BASE_URL",
-        ),
+        validation_alias="PUBLIC_API_BASE_URL",
     )
     source_snapshot_store_backend: Literal["memory", "gcs"] | None = Field(
         default=None,
