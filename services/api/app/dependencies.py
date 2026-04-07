@@ -114,6 +114,7 @@ def get_organization_service(request: Request) -> OrganizationService:
     service = getattr(request.app.state, "organization_service", None)
     if service is None:
         raise RuntimeError("Organization service is not configured.")
+    return service
 
 
 def get_file_service(request: Request) -> FileService:

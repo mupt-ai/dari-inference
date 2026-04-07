@@ -78,7 +78,7 @@ Log in from the CLI:
 dari auth login
 ```
 
-The CLI opens a browser for Supabase auth, bootstraps a personal org on first
+The CLI opens a browser for sign-in, bootstraps a personal org on first
 login, and caches a managed org API key for the current org.
 
 Create or switch orgs from the CLI when you need a different ownership

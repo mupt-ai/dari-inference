@@ -10,9 +10,9 @@ from agent_host.execution import InMemoryObjectStore
 from tests.helpers import build_test_app
 
 
-def _principal_id(api_key: str) -> str:
+def _organization_id(api_key: str) -> str:
     digest = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
-    return f"api_key:{digest}"
+    return f"org_test_{digest[:12]}"
 
 
 async def _load_file(app, file_id: str) -> File | None:
@@ -64,7 +64,7 @@ def test_upload_file_stores_metadata_and_bytes() -> None:
     assert stored_file.content_type == "text/plain"
     assert stored_file.bucket == "test-files"
     assert stored_file.storage_key == f"files/{payload['id']}"
-    assert stored_file.created_by_principal_id == _principal_id("test-api-key")
+    assert stored_file.created_by_principal_id == _organization_id("test-api-key")
     assert stored_bytes == b"hello world"
 
 
