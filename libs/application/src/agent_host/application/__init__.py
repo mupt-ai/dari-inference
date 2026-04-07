@@ -3,6 +3,7 @@
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
+    FileTooLargeError,
     MessageNotFoundError,
     MessageWaitTimeoutError,
     SessionAccessError,
@@ -13,6 +14,7 @@ from .errors import (
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
 )
+from .files import FileService
 from .inline_publishing import InlineAgentPublishingService
 from .messages import MessageEventSpec, MessageProcessingResult, MessageService
 from .publishing import AgentPublishingService
@@ -26,6 +28,8 @@ __all__ = [
     "AgentAccessError",
     "AgentNotFoundError",
     "AgentPublishingService",
+    "FileService",
+    "FileTooLargeError",
     "InlineAgentPublishingService",
     "MessageEventSpec",
     "MessageNotFoundError",

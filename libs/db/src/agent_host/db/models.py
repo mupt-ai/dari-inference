@@ -380,13 +380,16 @@ class File(Base):
     __tablename__ = "files"
     __table_args__ = (
         CheckConstraint("size_bytes >= 0", name="ck_files_size_bytes_non_negative"),
+        Index("ix_files_created_by_principal_id", "created_by_principal_id"),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     filename: Mapped[str] = mapped_column(Text, nullable=False)
     size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     content_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    bucket: Mapped[str | None] = mapped_column(Text, nullable=True)
     storage_key: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by_principal_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

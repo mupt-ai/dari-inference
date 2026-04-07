@@ -49,6 +49,8 @@ def build_settings(**overrides: Any) -> Settings:
         "request_id_header": "X-Request-Id",
         "source_snapshot_store_backend": "memory",
         "source_snapshot_bucket": "test-source-snapshots",
+        "file_bucket": "test-files",
+        "file_upload_max_size_bytes": 50 * 1024 * 1024,
         "temporal_address": "temporal.example:7233",
         "temporal_namespace": "test",
     }

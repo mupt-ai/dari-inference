@@ -1,4 +1,4 @@
-"""Object-store abstractions for source snapshot blobs."""
+"""Generic object-store abstractions used by Agent Host services."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import asyncio
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, AsyncIterator, Protocol
+from typing import Any, AsyncIterator, BinaryIO, Protocol
 from uuid import uuid4
 
 import google.auth
@@ -32,8 +32,8 @@ class StoredObjectMetadata:
     size_bytes: int
 
 
-class SourceSnapshotObjectStore(Protocol):
-    """Storage operations required by the source snapshot flow."""
+class ObjectStore(Protocol):
+    """Storage operations required by persisted platform blobs."""
 
     async def create_signed_upload(
         self,
@@ -59,12 +59,21 @@ class SourceSnapshotObjectStore(Protocol):
         payload: bytes,
     ) -> None: ...
 
+    async def write_object_file(
+        self,
+        *,
+        bucket: str,
+        object_key: str,
+        content_type: str,
+        fileobj: BinaryIO,
+    ) -> None: ...
+
     def read_object_chunks(
         self, *, bucket: str, object_key: str, chunk_size: int = 65536
     ) -> AsyncIterator[bytes]: ...
 
 
-class InMemorySourceSnapshotObjectStore:
+class InMemoryObjectStore:
     """Test-only in-memory object store."""
 
     def __init__(self) -> None:
@@ -121,6 +130,18 @@ class InMemorySourceSnapshotObjectStore:
         del content_type
         self._objects[(bucket, object_key)] = payload
 
+    async def write_object_file(
+        self,
+        *,
+        bucket: str,
+        object_key: str,
+        content_type: str,
+        fileobj: BinaryIO,
+    ) -> None:
+        del content_type
+        fileobj.seek(0)
+        self._objects[(bucket, object_key)] = fileobj.read()
+
     async def read_object_chunks(
         self, *, bucket: str, object_key: str, chunk_size: int = 65536
     ) -> AsyncIterator[bytes]:
@@ -132,7 +153,7 @@ class InMemorySourceSnapshotObjectStore:
             yield payload[index : index + chunk_size]
 
 
-class GcsSourceSnapshotObjectStore:
+class GcsObjectStore:
     """GCS-backed object store used by the API service in Cloud Run."""
 
     def __init__(
@@ -191,6 +212,22 @@ class GcsSourceSnapshotObjectStore:
             object_key,
             content_type,
             payload,
+        )
+
+    async def write_object_file(
+        self,
+        *,
+        bucket: str,
+        object_key: str,
+        content_type: str,
+        fileobj: BinaryIO,
+    ) -> None:
+        await asyncio.to_thread(
+            self._write_object_file_sync,
+            bucket,
+            object_key,
+            content_type,
+            fileobj,
         )
 
     async def read_object_chunks(
@@ -304,6 +341,17 @@ class GcsSourceSnapshotObjectStore:
         blob = self._get_client().bucket(bucket).blob(object_key)
         blob.upload_from_string(payload, content_type=content_type)
 
+    def _write_object_file_sync(
+        self,
+        bucket: str,
+        object_key: str,
+        content_type: str,
+        fileobj: BinaryIO,
+    ) -> None:
+        fileobj.seek(0)
+        blob = self._get_client().bucket(bucket).blob(object_key)
+        blob.upload_from_file(fileobj, rewind=True, content_type=content_type)
+
     def _download_bytes_sync(self, bucket: str, object_key: str) -> bytes:
         blob = self._get_client().bucket(bucket).blob(object_key)
         try:
@@ -325,3 +373,9 @@ class GcsSourceSnapshotObjectStore:
         from google.api_core.exceptions import NotFound
 
         return NotFound
+
+
+# Backward-compatible aliases while source snapshot code still uses the older names.
+SourceSnapshotObjectStore = ObjectStore
+InMemorySourceSnapshotObjectStore = InMemoryObjectStore
+GcsSourceSnapshotObjectStore = GcsObjectStore

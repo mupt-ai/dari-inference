@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.application import (
     AgentPublishingService,
+    FileService,
     MessageService,
     SessionService,
     SourceSnapshotService,
@@ -87,6 +88,14 @@ def get_source_snapshot_service(request: Request) -> SourceSnapshotService:
     service = getattr(request.app.state, "source_snapshot_service", None)
     if service is None:
         raise RuntimeError("Source snapshot service is not configured.")
+    return service
+
+
+def get_file_service(request: Request) -> FileService:
+    """Return the shared file upload application service."""
+    service = getattr(request.app.state, "file_service", None)
+    if service is None:
+        raise RuntimeError("File service is not configured.")
     return service
 
 
