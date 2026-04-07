@@ -166,6 +166,22 @@ uv sync --group dev --frozen
 uv run pre-commit install
 ```
 
+Run the shared-library checks from the repo root:
+
+```bash
+uv run pytest tests
+```
+
+Run CLI tests and packaging checks from [`services/cli/`](services/cli/) so the
+standalone `dari-cli` package stays decoupled from the root shared package:
+
+```bash
+cd services/cli
+uv sync --group dev --frozen
+uv run pytest
+uv build
+```
+
 You need to run `uv run pre-commit install` in each local checkout or git
 worktree where you plan to commit or push. Without it, the local `pre-commit`
 and `pre-push` guardrails will not run.
@@ -178,6 +194,4 @@ The `pre-push` hook also runs the same API Ruff command used by the deploy
 workflow, via `scripts/check_api_lint.sh`, so deploy-only lint failures should
 surface locally before push.
 
-The root package only installs the shared `agent_host.*` libraries. Run CLI
-tests and packaging checks from [`services/cli/`](services/cli/) so the
-standalone `dari-cli` package stays decoupled from the root shared package.
+The root package only installs the shared `agent_host.*` libraries.
