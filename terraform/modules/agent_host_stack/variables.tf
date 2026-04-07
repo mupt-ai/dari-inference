@@ -68,6 +68,26 @@ variable "cloud_run_max_instances" {
   type        = number
 }
 
+variable "worker_cluster_name" {
+  description = "GKE Autopilot cluster name for background workers."
+  type        = string
+}
+
+variable "worker_subnet_cidr" {
+  description = "Primary CIDR range for the worker GKE subnet."
+  type        = string
+}
+
+variable "worker_pods_cidr" {
+  description = "Secondary CIDR range used for worker GKE Pods."
+  type        = string
+}
+
+variable "worker_services_cidr" {
+  description = "Secondary CIDR range used for worker GKE Services."
+  type        = string
+}
+
 variable "temporal_address" {
   description = "Temporal gRPC endpoint for runtime clients."
   type        = string

@@ -102,10 +102,12 @@ The main stack provisions:
 
 - Artifact Registry
 - VPC, subnet, private service access, and Serverless VPC Access
+- GKE Autopilot worker cluster with Secret Manager add-on enabled
 - Cloud SQL for PostgreSQL with private IP
 - GCS app data bucket
 - Secret Manager secret containers
 - runtime service account
+- worker runtime service account for GKE
 - public Cloud Run API service
 - optional global HTTPS load balancer in front of the API service
 - Temporal Cloud namespace management
@@ -176,6 +178,16 @@ used for both environments if that key has the required permissions.
 The migration job runs inside GCP with the same VPC connector used by the API
 service so it can reach the private-IP Cloud SQL instance without exposing the
 database publicly.
+
+## Worker deploys
+
+- The worker cluster is provisioned by the main environment stack as a regional
+  GKE Autopilot cluster.
+- The worker workload itself is deployed separately from Terraform through the
+  `Deploy Worker to GKE` GitHub Actions workflow.
+- The worker deploy workflow builds `services/worker/Dockerfile`, reads the
+  Temporal and cluster outputs from the matching Terraform environment root,
+  and installs the Helm chart in `deploy/helm/agent-host-worker`.
 
 ## Placeholder image
 

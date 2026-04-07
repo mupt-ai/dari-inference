@@ -54,6 +54,18 @@ output "runtime_service_account_email" {
   value = module.agent_host_stack.runtime_service_account_email
 }
 
+output "worker_cluster_name" {
+  value = module.agent_host_stack.worker_cluster_name
+}
+
+output "worker_cluster_location" {
+  value = module.agent_host_stack.worker_cluster_location
+}
+
+output "worker_runtime_service_account_email" {
+  value = module.agent_host_stack.worker_runtime_service_account_email
+}
+
 output "secret_names" {
   value = module.agent_host_stack.secret_names
 }

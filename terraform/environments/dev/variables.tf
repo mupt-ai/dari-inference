@@ -46,6 +46,12 @@ variable "cloud_run_max_instances" {
   default     = 2
 }
 
+variable "worker_cluster_name" {
+  description = "GKE Autopilot cluster name for dev workers."
+  type        = string
+  default     = "agent-host-worker"
+}
+
 variable "api_hostname" {
   description = "Public hostname for the dev API load balancer."
   type        = string
