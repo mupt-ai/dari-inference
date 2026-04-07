@@ -366,9 +366,7 @@ def upgrade() -> None:
     op.execute(
         """
         UPDATE sessions
-        SET organization_id = 'org_legacy_' || md5(
-            COALESCE(agents.owner_principal_id, 'legacy:agent:' || agents.id)
-        )
+        SET organization_id = agents.organization_id
         FROM agents
         WHERE agents.id = sessions.agent_id
           AND sessions.organization_id IS NULL
@@ -487,13 +485,6 @@ def downgrade() -> None:
             "created_by_principal_id", sa.TEXT(), autoincrement=False, nullable=True
         ),
     )
-    op.drop_constraint(
-        "fk_versions_created_by_api_key_id_organization_api_keys",
-        "versions",
-        type_="foreignkey",
-    )
-    op.drop_index(op.f("ix_versions_created_by_api_key_id"), table_name="versions")
-    op.drop_column("versions", "created_by_api_key_id")
     op.add_column(
         "source_snapshots",
         sa.Column(
@@ -512,20 +503,31 @@ def downgrade() -> None:
         """
         UPDATE source_snapshots
         SET created_by_principal_id = COALESCE(
-            'api_key:' || organization_api_keys.key_hash,
-            CASE
-                WHEN users.supabase_user_id LIKE 'legacy:%'
-                    THEN substr(users.supabase_user_id, 8)
-                ELSE 'legacy:organization:' || source_snapshots.organization_id
-            END
+            (
+                SELECT 'api_key:' || organization_api_keys.key_hash
+                FROM organization_api_keys
+                WHERE organization_api_keys.id = source_snapshots.created_by_api_key_id
+            ),
+            (
+                SELECT CASE
+                    WHEN users.supabase_user_id LIKE 'legacy:%'
+                        THEN substr(users.supabase_user_id, 8)
+                    ELSE 'legacy:organization:' || source_snapshots.organization_id
+                END
+                FROM organizations
+                JOIN users ON users.id = organizations.created_by_user_id
+                WHERE organizations.id = source_snapshots.organization_id
+            )
         )
-        FROM organizations
-        JOIN users ON users.id = organizations.created_by_user_id
-        LEFT JOIN organization_api_keys
-            ON organization_api_keys.id = source_snapshots.created_by_api_key_id
-        WHERE organizations.id = source_snapshots.organization_id
         """
     )
+    op.drop_constraint(
+        "fk_versions_created_by_api_key_id_organization_api_keys",
+        "versions",
+        type_="foreignkey",
+    )
+    op.drop_index(op.f("ix_versions_created_by_api_key_id"), table_name="versions")
+    op.drop_column("versions", "created_by_api_key_id")
     op.alter_column("source_snapshots", "created_by_principal_id", nullable=False)
     op.drop_constraint(
         "fk_source_snapshots_created_by_api_key_id_organization_api_keys",
