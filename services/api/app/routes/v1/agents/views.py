@@ -146,4 +146,6 @@ async def create_session(
 
 
 def _build_agent_url(request: Request, agent_id: str) -> str:
-    return f"{str(request.base_url).rstrip('/')}{PUBLIC_API_PREFIX}/agents/{agent_id}"
+    configured_base_url = request.app.state.settings.public_api_base_url
+    base_url = configured_base_url or str(request.base_url).rstrip("/")
+    return f"{base_url}{PUBLIC_API_PREFIX}/agents/{agent_id}"
