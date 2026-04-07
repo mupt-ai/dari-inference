@@ -1,4 +1,4 @@
-"""Shared persistence lookups for Agent Host resources."""
+"""Query helpers for shared application services."""
 
 from __future__ import annotations
 
@@ -13,64 +13,74 @@ from agent_host.domain import SourceSnapshotStatus
 
 from .models import Agent, Message, Session, SourceSnapshot, Version
 
-_RecordT = TypeVar("_RecordT")
+RecordT = TypeVar("RecordT")
 
 
 @dataclass(frozen=True, slots=True)
-class AccessLookup(Generic[_RecordT]):
-    """Outcome for a principal-scoped lookup."""
+class AccessLookup(Generic[RecordT]):
+    """Distinguish between missing rows and inaccessible rows."""
 
-    record: _RecordT | None
     exists: bool
-
-    @property
-    def is_accessible(self) -> bool:
-        """Return whether the lookup resolved to an accessible record."""
-        return self.record is not None
-
-    @classmethod
-    def found(cls, record: _RecordT) -> AccessLookup[_RecordT]:
-        """Build a successful lookup result."""
-        return cls(record=record, exists=True)
-
-    @classmethod
-    def inaccessible(cls) -> AccessLookup[_RecordT]:
-        """Build a result for an existing but inaccessible record."""
-        return cls(record=None, exists=True)
-
-    @classmethod
-    def missing(cls) -> AccessLookup[_RecordT]:
-        """Build a result for a missing record."""
-        return cls(record=None, exists=False)
+    record: RecordT | None
 
 
-async def get_agent(
-    session: AsyncSession,
-    *,
-    agent_id: str,
-) -> Agent | None:
-    """Return one agent by id."""
+async def get_agent_by_id(session: AsyncSession, agent_id: str) -> Agent | None:
+    """Load one agent by primary key."""
     return await session.get(Agent, agent_id)
 
 
-async def lookup_agent_for_principal(
+async def get_agent(session: AsyncSession, *, agent_id: str) -> Agent | None:
+    """Load one agent by primary key."""
+    return await get_agent_by_id(session, agent_id)
+
+
+async def get_version_by_id(session: AsyncSession, version_id: str) -> Version | None:
+    """Load one version by primary key."""
+    return await session.get(Version, version_id)
+
+
+async def get_version(session: AsyncSession, *, version_id: str) -> Version | None:
+    """Load one version by primary key."""
+    return await get_version_by_id(session, version_id)
+
+
+async def get_source_snapshot_by_id(
+    session: AsyncSession,
+    source_snapshot_id: str,
+) -> SourceSnapshot | None:
+    """Load one source snapshot by primary key."""
+    return await session.get(SourceSnapshot, source_snapshot_id)
+
+
+async def get_source_snapshot(
     session: AsyncSession,
     *,
-    agent_id: str,
-    principal_id: str,
-) -> AccessLookup[Agent]:
-    """Return an agent only when it is owned by the supplied principal."""
-    record = await session.scalar(
-        select(Agent).where(
-            Agent.id == agent_id,
-            Agent.owner_principal_id == principal_id,
-        )
+    source_snapshot_id: str,
+) -> SourceSnapshot | None:
+    """Load one source snapshot by primary key."""
+    return await get_source_snapshot_by_id(session, source_snapshot_id)
+
+
+async def get_session_with_agent_by_id(
+    session: AsyncSession,
+    session_id: str,
+    *,
+    for_update: bool = False,
+) -> tuple[Session, Agent] | None:
+    """Load a session together with its owning agent."""
+    statement = (
+        select(Session, Agent)
+        .join(Agent, Agent.id == Session.agent_id)
+        .where(Session.id == session_id)
     )
-    if record is not None:
-        return AccessLookup.found(record)
-    if await get_agent(session, agent_id=agent_id) is None:
-        return AccessLookup.missing()
-    return AccessLookup.inaccessible()
+    if for_update:
+        statement = statement.with_for_update()
+
+    result = await session.execute(statement)
+    row = result.one_or_none()
+    if row is None:
+        return None
+    return row[0], row[1]
 
 
 async def get_session(
@@ -79,37 +89,35 @@ async def get_session(
     session_id: str,
     lock_for_update: bool = False,
 ) -> Session | None:
-    """Return one session by id."""
-    statement = select(Session).where(Session.id == session_id)
-    if lock_for_update:
-        statement = statement.with_for_update()
-    return await session.scalar(statement)
+    """Load one session by primary key."""
+    loaded = await get_session_with_agent_by_id(
+        session,
+        session_id,
+        for_update=lock_for_update,
+    )
+    if loaded is None:
+        return None
+    record, _agent = loaded
+    return record
 
 
-async def lookup_session_for_principal(
+async def get_message_by_session_and_id(
     session: AsyncSession,
     *,
     session_id: str,
-    principal_id: str,
-    lock_for_update: bool = False,
-) -> AccessLookup[Session]:
-    """Return a session only when its agent is visible to the principal."""
-    statement = (
-        select(Session)
-        .join(Agent, Agent.id == Session.agent_id)
-        .where(
-            Session.id == session_id,
-            Agent.owner_principal_id == principal_id,
-        )
+    message_id: str,
+    for_update: bool = False,
+) -> Message | None:
+    """Load one message scoped to a session."""
+    statement = select(Message).where(
+        Message.id == message_id,
+        Message.session_id == session_id,
     )
-    if lock_for_update:
+    if for_update:
         statement = statement.with_for_update()
-    record = await session.scalar(statement)
-    if record is not None:
-        return AccessLookup.found(record)
-    if await get_session(session, session_id=session_id) is None:
-        return AccessLookup.missing()
-    return AccessLookup.inaccessible()
+
+    result = await session.execute(statement)
+    return result.scalar_one_or_none()
 
 
 async def get_message(
@@ -119,14 +127,13 @@ async def get_message(
     message_id: str,
     lock_for_update: bool = False,
 ) -> Message | None:
-    """Return one session-scoped message by id."""
-    statement = select(Message).where(
-        Message.id == message_id,
-        Message.session_id == session_id,
+    """Load one message scoped to a session."""
+    return await get_message_by_session_and_id(
+        session,
+        session_id=session_id,
+        message_id=message_id,
+        for_update=lock_for_update,
     )
-    if lock_for_update:
-        statement = statement.with_for_update()
-    return await session.scalar(statement)
 
 
 async def get_next_message_sequence_number(
@@ -134,7 +141,7 @@ async def get_next_message_sequence_number(
     *,
     session_id: str,
 ) -> int:
-    """Return the next FIFO sequence number for one session."""
+    """Return the next sequence number for a message in a session."""
     current_max = await session.scalar(
         select(func.max(Message.sequence_number)).where(
             Message.session_id == session_id
@@ -143,13 +150,41 @@ async def get_next_message_sequence_number(
     return 1 if current_max is None else int(current_max) + 1
 
 
-async def get_source_snapshot(
+async def lookup_agent_for_principal(
     session: AsyncSession,
     *,
-    source_snapshot_id: str,
-) -> SourceSnapshot | None:
-    """Return one source snapshot by id."""
-    return await session.get(SourceSnapshot, source_snapshot_id)
+    agent_id: str,
+    principal_id: str,
+) -> AccessLookup[Agent]:
+    """Load an agent and report whether it exists but is inaccessible."""
+    agent = await get_agent(session, agent_id=agent_id)
+    if agent is None:
+        return AccessLookup(exists=False, record=None)
+    if agent.owner_principal_id != principal_id:
+        return AccessLookup(exists=True, record=None)
+    return AccessLookup(exists=True, record=agent)
+
+
+async def lookup_session_for_principal(
+    session: AsyncSession,
+    *,
+    session_id: str,
+    principal_id: str,
+    lock_for_update: bool = False,
+) -> AccessLookup[Session]:
+    """Load a session and report whether it exists but is inaccessible."""
+    loaded = await get_session_with_agent_by_id(
+        session,
+        session_id,
+        for_update=lock_for_update,
+    )
+    if loaded is None:
+        return AccessLookup(exists=False, record=None)
+
+    record, agent = loaded
+    if agent.owner_principal_id != principal_id:
+        return AccessLookup(exists=True, record=None)
+    return AccessLookup(exists=True, record=record)
 
 
 async def lookup_source_snapshot_for_principal(
@@ -158,29 +193,49 @@ async def lookup_source_snapshot_for_principal(
     source_snapshot_id: str,
     principal_id: str,
 ) -> AccessLookup[SourceSnapshot]:
-    """Return a source snapshot only when it belongs to the principal."""
-    record = await session.scalar(
-        select(SourceSnapshot).where(
-            SourceSnapshot.id == source_snapshot_id,
-            SourceSnapshot.created_by_principal_id == principal_id,
-        )
+    """Load a source snapshot and report whether it exists but is inaccessible."""
+    snapshot = await get_source_snapshot(
+        session,
+        source_snapshot_id=source_snapshot_id,
     )
-    if record is not None:
-        return AccessLookup.found(record)
-    if (
-        await get_source_snapshot(session, source_snapshot_id=source_snapshot_id)
-        is None
-    ):
-        return AccessLookup.missing()
-    return AccessLookup.inaccessible()
+    if snapshot is None:
+        return AccessLookup(exists=False, record=None)
+    if snapshot.created_by_principal_id != principal_id:
+        return AccessLookup(exists=True, record=None)
+    return AccessLookup(exists=True, record=snapshot)
 
 
-async def list_expired_unreferenced_source_snapshots(
+async def get_first_version_id_for_source_snapshot(
+    session: AsyncSession,
+    *,
+    source_snapshot_id: str,
+) -> str | None:
+    """Return one version ID that references the given source snapshot."""
+    return await session.scalar(
+        select(Version.id)
+        .where(Version.source_snapshot_id == source_snapshot_id)
+        .limit(1)
+    )
+
+
+async def get_referencing_version_id_for_source_snapshot(
+    session: AsyncSession,
+    *,
+    source_snapshot_id: str,
+) -> str | None:
+    """Return one version ID that references the given source snapshot."""
+    return await get_first_version_id_for_source_snapshot(
+        session,
+        source_snapshot_id=source_snapshot_id,
+    )
+
+
+async def list_unreferenced_expired_source_snapshots(
     session: AsyncSession,
     *,
     older_than: datetime,
 ) -> list[SourceSnapshot]:
-    """Return pending or failed snapshots older than the supplied cutoff."""
+    """List unreferenced pending or failed snapshots older than a cutoff."""
     statement = (
         select(SourceSnapshot)
         .outerjoin(
@@ -198,27 +253,17 @@ async def list_expired_unreferenced_source_snapshots(
             Version.id.is_(None),
         )
     )
-    result = await session.scalars(statement)
-    return list(result)
+    result = await session.execute(statement)
+    return list(result.scalars())
 
 
-async def get_referencing_version_id_for_source_snapshot(
+async def list_expired_unreferenced_source_snapshots(
     session: AsyncSession,
     *,
-    source_snapshot_id: str,
-) -> str | None:
-    """Return the id of one version referencing the supplied snapshot."""
-    return await session.scalar(
-        select(Version.id)
-        .where(Version.source_snapshot_id == source_snapshot_id)
-        .limit(1)
+    older_than: datetime,
+) -> list[SourceSnapshot]:
+    """List unreferenced pending or failed snapshots older than a cutoff."""
+    return await list_unreferenced_expired_source_snapshots(
+        session,
+        older_than=older_than,
     )
-
-
-async def get_version(
-    session: AsyncSession,
-    *,
-    version_id: str,
-) -> Version | None:
-    """Return one version by id."""
-    return await session.get(Version, version_id)
