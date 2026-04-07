@@ -85,14 +85,11 @@ class Settings(BaseSettings):
     )
     file_bucket: str | None = Field(
         default=None,
-        validation_alias=AliasChoices("FILE_BUCKET", "DARI_FILE_BUCKET"),
+        validation_alias="FILE_BUCKET",
     )
     file_upload_max_size_bytes: int = Field(
         default=50 * 1024 * 1024,
-        validation_alias=AliasChoices(
-            "FILE_UPLOAD_MAX_SIZE_BYTES",
-            "DARI_FILE_UPLOAD_MAX_SIZE_BYTES",
-        ),
+        validation_alias="FILE_UPLOAD_MAX_SIZE_BYTES",
     )
     source_snapshot_upload_url_ttl_seconds: int = Field(
         default=900,
