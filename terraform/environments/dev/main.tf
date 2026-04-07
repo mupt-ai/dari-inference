@@ -50,7 +50,8 @@ module "agent_host_stack" {
     ? try(module.temporal_cloud_namespace[0].runtime_api_key_token, null)
     : null
   )
-  temporal_namespace       = try(module.temporal_cloud_namespace[0].name, null)
+  # Temporal Cloud SDK auth expects the fully qualified namespace ID.
+  temporal_namespace       = try(module.temporal_cloud_namespace[0].id, null)
   temporal_require_api_key = var.temporal_namespace_api_key_auth
   temporal_task_queue      = "dari-sessions-${var.environment}"
   vpc_connector_cidr       = "10.11.0.0/28"
