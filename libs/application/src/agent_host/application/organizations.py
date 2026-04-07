@@ -1,0 +1,725 @@
+"""Application services for organization, membership, and API key management."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+import hashlib
+import secrets
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from agent_host.contracts import (
+    BootstrapUserRequest,
+    BootstrapUserResponse,
+    CreateOrganizationApiKeyRequest,
+    CreateOrganizationRequest,
+    EnsureManagedCliApiKeyRequest,
+    InviteOrganizationMemberRequest,
+    IssuedOrganizationApiKey,
+    OrganizationApiKeySummary,
+    OrganizationInvitationSummary,
+    OrganizationMemberSummary,
+    OrganizationSummary,
+)
+from agent_host.db import (
+    Organization,
+    OrganizationApiKey,
+    OrganizationInvitation,
+    OrganizationMembership,
+    User,
+)
+from agent_host.domain import (
+    OrganizationApiKeyKind,
+    OrganizationRole,
+    generate_prefixed_id,
+    slugify_name,
+)
+
+from .errors import (
+    OrganizationAccessError,
+    OrganizationApiKeyNotFoundError,
+    OrganizationInvitationError,
+    OrganizationNotFoundError,
+    OrganizationPermissionError,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class AuthenticatedOrganizationApiKey:
+    """Resolved auth context for one presented org API key."""
+
+    organization_id: str
+    api_key_id: str
+    created_for_user_id: str | None
+
+
+class OrganizationService:
+    """Own user bootstrap, organization membership, and org API key flows."""
+
+    async def bootstrap_user(
+        self,
+        session: AsyncSession,
+        request: BootstrapUserRequest,
+    ) -> BootstrapUserResponse:
+        """Upsert a Supabase-authenticated user and ensure a first org exists."""
+        normalized_email = _normalize_email(request.email)
+        user = await self._upsert_user(
+            session,
+            supabase_user_id=request.supabase_user_id,
+            email=normalized_email,
+            display_name=request.display_name,
+        )
+        await self._accept_pending_invitations(session, user)
+        organizations = await self.list_organizations(session, user.id)
+        if not organizations:
+            await self._create_personal_organization(session, user)
+            organizations = await self.list_organizations(session, user.id)
+        await session.commit()
+        return BootstrapUserResponse(
+            user_id=user.id,
+            email=user.email,
+            display_name=user.display_name,
+            organizations=tuple(organizations),
+        )
+
+    async def require_user_id(
+        self,
+        session: AsyncSession,
+        *,
+        supabase_user_id: str,
+    ) -> str:
+        """Resolve the local user ID for a verified Supabase subject."""
+        result = await session.execute(
+            select(User.id).where(User.supabase_user_id == supabase_user_id)
+        )
+        user_id = result.scalar_one_or_none()
+        if user_id is None:
+            raise OrganizationAccessError(
+                "User has not been bootstrapped yet. Call POST /v1/me/bootstrap first."
+            )
+        return user_id
+
+    async def list_organizations(
+        self,
+        session: AsyncSession,
+        user_id: str,
+    ) -> list[OrganizationSummary]:
+        """List organizations the given user belongs to."""
+        result = await session.execute(
+            select(OrganizationMembership, Organization)
+            .join(
+                Organization,
+                Organization.id == OrganizationMembership.organization_id,
+            )
+            .where(OrganizationMembership.user_id == user_id)
+            .order_by(Organization.created_at.asc(), Organization.id.asc())
+        )
+        return [
+            self._build_organization_summary(organization, membership.role)
+            for membership, organization in result.all()
+        ]
+
+    async def create_organization(
+        self,
+        session: AsyncSession,
+        request: CreateOrganizationRequest,
+        *,
+        user_id: str,
+    ) -> OrganizationSummary:
+        """Create a new organization and owner membership."""
+        user = await self._require_user(session, user_id)
+        organization = await self._create_organization_record(
+            session,
+            name=request.name,
+            created_by_user_id=user.id,
+            membership_role=OrganizationRole.OWNER,
+            membership_user_id=user.id,
+        )
+        await session.commit()
+        return self._build_organization_summary(organization, OrganizationRole.OWNER)
+
+    async def list_members(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+    ) -> list[OrganizationMemberSummary]:
+        """Return all members of one accessible organization."""
+        await self._require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        result = await session.execute(
+            select(OrganizationMembership, User)
+            .join(User, User.id == OrganizationMembership.user_id)
+            .where(OrganizationMembership.organization_id == organization_id)
+            .order_by(OrganizationMembership.created_at.asc(), User.id.asc())
+        )
+        return [
+            OrganizationMemberSummary(
+                user_id=member_user.id,
+                email=member_user.email,
+                display_name=member_user.display_name,
+                role=membership.role,
+                created_at=_normalize_utc(membership.created_at),
+            )
+            for membership, member_user in result.all()
+        ]
+
+    async def invite_member(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        request: InviteOrganizationMemberRequest,
+        *,
+        user_id: str,
+    ) -> OrganizationInvitationSummary:
+        """Create or return a pending organization invitation."""
+        await self._require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        normalized_email = _normalize_email(request.email)
+        existing_user = await self._get_user_by_email(session, normalized_email)
+        if existing_user is not None:
+            membership = await session.get(
+                OrganizationMembership,
+                {"organization_id": organization_id, "user_id": existing_user.id},
+            )
+            if membership is not None:
+                raise OrganizationInvitationError(
+                    f"{normalized_email!r} is already a member of {organization_id!r}."
+                )
+
+        result = await session.execute(
+            select(OrganizationInvitation)
+            .where(
+                OrganizationInvitation.organization_id == organization_id,
+                OrganizationInvitation.email == normalized_email,
+                OrganizationInvitation.accepted_at.is_(None),
+                OrganizationInvitation.revoked_at.is_(None),
+            )
+            .order_by(OrganizationInvitation.created_at.desc())
+        )
+        invitation = result.scalar_one_or_none()
+        if invitation is None:
+            invitation = OrganizationInvitation(
+                id=generate_prefixed_id("oinv"),
+                organization_id=organization_id,
+                email=normalized_email,
+                role=request.role,
+                invited_by_user_id=user_id,
+            )
+            session.add(invitation)
+        await session.commit()
+        return self._build_invitation_summary(invitation)
+
+    async def list_api_keys(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+    ) -> list[OrganizationApiKeySummary]:
+        """List org API keys for admins and owners."""
+        await self._require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        result = await session.execute(
+            select(OrganizationApiKey)
+            .where(OrganizationApiKey.organization_id == organization_id)
+            .order_by(
+                OrganizationApiKey.created_at.desc(),
+                OrganizationApiKey.id.desc(),
+            )
+        )
+        return [self._build_api_key_summary(record) for record in result.scalars()]
+
+    async def create_api_key(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        request: CreateOrganizationApiKeyRequest,
+        *,
+        user_id: str,
+    ) -> IssuedOrganizationApiKey:
+        """Create a new manual org API key."""
+        await self._require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        issued = self._build_api_key_record(
+            organization_id=organization_id,
+            label=request.label.strip(),
+            key_kind=OrganizationApiKeyKind.MANUAL,
+            created_by_user_id=user_id,
+            created_for_user_id=None,
+            device_name=None,
+            expires_at=request.expires_at,
+        )
+        session.add(issued.record)
+        await session.commit()
+        return IssuedOrganizationApiKey(
+            api_key=issued.plaintext_key,
+            metadata=self._build_api_key_summary(issued.record),
+        )
+
+    async def ensure_managed_cli_api_key(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        request: EnsureManagedCliApiKeyRequest,
+        *,
+        user_id: str,
+    ) -> IssuedOrganizationApiKey:
+        """Rotate the caller's per-org managed CLI key and return the new secret."""
+        await self._require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        device_name = _optional_string(request.device_name)
+        now = datetime.now(tz=UTC)
+        result = await session.execute(
+            select(OrganizationApiKey).where(
+                OrganizationApiKey.organization_id == organization_id,
+                OrganizationApiKey.created_for_user_id == user_id,
+                OrganizationApiKey.key_kind == OrganizationApiKeyKind.MANAGED_CLI,
+                OrganizationApiKey.revoked_at.is_(None),
+            )
+        )
+        for existing in result.scalars():
+            if device_name is None or existing.device_name == device_name:
+                existing.revoked_at = now
+
+        issued = self._build_api_key_record(
+            organization_id=organization_id,
+            label=(
+                f"Managed CLI ({device_name})"
+                if device_name is not None
+                else "Managed CLI"
+            ),
+            key_kind=OrganizationApiKeyKind.MANAGED_CLI,
+            created_by_user_id=user_id,
+            created_for_user_id=user_id,
+            device_name=device_name,
+            expires_at=None,
+        )
+        session.add(issued.record)
+        await session.commit()
+        return IssuedOrganizationApiKey(
+            api_key=issued.plaintext_key,
+            metadata=self._build_api_key_summary(issued.record),
+        )
+
+    async def revoke_api_key(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        api_key_id: str,
+        *,
+        user_id: str,
+    ) -> OrganizationApiKeySummary:
+        """Revoke one org API key."""
+        await self._require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        record = await session.get(OrganizationApiKey, api_key_id)
+        if record is None or record.organization_id != organization_id:
+            raise OrganizationApiKeyNotFoundError(
+                f"Unknown organization API key {api_key_id!r}."
+            )
+        if record.revoked_at is None:
+            record.revoked_at = datetime.now(tz=UTC)
+            await session.commit()
+        return self._build_api_key_summary(record)
+
+    async def authenticate_api_key(
+        self,
+        session: AsyncSession,
+        *,
+        plaintext_key: str,
+    ) -> AuthenticatedOrganizationApiKey | None:
+        """Resolve and mark usage for one presented org API key."""
+        key_hash = hashlib.sha256(plaintext_key.encode("utf-8")).hexdigest()
+        result = await session.execute(
+            select(OrganizationApiKey).where(OrganizationApiKey.key_hash == key_hash)
+        )
+        record = result.scalar_one_or_none()
+        if record is None:
+            return None
+        now = datetime.now(tz=UTC)
+        if record.revoked_at is not None:
+            return None
+        if record.expires_at is not None and _normalize_utc(record.expires_at) <= now:
+            return None
+        record.last_used_at = now
+        await session.commit()
+        return AuthenticatedOrganizationApiKey(
+            organization_id=record.organization_id,
+            api_key_id=record.id,
+            created_for_user_id=record.created_for_user_id,
+        )
+
+    async def ensure_test_api_key(
+        self,
+        session: AsyncSession,
+        *,
+        plaintext_key: str,
+    ) -> AuthenticatedOrganizationApiKey:
+        """Provision a synthetic org/API key for hermetic API tests."""
+        suffix = hashlib.sha256(plaintext_key.encode("utf-8")).hexdigest()[:12]
+        email = f"{suffix}@example.test"
+        user = await self._get_user_by_email(session, email)
+        if user is None:
+            user = User(
+                id=generate_prefixed_id("usr"),
+                supabase_user_id=f"test-{suffix}",
+                email=email,
+                display_name=f"Test {suffix}",
+            )
+            session.add(user)
+            await session.flush()
+        organization = await session.get(Organization, f"org_test_{suffix}")
+        if organization is None:
+            organization = Organization(
+                id=f"org_test_{suffix}",
+                name=f"Test Org {suffix}",
+                slug=f"test-org-{suffix}",
+                created_by_user_id=user.id,
+            )
+            session.add(organization)
+            session.add(
+                OrganizationMembership(
+                    organization_id=organization.id,
+                    user_id=user.id,
+                    role=OrganizationRole.OWNER,
+                )
+            )
+            await session.flush()
+
+        key_hash = hashlib.sha256(plaintext_key.encode("utf-8")).hexdigest()
+        result = await session.execute(
+            select(OrganizationApiKey).where(OrganizationApiKey.key_hash == key_hash)
+        )
+        record = result.scalar_one_or_none()
+        if record is None:
+            record = OrganizationApiKey(
+                id=f"oak_test_{suffix}",
+                organization_id=organization.id,
+                label=f"Test Key {suffix}",
+                key_prefix=plaintext_key[: min(len(plaintext_key), 16)],
+                key_hash=key_hash,
+                key_kind=OrganizationApiKeyKind.MANUAL,
+                created_by_user_id=user.id,
+            )
+            session.add(record)
+        record.revoked_at = None
+        record.expires_at = None
+        record.last_used_at = datetime.now(tz=UTC)
+        await session.commit()
+        return AuthenticatedOrganizationApiKey(
+            organization_id=organization.id,
+            api_key_id=record.id,
+            created_for_user_id=record.created_for_user_id,
+        )
+
+    async def _accept_pending_invitations(
+        self,
+        session: AsyncSession,
+        user: User,
+    ) -> None:
+        result = await session.execute(
+            select(OrganizationInvitation)
+            .where(
+                OrganizationInvitation.email == user.email,
+                OrganizationInvitation.accepted_at.is_(None),
+                OrganizationInvitation.revoked_at.is_(None),
+            )
+            .order_by(OrganizationInvitation.created_at.asc())
+        )
+        now = datetime.now(tz=UTC)
+        for invitation in result.scalars():
+            membership = await session.get(
+                OrganizationMembership,
+                {
+                    "organization_id": invitation.organization_id,
+                    "user_id": user.id,
+                },
+            )
+            if membership is None:
+                session.add(
+                    OrganizationMembership(
+                        organization_id=invitation.organization_id,
+                        user_id=user.id,
+                        role=invitation.role,
+                    )
+                )
+            invitation.accepted_at = now
+        await session.flush()
+
+    async def _create_personal_organization(
+        self,
+        session: AsyncSession,
+        user: User,
+    ) -> Organization:
+        base_name = user.display_name or user.email.split("@", 1)[0]
+        return await self._create_organization_record(
+            session,
+            name=f"{base_name} Personal",
+            created_by_user_id=user.id,
+            membership_role=OrganizationRole.OWNER,
+            membership_user_id=user.id,
+            personal_owner_user_id=user.id,
+        )
+
+    async def _create_organization_record(
+        self,
+        session: AsyncSession,
+        *,
+        name: str,
+        created_by_user_id: str,
+        membership_role: OrganizationRole,
+        membership_user_id: str,
+        personal_owner_user_id: str | None = None,
+    ) -> Organization:
+        organization = Organization(
+            id=generate_prefixed_id("org"),
+            name=name.strip(),
+            slug=await self._allocate_unique_slug(session, name),
+            created_by_user_id=created_by_user_id,
+            personal_owner_user_id=personal_owner_user_id,
+        )
+        session.add(organization)
+        await session.flush()
+        session.add(
+            OrganizationMembership(
+                organization_id=organization.id,
+                user_id=membership_user_id,
+                role=membership_role,
+            )
+        )
+        await session.flush()
+        return organization
+
+    async def _allocate_unique_slug(
+        self,
+        session: AsyncSession,
+        name: str,
+    ) -> str:
+        base_slug = slugify_name(name)
+        slug = base_slug
+        suffix = 2
+        while await session.scalar(
+            select(Organization.id).where(Organization.slug == slug).limit(1)
+        ):
+            slug = f"{base_slug}-{suffix}"
+            suffix += 1
+        return slug
+
+    async def _upsert_user(
+        self,
+        session: AsyncSession,
+        *,
+        supabase_user_id: str,
+        email: str,
+        display_name: str | None,
+    ) -> User:
+        result = await session.execute(
+            select(User).where(User.supabase_user_id == supabase_user_id)
+        )
+        user = result.scalar_one_or_none()
+        if user is None:
+            user = User(
+                id=generate_prefixed_id("usr"),
+                supabase_user_id=supabase_user_id,
+                email=email,
+                display_name=display_name,
+            )
+            session.add(user)
+            await session.flush()
+            return user
+
+        user.email = email
+        user.display_name = display_name
+        await session.flush()
+        return user
+
+    async def _get_user_by_email(
+        self,
+        session: AsyncSession,
+        email: str,
+    ) -> User | None:
+        result = await session.execute(select(User).where(User.email == email))
+        return result.scalar_one_or_none()
+
+    async def _require_user(
+        self,
+        session: AsyncSession,
+        user_id: str,
+    ) -> User:
+        user = await session.get(User, user_id)
+        if user is None:
+            raise OrganizationAccessError(f"Unknown user {user_id!r}.")
+        return user
+
+    async def _require_organization(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+    ) -> Organization:
+        organization = await session.get(Organization, organization_id)
+        if organization is None:
+            raise OrganizationNotFoundError(
+                f"Unknown organization {organization_id!r}."
+            )
+        return organization
+
+    async def _require_membership(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        user_id: str,
+    ) -> OrganizationMembership:
+        await self._require_organization(session, organization_id)
+        membership = await session.get(
+            OrganizationMembership,
+            {"organization_id": organization_id, "user_id": user_id},
+        )
+        if membership is None:
+            raise OrganizationAccessError(
+                f"User {user_id!r} cannot access organization {organization_id!r}."
+            )
+        return membership
+
+    async def _require_admin_membership(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        user_id: str,
+    ) -> OrganizationMembership:
+        membership = await self._require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        if membership.role not in {OrganizationRole.OWNER, OrganizationRole.ADMIN}:
+            raise OrganizationPermissionError(
+                f"User {user_id!r} cannot manage organization {organization_id!r}."
+            )
+        return membership
+
+    @staticmethod
+    def _build_organization_summary(
+        organization: Organization,
+        role: OrganizationRole,
+    ) -> OrganizationSummary:
+        return OrganizationSummary(
+            id=organization.id,
+            name=organization.name,
+            slug=organization.slug,
+            role=role,
+            created_at=_normalize_utc(organization.created_at),
+        )
+
+    @staticmethod
+    def _build_invitation_summary(
+        invitation: OrganizationInvitation,
+    ) -> OrganizationInvitationSummary:
+        return OrganizationInvitationSummary(
+            id=invitation.id,
+            email=invitation.email,
+            role=invitation.role,
+            created_at=_normalize_utc(invitation.created_at),
+            accepted_at=_normalize_utc(invitation.accepted_at),
+            revoked_at=_normalize_utc(invitation.revoked_at),
+        )
+
+    @staticmethod
+    def _build_api_key_summary(
+        record: OrganizationApiKey,
+    ) -> OrganizationApiKeySummary:
+        return OrganizationApiKeySummary(
+            id=record.id,
+            label=record.label,
+            key_prefix=record.key_prefix,
+            key_kind=record.key_kind,
+            created_by_user_id=record.created_by_user_id,
+            created_for_user_id=record.created_for_user_id,
+            device_name=record.device_name,
+            created_at=_normalize_utc(record.created_at),
+            last_used_at=_normalize_utc(record.last_used_at),
+            expires_at=_normalize_utc(record.expires_at),
+            revoked_at=_normalize_utc(record.revoked_at),
+        )
+
+    @staticmethod
+    def _build_api_key_record(
+        *,
+        organization_id: str,
+        label: str,
+        key_kind: OrganizationApiKeyKind,
+        created_by_user_id: str,
+        created_for_user_id: str | None,
+        device_name: str | None,
+        expires_at: datetime | None,
+    ) -> "_IssuedApiKeyRecord":
+        token = secrets.token_urlsafe(32)
+        plaintext_key = f"dari_{token}"
+        return _IssuedApiKeyRecord(
+            plaintext_key=plaintext_key,
+            record=OrganizationApiKey(
+                id=generate_prefixed_id("oak"),
+                organization_id=organization_id,
+                label=label,
+                key_prefix=plaintext_key[:16],
+                key_hash=hashlib.sha256(plaintext_key.encode("utf-8")).hexdigest(),
+                key_kind=key_kind,
+                created_by_user_id=created_by_user_id,
+                created_for_user_id=created_for_user_id,
+                device_name=device_name,
+                expires_at=expires_at,
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _IssuedApiKeyRecord:
+    """Internal API key record plus its plaintext secret."""
+
+    plaintext_key: str
+    record: OrganizationApiKey
+
+
+def _normalize_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value
+
+
+def _normalize_email(value: str) -> str:
+    normalized = value.strip().lower()
+    if not normalized:
+        raise ValueError("Email must be non-empty.")
+    return normalized
+
+
+def _optional_string(value: str | None) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip()
+    return stripped or None

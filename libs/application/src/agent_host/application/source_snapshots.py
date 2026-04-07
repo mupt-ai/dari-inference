@@ -117,6 +117,7 @@ class SourceSnapshotService:
         request: CreateSourceSnapshotRequest,
         *,
         principal_id: str,
+        api_key_id: str | None = None,
     ) -> CreateSourceSnapshotResponse:
         """Reserve storage for a future source snapshot upload."""
         self._validate_create_request(request)
@@ -124,6 +125,7 @@ class SourceSnapshotService:
             session,
             request,
             principal_id=principal_id,
+            api_key_id=api_key_id,
         )
 
         signed_upload = await self._object_store.create_signed_upload(
@@ -151,6 +153,7 @@ class SourceSnapshotService:
         *,
         archive_bytes: bytes,
         principal_id: str,
+        api_key_id: str | None = None,
     ) -> FinalizeSourceSnapshotResponse:
         """Persist inline archive bytes and mark the snapshot ready."""
         self._validate_create_request(request)
@@ -158,6 +161,7 @@ class SourceSnapshotService:
             session,
             request,
             principal_id=principal_id,
+            api_key_id=api_key_id,
         )
         await session.commit()
         await self._object_store.write_object(
@@ -185,9 +189,9 @@ class SourceSnapshotService:
             raise SourceSnapshotNotFoundError(
                 f"Unknown source snapshot {source_snapshot_id!r}."
             )
-        if snapshot.created_by_principal_id != principal_id:
+        if snapshot.organization_id != principal_id:
             raise SourceSnapshotAccessError(
-                f"Principal {principal_id!r} cannot access snapshot "
+                f"Organization {principal_id!r} cannot access snapshot "
                 f"{source_snapshot_id!r}."
             )
         if snapshot.status is SourceSnapshotStatus.READY:
@@ -334,9 +338,9 @@ class SourceSnapshotService:
             raise SourceSnapshotNotFoundError(
                 f"Unknown source snapshot {source_snapshot_id!r}."
             )
-        if snapshot.created_by_principal_id != principal_id:
+        if snapshot.organization_id != principal_id:
             raise SourceSnapshotAccessError(
-                f"Principal {principal_id!r} cannot access snapshot "
+                f"Organization {principal_id!r} cannot access snapshot "
                 f"{source_snapshot_id!r}."
             )
         return snapshot
@@ -358,10 +362,12 @@ class SourceSnapshotService:
         request: CreateSourceSnapshotRequest,
         *,
         principal_id: str,
+        api_key_id: str | None = None,
     ) -> SourceSnapshot:
         source_snapshot_id = generate_prefixed_id("src")
         snapshot = SourceSnapshot(
             id=source_snapshot_id,
+            organization_id=principal_id,
             status=SourceSnapshotStatus.PENDING_UPLOAD,
             storage_provider=StorageProvider.GCS,
             bucket=self._bucket,
@@ -379,7 +385,7 @@ class SourceSnapshotService:
             ci_run_id=request.audit_metadata.ci_run_id,
             ci_run_url=request.audit_metadata.ci_run_url,
             metadata_json=request.metadata,
-            created_by_principal_id=principal_id,
+            created_by_api_key_id=api_key_id,
         )
         session.add(snapshot)
         await session.flush()

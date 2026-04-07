@@ -379,9 +379,9 @@ class MessageService:
         agent = await session.get(Agent, record.agent_id)
         if agent is None:
             raise SessionNotFoundError(f"Unknown session {session_id!r}.")
-        if agent.owner_principal_id != principal_id:
+        if record.organization_id != principal_id:
             raise SessionAccessError(
-                f"Principal {principal_id!r} cannot access session {session_id!r}."
+                f"Organization {principal_id!r} cannot access session {session_id!r}."
             )
         return record
 

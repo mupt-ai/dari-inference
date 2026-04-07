@@ -40,6 +40,8 @@ module "agent_host_stack" {
   private_service_cidr_prefix_length = 16
   project_id                         = var.project_id
   region                             = var.region
+  supabase_publishable_key           = var.supabase_publishable_key
+  supabase_url                       = var.supabase_url
   secret_names = concat(
     ["OPENAI_API_KEY", "INTERNAL_API_TOKEN"],
     var.temporal_namespace_api_key_auth ? ["TEMPORAL_API_KEY"] : [],

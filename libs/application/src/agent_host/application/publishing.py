@@ -34,6 +34,7 @@ class AgentPublishingService:
         request: CreateAgentRequest,
         *,
         principal_id: str,
+        api_key_id: str | None = None,
     ) -> CreateAgentResponse:
         """Create an agent and its initial active version."""
         snapshot = await self._require_ready_snapshot(
@@ -43,7 +44,7 @@ class AgentPublishingService:
         agent = Agent(
             id=generate_prefixed_id("agt"),
             name=request.name,
-            owner_principal_id=principal_id,
+            organization_id=principal_id,
         )
         version = Version(
             id=generate_prefixed_id("ver"),
@@ -53,7 +54,7 @@ class AgentPublishingService:
             source_bundle_key=snapshot.object_key,
             source_metadata=self._build_source_metadata(snapshot),
             runtime_metadata_json=request.runtime_metadata,
-            created_by_principal_id=principal_id,
+            created_by_api_key_id=api_key_id,
         )
         session.add_all([agent, version])
         await session.flush()
@@ -72,6 +73,7 @@ class AgentPublishingService:
         request: PublishAgentVersionRequest,
         *,
         principal_id: str,
+        api_key_id: str | None = None,
     ) -> PublishAgentVersionResponse:
         """Publish a new version for an existing agent."""
         agent = await self._require_publishable_agent(
@@ -98,7 +100,7 @@ class AgentPublishingService:
                 if request.runtime_metadata is not None
                 else prior_runtime_metadata
             ),
-            created_by_principal_id=principal_id,
+            created_by_api_key_id=api_key_id,
         )
         session.add(version)
         await session.flush()
@@ -136,9 +138,9 @@ class AgentPublishingService:
             raise SourceSnapshotNotFoundError(
                 f"Unknown source snapshot {source_snapshot_id!r}."
             )
-        if snapshot.created_by_principal_id != principal_id:
+        if snapshot.organization_id != principal_id:
             raise SourceSnapshotAccessError(
-                f"Principal {principal_id!r} cannot access snapshot "
+                f"Organization {principal_id!r} cannot access snapshot "
                 f"{source_snapshot_id!r}."
             )
         if snapshot.status is not SourceSnapshotStatus.READY:
@@ -168,9 +170,9 @@ class AgentPublishingService:
         agent = await session.get(Agent, agent_id)
         if agent is None:
             raise AgentNotFoundError(f"Unknown agent {agent_id!r}.")
-        if agent.owner_principal_id != principal_id:
+        if agent.organization_id != principal_id:
             raise AgentAccessError(
-                f"Principal {principal_id!r} cannot publish to agent {agent_id!r}."
+                f"Organization {principal_id!r} cannot publish to agent {agent_id!r}."
             )
         return agent
 

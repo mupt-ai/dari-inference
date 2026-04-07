@@ -29,6 +29,26 @@ class AgentAccessError(PermissionError):
     """Raised when a principal cannot publish to an agent."""
 
 
+class OrganizationNotFoundError(LookupError):
+    """Raised when an organization does not exist."""
+
+
+class OrganizationAccessError(PermissionError):
+    """Raised when a user cannot access an organization."""
+
+
+class OrganizationPermissionError(PermissionError):
+    """Raised when a user lacks permission for an organization action."""
+
+
+class OrganizationInvitationError(RuntimeError):
+    """Raised when an invitation cannot be created or applied."""
+
+
+class OrganizationApiKeyNotFoundError(LookupError):
+    """Raised when an organization API key does not exist."""
+
+
 class SessionNotFoundError(LookupError):
     """Raised when a session does not exist."""
 

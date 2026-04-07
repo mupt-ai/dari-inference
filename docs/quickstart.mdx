@@ -6,22 +6,39 @@ icon: "rocket"
 
 This quickstart walks through the core Dari flow:
 
-1. Define the repo manifest
-2. Publish with `dari`
-3. Create a session
-4. Upload files
-5. Send a message
-6. Inspect session state and file output
+1. Log in and pick an org
+2. Define the repo manifest
+3. Publish with `dari`
+4. Create an org API key for direct API calls
+5. Create a session
+6. Upload files
+7. Send a message
+8. Inspect session state and file output
 
 ## Before you begin
 
 The examples below assume:
 
 - `dari` is installed
-- `DARI_API_KEY` is set in your shell
 - you have a Python or TypeScript repo ready to publish
 
-## 1. Add `dari.yml`
+## 1. Log in and pick an org
+
+```bash
+dari auth login
+```
+
+The CLI opens a browser for Supabase auth, creates a personal org on first
+login, and caches a managed org API key for the current org.
+
+If you want a shared org instead of your personal one:
+
+```bash
+dari org create team-blue
+dari org switch team-blue
+```
+
+## 2. Add `dari.yml`
 
 Create `dari.yml` at the repo root.
 
@@ -73,7 +90,7 @@ env:
 `timeout_seconds` is the maximum runtime for one message execution. It is not the lifetime of the session. If a turn times out, the session can still receive later messages.
 </Note>
 
-## 2. Publish with `dari`
+## 3. Publish with `dari`
 
 ```bash
 dari deploy .
@@ -86,7 +103,19 @@ The CLI:
 - Uploads your repo to Dari
 - Creates the agent or publishes a new version
 
-## 3. Create a session
+`dari deploy` uses the cached managed key for your current org unless you
+override it with `--api-key` or `DARI_API_KEY`.
+
+## 4. Create an org API key for direct API calls
+
+```bash
+dari api-keys create --name quickstart
+```
+
+Save the returned `api_key` as `DARI_API_KEY` before running the `curl`
+examples below. Use a separate manual key for CI.
+
+## 5. Create a session
 
 ```bash
 curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
@@ -107,7 +136,7 @@ Example response:
 }
 ```
 
-## 4. Upload a file
+## 6. Upload a file
 
 ```bash
 curl -X POST https://api.dari.dev/v1/files \
@@ -117,7 +146,7 @@ curl -X POST https://api.dari.dev/v1/files \
 
 Uploaded files can later be referenced from message parts by `file_id`.
 
-## 5. Send a multimodal message
+## 7. Send a multimodal message
 
 ```bash
 curl -X POST https://api.dari.dev/v1/sessions/sess_123/messages/sync \
@@ -158,7 +187,7 @@ Example response:
 }
 ```
 
-## 6. Inspect the session filesystem
+## 8. Inspect the session filesystem
 
 List a directory:
 
@@ -184,7 +213,7 @@ Example response:
 
 ## Next steps
 
-- Read [Authentication](/authentication) for the API key model
+- Read [Authentication](/authentication) for the browser-login and org API key model
 - Read [Core Concepts](/concepts/architecture) for the agent, session, and message model
 - Read [Manifest Reference](/manifest) for the full `dari.yml` contract
 - Read [Agents and Versions](/agents) for publishing behavior

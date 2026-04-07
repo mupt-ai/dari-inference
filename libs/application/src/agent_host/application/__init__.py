@@ -5,6 +5,11 @@ from .errors import (
     AgentNotFoundError,
     MessageNotFoundError,
     MessageWaitTimeoutError,
+    OrganizationAccessError,
+    OrganizationApiKeyNotFoundError,
+    OrganizationInvitationError,
+    OrganizationNotFoundError,
+    OrganizationPermissionError,
     SessionAccessError,
     SessionNotFoundError,
     SourceSnapshotFinalizeError,
@@ -15,6 +20,7 @@ from .errors import (
 )
 from .inline_publishing import InlineAgentPublishingService
 from .messages import MessageEventSpec, MessageProcessingResult, MessageService
+from .organizations import AuthenticatedOrganizationApiKey, OrganizationService
 from .publishing import AgentPublishingService
 from .source_snapshots import (
     SourceSnapshotService,
@@ -32,6 +38,13 @@ __all__ = [
     "MessageProcessingResult",
     "MessageService",
     "MessageWaitTimeoutError",
+    "AuthenticatedOrganizationApiKey",
+    "OrganizationAccessError",
+    "OrganizationApiKeyNotFoundError",
+    "OrganizationInvitationError",
+    "OrganizationNotFoundError",
+    "OrganizationPermissionError",
+    "OrganizationService",
     "SessionAccessError",
     "SessionNotFoundError",
     "SessionService",

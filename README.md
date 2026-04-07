@@ -69,6 +69,24 @@ env:
   APP_ENV: production
 ```
 
+Log in from the CLI:
+
+```bash
+dari auth login
+```
+
+The CLI opens a browser for Supabase auth, bootstraps a personal org on first
+login, and caches a managed org API key for the current org.
+
+Create or switch orgs from the CLI when you need a different ownership
+boundary:
+
+```bash
+dari org list
+dari org create team-blue
+dari org switch team-blue
+```
+
 Validate the manifest locally:
 
 ```bash
@@ -82,6 +100,13 @@ dari deploy .
 ```
 
 On the first publish, `dari deploy .` creates the agent and its initial active version. Later publishes for the same agent create a new version behind the same stable agent URL.
+
+For direct API calls or CI, create a manual org API key from the CLI and store
+the returned `api_key` securely:
+
+```bash
+dari api-keys create --name ci
+```
 
 Create a session:
 
@@ -119,6 +144,9 @@ curl -X POST https://api.dari.dev/v1/sessions/sess_123/messages \
 ## Session model
 
 Sessions are durable and remain addressable by the same `session_id` across multiple messages.
+
+Human CLI flows use browser login plus a selected current org. Public `/v1`
+control-plane routes continue to use org API keys.
 
 ## Message model
 

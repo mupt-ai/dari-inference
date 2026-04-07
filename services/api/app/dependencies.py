@@ -2,21 +2,24 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import AsyncIterator
 from typing import Optional
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+import jwt
 
 from agent_host.application import (
     AgentPublishingService,
+    AuthenticatedOrganizationApiKey,
     MessageService,
+    OrganizationService,
     SessionService,
     SourceSnapshotService,
 )
 from agent_host.execution import SourceSnapshotObjectStore, VersionedMessageProcessor
+from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
 from app.settings import Settings, get_settings
 from app.temporal import TemporalClientLike
 
@@ -50,10 +53,14 @@ def require_bearer_token(token: Optional[str] = Depends(get_bearer_token)) -> st
     return token
 
 
-def get_principal_id(token: str = Depends(require_bearer_token)) -> str:
-    """Map the presented API key into a stable principal identifier."""
-    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    return f"api_key:{digest}"
+def require_user_bearer_token(token: Optional[str] = Depends(get_bearer_token)) -> str:
+    """Enforce the documented Bearer auth shape for user management routes."""
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid user session",
+        )
+    return token
 
 
 def get_db_session_factory(request: Request) -> async_sessionmaker[AsyncSession]:
@@ -82,11 +89,30 @@ def get_source_snapshot_object_store(request: Request) -> SourceSnapshotObjectSt
     return object_store
 
 
+def get_supabase_jwt_verifier(request: Request) -> SupabaseJwtVerifier:
+    """Return the configured Supabase JWT verifier."""
+    verifier = getattr(request.app.state, "supabase_jwt_verifier", None)
+    if verifier is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Supabase auth is not configured.",
+        )
+    return verifier
+
+
 def get_source_snapshot_service(request: Request) -> SourceSnapshotService:
     """Return the shared source snapshot application service."""
     service = getattr(request.app.state, "source_snapshot_service", None)
     if service is None:
         raise RuntimeError("Source snapshot service is not configured.")
+    return service
+
+
+def get_organization_service(request: Request) -> OrganizationService:
+    """Return the shared organization application service."""
+    service = getattr(request.app.state, "organization_service", None)
+    if service is None:
+        raise RuntimeError("Organization service is not configured.")
     return service
 
 
@@ -96,6 +122,78 @@ def get_agent_publishing_service(request: Request) -> AgentPublishingService:
     if service is None:
         raise RuntimeError("Agent publishing service is not configured.")
     return service
+
+
+async def get_api_key_auth_context(
+    request: Request,
+    token: str = Depends(require_bearer_token),
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> AuthenticatedOrganizationApiKey:
+    """Resolve one presented org API key into an auth context."""
+    session_factory = get_db_session_factory(request)
+    async with session_factory() as session:
+        resolved = await organization_service.authenticate_api_key(
+            session,
+            plaintext_key=token,
+        )
+        if (
+            resolved is None
+            and get_app_settings(request).app_env == "test"
+            and not _looks_like_jwt(token)
+        ):
+            resolved = await organization_service.ensure_test_api_key(
+                session,
+                plaintext_key=token,
+            )
+    if resolved is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid API key",
+        )
+    return resolved
+
+
+def get_principal_id(
+    auth_context: AuthenticatedOrganizationApiKey = Depends(get_api_key_auth_context),
+) -> str:
+    """Return the organization ID resolved from the presented org API key."""
+    return auth_context.organization_id
+
+
+def get_api_key_id(
+    auth_context: AuthenticatedOrganizationApiKey = Depends(get_api_key_auth_context),
+) -> str:
+    """Return the authenticated organization API key ID."""
+    return auth_context.api_key_id
+
+
+def get_verified_user(
+    token: str = Depends(require_user_bearer_token),
+    verifier: SupabaseJwtVerifier = Depends(get_supabase_jwt_verifier),
+) -> VerifiedSupabaseUser:
+    """Verify the presented Supabase user JWT."""
+    try:
+        return verifier.verify_access_token(token)
+    except jwt.PyJWTError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid user session",
+        ) from exc
+
+
+async def get_current_user_id(
+    session: AsyncSession = Depends(get_db_session),
+    verified_user: VerifiedSupabaseUser = Depends(get_verified_user),
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> str:
+    """Resolve the local user ID for the verified Supabase subject."""
+    try:
+        return await organization_service.require_user_id(
+            session,
+            supabase_user_id=verified_user.subject,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
 def get_session_service(request: Request) -> SessionService:
@@ -128,3 +226,7 @@ def get_temporal_client(request: Request) -> TemporalClientLike:
     if client is None:
         raise RuntimeError("Temporal client is not configured.")
     return client
+
+
+def _looks_like_jwt(token: str) -> bool:
+    return token.count(".") == 2

@@ -36,6 +36,11 @@ def test_migration_sql_adds_message_sequence_numbers_and_deferred_foreign_keys()
 ):
     sql = render_upgrade_sql()
 
+    assert "CREATE TABLE users" in sql
+    assert "CREATE TABLE organizations" in sql
+    assert "CREATE TABLE organization_api_keys" in sql
+    assert "CREATE TABLE organization_invitations" in sql
+    assert "CREATE TABLE organization_memberships" in sql
     assert (
         "ALTER TABLE agents ADD CONSTRAINT fk_agents_active_version_id_versions" in sql
     )
@@ -59,5 +64,19 @@ def test_migration_sql_adds_message_sequence_numbers_and_deferred_foreign_keys()
         "uq_messages_session_id_sequence_number UNIQUE (session_id, sequence_number)"
     ) in sql
     assert "CREATE TABLE message_events" in sql
+    assert "ALTER TABLE agents ADD COLUMN organization_id TEXT NOT NULL" in sql
+    assert "DROP INDEX ix_agents_owner_principal_id" in sql
+    assert (
+        "ALTER TABLE agents ADD CONSTRAINT fk_agents_organization_id_organizations"
+    ) in sql
+    assert "ALTER TABLE sessions ADD COLUMN organization_id TEXT NOT NULL" in sql
+    assert (
+        "ALTER TABLE source_snapshots ADD COLUMN organization_id TEXT NOT NULL" in sql
+    )
+    assert "ALTER TABLE source_snapshots ADD COLUMN created_by_api_key_id TEXT" in sql
+    assert "ALTER TABLE versions ADD COLUMN created_by_api_key_id TEXT" in sql
+    assert "ALTER TABLE agents DROP COLUMN owner_principal_id" in sql
+    assert "ALTER TABLE source_snapshots DROP COLUMN created_by_principal_id" in sql
+    assert "ALTER TABLE versions DROP COLUMN created_by_principal_id" in sql
     assert "CREATE TABLE session_executions" not in sql
     assert "DROP TABLE session_executions" not in sql

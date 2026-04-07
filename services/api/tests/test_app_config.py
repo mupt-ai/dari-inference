@@ -91,6 +91,19 @@ def test_settings_normalize_public_api_base_url() -> None:
     assert settings.public_api_base_url == "https://api.example.com"
 
 
+def test_settings_normalize_supabase_url() -> None:
+    settings = Settings(
+        app_env="test",
+        docs_enabled=False,
+        openapi_enabled=False,
+        supabase_url="https://project.supabase.co/",
+        supabase_publishable_key="sb_publishable_test",
+    )
+
+    assert settings.supabase_url == "https://project.supabase.co"
+    assert settings.supabase_auth_url == "https://project.supabase.co/auth/v1"
+
+
 def test_settings_reject_unsupported_log_level() -> None:
     with pytest.raises(ValidationError):
         Settings(
@@ -112,6 +125,16 @@ def test_settings_reject_public_api_base_url_with_path() -> None:
             temporal_address="temporal.example:7233",
             temporal_namespace="agents",
             public_api_base_url="https://api.example.com/v1",
+        )
+
+
+def test_settings_reject_partial_supabase_configuration() -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="test",
+            docs_enabled=False,
+            openapi_enabled=False,
+            supabase_url="https://project.supabase.co",
         )
 
 

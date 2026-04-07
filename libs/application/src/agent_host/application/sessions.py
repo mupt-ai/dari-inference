@@ -40,6 +40,7 @@ class SessionService:
         created_at = datetime.now(tz=UTC)
         created = Session(
             id=generate_prefixed_id("sess"),
+            organization_id=principal_id,
             agent_id=agent.id,
             version_id=agent.active_version_id,
             last_message_id=None,
@@ -76,9 +77,9 @@ class SessionService:
         agent = await session.get(Agent, agent_id)
         if agent is None:
             raise AgentNotFoundError(f"Unknown agent {agent_id!r}.")
-        if agent.owner_principal_id != principal_id:
+        if agent.organization_id != principal_id:
             raise AgentAccessError(
-                f"Principal {principal_id!r} cannot access agent {agent_id!r}."
+                f"Organization {principal_id!r} cannot access agent {agent_id!r}."
             )
         return agent
 
@@ -101,7 +102,7 @@ class SessionService:
             )
         except AgentAccessError as exc:
             raise SessionAccessError(
-                f"Principal {principal_id!r} cannot access session {session_id!r}."
+                f"Organization {principal_id!r} cannot access session {session_id!r}."
             ) from exc
         return record
 
