@@ -36,10 +36,10 @@ shared application layer.
 - `GET /healthz` is implemented
 - `POST /v1/agents` creates an agent and its initial active version
 - `POST /v1/agents/{agent_id}/versions` publishes a new version
+- `POST /v1/files` uploads reusable message assets
 - source bundles posted by the CLI are persisted as source snapshots before
   publish
-- route groups for `sessions`, `messages`, and `files` still exist as
-  placeholders
+- route groups for `sessions` and `messages` still exist as placeholders
 
 The important boundary has not changed: HTTP handlers stay thin and call shared
 code from `libs/` for persistence and publish behavior.

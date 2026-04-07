@@ -1,8 +1,11 @@
 """Execution-layer helpers."""
 
 from .object_store import (
+    GcsObjectStore,
     GcsSourceSnapshotObjectStore,
+    InMemoryObjectStore,
     InMemorySourceSnapshotObjectStore,
+    ObjectStore,
     SignedUpload,
     SourceSnapshotObjectStore,
     StoredObjectMetadata,
@@ -20,9 +23,12 @@ from .adapters.openai_agents_sdk import OpenAIAgentsAdapter
 
 __all__ = [
     "BuiltSourceSnapshot",
+    "GcsObjectStore",
     "GcsSourceSnapshotObjectStore",
+    "InMemoryObjectStore",
     "InMemorySourceSnapshotObjectStore",
     "OpenAIAgentsAdapter",
+    "ObjectStore",
     "SignedUpload",
     "SourceSnapshotObjectStore",
     "StoredObjectMetadata",

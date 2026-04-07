@@ -54,6 +54,7 @@ locals {
   public_api_base_url                    = var.api_hostname == null ? null : "https://${var.api_hostname}"
   worker_kubernetes_namespace            = "agent-host"
   worker_kubernetes_service_account_name = "agent-host-worker"
+  supabase_configured                    = var.supabase_url != null && var.supabase_publishable_key != null
   temporal_task_queue                    = coalesce(var.temporal_task_queue, "dari-sessions-${var.environment}")
   temporal_runtime_configured = (
     var.temporal_address != null
@@ -412,6 +413,24 @@ resource "google_cloud_run_v2_service" "api" {
 
         content {
           name  = "PUBLIC_API_BASE_URL"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.supabase_configured ? [var.supabase_url] : []
+
+        content {
+          name  = "SUPABASE_URL"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.supabase_configured ? [var.supabase_publishable_key] : []
+
+        content {
+          name  = "SUPABASE_PUBLISHABLE_KEY"
           value = env.value
         }
       }

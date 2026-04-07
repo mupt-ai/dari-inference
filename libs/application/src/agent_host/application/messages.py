@@ -377,7 +377,7 @@ class MessageService:
         if not lookup.exists:
             raise SessionNotFoundError(f"Unknown session {session_id!r}.")
         raise SessionAccessError(
-            f"Principal {principal_id!r} cannot access session {session_id!r}."
+            f"Organization {principal_id!r} cannot access session {session_id!r}."
         )
 
     async def _get_message_record(

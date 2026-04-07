@@ -16,13 +16,15 @@ https://api.dari.dev/v1
 
 ## Authentication
 
-Send your API key in the `Authorization` header on every request:
+Public `/v1` resource routes use organization API keys. Send the key in the
+`Authorization` header on every request:
 
 ```http
 Authorization: Bearer $DARI_API_KEY
 ```
 
-Read [Authentication](/authentication) for the full auth guide.
+Human org-management flows use browser login in `dari`, backed by Supabase
+Auth. Read [Authentication](/authentication) for the full auth guide.
 
 ## Core resources
 

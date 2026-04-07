@@ -160,7 +160,7 @@ async def lookup_agent_for_principal(
     agent = await get_agent(session, agent_id=agent_id)
     if agent is None:
         return AccessLookup(exists=False, record=None)
-    if agent.owner_principal_id != principal_id:
+    if agent.organization_id != principal_id:
         return AccessLookup(exists=True, record=None)
     return AccessLookup(exists=True, record=agent)
 
@@ -181,8 +181,8 @@ async def lookup_session_for_principal(
     if loaded is None:
         return AccessLookup(exists=False, record=None)
 
-    record, agent = loaded
-    if agent.owner_principal_id != principal_id:
+    record, _agent = loaded
+    if record.organization_id != principal_id:
         return AccessLookup(exists=True, record=None)
     return AccessLookup(exists=True, record=record)
 
@@ -200,7 +200,7 @@ async def lookup_source_snapshot_for_principal(
     )
     if snapshot is None:
         return AccessLookup(exists=False, record=None)
-    if snapshot.created_by_principal_id != principal_id:
+    if snapshot.organization_id != principal_id:
         return AccessLookup(exists=True, record=None)
     return AccessLookup(exists=True, record=snapshot)
 

@@ -46,6 +46,18 @@ variable "cloud_run_max_instances" {
   default     = 2
 }
 
+variable "supabase_url" {
+  description = "Supabase project URL for the dev API service."
+  type        = string
+  default     = "https://yfvkbiteydpnffwozqhe.supabase.co"
+}
+
+variable "supabase_publishable_key" {
+  description = "Supabase publishable key for the dev API service."
+  type        = string
+  default     = "sb_publishable_7jjhnXR4l2hBJKyCQkGs3g_Tb0AR71p"
+}
+
 variable "worker_cluster_name" {
   description = "GKE Autopilot cluster name for dev workers."
   type        = string

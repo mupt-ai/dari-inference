@@ -45,6 +45,7 @@ class SessionService:
         created_at = datetime.now(tz=UTC)
         created = Session(
             id=generate_prefixed_id("sess"),
+            organization_id=principal_id,
             agent_id=agent.id,
             version_id=agent.active_version_id,
             last_message_id=None,
@@ -88,7 +89,7 @@ class SessionService:
         if not lookup.exists:
             raise AgentNotFoundError(f"Unknown agent {agent_id!r}.")
         raise AgentAccessError(
-            f"Principal {principal_id!r} cannot access agent {agent_id!r}."
+            f"Organization {principal_id!r} cannot access agent {agent_id!r}."
         )
 
     async def require_accessible_session(
@@ -108,7 +109,7 @@ class SessionService:
         if not lookup.exists:
             raise SessionNotFoundError(f"Unknown session {session_id!r}.")
         raise SessionAccessError(
-            f"Principal {principal_id!r} cannot access session {session_id!r}."
+            f"Organization {principal_id!r} cannot access session {session_id!r}."
         )
 
     @staticmethod

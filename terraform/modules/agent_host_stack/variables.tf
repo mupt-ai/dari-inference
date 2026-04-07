@@ -88,6 +88,18 @@ variable "worker_services_cidr" {
   type        = string
 }
 
+variable "supabase_url" {
+  description = "Optional Supabase project URL exposed to the API service."
+  type        = string
+  default     = null
+}
+
+variable "supabase_publishable_key" {
+  description = "Optional Supabase publishable key exposed to the API service."
+  type        = string
+  default     = null
+}
+
 variable "temporal_address" {
   description = "Temporal gRPC endpoint for runtime clients."
   type        = string

@@ -43,6 +43,8 @@ module "agent_host_stack" {
   worker_cluster_name                = var.worker_cluster_name
   worker_pods_cidr                   = "10.23.0.0/16"
   worker_services_cidr               = "10.24.0.0/20"
+  supabase_publishable_key           = var.supabase_publishable_key
+  supabase_url                       = var.supabase_url
   secret_names = concat(
     ["OPENAI_API_KEY", "INTERNAL_API_TOKEN"],
     var.temporal_namespace_api_key_auth ? ["TEMPORAL_API_KEY"] : [],

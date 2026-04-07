@@ -26,6 +26,7 @@ from agent_host.contracts import (
 from app.constants import PUBLIC_API_PREFIX
 from app.dependencies import (
     get_agent_publishing_service,
+    get_api_key_id,
     get_db_session,
     get_principal_id,
     get_session_service,
@@ -46,6 +47,7 @@ async def create_agent(
     payload: CreateAgentPayload,
     session: AsyncSession = Depends(get_db_session),
     principal_id: str = Depends(get_principal_id),
+    api_key_id: str = Depends(get_api_key_id),
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> CreateAgentResponseBody:
     """Create an agent and its initial active version."""
@@ -59,6 +61,7 @@ async def create_agent(
                 runtime_metadata=payload.runtime_metadata,
             ),
             principal_id=principal_id,
+            api_key_id=api_key_id,
         )
     except SourceSnapshotNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -87,6 +90,7 @@ async def publish_agent_version(
     payload: PublishAgentVersionPayload,
     session: AsyncSession = Depends(get_db_session),
     principal_id: str = Depends(get_principal_id),
+    api_key_id: str = Depends(get_api_key_id),
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> PublishAgentVersionResponseBody:
     """Publish a new immutable version for an existing agent."""
@@ -100,6 +104,7 @@ async def publish_agent_version(
                 runtime_metadata=payload.runtime_metadata,
             ),
             principal_id=principal_id,
+            api_key_id=api_key_id,
         )
     except AgentNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
