@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "services/worker/**"
+      - "services/cli/dari_cli/**"
       - "libs/**"
       - "deploy/helm/**"
       - "pyproject.toml"
@@ -55,10 +56,13 @@ jobs:
       WORKER_IMAGE_NAME: agent-host-worker
       HELM_RELEASE_NAME: agent-host-worker
       KUBE_NAMESPACE: agent-host
+      WORKER_SOURCE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ env.WORKER_SOURCE_SHA }}
 
       - name: Select environment configuration
         run: |
@@ -116,11 +120,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          if ! terraform output -json > outputs.json 2>/dev/null; then
-            echo "SKIP_DEPLOY=true" >> "$GITHUB_ENV"
-            echo "Worker deployment skipped because Terraform outputs are not available yet." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
+          terraform output -json > outputs.json
 
           python - <<'PY' > resolved.env
           import json
@@ -133,6 +133,7 @@ jobs:
               "WORKER_GCP_SERVICE_ACCOUNT": "worker_runtime_service_account_email",
               "TEMPORAL_ADDRESS": "temporal_grpc_endpoint",
               "TEMPORAL_NAMESPACE": "temporal_namespace_id",
+              "TEMPORAL_TASK_QUEUE": "temporal_task_queue",
           }
 
           missing = [
@@ -167,14 +168,14 @@ jobs:
 
           docker build \
             -f services/worker/Dockerfile \
-            -t "${worker_image_repo}:${GITHUB_SHA}" \
+            -t "${worker_image_repo}:${WORKER_SOURCE_SHA}" \
             -t "${worker_image_repo}:latest" \
             .
 
           docker push --all-tags "${worker_image_repo}"
 
           echo "WORKER_IMAGE_REPOSITORY=${worker_image_repo}" >> "$GITHUB_ENV"
-          echo "WORKER_IMAGE_TAG=${GITHUB_SHA}" >> "$GITHUB_ENV"
+          echo "WORKER_IMAGE_TAG=${WORKER_SOURCE_SHA}" >> "$GITHUB_ENV"
 
       - name: Set up kubectl
         if: env.SKIP_DEPLOY != 'true'
@@ -203,7 +204,7 @@ jobs:
             --set-string serviceAccount.gcpServiceAccountEmail="${WORKER_GCP_SERVICE_ACCOUNT}" \
             --set-string temporal.address="${TEMPORAL_ADDRESS}" \
             --set-string temporal.namespace="${TEMPORAL_NAMESPACE}" \
-            --set-string temporal.taskQueue="dari-sessions-${APP_ENV}" \
+            --set-string temporal.taskQueue="${TEMPORAL_TASK_QUEUE}" \
             --set-string temporal.apiKeySecret.projectId="${GCP_PROJECT_ID}" \
             >/dev/null
 
@@ -220,7 +221,7 @@ jobs:
             --set-string serviceAccount.gcpServiceAccountEmail="${WORKER_GCP_SERVICE_ACCOUNT}" \
             --set-string temporal.address="${TEMPORAL_ADDRESS}" \
             --set-string temporal.namespace="${TEMPORAL_NAMESPACE}" \
-            --set-string temporal.taskQueue="dari-sessions-${APP_ENV}" \
+            --set-string temporal.taskQueue="${TEMPORAL_TASK_QUEUE}" \
             --set-string temporal.apiKeySecret.projectId="${GCP_PROJECT_ID}"
 
       - name: Wait for worker rollout

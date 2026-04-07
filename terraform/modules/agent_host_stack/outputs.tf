@@ -101,6 +101,11 @@ output "worker_runtime_service_account_email" {
   value       = google_service_account.worker_runtime.email
 }
 
+output "temporal_task_queue" {
+  description = "Temporal task queue used by runtime services."
+  value       = local.temporal_task_queue
+}
+
 output "secret_names" {
   description = "Secret Manager secret container names created by the stack."
   value = sort(concat(
