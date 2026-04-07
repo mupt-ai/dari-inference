@@ -27,10 +27,10 @@ _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
 def slugify_name(value: str) -> str:
     """Build a stable URL-safe slug from a human-entered name."""
-    normalized = (
-        unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii")
-    )
-    slug = _NON_ALNUM_RE.sub("-", normalized.strip().lower()).strip("-")
+    normalized = unicodedata.normalize("NFKD", value)
+    ascii_text = normalized.encode("ascii", "ignore").decode("ascii")
+    slug_source = ascii_text.strip().lower()
+    slug = _NON_ALNUM_RE.sub("-", slug_source).strip("-")
     if not slug:
         raise ValueError("Organization name must contain at least one letter or digit.")
     return slug
