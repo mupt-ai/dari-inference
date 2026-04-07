@@ -72,6 +72,8 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: dari-sessions-dev
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
       WATCHFILES_FORCE_POLLING: "true"
     ports:
       - "127.0.0.1:${API_HOST_PORT:-}:8080"

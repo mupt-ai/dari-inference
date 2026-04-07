@@ -7,7 +7,13 @@ def test_metadata_export_matches_declarative_base() -> None:
         "agents",
         "files",
         "messages",
+        "message_events",
+        "organization_api_keys",
+        "organization_invitations",
+        "organization_memberships",
+        "organizations",
         "sessions",
         "source_snapshots",
+        "users",
         "versions",
     }

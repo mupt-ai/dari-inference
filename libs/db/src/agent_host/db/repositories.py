@@ -1,0 +1,269 @@
+"""Query helpers for shared application services."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Generic, TypeVar
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from agent_host.domain import SourceSnapshotStatus
+
+from .models import Agent, Message, Session, SourceSnapshot, Version
+
+RecordT = TypeVar("RecordT")
+
+
+@dataclass(frozen=True, slots=True)
+class AccessLookup(Generic[RecordT]):
+    """Distinguish between missing rows and inaccessible rows."""
+
+    exists: bool
+    record: RecordT | None
+
+
+async def get_agent_by_id(session: AsyncSession, agent_id: str) -> Agent | None:
+    """Load one agent by primary key."""
+    return await session.get(Agent, agent_id)
+
+
+async def get_agent(session: AsyncSession, *, agent_id: str) -> Agent | None:
+    """Load one agent by primary key."""
+    return await get_agent_by_id(session, agent_id)
+
+
+async def get_version_by_id(session: AsyncSession, version_id: str) -> Version | None:
+    """Load one version by primary key."""
+    return await session.get(Version, version_id)
+
+
+async def get_version(session: AsyncSession, *, version_id: str) -> Version | None:
+    """Load one version by primary key."""
+    return await get_version_by_id(session, version_id)
+
+
+async def get_source_snapshot_by_id(
+    session: AsyncSession,
+    source_snapshot_id: str,
+) -> SourceSnapshot | None:
+    """Load one source snapshot by primary key."""
+    return await session.get(SourceSnapshot, source_snapshot_id)
+
+
+async def get_source_snapshot(
+    session: AsyncSession,
+    *,
+    source_snapshot_id: str,
+) -> SourceSnapshot | None:
+    """Load one source snapshot by primary key."""
+    return await get_source_snapshot_by_id(session, source_snapshot_id)
+
+
+async def get_session_with_agent_by_id(
+    session: AsyncSession,
+    session_id: str,
+    *,
+    for_update: bool = False,
+) -> tuple[Session, Agent] | None:
+    """Load a session together with its owning agent."""
+    statement = (
+        select(Session, Agent)
+        .join(Agent, Agent.id == Session.agent_id)
+        .where(Session.id == session_id)
+    )
+    if for_update:
+        statement = statement.with_for_update()
+
+    result = await session.execute(statement)
+    row = result.one_or_none()
+    if row is None:
+        return None
+    return row[0], row[1]
+
+
+async def get_session(
+    session: AsyncSession,
+    *,
+    session_id: str,
+    lock_for_update: bool = False,
+) -> Session | None:
+    """Load one session by primary key."""
+    loaded = await get_session_with_agent_by_id(
+        session,
+        session_id,
+        for_update=lock_for_update,
+    )
+    if loaded is None:
+        return None
+    record, _agent = loaded
+    return record
+
+
+async def get_message_by_session_and_id(
+    session: AsyncSession,
+    *,
+    session_id: str,
+    message_id: str,
+    for_update: bool = False,
+) -> Message | None:
+    """Load one message scoped to a session."""
+    statement = select(Message).where(
+        Message.id == message_id,
+        Message.session_id == session_id,
+    )
+    if for_update:
+        statement = statement.with_for_update()
+
+    result = await session.execute(statement)
+    return result.scalar_one_or_none()
+
+
+async def get_message(
+    session: AsyncSession,
+    *,
+    session_id: str,
+    message_id: str,
+    lock_for_update: bool = False,
+) -> Message | None:
+    """Load one message scoped to a session."""
+    return await get_message_by_session_and_id(
+        session,
+        session_id=session_id,
+        message_id=message_id,
+        for_update=lock_for_update,
+    )
+
+
+async def get_next_message_sequence_number(
+    session: AsyncSession,
+    *,
+    session_id: str,
+) -> int:
+    """Return the next sequence number for a message in a session."""
+    current_max = await session.scalar(
+        select(func.max(Message.sequence_number)).where(
+            Message.session_id == session_id
+        )
+    )
+    return 1 if current_max is None else int(current_max) + 1
+
+
+async def lookup_agent_for_principal(
+    session: AsyncSession,
+    *,
+    agent_id: str,
+    principal_id: str,
+) -> AccessLookup[Agent]:
+    """Load an agent and report whether it exists but is inaccessible."""
+    agent = await get_agent(session, agent_id=agent_id)
+    if agent is None:
+        return AccessLookup(exists=False, record=None)
+    if agent.organization_id != principal_id:
+        return AccessLookup(exists=True, record=None)
+    return AccessLookup(exists=True, record=agent)
+
+
+async def lookup_session_for_principal(
+    session: AsyncSession,
+    *,
+    session_id: str,
+    principal_id: str,
+    lock_for_update: bool = False,
+) -> AccessLookup[Session]:
+    """Load a session and report whether it exists but is inaccessible."""
+    loaded = await get_session_with_agent_by_id(
+        session,
+        session_id,
+        for_update=lock_for_update,
+    )
+    if loaded is None:
+        return AccessLookup(exists=False, record=None)
+
+    record, _agent = loaded
+    if record.organization_id != principal_id:
+        return AccessLookup(exists=True, record=None)
+    return AccessLookup(exists=True, record=record)
+
+
+async def lookup_source_snapshot_for_principal(
+    session: AsyncSession,
+    *,
+    source_snapshot_id: str,
+    principal_id: str,
+) -> AccessLookup[SourceSnapshot]:
+    """Load a source snapshot and report whether it exists but is inaccessible."""
+    snapshot = await get_source_snapshot(
+        session,
+        source_snapshot_id=source_snapshot_id,
+    )
+    if snapshot is None:
+        return AccessLookup(exists=False, record=None)
+    if snapshot.organization_id != principal_id:
+        return AccessLookup(exists=True, record=None)
+    return AccessLookup(exists=True, record=snapshot)
+
+
+async def get_first_version_id_for_source_snapshot(
+    session: AsyncSession,
+    *,
+    source_snapshot_id: str,
+) -> str | None:
+    """Return one version ID that references the given source snapshot."""
+    return await session.scalar(
+        select(Version.id)
+        .where(Version.source_snapshot_id == source_snapshot_id)
+        .limit(1)
+    )
+
+
+async def get_referencing_version_id_for_source_snapshot(
+    session: AsyncSession,
+    *,
+    source_snapshot_id: str,
+) -> str | None:
+    """Return one version ID that references the given source snapshot."""
+    return await get_first_version_id_for_source_snapshot(
+        session,
+        source_snapshot_id=source_snapshot_id,
+    )
+
+
+async def list_unreferenced_expired_source_snapshots(
+    session: AsyncSession,
+    *,
+    older_than: datetime,
+) -> list[SourceSnapshot]:
+    """List unreferenced pending or failed snapshots older than a cutoff."""
+    statement = (
+        select(SourceSnapshot)
+        .outerjoin(
+            Version,
+            Version.source_snapshot_id == SourceSnapshot.id,
+        )
+        .where(
+            SourceSnapshot.status.in_(
+                [
+                    SourceSnapshotStatus.PENDING_UPLOAD,
+                    SourceSnapshotStatus.FAILED,
+                ]
+            ),
+            SourceSnapshot.created_at < older_than,
+            Version.id.is_(None),
+        )
+    )
+    result = await session.execute(statement)
+    return list(result.scalars())
+
+
+async def list_expired_unreferenced_source_snapshots(
+    session: AsyncSession,
+    *,
+    older_than: datetime,
+) -> list[SourceSnapshot]:
+    """List unreferenced pending or failed snapshots older than a cutoff."""
+    return await list_unreferenced_expired_source_snapshots(
+        session,
+        older_than=older_than,
+    )

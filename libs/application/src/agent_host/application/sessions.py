@@ -7,7 +7,12 @@ from datetime import UTC, datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import SessionResponse
-from agent_host.db import Agent, Session
+from agent_host.db import (
+    Agent,
+    Session,
+    lookup_agent_for_principal,
+    lookup_session_for_principal,
+)
 from agent_host.domain import MessageStatus, generate_prefixed_id
 
 from .errors import (
@@ -40,6 +45,7 @@ class SessionService:
         created_at = datetime.now(tz=UTC)
         created = Session(
             id=generate_prefixed_id("sess"),
+            organization_id=principal_id,
             agent_id=agent.id,
             version_id=agent.active_version_id,
             last_message_id=None,
@@ -73,14 +79,18 @@ class SessionService:
         *,
         principal_id: str,
     ) -> Agent:
-        agent = await session.get(Agent, agent_id)
-        if agent is None:
+        lookup = await lookup_agent_for_principal(
+            session,
+            agent_id=agent_id,
+            principal_id=principal_id,
+        )
+        if lookup.record is not None:
+            return lookup.record
+        if not lookup.exists:
             raise AgentNotFoundError(f"Unknown agent {agent_id!r}.")
-        if agent.owner_principal_id != principal_id:
-            raise AgentAccessError(
-                f"Principal {principal_id!r} cannot access agent {agent_id!r}."
-            )
-        return agent
+        raise AgentAccessError(
+            f"Organization {principal_id!r} cannot access agent {agent_id!r}."
+        )
 
     async def require_accessible_session(
         self,
@@ -89,21 +99,18 @@ class SessionService:
         *,
         principal_id: str,
     ) -> Session:
-        record = await session.get(Session, session_id)
-        if record is None:
+        lookup = await lookup_session_for_principal(
+            session,
+            session_id=session_id,
+            principal_id=principal_id,
+        )
+        if lookup.record is not None:
+            return lookup.record
+        if not lookup.exists:
             raise SessionNotFoundError(f"Unknown session {session_id!r}.")
-
-        try:
-            await self.require_accessible_agent(
-                session,
-                record.agent_id,
-                principal_id=principal_id,
-            )
-        except AgentAccessError as exc:
-            raise SessionAccessError(
-                f"Principal {principal_id!r} cannot access session {session_id!r}."
-            ) from exc
-        return record
+        raise SessionAccessError(
+            f"Organization {principal_id!r} cannot access session {session_id!r}."
+        )
 
     @staticmethod
     def _build_response(record: Session) -> SessionResponse:

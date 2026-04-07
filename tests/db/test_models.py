@@ -6,8 +6,14 @@ from agent_host.db import (
     File,
     MESSAGE_STATUS_VALUES,
     Message,
+    MessageEvent,
+    Organization,
+    OrganizationApiKey,
+    OrganizationInvitation,
+    OrganizationMembership,
     Session,
     SourceSnapshot,
+    User,
     Version,
     metadata,
 )
@@ -18,8 +24,18 @@ def test_models_are_registered_with_metadata() -> None:
     assert Agent.__table__ is metadata.tables["agents"]
     assert File.__table__ is metadata.tables["files"]
     assert Message.__table__ is metadata.tables["messages"]
+    assert MessageEvent.__table__ is metadata.tables["message_events"]
+    assert Organization.__table__ is metadata.tables["organizations"]
+    assert OrganizationApiKey.__table__ is metadata.tables["organization_api_keys"]
+    assert (
+        OrganizationInvitation.__table__ is metadata.tables["organization_invitations"]
+    )
+    assert (
+        OrganizationMembership.__table__ is metadata.tables["organization_memberships"]
+    )
     assert Session.__table__ is metadata.tables["sessions"]
     assert SourceSnapshot.__table__ is metadata.tables["source_snapshots"]
+    assert User.__table__ is metadata.tables["users"]
     assert Version.__table__ is metadata.tables["versions"]
 
 
@@ -38,11 +54,12 @@ def test_version_model_tracks_snapshot_and_runtime_metadata() -> None:
         "source_bundle_key",
         "source_metadata",
         "runtime_metadata_json",
-        "created_by_principal_id",
+        "created_by_api_key_id",
         "created_at",
     } <= set(table.c.keys())
     assert {index.name for index in table.indexes} == {
         "ix_versions_agent_id",
+        "ix_versions_created_by_api_key_id",
         "ix_versions_source_snapshot_id",
     }
     assert isinstance(table.c.manifest_json.type, JSONB)
@@ -55,7 +72,11 @@ def test_version_model_tracks_snapshot_and_runtime_metadata() -> None:
         for element in constraint.elements
     }
 
-    assert foreign_key_targets == {"agents.id", "source_snapshots.id"}
+    assert foreign_key_targets == {
+        "agents.id",
+        "organization_api_keys.id",
+        "source_snapshots.id",
+    }
 
 
 def test_source_snapshot_table_has_expected_indexes() -> None:
@@ -64,6 +85,7 @@ def test_source_snapshot_table_has_expected_indexes() -> None:
     assert {
         "id",
         "status",
+        "organization_id",
         "storage_provider",
         "bucket",
         "object_key",
@@ -78,14 +100,15 @@ def test_source_snapshot_table_has_expected_indexes() -> None:
         "ci_run_id",
         "ci_run_url",
         "metadata_json",
-        "created_by_principal_id",
+        "created_by_api_key_id",
         "failure_reason",
         "created_at",
         "uploaded_at",
         "verified_at",
     } == set(table.c.keys())
     assert {index.name for index in table.indexes} == {
-        "ix_source_snapshots_created_by_principal_id",
+        "ix_source_snapshots_created_by_api_key_id",
+        "ix_source_snapshots_organization_id",
         "ix_source_snapshots_status",
     }
 
@@ -93,12 +116,17 @@ def test_source_snapshot_table_has_expected_indexes() -> None:
 def test_session_model_tracks_last_message_summary() -> None:
     table = Session.__table__
 
-    assert {"agent_id", "version_id", "last_message_id", "last_message_status"} <= set(
-        table.c.keys()
-    )
+    assert {
+        "organization_id",
+        "agent_id",
+        "version_id",
+        "last_message_id",
+        "last_message_status",
+    } <= set(table.c.keys())
     assert {index.name for index in table.indexes} == {
         "ix_sessions_agent_id",
         "ix_sessions_last_message_id",
+        "ix_sessions_organization_id",
         "ix_sessions_version_id",
     }
 
@@ -147,8 +175,13 @@ def test_file_model_tracks_uploaded_file_metadata() -> None:
         "filename",
         "size_bytes",
         "content_type",
+        "bucket",
         "storage_key",
+        "created_by_principal_id",
         "created_at",
+    }
+    assert {index.name for index in table.indexes} == {
+        "ix_files_created_by_principal_id"
     }
 
     constraints = {
@@ -160,21 +193,124 @@ def test_file_model_tracks_uploaded_file_metadata() -> None:
     assert "size_bytes >= 0" in constraints["ck_files_size_bytes_non_negative"]
 
 
-def test_agent_model_exposes_owner_and_active_version_relationship() -> None:
+def test_message_event_model_tracks_ordered_message_events() -> None:
+    table = MessageEvent.__table__
+
+    assert set(table.c.keys()) == {
+        "message_id",
+        "sequence_number",
+        "session_id",
+        "event_type",
+        "data",
+        "created_at",
+    }
+    assert isinstance(table.c.data.type, JSONB)
+    assert {column.name for column in table.primary_key.columns} == {
+        "message_id",
+        "sequence_number",
+    }
+    assert {index.name for index in table.indexes} == {"ix_message_events_session_id"}
+
+    constraints = {
+        constraint.name: str(constraint.sqltext)
+        for constraint in table.constraints
+        if isinstance(constraint, CheckConstraint)
+    }
+    assert (
+        "sequence_number >= 1"
+        in constraints["ck_message_events_sequence_number_positive"]
+    )
+
+
+def test_agent_model_exposes_organization_and_active_version_relationship() -> None:
     table = Agent.__table__
 
     assert {
         "id",
         "name",
-        "owner_principal_id",
+        "organization_id",
         "active_version_id",
         "created_at",
     } == set(table.c.keys())
-    assert {index.name for index in table.indexes} == {"ix_agents_owner_principal_id"}
+    assert {index.name for index in table.indexes} == {"ix_agents_organization_id"}
     foreign_key_targets = {
         element.target_fullname
         for constraint in table.foreign_key_constraints
         for element in constraint.elements
     }
 
-    assert foreign_key_targets == {"versions.id"}
+    assert foreign_key_targets == {"organizations.id", "versions.id"}
+
+
+def test_organization_tables_track_memberships_invitations_and_api_keys() -> None:
+    organization_table = Organization.__table__
+    membership_table = OrganizationMembership.__table__
+    invitation_table = OrganizationInvitation.__table__
+    api_key_table = OrganizationApiKey.__table__
+    user_table = User.__table__
+
+    assert {"id", "supabase_user_id", "email", "display_name", "created_at"} == set(
+        user_table.c.keys()
+    )
+    assert {index.name for index in user_table.indexes} == {"ix_users_email"}
+    assert user_table.c.supabase_user_id.unique is True
+
+    assert {
+        "id",
+        "name",
+        "slug",
+        "created_by_user_id",
+        "personal_owner_user_id",
+        "created_at",
+    } == set(organization_table.c.keys())
+    assert {
+        "ix_organizations_created_by_user_id",
+        "ix_organizations_slug",
+    } <= {index.name for index in organization_table.indexes}
+
+    assert {"organization_id", "user_id", "role", "created_at"} == set(
+        membership_table.c.keys()
+    )
+    assert {
+        constraint.name
+        for constraint in membership_table.constraints
+        if getattr(constraint, "name", None)
+    } >= {"uq_organization_memberships_organization_id_user_id"}
+
+    assert {
+        "id",
+        "organization_id",
+        "email",
+        "role",
+        "invited_by_user_id",
+        "created_at",
+        "accepted_at",
+        "revoked_at",
+    } == set(invitation_table.c.keys())
+    assert {index.name for index in invitation_table.indexes} == {
+        "ix_organization_invitations_invited_by_user_id",
+        "ix_organization_invitations_organization_id",
+        "ix_organization_invitations_organization_id_email",
+    }
+
+    assert {
+        "id",
+        "organization_id",
+        "label",
+        "key_prefix",
+        "key_hash",
+        "key_kind",
+        "created_by_user_id",
+        "created_for_user_id",
+        "device_name",
+        "last_used_at",
+        "expires_at",
+        "revoked_at",
+        "created_at",
+    } == set(api_key_table.c.keys())
+    assert {
+        "ix_organization_api_keys_created_by_user_id",
+        "ix_organization_api_keys_created_for_user_id",
+        "ix_organization_api_keys_organization_id",
+        "ix_organization_api_keys_organization_id_created_at",
+    } <= {index.name for index in api_key_table.indexes}

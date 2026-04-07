@@ -6,6 +6,8 @@ description: "Upload a file for later message use"
 
 Uploads a file that can later be referenced from message parts by `file_id`.
 
+Deployments enforce a maximum upload size. Larger uploads return `413`.
+
 ## Headers
 
 <ParamField header="Authorization" type="string" required>
@@ -29,7 +31,7 @@ Uploads a file that can later be referenced from message parts by `file_id`.
 </ResponseField>
 
 <ResponseField name="filename" type="string">
-  Original filename.
+  Normalized leaf filename from the upload. Path components are stripped.
 </ResponseField>
 
 <ResponseField name="size_bytes" type="integer">

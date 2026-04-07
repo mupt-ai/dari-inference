@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 import hashlib
 import re
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
@@ -15,7 +14,12 @@ from agent_host.contracts import (
     CreateSourceSnapshotResponse,
     FinalizeSourceSnapshotResponse,
 )
-from agent_host.db import SourceSnapshot, Version
+from agent_host.db import (
+    SourceSnapshot,
+    get_referencing_version_id_for_source_snapshot,
+    list_expired_unreferenced_source_snapshots,
+    lookup_source_snapshot_for_principal,
+)
 from agent_host.domain import (
     ArchiveFormat,
     SourceSnapshotAuditMetadata,
@@ -117,6 +121,7 @@ class SourceSnapshotService:
         request: CreateSourceSnapshotRequest,
         *,
         principal_id: str,
+        api_key_id: str | None = None,
     ) -> CreateSourceSnapshotResponse:
         """Reserve storage for a future source snapshot upload."""
         self._validate_create_request(request)
@@ -124,6 +129,7 @@ class SourceSnapshotService:
             session,
             request,
             principal_id=principal_id,
+            api_key_id=api_key_id,
         )
 
         signed_upload = await self._object_store.create_signed_upload(
@@ -151,6 +157,7 @@ class SourceSnapshotService:
         *,
         archive_bytes: bytes,
         principal_id: str,
+        api_key_id: str | None = None,
     ) -> FinalizeSourceSnapshotResponse:
         """Persist inline archive bytes and mark the snapshot ready."""
         self._validate_create_request(request)
@@ -158,6 +165,7 @@ class SourceSnapshotService:
             session,
             request,
             principal_id=principal_id,
+            api_key_id=api_key_id,
         )
         await session.commit()
         await self._object_store.write_object(
@@ -180,16 +188,11 @@ class SourceSnapshotService:
         principal_id: str,
     ) -> FinalizeSourceSnapshotResponse:
         """Verify the uploaded object and mark the snapshot ready or failed."""
-        snapshot = await session.get(SourceSnapshot, source_snapshot_id)
-        if snapshot is None:
-            raise SourceSnapshotNotFoundError(
-                f"Unknown source snapshot {source_snapshot_id!r}."
-            )
-        if snapshot.created_by_principal_id != principal_id:
-            raise SourceSnapshotAccessError(
-                f"Principal {principal_id!r} cannot access snapshot "
-                f"{source_snapshot_id!r}."
-            )
+        snapshot = await self.get_source_snapshot(
+            session,
+            source_snapshot_id,
+            principal_id=principal_id,
+        )
         if snapshot.status is SourceSnapshotStatus.READY:
             return FinalizeSourceSnapshotResponse(
                 source_snapshot_id=snapshot.id, status=snapshot.status
@@ -257,25 +260,10 @@ class SourceSnapshotService:
         self, session: AsyncSession, *, older_than: datetime
     ) -> list[str]:
         """Delete unreferenced pending or failed snapshots older than a cutoff."""
-        statement = (
-            select(SourceSnapshot)
-            .outerjoin(
-                Version,
-                Version.source_snapshot_id == SourceSnapshot.id,
-            )
-            .where(
-                SourceSnapshot.status.in_(
-                    [
-                        SourceSnapshotStatus.PENDING_UPLOAD,
-                        SourceSnapshotStatus.FAILED,
-                    ]
-                ),
-                SourceSnapshot.created_at < older_than,
-                Version.id.is_(None),
-            )
+        expired_snapshots = await list_expired_unreferenced_source_snapshots(
+            session,
+            older_than=older_than,
         )
-        result = await session.execute(statement)
-        expired_snapshots = list(result.scalars())
         deleted_ids: list[str] = []
         for snapshot in expired_snapshots:
             await self._object_store.delete_object(
@@ -301,8 +289,9 @@ class SourceSnapshotService:
             principal_id=principal_id,
         )
 
-        referenced_version_id = await session.scalar(
-            select(Version.id).where(Version.source_snapshot_id == snapshot.id).limit(1)
+        referenced_version_id = await get_referencing_version_id_for_source_snapshot(
+            session,
+            source_snapshot_id=snapshot.id,
         )
         if referenced_version_id is not None:
             raise SourceSnapshotInUseError(
@@ -325,21 +314,21 @@ class SourceSnapshotService:
         principal_id: str,
     ) -> SourceSnapshot:
         """Load a snapshot and enforce principal ownership."""
-        statement = select(SourceSnapshot).where(
-            SourceSnapshot.id == source_snapshot_id
+        lookup = await lookup_source_snapshot_for_principal(
+            session,
+            source_snapshot_id=source_snapshot_id,
+            principal_id=principal_id,
         )
-        result = await session.execute(statement)
-        snapshot = result.scalar_one_or_none()
-        if snapshot is None:
+        if lookup.record is None and not lookup.exists:
             raise SourceSnapshotNotFoundError(
                 f"Unknown source snapshot {source_snapshot_id!r}."
             )
-        if snapshot.created_by_principal_id != principal_id:
+        if lookup.record is None:
             raise SourceSnapshotAccessError(
-                f"Principal {principal_id!r} cannot access snapshot "
+                f"Organization {principal_id!r} cannot access snapshot "
                 f"{source_snapshot_id!r}."
             )
-        return snapshot
+        return lookup.record
 
     @staticmethod
     def _validate_create_request(request: CreateSourceSnapshotRequest) -> None:
@@ -358,10 +347,12 @@ class SourceSnapshotService:
         request: CreateSourceSnapshotRequest,
         *,
         principal_id: str,
+        api_key_id: str | None = None,
     ) -> SourceSnapshot:
         source_snapshot_id = generate_prefixed_id("src")
         snapshot = SourceSnapshot(
             id=source_snapshot_id,
+            organization_id=principal_id,
             status=SourceSnapshotStatus.PENDING_UPLOAD,
             storage_provider=StorageProvider.GCS,
             bucket=self._bucket,
@@ -379,7 +370,7 @@ class SourceSnapshotService:
             ci_run_id=request.audit_metadata.ci_run_id,
             ci_run_url=request.audit_metadata.ci_run_url,
             metadata_json=request.metadata,
-            created_by_principal_id=principal_id,
+            created_by_api_key_id=api_key_id,
         )
         session.add(snapshot)
         await session.flush()

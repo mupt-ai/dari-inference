@@ -1,12 +1,15 @@
 """Cross-boundary contract types."""
 
+from .auth_api import AuthConfigResponseBody
 from .agents_api import (
     CreateAgentPayload,
     CreateAgentResponseBody,
     PublishAgentVersionPayload,
     PublishAgentVersionResponseBody,
 )
-from .messages import MessageResponse
+from .files import UploadedFileResponse
+from .files_api import UploadedFileResponseBody
+from .messages import MessageEventRecord, MessageResponse
 from .messages_api import (
     CreateMessagePayload,
     FileMessagePart,
@@ -23,6 +26,34 @@ from .publishing import (
     PublishAgentVersionRequest,
     PublishAgentVersionResponse,
     PublishInlineAgentVersionRequest,
+)
+from .organizations import (
+    BootstrapUserRequest,
+    BootstrapUserResponse,
+    CreateOrganizationApiKeyRequest,
+    CreateOrganizationRequest,
+    EnsureManagedCliApiKeyRequest,
+    InviteOrganizationMemberRequest,
+    IssuedOrganizationApiKey,
+    OrganizationApiKeySummary,
+    OrganizationInvitationSummary,
+    OrganizationMemberSummary,
+    OrganizationSummary,
+)
+from .organizations_api import (
+    BootstrapUserResponseBody,
+    CreateOrganizationApiKeyPayload,
+    CreateOrganizationPayload,
+    EnsureManagedCliApiKeyPayload,
+    InviteOrganizationMemberPayload,
+    IssuedOrganizationApiKeyResponseBody,
+    OrganizationApiKeyResponseBody,
+    OrganizationApiKeysResponseBody,
+    OrganizationInvitationResponseBody,
+    OrganizationMemberResponseBody,
+    OrganizationMembersResponseBody,
+    OrganizationResponseBody,
+    OrganizationsResponseBody,
 )
 from .sessions import SessionResponse
 from .sessions_api import SessionResponseBody
@@ -49,20 +80,48 @@ __all__ = [
     "CreateAgentRequest",
     "CreateAgentResponse",
     "CreateAgentResponseBody",
+    "CreateOrganizationApiKeyPayload",
+    "CreateOrganizationApiKeyRequest",
+    "CreateOrganizationPayload",
+    "CreateOrganizationRequest",
     "CreateInlineAgentRequest",
     "CreateMessagePayload",
+    "UploadedFileResponse",
+    "UploadedFileResponseBody",
     "CreateSourceSnapshotPayload",
     "CreateSourceSnapshotRequest",
     "CreateSourceSnapshotResponse",
     "CreateSourceSnapshotResponseBody",
+    "EnsureManagedCliApiKeyPayload",
+    "EnsureManagedCliApiKeyRequest",
     "FileMessagePart",
     "FinalizeSourceSnapshotResponse",
     "ImageMessagePart",
     "FinalizeSourceSnapshotResponseBody",
     "InlineSourceBundle",
+    "InviteOrganizationMemberPayload",
+    "InviteOrganizationMemberRequest",
+    "IssuedOrganizationApiKey",
+    "IssuedOrganizationApiKeyResponseBody",
     "MessagePart",
+    "MessageEventRecord",
     "MessageResponse",
     "MessageResponseBody",
+    "AuthConfigResponseBody",
+    "BootstrapUserRequest",
+    "BootstrapUserResponse",
+    "BootstrapUserResponseBody",
+    "OrganizationApiKeyResponseBody",
+    "OrganizationApiKeySummary",
+    "OrganizationApiKeysResponseBody",
+    "OrganizationInvitationResponseBody",
+    "OrganizationInvitationSummary",
+    "OrganizationMemberResponseBody",
+    "OrganizationMemberSummary",
+    "OrganizationMembersResponseBody",
+    "OrganizationResponseBody",
+    "OrganizationSummary",
+    "OrganizationsResponseBody",
     "PublishAgentVersionPayload",
     "PublishAgentVersionRequest",
     "PublishAgentVersionResponse",

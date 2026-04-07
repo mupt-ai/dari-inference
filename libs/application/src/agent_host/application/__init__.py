@@ -3,8 +3,14 @@
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
+    FileTooLargeError,
     MessageNotFoundError,
     MessageWaitTimeoutError,
+    OrganizationAccessError,
+    OrganizationApiKeyNotFoundError,
+    OrganizationInvitationError,
+    OrganizationNotFoundError,
+    OrganizationPermissionError,
     SessionAccessError,
     SessionNotFoundError,
     SourceSnapshotFinalizeError,
@@ -13,8 +19,10 @@ from .errors import (
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
 )
+from .files import FileService
 from .inline_publishing import InlineAgentPublishingService
-from .messages import MessageProcessingResult, MessageService
+from .messages import MessageEventSpec, MessageProcessingResult, MessageService
+from .organizations import AuthenticatedOrganizationApiKey, OrganizationService
 from .publishing import AgentPublishingService
 from .source_snapshots import (
     SourceSnapshotService,
@@ -26,11 +34,21 @@ __all__ = [
     "AgentAccessError",
     "AgentNotFoundError",
     "AgentPublishingService",
+    "FileService",
+    "FileTooLargeError",
     "InlineAgentPublishingService",
+    "MessageEventSpec",
     "MessageNotFoundError",
     "MessageProcessingResult",
     "MessageService",
     "MessageWaitTimeoutError",
+    "AuthenticatedOrganizationApiKey",
+    "OrganizationAccessError",
+    "OrganizationApiKeyNotFoundError",
+    "OrganizationInvitationError",
+    "OrganizationNotFoundError",
+    "OrganizationPermissionError",
+    "OrganizationService",
     "SessionAccessError",
     "SessionNotFoundError",
     "SessionService",

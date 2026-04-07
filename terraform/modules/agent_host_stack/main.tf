@@ -44,11 +44,15 @@ locals {
   api_lb_https_rule_name     = "${local.api_lb_prefix}-https-forwarding-rule"
   api_lb_http_rule_name      = "${local.api_lb_prefix}-http-forwarding-rule"
   public_api_base_url        = var.api_hostname == null ? null : "https://${var.api_hostname}"
+  supabase_configured        = var.supabase_url != null && var.supabase_publishable_key != null
   temporal_task_queue        = coalesce(var.temporal_task_queue, "dari-sessions-${var.environment}")
-  temporal_runtime_enabled = (
+  temporal_runtime_configured = (
     var.temporal_address != null
     && var.temporal_namespace != null
-    && (!var.temporal_require_api_key || var.temporal_api_key != null)
+  )
+  temporal_runtime_uses_api_key = (
+    local.temporal_runtime_configured
+    && var.temporal_require_api_key
   )
 
   required_services = toset([
@@ -260,7 +264,7 @@ resource "google_secret_manager_secret_version" "database_password" {
 }
 
 resource "google_secret_manager_secret_version" "temporal_api_key" {
-  count = var.temporal_api_key == null ? 0 : 1
+  count = local.temporal_runtime_uses_api_key ? 1 : 0
 
   secret      = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].id
   secret_data = var.temporal_api_key
@@ -313,6 +317,24 @@ resource "google_cloud_run_v2_service" "api" {
         }
       }
 
+      dynamic "env" {
+        for_each = local.supabase_configured ? [var.supabase_url] : []
+
+        content {
+          name  = "SUPABASE_URL"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.supabase_configured ? [var.supabase_publishable_key] : []
+
+        content {
+          name  = "SUPABASE_PUBLISHABLE_KEY"
+          value = env.value
+        }
+      }
+
       env {
         name  = "DATABASE_HOST"
         value = google_sql_database_instance.postgres.private_ip_address
@@ -345,7 +367,7 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       dynamic "env" {
-        for_each = local.temporal_runtime_enabled ? [var.temporal_address] : []
+        for_each = local.temporal_runtime_configured ? [var.temporal_address] : []
 
         content {
           name  = "TEMPORAL_ADDRESS"
@@ -354,7 +376,7 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       dynamic "env" {
-        for_each = local.temporal_runtime_enabled ? [var.temporal_namespace] : []
+        for_each = local.temporal_runtime_configured ? [var.temporal_namespace] : []
 
         content {
           name  = "TEMPORAL_NAMESPACE"
@@ -363,7 +385,7 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       dynamic "env" {
-        for_each = local.temporal_runtime_enabled ? [local.temporal_task_queue] : []
+        for_each = local.temporal_runtime_configured ? [local.temporal_task_queue] : []
 
         content {
           name  = "TEMPORAL_TASK_QUEUE"
@@ -372,15 +394,15 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       dynamic "env" {
-        for_each = local.temporal_runtime_enabled && var.temporal_api_key != null ? [google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].secret_id] : []
+        for_each = local.temporal_runtime_uses_api_key ? [google_secret_manager_secret_version.temporal_api_key[0]] : []
 
         content {
           name = "TEMPORAL_API_KEY"
 
           value_source {
             secret_key_ref {
-              secret  = env.value
-              version = "latest"
+              secret  = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].secret_id
+              version = env.value.version
             }
           }
         }

@@ -1,0 +1,306 @@
+"""Organization, membership, invitation, and API key routes."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from agent_host.application import (
+    OrganizationAccessError,
+    OrganizationApiKeyNotFoundError,
+    OrganizationInvitationError,
+    OrganizationNotFoundError,
+    OrganizationPermissionError,
+    OrganizationService,
+)
+from agent_host.contracts import (
+    CreateOrganizationApiKeyPayload,
+    CreateOrganizationApiKeyRequest,
+    CreateOrganizationPayload,
+    CreateOrganizationRequest,
+    EnsureManagedCliApiKeyPayload,
+    EnsureManagedCliApiKeyRequest,
+    InviteOrganizationMemberPayload,
+    InviteOrganizationMemberRequest,
+    IssuedOrganizationApiKey,
+    IssuedOrganizationApiKeyResponseBody,
+    OrganizationApiKeyResponseBody,
+    OrganizationApiKeysResponseBody,
+    OrganizationInvitationResponseBody,
+    OrganizationMemberResponseBody,
+    OrganizationMembersResponseBody,
+    OrganizationResponseBody,
+    OrganizationsResponseBody,
+    OrganizationSummary,
+)
+from app.dependencies import (
+    get_current_user_id,
+    get_db_session,
+    get_organization_service,
+)
+
+router = APIRouter(prefix="/organizations", tags=["organizations"])
+
+
+@router.get("", response_model=OrganizationsResponseBody)
+async def list_organizations(
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> OrganizationsResponseBody:
+    """List the organizations visible to the current user."""
+    organizations = await organization_service.list_organizations(session, user_id)
+    return OrganizationsResponseBody(
+        organizations=[_build_organization_response(item) for item in organizations]
+    )
+
+
+@router.post(
+    "",
+    response_model=OrganizationResponseBody,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_organization(
+    payload: CreateOrganizationPayload,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> OrganizationResponseBody:
+    """Create a new organization for the current user."""
+    try:
+        created = await organization_service.create_organization(
+            session,
+            CreateOrganizationRequest(name=payload.name),
+            user_id=user_id,
+        )
+    except (OrganizationAccessError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _build_organization_response(created)
+
+
+@router.get(
+    "/{organization_id}/members",
+    response_model=OrganizationMembersResponseBody,
+)
+async def list_members(
+    organization_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> OrganizationMembersResponseBody:
+    """List members of one accessible organization."""
+    try:
+        members = await organization_service.list_members(
+            session,
+            organization_id,
+            user_id=user_id,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return OrganizationMembersResponseBody(
+        members=[
+            OrganizationMemberResponseBody(
+                user_id=member.user_id,
+                email=member.email,
+                display_name=member.display_name,
+                role=member.role,
+                created_at=member.created_at,
+            )
+            for member in members
+        ]
+    )
+
+
+@router.post(
+    "/{organization_id}/invitations",
+    response_model=OrganizationInvitationResponseBody,
+    status_code=status.HTTP_201_CREATED,
+)
+async def invite_member(
+    organization_id: str,
+    payload: InviteOrganizationMemberPayload,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> OrganizationInvitationResponseBody:
+    """Invite a user to an organization by email."""
+    try:
+        invitation = await organization_service.invite_member(
+            session,
+            organization_id,
+            InviteOrganizationMemberRequest(
+                email=payload.email,
+                role=payload.role,
+            ),
+            user_id=user_id,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except OrganizationPermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except OrganizationInvitationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return OrganizationInvitationResponseBody(
+        id=invitation.id,
+        email=invitation.email,
+        role=invitation.role,
+        created_at=invitation.created_at,
+        accepted_at=invitation.accepted_at,
+        revoked_at=invitation.revoked_at,
+    )
+
+
+@router.get(
+    "/{organization_id}/api-keys",
+    response_model=OrganizationApiKeysResponseBody,
+)
+async def list_api_keys(
+    organization_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> OrganizationApiKeysResponseBody:
+    """List manual and managed org API keys."""
+    try:
+        api_keys = await organization_service.list_api_keys(
+            session,
+            organization_id,
+            user_id=user_id,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return OrganizationApiKeysResponseBody(
+        api_keys=[_build_api_key_response(item) for item in api_keys]
+    )
+
+
+@router.post(
+    "/{organization_id}/api-keys",
+    response_model=IssuedOrganizationApiKeyResponseBody,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_api_key(
+    organization_id: str,
+    payload: CreateOrganizationApiKeyPayload,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> IssuedOrganizationApiKeyResponseBody:
+    """Create a new manual org API key."""
+    try:
+        issued = await organization_service.create_api_key(
+            session,
+            organization_id,
+            CreateOrganizationApiKeyRequest(
+                label=payload.label,
+                expires_at=payload.expires_at,
+            ),
+            user_id=user_id,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _build_issued_api_key_response(issued)
+
+
+@router.delete(
+    "/{organization_id}/api-keys/{api_key_id}",
+    response_model=OrganizationApiKeyResponseBody,
+)
+async def revoke_api_key(
+    organization_id: str,
+    api_key_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> OrganizationApiKeyResponseBody:
+    """Revoke one org API key."""
+    try:
+        revoked = await organization_service.revoke_api_key(
+            session,
+            organization_id,
+            api_key_id,
+            user_id=user_id,
+        )
+    except OrganizationApiKeyNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return _build_api_key_response(revoked)
+
+
+@router.post(
+    "/{organization_id}/managed-cli-key/ensure",
+    response_model=IssuedOrganizationApiKeyResponseBody,
+)
+async def ensure_managed_cli_key(
+    organization_id: str,
+    payload: EnsureManagedCliApiKeyPayload,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> IssuedOrganizationApiKeyResponseBody:
+    """Rotate and return the caller's managed CLI key for one org."""
+    try:
+        issued = await organization_service.ensure_managed_cli_api_key(
+            session,
+            organization_id,
+            EnsureManagedCliApiKeyRequest(device_name=payload.device_name),
+            user_id=user_id,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return _build_issued_api_key_response(issued)
+
+
+def _build_organization_response(item: OrganizationSummary) -> OrganizationResponseBody:
+    return OrganizationResponseBody(
+        id=item.id,
+        name=item.name,
+        slug=item.slug,
+        role=item.role,
+        created_at=item.created_at,
+    )
+
+
+def _build_api_key_response(
+    item,
+) -> OrganizationApiKeyResponseBody:
+    return OrganizationApiKeyResponseBody(
+        id=item.id,
+        label=item.label,
+        key_prefix=item.key_prefix,
+        key_kind=item.key_kind,
+        created_by_user_id=item.created_by_user_id,
+        created_for_user_id=item.created_for_user_id,
+        device_name=item.device_name,
+        created_at=item.created_at,
+        last_used_at=item.last_used_at,
+        expires_at=item.expires_at,
+        revoked_at=item.revoked_at,
+    )
+
+
+def _build_issued_api_key_response(
+    item: IssuedOrganizationApiKey,
+) -> IssuedOrganizationApiKeyResponseBody:
+    response = _build_api_key_response(item.metadata)
+    return IssuedOrganizationApiKeyResponseBody(
+        **response.model_dump(),
+        api_key=item.api_key,
+    )

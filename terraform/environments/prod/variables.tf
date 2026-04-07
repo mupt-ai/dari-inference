@@ -46,6 +46,18 @@ variable "cloud_run_max_instances" {
   default     = 4
 }
 
+variable "supabase_url" {
+  description = "Supabase project URL for the prod API service."
+  type        = string
+  default     = "https://pdyuvupnnnkmxocxvbvt.supabase.co"
+}
+
+variable "supabase_publishable_key" {
+  description = "Supabase publishable key for the prod API service."
+  type        = string
+  default     = "sb_publishable_weKof78q7YflbXcsv9KPZA_-YxjoW55"
+}
+
 variable "api_hostname" {
   description = "Public hostname for the prod API load balancer."
   type        = string
@@ -89,7 +101,7 @@ variable "temporal_namespace_api_key_auth" {
 }
 
 variable "temporal_api_key" {
-  description = "Temporal API key injected into prod runtime services when API key auth is enabled."
+  description = "Legacy bootstrap Temporal Cloud API key input retained for compatibility with existing CI env vars."
   type        = string
   default     = null
   sensitive   = true

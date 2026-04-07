@@ -9,6 +9,7 @@ description = "Dari CLI."
 requires-python = ">=3.12"
 dependencies = [
   "pyyaml>=6.0,<7",
+  "supabase>=2.24,<3",
 ]
 
 [project.scripts]

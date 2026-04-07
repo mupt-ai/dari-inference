@@ -18,6 +18,7 @@ from agent_host.contracts import (
     FinalizeSourceSnapshotResponseBody,
 )
 from app.dependencies import (
+    get_api_key_id,
     get_db_session,
     get_principal_id,
     get_source_snapshot_service,
@@ -35,6 +36,7 @@ async def create_source_snapshot(
     payload: CreateSourceSnapshotPayload,
     session: AsyncSession = Depends(get_db_session),
     principal_id: str = Depends(get_principal_id),
+    api_key_id: str = Depends(get_api_key_id),
     source_snapshot_service: SourceSnapshotService = Depends(
         get_source_snapshot_service
     ),
@@ -49,6 +51,7 @@ async def create_source_snapshot(
                 metadata=payload.metadata,
             ),
             principal_id=principal_id,
+            api_key_id=api_key_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

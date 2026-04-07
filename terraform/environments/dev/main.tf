@@ -40,6 +40,8 @@ module "agent_host_stack" {
   private_service_cidr_prefix_length = 16
   project_id                         = var.project_id
   region                             = var.region
+  supabase_publishable_key           = var.supabase_publishable_key
+  supabase_url                       = var.supabase_url
   secret_names = concat(
     ["OPENAI_API_KEY", "INTERNAL_API_TOKEN"],
     var.temporal_namespace_api_key_auth ? ["TEMPORAL_API_KEY"] : [],
@@ -47,10 +49,11 @@ module "agent_host_stack" {
   temporal_address = try(module.temporal_cloud_namespace[0].grpc_endpoint, null)
   temporal_api_key = (
     var.temporal_namespace_api_key_auth
-    ? var.temporal_api_key
+    ? try(module.temporal_cloud_namespace[0].runtime_api_key_token, null)
     : null
   )
-  temporal_namespace       = try(module.temporal_cloud_namespace[0].name, null)
+  # Temporal Cloud SDK auth expects the fully qualified namespace ID.
+  temporal_namespace       = try(module.temporal_cloud_namespace[0].id, null)
   temporal_require_api_key = var.temporal_namespace_api_key_auth
   temporal_task_queue      = "dari-sessions-${var.environment}"
   vpc_connector_cidr       = "10.11.0.0/28"
