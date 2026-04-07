@@ -53,7 +53,7 @@ def test_create_message_enqueues_message_and_updates_session_summary() -> None:
             headers={"Authorization": "Bearer test-api-key"},
         )
 
-    assert response.status_code == 201
+    assert response.status_code == 202
     assert response.json()["session_id"] == session_created.json()["id"]
     assert response.json()["sequence_number"] == 1
     assert response.json()["status"] == "queued"
@@ -210,7 +210,7 @@ def test_create_message_starts_or_signals_session_workflow(monkeypatch) -> None:
             json={"parts": [{"type": "text", "text": "hello"}]},
         )
 
-    assert response.status_code == 201
+    assert response.status_code == 202
     start_or_signal.assert_awaited_once()
     assert start_or_signal.await_args.args[0] is connected_client
     assert (

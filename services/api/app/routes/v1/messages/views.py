@@ -36,7 +36,7 @@ router = APIRouter(tags=["messages"])
 @router.post(
     "/sessions/{session_id}/messages",
     response_model=MessageResponseBody,
-    status_code=status.HTTP_201_CREATED,
+    status_code=status.HTTP_202_ACCEPTED,
 )
 async def create_message(
     session_id: str,
@@ -54,7 +54,7 @@ async def create_message(
             session,
             session_id=session_id,
             principal_id=principal_id,
-            parts=payload.parts,
+            parts=[part.model_dump() for part in payload.parts],
             metadata=payload.metadata,
         )
     except TemporalNotConfiguredError as exc:
@@ -91,7 +91,7 @@ async def send_message_sync(
             session,
             session_id=session_id,
             principal_id=principal_id,
-            parts=payload.parts,
+            parts=[part.model_dump() for part in payload.parts],
             metadata=payload.metadata,
             processor=message_processor,
         )

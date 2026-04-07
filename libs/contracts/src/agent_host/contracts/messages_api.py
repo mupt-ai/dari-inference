@@ -3,11 +3,44 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_host.domain import MessageStatus
+
+
+class TextMessagePart(BaseModel):
+    """A text message part."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["text"]
+    text: str
+
+
+class FileMessagePart(BaseModel):
+    """A file message part."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["file"]
+    file_id: str
+
+
+class ImageMessagePart(BaseModel):
+    """An image message part."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["image"]
+    file_id: str
+
+
+MessagePart = Annotated[
+    TextMessagePart | FileMessagePart | ImageMessagePart,
+    Field(discriminator="type"),
+]
 
 
 class CreateMessagePayload(BaseModel):
@@ -15,7 +48,7 @@ class CreateMessagePayload(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    parts: list[dict[str, Any]] = Field(min_length=1)
+    parts: list[MessagePart] = Field(min_length=1)
     metadata: dict[str, Any] | None = None
 
 

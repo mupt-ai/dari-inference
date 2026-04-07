@@ -7,7 +7,14 @@ from .agents_api import (
     PublishAgentVersionResponseBody,
 )
 from .messages import MessageResponse
-from .messages_api import CreateMessagePayload, MessageResponseBody
+from .messages_api import (
+    CreateMessagePayload,
+    FileMessagePart,
+    ImageMessagePart,
+    MessagePart,
+    MessageResponseBody,
+    TextMessagePart,
+)
 from .publishing import (
     CreateAgentRequest,
     CreateAgentResponse,
@@ -48,9 +55,12 @@ __all__ = [
     "CreateSourceSnapshotRequest",
     "CreateSourceSnapshotResponse",
     "CreateSourceSnapshotResponseBody",
+    "FileMessagePart",
     "FinalizeSourceSnapshotResponse",
+    "ImageMessagePart",
     "FinalizeSourceSnapshotResponseBody",
     "InlineSourceBundle",
+    "MessagePart",
     "MessageResponse",
     "MessageResponseBody",
     "PublishAgentVersionPayload",
@@ -64,5 +74,6 @@ __all__ = [
     "SessionWorkflowInput",
     "SessionWorkflowState",
     "SessionWorkflowWakeSignal",
+    "TextMessagePart",
     "build_session_workflow_id",
 ]

@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,8 +42,8 @@ class MessageService:
         *,
         session_id: str,
         principal_id: str,
-        parts: list[dict[str, object]],
-        metadata: dict[str, object] | None = None,
+        parts: list[dict[str, Any]],
+        metadata: dict[str, Any] | None = None,
     ) -> MessageResponse:
         """Persist an async message and update the session summary."""
         now = datetime.now(tz=UTC)
@@ -86,8 +86,8 @@ class MessageService:
         *,
         session_id: str,
         principal_id: str,
-        parts: list[dict[str, object]],
-        metadata: dict[str, object] | None = None,
+        parts: list[dict[str, Any]],
+        metadata: dict[str, Any] | None = None,
         processor: Callable[[MessageResponse], Awaitable[MessageProcessingResult]],
         timeout_seconds: float = 5.0,
     ) -> MessageResponse:
