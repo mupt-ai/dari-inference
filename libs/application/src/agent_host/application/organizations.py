@@ -216,6 +216,8 @@ class OrganizationService:
                 invited_by_user_id=user_id,
             )
             session.add(invitation)
+        elif invitation.role != request.role:
+            invitation.role = request.role
         await session.commit()
         return self._build_invitation_summary(invitation)
 
@@ -297,8 +299,7 @@ class OrganizationService:
             )
         )
         for existing in result.scalars():
-            if device_name is None or existing.device_name == device_name:
-                existing.revoked_at = now
+            existing.revoked_at = now
 
         issued = self._build_api_key_record(
             organization_id=organization_id,

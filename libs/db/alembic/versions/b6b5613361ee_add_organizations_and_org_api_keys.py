@@ -229,7 +229,126 @@ def upgrade() -> None:
             name="uq_organization_memberships_organization_id_user_id",
         ),
     )
-    op.add_column("agents", sa.Column("organization_id", sa.Text(), nullable=False))
+    op.execute(
+        """
+        WITH principals AS (
+            SELECT DISTINCT COALESCE(owner_principal_id, 'legacy:agent:' || id) AS principal
+            FROM agents
+            UNION
+            SELECT DISTINCT COALESCE(
+                created_by_principal_id,
+                'legacy:source_snapshot:' || id
+            ) AS principal
+            FROM source_snapshots
+            UNION
+            SELECT DISTINCT created_by_principal_id AS principal
+            FROM versions
+            WHERE created_by_principal_id IS NOT NULL
+        )
+        INSERT INTO users (id, supabase_user_id, email, display_name)
+        SELECT
+            'usr_legacy_' || md5(principal),
+            'legacy:' || principal,
+            'legacy-' || md5(principal) || '@agent-host.invalid',
+            'Legacy principal ' || substr(md5(principal), 1, 8)
+        FROM principals
+        """
+    )
+    op.execute(
+        """
+        WITH principals AS (
+            SELECT DISTINCT COALESCE(owner_principal_id, 'legacy:agent:' || id) AS principal
+            FROM agents
+            UNION
+            SELECT DISTINCT COALESCE(
+                created_by_principal_id,
+                'legacy:source_snapshot:' || id
+            ) AS principal
+            FROM source_snapshots
+            UNION
+            SELECT DISTINCT created_by_principal_id AS principal
+            FROM versions
+            WHERE created_by_principal_id IS NOT NULL
+        )
+        INSERT INTO organizations (id, name, slug, created_by_user_id)
+        SELECT
+            'org_legacy_' || md5(principal),
+            'Legacy Org ' || substr(md5(principal), 1, 8),
+            'legacy-' || md5(principal),
+            'usr_legacy_' || md5(principal)
+        FROM principals
+        """
+    )
+    op.execute(
+        """
+        WITH principals AS (
+            SELECT DISTINCT COALESCE(owner_principal_id, 'legacy:agent:' || id) AS principal
+            FROM agents
+            UNION
+            SELECT DISTINCT COALESCE(
+                created_by_principal_id,
+                'legacy:source_snapshot:' || id
+            ) AS principal
+            FROM source_snapshots
+            UNION
+            SELECT DISTINCT created_by_principal_id AS principal
+            FROM versions
+            WHERE created_by_principal_id IS NOT NULL
+        )
+        INSERT INTO organization_memberships (organization_id, user_id, role)
+        SELECT
+            'org_legacy_' || md5(principal),
+            'usr_legacy_' || md5(principal),
+            'OWNER'
+        FROM principals
+        """
+    )
+    op.execute(
+        """
+        WITH api_key_principals AS (
+            SELECT DISTINCT owner_principal_id AS principal
+            FROM agents
+            WHERE owner_principal_id LIKE 'api_key:%'
+            UNION
+            SELECT DISTINCT created_by_principal_id AS principal
+            FROM source_snapshots
+            WHERE created_by_principal_id LIKE 'api_key:%'
+            UNION
+            SELECT DISTINCT created_by_principal_id AS principal
+            FROM versions
+            WHERE created_by_principal_id LIKE 'api_key:%'
+        )
+        INSERT INTO organization_api_keys (
+            id,
+            organization_id,
+            label,
+            key_prefix,
+            key_hash,
+            key_kind,
+            created_by_user_id
+        )
+        SELECT
+            'oak_legacy_' || md5(principal),
+            'org_legacy_' || md5(principal),
+            'Legacy imported API key',
+            'legacy_' || substr(principal, 9),
+            substr(principal, 9),
+            'MANUAL',
+            'usr_legacy_' || md5(principal)
+        FROM api_key_principals
+        """
+    )
+    op.add_column("agents", sa.Column("organization_id", sa.Text(), nullable=True))
+    op.execute(
+        """
+        UPDATE agents
+        SET organization_id = 'org_legacy_' || md5(
+            COALESCE(owner_principal_id, 'legacy:agent:' || id)
+        )
+        WHERE organization_id IS NULL
+        """
+    )
+    op.alter_column("agents", "organization_id", nullable=False)
     op.drop_index(op.f("ix_agents_owner_principal_id"), table_name="agents")
     op.create_index(
         op.f("ix_agents_organization_id"), "agents", ["organization_id"], unique=False
@@ -243,7 +362,19 @@ def upgrade() -> None:
         ondelete="RESTRICT",
     )
     op.drop_column("agents", "owner_principal_id")
-    op.add_column("sessions", sa.Column("organization_id", sa.Text(), nullable=False))
+    op.add_column("sessions", sa.Column("organization_id", sa.Text(), nullable=True))
+    op.execute(
+        """
+        UPDATE sessions
+        SET organization_id = 'org_legacy_' || md5(
+            COALESCE(agents.owner_principal_id, 'legacy:agent:' || agents.id)
+        )
+        FROM agents
+        WHERE agents.id = sessions.agent_id
+          AND sessions.organization_id IS NULL
+        """
+    )
+    op.alter_column("sessions", "organization_id", nullable=False)
     op.create_index(
         op.f("ix_sessions_organization_id"),
         "sessions",
@@ -259,11 +390,32 @@ def upgrade() -> None:
         ondelete="RESTRICT",
     )
     op.add_column(
-        "source_snapshots", sa.Column("organization_id", sa.Text(), nullable=False)
+        "source_snapshots", sa.Column("organization_id", sa.Text(), nullable=True)
     )
     op.add_column(
         "source_snapshots", sa.Column("created_by_api_key_id", sa.Text(), nullable=True)
     )
+    op.execute(
+        """
+        UPDATE source_snapshots
+        SET organization_id = 'org_legacy_' || md5(
+            COALESCE(
+                created_by_principal_id,
+                'legacy:source_snapshot:' || id
+            )
+        )
+        WHERE organization_id IS NULL
+        """
+    )
+    op.execute(
+        """
+        UPDATE source_snapshots
+        SET created_by_api_key_id = 'oak_legacy_' || md5(created_by_principal_id)
+        WHERE created_by_principal_id LIKE 'api_key:%'
+          AND created_by_api_key_id IS NULL
+        """
+    )
+    op.alter_column("source_snapshots", "organization_id", nullable=False)
     op.drop_index(
         op.f("ix_source_snapshots_created_by_principal_id"),
         table_name="source_snapshots",
@@ -299,6 +451,14 @@ def upgrade() -> None:
     op.drop_column("source_snapshots", "created_by_principal_id")
     op.add_column(
         "versions", sa.Column("created_by_api_key_id", sa.Text(), nullable=True)
+    )
+    op.execute(
+        """
+        UPDATE versions
+        SET created_by_api_key_id = 'oak_legacy_' || md5(created_by_principal_id)
+        WHERE created_by_principal_id LIKE 'api_key:%'
+          AND created_by_api_key_id IS NULL
+        """
     )
     op.create_index(
         op.f("ix_versions_created_by_api_key_id"),
@@ -337,9 +497,36 @@ def downgrade() -> None:
     op.add_column(
         "source_snapshots",
         sa.Column(
-            "created_by_principal_id", sa.TEXT(), autoincrement=False, nullable=False
+            "created_by_principal_id", sa.TEXT(), autoincrement=False, nullable=True
         ),
     )
+    op.execute(
+        """
+        UPDATE versions
+        SET created_by_principal_id = 'api_key:' || organization_api_keys.key_hash
+        FROM organization_api_keys
+        WHERE organization_api_keys.id = versions.created_by_api_key_id
+        """
+    )
+    op.execute(
+        """
+        UPDATE source_snapshots
+        SET created_by_principal_id = COALESCE(
+            'api_key:' || organization_api_keys.key_hash,
+            CASE
+                WHEN users.supabase_user_id LIKE 'legacy:%'
+                    THEN substr(users.supabase_user_id, 8)
+                ELSE 'legacy:organization:' || source_snapshots.organization_id
+            END
+        )
+        FROM organizations
+        JOIN users ON users.id = organizations.created_by_user_id
+        LEFT JOIN organization_api_keys
+            ON organization_api_keys.id = source_snapshots.created_by_api_key_id
+        WHERE organizations.id = source_snapshots.organization_id
+        """
+    )
+    op.alter_column("source_snapshots", "created_by_principal_id", nullable=False)
     op.drop_constraint(
         "fk_source_snapshots_created_by_api_key_id_organization_api_keys",
         "source_snapshots",
@@ -372,6 +559,19 @@ def downgrade() -> None:
     op.add_column(
         "agents",
         sa.Column("owner_principal_id", sa.TEXT(), autoincrement=False, nullable=True),
+    )
+    op.execute(
+        """
+        UPDATE agents
+        SET owner_principal_id = CASE
+            WHEN users.supabase_user_id LIKE 'legacy:%'
+                THEN substr(users.supabase_user_id, 8)
+            ELSE 'legacy:organization:' || agents.organization_id
+        END
+        FROM organizations
+        JOIN users ON users.id = organizations.created_by_user_id
+        WHERE organizations.id = agents.organization_id
+        """
     )
     op.drop_constraint(
         "fk_agents_organization_id_organizations", "agents", type_="foreignkey"

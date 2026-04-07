@@ -179,3 +179,71 @@ def test_bootstrap_accepts_pending_email_invitation() -> None:
         "owner@example.test",
         "teammate@example.test",
     }
+
+
+def test_managed_cli_key_ensure_rotates_across_device_names() -> None:
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.payload",
+            subject="sup_owner_123",
+            email="owner@example.test",
+            display_name="Owner",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+
+        first = client.post(
+            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
+            headers=_auth_headers(user_token),
+            json={"device_name": "machine-a"},
+        )
+        second = client.post(
+            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
+            headers=_auth_headers(user_token),
+            json={"device_name": "machine-b"},
+        )
+        listed = client.get(
+            f"/v1/organizations/{organization_id}/api-keys",
+            headers=_auth_headers(user_token),
+        )
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert listed.status_code == 200
+
+    keyed = {item["id"]: item for item in listed.json()["api_keys"]}
+    assert keyed[first.json()["id"]]["revoked_at"] is not None
+    assert keyed[second.json()["id"]]["revoked_at"] is None
+
+
+def test_reinviting_pending_member_updates_role() -> None:
+    with build_test_client() as client:
+        owner_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.payload",
+            subject="sup_owner_123",
+            email="owner@example.test",
+            display_name="Owner",
+        )
+        owner_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(owner_token),
+        )
+        organization_id = owner_bootstrap.json()["organizations"][0]["id"]
+
+        first = client.post(
+            f"/v1/organizations/{organization_id}/invitations",
+            headers=_auth_headers(owner_token),
+            json={"email": "teammate@example.test", "role": "member"},
+        )
+        second = client.post(
+            f"/v1/organizations/{organization_id}/invitations",
+            headers=_auth_headers(owner_token),
+            json={"email": "teammate@example.test", "role": "admin"},
+        )
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert second.json()["id"] == first.json()["id"]
+    assert second.json()["role"] == "admin"

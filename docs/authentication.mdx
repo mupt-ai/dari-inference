@@ -21,6 +21,14 @@ The CLI opens a browser for sign-in, stores the user session
 locally, bootstraps a personal org on first login, and caches a managed org API
 key for the current org. `dari deploy` uses that cached org key by default.
 
+This flow currently assumes Google login is enabled in Supabase. Before `dari auth login`
+works, you must:
+
+- enable Google in the Supabase Auth provider settings
+- add the Supabase OAuth callback URL to the Google OAuth client
+- allow `http://127.0.0.1:*/callback` and `http://localhost:*/callback` in the
+  Supabase redirect URL allow-list
+
 Useful org commands:
 
 ```bash

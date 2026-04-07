@@ -81,6 +81,10 @@ dari auth login
 The CLI opens a browser for sign-in, bootstraps a personal org on first
 login, and caches a managed org API key for the current org.
 
+Before this works in a deployed environment, enable Google login in Supabase,
+register the Supabase OAuth callback URL in Google Cloud, and allow the local
+CLI callback URLs in Supabase redirect settings.
+
 Create or switch orgs from the CLI when you need a different ownership
 boundary:
 

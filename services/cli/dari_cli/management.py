@@ -51,6 +51,7 @@ def login(
     timeout_seconds: float = LOGIN_TIMEOUT_SECONDS,
 ) -> CliState:
     """Run browser login, bootstrap the user, and cache the managed org key."""
+    api_url = _normalize_api_url(api_url)
     auth_config = _fetch_auth_config(api_url, opener=opener)
     supabase = _build_supabase_client(auth_config)
 
@@ -63,7 +64,18 @@ def login(
                 },
             )
         )
-        browser_opener(oauth_response.url)
+        try:
+            browser_opened = browser_opener(oauth_response.url)
+        except Exception as exc:
+            raise DariCliAuthError(
+                "Unable to open a browser for sign-in. "
+                f"Open this URL manually: {oauth_response.url}"
+            ) from exc
+        if browser_opened is False:
+            raise DariCliAuthError(
+                "Unable to open a browser for sign-in. "
+                f"Open this URL manually: {oauth_response.url}"
+            )
         callback_result = callback.wait(timeout_seconds=timeout_seconds)
 
     if callback_result.error is not None:
@@ -102,8 +114,9 @@ def logout(
     opener: Callable[..., Any] = urlopen,
 ) -> None:
     """Clear local CLI auth state and best-effort revoke the Supabase session."""
+    api_url = _normalize_api_url(api_url)
     state = load_cli_state(environ=environ)
-    if state.api_url != api_url or state.supabase_session is None:
+    if not _api_urls_match(state.api_url, api_url) or state.supabase_session is None:
         return
 
     try:
@@ -126,8 +139,9 @@ def get_auth_status(
     environ: dict[str, str] | None = None,
 ) -> AuthStatus:
     """Return the local CLI auth status without making network calls."""
+    api_url = _normalize_api_url(api_url)
     state = load_cli_state(environ=environ)
-    if state.api_url != api_url or state.supabase_session is None:
+    if not _api_urls_match(state.api_url, api_url) or state.supabase_session is None:
         return AuthStatus(api_url=None, email=None, current_org=None)
     return AuthStatus(
         api_url=state.api_url,
@@ -309,8 +323,9 @@ def resolve_default_api_key(
     environ: dict[str, str] | None = None,
 ) -> str | None:
     """Return the cached managed org API key for the current org, if any."""
+    api_url = _normalize_api_url(api_url)
     state = load_cli_state(environ=environ)
-    if state.api_url != api_url:
+    if not _api_urls_match(state.api_url, api_url):
         return None
     organization = _current_org(state)
     if organization is None:
@@ -324,8 +339,9 @@ def _load_authenticated_state(
     environ: dict[str, str] | None,
     opener: Callable[..., Any],
 ) -> CliState:
+    api_url = _normalize_api_url(api_url)
     state = load_cli_state(environ=environ)
-    if state.api_url != api_url or state.supabase_session is None:
+    if not _api_urls_match(state.api_url, api_url) or state.supabase_session is None:
         raise DariCliAuthError(
             "No CLI login is available for this API URL. Run `dari auth login` first."
         )
@@ -401,6 +417,7 @@ def _refresh_supabase_session(
     api_url: str,
     opener: Callable[..., Any],
 ) -> CliState:
+    api_url = _normalize_api_url(api_url)
     if state.supabase_session is None:
         raise DariCliAuthError("No Supabase session is available.")
     auth_config = _fetch_auth_config(api_url, opener=opener)
@@ -542,6 +559,17 @@ def _json_request(
 
 def _join_url(api_url: str, path: str) -> str:
     return f"{api_url.rstrip('/')}{path}"
+
+
+def _normalize_api_url(api_url: str) -> str:
+    normalized = api_url.strip().rstrip("/")
+    return normalized or api_url.strip()
+
+
+def _api_urls_match(left: str | None, right: str) -> bool:
+    if left is None:
+        return False
+    return _normalize_api_url(left) == _normalize_api_url(right)
 
 
 def _build_supabase_client(auth_config: dict[str, Any]):

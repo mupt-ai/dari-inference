@@ -65,14 +65,20 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
         "uq_messages_session_id_sequence_number UNIQUE (session_id, sequence_number)"
     ) in sql
     assert "CREATE TABLE message_events" in sql
-    assert "ALTER TABLE agents ADD COLUMN organization_id TEXT NOT NULL" in sql
+    assert "ALTER TABLE agents ADD COLUMN organization_id TEXT" in sql
+    assert "UPDATE agents" in sql
+    assert "ALTER TABLE agents ALTER COLUMN organization_id SET NOT NULL" in sql
     assert "DROP INDEX ix_agents_owner_principal_id" in sql
     assert (
         "ALTER TABLE agents ADD CONSTRAINT fk_agents_organization_id_organizations"
     ) in sql
-    assert "ALTER TABLE sessions ADD COLUMN organization_id TEXT NOT NULL" in sql
+    assert "ALTER TABLE sessions ADD COLUMN organization_id TEXT" in sql
+    assert "UPDATE sessions" in sql
+    assert "ALTER TABLE sessions ALTER COLUMN organization_id SET NOT NULL" in sql
+    assert "ALTER TABLE source_snapshots ADD COLUMN organization_id TEXT" in sql
+    assert "UPDATE source_snapshots" in sql
     assert (
-        "ALTER TABLE source_snapshots ADD COLUMN organization_id TEXT NOT NULL" in sql
+        "ALTER TABLE source_snapshots ALTER COLUMN organization_id SET NOT NULL" in sql
     )
     assert "ALTER TABLE source_snapshots ADD COLUMN created_by_api_key_id TEXT" in sql
     assert "ALTER TABLE versions ADD COLUMN created_by_api_key_id TEXT" in sql

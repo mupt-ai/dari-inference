@@ -5,13 +5,14 @@ import json
 from types import SimpleNamespace
 
 from dari_cli.__main__ import main
-from dari_cli.management import login
+from dari_cli.management import DariCliAuthError, login
 from dari_cli.state import (
     CliState,
     StoredOrganization,
     StoredSupabaseSession,
     save_cli_state,
 )
+import pytest
 
 
 def test_login_opens_browser_and_persists_state(monkeypatch, tmp_path) -> None:
@@ -91,7 +92,7 @@ def test_login_opens_browser_and_persists_state(monkeypatch, tmp_path) -> None:
     )
 
     state = login(
-        api_url="https://api.example.test",
+        api_url="https://api.example.test/",
         environ={"DARI_CONFIG_DIR": str(config_dir)},
         browser_opener=lambda url: browser_urls.append(url) or True,
     )
@@ -111,10 +112,51 @@ def test_login_opens_browser_and_persists_state(monkeypatch, tmp_path) -> None:
     assert saved["supabase_session"]["email"] == "user@example.test"
 
 
+def test_login_reports_manual_url_when_browser_open_fails(monkeypatch, tmp_path) -> None:
+    config_dir = tmp_path / "config"
+
+    class _FakeAuth:
+        def sign_in_with_oauth(self, credentials):  # noqa: ANN001
+            return SimpleNamespace(url="https://supabase.example.test/oauth")
+
+    @contextmanager
+    def fake_callback_server():
+        yield SimpleNamespace(
+            redirect_url="http://127.0.0.1:9999/callback",
+            wait=lambda timeout_seconds: None,  # noqa: ARG005
+        )
+
+    monkeypatch.setattr(
+        "dari_cli.management._fetch_auth_config",
+        lambda api_url, opener: {  # noqa: ARG005
+            "supabase_url": "https://supabase.example.test",
+            "supabase_publishable_key": "sb_test_key",
+        },
+    )
+    monkeypatch.setattr(
+        "dari_cli.management._build_supabase_client",
+        lambda auth_config: SimpleNamespace(auth=_FakeAuth()),  # noqa: ARG005
+    )
+    monkeypatch.setattr(
+        "dari_cli.management._run_local_callback_server",
+        fake_callback_server,
+    )
+
+    with pytest.raises(
+        DariCliAuthError,
+        match=r"Open this URL manually: https://supabase\.example\.test/oauth",
+    ):
+        login(
+            api_url="https://api.example.test",
+            environ={"DARI_CONFIG_DIR": str(config_dir)},
+            browser_opener=lambda url: False,  # noqa: ARG005
+        )
+
+
 def test_deploy_uses_cached_current_org_api_key(monkeypatch, tmp_path) -> None:
     config_dir = tmp_path / "config"
     state = CliState(
-        api_url="https://api.example.test",
+        api_url="https://api.example.test/",
         supabase_session=StoredSupabaseSession(
             access_token="access-token",
             refresh_token="refresh-token",
