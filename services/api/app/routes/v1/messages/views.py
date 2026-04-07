@@ -1,11 +1,14 @@
-"""Public message routes, including async, sync, and SSE surfaces."""
+"""Public message routes, including async, sync, and fetch surfaces."""
 
 from __future__ import annotations
+
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
+    MessageNotFoundError,
     MessageService,
     MessageWaitTimeoutError,
     SessionAccessError,
@@ -30,6 +33,7 @@ from app.temporal import (
     start_or_signal_session_workflow,
 )
 
+logger = logging.getLogger("dari.api.messages")
 router = APIRouter(tags=["messages"])
 
 
@@ -64,11 +68,23 @@ async def create_message(
     except SessionAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
-    await start_or_signal_session_workflow(
-        temporal_client,
-        settings=settings,
-        session_id=session_id,
-    )
+    try:
+        await start_or_signal_session_workflow(
+            temporal_client,
+            settings=settings,
+            session_id=session_id,
+        )
+    except TemporalNotConfiguredError:
+        raise
+    except Exception:
+        logger.exception(
+            "message.session_workflow_wakeup_failed",
+            extra={
+                "session_id": session_id,
+                "message_id": created.id,
+                "temporal_task_queue": settings.temporal_task_queue,
+            },
+        )
 
     return build_message_response(created)
 
@@ -101,5 +117,34 @@ async def send_message_sync(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except MessageWaitTimeoutError as exc:
         raise HTTPException(status_code=504, detail=str(exc)) from exc
+
+    return build_message_response(record)
+
+
+@router.get(
+    "/sessions/{session_id}/messages/{message_id}",
+    response_model=MessageResponseBody,
+)
+async def get_message(
+    session_id: str,
+    message_id: str,
+    principal_id: str = Depends(get_principal_id),
+    session: AsyncSession = Depends(get_db_session),
+    message_service: MessageService = Depends(get_message_service),
+) -> MessageResponseBody:
+    """Return one durable message resource for the session."""
+    try:
+        record = await message_service.get_message(
+            session,
+            session_id=session_id,
+            message_id=message_id,
+            principal_id=principal_id,
+        )
+    except SessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SessionAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except MessageNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     return build_message_response(record)
