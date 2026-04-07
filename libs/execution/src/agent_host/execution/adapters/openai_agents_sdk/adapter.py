@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from agent_host.application.messages import MessageProcessingResult
+from agent_host.application.messages import MessageEventSpec, MessageProcessingResult
 from agent_host.contracts import MessageResponse
 
 
@@ -39,4 +39,20 @@ class OpenAIAgentsAdapter:
                     }
                 ]
             },
+            events=(
+                MessageEventSpec(
+                    event_type="message.log.delta",
+                    data={
+                        "stream": "stdout",
+                        "chunk": "OpenAI Agents adapter processed the text input.\n",
+                    },
+                ),
+                MessageEventSpec(
+                    event_type="message.output.delta",
+                    data={
+                        "type": "text_delta",
+                        "text": f"OpenAI Agents response: {response_text}",
+                    },
+                ),
+            ),
         )

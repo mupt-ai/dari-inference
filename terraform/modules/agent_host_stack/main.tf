@@ -375,15 +375,15 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       dynamic "env" {
-        for_each = local.temporal_runtime_uses_api_key ? [google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].secret_id] : []
+        for_each = local.temporal_runtime_uses_api_key ? [google_secret_manager_secret_version.temporal_api_key[0]] : []
 
         content {
           name = "TEMPORAL_API_KEY"
 
           value_source {
             secret_key_ref {
-              secret  = env.value
-              version = "latest"
+              secret  = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].secret_id
+              version = env.value.version
             }
           }
         }

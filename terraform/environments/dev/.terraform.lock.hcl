@@ -6,6 +6,7 @@ provider "registry.terraform.io/hashicorp/google" {
   constraints = "~> 6.0"
   hashes = [
     "h1:79CwMTsp3Ud1nOl5hFS5mxQHyT0fGVye7pqpU0PPlHI=",
+    "h1:mhrmzHgoQoall8+7hA9Lpy0HAnjNC1N5+sPDp6bGizM=",
     "zh:1f3513fcfcbf7ca53d667a168c5067a4dd91a4d4cccd19743e248ff31065503c",
     "zh:3da7db8fc2c51a77dd958ea8baaa05c29cd7f829bd8941c26e2ea9cb3aadc1e5",
     "zh:3e09ac3f6ca8111cbb659d38c251771829f4347ab159a12db195e211c76068bb",
@@ -25,6 +26,7 @@ provider "registry.terraform.io/hashicorp/random" {
   version     = "3.8.1"
   constraints = "~> 3.7"
   hashes = [
+    "h1:m2y2fw9SBQ6+e7pNhi3+qsh8bYNmqkL89BulzH7uK3U=",
     "h1:u8AKlWVDTH5r9YLSeswoVEjiY72Rt4/ch7U+61ZDkiQ=",
     "zh:08dd03b918c7b55713026037c5400c48af5b9f468f483463321bd18e17b907b4",
     "zh:0eee654a5542dc1d41920bbf2419032d6f0d5625b03bd81339e5b33394a3e0ae",
@@ -46,6 +48,7 @@ provider "registry.terraform.io/temporalio/temporalcloud" {
   constraints = "~> 1.3"
   hashes = [
     "h1:FcZ2ZHbjGEXLHfHOnbu+utg3+KiqUtKV8CfdxOll8uc=",
+    "h1:V00t/JWHm4n4NRBOiadBXM/0x5Pfh2JawoK15Rv/7jc=",
     "zh:0dc1bfe70a0e64966d01384f1d7fa3ba666d639f1aa56e74174188ea1e084553",
     "zh:1516549744f6e4de1eaeb3ad7a4c8130ebcafa4f11432057176fe8ddcf96d487",
     "zh:1c3d40e6c573e919ec0c457321e24d08ca5f74621245e8d285fc95089b6187cc",

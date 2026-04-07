@@ -69,7 +69,7 @@ variable "runtime_api_key_description" {
 }
 
 variable "runtime_api_key_expiry_time" {
-  description = "Expiry time for the runtime API key in RFC3339 format."
+  description = "Expiry time for the runtime API key in RFC3339 format. Keep this within Temporal Cloud's current max allowed expiry window."
   type        = string
-  default     = "2036-01-01T00:00:00Z"
+  default     = "2028-01-01T00:00:00Z"
 }
