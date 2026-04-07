@@ -1,1 +1,1 @@
-"""Execution adapter packages."""
+"""Execution adapters."""
