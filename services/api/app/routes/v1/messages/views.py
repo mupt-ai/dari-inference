@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from starlette.responses import StreamingResponse
 
 from agent_host.application import (
     MessageNotFoundError,
@@ -15,10 +18,12 @@ from agent_host.application import (
     SessionNotFoundError,
 )
 from agent_host.contracts import CreateMessagePayload, MessageResponseBody
+from agent_host.domain import MessageStatus
 from agent_host.execution import VersionedMessageProcessor
 from app.dependencies import (
     get_app_settings,
     get_db_session,
+    get_db_session_factory,
     get_message_processor,
     get_message_service,
     get_principal_id,
@@ -148,3 +153,93 @@ async def get_message(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     return build_message_response(record)
+
+
+@router.get("/sessions/{session_id}/messages/{message_id}/events")
+async def stream_message_events(
+    session_id: str,
+    message_id: str,
+    request: Request,
+    principal_id: str = Depends(get_principal_id),
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_db_session_factory),
+    message_service: MessageService = Depends(get_message_service),
+) -> StreamingResponse:
+    """Stream persisted message events over Server-Sent Events."""
+    try:
+        async with session_factory() as session:
+            await message_service.get_message(
+                session,
+                session_id=session_id,
+                message_id=message_id,
+                principal_id=principal_id,
+            )
+    except SessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SessionAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except MessageNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    starting_sequence = _parse_last_event_id(request.headers.get("Last-Event-ID"))
+
+    async def event_stream():
+        next_sequence = starting_sequence
+        while True:
+            if await request.is_disconnected():
+                break
+
+            async with session_factory() as session:
+                events = await message_service.list_message_events(
+                    session,
+                    session_id=session_id,
+                    message_id=message_id,
+                    principal_id=principal_id,
+                    after_sequence=next_sequence,
+                )
+                record = await message_service.get_message(
+                    session,
+                    session_id=session_id,
+                    message_id=message_id,
+                    principal_id=principal_id,
+                )
+
+            saw_terminal = False
+            for event in events:
+                next_sequence = event.sequence_number
+                yield _format_sse_event(
+                    event_id=event.event_id,
+                    event_type=event.event_type,
+                    data=event.data,
+                )
+                if event.event_type in {"message.completed", "message.failed"}:
+                    saw_terminal = True
+
+            if saw_terminal:
+                break
+
+            if record.status in {MessageStatus.COMPLETED, MessageStatus.FAILED}:
+                break
+
+            await asyncio.sleep(0.05)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+def _parse_last_event_id(last_event_id: str | None) -> int:
+    if not last_event_id or not last_event_id.startswith("evt_"):
+        return 0
+    try:
+        return int(last_event_id.removeprefix("evt_"))
+    except ValueError:
+        return 0
+
+
+def _format_sse_event(
+    *, event_id: str, event_type: str, data: dict[str, object]
+) -> str:
+    payload = json.dumps(data, separators=(",", ":"))
+    return f"id: {event_id}\nevent: {event_type}\ndata: {payload}\n\n"
