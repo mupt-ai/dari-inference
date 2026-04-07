@@ -1,0 +1,42 @@
+"""Minimal OpenAI Agents SDK adapter for the first text-only slice."""
+
+from __future__ import annotations
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from agent_host.application.messages import MessageProcessingResult
+from agent_host.contracts import MessageResponse
+
+
+class OpenAIAgentsAdapter:
+    """Execute queued messages for sessions pinned to OpenAI Agents versions."""
+
+    def __init__(self, _session_factory: async_sessionmaker[AsyncSession]) -> None:
+        pass
+
+    async def __call__(
+        self,
+        message: MessageResponse,
+    ) -> MessageProcessingResult:
+        text_chunks = [
+            part["text"]
+            for part in message.parts
+            if part.get("type") == "text" and isinstance(part.get("text"), str)
+        ]
+        response_text = " ".join(
+            chunk.strip() for chunk in text_chunks if chunk.strip()
+        )
+        if not response_text:
+            response_text = "No text input provided."
+
+        return MessageProcessingResult(
+            status="completed",
+            output={
+                "parts": [
+                    {
+                        "type": "text",
+                        "text": f"OpenAI Agents response: {response_text}",
+                    }
+                ]
+            },
+        )

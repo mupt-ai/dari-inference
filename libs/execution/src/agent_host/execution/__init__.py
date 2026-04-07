@@ -14,15 +14,19 @@ from .source_snapshots import (
     detect_source_snapshot_origin,
     extract_source_snapshot_archive,
 )
+from .message_processor import VersionedMessageProcessor
 from .temporal import connect_temporal_client
+from .adapters.openai_agents_sdk import OpenAIAgentsAdapter
 
 __all__ = [
     "BuiltSourceSnapshot",
     "GcsSourceSnapshotObjectStore",
     "InMemorySourceSnapshotObjectStore",
+    "OpenAIAgentsAdapter",
     "SignedUpload",
     "SourceSnapshotObjectStore",
     "StoredObjectMetadata",
+    "VersionedMessageProcessor",
     "build_source_snapshot_archive",
     "collect_source_snapshot_audit_metadata",
     "connect_temporal_client",
