@@ -8,11 +8,16 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import MessageResponse
-from agent_host.db import Agent, Message, Session
+from agent_host.db import (
+    Message,
+    Session,
+    get_message,
+    get_next_message_sequence_number,
+    lookup_session_for_principal,
+)
 from agent_host.domain import MessageStatus, generate_prefixed_id
 
 from .errors import (
@@ -54,12 +59,10 @@ class MessageService:
             lock_for_update=True,
         )
 
-        current_max = await session.scalar(
-            select(func.max(Message.sequence_number)).where(
-                Message.session_id == session_id
-            )
+        sequence_number = await get_next_message_sequence_number(
+            session,
+            session_id=session_id,
         )
-        sequence_number = 1 if current_max is None else int(current_max) + 1
 
         message = Message(
             id=generate_prefixed_id("msg"),
@@ -158,13 +161,11 @@ class MessageService:
             principal_id=principal_id,
             lock_for_update=False,
         )
-        result = await session.execute(
-            select(Message).where(
-                Message.id == message_id,
-                Message.session_id == session_id,
-            )
+        record = await get_message(
+            session,
+            session_id=session_id,
+            message_id=message_id,
         )
-        record = result.scalar_one_or_none()
         if record is None:
             raise MessageNotFoundError(
                 f"Unknown message {message_id!r} for session {session_id!r}."
@@ -186,15 +187,12 @@ class MessageService:
             principal_id=principal_id,
             lock_for_update=True,
         )
-        result = await session.execute(
-            select(Message)
-            .where(
-                Message.id == message_id,
-                Message.session_id == session_id,
-            )
-            .with_for_update()
+        message = await get_message(
+            session,
+            session_id=session_id,
+            message_id=message_id,
+            lock_for_update=True,
         )
-        message = result.scalar_one_or_none()
         if message is None:
             raise MessageNotFoundError(
                 f"Unknown message {message_id!r} for session {session_id!r}."
@@ -221,15 +219,12 @@ class MessageService:
             principal_id=principal_id,
             lock_for_update=True,
         )
-        result = await session.execute(
-            select(Message)
-            .where(
-                Message.id == message_id,
-                Message.session_id == session_id,
-            )
-            .with_for_update()
+        message = await get_message(
+            session,
+            session_id=session_id,
+            message_id=message_id,
+            lock_for_update=True,
         )
-        message = result.scalar_one_or_none()
         if message is None:
             raise MessageNotFoundError(
                 f"Unknown message {message_id!r} for session {session_id!r}."
@@ -251,23 +246,19 @@ class MessageService:
         principal_id: str,
         lock_for_update: bool,
     ) -> Session:
-        query = select(Session).where(Session.id == session_id)
-        if lock_for_update:
-            query = query.with_for_update()
-
-        result = await session.execute(query)
-        record = result.scalar_one_or_none()
-        if record is None:
+        lookup = await lookup_session_for_principal(
+            session,
+            session_id=session_id,
+            principal_id=principal_id,
+            lock_for_update=lock_for_update,
+        )
+        if lookup.record is not None:
+            return lookup.record
+        if not lookup.exists:
             raise SessionNotFoundError(f"Unknown session {session_id!r}.")
-
-        agent = await session.get(Agent, record.agent_id)
-        if agent is None:
-            raise SessionNotFoundError(f"Unknown session {session_id!r}.")
-        if agent.owner_principal_id != principal_id:
-            raise SessionAccessError(
-                f"Principal {principal_id!r} cannot access session {session_id!r}."
-            )
-        return record
+        raise SessionAccessError(
+            f"Principal {principal_id!r} cannot access session {session_id!r}."
+        )
 
     @staticmethod
     def _build_response(message: Message) -> MessageResponse:

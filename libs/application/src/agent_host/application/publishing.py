@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
@@ -13,7 +12,14 @@ from agent_host.contracts import (
     PublishAgentVersionRequest,
     PublishAgentVersionResponse,
 )
-from agent_host.db import Agent, SourceSnapshot, Version
+from agent_host.db import (
+    Agent,
+    SourceSnapshot,
+    Version,
+    get_version,
+    lookup_agent_for_principal,
+    lookup_source_snapshot_for_principal,
+)
 from agent_host.domain import SourceSnapshotStatus, generate_prefixed_id
 
 from .errors import (
@@ -131,16 +137,21 @@ class AgentPublishingService:
         *,
         principal_id: str,
     ) -> SourceSnapshot:
-        snapshot = await session.get(SourceSnapshot, source_snapshot_id)
-        if snapshot is None:
+        lookup = await lookup_source_snapshot_for_principal(
+            session,
+            source_snapshot_id=source_snapshot_id,
+            principal_id=principal_id,
+        )
+        if lookup.record is None and not lookup.exists:
             raise SourceSnapshotNotFoundError(
                 f"Unknown source snapshot {source_snapshot_id!r}."
             )
-        if snapshot.created_by_principal_id != principal_id:
+        if lookup.record is None:
             raise SourceSnapshotAccessError(
                 f"Principal {principal_id!r} cannot access snapshot "
                 f"{source_snapshot_id!r}."
             )
+        snapshot = lookup.record
         if snapshot.status is not SourceSnapshotStatus.READY:
             raise SourceSnapshotNotReadyError(
                 f"Snapshot {source_snapshot_id!r} is not ready for publish."
@@ -153,9 +164,12 @@ class AgentPublishingService:
         if agent.active_version_id is None:
             raise RuntimeError(f"Agent {agent.id!r} does not have an active version.")
 
-        statement = select(Version).where(Version.id == agent.active_version_id)
-        result = await session.execute(statement)
-        version = result.scalar_one()
+        version = await get_version(session, version_id=agent.active_version_id)
+        if version is None:
+            raise RuntimeError(
+                f"Active version {agent.active_version_id!r} for agent "
+                f"{agent.id!r} was not found."
+            )
         return version.manifest_json, version.runtime_metadata_json
 
     @staticmethod
@@ -165,14 +179,18 @@ class AgentPublishingService:
         *,
         principal_id: str,
     ) -> Agent:
-        agent = await session.get(Agent, agent_id)
-        if agent is None:
+        lookup = await lookup_agent_for_principal(
+            session,
+            agent_id=agent_id,
+            principal_id=principal_id,
+        )
+        if lookup.record is not None:
+            return lookup.record
+        if not lookup.exists:
             raise AgentNotFoundError(f"Unknown agent {agent_id!r}.")
-        if agent.owner_principal_id != principal_id:
-            raise AgentAccessError(
-                f"Principal {principal_id!r} cannot publish to agent {agent_id!r}."
-            )
-        return agent
+        raise AgentAccessError(
+            f"Principal {principal_id!r} cannot publish to agent {agent_id!r}."
+        )
 
     @staticmethod
     def _build_source_metadata(snapshot: SourceSnapshot) -> dict[str, Any]:
