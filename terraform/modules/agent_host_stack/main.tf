@@ -282,12 +282,16 @@ resource "google_secret_manager_secret_iam_member" "worker_temporal_api_key_ksa_
   secret_id = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "principal://iam.googleapis.com/projects/${data.google_project.current.number}/locations/global/workloadIdentityPools/${var.project_id}.svc.id.goog/subject/ns/${local.worker_kubernetes_namespace}/sa/${local.worker_kubernetes_service_account_name}"
+
+  depends_on = [google_container_cluster.worker]
 }
 
 resource "google_service_account_iam_member" "worker_workload_identity" {
   service_account_id = google_service_account.worker_runtime.name
   role               = "roles/iam.workloadIdentityUser"
   member             = "serviceAccount:${var.project_id}.svc.id.goog[${local.worker_kubernetes_namespace}/${local.worker_kubernetes_service_account_name}]"
+
+  depends_on = [google_container_cluster.worker]
 }
 
 resource "google_sql_database_instance" "postgres" {
