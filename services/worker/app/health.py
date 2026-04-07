@@ -36,21 +36,30 @@ class HealthState:
         return HTTPStatus.NOT_FOUND, b"not_found"
 
 
+class _HealthServer(HTTPServer):
+    """HTTP server that carries probe state for the request handler."""
+
+    def __init__(self, server_address: tuple[str, int], state: HealthState) -> None:
+        self.health_state = state
+        super().__init__(server_address, _HealthHandler)
+
+
+class _HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:  # noqa: N802
+        status, body = self.server.health_state.response_for_path(self.path)
+        self.send_response(status)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args: object) -> None:
+        return
+
+
 def start_health_server(port: int, state: HealthState) -> threading.Thread:
     """Start a background HTTP server for container health checks."""
 
-    class _HealthHandler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # noqa: N802
-            status, body = state.response_for_path(self.path)
-            self.send_response(status)
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, *args: object) -> None:
-            return
-
     def serve() -> None:
-        server = HTTPServer(("0.0.0.0", port), _HealthHandler)
+        server = _HealthServer(("0.0.0.0", port), state)
         server.serve_forever()
 
     thread = threading.Thread(target=serve, daemon=True)
