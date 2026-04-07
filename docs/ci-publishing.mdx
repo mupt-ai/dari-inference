@@ -6,6 +6,15 @@ icon: "github"
 
 Run the same `dari deploy` command in CI that you use locally, whether the repo is Python- or TypeScript-based.
 
+For CI, create a dedicated manual org API key from a logged-in local checkout:
+
+```bash
+dari api-keys create --name github-actions
+```
+
+Store the returned `api_key` in your CI secret store as `DARI_API_KEY`. Browser
+login with `dari auth login` is for interactive local usage, not CI.
+
 ## GitHub Actions example
 
 ```yaml
@@ -43,6 +52,7 @@ This keeps CI predictable and avoids introducing a separate source-ingestion pat
 
 ## Recommended setup
 
+- Use a dedicated manual org API key per CI integration
 - Inject API keys through CI secrets
 - Run publishes from checked-out source, not a mutable remote ref
 - Keep CI-triggered publishes explicit and repository-owned

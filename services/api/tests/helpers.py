@@ -12,8 +12,10 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic_settings import PydanticBaseSettingsSource
+import jwt
 
 from agent_host.execution import InMemorySourceSnapshotObjectStore
+from app.auth import VerifiedSupabaseUser
 from app.main import create_app
 from app.settings import Settings
 
@@ -47,6 +49,8 @@ def build_settings(**overrides: Any) -> Settings:
         "openapi_enabled": False,
         "cors_allow_origins": [],
         "request_id_header": "X-Request-Id",
+        "supabase_url": "https://supabase.test",
+        "supabase_publishable_key": "sb_publishable_test",
         "source_snapshot_store_backend": "memory",
         "source_snapshot_bucket": "test-source-snapshots",
         "file_bucket": "test-files",
@@ -146,3 +150,51 @@ def create_ready_source_snapshot(
     assert finalized.status_code == 200
     assert finalized.json()["status"] == "ready"
     return reserved_payload["source_snapshot_id"]
+
+
+class StaticSupabaseJwtVerifier:
+    """Simple token-to-user verifier for management route tests."""
+
+    def __init__(self) -> None:
+        self._tokens: dict[str, VerifiedSupabaseUser] = {}
+
+    def add_token(
+        self,
+        *,
+        token: str,
+        subject: str,
+        email: str,
+        display_name: str | None = None,
+    ) -> None:
+        self._tokens[token] = VerifiedSupabaseUser(
+            subject=subject,
+            email=email,
+            display_name=display_name,
+        )
+
+    def verify_access_token(self, token: str) -> VerifiedSupabaseUser:
+        if token not in self._tokens:
+            raise jwt.InvalidTokenError("Unknown test user token.")
+        return self._tokens[token]
+
+
+def install_test_supabase_user(
+    app: FastAPI,
+    *,
+    token: str = "header.payload.signature",
+    subject: str = "sup_user_123",
+    email: str = "user@example.test",
+    display_name: str | None = "User",
+) -> str:
+    """Install or extend a static Supabase verifier on a test app."""
+    verifier = getattr(app.state, "supabase_jwt_verifier", None)
+    if not isinstance(verifier, StaticSupabaseJwtVerifier):
+        verifier = StaticSupabaseJwtVerifier()
+        app.state.supabase_jwt_verifier = verifier
+    verifier.add_token(
+        token=token,
+        subject=subject,
+        email=email,
+        display_name=display_name,
+    )
+    return token

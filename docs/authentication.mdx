@@ -1,14 +1,57 @@
 ---
 title: "Authentication"
-description: "Authenticate requests to the Dari API with platform API keys."
+description: "Use browser login in the CLI for org management and org API keys for public API calls."
 icon: "key"
 ---
 
-All Dari API requests are authenticated with a platform API key.
+Dari uses two credential types:
+
+- Browser login in the CLI for user and organization management
+- Organization API keys for public `/v1` control-plane routes and CI
+
+## CLI login
+
+Use `dari auth login` for human access:
+
+```bash
+dari auth login
+```
+
+The CLI opens a browser for sign-in, stores the user session
+locally, bootstraps a personal org on first login, and caches a managed org API
+key for the current org. `dari deploy` uses that cached org key by default.
+
+This flow currently assumes Google login is enabled in Supabase. Before `dari auth login`
+works, you must:
+
+- enable Google in the Supabase Auth provider settings
+- add the Supabase OAuth callback URL to the Google OAuth client
+- allow `http://127.0.0.1:*/callback` and `http://localhost:*/callback` in the
+  Supabase redirect URL allow-list
+
+Useful org commands:
+
+```bash
+dari auth status
+dari org list
+dari org create team-blue
+dari org switch team-blue
+```
+
+## Org API keys
+
+Create manual org API keys for direct API usage and CI:
+
+```bash
+dari api-keys create --name github-actions
+```
+
+Store the returned `api_key` outside source control. Dari only returns the
+plaintext key once.
 
 ## Header format
 
-Pass the key in the `Authorization` header:
+Public `/v1` API routes expect an org API key in the `Authorization` header:
 
 ```http
 Authorization: Bearer $DARI_API_KEY
@@ -29,12 +72,17 @@ Use the `v1` API under:
 https://api.dari.dev/v1
 ```
 
+## Auth boundaries
+
+- Public resource routes such as `/agents`, `/sessions`, `/messages`, and `/files` require an org API key.
+- User and org management routes such as `/v1/me/bootstrap` and `/v1/organizations/*` require a browser-backed user session and are intended to be used through `dari`.
+
 ## Recommended practices
 
-- Store API keys outside source control
-- Inject keys through CI or application secrets management
-- Rotate keys when ownership changes
-- Use separate keys for local development and automation where possible
+- Use `dari auth login` for interactive local usage instead of exporting a long-lived key
+- Create separate manual org API keys for CI and other automation
+- Store API keys outside source control and inject them through CI secrets or secret managers
+- Rotate keys when ownership changes or when an automation integration is retired
 
 ## Error shape
 
@@ -43,6 +91,7 @@ Representative authentication failures:
 | Code | Meaning |
 | --- | --- |
 | `401` | Missing or invalid API key |
+| `401` | Missing or invalid user session |
 | `403` | Authenticated, but not authorized for the requested resource |
 
 Example response:

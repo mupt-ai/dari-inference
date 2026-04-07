@@ -16,6 +16,7 @@ from agent_host.application import (
     AgentPublishingService,
     FileService,
     MessageService,
+    OrganizationService,
     SessionService,
     SourceSnapshotService,
 )
@@ -25,6 +26,7 @@ from agent_host.execution import (
     InMemorySourceSnapshotObjectStore,
     VersionedMessageProcessor,
 )
+from app.auth import SupabaseJwtVerifier
 from app.constants import PUBLIC_API_PREFIX
 from app.settings import Settings
 from app.temporal import DisabledTemporalClient, create_temporal_client
@@ -57,6 +59,9 @@ def create_lifespan(settings: Settings):
         app.state.db_session_factory = session_factory
         app.state.temporal_client = temporal_client
         app.state.source_snapshot_object_store = object_store
+        app.state.supabase_jwt_verifier = (
+            SupabaseJwtVerifier(settings) if settings.supabase_configured else None
+        )
         app.state.file_object_store = object_store
         app.state.source_snapshot_service = SourceSnapshotService(
             bucket=settings.source_snapshot_bucket,
@@ -68,6 +73,7 @@ def create_lifespan(settings: Settings):
             max_size_bytes=settings.file_upload_max_size_bytes,
         )
         app.state.agent_publishing_service = AgentPublishingService()
+        app.state.organization_service = OrganizationService()
         app.state.message_service = MessageService()
         app.state.message_processor = VersionedMessageProcessor(session_factory)
         app.state.session_service = SessionService()
@@ -80,6 +86,7 @@ def create_lifespan(settings: Settings):
                 "file_upload_max_size_bytes": settings.file_upload_max_size_bytes,
                 "source_snapshot_store_backend": settings.source_snapshot_store_backend,
                 "source_snapshot_bucket": settings.source_snapshot_bucket,
+                "supabase_configured": settings.supabase_configured,
                 "temporal_configured": settings.temporal_configured,
                 "temporal_task_queue": settings.temporal_task_queue,
             },

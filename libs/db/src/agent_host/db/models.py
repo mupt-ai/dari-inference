@@ -26,6 +26,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from agent_host.domain import (
     ArchiveFormat,
     MessageStatus,
+    OrganizationApiKeyKind,
+    OrganizationRole,
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
     StorageProvider,
@@ -38,6 +40,309 @@ MESSAGE_STATUS_VALUES = tuple(status.value for status in MessageStatus)
 MESSAGE_STATUS_SQL = ", ".join(f"'{status}'" for status in MESSAGE_STATUS_VALUES)
 
 
+class User(Base):
+    """One Dari user mirrored from Supabase Auth."""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    supabase_user_id: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    email: Mapped[str] = mapped_column(Text, nullable=False, unique=True, index=True)
+    display_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    created_organizations: Mapped[list["Organization"]] = relationship(
+        back_populates="created_by_user",
+        foreign_keys="Organization.created_by_user_id",
+    )
+    personal_organization: Mapped["Organization | None"] = relationship(
+        back_populates="personal_owner_user",
+        foreign_keys="Organization.personal_owner_user_id",
+        uselist=False,
+    )
+    memberships: Mapped[list["OrganizationMembership"]] = relationship(
+        back_populates="user",
+        foreign_keys="OrganizationMembership.user_id",
+    )
+    created_api_keys: Mapped[list["OrganizationApiKey"]] = relationship(
+        back_populates="created_by_user",
+        foreign_keys="OrganizationApiKey.created_by_user_id",
+    )
+
+
+class Organization(Base):
+    """Tenant boundary for all org-owned platform resources."""
+
+    __tablename__ = "organizations"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    slug: Mapped[str] = mapped_column(Text, nullable=False, unique=True, index=True)
+    created_by_user_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_organizations_created_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    personal_owner_user_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_organizations_personal_owner_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        unique=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    created_by_user: Mapped[User] = relationship(
+        back_populates="created_organizations",
+        foreign_keys=[created_by_user_id],
+    )
+    personal_owner_user: Mapped["User | None"] = relationship(
+        back_populates="personal_organization",
+        foreign_keys=[personal_owner_user_id],
+    )
+    memberships: Mapped[list["OrganizationMembership"]] = relationship(
+        back_populates="organization",
+        foreign_keys="OrganizationMembership.organization_id",
+    )
+    invitations: Mapped[list["OrganizationInvitation"]] = relationship(
+        back_populates="organization",
+        foreign_keys="OrganizationInvitation.organization_id",
+    )
+    api_keys: Mapped[list["OrganizationApiKey"]] = relationship(
+        back_populates="organization",
+        foreign_keys="OrganizationApiKey.organization_id",
+    )
+    agents: Mapped[list["Agent"]] = relationship(
+        back_populates="organization",
+        foreign_keys="Agent.organization_id",
+    )
+    source_snapshots: Mapped[list["SourceSnapshot"]] = relationship(
+        back_populates="organization",
+        foreign_keys="SourceSnapshot.organization_id",
+    )
+    sessions: Mapped[list["Session"]] = relationship(
+        back_populates="organization",
+        foreign_keys="Session.organization_id",
+    )
+
+
+class OrganizationMembership(Base):
+    """One user's active membership in one organization."""
+
+    __tablename__ = "organization_memberships"
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "user_id",
+            name="uq_organization_memberships_organization_id_user_id",
+        ),
+    )
+
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_organization_memberships_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        primary_key=True,
+    )
+    user_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_organization_memberships_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        primary_key=True,
+    )
+    role: Mapped[OrganizationRole] = mapped_column(
+        SQLEnum(
+            OrganizationRole,
+            name="organization_role",
+            native_enum=False,
+        ),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    organization: Mapped[Organization] = relationship(
+        back_populates="memberships",
+        foreign_keys=[organization_id],
+    )
+    user: Mapped[User] = relationship(
+        back_populates="memberships",
+        foreign_keys=[user_id],
+    )
+
+
+class OrganizationInvitation(Base):
+    """Pending invitation to join an organization."""
+
+    __tablename__ = "organization_invitations"
+    __table_args__ = (
+        Index(
+            "ix_organization_invitations_organization_id_email",
+            "organization_id",
+            "email",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_organization_invitations_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    email: Mapped[str] = mapped_column(Text, nullable=False)
+    role: Mapped[OrganizationRole] = mapped_column(
+        SQLEnum(
+            OrganizationRole,
+            name="organization_role",
+            native_enum=False,
+        ),
+        nullable=False,
+    )
+    invited_by_user_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_organization_invitations_invited_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    accepted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    organization: Mapped[Organization] = relationship(
+        back_populates="invitations",
+        foreign_keys=[organization_id],
+    )
+
+
+class OrganizationApiKey(Base):
+    """One org-scoped API credential."""
+
+    __tablename__ = "organization_api_keys"
+    __table_args__ = (
+        UniqueConstraint("key_hash", name="uq_organization_api_keys_key_hash"),
+        UniqueConstraint("key_prefix", name="uq_organization_api_keys_key_prefix"),
+        Index(
+            "ix_organization_api_keys_organization_id_created_at",
+            "organization_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_organization_api_keys_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    label: Mapped[str] = mapped_column(Text, nullable=False)
+    key_prefix: Mapped[str] = mapped_column(Text, nullable=False)
+    key_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    key_kind: Mapped[OrganizationApiKeyKind] = mapped_column(
+        SQLEnum(
+            OrganizationApiKeyKind,
+            name="organization_api_key_kind",
+            native_enum=False,
+        ),
+        nullable=False,
+    )
+    created_by_user_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_organization_api_keys_created_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    created_for_user_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_organization_api_keys_created_for_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
+    device_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    organization: Mapped[Organization] = relationship(
+        back_populates="api_keys",
+        foreign_keys=[organization_id],
+    )
+    created_by_user: Mapped[User] = relationship(
+        back_populates="created_api_keys",
+        foreign_keys=[created_by_user_id],
+    )
+
+
 class Agent(Base):
     """Hosted agent definition with one stable public handle."""
 
@@ -45,9 +350,14 @@ class Agent(Base):
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    owner_principal_id: Mapped[str | None] = mapped_column(
+    organization_id: Mapped[str] = mapped_column(
         Text,
-        nullable=True,
+        ForeignKey(
+            "organizations.id",
+            name="fk_agents_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
         index=True,
     )
     active_version_id: Mapped[str | None] = mapped_column(
@@ -66,6 +376,10 @@ class Agent(Base):
         server_default=func.now(),
     )
 
+    organization: Mapped[Organization] = relationship(
+        back_populates="agents",
+        foreign_keys=[organization_id],
+    )
     versions: Mapped[list["Version"]] = relationship(
         back_populates="agent",
         foreign_keys="Version.agent_id",
@@ -86,6 +400,16 @@ class SourceSnapshot(Base):
     __tablename__ = "source_snapshots"
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_source_snapshots_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
     status: Mapped[SourceSnapshotStatus] = mapped_column(
         SQLEnum(
             SourceSnapshotStatus,
@@ -124,7 +448,16 @@ class SourceSnapshot(Base):
         JSON_TYPE,
         nullable=True,
     )
-    created_by_principal_id: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by_api_key_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "organization_api_keys.id",
+            name="fk_source_snapshots_created_by_api_key_id_organization_api_keys",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
     failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -144,14 +477,12 @@ class SourceSnapshot(Base):
         back_populates="source_snapshot",
         foreign_keys="Version.source_snapshot_id",
     )
-
-    __table_args__ = (
-        Index(
-            "ix_source_snapshots_created_by_principal_id",
-            "created_by_principal_id",
-        ),
-        Index("ix_source_snapshots_status", "status"),
+    organization: Mapped[Organization] = relationship(
+        back_populates="source_snapshots",
+        foreign_keys=[organization_id],
     )
+
+    __table_args__ = (Index("ix_source_snapshots_status", "status"),)
 
 
 class Version(Base):
@@ -188,7 +519,16 @@ class Version(Base):
         JSON_TYPE,
         nullable=True,
     )
-    created_by_principal_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_api_key_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "organization_api_keys.id",
+            name="fk_versions_created_by_api_key_id_organization_api_keys",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -221,6 +561,16 @@ class Session(Base):
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_sessions_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
     agent_id: Mapped[str] = mapped_column(
         Text,
         ForeignKey(
@@ -255,6 +605,10 @@ class Session(Base):
         server_default=func.now(),
     )
 
+    organization: Mapped[Organization] = relationship(
+        back_populates="sessions",
+        foreign_keys=[organization_id],
+    )
     agent: Mapped[Agent] = relationship(
         back_populates="sessions",
         foreign_keys=[agent_id],

@@ -69,6 +69,14 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="PUBLIC_API_BASE_URL",
     )
+    supabase_url: str | None = Field(
+        default=None,
+        validation_alias="SUPABASE_URL",
+    )
+    supabase_publishable_key: str | None = Field(
+        default=None,
+        validation_alias="SUPABASE_PUBLISHABLE_KEY",
+    )
     source_snapshot_store_backend: Literal["memory", "gcs"] | None = Field(
         default=None,
         validation_alias=AliasChoices(
@@ -178,6 +186,28 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         return normalized
 
+    @field_validator("supabase_url", mode="before")
+    @classmethod
+    def normalize_supabase_url(cls, value: object) -> object:
+        """Normalize a configured Supabase project URL."""
+        if value in (None, ""):
+            return None
+        if not isinstance(value, str):
+            return value
+
+        normalized = value.strip().rstrip("/")
+        parsed = urlsplit(normalized)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.netloc
+            or parsed.path not in ("", "/")
+            or parsed.query
+            or parsed.fragment
+        ):
+            msg = "SUPABASE_URL must be an absolute http(s) origin"
+            raise ValueError(msg)
+        return normalized
+
     @model_validator(mode="after")
     def apply_environment_defaults(self) -> "Settings":
         """Use prod-safe defaults unless callers explicitly opt into dev mode."""
@@ -200,12 +230,34 @@ class Settings(BaseSettings):
         if (self.temporal_address is None) != (self.temporal_namespace is None):
             msg = "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE must be set together"
             raise ValueError(msg)
+        if (self.supabase_url is None) != (self.supabase_publishable_key is None):
+            msg = "SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY must be set together"
+            raise ValueError(msg)
         return self
 
     @property
     def temporal_configured(self) -> bool:
         """Return whether the service has enough config to use Temporal."""
         return self.temporal_address is not None and self.temporal_namespace is not None
+
+    @property
+    def supabase_configured(self) -> bool:
+        """Return whether Supabase auth bootstrap is configured."""
+        return (
+            self.supabase_url is not None and self.supabase_publishable_key is not None
+        )
+
+    @property
+    def supabase_auth_url(self) -> str:
+        """Return the Supabase auth base URL."""
+        if self.supabase_url is None:
+            raise RuntimeError("SUPABASE_URL is not configured.")
+        return f"{self.supabase_url}/auth/v1"
+
+    @property
+    def supabase_jwks_url(self) -> str:
+        """Return the Supabase JWKS endpoint."""
+        return f"{self.supabase_auth_url}/.well-known/jwks.json"
 
 
 @lru_cache(maxsize=1)

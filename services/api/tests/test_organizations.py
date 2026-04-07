@@ -1,0 +1,249 @@
+from __future__ import annotations
+
+from tests.helpers import (
+    build_archive_bytes,
+    build_reserve_payload,
+    build_test_client,
+    install_test_supabase_user,
+)
+
+
+def _auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_bootstrap_creates_personal_org_and_lists_it() -> None:
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.user.payload",
+            subject="sup_user_123",
+            email="user@example.test",
+            display_name="User Example",
+        )
+
+        bootstrapped = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(user_token),
+        )
+        listed = client.get(
+            "/v1/organizations",
+            headers=_auth_headers(user_token),
+        )
+
+    assert bootstrapped.status_code == 200
+    payload = bootstrapped.json()
+    assert payload["email"] == "user@example.test"
+    assert len(payload["organizations"]) == 1
+    assert payload["organizations"][0]["role"] == "owner"
+    assert listed.status_code == 200
+    assert listed.json()["organizations"][0]["id"] == payload["organizations"][0]["id"]
+
+
+def test_manual_and_managed_api_keys_follow_auth_split() -> None:
+    archive_bytes = build_archive_bytes()
+
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.payload",
+            subject="sup_owner_123",
+            email="owner@example.test",
+            display_name="Owner",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+
+        managed = client.post(
+            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
+            headers=_auth_headers(user_token),
+            json={"device_name": "test-machine"},
+        )
+        manual = client.post(
+            f"/v1/organizations/{organization_id}/api-keys",
+            headers=_auth_headers(user_token),
+            json={"label": "CI"},
+        )
+        listed = client.get(
+            f"/v1/organizations/{organization_id}/api-keys",
+            headers=_auth_headers(user_token),
+        )
+        revoked = client.delete(
+            f"/v1/organizations/{organization_id}/api-keys/{manual.json()['id']}",
+            headers=_auth_headers(user_token),
+        )
+
+        user_on_public_route = client.post(
+            "/v1/source-snapshots",
+            headers=_auth_headers(user_token),
+            json=build_reserve_payload(archive_bytes),
+        )
+        manual_key_on_management_route = client.get(
+            "/v1/organizations",
+            headers=_auth_headers(manual.json()["api_key"]),
+        )
+        key_on_public_route = client.post(
+            "/v1/source-snapshots",
+            headers=_auth_headers(manual.json()["api_key"]),
+            json=build_reserve_payload(archive_bytes),
+        )
+
+    assert managed.status_code == 200
+    assert managed.json()["key_kind"] == "managed_cli"
+    assert managed.json()["api_key"].startswith("dari_")
+
+    assert manual.status_code == 201
+    assert manual.json()["key_kind"] == "manual"
+    assert manual.json()["api_key"].startswith("dari_")
+
+    assert listed.status_code == 200
+    assert {item["id"] for item in listed.json()["api_keys"]} >= {
+        managed.json()["id"],
+        manual.json()["id"],
+    }
+
+    assert revoked.status_code == 200
+    assert revoked.json()["revoked_at"] is not None
+
+    assert user_on_public_route.status_code == 401
+    assert user_on_public_route.json()["detail"] == "Missing or invalid API key"
+    assert manual_key_on_management_route.status_code == 401
+    assert (
+        manual_key_on_management_route.json()["detail"]
+        == "Missing or invalid user session"
+    )
+
+    assert key_on_public_route.status_code == 201
+    assert key_on_public_route.json()["source_snapshot_id"].startswith("src_")
+
+
+def test_bootstrap_accepts_pending_email_invitation() -> None:
+    with build_test_client() as client:
+        owner_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.payload",
+            subject="sup_owner_123",
+            email="owner@example.test",
+            display_name="Owner",
+        )
+        owner_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(owner_token),
+        )
+        organization_id = owner_bootstrap.json()["organizations"][0]["id"]
+
+        invitation = client.post(
+            f"/v1/organizations/{organization_id}/invitations",
+            headers=_auth_headers(owner_token),
+            json={"email": "teammate@example.test", "role": "admin"},
+        )
+
+        teammate_token = install_test_supabase_user(
+            client.app,
+            token="header.teammate.payload",
+            subject="sup_teammate_123",
+            email="teammate@example.test",
+            display_name="Teammate",
+        )
+        teammate_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(teammate_token),
+        )
+        teammate_orgs = client.get(
+            "/v1/organizations",
+            headers=_auth_headers(teammate_token),
+        )
+        members = client.get(
+            f"/v1/organizations/{organization_id}/members",
+            headers=_auth_headers(owner_token),
+        )
+
+    assert invitation.status_code == 201
+    assert invitation.json()["email"] == "teammate@example.test"
+    assert invitation.json()["role"] == "admin"
+
+    assert teammate_bootstrap.status_code == 200
+    assert teammate_orgs.status_code == 200
+    assert teammate_orgs.json()["organizations"] == [
+        {
+            "id": organization_id,
+            "name": teammate_bootstrap.json()["organizations"][0]["name"],
+            "slug": teammate_bootstrap.json()["organizations"][0]["slug"],
+            "role": "admin",
+            "created_at": teammate_bootstrap.json()["organizations"][0]["created_at"],
+        }
+    ]
+
+    assert members.status_code == 200
+    assert {member["email"] for member in members.json()["members"]} == {
+        "owner@example.test",
+        "teammate@example.test",
+    }
+
+
+def test_managed_cli_key_ensure_rotates_across_device_names() -> None:
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.payload",
+            subject="sup_owner_123",
+            email="owner@example.test",
+            display_name="Owner",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+
+        first = client.post(
+            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
+            headers=_auth_headers(user_token),
+            json={"device_name": "machine-a"},
+        )
+        second = client.post(
+            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
+            headers=_auth_headers(user_token),
+            json={"device_name": "machine-b"},
+        )
+        listed = client.get(
+            f"/v1/organizations/{organization_id}/api-keys",
+            headers=_auth_headers(user_token),
+        )
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert listed.status_code == 200
+
+    keyed = {item["id"]: item for item in listed.json()["api_keys"]}
+    assert keyed[first.json()["id"]]["revoked_at"] is not None
+    assert keyed[second.json()["id"]]["revoked_at"] is None
+
+
+def test_reinviting_pending_member_updates_role() -> None:
+    with build_test_client() as client:
+        owner_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.payload",
+            subject="sup_owner_123",
+            email="owner@example.test",
+            display_name="Owner",
+        )
+        owner_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(owner_token),
+        )
+        organization_id = owner_bootstrap.json()["organizations"][0]["id"]
+
+        first = client.post(
+            f"/v1/organizations/{organization_id}/invitations",
+            headers=_auth_headers(owner_token),
+            json={"email": "teammate@example.test", "role": "member"},
+        )
+        second = client.post(
+            f"/v1/organizations/{organization_id}/invitations",
+            headers=_auth_headers(owner_token),
+            json={"email": "teammate@example.test", "role": "admin"},
+        )
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert second.json()["id"] == first.json()["id"]
+    assert second.json()["role"] == "admin"

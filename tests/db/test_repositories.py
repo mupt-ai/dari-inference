@@ -52,7 +52,7 @@ async def seed_agent_graph(session: AsyncSession) -> None:
     agent = Agent(
         id="agt_123",
         name="support-agent",
-        owner_principal_id="principal_123",
+        organization_id="principal_123",
         active_version_id=None,
         created_at=now,
     )
@@ -64,12 +64,12 @@ async def seed_agent_graph(session: AsyncSession) -> None:
         source_bundle_key="source-bundles/ver_123.tar.gz",
         source_metadata=None,
         runtime_metadata_json={"language": "python"},
-        created_by_principal_id="principal_123",
         created_at=now,
     )
     agent.active_version_id = version.id
     session_record = Session(
         id="sess_123",
+        organization_id="principal_123",
         agent_id=agent.id,
         version_id=version.id,
         last_message_id=None,
@@ -80,7 +80,7 @@ async def seed_agent_graph(session: AsyncSession) -> None:
     other_agent = Agent(
         id="agt_other",
         name="other-agent",
-        owner_principal_id="principal_other",
+        organization_id="principal_other",
         active_version_id=None,
         created_at=now,
     )
@@ -92,12 +92,12 @@ async def seed_agent_graph(session: AsyncSession) -> None:
         source_bundle_key="source-bundles/ver_other.tar.gz",
         source_metadata=None,
         runtime_metadata_json=None,
-        created_by_principal_id="principal_other",
         created_at=now,
     )
     other_agent.active_version_id = other_version.id
     other_session = Session(
         id="sess_other",
+        organization_id="principal_other",
         agent_id=other_agent.id,
         version_id=other_version.id,
         last_message_id=None,
@@ -169,6 +169,7 @@ async def seed_source_snapshots(session: AsyncSession) -> None:
 
     owned_snapshot = SourceSnapshot(
         id="src_owned",
+        organization_id="principal_123",
         status=SourceSnapshotStatus.READY,
         storage_provider=StorageProvider.GCS,
         bucket="dev-bucket",
@@ -177,12 +178,12 @@ async def seed_source_snapshots(session: AsyncSession) -> None:
         size_bytes=6,
         archive_sha256="a" * 64,
         origin=SourceSnapshotOrigin.LOCAL_CLI,
-        created_by_principal_id="principal_123",
         created_at=now,
         verified_at=now,
     )
     other_snapshot = SourceSnapshot(
         id="src_other",
+        organization_id="principal_other",
         status=SourceSnapshotStatus.READY,
         storage_provider=StorageProvider.GCS,
         bucket="dev-bucket",
@@ -191,12 +192,12 @@ async def seed_source_snapshots(session: AsyncSession) -> None:
         size_bytes=6,
         archive_sha256="b" * 64,
         origin=SourceSnapshotOrigin.LOCAL_CLI,
-        created_by_principal_id="principal_other",
         created_at=now,
         verified_at=now,
     )
     expired_snapshot = SourceSnapshot(
         id="src_expired",
+        organization_id="principal_123",
         status=SourceSnapshotStatus.FAILED,
         storage_provider=StorageProvider.GCS,
         bucket="dev-bucket",
@@ -205,12 +206,12 @@ async def seed_source_snapshots(session: AsyncSession) -> None:
         size_bytes=4,
         archive_sha256="c" * 64,
         origin=SourceSnapshotOrigin.CI,
-        created_by_principal_id="principal_123",
         created_at=old,
         failure_reason="checksum mismatch",
     )
     referenced_snapshot = SourceSnapshot(
         id="src_referenced",
+        organization_id="principal_123",
         status=SourceSnapshotStatus.FAILED,
         storage_provider=StorageProvider.GCS,
         bucket="dev-bucket",
@@ -219,12 +220,12 @@ async def seed_source_snapshots(session: AsyncSession) -> None:
         size_bytes=4,
         archive_sha256="d" * 64,
         origin=SourceSnapshotOrigin.CI,
-        created_by_principal_id="principal_123",
         created_at=old,
         failure_reason="checksum mismatch",
     )
     fresh_snapshot = SourceSnapshot(
         id="src_fresh",
+        organization_id="principal_123",
         status=SourceSnapshotStatus.FAILED,
         storage_provider=StorageProvider.GCS,
         bucket="dev-bucket",
@@ -233,7 +234,6 @@ async def seed_source_snapshots(session: AsyncSession) -> None:
         size_bytes=4,
         archive_sha256="e" * 64,
         origin=SourceSnapshotOrigin.CI,
-        created_by_principal_id="principal_123",
         created_at=now,
         failure_reason="checksum mismatch",
     )
@@ -245,7 +245,6 @@ async def seed_source_snapshots(session: AsyncSession) -> None:
         source_bundle_key="source-bundles/ver_ref.tar.gz",
         source_metadata={"source_snapshot_id": "src_referenced"},
         runtime_metadata_json=None,
-        created_by_principal_id="principal_123",
         created_at=now,
     )
 
