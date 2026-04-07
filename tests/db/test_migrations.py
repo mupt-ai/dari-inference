@@ -58,5 +58,6 @@ def test_migration_sql_adds_message_sequence_numbers_and_deferred_foreign_keys()
         "ALTER TABLE messages ADD CONSTRAINT "
         "uq_messages_session_id_sequence_number UNIQUE (session_id, sequence_number)"
     ) in sql
+    assert "CREATE TABLE message_events" in sql
     assert "CREATE TABLE session_executions" not in sql
     assert "DROP TABLE session_executions" not in sql

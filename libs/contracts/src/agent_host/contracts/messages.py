@@ -23,3 +23,16 @@ class MessageResponse:
     output: dict[str, Any] | None
     created_at: datetime
     completed_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class MessageEventRecord:
+    """Canonical persisted event emitted for one durable message."""
+
+    event_id: str
+    message_id: str
+    session_id: str
+    sequence_number: int
+    event_type: str
+    data: dict[str, Any]
+    created_at: datetime
