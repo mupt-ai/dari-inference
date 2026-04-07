@@ -21,3 +21,16 @@ output "mtls_grpc_endpoint" {
 output "web_address" {
   value = temporalcloud_namespace.this.endpoints.web_address
 }
+
+output "runtime_service_account_id" {
+  value = try(temporalcloud_service_account.runtime[0].id, null)
+}
+
+output "runtime_api_key_id" {
+  value = try(temporalcloud_apikey.runtime[0].id, null)
+}
+
+output "runtime_api_key_token" {
+  value     = try(temporalcloud_apikey.runtime[0].token, null)
+  sensitive = true
+}

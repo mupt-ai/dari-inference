@@ -89,7 +89,7 @@ variable "temporal_namespace_api_key_auth" {
 }
 
 variable "temporal_api_key" {
-  description = "Temporal API key injected into dev runtime services when API key auth is enabled."
+  description = "Legacy bootstrap Temporal Cloud API key input retained for compatibility with existing CI env vars."
   type        = string
   default     = null
   sensitive   = true
