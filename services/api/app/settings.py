@@ -6,6 +6,7 @@ from functools import lru_cache
 import json
 import logging
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -62,6 +63,13 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices(
             "REQUEST_ID_HEADER",
             "DARI_REQUEST_ID_HEADER",
+        ),
+    )
+    public_api_base_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "PUBLIC_API_BASE_URL",
+            "DARI_PUBLIC_API_BASE_URL",
         ),
     )
     source_snapshot_store_backend: Literal["memory", "gcs"] | None = Field(
@@ -140,6 +148,28 @@ class Settings(BaseSettings):
         normalized = value.upper()
         if normalized not in logging.getLevelNamesMapping():
             msg = f"Unsupported log level: {value}"
+            raise ValueError(msg)
+        return normalized
+
+    @field_validator("public_api_base_url", mode="before")
+    @classmethod
+    def normalize_public_api_base_url(cls, value: object) -> object:
+        """Normalize a configured public API origin used for absolute URLs."""
+        if value in (None, ""):
+            return None
+        if not isinstance(value, str):
+            return value
+
+        normalized = value.strip().rstrip("/")
+        parsed = urlsplit(normalized)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.netloc
+            or parsed.path not in ("", "/")
+            or parsed.query
+            or parsed.fragment
+        ):
+            msg = "PUBLIC_API_BASE_URL must be an absolute http(s) origin"
             raise ValueError(msg)
         return normalized
 

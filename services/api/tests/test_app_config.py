@@ -78,6 +78,19 @@ def test_settings_normalize_log_level() -> None:
     assert settings.log_level == "DEBUG"
 
 
+def test_settings_normalize_public_api_base_url() -> None:
+    settings = Settings(
+        app_env="test",
+        docs_enabled=False,
+        openapi_enabled=False,
+        temporal_address="temporal.example:7233",
+        temporal_namespace="agents",
+        public_api_base_url="https://api.example.com/",
+    )
+
+    assert settings.public_api_base_url == "https://api.example.com"
+
+
 def test_settings_reject_unsupported_log_level() -> None:
     with pytest.raises(ValidationError):
         Settings(
@@ -87,6 +100,18 @@ def test_settings_reject_unsupported_log_level() -> None:
             log_level="TRACE",
             temporal_address="temporal.example:7233",
             temporal_namespace="agents",
+        )
+
+
+def test_settings_reject_public_api_base_url_with_path() -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="test",
+            docs_enabled=False,
+            openapi_enabled=False,
+            temporal_address="temporal.example:7233",
+            temporal_namespace="agents",
+            public_api_base_url="https://api.example.com/v1",
         )
 
 

@@ -43,6 +43,7 @@ locals {
   api_lb_http_proxy_name     = "${local.api_lb_prefix}-http-proxy"
   api_lb_https_rule_name     = "${local.api_lb_prefix}-https-forwarding-rule"
   api_lb_http_rule_name      = "${local.api_lb_prefix}-http-forwarding-rule"
+  public_api_base_url        = var.api_hostname == null ? null : "https://${var.api_hostname}"
   temporal_task_queue        = coalesce(var.temporal_task_queue, "dari-sessions-${var.environment}")
   temporal_runtime_enabled = (
     var.temporal_address != null
@@ -301,6 +302,15 @@ resource "google_cloud_run_v2_service" "api" {
       env {
         name  = "SOURCE_SNAPSHOT_BUCKET"
         value = google_storage_bucket.app_data.name
+      }
+
+      dynamic "env" {
+        for_each = local.public_api_base_url == null ? [] : [local.public_api_base_url]
+
+        content {
+          name  = "PUBLIC_API_BASE_URL"
+          value = env.value
+        }
       }
 
       env {

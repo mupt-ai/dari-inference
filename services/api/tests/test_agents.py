@@ -102,6 +102,34 @@ def test_create_agent_persists_ready_source_snapshot_and_active_version() -> Non
     assert snapshots[0].status is SourceSnapshotStatus.READY
 
 
+def test_create_agent_uses_configured_public_api_base_url_for_agent_url() -> None:
+    app = build_test_app(public_api_base_url="https://dev-api.dari.dev")
+    archive_bytes = build_archive_bytes()
+
+    with TestClient(app, base_url="http://dev-api.dari.dev") as client:
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        response = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": {
+                    "name": "support-agent",
+                    "sdk": "opencode",
+                    "entrypoint": "src/agent.ts:agent",
+                },
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["agent_url"] == f"https://dev-api.dari.dev/v1/agents/{payload['id']}"
+
+
 def test_publish_version_stores_new_snapshot_and_updates_active_version() -> None:
     app = build_test_app()
     initial_archive = build_archive_bytes()
