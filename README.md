@@ -186,7 +186,11 @@ Dari manages runtime concerns that normally require extra infrastructure:
 
 ## Repository
 
-This repository contains the docs source and infrastructure definitions for Dari. Published docs live at `https://docs.dari.dev`, with the docs source in [`docs/`](docs/). Planning and implementation tracking live in Linear.
+This repository is the planning and implementation home for Dari. It contains the
+service code (`services/api`, `services/worker`, and the standalone
+`services/cli` package), shared libraries under `libs/`, the docs source in
+[`docs/`](docs/), and the Terraform configuration under [`terraform/`](terraform/).
+Planning and implementation tracking live in Linear.
 
 ## Local quality checks
 
@@ -195,6 +199,22 @@ Install the repo hooks after syncing dev dependencies:
 ```bash
 uv sync --group dev --frozen
 uv run pre-commit install
+```
+
+Run the shared-library checks from the repo root:
+
+```bash
+uv run pytest tests
+```
+
+Run CLI tests and packaging checks from [`services/cli/`](services/cli/) so the
+standalone `dari-cli` package stays decoupled from the root shared package:
+
+```bash
+cd services/cli
+uv sync --group dev --frozen
+uv run pytest
+uv build
 ```
 
 You need to run `uv run pre-commit install` in each local checkout or git
@@ -208,3 +228,5 @@ push is sent. CI in GitHub Actions still remains the merge gate.
 The `pre-push` hook also runs the same API Ruff command used by the deploy
 workflow, via `scripts/check_api_lint.sh`, so deploy-only lint failures should
 surface locally before push.
+
+The root package only installs the shared `agent_host.*` libraries.
