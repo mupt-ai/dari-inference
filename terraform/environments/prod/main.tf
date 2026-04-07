@@ -47,7 +47,7 @@ module "agent_host_stack" {
   temporal_address = try(module.temporal_cloud_namespace[0].grpc_endpoint, null)
   temporal_api_key = (
     var.temporal_namespace_api_key_auth
-    ? var.temporal_api_key
+    ? try(module.temporal_cloud_namespace[0].runtime_api_key_token, null)
     : null
   )
   temporal_namespace       = try(module.temporal_cloud_namespace[0].name, null)
