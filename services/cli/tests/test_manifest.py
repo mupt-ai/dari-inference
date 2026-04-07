@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import shutil
 import subprocess
 
@@ -218,6 +219,43 @@ def test_pi_sdk_is_accepted_for_typescript_manifests() -> None:
         "sdk": "pi",
         "entrypoint": "src/agent.ts:agent",
     }
+
+
+@pytest.mark.parametrize(
+    ("example_dir", "expected_sdk", "expected_entrypoint"),
+    [
+        ("hello-opencode", "opencode", "src/agent.ts:agent"),
+        ("hello-pi", "pi", "src/agent.js:agent"),
+        (
+            "hello-claude-agent-sdk-js",
+            "claude-agent-sdk",
+            "src/agent.js:agent",
+        ),
+        (
+            "hello-claude-agent-sdk-python",
+            "claude-agent-sdk",
+            "agent.py:agent",
+        ),
+        ("hello-openai-agents-js", "openai-agents", "src/agent.js:agent"),
+        (
+            "hello-openai-agents-python",
+            "openai-agents",
+            "agent.py:agent",
+        ),
+    ],
+)
+def test_checked_in_examples_have_valid_manifests(
+    example_dir: str,
+    expected_sdk: str,
+    expected_entrypoint: str,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+
+    manifest = load_manifest(repo_root / "examples" / example_dir)
+
+    assert manifest.name == example_dir
+    assert manifest.sdk == expected_sdk
+    assert manifest.entrypoint == expected_entrypoint
 
 
 def test_dari_console_script_validates_manifest(tmp_path) -> None:
