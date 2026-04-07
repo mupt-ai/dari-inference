@@ -195,6 +195,30 @@ def test_settings_support_legacy_gcs_bucket_env(monkeypatch) -> None:
     assert settings.source_snapshot_bucket == "legacy-source-bucket"
 
 
+def test_settings_use_canonical_file_env_names_only(monkeypatch) -> None:
+    monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
+    monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
+    monkeypatch.setenv("FILE_BUCKET", "canonical-file-bucket")
+    monkeypatch.setenv("FILE_UPLOAD_MAX_SIZE_BYTES", "1234")
+
+    settings = Settings()
+
+    assert settings.file_bucket == "canonical-file-bucket"
+    assert settings.file_upload_max_size_bytes == 1234
+
+
+def test_settings_ignore_undocumented_legacy_file_env_aliases(monkeypatch) -> None:
+    monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
+    monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
+    monkeypatch.setenv("DARI_FILE_BUCKET", "legacy-file-bucket")
+    monkeypatch.setenv("DARI_FILE_UPLOAD_MAX_SIZE_BYTES", "4321")
+
+    settings = Settings()
+
+    assert settings.file_bucket == settings.source_snapshot_bucket
+    assert settings.file_upload_max_size_bytes == 50 * 1024 * 1024
+
+
 def test_helpers_import_cleanly_with_cors_env_configured() -> None:
     service_root = Path(__file__).resolve().parents[1]
     result = subprocess.run(

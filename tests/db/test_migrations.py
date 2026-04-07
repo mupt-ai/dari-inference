@@ -31,9 +31,7 @@ def render_upgrade_sql() -> str:
     return result.stdout
 
 
-def test_migration_sql_adds_message_sequence_numbers_and_deferred_foreign_keys() -> (
-    None
-):
+def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     sql = render_upgrade_sql()
 
     assert "CREATE TABLE users" in sql
@@ -50,6 +48,9 @@ def test_migration_sql_adds_message_sequence_numbers_and_deferred_foreign_keys()
     )
     assert "CREATE TABLE source_snapshots" in sql
     assert "ALTER TABLE versions ADD COLUMN source_snapshot_id TEXT" in sql
+    assert "ALTER TABLE files ADD COLUMN bucket TEXT" in sql
+    assert "ALTER TABLE files ADD COLUMN created_by_principal_id TEXT" in sql
+    assert "CREATE INDEX ix_files_created_by_principal_id ON files" in sql
     assert (
         "ALTER TABLE versions ADD CONSTRAINT "
         "fk_versions_source_snapshot_id_source_snapshots"

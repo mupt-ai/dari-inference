@@ -175,8 +175,13 @@ def test_file_model_tracks_uploaded_file_metadata() -> None:
         "filename",
         "size_bytes",
         "content_type",
+        "bucket",
         "storage_key",
+        "created_by_principal_id",
         "created_at",
+    }
+    assert {index.name for index in table.indexes} == {
+        "ix_files_created_by_principal_id"
     }
 
     constraints = {

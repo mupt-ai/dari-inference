@@ -13,6 +13,7 @@ import jwt
 from agent_host.application import (
     AgentPublishingService,
     AuthenticatedOrganizationApiKey,
+    FileService,
     MessageService,
     OrganizationService,
     SessionService,
@@ -113,6 +114,13 @@ def get_organization_service(request: Request) -> OrganizationService:
     service = getattr(request.app.state, "organization_service", None)
     if service is None:
         raise RuntimeError("Organization service is not configured.")
+
+
+def get_file_service(request: Request) -> FileService:
+    """Return the shared file upload application service."""
+    service = getattr(request.app.state, "file_service", None)
+    if service is None:
+        raise RuntimeError("File service is not configured.")
     return service
 
 

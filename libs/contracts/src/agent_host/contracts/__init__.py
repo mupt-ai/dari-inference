@@ -7,6 +7,8 @@ from .agents_api import (
     PublishAgentVersionPayload,
     PublishAgentVersionResponseBody,
 )
+from .files import UploadedFileResponse
+from .files_api import UploadedFileResponseBody
 from .messages import MessageEventRecord, MessageResponse
 from .messages_api import (
     CreateMessagePayload,
@@ -84,6 +86,8 @@ __all__ = [
     "CreateOrganizationRequest",
     "CreateInlineAgentRequest",
     "CreateMessagePayload",
+    "UploadedFileResponse",
+    "UploadedFileResponseBody",
     "CreateSourceSnapshotPayload",
     "CreateSourceSnapshotRequest",
     "CreateSourceSnapshotResponse",

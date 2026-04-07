@@ -22,6 +22,9 @@ Language support by harness:
 
 Full docs live at `https://docs.dari.dev`.
 
+Minimal checked-in example repos live in [`examples/`](examples/) and cover the
+current supported SDK and language combinations.
+
 ## How Dari works
 
 1. Add `dari.yml` at the repo root.

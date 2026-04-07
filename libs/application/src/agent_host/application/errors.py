@@ -49,6 +49,10 @@ class OrganizationApiKeyNotFoundError(LookupError):
     """Raised when an organization API key does not exist."""
 
 
+class FileTooLargeError(RuntimeError):
+    """Raised when an uploaded file exceeds the configured size limit."""
+
+
 class SessionNotFoundError(LookupError):
     """Raised when a session does not exist."""
 

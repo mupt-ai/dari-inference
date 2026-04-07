@@ -127,6 +127,9 @@ create and manage namespaces and other Temporal Cloud resources later.
 The environment stacks now mint a namespace-scoped Temporal Cloud Service
 Account plus API key for runtime SDK traffic, and inject that narrower runtime
 credential into Cloud Run through Secret Manager.
+Runtime SDK clients must use the fully qualified Temporal namespace ID
+(`temporal_namespace_id`, for example `dari-agent-host-dev.<account-id>`), not
+just the display name (`temporal_namespace_name`).
 
 Local Terraform commands should export:
 

@@ -91,6 +91,14 @@ class Settings(BaseSettings):
             "GCS_BUCKET",
         ),
     )
+    file_bucket: str | None = Field(
+        default=None,
+        validation_alias="FILE_BUCKET",
+    )
+    file_upload_max_size_bytes: int = Field(
+        default=50 * 1024 * 1024,
+        validation_alias="FILE_UPLOAD_MAX_SIZE_BYTES",
+    )
     source_snapshot_upload_url_ttl_seconds: int = Field(
         default=900,
         validation_alias=AliasChoices(
@@ -213,6 +221,10 @@ class Settings(BaseSettings):
             )
         if self.source_snapshot_bucket is None:
             self.source_snapshot_bucket = f"dari-source-snapshots-{self.app_env}"
+        if self.file_bucket is None:
+            self.file_bucket = self.source_snapshot_bucket
+        if self.file_upload_max_size_bytes <= 0:
+            raise ValueError("FILE_UPLOAD_MAX_SIZE_BYTES must be positive")
         if self.temporal_task_queue is None:
             self.temporal_task_queue = f"dari-sessions-{self.app_env}"
         if (self.temporal_address is None) != (self.temporal_namespace is None):

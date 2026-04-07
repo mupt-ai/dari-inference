@@ -14,6 +14,7 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
     AgentPublishingService,
+    FileService,
     MessageService,
     OrganizationService,
     SessionService,
@@ -61,9 +62,15 @@ def create_lifespan(settings: Settings):
         app.state.supabase_jwt_verifier = (
             SupabaseJwtVerifier(settings) if settings.supabase_configured else None
         )
+        app.state.file_object_store = object_store
         app.state.source_snapshot_service = SourceSnapshotService(
             bucket=settings.source_snapshot_bucket,
             object_store=object_store,
+        )
+        app.state.file_service = FileService(
+            bucket=settings.file_bucket,
+            object_store=object_store,
+            max_size_bytes=settings.file_upload_max_size_bytes,
         )
         app.state.agent_publishing_service = AgentPublishingService()
         app.state.organization_service = OrganizationService()
@@ -75,6 +82,8 @@ def create_lifespan(settings: Settings):
             extra={
                 "app_env": settings.app_env,
                 "api_prefix": PUBLIC_API_PREFIX,
+                "file_bucket": settings.file_bucket,
+                "file_upload_max_size_bytes": settings.file_upload_max_size_bytes,
                 "source_snapshot_store_backend": settings.source_snapshot_store_backend,
                 "source_snapshot_bucket": settings.source_snapshot_bucket,
                 "supabase_configured": settings.supabase_configured,
