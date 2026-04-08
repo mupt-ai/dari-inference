@@ -58,12 +58,6 @@ variable "supabase_publishable_key" {
   default     = "sb_publishable_7jjhnXR4l2hBJKyCQkGs3g_Tb0AR71p"
 }
 
-variable "worker_cluster_name" {
-  description = "GKE Autopilot cluster name for dev workers."
-  type        = string
-  default     = "agent-host-worker"
-}
-
 variable "api_hostname" {
   description = "Public hostname for the dev API load balancer."
   type        = string

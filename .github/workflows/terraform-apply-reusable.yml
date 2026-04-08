@@ -13,10 +13,6 @@ on:
         required: false
         type: boolean
         default: false
-      checkout_ref:
-        required: false
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -86,8 +82,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.checkout_ref || github.sha }}
 
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
@@ -134,12 +128,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.checkout_ref || github.sha }}
-
-      - name: Resolve deploy SHA
-        id: git
-        run: echo "deploy_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
@@ -158,7 +146,7 @@ jobs:
       - name: Set migration image name
         id: image
         run: |
-          echo "db_migration_image=${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-db-migrate:${{ steps.git.outputs.deploy_sha }}" >> "$GITHUB_OUTPUT"
+          echo "db_migration_image=${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-db-migrate:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Build and push migration image
         run: |
@@ -191,8 +179,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.checkout_ref || github.sha }}
 
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3

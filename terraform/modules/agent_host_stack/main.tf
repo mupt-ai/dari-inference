@@ -18,44 +18,34 @@ provider "google" {
   region  = var.region
 }
 
-data "google_project" "current" {
-  project_id = var.project_id
-}
-
 locals {
-  service_name                           = "agent-host-api"
-  db_migration_job_name                  = "agent-host-db-migrate"
-  artifact_registry_repo_id              = "agent-host"
-  runtime_service_account_id             = "agent-host-runtime"
-  worker_runtime_service_account_id      = "agent-host-worker-runtime"
-  cloud_sql_instance_name                = "agent-host-postgres"
-  cloud_sql_database_name                = "agent_host"
-  cloud_sql_app_user_name                = "agent_host_app"
-  db_password_secret_name                = "agent-host-database-password"
-  network_name                           = "agent-host-network"
-  subnet_name                            = "agent-host-subnet"
-  worker_subnet_name                     = "agent-host-worker-subnet"
-  worker_pods_range_name                 = "agent-host-worker-pods"
-  worker_services_range_name             = "agent-host-worker-services"
-  connector_name                         = "agent-host-vpc-connector"
-  private_service_range_name             = "agent-host-private-services"
-  app_bucket_name                        = "${var.project_id}-agent-host-data"
-  api_lb_prefix                          = "agent-host-api-${var.environment}-lb"
-  api_lb_ip_name                         = "${local.api_lb_prefix}-ip"
-  api_lb_neg_name                        = "${local.api_lb_prefix}-neg"
-  api_lb_backend_name                    = "${local.api_lb_prefix}-backend"
-  api_lb_certificate_name                = "${local.api_lb_prefix}-cert"
-  api_lb_url_map_name                    = "${local.api_lb_prefix}-url-map"
-  api_lb_http_redirect_name              = "${local.api_lb_prefix}-http-redirect"
-  api_lb_https_proxy_name                = "${local.api_lb_prefix}-https-proxy"
-  api_lb_http_proxy_name                 = "${local.api_lb_prefix}-http-proxy"
-  api_lb_https_rule_name                 = "${local.api_lb_prefix}-https-forwarding-rule"
-  api_lb_http_rule_name                  = "${local.api_lb_prefix}-http-forwarding-rule"
-  public_api_base_url                    = var.api_hostname == null ? null : "https://${var.api_hostname}"
-  worker_kubernetes_namespace            = "agent-host"
-  worker_kubernetes_service_account_name = "agent-host-worker"
-  supabase_configured                    = var.supabase_url != null && var.supabase_publishable_key != null
-  temporal_task_queue                    = coalesce(var.temporal_task_queue, "dari-sessions-${var.environment}")
+  service_name               = "agent-host-api"
+  db_migration_job_name      = "agent-host-db-migrate"
+  artifact_registry_repo_id  = "agent-host"
+  runtime_service_account_id = "agent-host-runtime"
+  cloud_sql_instance_name    = "agent-host-postgres"
+  cloud_sql_database_name    = "agent_host"
+  cloud_sql_app_user_name    = "agent_host_app"
+  db_password_secret_name    = "agent-host-database-password"
+  network_name               = "agent-host-network"
+  subnet_name                = "agent-host-subnet"
+  connector_name             = "agent-host-vpc-connector"
+  private_service_range_name = "agent-host-private-services"
+  app_bucket_name            = "${var.project_id}-agent-host-data"
+  api_lb_prefix              = "agent-host-api-${var.environment}-lb"
+  api_lb_ip_name             = "${local.api_lb_prefix}-ip"
+  api_lb_neg_name            = "${local.api_lb_prefix}-neg"
+  api_lb_backend_name        = "${local.api_lb_prefix}-backend"
+  api_lb_certificate_name    = "${local.api_lb_prefix}-cert"
+  api_lb_url_map_name        = "${local.api_lb_prefix}-url-map"
+  api_lb_http_redirect_name  = "${local.api_lb_prefix}-http-redirect"
+  api_lb_https_proxy_name    = "${local.api_lb_prefix}-https-proxy"
+  api_lb_http_proxy_name     = "${local.api_lb_prefix}-http-proxy"
+  api_lb_https_rule_name     = "${local.api_lb_prefix}-https-forwarding-rule"
+  api_lb_http_rule_name      = "${local.api_lb_prefix}-http-forwarding-rule"
+  public_api_base_url        = var.api_hostname == null ? null : "https://${var.api_hostname}"
+  supabase_configured        = var.supabase_url != null && var.supabase_publishable_key != null
+  temporal_task_queue        = coalesce(var.temporal_task_queue, "dari-sessions-${var.environment}")
   temporal_runtime_configured = (
     var.temporal_address != null
     && var.temporal_namespace != null
@@ -69,7 +59,6 @@ locals {
     "artifactregistry.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "compute.googleapis.com",
-    "container.googleapis.com",
     "iam.googleapis.com",
     "run.googleapis.com",
     "secretmanager.googleapis.com",
@@ -101,24 +90,6 @@ resource "google_compute_subnetwork" "main" {
   region        = var.region
   network       = google_compute_network.main.id
   ip_cidr_range = var.network_cidr
-}
-
-resource "google_compute_subnetwork" "worker" {
-  name          = local.worker_subnet_name
-  project       = var.project_id
-  region        = var.region
-  network       = google_compute_network.main.id
-  ip_cidr_range = var.worker_subnet_cidr
-
-  secondary_ip_range {
-    range_name    = local.worker_pods_range_name
-    ip_cidr_range = var.worker_pods_cidr
-  }
-
-  secondary_ip_range {
-    range_name    = local.worker_services_range_name
-    ip_cidr_range = var.worker_services_cidr
-  }
 }
 
 resource "google_compute_global_address" "private_service_range" {
@@ -211,15 +182,6 @@ resource "google_service_account" "runtime" {
   depends_on = [google_project_service.required]
 }
 
-resource "google_service_account" "worker_runtime" {
-  account_id   = local.worker_runtime_service_account_id
-  display_name = "Agent Host worker runtime (${var.environment})"
-  description  = "Runtime identity used by the GKE worker deployment."
-  project      = var.project_id
-
-  depends_on = [google_project_service.required]
-}
-
 resource "google_storage_bucket_iam_member" "runtime_bucket_access" {
   bucket = google_storage_bucket.app_data.name
   role   = "roles/storage.objectAdmin"
@@ -230,18 +192,6 @@ resource "google_project_iam_member" "runtime_cloudsql_client" {
   project = var.project_id
   role    = "roles/cloudsql.client"
   member  = "serviceAccount:${google_service_account.runtime.email}"
-}
-
-resource "google_project_iam_member" "gke_node_artifact_registry_reader" {
-  project = var.project_id
-  role    = "roles/artifactregistry.reader"
-  member  = "serviceAccount:${data.google_project.current.number}-compute@developer.gserviceaccount.com"
-}
-
-resource "google_project_iam_member" "gke_node_default_role" {
-  project = var.project_id
-  role    = "roles/container.defaultNodeServiceAccount"
-  member  = "serviceAccount:${data.google_project.current.number}-compute@developer.gserviceaccount.com"
 }
 
 resource "google_service_account_iam_member" "runtime_self_token_creator" {
@@ -264,34 +214,6 @@ resource "google_secret_manager_secret_iam_member" "runtime_database_password_ac
   secret_id = google_secret_manager_secret.database_password.secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.runtime.email}"
-}
-
-resource "google_secret_manager_secret_iam_member" "worker_temporal_api_key_access" {
-  count = local.temporal_runtime_uses_api_key ? 1 : 0
-
-  project   = var.project_id
-  secret_id = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].secret_id
-  role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.worker_runtime.email}"
-}
-
-resource "google_secret_manager_secret_iam_member" "worker_temporal_api_key_ksa_access" {
-  count = local.temporal_runtime_uses_api_key ? 1 : 0
-
-  project   = var.project_id
-  secret_id = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].secret_id
-  role      = "roles/secretmanager.secretAccessor"
-  member    = "principal://iam.googleapis.com/projects/${data.google_project.current.number}/locations/global/workloadIdentityPools/${var.project_id}.svc.id.goog/subject/ns/${local.worker_kubernetes_namespace}/sa/${local.worker_kubernetes_service_account_name}"
-
-  depends_on = [google_container_cluster.worker]
-}
-
-resource "google_service_account_iam_member" "worker_workload_identity" {
-  service_account_id = google_service_account.worker_runtime.name
-  role               = "roles/iam.workloadIdentityUser"
-  member             = "serviceAccount:${var.project_id}.svc.id.goog[${local.worker_kubernetes_namespace}/${local.worker_kubernetes_service_account_name}]"
-
-  depends_on = [google_container_cluster.worker]
 }
 
 resource "google_sql_database_instance" "postgres" {
@@ -346,39 +268,6 @@ resource "google_secret_manager_secret_version" "temporal_api_key" {
 
   secret      = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].id
   secret_data = var.temporal_api_key
-}
-
-resource "google_container_cluster" "worker" {
-  name                = var.worker_cluster_name
-  project             = var.project_id
-  location            = var.region
-  enable_autopilot    = true
-  network             = google_compute_network.main.id
-  subnetwork          = google_compute_subnetwork.worker.name
-  deletion_protection = var.environment == "prod"
-
-  release_channel {
-    channel = "REGULAR"
-  }
-
-  workload_identity_config {
-    workload_pool = "${var.project_id}.svc.id.goog"
-  }
-
-  ip_allocation_policy {
-    cluster_secondary_range_name  = local.worker_pods_range_name
-    services_secondary_range_name = local.worker_services_range_name
-  }
-
-  secret_manager_config {
-    enabled = true
-  }
-
-  depends_on = [
-    google_project_iam_member.gke_node_artifact_registry_reader,
-    google_project_iam_member.gke_node_default_role,
-    google_project_service.required,
-  ]
 }
 
 resource "google_cloud_run_v2_service" "api" {

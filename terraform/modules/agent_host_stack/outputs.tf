@@ -86,26 +86,6 @@ output "runtime_service_account_email" {
   value       = google_service_account.runtime.email
 }
 
-output "worker_cluster_name" {
-  description = "GKE Autopilot worker cluster name."
-  value       = google_container_cluster.worker.name
-}
-
-output "worker_cluster_location" {
-  description = "GKE Autopilot worker cluster location."
-  value       = google_container_cluster.worker.location
-}
-
-output "worker_runtime_service_account_email" {
-  description = "Runtime service account used by the worker deployment."
-  value       = google_service_account.worker_runtime.email
-}
-
-output "temporal_task_queue" {
-  description = "Temporal task queue used by runtime services."
-  value       = local.temporal_task_queue
-}
-
 output "secret_names" {
   description = "Secret Manager secret container names created by the stack."
   value = sort(concat(
