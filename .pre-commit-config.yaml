@@ -9,7 +9,6 @@ repos:
     hooks:
       - id: check-merge-conflict
       - id: check-yaml
-        exclude: ^deploy/helm/.*/templates/.*\.yaml$
       - id: end-of-file-fixer
       - id: trailing-whitespace
 

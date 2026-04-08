@@ -40,9 +40,6 @@ module "agent_host_stack" {
   private_service_cidr_prefix_length = 16
   project_id                         = var.project_id
   region                             = var.region
-  worker_cluster_name                = var.worker_cluster_name
-  worker_pods_cidr                   = "10.23.0.0/16"
-  worker_services_cidr               = "10.24.0.0/20"
   supabase_publishable_key           = var.supabase_publishable_key
   supabase_url                       = var.supabase_url
   secret_names = concat(
@@ -60,7 +57,6 @@ module "agent_host_stack" {
   temporal_require_api_key = var.temporal_namespace_api_key_auth
   temporal_task_queue      = "dari-sessions-${var.environment}"
   vpc_connector_cidr       = "10.21.0.0/28"
-  worker_subnet_cidr       = "10.22.0.0/20"
 }
 
 module "temporal_cloud_namespace" {
