@@ -134,6 +134,14 @@ class Settings(BaseSettings):
             "DARI_TEMPORAL_TASK_QUEUE",
         ),
     )
+    e2b_template: str | None = Field(
+        default=None,
+        validation_alias="E2B_TEMPLATE",
+    )
+    sandbox_timeout_seconds: int = Field(
+        default=1800,
+        validation_alias="SANDBOX_TIMEOUT_SECONDS",
+    )
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod
@@ -227,6 +235,8 @@ class Settings(BaseSettings):
             raise ValueError("FILE_UPLOAD_MAX_SIZE_BYTES must be positive")
         if self.temporal_task_queue is None:
             self.temporal_task_queue = f"dari-sessions-{self.app_env}"
+        if self.sandbox_timeout_seconds <= 0:
+            raise ValueError("SANDBOX_TIMEOUT_SECONDS must be positive")
         if (self.temporal_address is None) != (self.temporal_namespace is None):
             msg = "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE must be set together"
             raise ValueError(msg)
