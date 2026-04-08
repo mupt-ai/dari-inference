@@ -70,12 +70,14 @@ jobs:
         uses: google-github-actions/setup-gcloud@v2
         with:
           project_id: ${{ env.GCP_PROJECT_ID }}
+          install_components: beta
 
       - name: Ensure worker pool exists
         run: |
           gcloud beta run worker-pools describe "${CLOUD_RUN_WORKER_POOL_NAME}" \
             --region "${GCP_REGION}" \
             --project "${GCP_PROJECT_ID}" \
+            --quiet \
             >/dev/null
 
       - name: Configure Docker for Artifact Registry
