@@ -19,37 +19,37 @@ provider "google" {
 }
 
 locals {
-  api_service_name           = "agent-host-api"
-  worker_pool_name           = "agent-host-worker"
-  worker_health_port         = 8080
-  db_migration_job_name      = "agent-host-db-migrate"
-  artifact_registry_repo_id  = "agent-host"
-  runtime_service_account_id = "agent-host-runtime"
-  cloud_sql_instance_name    = "agent-host-postgres"
-  cloud_sql_database_name    = "agent_host"
-  cloud_sql_app_user_name    = "agent_host_app"
-  credentials_key_ring_name  = "agent-host-credentials"
+  api_service_name            = "agent-host-api"
+  worker_pool_name            = "agent-host-worker"
+  worker_health_port          = 8080
+  db_migration_job_name       = "agent-host-db-migrate"
+  artifact_registry_repo_id   = "agent-host"
+  runtime_service_account_id  = "agent-host-runtime"
+  cloud_sql_instance_name     = "agent-host-postgres"
+  cloud_sql_database_name     = "agent_host"
+  cloud_sql_app_user_name     = "agent_host_app"
+  credentials_key_ring_name   = "agent-host-credentials"
   credentials_crypto_key_name = "runtime-credentials"
-  db_password_secret_name    = "agent-host-database-password"
-  network_name               = "agent-host-network"
-  subnet_name                = "agent-host-subnet"
-  connector_name             = "agent-host-vpc-connector"
-  private_service_range_name = "agent-host-private-services"
-  app_bucket_name            = "${var.project_id}-agent-host-data"
-  api_lb_prefix              = "agent-host-api-${var.environment}-lb"
-  api_lb_ip_name             = "${local.api_lb_prefix}-ip"
-  api_lb_neg_name            = "${local.api_lb_prefix}-neg"
-  api_lb_backend_name        = "${local.api_lb_prefix}-backend"
-  api_lb_certificate_name    = "${local.api_lb_prefix}-cert"
-  api_lb_url_map_name        = "${local.api_lb_prefix}-url-map"
-  api_lb_http_redirect_name  = "${local.api_lb_prefix}-http-redirect"
-  api_lb_https_proxy_name    = "${local.api_lb_prefix}-https-proxy"
-  api_lb_http_proxy_name     = "${local.api_lb_prefix}-http-proxy"
-  api_lb_https_rule_name     = "${local.api_lb_prefix}-https-forwarding-rule"
-  api_lb_http_rule_name      = "${local.api_lb_prefix}-http-forwarding-rule"
-  public_api_base_url        = var.api_hostname == null ? null : "https://${var.api_hostname}"
-  supabase_configured        = var.supabase_url != null && var.supabase_publishable_key != null
-  temporal_task_queue        = coalesce(var.temporal_task_queue, "dari-sessions-${var.environment}")
+  db_password_secret_name     = "agent-host-database-password"
+  network_name                = "agent-host-network"
+  subnet_name                 = "agent-host-subnet"
+  connector_name              = "agent-host-vpc-connector"
+  private_service_range_name  = "agent-host-private-services"
+  app_bucket_name             = "${var.project_id}-agent-host-data"
+  api_lb_prefix               = "agent-host-api-${var.environment}-lb"
+  api_lb_ip_name              = "${local.api_lb_prefix}-ip"
+  api_lb_neg_name             = "${local.api_lb_prefix}-neg"
+  api_lb_backend_name         = "${local.api_lb_prefix}-backend"
+  api_lb_certificate_name     = "${local.api_lb_prefix}-cert"
+  api_lb_url_map_name         = "${local.api_lb_prefix}-url-map"
+  api_lb_http_redirect_name   = "${local.api_lb_prefix}-http-redirect"
+  api_lb_https_proxy_name     = "${local.api_lb_prefix}-https-proxy"
+  api_lb_http_proxy_name      = "${local.api_lb_prefix}-http-proxy"
+  api_lb_https_rule_name      = "${local.api_lb_prefix}-https-forwarding-rule"
+  api_lb_http_rule_name       = "${local.api_lb_prefix}-http-forwarding-rule"
+  public_api_base_url         = var.api_hostname == null ? null : "https://${var.api_hostname}"
+  supabase_configured         = var.supabase_url != null && var.supabase_publishable_key != null
+  temporal_task_queue         = coalesce(var.temporal_task_queue, "dari-sessions-${var.environment}")
   temporal_runtime_configured = (
     var.temporal_address != null
     && var.temporal_namespace != null
