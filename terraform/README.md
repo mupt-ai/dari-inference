@@ -76,7 +76,7 @@ The workflows derive these values from the naming convention:
 - Workload Identity Provider ID: `github-actions`
 - Terraform deployer service account: `terraform-deployer@<project>.iam.gserviceaccount.com`
 
-Also set repository-level variables for the PR plan workflow:
+Also set repository-level variables for the `PR Checks` workflow:
 
 - `DEV_GCP_PROJECT_ID`
 - `DEV_GCP_PROJECT_NUMBER`
@@ -85,15 +85,16 @@ Also set repository-level variables for the PR plan workflow:
 - `PROD_GCP_PROJECT_NUMBER`
 - `PROD_GCP_REGION`
 
-This keeps PR plans unblocked by protected GitHub environments while still allowing `prod` applies to require approval.
+This keeps PR checks unblocked by protected GitHub environments while still allowing `prod` deploys to use the `prod` environment.
 
 ## Main stack
 
 After bootstrap and GitHub environment setup, the normal workflow is:
 
-- open a PR to see Terraform plans for both envs
-- merge to `main` to apply `dev`
-- trigger the prod workflow manually to apply `prod`
+- open a PR to run `PR Checks` and see Terraform plans for both envs when
+  Terraform or workflow files changed
+- merge to `main` to run `Deploy Dev`
+- push a `v*` tag for a commit on `main` to run `Deploy Prod`
 
 Terraform provisions database infrastructure, but it does not run Alembic
 schema migrations. Treat schema upgrades as a separate application operation.
@@ -143,10 +144,10 @@ GitHub Actions should be configured with:
   - `TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID`
 - environment secrets:
   - `TEMPORAL_CLOUD_API_KEY`
-- repository variables for the PR plan workflow:
+- repository variables for the `PR Checks` workflow:
   - `DEV_TEMPORAL_CLOUD_ACCOUNT_ID`
   - `PROD_TEMPORAL_CLOUD_ACCOUNT_ID`
-- repository secrets for the PR plan workflow:
+- repository secrets for the `PR Checks` workflow:
   - `DEV_TEMPORAL_CLOUD_API_KEY`
   - `PROD_TEMPORAL_CLOUD_API_KEY`
 
@@ -165,17 +166,16 @@ used for both environments if that key has the required permissions.
 - Local development runs migrations against the Docker Compose Postgres
   instance documented in `libs/db/README.md`.
 - CI validates the migration chain against an ephemeral Postgres instance in
-  the `Database Migration Checks` workflow.
+  the `PR Checks` workflow.
 - The main stack provisions a Cloud Run Job named `agent-host-db-migrate`.
-- `Terraform Apply Dev` builds the migration image, applies the job image
-  update, and executes the job after `dev` apply runs on `main`.
-- `Terraform Apply Prod` performs the same image update and job execution after
-  the manual `prod` apply.
-- The reusable Terraform apply workflow also builds the worker image and rolls
-  it out to the `agent-host-worker` Cloud Run worker pool after migrations
-  complete, so infra bootstrap does not leave the worker pool on the placeholder
-  image.
-- Ongoing worker code changes deploy through `.github/workflows/worker-deploy.yml`.
+- `Deploy Dev` runs on pushes to `main` for deploy-relevant changes and performs
+  the full sequence for `dev`: tests, Terraform apply, migration image build,
+  migration job execution, runtime deploy, and verification.
+- `Deploy Prod` runs on `v*` tag pushes for commits already on `main` and runs
+  the same full sequence against `prod`.
+- Runtime rollouts are applied through Terraform with explicit image variables
+  so the Cloud Run API service, worker pool, and migration job remain
+  Terraform-managed.
 - Application rollouts must not assume a new schema is present until the
   matching Alembic migration has been applied in that environment.
 

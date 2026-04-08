@@ -113,7 +113,7 @@ only for environment-level verification.
 ## CI validation
 
 GitHub Actions validates the migration chain against an ephemeral Postgres 16
-instance in the dedicated `Database Migration Checks` workflow. CI runs:
+instance in the `PR Checks` workflow. CI runs:
 
 ```bash
 uv run alembic -c libs/db/alembic.ini upgrade head
@@ -128,11 +128,12 @@ CI does not apply migrations to the shared `dev` or `prod` databases.
 Shared environment migrations run through a Terraform-managed Cloud Run Job in
 the target GCP project.
 
-- `dev`: the `Deploy Dev Infra + DB Migrate` workflow runs on `main` for
-  infra/database changes. It splits the environment rollout into separate jobs
-  for Terraform apply, migration-image build/push, and migration execution.
-- `prod`: the `Deploy Prod Infra + DB Migrate` workflow runs the same phases
-  when triggered manually.
+- `dev`: the `Deploy Dev` workflow runs on pushes to `main` for deploy-relevant
+  changes. It runs tests first, applies Terraform, builds and applies the
+  migration image, executes the Cloud Run job, deploys the runtime images, and
+  verifies the result.
+- `prod`: the `Deploy Prod` workflow runs the same phases when a `v*` tag is
+  pushed for a commit already on `main`.
 
 This keeps the actual database connection inside GCP so the job can reach the
 private-IP Cloud SQL instance over the Serverless VPC connector.

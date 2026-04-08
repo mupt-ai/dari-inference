@@ -1,19 +1,19 @@
-name: Deploy Dev Infra + DB Migrate
+name: Deploy Dev
 
 on:
   push:
     branches:
       - main
     paths:
+      - "services/**"
+      - "libs/**"
       - "terraform/**"
-      - "libs/db/**"
+      - "scripts/**"
       - "pyproject.toml"
       - "uv.lock"
       - "Dockerfile.db-migrate"
       - ".dockerignore"
-      - ".github/workflows/terraform-*.yml"
-      - ".github/workflows/db-migration-checks.yml"
-  workflow_dispatch:
+      - ".github/workflows/**"
 
 permissions:
   contents: read
@@ -21,8 +21,7 @@ permissions:
 
 jobs:
   deploy:
-    name: deploy
-    uses: ./.github/workflows/terraform-apply-reusable.yml
+    uses: ./.github/workflows/deploy-reusable.yml
     secrets: inherit
     with:
       target_environment: dev

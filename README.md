@@ -229,4 +229,22 @@ The `pre-push` hook also runs the same API Ruff command used by the deploy
 workflow, via `scripts/check_api_lint.sh`, so deploy-only lint failures should
 surface locally before push.
 
+GitHub Actions now uses three canonical workflows:
+
+- `PR Checks` runs on PR open, sync, reopen, and ready-for-review. It runs the
+  shared predeploy test suite and, when Terraform or workflow files changed,
+  renders Terraform plans for both `dev` and `prod`.
+- `Deploy Dev` runs on pushes to `main` for deploy-relevant changes. It executes
+  the full environment sequence: tests, Terraform apply, DB migrations, deploy,
+  and verification.
+- `Deploy Prod` runs when a `v*` tag is pushed for a commit already on `main`.
+  It runs the same full deploy sequence against `prod`.
+
+The shared predeploy test suite used by both `PR Checks` and the deploy
+workflows is available locally as:
+
+```bash
+bash scripts/run_predeploy_checks.sh
+```
+
 The root package only installs the shared `agent_host.*` libraries.
