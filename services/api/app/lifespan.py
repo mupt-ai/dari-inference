@@ -23,10 +23,13 @@ from agent_host.application import (
 )
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
-    GcsSourceSnapshotObjectStore,
+    E2BRuntimeSandboxProvider,
+    GcsObjectStore,
     GoogleKmsCredentialCipher,
-    InMemorySourceSnapshotObjectStore,
+    InMemoryObjectStore,
     InsecureTestCredentialCipher,
+    LocalRuntimeSandboxProvider,
+    OpenAIAgentsAdapter,
     SessionRuntimeEnvironmentResolver,
     VersionedMessageProcessor,
 )
@@ -77,6 +80,7 @@ def create_lifespan(settings: Settings):
             object_store=object_store,
             max_size_bytes=settings.file_upload_max_size_bytes,
         )
+        sandbox_provider = _build_sandbox_provider(settings)
         app.state.agent_publishing_service = AgentPublishingService()
         app.state.organization_service = OrganizationService()
         app.state.organization_credential_service = OrganizationCredentialService(
@@ -85,6 +89,13 @@ def create_lifespan(settings: Settings):
         app.state.message_service = MessageService()
         app.state.message_processor = VersionedMessageProcessor(
             session_factory,
+            adapter_factories={
+                "openai-agents": lambda factory: OpenAIAgentsAdapter(
+                    factory,
+                    sandbox_provider=sandbox_provider,
+                    default_timeout_seconds=settings.sandbox_timeout_seconds,
+                )
+            },
             runtime_environment_resolver=SessionRuntimeEnvironmentResolver(
                 session_factory,
                 cipher=credential_cipher,
@@ -101,6 +112,7 @@ def create_lifespan(settings: Settings):
                 ),
                 "file_bucket": settings.file_bucket,
                 "file_upload_max_size_bytes": settings.file_upload_max_size_bytes,
+                "sandbox_timeout_seconds": settings.sandbox_timeout_seconds,
                 "source_snapshot_store_backend": settings.source_snapshot_store_backend,
                 "source_snapshot_bucket": settings.source_snapshot_bucket,
                 "supabase_configured": settings.supabase_configured,
@@ -126,8 +138,8 @@ def _build_engine(settings: Settings) -> AsyncEngine:
 
 def _build_object_store(settings: Settings):
     if settings.source_snapshot_store_backend == "memory":
-        return InMemorySourceSnapshotObjectStore()
-    return GcsSourceSnapshotObjectStore(
+        return InMemoryObjectStore()
+    return GcsObjectStore(
         upload_url_ttl=timedelta(
             seconds=settings.source_snapshot_upload_url_ttl_seconds
         )
@@ -142,3 +154,9 @@ def _build_credential_cipher(settings: Settings):
     if settings.credentials_kms_key_name.startswith("test-kms://"):
         return InsecureTestCredentialCipher(settings.credentials_kms_key_name)
     return GoogleKmsCredentialCipher(settings.credentials_kms_key_name)
+
+
+def _build_sandbox_provider(settings: Settings):
+    if settings.app_env == "test":
+        return LocalRuntimeSandboxProvider()
+    return E2BRuntimeSandboxProvider(template=settings.e2b_template)

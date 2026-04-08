@@ -58,6 +58,7 @@ locals {
     local.temporal_runtime_configured
     && var.temporal_require_api_key
   )
+  e2b_runtime_uses_api_key = var.e2b_api_key != null
 
   required_services = toset([
     "artifactregistry.googleapis.com",
@@ -297,6 +298,13 @@ resource "google_secret_manager_secret_version" "temporal_api_key" {
   secret_data = var.temporal_api_key
 }
 
+resource "google_secret_manager_secret_version" "e2b_api_key" {
+  count = local.e2b_runtime_uses_api_key ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["E2B_API_KEY"].id
+  secret_data = var.e2b_api_key
+}
+
 resource "google_cloud_run_v2_service" "api" {
   name     = local.api_service_name
   project  = var.project_id
@@ -333,6 +341,20 @@ resource "google_cloud_run_v2_service" "api" {
       env {
         name  = "SOURCE_SNAPSHOT_BUCKET"
         value = google_storage_bucket.app_data.name
+      }
+
+      env {
+        name  = "SANDBOX_TIMEOUT_SECONDS"
+        value = tostring(var.sandbox_timeout_seconds)
+      }
+
+      dynamic "env" {
+        for_each = var.e2b_template == null ? [] : [var.e2b_template]
+
+        content {
+          name  = "E2B_TEMPLATE"
+          value = env.value
+        }
       }
 
       dynamic "env" {
@@ -439,6 +461,21 @@ resource "google_cloud_run_v2_service" "api" {
           }
         }
       }
+
+      dynamic "env" {
+        for_each = local.e2b_runtime_uses_api_key ? [google_secret_manager_secret_version.e2b_api_key[0]] : []
+
+        content {
+          name = "E2B_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["E2B_API_KEY"].secret_id
+              version = env.value.version
+            }
+          }
+        }
+      }
     }
   }
 
@@ -446,6 +483,7 @@ resource "google_cloud_run_v2_service" "api" {
     google_artifact_registry_repository.main,
     google_project_iam_member.runtime_cloudsql_client,
     google_kms_crypto_key_iam_member.runtime_credentials_access,
+    google_secret_manager_secret_version.e2b_api_key,
     google_secret_manager_secret_version.temporal_api_key,
     google_secret_manager_secret_iam_member.runtime_database_password_access,
     google_secret_manager_secret_iam_member.runtime_secret_access,
