@@ -134,7 +134,4 @@ def _build_object_store(settings: Settings):
 def _build_sandbox_provider(settings: Settings):
     if settings.app_env == "test":
         return LocalRuntimeSandboxProvider()
-    return E2BRuntimeSandboxProvider(
-        template=settings.e2b_template,
-        allow_internet_access=settings.sandbox_allow_internet_access,
-    )
+    return E2BRuntimeSandboxProvider(template=settings.e2b_template)

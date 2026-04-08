@@ -142,10 +142,6 @@ class Settings(BaseSettings):
         default=1800,
         validation_alias="SANDBOX_TIMEOUT_SECONDS",
     )
-    sandbox_allow_internet_access: bool = Field(
-        default=True,
-        validation_alias="SANDBOX_ALLOW_INTERNET_ACCESS",
-    )
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod

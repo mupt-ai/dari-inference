@@ -233,11 +233,9 @@ class E2BRuntimeSandboxProvider:
         self,
         *,
         template: str | None = None,
-        allow_internet_access: bool = True,
         secure: bool = True,
     ) -> None:
         self._template = template
-        self._allow_internet_access = allow_internet_access
         self._secure = secure
 
     async def create_sandbox(
@@ -264,7 +262,6 @@ class E2BRuntimeSandboxProvider:
             },
             envs=envs,
             secure=self._secure,
-            allow_internet_access=self._allow_internet_access,
         )
         await asyncio.to_thread(sandbox.files.make_dir, WORKSPACE_ROOT)
         return E2BRuntimeSandbox(sandbox)

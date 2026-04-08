@@ -160,12 +160,6 @@ variable "sandbox_timeout_seconds" {
   default     = 1800
 }
 
-variable "sandbox_allow_internet_access" {
-  description = "Whether runtime sandboxes may access the public internet."
-  type        = bool
-  default     = true
-}
-
 variable "e2b_template" {
   description = "Optional E2B template name for runtime sandboxes."
   type        = string

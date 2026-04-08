@@ -323,11 +323,6 @@ resource "google_cloud_run_v2_service" "api" {
         value = tostring(var.sandbox_timeout_seconds)
       }
 
-      env {
-        name  = "SANDBOX_ALLOW_INTERNET_ACCESS"
-        value = tostring(var.sandbox_allow_internet_access)
-      }
-
       dynamic "env" {
         for_each = var.e2b_template == null ? [] : [var.e2b_template]
 

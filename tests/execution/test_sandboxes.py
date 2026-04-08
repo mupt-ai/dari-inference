@@ -62,10 +62,7 @@ async def test_e2b_runtime_sandbox_provider_passes_expected_create_args(
 
     monkeypatch.setitem(sys.modules, "e2b", SimpleNamespace(Sandbox=FakeSandbox))
 
-    provider = E2BRuntimeSandboxProvider(
-        template="python-3-12",
-        allow_internet_access=False,
-    )
+    provider = E2BRuntimeSandboxProvider(template="python-3-12")
     created_runtime = await provider.create_sandbox(
         session_id="sess_123",
         message_id="msg_123",
@@ -91,7 +88,6 @@ async def test_e2b_runtime_sandbox_provider_passes_expected_create_args(
                 },
                 "envs": {"APP_ENV": "test"},
                 "secure": True,
-                "allow_internet_access": False,
             },
         )
     ]
