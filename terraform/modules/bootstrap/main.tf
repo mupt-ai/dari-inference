@@ -31,6 +31,7 @@ locals {
 
   terraform_project_roles = toset([
     "roles/artifactregistry.admin",
+    "roles/cloudkms.admin",
     "roles/cloudsql.admin",
     "roles/compute.loadBalancerAdmin",
     "roles/compute.networkAdmin",

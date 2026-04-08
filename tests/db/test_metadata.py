@@ -9,6 +9,7 @@ def test_metadata_export_matches_declarative_base() -> None:
         "messages",
         "message_events",
         "organization_api_keys",
+        "organization_credentials",
         "organization_invitations",
         "organization_memberships",
         "organizations",

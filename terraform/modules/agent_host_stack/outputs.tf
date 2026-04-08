@@ -86,6 +86,11 @@ output "database_password_secret_name" {
   value       = google_secret_manager_secret.database_password.secret_id
 }
 
+output "credentials_kms_key_name" {
+  description = "Cloud KMS crypto key used to encrypt runtime credentials."
+  value       = google_kms_crypto_key.credentials.id
+}
+
 output "runtime_service_account_email" {
   description = "Runtime service account used by Cloud Run."
   value       = google_service_account.runtime.email

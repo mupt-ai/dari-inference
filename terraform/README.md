@@ -105,6 +105,7 @@ The main stack provisions:
 - Cloud SQL for PostgreSQL with private IP
 - GCS app data bucket
 - Secret Manager secret containers
+- Cloud KMS key material for encrypted runtime credentials
 - runtime service account
 - public Cloud Run API service
 - private Cloud Run worker pool for Temporal workers

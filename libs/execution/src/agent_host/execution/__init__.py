@@ -18,17 +18,27 @@ from .source_snapshots import (
     extract_source_snapshot_archive,
 )
 from .message_processor import VersionedMessageProcessor
+from .runtime_environment import (
+    ExecutionContext,
+    GoogleKmsCredentialCipher,
+    InsecureTestCredentialCipher,
+    SessionRuntimeEnvironmentResolver,
+)
 from .temporal import connect_temporal_client
 from .adapters.openai_agents_sdk import OpenAIAgentsAdapter
 
 __all__ = [
     "BuiltSourceSnapshot",
+    "ExecutionContext",
     "GcsObjectStore",
     "GcsSourceSnapshotObjectStore",
+    "GoogleKmsCredentialCipher",
     "InMemoryObjectStore",
     "InMemorySourceSnapshotObjectStore",
+    "InsecureTestCredentialCipher",
     "OpenAIAgentsAdapter",
     "ObjectStore",
+    "SessionRuntimeEnvironmentResolver",
     "SignedUpload",
     "SourceSnapshotObjectStore",
     "StoredObjectMetadata",

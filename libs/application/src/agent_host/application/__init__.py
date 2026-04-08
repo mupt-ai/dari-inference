@@ -8,9 +8,11 @@ from .errors import (
     MessageWaitTimeoutError,
     OrganizationAccessError,
     OrganizationApiKeyNotFoundError,
+    OrganizationCredentialNotFoundError,
     OrganizationInvitationError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
+    RuntimeEnvironmentResolutionError,
     SessionAccessError,
     SessionNotFoundError,
     SourceSnapshotFinalizeError,
@@ -18,6 +20,12 @@ from .errors import (
     SourceSnapshotInUseError,
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
+)
+from .credentials import (
+    CredentialCipher,
+    OrganizationCredentialService,
+    StoredOrganizationCredential,
+    normalize_environment_variable_name,
 )
 from .files import FileService
 from .inline_publishing import InlineAgentPublishingService
@@ -43,15 +51,20 @@ __all__ = [
     "MessageService",
     "MessageWaitTimeoutError",
     "AuthenticatedOrganizationApiKey",
+    "CredentialCipher",
     "OrganizationAccessError",
     "OrganizationApiKeyNotFoundError",
+    "OrganizationCredentialNotFoundError",
+    "OrganizationCredentialService",
     "OrganizationInvitationError",
     "OrganizationNotFoundError",
     "OrganizationPermissionError",
     "OrganizationService",
+    "RuntimeEnvironmentResolutionError",
     "SessionAccessError",
     "SessionNotFoundError",
     "SessionService",
+    "StoredOrganizationCredential",
     "SourceSnapshotFinalizeError",
     "SourceSnapshotAccessError",
     "SourceSnapshotInUseError",
@@ -59,4 +72,5 @@ __all__ = [
     "SourceSnapshotNotReadyError",
     "SourceSnapshotService",
     "build_create_source_snapshot_request",
+    "normalize_environment_variable_name",
 ]

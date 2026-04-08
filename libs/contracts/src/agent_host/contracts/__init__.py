@@ -7,6 +7,17 @@ from .agents_api import (
     PublishAgentVersionPayload,
     PublishAgentVersionResponseBody,
 )
+from .credentials import (
+    OrganizationCredentialSummary,
+    UpsertOrganizationCredentialRequest,
+    UpsertOrganizationCredentialResult,
+)
+from .credentials_api import (
+    OrganizationCredentialResponseBody,
+    OrganizationCredentialsResponseBody,
+    UpsertOrganizationCredentialPayload,
+    UpsertOrganizationCredentialResponseBody,
+)
 from .files import UploadedFileResponse
 from .files_api import UploadedFileResponseBody
 from .messages import MessageEventRecord, MessageResponse
@@ -86,6 +97,10 @@ __all__ = [
     "CreateOrganizationRequest",
     "CreateInlineAgentRequest",
     "CreateMessagePayload",
+    "UpsertOrganizationCredentialPayload",
+    "UpsertOrganizationCredentialRequest",
+    "UpsertOrganizationCredentialResponseBody",
+    "UpsertOrganizationCredentialResult",
     "UploadedFileResponse",
     "UploadedFileResponseBody",
     "CreateSourceSnapshotPayload",
@@ -111,6 +126,9 @@ __all__ = [
     "BootstrapUserRequest",
     "BootstrapUserResponse",
     "BootstrapUserResponseBody",
+    "OrganizationCredentialResponseBody",
+    "OrganizationCredentialSummary",
+    "OrganizationCredentialsResponseBody",
     "OrganizationApiKeyResponseBody",
     "OrganizationApiKeySummary",
     "OrganizationApiKeysResponseBody",

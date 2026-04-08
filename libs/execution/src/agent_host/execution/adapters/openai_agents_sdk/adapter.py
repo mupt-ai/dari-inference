@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.application.messages import MessageEventSpec, MessageProcessingResult
-from agent_host.contracts import MessageResponse
+from agent_host.execution.runtime_environment import ExecutionContext
 
 
 class OpenAIAgentsAdapter:
@@ -16,11 +16,11 @@ class OpenAIAgentsAdapter:
 
     async def __call__(
         self,
-        message: MessageResponse,
+        context: ExecutionContext,
     ) -> MessageProcessingResult:
         text_chunks = [
             part["text"]
-            for part in message.parts
+            for part in context.message.parts
             if part.get("type") == "text" and isinstance(part.get("text"), str)
         ]
         response_text = " ".join(
@@ -44,7 +44,14 @@ class OpenAIAgentsAdapter:
                     event_type="message.log.delta",
                     data={
                         "stream": "stdout",
-                        "chunk": "OpenAI Agents adapter processed the text input.\n",
+                        "chunk": (
+                            "OpenAI Agents adapter processed the text input.\n"
+                            if not context.environment
+                            else (
+                                "OpenAI Agents adapter processed the text input "
+                                "with runtime environment.\n"
+                            )
+                        ),
                     },
                 ),
                 MessageEventSpec(

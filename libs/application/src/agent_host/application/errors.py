@@ -49,6 +49,14 @@ class OrganizationApiKeyNotFoundError(LookupError):
     """Raised when an organization API key does not exist."""
 
 
+class OrganizationCredentialNotFoundError(LookupError):
+    """Raised when an organization credential does not exist."""
+
+
+class RuntimeEnvironmentResolutionError(RuntimeError):
+    """Raised when runtime environment preparation cannot complete."""
+
+
 class FileTooLargeError(RuntimeError):
     """Raised when an uploaded file exceeds the configured size limit."""
 

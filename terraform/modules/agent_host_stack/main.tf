@@ -28,6 +28,8 @@ locals {
   cloud_sql_instance_name    = "agent-host-postgres"
   cloud_sql_database_name    = "agent_host"
   cloud_sql_app_user_name    = "agent_host_app"
+  credentials_key_ring_name  = "agent-host-credentials"
+  credentials_crypto_key_name = "runtime-credentials"
   db_password_secret_name    = "agent-host-database-password"
   network_name               = "agent-host-network"
   subnet_name                = "agent-host-subnet"
@@ -60,6 +62,7 @@ locals {
   required_services = toset([
     "artifactregistry.googleapis.com",
     "cloudresourcemanager.googleapis.com",
+    "cloudkms.googleapis.com",
     "compute.googleapis.com",
     "iam.googleapis.com",
     "run.googleapis.com",
@@ -218,6 +221,28 @@ resource "google_secret_manager_secret_iam_member" "runtime_database_password_ac
   member    = "serviceAccount:${google_service_account.runtime.email}"
 }
 
+resource "google_kms_key_ring" "credentials" {
+  name     = local.credentials_key_ring_name
+  location = var.region
+  project  = var.project_id
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_kms_crypto_key" "credentials" {
+  name            = local.credentials_crypto_key_name
+  key_ring        = google_kms_key_ring.credentials.id
+  rotation_period = "7776000s"
+
+  purpose = "ENCRYPT_DECRYPT"
+}
+
+resource "google_kms_crypto_key_iam_member" "runtime_credentials_access" {
+  crypto_key_id = google_kms_crypto_key.credentials.id
+  role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
+  member        = "serviceAccount:${google_service_account.runtime.email}"
+}
+
 resource "google_sql_database_instance" "postgres" {
   project             = var.project_id
   name                = local.cloud_sql_instance_name
@@ -358,6 +383,11 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       env {
+        name  = "CREDENTIALS_KMS_KEY_NAME"
+        value = google_kms_crypto_key.credentials.id
+      }
+
+      env {
         name = "DATABASE_PASSWORD"
 
         value_source {
@@ -415,6 +445,7 @@ resource "google_cloud_run_v2_service" "api" {
   depends_on = [
     google_artifact_registry_repository.main,
     google_project_iam_member.runtime_cloudsql_client,
+    google_kms_crypto_key_iam_member.runtime_credentials_access,
     google_secret_manager_secret_version.temporal_api_key,
     google_secret_manager_secret_iam_member.runtime_database_password_access,
     google_secret_manager_secret_iam_member.runtime_secret_access,
@@ -492,6 +523,11 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       }
 
       env {
+        name  = "CREDENTIALS_KMS_KEY_NAME"
+        value = google_kms_crypto_key.credentials.id
+      }
+
+      env {
         name = "DATABASE_PASSWORD"
 
         value_source {
@@ -549,6 +585,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
   depends_on = [
     google_artifact_registry_repository.main,
     google_project_iam_member.runtime_cloudsql_client,
+    google_kms_crypto_key_iam_member.runtime_credentials_access,
     google_secret_manager_secret_version.temporal_api_key,
     google_secret_manager_secret_iam_member.runtime_database_password_access,
     google_secret_manager_secret_iam_member.runtime_secret_access,
