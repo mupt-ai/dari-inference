@@ -52,14 +52,19 @@ jobs:
           python-version: "3.12"
           enable-cache: true
 
-      - name: Install API dependencies
+      - name: Install repo quality dependencies
         run: uv sync --group dev --frozen
 
       - name: Lint API service
         run: bash scripts/check_api_lint.sh
 
+      - name: Install API test dependencies
+        working-directory: services/api
+        run: uv sync --group dev --frozen
+
       - name: Run API tests
-        run: uv run pytest -q services/api/tests
+        working-directory: services/api
+        run: uv run pytest -q
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
