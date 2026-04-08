@@ -1,0 +1,300 @@
+name: Deploy Runtime Services
+
+on:
+  workflow_call:
+    inputs:
+      target_environment:
+        required: true
+        type: string
+      checkout_ref:
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: terraform-apply-${{ inputs.target_environment }}
+  cancel-in-progress: false
+
+jobs:
+  verify-api:
+    name: Verify API
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.checkout_ref || github.sha }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install API dependencies
+        run: uv sync --group dev --frozen
+
+      - name: Lint API service
+        run: bash scripts/check_api_lint.sh
+
+      - name: Run API tests
+        run: uv run pytest -q services/api/tests
+
+  verify-worker:
+    name: Verify worker
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.checkout_ref || github.sha }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install worker dependencies
+        working-directory: services/worker
+        run: uv sync --group dev --frozen
+
+      - name: Lint worker service
+        working-directory: services/worker
+        run: uv run ruff check app tests
+
+      - name: Run worker tests
+        working-directory: services/worker
+        run: uv run pytest -q
+
+  deploy-api:
+    name: Deploy ${{ inputs.target_environment }} API
+    needs:
+      - verify-api
+      - verify-worker
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    environment: ${{ inputs.target_environment }}
+
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+      ARTIFACT_REGISTRY_REPOSITORY: agent-host
+      API_IMAGE_NAME: agent-host-api
+      CLOUD_RUN_SERVICE_NAME: agent-host-api
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.checkout_ref || github.sha }}
+
+      - name: Resolve deploy SHA
+        run: echo "DEPLOY_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
+          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Ensure API service exists
+        run: |
+          gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            >/dev/null
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Build and push API image
+        run: |
+          set -euo pipefail
+
+          api_image_repo="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${ARTIFACT_REGISTRY_REPOSITORY}/${API_IMAGE_NAME}"
+
+          docker build \
+            -f services/api/Dockerfile \
+            -t "${api_image_repo}:${DEPLOY_SHA}" \
+            -t "${api_image_repo}:latest" \
+            .
+
+          docker push --all-tags "${api_image_repo}"
+
+          echo "API_IMAGE=${api_image_repo}:${DEPLOY_SHA}" >> "$GITHUB_ENV"
+
+      - name: Deploy API image
+        run: |
+          gcloud run deploy "${CLOUD_RUN_SERVICE_NAME}" \
+            --image "${API_IMAGE}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet
+
+      - name: Verify API revision is ready
+        run: |
+          set -euo pipefail
+
+          service_url="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format='value(status.url)')"
+          latest_created_revision="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format='value(status.latestCreatedRevisionName)')"
+          latest_ready_revision="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format='value(status.latestReadyRevisionName)')"
+
+          if [ -z "${service_url}" ]; then
+            echo "Failed to resolve ${GCP_PROJECT_ID} API service URL." >&2
+            exit 1
+          fi
+          if [ -z "${latest_created_revision}" ] || [ "${latest_created_revision}" != "${latest_ready_revision}" ]; then
+            echo "Cloud Run API service is not fully ready after deployment." >&2
+            echo "latest_created_revision=${latest_created_revision}" >&2
+            echo "latest_ready_revision=${latest_ready_revision}" >&2
+            exit 1
+          fi
+
+      - name: Verify deployed API response
+        run: |
+          set -euo pipefail
+
+          service_url="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format='value(status.url)')"
+
+          echo "Verifying ${service_url}/ is served by the API"
+
+          for attempt in $(seq 1 12); do
+            header_file="$(mktemp)"
+            body_file="$(mktemp)"
+            status_code="$(curl --silent --show-error --dump-header "${header_file}" --output "${body_file}" --write-out '%{http_code}' "${service_url}/" || true)"
+
+            if [ "${status_code}" != "000" ] && ! printf '%s' "${status_code}" | grep -q '^5' && grep -qi '^x-request-id:' "${header_file}"; then
+              rm -f "${header_file}"
+              rm -f "${body_file}"
+              exit 0
+            fi
+
+            rm -f "${header_file}"
+            rm -f "${body_file}"
+            sleep 10
+          done
+
+          echo "API response verification failed after deployment." >&2
+          exit 1
+
+  deploy-worker:
+    name: Deploy ${{ inputs.target_environment }} worker
+    needs:
+      - verify-api
+      - verify-worker
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    environment: ${{ inputs.target_environment }}
+
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+      ARTIFACT_REGISTRY_REPOSITORY: agent-host
+      WORKER_IMAGE_NAME: agent-host-worker
+      CLOUD_RUN_SERVICE_NAME: agent-host-worker
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.checkout_ref || github.sha }}
+
+      - name: Resolve deploy SHA
+        run: echo "DEPLOY_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
+          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Ensure worker service exists
+        run: |
+          gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            >/dev/null
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Build and push worker image
+        run: |
+          set -euo pipefail
+
+          worker_image_repo="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${ARTIFACT_REGISTRY_REPOSITORY}/${WORKER_IMAGE_NAME}"
+
+          docker build \
+            -f services/worker/Dockerfile \
+            -t "${worker_image_repo}:${DEPLOY_SHA}" \
+            -t "${worker_image_repo}:latest" \
+            .
+
+          docker push --all-tags "${worker_image_repo}"
+
+          echo "WORKER_IMAGE=${worker_image_repo}:${DEPLOY_SHA}" >> "$GITHUB_ENV"
+
+      - name: Deploy worker image
+        run: |
+          gcloud run deploy "${CLOUD_RUN_SERVICE_NAME}" \
+            --image "${WORKER_IMAGE}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet
+
+      - name: Verify worker revision is ready
+        run: |
+          set -euo pipefail
+
+          service_url="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format='value(status.url)')"
+          latest_created_revision="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format='value(status.latestCreatedRevisionName)')"
+          latest_ready_revision="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format='value(status.latestReadyRevisionName)')"
+
+          if [ -z "${service_url}" ]; then
+            echo "Failed to resolve ${GCP_PROJECT_ID} worker service URL." >&2
+            exit 1
+          fi
+          if [ -z "${latest_created_revision}" ] || [ "${latest_created_revision}" != "${latest_ready_revision}" ]; then
+            echo "Cloud Run worker service is not fully ready after deployment." >&2
+            echo "latest_created_revision=${latest_created_revision}" >&2
+            echo "latest_ready_revision=${latest_ready_revision}" >&2
+            exit 1
+          fi

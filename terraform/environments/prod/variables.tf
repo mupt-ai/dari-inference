@@ -23,7 +23,13 @@ variable "db_tier" {
 }
 
 variable "cloud_run_image" {
-  description = "Cloud Run image for prod."
+  description = "API Cloud Run image for prod."
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/hello"
+}
+
+variable "worker_image" {
+  description = "Worker Cloud Run image for prod."
   type        = string
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
@@ -44,6 +50,24 @@ variable "cloud_run_max_instances" {
   description = "Maximum Cloud Run instances in prod."
   type        = number
   default     = 4
+}
+
+variable "worker_min_instances" {
+  description = "Minimum worker Cloud Run instances in prod."
+  type        = number
+  default     = 1
+}
+
+variable "worker_max_instances" {
+  description = "Maximum worker Cloud Run instances in prod."
+  type        = number
+  default     = 1
+}
+
+variable "session_idle_timeout_seconds" {
+  description = "Worker session idle timeout in seconds for prod."
+  type        = number
+  default     = 1800
 }
 
 variable "api_hostname" {

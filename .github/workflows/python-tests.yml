@@ -94,3 +94,29 @@ jobs:
       - name: Run API tests
         working-directory: services/api
         run: uv run pytest -q
+
+  worker-tests:
+    name: worker-tests
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        working-directory: services/worker
+        run: uv sync --group dev --frozen
+
+      - name: Lint worker service
+        working-directory: services/worker
+        run: uv run ruff check app tests
+
+      - name: Run worker tests
+        working-directory: services/worker
+        run: uv run pytest -q

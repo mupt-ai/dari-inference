@@ -18,6 +18,16 @@ output "cloud_run_service_url" {
   value       = google_cloud_run_v2_service.api.uri
 }
 
+output "worker_service_name" {
+  description = "Cloud Run worker service name."
+  value       = google_cloud_run_v2_service.worker.name
+}
+
+output "worker_service_url" {
+  description = "Cloud Run worker service URL."
+  value       = google_cloud_run_v2_service.worker.uri
+}
+
 output "api_base_url" {
   description = "Preferred public base URL for the API."
   value = (

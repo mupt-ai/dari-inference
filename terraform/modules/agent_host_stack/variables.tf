@@ -49,7 +49,12 @@ variable "db_deletion_protection" {
 }
 
 variable "cloud_run_image" {
-  description = "Container image for the Cloud Run service."
+  description = "Container image for the Cloud Run API service."
+  type        = string
+}
+
+variable "worker_image" {
+  description = "Container image for the Cloud Run worker service."
   type        = string
 }
 
@@ -65,6 +70,21 @@ variable "cloud_run_min_instances" {
 
 variable "cloud_run_max_instances" {
   description = "Maximum Cloud Run instances."
+  type        = number
+}
+
+variable "worker_min_instances" {
+  description = "Minimum Cloud Run worker instances."
+  type        = number
+}
+
+variable "worker_max_instances" {
+  description = "Maximum Cloud Run worker instances."
+  type        = number
+}
+
+variable "session_idle_timeout_seconds" {
+  description = "Idle timeout passed to the worker runtime."
   type        = number
 }
 

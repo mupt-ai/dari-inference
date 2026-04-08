@@ -28,6 +28,9 @@ module "agent_host_stack" {
   cloud_run_image                    = var.cloud_run_image
   cloud_run_max_instances            = var.cloud_run_max_instances
   cloud_run_min_instances            = var.cloud_run_min_instances
+  worker_image                       = var.worker_image
+  worker_max_instances               = var.worker_max_instances
+  worker_min_instances               = var.worker_min_instances
   db_availability_type               = "ZONAL"
   db_backup_enabled                  = true
   db_deletion_protection             = false
@@ -51,10 +54,11 @@ module "agent_host_stack" {
     : null
   )
   # Temporal Cloud SDK auth expects the fully qualified namespace ID.
-  temporal_namespace       = try(module.temporal_cloud_namespace[0].id, null)
-  temporal_require_api_key = var.temporal_namespace_api_key_auth
-  temporal_task_queue      = "dari-sessions-${var.environment}"
-  vpc_connector_cidr       = "10.11.0.0/28"
+  temporal_namespace           = try(module.temporal_cloud_namespace[0].id, null)
+  temporal_require_api_key     = var.temporal_namespace_api_key_auth
+  temporal_task_queue          = "dari-sessions-${var.environment}"
+  session_idle_timeout_seconds = var.session_idle_timeout_seconds
+  vpc_connector_cidr           = "10.11.0.0/28"
 }
 
 module "temporal_cloud_namespace" {

@@ -131,8 +131,10 @@ the target GCP project.
 - `dev`: the `Deploy Dev Infra + DB Migrate` workflow runs on `main` for
   infra/database changes. It splits the environment rollout into separate jobs
   for Terraform apply, migration-image build/push, and migration execution.
-- `prod`: the `Deploy Prod Infra + DB Migrate` workflow runs the same phases
-  when triggered manually.
+- `prod`: the normal path is the `Deploy Prod Release` workflow, which runs the
+  same infra and migration phases from the published release tag before the
+  runtime services deploy. The manual `Deploy Prod Infra + DB Migrate` workflow
+  remains available for infra-only recovery work.
 
 This keeps the actual database connection inside GCP so the job can reach the
 private-IP Cloud SQL instance over the Serverless VPC connector.

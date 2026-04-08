@@ -19,7 +19,8 @@ provider "google" {
 }
 
 locals {
-  service_name               = "agent-host-api"
+  api_service_name           = "agent-host-api"
+  worker_service_name        = "agent-host-worker"
   db_migration_job_name      = "agent-host-db-migrate"
   artifact_registry_repo_id  = "agent-host"
   runtime_service_account_id = "agent-host-runtime"
@@ -175,7 +176,7 @@ resource "random_password" "database_password" {
 resource "google_service_account" "runtime" {
   account_id   = local.runtime_service_account_id
   display_name = "Agent Host runtime (${var.environment})"
-  description  = "Runtime identity used by the public Cloud Run API service."
+  description  = "Runtime identity used by the Cloud Run API, worker, and migration job."
   project      = var.project_id
 
   depends_on = [google_project_service.required]
@@ -270,7 +271,7 @@ resource "google_secret_manager_secret_version" "temporal_api_key" {
 }
 
 resource "google_cloud_run_v2_service" "api" {
-  name     = local.service_name
+  name     = local.api_service_name
   project  = var.project_id
   location = var.region
   ingress  = "INGRESS_TRAFFIC_ALL"
@@ -399,6 +400,108 @@ resource "google_cloud_run_v2_service" "api" {
     google_secret_manager_secret_iam_member.runtime_secret_access,
     google_secret_manager_secret_version.database_password,
     google_storage_bucket_iam_member.runtime_bucket_access,
+  ]
+}
+
+resource "google_cloud_run_v2_service" "worker" {
+  name     = local.worker_service_name
+  project  = var.project_id
+  location = var.region
+
+  lifecycle {
+    ignore_changes = [
+      template[0].containers[0].image,
+    ]
+  }
+
+  template {
+    service_account = google_service_account.runtime.email
+
+    scaling {
+      min_instance_count = var.worker_min_instances
+      max_instance_count = var.worker_max_instances
+    }
+
+    vpc_access {
+      connector = google_vpc_access_connector.main.id
+      egress    = "PRIVATE_RANGES_ONLY"
+    }
+
+    containers {
+      image = var.worker_image
+
+      ports {
+        container_port = 8080
+      }
+
+      env {
+        name  = "APP_ENV"
+        value = var.environment
+      }
+
+      env {
+        name  = "HEALTH_PORT"
+        value = "8080"
+      }
+
+      env {
+        name  = "SESSION_IDLE_TIMEOUT_SECONDS"
+        value = tostring(var.session_idle_timeout_seconds)
+      }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_configured ? [var.temporal_address] : []
+
+        content {
+          name  = "TEMPORAL_ADDRESS"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_configured ? [var.temporal_namespace] : []
+
+        content {
+          name  = "TEMPORAL_NAMESPACE"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_configured ? [local.temporal_task_queue] : []
+
+        content {
+          name  = "TEMPORAL_TASK_QUEUE"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_uses_api_key ? [google_secret_manager_secret_version.temporal_api_key[0]] : []
+
+        content {
+          name = "TEMPORAL_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].secret_id
+              version = env.value.version
+            }
+          }
+        }
+      }
+
+      resources {
+        cpu_idle          = false
+        startup_cpu_boost = true
+      }
+    }
+  }
+
+  depends_on = [
+    google_artifact_registry_repository.main,
+    google_secret_manager_secret_version.temporal_api_key,
+    google_secret_manager_secret_iam_member.runtime_secret_access,
   ]
 }
 
