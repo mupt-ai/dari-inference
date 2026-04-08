@@ -9,22 +9,12 @@ import tempfile
 from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
-from typing import Literal, Protocol
+from pathlib import Path
+from typing import Protocol
 
 from agent_host.domain import generate_prefixed_id
 
 WORKSPACE_ROOT = "/workspace"
-
-
-@dataclass(frozen=True, slots=True)
-class WorkspaceEntry:
-    """One file or directory in a sandbox workspace."""
-
-    path: str
-    name: str
-    entry_type: Literal["file", "directory"]
-    size_bytes: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,14 +34,6 @@ class RuntimeSandbox(Protocol):
     backend_name: str
     workspace_root: str
 
-    async def write_file(self, path: str, data: bytes) -> None: ...
-
-    async def read_file(self, path: str) -> bytes: ...
-
-    async def list_directory(self, path: str = "") -> list[WorkspaceEntry]: ...
-
-    async def list_tree(self, path: str = "") -> list[WorkspaceEntry]: ...
-
     async def run_command(
         self,
         *,
@@ -64,7 +46,7 @@ class RuntimeSandbox(Protocol):
 
 
 class RuntimeSandboxProvider(Protocol):
-    """Factory and lookup surface for runtime sandboxes."""
+    """Factory surface for runtime sandboxes."""
 
     async def create_sandbox(
         self,
@@ -76,13 +58,6 @@ class RuntimeSandboxProvider(Protocol):
         metadata: dict[str, str],
         timeout_seconds: int,
     ) -> RuntimeSandbox: ...
-
-    async def connect_sandbox(
-        self,
-        *,
-        sandbox_id: str,
-        timeout_seconds: int | None = None,
-    ) -> RuntimeSandbox | None: ...
 
 
 class LocalRuntimeSandbox:
@@ -102,72 +77,7 @@ class LocalRuntimeSandbox:
         self._root_dir = root_dir
         self._workspace_dir = root_dir / "workspace"
         self._workspace_dir.mkdir(parents=True, exist_ok=True)
-        self._workspace_dir_resolved = self._workspace_dir.resolve()
         self._registry = registry
-
-    async def write_file(self, path: str, data: bytes) -> None:
-        relative_path = _normalize_workspace_path(path)
-        target = self._workspace_dir / relative_path
-        _ensure_local_path_within_workspace(target, self._workspace_dir_resolved)
-        await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
-        await asyncio.to_thread(target.write_bytes, data)
-
-    async def read_file(self, path: str) -> bytes:
-        relative_path = _normalize_workspace_path(path)
-        target = self._workspace_dir / relative_path
-        _ensure_local_path_within_workspace(target, self._workspace_dir_resolved)
-        return await asyncio.to_thread(target.read_bytes)
-
-    async def list_directory(self, path: str = "") -> list[WorkspaceEntry]:
-        relative_path = _normalize_workspace_path(path)
-        target = self._workspace_dir / relative_path
-        _ensure_local_path_within_workspace(target, self._workspace_dir_resolved)
-        if not target.exists():
-            raise FileNotFoundError(relative_path)
-        if not target.is_dir():
-            raise NotADirectoryError(relative_path)
-        entries = await asyncio.to_thread(
-            lambda: sorted(target.iterdir(), key=lambda item: item.name)
-        )
-        normalized_entries: list[WorkspaceEntry] = []
-        for entry in entries:
-            _ensure_local_path_within_workspace(entry, self._workspace_dir_resolved)
-            normalized_entries.append(
-                WorkspaceEntry(
-                    path=_to_workspace_relative(entry.relative_to(self._workspace_dir)),
-                    name=entry.name,
-                    entry_type="directory" if entry.is_dir() else "file",
-                    size_bytes=None if entry.is_dir() else int(entry.stat().st_size),
-                )
-            )
-        return normalized_entries
-
-    async def list_tree(self, path: str = "") -> list[WorkspaceEntry]:
-        relative_path = _normalize_workspace_path(path)
-        target = self._workspace_dir / relative_path
-        _ensure_local_path_within_workspace(target, self._workspace_dir_resolved)
-        if not target.exists():
-            raise FileNotFoundError(relative_path)
-
-        def _walk() -> list[WorkspaceEntry]:
-            results: list[WorkspaceEntry] = []
-            for entry in sorted(target.rglob("*"), key=lambda item: str(item)):
-                _ensure_local_path_within_workspace(entry, self._workspace_dir_resolved)
-                results.append(
-                    WorkspaceEntry(
-                        path=_to_workspace_relative(
-                            entry.relative_to(self._workspace_dir)
-                        ),
-                        name=entry.name,
-                        entry_type="directory" if entry.is_dir() else "file",
-                        size_bytes=None
-                        if entry.is_dir()
-                        else int(entry.stat().st_size),
-                    )
-                )
-            return results
-
-        return await asyncio.to_thread(_walk)
 
     async def run_command(
         self,
@@ -253,15 +163,6 @@ class LocalRuntimeSandboxProvider:
         self._sandboxes[sandbox_id] = sandbox
         return sandbox
 
-    async def connect_sandbox(
-        self,
-        *,
-        sandbox_id: str,
-        timeout_seconds: int | None = None,
-    ) -> RuntimeSandbox | None:
-        del timeout_seconds
-        return self._sandboxes.get(sandbox_id)
-
 
 class E2BRuntimeSandbox:
     """Thin async wrapper over the synchronous E2B Sandbox SDK."""
@@ -272,46 +173,6 @@ class E2BRuntimeSandbox:
     def __init__(self, sandbox) -> None:  # noqa: ANN001
         self._sandbox = sandbox
         self.sandbox_id = str(sandbox.sandbox_id)
-
-    async def write_file(self, path: str, data: bytes) -> None:
-        relative_path = _normalize_workspace_path(path)
-        target_path = _workspace_target(relative_path)
-        await asyncio.to_thread(self._sandbox.files.write, target_path, data)
-
-    async def read_file(self, path: str) -> bytes:
-        relative_path = _normalize_workspace_path(path)
-        target_path = _workspace_target(relative_path)
-        return await asyncio.to_thread(
-            self._sandbox.files.read,
-            target_path,
-            "bytes",
-        )
-
-    async def list_directory(self, path: str = "") -> list[WorkspaceEntry]:
-        relative_path = _normalize_workspace_path(path)
-        target_path = _workspace_target(relative_path)
-        entries = await asyncio.to_thread(self._sandbox.files.list, target_path, 1)
-        return [
-            WorkspaceEntry(
-                path=_relative_from_workspace(str(entry.path)),
-                name=str(entry.name),
-                entry_type="directory"
-                if getattr(entry.type, "value", entry.type) == "dir"
-                else "file",
-                size_bytes=None
-                if getattr(entry.type, "value", entry.type) == "dir"
-                else int(entry.size),
-            )
-            for entry in entries
-        ]
-
-    async def list_tree(self, path: str = "") -> list[WorkspaceEntry]:
-        results: list[WorkspaceEntry] = []
-        for entry in await self.list_directory(path):
-            results.append(entry)
-            if entry.entry_type == "directory":
-                results.extend(await self.list_tree(entry.path))
-        return results
 
     async def run_command(
         self,
@@ -366,18 +227,16 @@ class E2BRuntimeSandbox:
 
 
 class E2BRuntimeSandboxProvider:
-    """Create and reconnect E2B-backed sandboxes."""
+    """Create E2B-backed sandboxes."""
 
     def __init__(
         self,
         *,
         template: str | None = None,
-        timeout_seconds: int = 1800,
         allow_internet_access: bool = True,
         secure: bool = True,
     ) -> None:
         self._template = template
-        self._timeout_seconds = timeout_seconds
         self._allow_internet_access = allow_internet_access
         self._secure = secure
 
@@ -395,73 +254,20 @@ class E2BRuntimeSandboxProvider:
 
         sandbox = await asyncio.to_thread(
             Sandbox.create,
-            self._template,
-            timeout_seconds,
-            {
+            template=self._template,
+            timeout=timeout_seconds,
+            metadata={
                 **metadata,
                 "session_id": session_id,
                 "message_id": message_id,
                 "attempt": str(attempt),
             },
-            envs,
-            self._secure,
-            self._allow_internet_access,
+            envs=envs,
+            secure=self._secure,
+            allow_internet_access=self._allow_internet_access,
         )
         await asyncio.to_thread(sandbox.files.make_dir, WORKSPACE_ROOT)
         return E2BRuntimeSandbox(sandbox)
-
-    async def connect_sandbox(
-        self,
-        *,
-        sandbox_id: str,
-        timeout_seconds: int | None = None,
-    ) -> RuntimeSandbox | None:
-        from e2b import Sandbox
-        from e2b.exceptions import SandboxException
-
-        try:
-            sandbox = await asyncio.to_thread(
-                Sandbox.connect,
-                sandbox_id,
-                self._timeout_seconds if timeout_seconds is None else timeout_seconds,
-            )
-        except SandboxException:
-            return None
-        await asyncio.to_thread(sandbox.files.make_dir, WORKSPACE_ROOT)
-        return E2BRuntimeSandbox(sandbox)
-
-
-def _normalize_workspace_path(path: str) -> str:
-    raw = path.strip()
-    if raw in {"", "."}:
-        return ""
-    normalized = PurePosixPath(raw.replace("\\", "/"))
-    if normalized.is_absolute():
-        normalized = PurePosixPath(*normalized.parts[1:])
-    cleaned_parts = [part for part in normalized.parts if part not in {"", "."}]
-    if any(part == ".." for part in cleaned_parts):
-        raise ValueError("workspace paths must stay within the sandbox workspace root.")
-    return "/".join(cleaned_parts)
-
-
-def _workspace_target(relative_path: str) -> str:
-    if not relative_path:
-        return WORKSPACE_ROOT
-    return f"{WORKSPACE_ROOT}/{relative_path}"
-
-
-def _relative_from_workspace(path: str) -> str:
-    normalized = path.replace("\\", "/")
-    if normalized.startswith(f"{WORKSPACE_ROOT}/"):
-        normalized = normalized.removeprefix(f"{WORKSPACE_ROOT}/")
-    elif normalized == WORKSPACE_ROOT:
-        normalized = ""
-    return _normalize_workspace_path(normalized)
-
-
-def _to_workspace_relative(path: Path) -> str:
-    relative = PurePosixPath(path.as_posix())
-    return _normalize_workspace_path(relative.as_posix())
 
 
 def _cleanup_local_root(root_dir: Path) -> None:
@@ -483,16 +289,3 @@ def _local_sandbox_base_env() -> dict[str, str]:
         "PYTHONPATH",
     )
     return {key: value for key, value in os.environ.items() if key in allowed_keys}
-
-
-def _ensure_local_path_within_workspace(path: Path, workspace_root: Path) -> None:
-    try:
-        resolved = path.resolve(strict=False)
-    except RuntimeError as exc:
-        raise ValueError("workspace path resolution failed") from exc
-    try:
-        resolved.relative_to(workspace_root)
-    except ValueError as exc:
-        raise ValueError(
-            "local sandbox paths must stay within the workspace root"
-        ) from exc

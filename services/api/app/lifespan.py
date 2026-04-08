@@ -26,7 +26,6 @@ from agent_host.execution import (
     GcsObjectStore,
     InMemoryObjectStore,
     LocalRuntimeSandboxProvider,
-    ObjectStoreSessionWorkspaceStore,
     OpenAIAgentsAdapter,
     VersionedMessageProcessor,
 )
@@ -77,10 +76,6 @@ def create_lifespan(settings: Settings):
             max_size_bytes=settings.file_upload_max_size_bytes,
         )
         sandbox_provider = _build_sandbox_provider(settings)
-        workspace_store = ObjectStoreSessionWorkspaceStore(
-            bucket=settings.session_workspace_bucket,
-            object_store=object_store,
-        )
         app.state.agent_publishing_service = AgentPublishingService()
         app.state.organization_service = OrganizationService()
         app.state.message_service = MessageService()
@@ -90,7 +85,6 @@ def create_lifespan(settings: Settings):
                 "openai-agents": lambda factory: OpenAIAgentsAdapter(
                     factory,
                     sandbox_provider=sandbox_provider,
-                    workspace_store=workspace_store,
                     default_timeout_seconds=settings.sandbox_timeout_seconds,
                 )
             },
@@ -105,7 +99,6 @@ def create_lifespan(settings: Settings):
                 "file_upload_max_size_bytes": settings.file_upload_max_size_bytes,
                 "runtime_sandbox_backend": settings.runtime_sandbox_backend,
                 "sandbox_timeout_seconds": settings.sandbox_timeout_seconds,
-                "session_workspace_bucket": settings.session_workspace_bucket,
                 "source_snapshot_store_backend": settings.source_snapshot_store_backend,
                 "source_snapshot_bucket": settings.source_snapshot_bucket,
                 "supabase_configured": settings.supabase_configured,
@@ -144,6 +137,5 @@ def _build_sandbox_provider(settings: Settings):
         return LocalRuntimeSandboxProvider()
     return E2BRuntimeSandboxProvider(
         template=settings.e2b_template,
-        timeout_seconds=settings.sandbox_timeout_seconds,
         allow_internet_access=settings.sandbox_allow_internet_access,
     )

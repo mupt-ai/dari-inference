@@ -171,12 +171,6 @@ def test_settings_default_runtime_sandbox_backend_tracks_environment() -> None:
     assert dev_settings.runtime_sandbox_backend == "e2b"
 
 
-def test_settings_default_session_workspace_bucket_tracks_environment() -> None:
-    settings = build_settings(app_env="test")
-
-    assert settings.session_workspace_bucket == "dari-session-workspaces-test"
-
-
 def test_settings_reject_local_sandbox_outside_tests_by_default() -> None:
     with pytest.raises(ValidationError):
         build_settings(

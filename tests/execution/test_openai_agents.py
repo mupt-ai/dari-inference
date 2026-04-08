@@ -131,21 +131,6 @@ class CapturingRuntimeSandbox:
         self.last_envs: dict[str, str] | None = None
         self.closed = False
 
-    async def write_file(self, path: str, data: bytes) -> None:
-        del path, data
-
-    async def read_file(self, path: str) -> bytes:
-        del path
-        raise FileNotFoundError
-
-    async def list_directory(self, path: str = "") -> list[object]:
-        del path
-        return []
-
-    async def list_tree(self, path: str = "") -> list[object]:
-        del path
-        return []
-
     async def run_command(
         self,
         *,
@@ -187,46 +172,6 @@ class CapturingSandboxProvider:
         )
         return self.sandbox
 
-    async def connect_sandbox(
-        self,
-        *,
-        sandbox_id: str,
-        timeout_seconds: int | None = None,
-    ) -> CapturingRuntimeSandbox | None:
-        del timeout_seconds
-        if sandbox_id != self.sandbox.sandbox_id:
-            return None
-        return self.sandbox
-
-
-class RecordingWorkspaceStore:
-    def __init__(self) -> None:
-        self.restore_calls = 0
-        self.persist_calls = 0
-
-    async def restore_workspace(self, *, session_id: str, sandbox) -> None:  # noqa: ANN001
-        del session_id, sandbox
-        self.restore_calls += 1
-
-    async def persist_workspace(self, *, session_id: str, sandbox) -> None:  # noqa: ANN001
-        del session_id, sandbox
-        self.persist_calls += 1
-
-    async def list_directory(
-        self,
-        *,
-        session_id: str,
-        path: str = "",
-    ) -> object:
-        del session_id, path
-        raise NotImplementedError
-
-
-class FailingRestoreWorkspaceStore(RecordingWorkspaceStore):
-    async def restore_workspace(self, *, session_id: str, sandbox) -> None:  # noqa: ANN001
-        await super().restore_workspace(session_id=session_id, sandbox=sandbox)
-        raise RuntimeError("restore failed after partial workspace load")
-
 
 @pytest.mark.asyncio
 async def test_openai_agents_adapter_injects_manifest_env_and_platform_metadata() -> (
@@ -241,11 +186,9 @@ async def test_openai_agents_adapter_injects_manifest_env_and_platform_metadata(
     }
     session_factory, engine = await build_runtime_context(manifest=manifest)
     sandbox_provider = CapturingSandboxProvider()
-    workspace_store = RecordingWorkspaceStore()
     adapter = OpenAIAgentsAdapter(
         session_factory,
         sandbox_provider=sandbox_provider,
-        workspace_store=workspace_store,
     )
 
     result = await adapter(build_message(metadata={"ticket_id": "T-1"}))
@@ -270,15 +213,15 @@ async def test_openai_agents_adapter_injects_manifest_env_and_platform_metadata(
     assert sandbox_provider.sandbox.last_command is not None
     assert sandbox_provider.sandbox.last_command[:2] == ("python", "-c")
     assert sandbox_provider.sandbox.last_envs == created.envs
-    assert workspace_store.restore_calls == 1
-    assert workspace_store.persist_calls == 1
     assert sandbox_provider.sandbox.closed is True
 
     await engine.dispose()
 
 
 @pytest.mark.asyncio
-async def test_openai_agents_adapter_rejects_manifest_runtime_secrets_for_now() -> None:
+async def test_openai_agents_adapter_launches_even_when_manifest_declares_secrets() -> (
+    None
+):
     manifest = {
         "name": "support-agent",
         "sdk": "openai-agents",
@@ -287,27 +230,16 @@ async def test_openai_agents_adapter_rejects_manifest_runtime_secrets_for_now() 
     }
     session_factory, engine = await build_runtime_context(manifest=manifest)
     sandbox_provider = CapturingSandboxProvider()
-    workspace_store = RecordingWorkspaceStore()
     adapter = OpenAIAgentsAdapter(
         session_factory,
         sandbox_provider=sandbox_provider,
-        workspace_store=workspace_store,
     )
 
     result = await adapter(build_message(parts=[{"type": "text", "text": "hello"}]))
 
-    assert result.status == "failed"
-    assert result.output == {
-        "error": {
-            "message": (
-                "Runtime secret injection is not implemented yet for declared "
-                "manifest secrets: OPENAI_API_KEY."
-            )
-        }
-    }
-    assert sandbox_provider.calls == []
-    assert workspace_store.restore_calls == 0
-    assert workspace_store.persist_calls == 0
+    assert result.status == "completed"
+    assert len(sandbox_provider.calls) == 1
+    assert sandbox_provider.sandbox.closed is True
 
     await engine.dispose()
 
@@ -322,11 +254,9 @@ async def test_openai_agents_adapter_rejects_manifest_timeout_above_budget() -> 
     }
     session_factory, engine = await build_runtime_context(manifest=manifest)
     sandbox_provider = CapturingSandboxProvider()
-    workspace_store = RecordingWorkspaceStore()
     adapter = OpenAIAgentsAdapter(
         session_factory,
         sandbox_provider=sandbox_provider,
-        workspace_store=workspace_store,
         default_timeout_seconds=300,
     )
 
@@ -344,7 +274,7 @@ async def test_openai_agents_adapter_rejects_manifest_timeout_above_budget() -> 
 
 
 @pytest.mark.asyncio
-async def test_openai_agents_adapter_preserves_workspace_on_failed_command() -> None:
+async def test_openai_agents_adapter_closes_sandbox_on_failed_command() -> None:
     manifest = {
         "name": "support-agent",
         "sdk": "openai-agents",
@@ -360,47 +290,14 @@ async def test_openai_agents_adapter_preserves_workspace_on_failed_command() -> 
             )
         )
     )
-    workspace_store = RecordingWorkspaceStore()
     adapter = OpenAIAgentsAdapter(
         session_factory,
         sandbox_provider=sandbox_provider,
-        workspace_store=workspace_store,
     )
 
     result = await adapter(build_message(parts=[{"type": "text", "text": "hello"}]))
 
     assert result.status == "failed"
-    assert workspace_store.restore_calls == 1
-    assert workspace_store.persist_calls == 1
-    assert sandbox_provider.sandbox.closed is True
-
-    await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_openai_agents_adapter_does_not_persist_after_restore_failure() -> None:
-    manifest = {
-        "name": "support-agent",
-        "sdk": "openai-agents",
-        "entrypoint": "agent.py:agent",
-    }
-    session_factory, engine = await build_runtime_context(manifest=manifest)
-    sandbox_provider = CapturingSandboxProvider()
-    workspace_store = FailingRestoreWorkspaceStore()
-    adapter = OpenAIAgentsAdapter(
-        session_factory,
-        sandbox_provider=sandbox_provider,
-        workspace_store=workspace_store,
-    )
-
-    result = await adapter(build_message(parts=[{"type": "text", "text": "hello"}]))
-
-    assert result.status == "failed"
-    assert result.output == {
-        "error": {"message": "restore failed after partial workspace load"}
-    }
-    assert workspace_store.restore_calls == 1
-    assert workspace_store.persist_calls == 0
     assert sandbox_provider.sandbox.closed is True
 
     await engine.dispose()

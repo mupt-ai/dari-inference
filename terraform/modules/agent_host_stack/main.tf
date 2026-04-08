@@ -322,11 +322,6 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       env {
-        name  = "SESSION_WORKSPACE_BUCKET"
-        value = google_storage_bucket.app_data.name
-      }
-
-      env {
         name  = "RUNTIME_SANDBOX_BACKEND"
         value = var.runtime_sandbox_backend
       }

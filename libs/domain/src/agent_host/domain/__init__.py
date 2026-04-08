@@ -12,22 +12,14 @@ from .source_snapshots import (
     StorageProvider,
     build_source_snapshot_object_key,
 )
-from .workspaces import (
-    join_workspace_path,
-    normalize_workspace_path,
-    public_workspace_path,
-)
 
 __all__ = [
     "ArchiveFormat",
     "build_file_storage_key",
-    "join_workspace_path",
     "normalize_uploaded_filename",
     "MessageStatus",
     "OrganizationApiKeyKind",
     "OrganizationRole",
-    "normalize_workspace_path",
-    "public_workspace_path",
     "SourceSnapshotAuditMetadata",
     "SourceSnapshotOrigin",
     "SourceSnapshotStatus",

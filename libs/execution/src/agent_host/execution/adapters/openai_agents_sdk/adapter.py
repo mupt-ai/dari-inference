@@ -16,7 +16,6 @@ from agent_host.contracts import MessageResponse
 from agent_host.db import Session, Version
 
 from ...sandboxes import RuntimeSandboxProvider
-from ...session_workspaces import SessionWorkspaceStore
 
 DEFAULT_TIMEOUT_SECONDS = 1800
 RESULT_MARKER = "__DARI_RESULT__"
@@ -30,12 +29,10 @@ class OpenAIAgentsAdapter:
         session_factory: async_sessionmaker[AsyncSession],
         *,
         sandbox_provider: RuntimeSandboxProvider,
-        workspace_store: SessionWorkspaceStore,
         default_timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
     ) -> None:
         self._session_factory = session_factory
         self._sandbox_provider = sandbox_provider
-        self._workspace_store = workspace_store
         self._default_timeout_seconds = default_timeout_seconds
 
     async def __call__(self, message: MessageResponse) -> MessageProcessingResult:
@@ -54,26 +51,6 @@ class OpenAIAgentsAdapter:
                 output={"error": {"message": "Only openai-agents is supported."}},
             )
         try:
-            requested_secret_names = _manifest_secret_names(manifest)
-        except ValueError as exc:
-            return MessageProcessingResult(
-                status="failed",
-                output={"error": {"message": str(exc)}},
-            )
-        if requested_secret_names:
-            return MessageProcessingResult(
-                status="failed",
-                output={
-                    "error": {
-                        "message": (
-                            "Runtime secret injection is not implemented yet for "
-                            f"declared manifest secrets: {', '.join(requested_secret_names)}."
-                        )
-                    }
-                },
-            )
-
-        try:
             sandbox_envs = self._build_runtime_env(
                 manifest=manifest,
                 version=version,
@@ -87,8 +64,6 @@ class OpenAIAgentsAdapter:
 
         sandbox = None
         runtime_result: MessageProcessingResult | None = None
-        persistence_error: Exception | None = None
-        workspace_restored = False
 
         try:
             timeout_seconds = _manifest_timeout_seconds(
@@ -103,11 +78,6 @@ class OpenAIAgentsAdapter:
                 metadata={"version_id": version.id},
                 timeout_seconds=timeout_seconds,
             )
-            await self._workspace_store.restore_workspace(
-                session_id=session_record.id,
-                sandbox=sandbox,
-            )
-            workspace_restored = True
             command_result = await sandbox.run_command(
                 command=("python", "-c", _adapter_script()),
                 envs=sandbox_envs,
@@ -121,29 +91,9 @@ class OpenAIAgentsAdapter:
             )
         finally:
             if sandbox is not None:
-                if workspace_restored:
-                    try:
-                        await self._workspace_store.persist_workspace(
-                            session_id=session_record.id,
-                            sandbox=sandbox,
-                        )
-                    except Exception as exc:  # pragma: no cover - defensive fallback
-                        persistence_error = exc
                 await sandbox.close()
 
         assert runtime_result is not None
-        if persistence_error is not None:
-            return MessageProcessingResult(
-                status="failed",
-                output={
-                    "error": {
-                        "message": (
-                            f"Failed to persist the sandbox workspace: "
-                            f"{persistence_error}"
-                        )
-                    }
-                },
-            )
         return runtime_result
 
     async def _load_session_context(
@@ -196,15 +146,6 @@ class OpenAIAgentsAdapter:
             }
         )
         return runtime_env
-
-
-def _manifest_secret_names(manifest: dict[str, Any]) -> tuple[str, ...]:
-    requested: list[str] = []
-    for secret_name in manifest.get("secrets") or []:
-        if not isinstance(secret_name, str) or not secret_name.strip():
-            raise ValueError("Manifest secrets must be non-empty strings.")
-        requested.append(secret_name)
-    return tuple(requested)
 
 
 def _build_processing_result(command_result) -> MessageProcessingResult:  # noqa: ANN001

@@ -7,61 +7,10 @@ import pytest
 from e2b.sandbox.commands.command_handle import CommandExitException
 
 from agent_host.execution import (
-    InMemoryObjectStore,
     E2BRuntimeSandboxProvider,
     LocalRuntimeSandboxProvider,
-    ObjectStoreSessionWorkspaceStore,
 )
 from agent_host.execution.sandboxes import E2BRuntimeSandbox
-
-
-@pytest.mark.asyncio
-async def test_local_runtime_sandbox_round_trips_files_and_lists_entries() -> None:
-    provider = LocalRuntimeSandboxProvider()
-    sandbox = await provider.create_sandbox(
-        session_id="sess_123",
-        message_id="msg_123",
-        attempt=1,
-        envs={},
-        metadata={},
-        timeout_seconds=60,
-    )
-    try:
-        await sandbox.write_file("notes/a.txt", b"hello")
-        await sandbox.write_file("reply.md", b"done")
-
-        assert await sandbox.read_file("notes/a.txt") == b"hello"
-        root_entries = await sandbox.list_directory()
-        assert [(entry.path, entry.entry_type) for entry in root_entries] == [
-            ("notes", "directory"),
-            ("reply.md", "file"),
-        ]
-        tree_entries = await sandbox.list_tree()
-        assert [(entry.path, entry.entry_type) for entry in tree_entries] == [
-            ("notes", "directory"),
-            ("notes/a.txt", "file"),
-            ("reply.md", "file"),
-        ]
-    finally:
-        await sandbox.close()
-
-
-@pytest.mark.asyncio
-async def test_local_runtime_sandbox_rejects_workspace_traversal() -> None:
-    provider = LocalRuntimeSandboxProvider()
-    sandbox = await provider.create_sandbox(
-        session_id="sess_123",
-        message_id="msg_123",
-        attempt=1,
-        envs={},
-        metadata={},
-        timeout_seconds=60,
-    )
-    try:
-        with pytest.raises(ValueError):
-            await sandbox.write_file("../escape.txt", b"nope")
-    finally:
-        await sandbox.close()
 
 
 @pytest.mark.asyncio
@@ -71,7 +20,7 @@ async def test_local_runtime_sandbox_runs_commands_inside_workspace() -> None:
         session_id="sess_123",
         message_id="msg_123",
         attempt=1,
-        envs={"TEST_VALUE": "ok"},
+        envs={},
         metadata={},
         timeout_seconds=60,
     )
@@ -80,15 +29,14 @@ async def test_local_runtime_sandbox_runs_commands_inside_workspace() -> None:
             command=(
                 sys.executable,
                 "-c",
-                "from pathlib import Path; Path('cmd.txt').write_text('ok', encoding='utf-8'); print('done')",
+                "from pathlib import Path; import os; print(Path.cwd().name); print(os.environ['TEST_VALUE'])",
             ),
             envs={"TEST_VALUE": "ok"},
             timeout_seconds=5.0,
         )
 
         assert result.exit_code == 0
-        assert result.stdout.strip() == "done"
-        assert await sandbox.read_file("cmd.txt") == b"ok"
+        assert result.stdout.splitlines() == ["workspace", "ok"]
     finally:
         await sandbox.close()
 
@@ -115,59 +63,6 @@ async def test_local_runtime_sandbox_returns_timeout_result() -> None:
         assert "timed out" in (result.error or "").lower()
     finally:
         await sandbox.close()
-
-
-@pytest.mark.asyncio
-async def test_e2b_runtime_sandbox_list_tree_recurses_into_nested_directories() -> None:
-    class FakeFiles:
-        def __init__(self) -> None:
-            self.calls: list[tuple[str, int | None]] = []
-
-        def list(self, path: str, depth: int | None):
-            self.calls.append((path, depth))
-            entries = {
-                "/workspace": [
-                    SimpleNamespace(
-                        path="/workspace/notes",
-                        name="notes",
-                        type=SimpleNamespace(value="dir"),
-                        size=0,
-                    ),
-                    SimpleNamespace(
-                        path="/workspace/reply.md",
-                        name="reply.md",
-                        type=SimpleNamespace(value="file"),
-                        size=5,
-                    ),
-                ],
-                "/workspace/notes": [
-                    SimpleNamespace(
-                        path="/workspace/notes/a.txt",
-                        name="a.txt",
-                        type=SimpleNamespace(value="file"),
-                        size=15,
-                    )
-                ],
-            }
-            return entries[path]
-
-    fake_sandbox = SimpleNamespace(
-        sandbox_id="sbx_123",
-        files=FakeFiles(),
-    )
-    sandbox = E2BRuntimeSandbox(fake_sandbox)
-
-    tree_entries = await sandbox.list_tree()
-
-    assert [(entry.path, entry.entry_type) for entry in tree_entries] == [
-        ("notes", "directory"),
-        ("notes/a.txt", "file"),
-        ("reply.md", "file"),
-    ]
-    assert fake_sandbox.files.calls == [
-        ("/workspace", 1),
-        ("/workspace/notes", 1),
-    ]
 
 
 @pytest.mark.asyncio
@@ -200,7 +95,7 @@ async def test_e2b_runtime_sandbox_normalizes_non_zero_command_exits() -> None:
 
 
 @pytest.mark.asyncio
-async def test_e2b_runtime_sandbox_provider_ensures_workspace_root_exists(
+async def test_e2b_runtime_sandbox_provider_passes_expected_create_args(
     monkeypatch,
 ) -> None:
     class FakeFiles:
@@ -212,72 +107,46 @@ async def test_e2b_runtime_sandbox_provider_ensures_workspace_root_exists(
             return True
 
     created = SimpleNamespace(sandbox_id="sbx_created", files=FakeFiles())
-    connected = SimpleNamespace(sandbox_id="sbx_connected", files=FakeFiles())
+    create_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
 
     class FakeSandbox:
         @classmethod
         def create(cls, *args, **kwargs):  # noqa: ANN002, ANN003
+            create_calls.append((args, kwargs))
             return created
-
-        @classmethod
-        def connect(cls, *args, **kwargs):  # noqa: ANN002, ANN003
-            return connected
 
     monkeypatch.setitem(sys.modules, "e2b", SimpleNamespace(Sandbox=FakeSandbox))
 
-    provider = E2BRuntimeSandboxProvider(timeout_seconds=300)
+    provider = E2BRuntimeSandboxProvider(
+        template="python-3-12",
+        allow_internet_access=False,
+    )
     created_runtime = await provider.create_sandbox(
         session_id="sess_123",
         message_id="msg_123",
         attempt=1,
-        envs={},
-        metadata={},
-        timeout_seconds=300,
-    )
-    connected_runtime = await provider.connect_sandbox(
-        sandbox_id="sbx_created",
+        envs={"APP_ENV": "test"},
+        metadata={"version_id": "ver_123"},
         timeout_seconds=300,
     )
 
     assert created_runtime.workspace_root == "/workspace"
-    assert connected_runtime is not None
-    assert connected_runtime.workspace_root == "/workspace"
     assert created.files.make_dir_calls == ["/workspace"]
-    assert connected.files.make_dir_calls == ["/workspace"]
-
-
-@pytest.mark.asyncio
-async def test_local_workspace_persistence_rejects_symlink_escapes() -> None:
-    provider = LocalRuntimeSandboxProvider()
-    object_store = InMemoryObjectStore()
-    workspace_store = ObjectStoreSessionWorkspaceStore(
-        bucket="workspace-bucket",
-        object_store=object_store,
-    )
-    sandbox = await provider.create_sandbox(
-        session_id="sess_123",
-        message_id="msg_123",
-        attempt=1,
-        envs={},
-        metadata={},
-        timeout_seconds=60,
-    )
-    try:
-        result = await sandbox.run_command(
-            command=(
-                sys.executable,
-                "-c",
-                "from pathlib import Path; Path('escape').symlink_to('/etc/hosts')",
-            ),
-            envs={},
-            timeout_seconds=5.0,
+    assert create_calls == [
+        (
+            (),
+            {
+                "template": "python-3-12",
+                "timeout": 300,
+                "metadata": {
+                    "version_id": "ver_123",
+                    "session_id": "sess_123",
+                    "message_id": "msg_123",
+                    "attempt": "1",
+                },
+                "envs": {"APP_ENV": "test"},
+                "secure": True,
+                "allow_internet_access": False,
+            },
         )
-        assert result.exit_code == 0
-
-        with pytest.raises(ValueError, match="workspace root"):
-            await workspace_store.persist_workspace(
-                session_id="sess_123",
-                sandbox=sandbox,
-            )
-    finally:
-        await sandbox.close()
+    ]

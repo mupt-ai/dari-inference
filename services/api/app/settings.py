@@ -138,10 +138,6 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="RUNTIME_SANDBOX_BACKEND",
     )
-    session_workspace_bucket: str | None = Field(
-        default=None,
-        validation_alias="SESSION_WORKSPACE_BUCKET",
-    )
     e2b_template: str | None = Field(
         default=None,
         validation_alias="E2B_TEMPLATE",
@@ -253,8 +249,6 @@ class Settings(BaseSettings):
             self.temporal_task_queue = f"dari-sessions-{self.app_env}"
         if self.runtime_sandbox_backend is None:
             self.runtime_sandbox_backend = "local" if self.app_env == "test" else "e2b"
-        if self.session_workspace_bucket is None:
-            self.session_workspace_bucket = f"dari-session-workspaces-{self.app_env}"
         if self.sandbox_timeout_seconds <= 0:
             raise ValueError("SANDBOX_TIMEOUT_SECONDS must be positive")
         if (
