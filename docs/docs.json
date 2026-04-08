@@ -73,14 +73,16 @@
             "group": "Sessions",
             "pages": [
               "api-reference/endpoint/create-session",
-              "api-reference/endpoint/get-session"
+              "api-reference/endpoint/get-session",
+              "api-reference/endpoint/send-session-events",
+              "api-reference/endpoint/list-session-events",
+              "api-reference/endpoint/stream-session-events"
             ]
           },
           {
             "group": "Messages",
             "pages": [
-              "api-reference/endpoint/send-message-async",
-              "api-reference/endpoint/send-message-sync",
+              "api-reference/endpoint/list-messages",
               "api-reference/endpoint/get-message",
               "api-reference/endpoint/stream-message-events"
             ]

@@ -165,11 +165,15 @@ Route-group ownership should follow the public URL structure:
   - `POST /v1/agents/{agent_id}/sessions`
 - `sessions/views.py`
   - `GET /v1/sessions/{session_id}`
+  - `POST /v1/sessions/{session_id}/events`
+  - `GET /v1/sessions/{session_id}/events`
+  - `GET /v1/sessions/{session_id}/stream`
 - `messages/views.py`
-  - `/v1/sessions/{session_id}/messages...`
+  - `GET /v1/sessions/{session_id}/messages`
+  - `GET /v1/sessions/{session_id}/messages/{message_id}`
+  - `GET /v1/sessions/{session_id}/messages/{message_id}/events`
 - `files/views.py`
   - `POST /v1/files`
-  - `GET /v1/sessions/{session_id}/files`
 
 That split matters. Session creation is agent-scoped in the URL, so it belongs
 under `agents`, not `sessions`.

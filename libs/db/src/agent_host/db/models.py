@@ -28,6 +28,7 @@ from agent_host.domain import (
     MessageStatus,
     OrganizationApiKeyKind,
     OrganizationRole,
+    SessionStatus,
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
     StorageProvider,
@@ -38,6 +39,8 @@ from .base import Base
 JSON_TYPE = JSONB().with_variant(JSON(), "sqlite")
 MESSAGE_STATUS_VALUES = tuple(status.value for status in MessageStatus)
 MESSAGE_STATUS_SQL = ", ".join(f"'{status}'" for status in MESSAGE_STATUS_VALUES)
+SESSION_STATUS_VALUES = tuple(status.value for status in SessionStatus)
+SESSION_STATUS_SQL = ", ".join(f"'{status}'" for status in SESSION_STATUS_VALUES)
 
 
 class User(Base):
@@ -146,13 +149,6 @@ class OrganizationMembership(Base):
     """One user's active membership in one organization."""
 
     __tablename__ = "organization_memberships"
-    __table_args__ = (
-        UniqueConstraint(
-            "organization_id",
-            "user_id",
-            name="uq_organization_memberships_organization_id_user_id",
-        ),
-    )
 
     organization_id: Mapped[str] = mapped_column(
         Text,
@@ -555,6 +551,10 @@ class Session(Base):
     __tablename__ = "sessions"
     __table_args__ = (
         CheckConstraint(
+            f"status IN ({SESSION_STATUS_SQL})",
+            name="ck_sessions_status_valid",
+        ),
+        CheckConstraint(
             f"last_message_status IS NULL OR last_message_status IN ({MESSAGE_STATUS_SQL})",
             name="ck_sessions_last_message_status_valid",
         ),
@@ -586,6 +586,11 @@ class Session(Base):
         ),
         nullable=False,
         index=True,
+    )
+    status: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        server_default=text(f"'{SessionStatus.IDLE.value}'"),
     )
     last_message_id: Mapped[str | None] = mapped_column(
         Text,
@@ -621,6 +626,11 @@ class Session(Base):
         back_populates="session",
         foreign_keys="Message.session_id",
         order_by="Message.sequence_number",
+    )
+    session_events: Mapped[list["SessionEvent"]] = relationship(
+        back_populates="session",
+        foreign_keys="SessionEvent.session_id",
+        order_by="SessionEvent.sequence_number",
     )
     last_message: Mapped["Message | None"] = relationship(
         foreign_keys=[last_message_id],
@@ -725,6 +735,51 @@ class MessageEvent(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
+    )
+
+
+class SessionEvent(Base):
+    """One durable event emitted for a session lifecycle."""
+
+    __tablename__ = "session_events"
+    __table_args__ = (
+        CheckConstraint(
+            "sequence_number >= 1",
+            name="ck_session_events_sequence_number_positive",
+        ),
+        Index("ix_session_events_session_id", "session_id"),
+    )
+
+    session_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "sessions.id",
+            name="fk_session_events_session_id_sessions",
+            ondelete="RESTRICT",
+        ),
+        primary_key=True,
+    )
+    sequence_number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    message_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "messages.id",
+            name="fk_session_events_message_id_messages",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+    )
+    event_type: Mapped[str] = mapped_column(Text, nullable=False)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    session: Mapped[Session] = relationship(
+        back_populates="session_events",
+        foreign_keys=[session_id],
     )
 
 

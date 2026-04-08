@@ -11,10 +11,10 @@ from .files import UploadedFileResponse
 from .files_api import UploadedFileResponseBody
 from .messages import MessageEventRecord, MessageResponse
 from .messages_api import (
-    CreateMessagePayload,
     FileMessagePart,
     ImageMessagePart,
     MessagePart,
+    MessagesResponseBody,
     MessageResponseBody,
     TextMessagePart,
 )
@@ -57,6 +57,13 @@ from .organizations_api import (
 )
 from .sessions import SessionResponse
 from .sessions_api import SessionResponseBody
+from .session_events import SessionEventRecord, UserMessageEventRequest
+from .session_events_api import (
+    SendSessionEventsPayload,
+    SessionEventResponseBody,
+    SessionEventsResponseBody,
+    UserMessageEventPayload,
+)
 from .temporal import (
     SESSION_WORKFLOW_NAME,
     SessionWorkflowInput,
@@ -85,7 +92,6 @@ __all__ = [
     "CreateOrganizationPayload",
     "CreateOrganizationRequest",
     "CreateInlineAgentRequest",
-    "CreateMessagePayload",
     "UploadedFileResponse",
     "UploadedFileResponseBody",
     "CreateSourceSnapshotPayload",
@@ -105,8 +111,13 @@ __all__ = [
     "IssuedOrganizationApiKeyResponseBody",
     "MessagePart",
     "MessageEventRecord",
+    "MessagesResponseBody",
     "MessageResponse",
     "MessageResponseBody",
+    "SendSessionEventsPayload",
+    "SessionEventRecord",
+    "SessionEventResponseBody",
+    "SessionEventsResponseBody",
     "AuthConfigResponseBody",
     "BootstrapUserRequest",
     "BootstrapUserResponse",
@@ -130,6 +141,8 @@ __all__ = [
     "SESSION_WORKFLOW_NAME",
     "SessionResponse",
     "SessionResponseBody",
+    "UserMessageEventPayload",
+    "UserMessageEventRequest",
     "SessionWorkflowInput",
     "SessionWorkflowState",
     "SessionWorkflowWakeSignal",

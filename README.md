@@ -131,39 +131,51 @@ curl -X POST https://api.dari.dev/v1/files \
   -F "file=@ticket.txt"
 ```
 
-Send a message:
+Send a user message event:
 
 ```bash
-curl -X POST https://api.dari.dev/v1/sessions/sess_123/messages \
+curl -X POST https://api.dari.dev/v1/sessions/sess_123/events \
   -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "parts": [
-      { "type": "text", "text": "Summarize this ticket and draft a reply." },
-      { "type": "file", "file_id": "file_456" }
-    ],
-    "metadata": {
-      "ticket_id": "T-1042"
-    }
+    "events": [
+      {
+        "type": "user.message",
+        "content": [
+          { "type": "text", "text": "Summarize this ticket and draft a reply." },
+          { "type": "file", "file_id": "file_456" }
+        ],
+        "metadata": {
+          "ticket_id": "T-1042"
+        }
+      }
+    ]
   }'
 ```
 
 ## Session model
 
 Sessions are durable and remain addressable by the same `session_id` across multiple messages.
+The session record exposes session-level lifecycle state like `idle` and `running`
+in addition to the latest message summary.
 
 Human CLI flows use browser login plus a selected current org. Public `/v1`
 control-plane routes continue to use org API keys.
 
 ## Message model
 
-Each message is one turn appended to a session.
+Each message is one turn appended to a session, but the public write surface is
+session events. Clients submit work with `POST /v1/sessions/{session_id}/events`
+using `user.message`, then use the derived message resources as a read model.
 
-Use `POST /v1/sessions/{session_id}/messages` for async submission and `POST /v1/sessions/{session_id}/messages/sync` when you want the terminal result inline.
+After event submission, use `GET /v1/sessions/{session_id}/events` or
+`GET /v1/sessions/{session_id}/stream` to observe the session-wide event log.
+Use `GET /v1/sessions/{session_id}/messages` and
+`GET /v1/sessions/{session_id}/messages/{message_id}` for per-message state, and
+`GET /v1/sessions/{session_id}/messages/{message_id}/events` to follow live logs
+and output for a specific turn.
 
-After async submission, use `GET /v1/sessions/{session_id}/messages/{message_id}` to poll status and `GET /v1/sessions/{session_id}/messages/{message_id}/events` to follow logs and output over SSE.
-
-Use `message.status` to track the progress of a specific turn.
+Use `message.status` events to track the progress of a specific turn.
 
 Message statuses include:
 

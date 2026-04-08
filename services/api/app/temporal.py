@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+
 from temporalio.client import Client
 from temporalio.exceptions import WorkflowAlreadyStartedError
 
@@ -26,8 +28,18 @@ class DisabledTemporalClient:
 class _InMemoryWorkflowHandle:
     """No-op workflow handle used by API tests."""
 
+    def __init__(
+        self,
+        workflow_id: str,
+        signal_handler: Callable[[str, str, object], Awaitable[None]] | None,
+    ) -> None:
+        self._workflow_id = workflow_id
+        self._signal_handler = signal_handler
+
     async def signal(self, signal_name: str, signal_arg: object) -> None:
-        del signal_name, signal_arg
+        if self._signal_handler is None:
+            return
+        await self._signal_handler(self._workflow_id, signal_name, signal_arg)
 
 
 class InMemoryTemporalClient:
@@ -35,6 +47,20 @@ class InMemoryTemporalClient:
 
     def __init__(self) -> None:
         self._workflow_handles: dict[str, _InMemoryWorkflowHandle] = {}
+        self._signal_handler: Callable[[str, str, object], Awaitable[None]] | None = (
+            None
+        )
+
+    def set_signal_handler(
+        self,
+        signal_handler: Callable[[str, str, object], Awaitable[None]] | None,
+    ) -> None:
+        """Install a callback invoked when in-memory workflows are signaled."""
+        self._signal_handler = signal_handler
+        self._workflow_handles = {
+            workflow_id: _InMemoryWorkflowHandle(workflow_id, signal_handler)
+            for workflow_id in self._workflow_handles
+        }
 
     async def start_workflow(
         self,
@@ -47,12 +73,12 @@ class InMemoryTemporalClient:
         del workflow_input, task_queue
         if id in self._workflow_handles:
             raise WorkflowAlreadyStartedError(id, workflow_name)
-        self._workflow_handles[id] = _InMemoryWorkflowHandle()
+        self._workflow_handles[id] = _InMemoryWorkflowHandle(id, self._signal_handler)
 
     def get_workflow_handle(self, workflow_id: str) -> _InMemoryWorkflowHandle:
         return self._workflow_handles.setdefault(
             workflow_id,
-            _InMemoryWorkflowHandle(),
+            _InMemoryWorkflowHandle(workflow_id, self._signal_handler),
         )
 
 
@@ -100,5 +126,7 @@ async def start_or_signal_session_workflow(
             task_queue=settings.temporal_task_queue,
         )
     except WorkflowAlreadyStartedError:
-        handle = client.get_workflow_handle(workflow_id)
-        await handle.signal("wake", SessionWorkflowWakeSignal(trigger=trigger))
+        pass
+
+    handle = client.get_workflow_handle(workflow_id)
+    await handle.signal("wake", SessionWorkflowWakeSignal(trigger=trigger))

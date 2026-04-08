@@ -13,7 +13,7 @@ from agent_host.db import (
     lookup_agent_for_principal,
     lookup_session_for_principal,
 )
-from agent_host.domain import MessageStatus, generate_prefixed_id
+from agent_host.domain import MessageStatus, SessionStatus, generate_prefixed_id
 
 from .errors import (
     AgentAccessError,
@@ -48,6 +48,7 @@ class SessionService:
             organization_id=principal_id,
             agent_id=agent.id,
             version_id=agent.active_version_id,
+            status=SessionStatus.IDLE.value,
             last_message_id=None,
             last_message_status=None,
             created_at=created_at,
@@ -126,6 +127,7 @@ class SessionService:
             id=record.id,
             agent_id=record.agent_id,
             version_id=record.version_id,
+            status=SessionStatus(record.status),
             last_message_id=record.last_message_id,
             last_message_status=last_message_status,
             created_at=created_at,

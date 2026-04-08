@@ -53,6 +53,14 @@ class FileTooLargeError(RuntimeError):
     """Raised when an uploaded file exceeds the configured size limit."""
 
 
+class FileNotFoundError(LookupError):
+    """Raised when an uploaded file does not exist."""
+
+
+class FileAccessError(PermissionError):
+    """Raised when a principal cannot access an uploaded file."""
+
+
 class SessionNotFoundError(LookupError):
     """Raised when a session does not exist."""
 

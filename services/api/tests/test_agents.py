@@ -351,15 +351,19 @@ def test_create_session_pins_version_active_at_creation_time() -> None:
     assert first_payload["id"].startswith("sess_")
     assert first_payload["agent_id"] == created_payload["id"]
     assert first_payload["version_id"] == created_payload["version_id"]
+    assert first_payload["status"] == "idle"
     assert first_payload["last_message_id"] is None
     assert first_payload["last_message_status"] is None
     assert first_payload["created_at"].endswith("Z")
     assert second_payload["version_id"] == published_payload["version_id"]
+    assert second_payload["status"] == "idle"
     assert len(sessions) == 2
     assert sessions[0].version_id == created_payload["version_id"]
+    assert sessions[0].status == "idle"
     assert sessions[0].last_message_id is None
     assert sessions[0].last_message_status is None
     assert sessions[1].version_id == published_payload["version_id"]
+    assert sessions[1].status == "idle"
 
 
 def test_create_session_returns_403_for_non_owner() -> None:

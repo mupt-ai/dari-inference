@@ -1,6 +1,6 @@
 ---
 title: "Messages"
-description: "How Dari models typed message input, submission modes, event streaming, and per-turn status."
+description: "How Dari models typed message input, session-event submission, event streaming, and per-turn status."
 icon: "comment-dots"
 ---
 
@@ -16,25 +16,27 @@ Messages accept ordered typed parts:
 
 File and image parts reference previously uploaded files by `file_id`.
 
-## Submission modes
+## Session events and messages
 
 Every message belongs to a session and creates one durable message record.
+The public write surface is the session event log, not the message resource itself.
 
-Dari supports two submission modes:
+Clients submit work with `POST /v1/sessions/{session_id}/events` using
+`user.message`. Each accepted `user.message` creates one durable message record.
+That message record becomes the canonical place to read per-turn status and
+final output.
 
-- `async` returns after the message is queued
-- `sync` waits for a terminal result
+## Observing execution
 
-Async submission returns a message ID immediately. That message record becomes the canonical place to poll for status and final output.
+After event submission, clients can:
 
-## Observing async execution
-
-After an async submission, clients can:
-
+- List or stream session events for the session-wide view
 - Poll the message record for status and final output
 - Attach to the message event stream for live logs, output deltas, and terminal status
 
-Streaming is an observation mode for an existing message, not a separate way to submit work.
+Session event streaming is the session-wide observation mode.
+Message event streaming is the per-turn observation mode for an existing
+message, not a separate way to submit work.
 
 ## Message lifecycle
 
@@ -62,8 +64,10 @@ Use the message record when you need per-turn execution details. Use the session
 
 ## Related endpoints
 
-- [Send Message Async](/api-reference/endpoint/send-message-async)
-- [Send Message Sync](/api-reference/endpoint/send-message-sync)
+- [Send Session Events](/api-reference/endpoint/send-session-events)
+- [List Session Events](/api-reference/endpoint/list-session-events)
+- [Stream Session Events](/api-reference/endpoint/stream-session-events)
+- [List Messages](/api-reference/endpoint/list-messages)
 - [Get Message](/api-reference/endpoint/get-message)
 - [Stream Message Events](/api-reference/endpoint/stream-message-events)
 - [Get Session](/api-reference/endpoint/get-session)

@@ -73,7 +73,11 @@ async def test_create_temporal_client_returns_disabled_client_without_config() -
 
 @pytest.mark.asyncio
 async def test_start_or_signal_session_workflow_starts_missing_workflow() -> None:
-    client = SimpleNamespace(start_workflow=AsyncMock(), get_workflow_handle=Mock())
+    handle = SimpleNamespace(signal=AsyncMock())
+    client = SimpleNamespace(
+        start_workflow=AsyncMock(),
+        get_workflow_handle=Mock(return_value=handle),
+    )
     settings = build_settings()
 
     await start_or_signal_session_workflow(
@@ -86,7 +90,8 @@ async def test_start_or_signal_session_workflow_starts_missing_workflow() -> Non
     _, kwargs = client.start_workflow.await_args
     assert kwargs["id"] == "session:sess_123"
     assert kwargs["task_queue"] == "dari-sessions-test"
-    client.get_workflow_handle.assert_not_called()
+    client.get_workflow_handle.assert_called_once_with("session:sess_123")
+    handle.signal.assert_awaited_once()
 
 
 @pytest.mark.asyncio

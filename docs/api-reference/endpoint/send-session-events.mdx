@@ -1,0 +1,117 @@
+---
+title: "Send Session Events"
+api: "POST https://api.dari.dev/v1/sessions/{session_id}/events"
+description: "Append user-facing events to a session"
+---
+
+Accepts one or more session events and returns after they are durably recorded.
+
+The current public write surface supports `user.message` only.
+
+## Path Parameters
+
+<ParamField path="session_id" type="string" required>
+  Session ID.
+</ParamField>
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token using your Dari API key.
+</ParamField>
+
+<ParamField header="Content-Type" type="string" required>
+  Must be `application/json`
+</ParamField>
+
+## Request Body
+
+<ParamField body="events" type="object[]" required>
+  Ordered list of events to append.
+
+  <Expandable title="Supported Event Types">
+    <ParamField body="events[].type" type="string" required>
+      Currently `user.message`.
+    </ParamField>
+    <ParamField body="events[].content" type="object[]" required>
+      Ordered list of content blocks. Blocks support `text`, `file`, and `image`.
+    </ParamField>
+    <ParamField body="events[].metadata" type="object">
+      Optional metadata attached to the derived message.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+## Response Fields
+
+<ResponseField name="events[].id" type="string">
+  Persisted event ID.
+</ResponseField>
+
+<ResponseField name="events[].message_id" type="string">
+  Derived durable message ID for `user.message`.
+</ResponseField>
+
+<ResponseField name="events[].type" type="string">
+  Persisted event type.
+</ResponseField>
+
+<ResponseField name="events[].data" type="object">
+  Event payload, including the derived `message_id`.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.dari.dev/v1/sessions/sess_123/events \
+  -H "Authorization: Bearer $DARI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "events": [
+      {
+        "type": "user.message",
+        "content": [
+          { "type": "text", "text": "Summarize this ticket and draft a reply." },
+          { "type": "file", "file_id": "file_456" }
+        ],
+        "metadata": {
+          "ticket_id": "T-1042"
+        }
+      }
+    ]
+  }'
+```
+</RequestExample>
+
+<ResponseExample>
+```json 202 Accepted
+{
+  "events": [
+    {
+      "id": "evt_1",
+      "session_id": "sess_123",
+      "message_id": "msg_123",
+      "type": "user.message",
+      "data": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Summarize this ticket and draft a reply."
+          },
+          {
+            "type": "file",
+            "file_id": "file_456"
+          }
+        ],
+        "metadata": {
+          "ticket_id": "T-1042"
+        },
+        "message_id": "msg_123"
+      },
+      "created_at": "2026-03-31T18:40:00Z"
+    }
+  ]
+}
+```
+</ResponseExample>
+
+Use [List Session Events](/api-reference/endpoint/list-session-events) or [Stream Session Events](/api-reference/endpoint/stream-session-events) for the session-wide execution log, and [Get Message](/api-reference/endpoint/get-message) for the per-turn read model.
