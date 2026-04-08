@@ -23,13 +23,7 @@ variable "db_tier" {
 }
 
 variable "cloud_run_image" {
-  description = "API Cloud Run image for dev."
-  type        = string
-  default     = "us-docker.pkg.dev/cloudrun/container/hello"
-}
-
-variable "worker_image" {
-  description = "Worker Cloud Run image for dev."
+  description = "Cloud Run image for dev."
   type        = string
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
@@ -52,22 +46,22 @@ variable "cloud_run_max_instances" {
   default     = 2
 }
 
-variable "worker_min_instances" {
-  description = "Minimum worker Cloud Run instances in dev."
-  type        = number
-  default     = 1
+variable "supabase_url" {
+  description = "Supabase project URL for the dev API service."
+  type        = string
+  default     = "https://yfvkbiteydpnffwozqhe.supabase.co"
 }
 
-variable "worker_max_instances" {
-  description = "Maximum worker Cloud Run instances in dev."
-  type        = number
-  default     = 1
+variable "supabase_publishable_key" {
+  description = "Supabase publishable key for the dev API service."
+  type        = string
+  default     = "sb_publishable_7jjhnXR4l2hBJKyCQkGs3g_Tb0AR71p"
 }
 
-variable "session_idle_timeout_seconds" {
-  description = "Worker session idle timeout in seconds for dev."
-  type        = number
-  default     = 1800
+variable "worker_cluster_name" {
+  description = "GKE Autopilot cluster name for dev workers."
+  type        = string
+  default     = "agent-host-worker"
 }
 
 variable "api_hostname" {

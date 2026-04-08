@@ -54,12 +54,23 @@ jobs:
       skip_if_backend_missing: false
       checkout_ref: ${{ needs.prepare.outputs.checkout_ref }}
 
-  deploy-runtime:
-    name: Deploy prod runtime
+  deploy-api:
+    name: Deploy prod API
     needs:
       - prepare
       - deploy-infra
     uses: ./.github/workflows/runtime-deploy-reusable.yml
+    secrets: inherit
+    with:
+      target_environment: prod
+      checkout_ref: ${{ needs.prepare.outputs.checkout_ref }}
+
+  deploy-worker:
+    name: Deploy prod worker
+    needs:
+      - prepare
+      - deploy-infra
+    uses: ./.github/workflows/worker-deploy-reusable.yml
     secrets: inherit
     with:
       target_environment: prod

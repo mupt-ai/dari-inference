@@ -53,7 +53,9 @@ That gives you:
 
 ## CI publishing
 
-CI uses the same publish path as local usage: run `dari deploy` in your CI job and inject `DARI_API_KEY`.
+Local publishing can use `dari auth login` plus the current org selection.
+CI uses the same publish path, but with a dedicated manual org API key injected
+as `DARI_API_KEY`.
 
 Read [CI Publishing](/ci-publishing) for the GitHub Actions example.
 

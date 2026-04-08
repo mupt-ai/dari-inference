@@ -1,4 +1,4 @@
-name: Deploy Runtime Services
+name: Deploy API to Cloud Run
 
 on:
   push:
@@ -6,12 +6,9 @@ on:
       - main
     paths:
       - "services/api/**"
-      - "services/worker/**"
       - "libs/**"
       - "pyproject.toml"
       - "uv.lock"
-      - "services/worker/pyproject.toml"
-      - "services/worker/uv.lock"
       - "scripts/check_api_lint.sh"
       - ".github/workflows/api-deploy.yml"
       - ".github/workflows/runtime-deploy-reusable.yml"

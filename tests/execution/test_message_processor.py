@@ -13,8 +13,16 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import MessageProcessingResult
 from agent_host.contracts import MessageResponse
-from agent_host.db import Agent, Session, Version, metadata
-from agent_host.domain import MessageStatus
+from agent_host.db import (
+    Agent,
+    Organization,
+    OrganizationMembership,
+    Session,
+    User,
+    Version,
+    metadata,
+)
+from agent_host.domain import MessageStatus, OrganizationRole
 from agent_host.execution import VersionedMessageProcessor
 
 
@@ -64,10 +72,33 @@ async def test_versioned_message_processor_routes_to_manifest_sdk() -> None:
 
     async with session_factory() as session:
         session.add(
+            User(
+                id="usr_123",
+                supabase_user_id="sup_123",
+                email="owner@example.test",
+                display_name="Owner",
+            )
+        )
+        session.add(
+            Organization(
+                id="org_123",
+                name="Support",
+                slug="support",
+                created_by_user_id="usr_123",
+            )
+        )
+        session.add(
+            OrganizationMembership(
+                organization_id="org_123",
+                user_id="usr_123",
+                role=OrganizationRole.OWNER,
+            )
+        )
+        session.add(
             Agent(
                 id="agt_123",
                 name="support-agent",
-                owner_principal_id="principal_123",
+                organization_id="org_123",
                 active_version_id="ver_123",
             )
         )
@@ -82,6 +113,7 @@ async def test_versioned_message_processor_routes_to_manifest_sdk() -> None:
         session.add(
             Session(
                 id="sess_123",
+                organization_id="org_123",
                 agent_id="agt_123",
                 version_id="ver_123",
                 last_message_id=None,
@@ -106,10 +138,33 @@ async def test_versioned_message_processor_returns_failed_for_unknown_sdk() -> N
 
     async with session_factory() as session:
         session.add(
+            User(
+                id="usr_456",
+                supabase_user_id="sup_456",
+                email="owner2@example.test",
+                display_name="Owner 2",
+            )
+        )
+        session.add(
+            Organization(
+                id="org_456",
+                name="Support 2",
+                slug="support-2",
+                created_by_user_id="usr_456",
+            )
+        )
+        session.add(
+            OrganizationMembership(
+                organization_id="org_456",
+                user_id="usr_456",
+                role=OrganizationRole.OWNER,
+            )
+        )
+        session.add(
             Agent(
                 id="agt_456",
                 name="support-agent",
-                owner_principal_id="principal_123",
+                organization_id="org_456",
                 active_version_id="ver_456",
             )
         )
@@ -124,6 +179,7 @@ async def test_versioned_message_processor_returns_failed_for_unknown_sdk() -> N
         session.add(
             Session(
                 id="sess_456",
+                organization_id="org_456",
                 agent_id="agt_456",
                 version_id="ver_456",
                 last_message_id=None,

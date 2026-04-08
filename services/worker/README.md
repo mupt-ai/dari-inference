@@ -6,7 +6,7 @@ It owns:
 
 - Temporal worker startup and polling
 - session workflow execution and wake handling
-- worker-local health serving for Cloud Run
+- worker-local health serving for Kubernetes probes
 
 It does **not** own public HTTP routing, request auth, or reusable business
 logic. Per [`AGENTS.md`](../../AGENTS.md), those stay in `services/api` and
@@ -56,15 +56,17 @@ uv run pytest -q
 ```
 
 The worker does not expose the public API. Its HTTP listener is only the small
-health endpoint used by the container runtime.
+health endpoint used by the Kubernetes deployment.
 
 ## Deploy path
 
 - [`Dockerfile`](./Dockerfile) is the production image
-- Terraform provisions a Cloud Run service named `agent-host-worker`
-- the shared runtime deploy workflow builds and deploys the worker image for
-  `dev`
-- a published GitHub release runs the same deploy path for `prod`
+- Terraform provisions the GKE Autopilot cluster and runtime service account
+  used by the worker deployment
+- [`deploy/helm/agent-host-worker/`](../../deploy/helm/agent-host-worker/) is
+  the deployment chart installed by GitHub Actions
+- `Deploy Worker to GKE` builds and deploys the worker image for `dev`
+- a published GitHub release runs the same worker deploy path for `prod`
 
-The Cloud Run worker keeps one warm instance by default so Temporal polling
-continues even when there is no inbound HTTP traffic.
+The worker is not fronted by a public service. Kubernetes keeps the deployment
+running so Temporal polling continues between incoming session events.

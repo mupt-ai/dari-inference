@@ -49,12 +49,7 @@ variable "db_deletion_protection" {
 }
 
 variable "cloud_run_image" {
-  description = "Container image for the Cloud Run API service."
-  type        = string
-}
-
-variable "worker_image" {
-  description = "Container image for the Cloud Run worker service."
+  description = "Container image for the Cloud Run service."
   type        = string
 }
 
@@ -73,19 +68,36 @@ variable "cloud_run_max_instances" {
   type        = number
 }
 
-variable "worker_min_instances" {
-  description = "Minimum Cloud Run worker instances."
-  type        = number
+variable "worker_cluster_name" {
+  description = "GKE Autopilot cluster name for background workers."
+  type        = string
 }
 
-variable "worker_max_instances" {
-  description = "Maximum Cloud Run worker instances."
-  type        = number
+variable "worker_subnet_cidr" {
+  description = "Primary CIDR range for the worker GKE subnet."
+  type        = string
 }
 
-variable "session_idle_timeout_seconds" {
-  description = "Idle timeout passed to the worker runtime."
-  type        = number
+variable "worker_pods_cidr" {
+  description = "Secondary CIDR range used for worker GKE Pods."
+  type        = string
+}
+
+variable "worker_services_cidr" {
+  description = "Secondary CIDR range used for worker GKE Services."
+  type        = string
+}
+
+variable "supabase_url" {
+  description = "Optional Supabase project URL exposed to the API service."
+  type        = string
+  default     = null
+}
+
+variable "supabase_publishable_key" {
+  description = "Optional Supabase publishable key exposed to the API service."
+  type        = string
+  default     = null
 }
 
 variable "temporal_address" {

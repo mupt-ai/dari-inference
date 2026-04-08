@@ -11,32 +11,27 @@ requires-python = ">=3.12"
 dependencies = [
   "alembic>=1.16,<2",
   "asyncpg>=0.30,<1",
-  "fastapi>=0.135,<1",
+  "google-api-core>=2.27,<3",
+  "google-auth>=2.26.1,<3",
   "google-cloud-storage>=3.4,<4",
-  "pyyaml>=6.0,<7",
   "greenlet>=3.1,<4",
-  "pydantic-settings>=2.13,<3",
+  "pydantic>=2.7,<3",
   "psycopg[binary]>=3.2,<4",
   "sqlalchemy>=2.0.40,<3",
   "temporalio>=1.23,<2",
-  "uvicorn[standard]>=0.42,<1",
 ]
-
-[project.scripts]
-dari = "dari_cli.__main__:main"
 
 [dependency-groups]
 dev = [
   "pre-commit>=4.2,<5",
   "ruff>=0.15,<1",
   "aiosqlite>=0.20,<1",
-  "httpx>=0.28,<1",
   "pytest>=8.3,<9",
   "pytest-asyncio>=0.25,<1",
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "services/cli/tests"]
+testpaths = ["tests"]
 asyncio_mode = "auto"
 
 [tool.ruff]
@@ -52,7 +47,6 @@ packages = [
   "agent_host.execution",
   "agent_host.execution.adapters",
   "agent_host.execution.adapters.openai_agents_sdk",
-  "dari_cli",
 ]
 
 [tool.setuptools.package-dir]
@@ -64,4 +58,3 @@ agent_host = "libs/db/src/agent_host"
 "agent_host.execution" = "libs/execution/src/agent_host/execution"
 "agent_host.execution.adapters" = "libs/execution/src/agent_host/execution/adapters"
 "agent_host.execution.adapters.openai_agents_sdk" = "libs/execution/src/agent_host/execution/adapters/openai_agents_sdk"
-dari_cli = "services/cli/dari_cli"

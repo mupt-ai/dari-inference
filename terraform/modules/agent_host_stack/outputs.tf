@@ -18,16 +18,6 @@ output "cloud_run_service_url" {
   value       = google_cloud_run_v2_service.api.uri
 }
 
-output "worker_service_name" {
-  description = "Cloud Run worker service name."
-  value       = google_cloud_run_v2_service.worker.name
-}
-
-output "worker_service_url" {
-  description = "Cloud Run worker service URL."
-  value       = google_cloud_run_v2_service.worker.uri
-}
-
 output "api_base_url" {
   description = "Preferred public base URL for the API."
   value = (
@@ -94,6 +84,26 @@ output "database_password_secret_name" {
 output "runtime_service_account_email" {
   description = "Runtime service account used by Cloud Run."
   value       = google_service_account.runtime.email
+}
+
+output "worker_cluster_name" {
+  description = "GKE Autopilot worker cluster name."
+  value       = google_container_cluster.worker.name
+}
+
+output "worker_cluster_location" {
+  description = "GKE Autopilot worker cluster location."
+  value       = google_container_cluster.worker.location
+}
+
+output "worker_runtime_service_account_email" {
+  description = "Runtime service account used by the worker deployment."
+  value       = google_service_account.worker_runtime.email
+}
+
+output "temporal_task_queue" {
+  description = "Temporal task queue used by runtime services."
+  value       = local.temporal_task_queue
 }
 
 output "secret_names" {

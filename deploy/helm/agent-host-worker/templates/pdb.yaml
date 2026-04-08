@@ -1,0 +1,14 @@
+{{- if and .Values.podDisruptionBudget.enabled (ge (int .Values.replicaCount) 2) }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "agent-host-worker.fullname" . }}
+  labels:
+    {{- include "agent-host-worker.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "agent-host-worker.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}

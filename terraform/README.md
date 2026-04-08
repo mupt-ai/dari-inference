@@ -105,12 +105,13 @@ The main stack provisions:
 
 - Artifact Registry
 - VPC, subnet, private service access, and Serverless VPC Access
+- GKE Autopilot worker cluster with Secret Manager add-on enabled
 - Cloud SQL for PostgreSQL with private IP
 - GCS app data bucket
 - Secret Manager secret containers
 - runtime service account
+- worker runtime service account for GKE
 - public Cloud Run API service
-- Cloud Run worker service for Temporal polling
 - Cloud Run Job for Alembic migrations
 - optional global HTTPS load balancer in front of the API service
 - Temporal Cloud namespace management
@@ -182,12 +183,24 @@ The migration job runs inside GCP with the same VPC connector used by the API
 service so it can reach the private-IP Cloud SQL instance without exposing the
 database publicly.
 
-## Placeholder images
+## Worker deploys
 
-The Terraform stack deploys default placeholder images so infra can be created
-before the app image pipeline exists:
+- The worker cluster is provisioned by the main environment stack as a regional
+  GKE Autopilot cluster.
+- The worker workload itself is deployed separately from Terraform through the
+  `Deploy Worker to GKE` GitHub Actions workflow.
+- `Deploy Prod Release` runs the same worker deploy path for `prod` from the
+  published release tag after the infra and migration phases complete.
+- The worker deploy workflow builds `services/worker/Dockerfile`, reads the
+  Temporal and cluster outputs from the matching Terraform environment root,
+  and installs the Helm chart in `deploy/helm/agent-host-worker`.
+
+## Placeholder image
+
+The Terraform stack deploys a default placeholder API image so infra can be
+created before the app image pipeline exists:
 
 - `us-docker.pkg.dev/cloudrun/container/hello`
 
-Replace `cloud_run_image` and `worker_image` in the environment root later once
-the app build pipeline is live.
+Replace `cloud_run_image` in the environment root later once the API build
+pipeline is live.

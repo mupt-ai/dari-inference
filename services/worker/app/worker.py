@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from temporalio.worker import Worker
 
 from agent_host.execution import connect_temporal_client
-from app.health import start_health_server
+from app.health import HealthState, start_health_server
 from app.settings import Settings, get_settings
 from app.workflow import SessionWorkflow
 
@@ -18,7 +19,8 @@ async def main(settings: Settings | None = None) -> None:
     """Connect to Temporal and start polling for session workflows."""
     resolved_settings = settings or get_settings()
     logging.basicConfig(level=resolved_settings.log_level)
-    start_health_server(resolved_settings.health_port)
+    health_state = HealthState()
+    start_health_server(resolved_settings.health_port, health_state)
 
     logger.info(
         "worker.startup",
@@ -42,4 +44,13 @@ async def main(settings: Settings | None = None) -> None:
         task_queue=resolved_settings.temporal_task_queue,
         workflows=[SessionWorkflow],
     )
-    await worker.run()
+    worker_task = asyncio.create_task(worker.run())
+    await asyncio.sleep(0)
+    if worker_task.done():
+        await worker_task
+
+    health_state.mark_ready()
+    try:
+        await worker_task
+    finally:
+        health_state.mark_not_ready()

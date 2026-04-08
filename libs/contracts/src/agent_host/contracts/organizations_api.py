@@ -1,0 +1,123 @@
+"""HTTP transport schemas for organization and API key management."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from agent_host.domain import OrganizationApiKeyKind, OrganizationRole
+
+
+class CreateOrganizationPayload(BaseModel):
+    """Create-organization request payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1)
+
+
+class OrganizationResponseBody(BaseModel):
+    """One organization visible to the current user."""
+
+    id: str
+    name: str
+    slug: str
+    role: OrganizationRole
+    created_at: datetime
+
+
+class OrganizationsResponseBody(BaseModel):
+    """Organization list response."""
+
+    organizations: list[OrganizationResponseBody]
+
+
+class BootstrapUserResponseBody(BaseModel):
+    """Bootstrap response for a logged-in user."""
+
+    user_id: str
+    email: str
+    display_name: str | None = None
+    organizations: list[OrganizationResponseBody]
+
+
+class OrganizationMemberResponseBody(BaseModel):
+    """One organization member."""
+
+    user_id: str
+    email: str
+    display_name: str | None = None
+    role: OrganizationRole
+    created_at: datetime
+
+
+class OrganizationMembersResponseBody(BaseModel):
+    """Organization member list response."""
+
+    members: list[OrganizationMemberResponseBody]
+
+
+class InviteOrganizationMemberPayload(BaseModel):
+    """Invite-member request payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3)
+    role: OrganizationRole
+
+
+class OrganizationInvitationResponseBody(BaseModel):
+    """One organization invitation."""
+
+    id: str
+    email: str
+    role: OrganizationRole
+    created_at: datetime
+    accepted_at: datetime | None = None
+    revoked_at: datetime | None = None
+
+
+class OrganizationApiKeyResponseBody(BaseModel):
+    """Non-secret org API key metadata."""
+
+    id: str
+    label: str
+    key_prefix: str
+    key_kind: OrganizationApiKeyKind
+    created_by_user_id: str
+    created_for_user_id: str | None = None
+    device_name: str | None = None
+    created_at: datetime
+    last_used_at: datetime | None = None
+    expires_at: datetime | None = None
+    revoked_at: datetime | None = None
+
+
+class OrganizationApiKeysResponseBody(BaseModel):
+    """Organization API key list response."""
+
+    api_keys: list[OrganizationApiKeyResponseBody]
+
+
+class CreateOrganizationApiKeyPayload(BaseModel):
+    """Create-manual-key request payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=1)
+    expires_at: datetime | None = None
+
+
+class IssuedOrganizationApiKeyResponseBody(OrganizationApiKeyResponseBody):
+    """Secret-bearing API key issuance response."""
+
+    api_key: str
+
+
+class EnsureManagedCliApiKeyPayload(BaseModel):
+    """Ensure-managed-key request payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    device_name: str | None = Field(default=None, max_length=255)
