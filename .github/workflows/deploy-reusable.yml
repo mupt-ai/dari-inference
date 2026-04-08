@@ -240,22 +240,15 @@ jobs:
       worker_image: ${{ steps.worker-image.outputs.worker_image }}
 
     env:
-      TF_IN_AUTOMATION: "true"
-      TF_INPUT: "false"
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
       GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
       GCP_REGION: ${{ vars.GCP_REGION }}
-      TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID: ${{ vars.TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID }}
-      TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
-      TF_VAR_temporal_api_key: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
-      TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
+      CLOUD_RUN_SERVICE_NAME: agent-host-api
+      CLOUD_RUN_WORKER_POOL_NAME: agent-host-worker
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
-      - name: Set up Terraform
-        uses: hashicorp/setup-terraform@v3
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
@@ -267,6 +260,7 @@ jobs:
         uses: google-github-actions/setup-gcloud@v2
         with:
           project_id: ${{ env.GCP_PROJECT_ID }}
+          install_components: beta
 
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
@@ -291,24 +285,36 @@ jobs:
           docker build -f services/worker/Dockerfile -t "${{ steps.worker-image.outputs.worker_image }}" .
           docker push "${{ steps.worker-image.outputs.worker_image }}"
 
-      - name: Terraform init
-        working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform init
-
-      - name: Preserve current runtime images
-        working-directory: ${{ env.TF_WORKING_DIR }}
+      - name: Ensure API service exists
         run: |
-          if terraform show -json > tfstate.json 2>/dev/null; then
-            python "${GITHUB_WORKSPACE}/scripts/export_terraform_runtime_images.py" tfstate.json >> "$GITHUB_ENV"
-          fi
+          gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            >/dev/null
 
-      - name: Deploy runtime images
-        working-directory: ${{ env.TF_WORKING_DIR }}
+      - name: Deploy API image
         run: |
-          terraform apply -auto-approve \
-            -var="cloud_run_image=${{ steps.api-image.outputs.api_image }}" \
-            -var="worker_pool_image=${{ steps.worker-image.outputs.worker_image }}" \
-            -var="db_migration_image=${{ needs.apply-db-migrations.outputs.db_migration_image }}"
+          gcloud run deploy "${CLOUD_RUN_SERVICE_NAME}" \
+            --image "${{ steps.api-image.outputs.api_image }}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet
+
+      - name: Ensure worker pool exists
+        run: |
+          gcloud beta run worker-pools describe "${CLOUD_RUN_WORKER_POOL_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet \
+            >/dev/null
+
+      - name: Deploy worker image
+        run: |
+          gcloud beta run worker-pools update "${CLOUD_RUN_WORKER_POOL_NAME}" \
+            --image "${{ steps.worker-image.outputs.worker_image }}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet
 
   verify:
     name: verify

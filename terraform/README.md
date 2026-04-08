@@ -173,9 +173,10 @@ used for both environments if that key has the required permissions.
   migration job execution, runtime deploy, and verification.
 - `Deploy Prod` runs on `v*` tag pushes for commits already on `main` and runs
   the same full sequence against `prod`.
-- Runtime rollouts are applied through Terraform with explicit image variables
-  so the Cloud Run API service, worker pool, and migration job remain
-  Terraform-managed.
+- Terraform continues to own the API service, worker pool, and migration job
+  infrastructure, while runtime image rollouts for the API service and worker
+  pool use `gcloud` deploy/update commands because Terraform intentionally
+  ignores those image fields.
 - Application rollouts must not assume a new schema is present until the
   matching Alembic migration has been applied in that environment.
 
@@ -190,4 +191,6 @@ The Terraform stack deploys default placeholder images so infra can be created b
 - `us-docker.pkg.dev/cloudrun/container/hello`
 - `us-docker.pkg.dev/cloudrun/container/worker-pool`
 
-Replace `cloud_run_image` and `worker_pool_image` in the environment roots later once the app build pipelines are live.
+Those placeholder values remain in Terraform for bootstrap; ongoing API and
+worker image rollouts are handled by the deploy workflows rather than by
+Terraform.
