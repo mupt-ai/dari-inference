@@ -57,6 +57,10 @@ class RuntimeEnvironmentResolutionError(RuntimeError):
     """Raised when runtime environment preparation cannot complete."""
 
 
+class ManifestValidationError(ValueError):
+    """Raised when an agent manifest fails publish-time validation."""
+
+
 class FileTooLargeError(RuntimeError):
     """Raised when an uploaded file exceeds the configured size limit."""
 

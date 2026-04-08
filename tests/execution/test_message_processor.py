@@ -162,6 +162,93 @@ async def test_versioned_message_processor_routes_to_manifest_sdk() -> None:
 
 
 @pytest.mark.asyncio
+async def test_versioned_message_processor_preserves_legacy_lowercase_env_keys() -> (
+    None
+):
+    session_factory, engine = await build_session_factory()
+    environments: list[dict[str, str]] = []
+
+    async def fake_processor(context: ExecutionContext) -> MessageProcessingResult:
+        environments.append(dict(context.environment))
+        return MessageProcessingResult(
+            status="completed",
+            output={"parts": [{"type": "text", "text": "ok"}]},
+        )
+
+    processor = VersionedMessageProcessor(
+        session_factory,
+        adapter_factories={"custom-sdk": lambda _: fake_processor},
+        runtime_environment_resolver=SessionRuntimeEnvironmentResolver(
+            session_factory,
+            cipher=InsecureTestCredentialCipher(),
+        ),
+    )
+
+    async with session_factory() as session:
+        session.add(
+            User(
+                id="usr_legacy",
+                supabase_user_id="sup_legacy",
+                email="legacy@example.test",
+                display_name="Legacy",
+            )
+        )
+        session.add(
+            Organization(
+                id="org_legacy",
+                name="Legacy Support",
+                slug="legacy-support",
+                created_by_user_id="usr_legacy",
+            )
+        )
+        session.add(
+            OrganizationMembership(
+                organization_id="org_legacy",
+                user_id="usr_legacy",
+                role=OrganizationRole.OWNER,
+            )
+        )
+        session.add(
+            Agent(
+                id="agt_legacy",
+                name="support-agent",
+                organization_id="org_legacy",
+                active_version_id="ver_legacy",
+            )
+        )
+        session.add(
+            Version(
+                id="ver_legacy",
+                agent_id="agt_legacy",
+                manifest_json={
+                    "sdk": "custom-sdk",
+                    "entrypoint": "agent.py:agent",
+                    "env": {"app_env": "test"},
+                },
+                source_bundle_key="bundles/source.tar.gz",
+            )
+        )
+        session.add(
+            Session(
+                id="sess_legacy",
+                organization_id="org_legacy",
+                agent_id="agt_legacy",
+                version_id="ver_legacy",
+                last_message_id=None,
+                last_message_status=None,
+            )
+        )
+        await session.commit()
+
+    result = await processor(build_message("msg_legacy", "sess_legacy"))
+
+    assert result.status == "completed"
+    assert environments == [{"app_env": "test"}]
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_versioned_message_processor_returns_failed_for_unknown_sdk() -> None:
     session_factory, engine = await build_session_factory()
     processor = VersionedMessageProcessor(session_factory)

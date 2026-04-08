@@ -239,6 +239,36 @@ def test_create_agent_rejects_pending_source_snapshot() -> None:
         assert store._objects == {}
 
 
+def test_create_agent_rejects_invalid_manifest_env_key() -> None:
+    app = build_test_app()
+    archive_bytes = build_archive_bytes()
+
+    with TestClient(app) as client:
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        response = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": {
+                    "name": "support-agent",
+                    "sdk": "opencode",
+                    "entrypoint": "src/agent.ts:agent",
+                    "env": {"app_env": "test"},
+                },
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "Manifest env key 'app_env' must match ^[A-Z_][A-Z0-9_]*$."
+    )
+
+
 def test_publish_unknown_agent_does_not_create_version() -> None:
     app = build_test_app()
     archive_bytes = build_archive_bytes()
@@ -264,6 +294,56 @@ def test_publish_unknown_agent_does_not_create_version() -> None:
     assert versions == []
     assert len(snapshots) == 1
     assert snapshots[0].id == source_snapshot_id
+
+
+def test_publish_version_rejects_invalid_manifest_secret_name() -> None:
+    app = build_test_app()
+    archive_bytes = build_archive_bytes()
+    next_archive = build_archive_bytes(suffix=b"// v2\n")
+
+    with TestClient(app) as client:
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": {
+                    "name": "support-agent",
+                    "sdk": "opencode",
+                    "entrypoint": "src/agent.ts:agent",
+                },
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        created_payload = created.json()
+
+        next_source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=next_archive,
+        )
+        response = client.post(
+            f"/v1/agents/{created_payload['id']}/versions",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "source_snapshot_id": next_source_snapshot_id,
+                "manifest": {
+                    "name": "support-agent",
+                    "sdk": "opencode",
+                    "entrypoint": "src/agent.ts:agent",
+                    "secrets": ["openai_api_key"],
+                },
+            },
+        )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "Manifest secret name 'openai_api_key' must match ^[A-Z_][A-Z0-9_]*$."
+    )
 
 
 def test_inline_source_payload_is_rejected() -> None:

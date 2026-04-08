@@ -176,12 +176,11 @@ def _extract_manifest_env(manifest: Mapping[str, Any]) -> dict[str, str]:
             raise RuntimeEnvironmentResolutionError(
                 "Agent version manifest env keys must be strings."
             )
-        name = normalize_environment_variable_name(raw_name)
         if not isinstance(raw_value, str):
             raise RuntimeEnvironmentResolutionError(
-                f"Agent version manifest env value for {name!r} must be a string."
+                f"Agent version manifest env value for {raw_name!r} must be a string."
             )
-        resolved[name] = raw_value
+        resolved[raw_name] = raw_value
     return resolved
 
 
