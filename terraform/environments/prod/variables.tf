@@ -118,3 +118,10 @@ variable "temporal_api_key" {
   default     = null
   sensitive   = true
 }
+
+variable "e2b_api_key" {
+  description = "E2B API key for prod sandbox-backed execution."
+  type        = string
+  default     = null
+  sensitive   = true
+}

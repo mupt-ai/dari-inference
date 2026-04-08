@@ -11,8 +11,9 @@ from agent_host.contracts import MessageResponse
 from agent_host.db import Session, Version
 
 from .adapters.openai_agents_sdk import OpenAIAgentsAdapter
+from .runtime_environment import ExecutionContext, SessionRuntimeEnvironmentResolver
 
-MessageProcessor = Callable[[MessageResponse], Awaitable[MessageProcessingResult]]
+MessageProcessor = Callable[[ExecutionContext], Awaitable[MessageProcessingResult]]
 MessageProcessorFactory = Callable[[async_sessionmaker[AsyncSession]], MessageProcessor]
 
 
@@ -24,12 +25,14 @@ class VersionedMessageProcessor:
         session_factory: async_sessionmaker[AsyncSession],
         *,
         adapter_factories: Mapping[str, MessageProcessorFactory] | None = None,
+        runtime_environment_resolver: SessionRuntimeEnvironmentResolver | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._adapter_factories = dict(
             adapter_factories or {"openai-agents": OpenAIAgentsAdapter}
         )
         self._processors: dict[str, MessageProcessor] = {}
+        self._runtime_environment_resolver = runtime_environment_resolver
 
     async def __call__(self, message: MessageResponse) -> MessageProcessingResult:
         sdk = await self._resolve_sdk(message.session_id)
@@ -37,6 +40,14 @@ class VersionedMessageProcessor:
             return MessageProcessingResult(
                 status="failed",
                 output={"error": {"message": "Agent version sdk is missing."}},
+            )
+
+        try:
+            environment = await self._build_runtime_environment(message.session_id)
+        except Exception as exc:
+            return MessageProcessingResult(
+                status="failed",
+                output={"error": {"message": str(exc)}},
             )
 
         processor = self._processor_for_sdk(sdk)
@@ -49,7 +60,10 @@ class VersionedMessageProcessor:
                     }
                 },
             )
-        return await processor(message)
+
+        return await processor(
+            ExecutionContext(message=message, environment=environment)
+        )
 
     async def _resolve_sdk(self, session_id: str) -> str | None:
         async with self._session_factory() as session:
@@ -77,3 +91,8 @@ class VersionedMessageProcessor:
         processor = factory(self._session_factory)
         self._processors[sdk] = processor
         return processor
+
+    async def _build_runtime_environment(self, session_id: str) -> dict[str, str]:
+        if self._runtime_environment_resolver is None:
+            return {}
+        return await self._runtime_environment_resolver.build_for_session(session_id)

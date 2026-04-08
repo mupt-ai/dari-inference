@@ -339,6 +339,78 @@ class OrganizationApiKey(Base):
     )
 
 
+class OrganizationCredential(Base):
+    """One org-scoped encrypted runtime credential."""
+
+    __tablename__ = "organization_credentials"
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "name",
+            name="uq_organization_credentials_organization_id_name",
+        ),
+        Index(
+            "ix_organization_credentials_organization_id_updated_at",
+            "organization_id",
+            "updated_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_organization_credentials_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    kms_key_name: Mapped[str] = mapped_column(Text, nullable=False)
+    value_fingerprint: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by_user_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_organization_credentials_created_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    updated_by_user_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_organization_credentials_updated_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
 class Agent(Base):
     """Hosted agent definition with one stable public handle."""
 

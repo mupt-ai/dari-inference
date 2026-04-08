@@ -9,6 +9,7 @@ from agent_host.db import (
     MessageEvent,
     Organization,
     OrganizationApiKey,
+    OrganizationCredential,
     OrganizationInvitation,
     OrganizationMembership,
     Session,
@@ -27,6 +28,9 @@ def test_models_are_registered_with_metadata() -> None:
     assert MessageEvent.__table__ is metadata.tables["message_events"]
     assert Organization.__table__ is metadata.tables["organizations"]
     assert OrganizationApiKey.__table__ is metadata.tables["organization_api_keys"]
+    assert (
+        OrganizationCredential.__table__ is metadata.tables["organization_credentials"]
+    )
     assert (
         OrganizationInvitation.__table__ is metadata.tables["organization_invitations"]
     )
@@ -247,6 +251,7 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
     membership_table = OrganizationMembership.__table__
     invitation_table = OrganizationInvitation.__table__
     api_key_table = OrganizationApiKey.__table__
+    credential_table = OrganizationCredential.__table__
     user_table = User.__table__
 
     assert {"id", "supabase_user_id", "email", "display_name", "created_at"} == set(
@@ -309,3 +314,28 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "ix_organization_api_keys_organization_id",
         "ix_organization_api_keys_organization_id_created_at",
     } <= {index.name for index in api_key_table.indexes}
+    assert {
+        "id",
+        "organization_id",
+        "name",
+        "ciphertext",
+        "kms_key_name",
+        "value_fingerprint",
+        "created_by_user_id",
+        "updated_by_user_id",
+        "created_at",
+        "updated_at",
+        "last_used_at",
+        "deleted_at",
+    } == set(credential_table.c.keys())
+    assert {
+        "ix_organization_credentials_created_by_user_id",
+        "ix_organization_credentials_organization_id",
+        "ix_organization_credentials_organization_id_updated_at",
+        "ix_organization_credentials_updated_by_user_id",
+    } <= {index.name for index in credential_table.indexes}
+    assert {
+        constraint.name
+        for constraint in credential_table.constraints
+        if getattr(constraint, "name", None)
+    } >= {"uq_organization_credentials_organization_id_name"}

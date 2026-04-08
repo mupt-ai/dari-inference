@@ -134,6 +134,18 @@ class Settings(BaseSettings):
             "DARI_TEMPORAL_TASK_QUEUE",
         ),
     )
+    credentials_kms_key_name: str | None = Field(
+        default=None,
+        validation_alias="CREDENTIALS_KMS_KEY_NAME",
+    )
+    e2b_template: str | None = Field(
+        default=None,
+        validation_alias="E2B_TEMPLATE",
+    )
+    sandbox_timeout_seconds: int = Field(
+        default=1800,
+        validation_alias="SANDBOX_TIMEOUT_SECONDS",
+    )
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod
@@ -208,6 +220,17 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         return normalized
 
+    @field_validator("supabase_publishable_key", mode="before")
+    @classmethod
+    def normalize_supabase_publishable_key(cls, value: object) -> object:
+        """Treat empty publishable-key values as unconfigured."""
+        if value in (None, ""):
+            return None
+        if not isinstance(value, str):
+            return value
+        normalized = value.strip()
+        return normalized or None
+
     @model_validator(mode="after")
     def apply_environment_defaults(self) -> "Settings":
         """Use prod-safe defaults unless callers explicitly opt into dev mode."""
@@ -227,6 +250,8 @@ class Settings(BaseSettings):
             raise ValueError("FILE_UPLOAD_MAX_SIZE_BYTES must be positive")
         if self.temporal_task_queue is None:
             self.temporal_task_queue = f"dari-sessions-{self.app_env}"
+        if self.sandbox_timeout_seconds <= 0:
+            raise ValueError("SANDBOX_TIMEOUT_SECONDS must be positive")
         if (self.temporal_address is None) != (self.temporal_namespace is None):
             msg = "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE must be set together"
             raise ValueError(msg)
@@ -258,6 +283,11 @@ class Settings(BaseSettings):
     def supabase_jwks_url(self) -> str:
         """Return the Supabase JWKS endpoint."""
         return f"{self.supabase_auth_url}/.well-known/jwks.json"
+
+    @property
+    def credential_encryption_configured(self) -> bool:
+        """Return whether Cloud KMS credential encryption is configured."""
+        return self.credentials_kms_key_name is not None
 
 
 @lru_cache(maxsize=1)

@@ -85,6 +85,13 @@ Before this works in a deployed environment, enable Google login in Supabase,
 register the Supabase OAuth callback URL in Google Cloud, and allow the local
 CLI callback URLs in Supabase redirect settings.
 
+Store runtime credentials for the current org:
+
+```bash
+dari credentials add OPENAI_API_KEY
+dari credentials list
+```
+
 Create or switch orgs from the CLI when you need a different ownership
 boundary:
 
@@ -196,6 +203,9 @@ Dari manages runtime concerns that normally require extra infrastructure:
 - The session workspace is the canonical place to inspect generated files
 - Retry policy is configured in the manifest and applied by the platform
 
+Declare secret names in `dari.yml` and upload their values separately through
+the CLI or management API. The manifest never carries secret values.
+
 ## Repository
 
 This repository is the planning and implementation home for Dari. It contains the
@@ -240,5 +250,23 @@ push is sent. CI in GitHub Actions still remains the merge gate.
 The `pre-push` hook also runs the same API Ruff command used by the deploy
 workflow, via `scripts/check_api_lint.sh`, so deploy-only lint failures should
 surface locally before push.
+
+GitHub Actions now uses three canonical workflows:
+
+- `PR Checks` runs on PR open, sync, reopen, and ready-for-review. It runs the
+  shared predeploy test suite and, when Terraform or workflow files changed,
+  renders Terraform plans for both `dev` and `prod`.
+- `Deploy Dev` runs on pushes to `main` for deploy-relevant changes. It executes
+  the full environment sequence: tests, Terraform apply, DB migrations, deploy,
+  and verification.
+- `Deploy Prod` runs when a `v*` tag is pushed for a commit already on `main`.
+  It runs the same full deploy sequence against `prod`.
+
+The shared predeploy test suite used by both `PR Checks` and the deploy
+workflows is available locally as:
+
+```bash
+bash scripts/run_predeploy_checks.sh
+```
 
 The root package only installs the shared `agent_host.*` libraries.
