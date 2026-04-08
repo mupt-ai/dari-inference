@@ -28,6 +28,12 @@ variable "cloud_run_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
 
+variable "worker_pool_image" {
+  description = "Cloud Run worker pool image for prod."
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/worker-pool"
+}
+
 variable "db_migration_image" {
   description = "Database migration image for prod."
   type        = string
@@ -56,6 +62,12 @@ variable "supabase_publishable_key" {
   description = "Supabase publishable key for the prod API service."
   type        = string
   default     = "sb_publishable_weKof78q7YflbXcsv9KPZA_-YxjoW55"
+}
+
+variable "worker_pool_manual_instance_count" {
+  description = "Manual Cloud Run worker pool instance count in prod."
+  type        = number
+  default     = 1
 }
 
 variable "api_hostname" {

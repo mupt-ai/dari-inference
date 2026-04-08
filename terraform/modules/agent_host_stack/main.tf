@@ -19,7 +19,9 @@ provider "google" {
 }
 
 locals {
-  service_name               = "agent-host-api"
+  api_service_name           = "agent-host-api"
+  worker_pool_name           = "agent-host-worker"
+  worker_health_port         = 8080
   db_migration_job_name      = "agent-host-db-migrate"
   artifact_registry_repo_id  = "agent-host"
   runtime_service_account_id = "agent-host-runtime"
@@ -176,7 +178,7 @@ resource "random_password" "database_password" {
 resource "google_service_account" "runtime" {
   account_id   = local.runtime_service_account_id
   display_name = "Agent Host runtime (${var.environment})"
-  description  = "Runtime identity used by the public Cloud Run API service."
+  description  = "Runtime identity used by the Cloud Run API service and worker pool."
   project      = var.project_id
 
   depends_on = [google_project_service.required]
@@ -271,7 +273,7 @@ resource "google_secret_manager_secret_version" "temporal_api_key" {
 }
 
 resource "google_cloud_run_v2_service" "api" {
-  name     = local.service_name
+  name     = local.api_service_name
   project  = var.project_id
   location = var.region
   ingress  = "INGRESS_TRAFFIC_ALL"
@@ -333,6 +335,140 @@ resource "google_cloud_run_v2_service" "api" {
           name  = "SUPABASE_PUBLISHABLE_KEY"
           value = env.value
         }
+      }
+
+      env {
+        name  = "DATABASE_HOST"
+        value = google_sql_database_instance.postgres.private_ip_address
+      }
+
+      env {
+        name  = "DATABASE_NAME"
+        value = google_sql_database.app.name
+      }
+
+      env {
+        name  = "DATABASE_USER"
+        value = google_sql_user.app.name
+      }
+
+      env {
+        name  = "DATABASE_PORT"
+        value = "5432"
+      }
+
+      env {
+        name = "DATABASE_PASSWORD"
+
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.database_password.secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_configured ? [var.temporal_address] : []
+
+        content {
+          name  = "TEMPORAL_ADDRESS"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_configured ? [var.temporal_namespace] : []
+
+        content {
+          name  = "TEMPORAL_NAMESPACE"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_configured ? [local.temporal_task_queue] : []
+
+        content {
+          name  = "TEMPORAL_TASK_QUEUE"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_uses_api_key ? [google_secret_manager_secret_version.temporal_api_key[0]] : []
+
+        content {
+          name = "TEMPORAL_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].secret_id
+              version = env.value.version
+            }
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    google_artifact_registry_repository.main,
+    google_project_iam_member.runtime_cloudsql_client,
+    google_secret_manager_secret_version.temporal_api_key,
+    google_secret_manager_secret_iam_member.runtime_database_password_access,
+    google_secret_manager_secret_iam_member.runtime_secret_access,
+    google_secret_manager_secret_version.database_password,
+    google_storage_bucket_iam_member.runtime_bucket_access,
+  ]
+}
+
+resource "google_cloud_run_v2_worker_pool" "worker" {
+  name                = local.worker_pool_name
+  project             = var.project_id
+  location            = var.region
+  launch_stage        = "BETA"
+  deletion_protection = false
+
+  scaling {
+    scaling_mode          = "MANUAL"
+    manual_instance_count = var.worker_pool_manual_instance_count
+  }
+
+  lifecycle {
+    ignore_changes = [
+      template[0].containers[0].image,
+    ]
+  }
+
+  template {
+    service_account = google_service_account.runtime.email
+
+    vpc_access {
+      egress = "PRIVATE_RANGES_ONLY"
+
+      network_interfaces {
+        network    = google_compute_network.main.name
+        subnetwork = google_compute_subnetwork.main.name
+      }
+    }
+
+    containers {
+      image = var.worker_pool_image
+
+      env {
+        name  = "APP_ENV"
+        value = var.environment
+      }
+
+      env {
+        name  = "HEALTH_PORT"
+        value = tostring(local.worker_health_port)
+      }
+
+      env {
+        name  = "SOURCE_SNAPSHOT_BUCKET"
+        value = google_storage_bucket.app_data.name
       }
 
       env {

@@ -28,6 +28,8 @@ module "agent_host_stack" {
   cloud_run_image                    = var.cloud_run_image
   cloud_run_max_instances            = var.cloud_run_max_instances
   cloud_run_min_instances            = var.cloud_run_min_instances
+  worker_pool_image                  = var.worker_pool_image
+  worker_pool_manual_instance_count  = var.worker_pool_manual_instance_count
   db_availability_type               = "ZONAL"
   db_backup_enabled                  = true
   db_deletion_protection             = false

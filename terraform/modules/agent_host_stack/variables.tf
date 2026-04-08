@@ -53,6 +53,11 @@ variable "cloud_run_image" {
   type        = string
 }
 
+variable "worker_pool_image" {
+  description = "Container image for the Cloud Run worker pool."
+  type        = string
+}
+
 variable "db_migration_image" {
   description = "Container image for the Cloud Run database migration job."
   type        = string
@@ -78,6 +83,11 @@ variable "supabase_publishable_key" {
   description = "Optional Supabase publishable key exposed to the API service."
   type        = string
   default     = null
+}
+
+variable "worker_pool_manual_instance_count" {
+  description = "Manual instance count for the Cloud Run worker pool."
+  type        = number
 }
 
 variable "temporal_address" {

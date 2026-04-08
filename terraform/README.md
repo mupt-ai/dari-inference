@@ -107,6 +107,7 @@ The main stack provisions:
 - Secret Manager secret containers
 - runtime service account
 - public Cloud Run API service
+- private Cloud Run worker pool for Temporal workers
 - optional global HTTPS load balancer in front of the API service
 - Temporal Cloud namespace management
 
@@ -170,6 +171,11 @@ used for both environments if that key has the required permissions.
   update, and executes the job after `dev` apply runs on `main`.
 - `Terraform Apply Prod` performs the same image update and job execution after
   the manual `prod` apply.
+- The reusable Terraform apply workflow also builds the worker image and rolls
+  it out to the `agent-host-worker` Cloud Run worker pool after migrations
+  complete, so infra bootstrap does not leave the worker pool on the placeholder
+  image.
+- Ongoing worker code changes deploy through `.github/workflows/worker-deploy.yml`.
 - Application rollouts must not assume a new schema is present until the
   matching Alembic migration has been applied in that environment.
 
@@ -179,8 +185,9 @@ database publicly.
 
 ## Placeholder image
 
-The Terraform stack deploys a default placeholder image so infra can be created before the app image pipeline exists:
+The Terraform stack deploys default placeholder images so infra can be created before the app image pipelines exist:
 
 - `us-docker.pkg.dev/cloudrun/container/hello`
+- `us-docker.pkg.dev/cloudrun/container/worker-pool`
 
-Replace `cloud_run_image` in the environment root later once the app build pipeline is live.
+Replace `cloud_run_image` and `worker_pool_image` in the environment roots later once the app build pipelines are live.
