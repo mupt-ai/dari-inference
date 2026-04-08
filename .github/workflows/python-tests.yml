@@ -109,9 +109,13 @@ jobs:
           python-version: "3.12"
           enable-cache: true
 
-      - name: Install worker dependencies
+      - name: Install dependencies
         working-directory: services/worker
         run: uv sync --group dev --frozen
+
+      - name: Lint worker service
+        working-directory: services/worker
+        run: uv run ruff check app tests
 
       - name: Run worker tests
         working-directory: services/worker

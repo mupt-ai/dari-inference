@@ -1,0 +1,216 @@
+name: Deploy Worker to GKE
+
+on:
+  workflow_call:
+    inputs:
+      target_environment:
+        required: true
+        type: string
+      checkout_ref:
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: worker-deploy-${{ inputs.target_environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    environment: ${{ inputs.target_environment }}
+
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+      TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID: ${{ vars.TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID }}
+      TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
+      TF_VAR_temporal_api_key: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
+      ARTIFACT_REGISTRY_REPOSITORY: agent-host
+      WORKER_IMAGE_NAME: agent-host-worker
+      HELM_RELEASE_NAME: agent-host-worker
+      KUBE_NAMESPACE: agent-host
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.checkout_ref || github.sha }}
+
+      - name: Resolve deploy SHA
+        run: echo "DEPLOY_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Select environment configuration
+        run: |
+          if [ "${{ inputs.target_environment }}" = "dev" ]; then
+            {
+              echo "APP_ENV=dev"
+              echo "TF_WORKING_DIR=terraform/environments/dev"
+              echo "HELM_VALUES_FILE=deploy/helm/agent-host-worker/values-dev.yaml"
+            } >> "$GITHUB_ENV"
+          else
+            {
+              echo "APP_ENV=prod"
+              echo "TF_WORKING_DIR=terraform/environments/prod"
+              echo "HELM_VALUES_FILE=deploy/helm/agent-host-worker/values-prod.yaml"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install worker dependencies
+        working-directory: services/worker
+        run: uv sync --group dev --frozen
+
+      - name: Lint worker service
+        working-directory: services/worker
+        run: uv run ruff check app tests
+
+      - name: Run worker tests
+        working-directory: services/worker
+        run: uv run pytest -q
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
+          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Terraform init
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform init
+
+      - name: Resolve worker deployment inputs
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          set -euo pipefail
+
+          terraform output -json > outputs.json
+
+          python - <<'PY' > resolved.env
+          import json
+          from pathlib import Path
+
+          outputs = json.loads(Path("outputs.json").read_text())
+          required = {
+              "WORKER_CLUSTER_NAME": "worker_cluster_name",
+              "WORKER_CLUSTER_LOCATION": "worker_cluster_location",
+              "WORKER_GCP_SERVICE_ACCOUNT": "worker_runtime_service_account_email",
+              "TEMPORAL_ADDRESS": "temporal_grpc_endpoint",
+              "TEMPORAL_NAMESPACE": "temporal_namespace_id",
+              "TEMPORAL_TASK_QUEUE": "temporal_task_queue",
+          }
+
+          missing = [
+              output_name
+              for output_name in required.values()
+              if output_name not in outputs or outputs[output_name]["value"] in (None, "")
+          ]
+          if missing:
+              print("SKIP_DEPLOY=true")
+              print("SKIP_DEPLOY_REASON=" + ",".join(missing))
+          else:
+              for env_name, output_name in required.items():
+                  print(f"{env_name}={outputs[output_name]['value']}")
+          PY
+
+          cat resolved.env >> "$GITHUB_ENV"
+
+          if grep -q '^SKIP_DEPLOY=true$' resolved.env; then
+            skip_reason="$(grep '^SKIP_DEPLOY_REASON=' resolved.env | sed 's/^SKIP_DEPLOY_REASON=//')"
+            echo "Worker deployment skipped because required outputs are missing: ${skip_reason:-unknown}." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Build and push worker image
+        if: env.SKIP_DEPLOY != 'true'
+        run: |
+          set -euo pipefail
+
+          worker_image_repo="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${ARTIFACT_REGISTRY_REPOSITORY}/${WORKER_IMAGE_NAME}"
+
+          docker build \
+            -f services/worker/Dockerfile \
+            -t "${worker_image_repo}:${DEPLOY_SHA}" \
+            -t "${worker_image_repo}:latest" \
+            .
+
+          docker push --all-tags "${worker_image_repo}"
+
+          echo "WORKER_IMAGE_REPOSITORY=${worker_image_repo}" >> "$GITHUB_ENV"
+          echo "WORKER_IMAGE_TAG=${DEPLOY_SHA}" >> "$GITHUB_ENV"
+
+      - name: Set up kubectl
+        if: env.SKIP_DEPLOY != 'true'
+        uses: azure/setup-kubectl@v4
+
+      - name: Set up Helm
+        if: env.SKIP_DEPLOY != 'true'
+        uses: azure/setup-helm@v4
+
+      - name: Get GKE credentials
+        if: env.SKIP_DEPLOY != 'true'
+        run: |
+          gcloud container clusters get-credentials "${WORKER_CLUSTER_NAME}" \
+            --location "${WORKER_CLUSTER_LOCATION}" \
+            --project "${GCP_PROJECT_ID}"
+
+      - name: Render worker manifest
+        if: env.SKIP_DEPLOY != 'true'
+        run: |
+          helm template "${HELM_RELEASE_NAME}" deploy/helm/agent-host-worker \
+            --namespace "${KUBE_NAMESPACE}" \
+            -f deploy/helm/agent-host-worker/values.yaml \
+            -f "${HELM_VALUES_FILE}" \
+            --set-string image.repository="${WORKER_IMAGE_REPOSITORY}" \
+            --set-string image.tag="${WORKER_IMAGE_TAG}" \
+            --set-string serviceAccount.gcpServiceAccountEmail="${WORKER_GCP_SERVICE_ACCOUNT}" \
+            --set-string temporal.address="${TEMPORAL_ADDRESS}" \
+            --set-string temporal.namespace="${TEMPORAL_NAMESPACE}" \
+            --set-string temporal.taskQueue="${TEMPORAL_TASK_QUEUE}" \
+            --set-string temporal.apiKeySecret.projectId="${GCP_PROJECT_ID}" \
+            >/dev/null
+
+      - name: Deploy worker release
+        if: env.SKIP_DEPLOY != 'true'
+        run: |
+          helm upgrade --install "${HELM_RELEASE_NAME}" deploy/helm/agent-host-worker \
+            --namespace "${KUBE_NAMESPACE}" \
+            --create-namespace \
+            -f deploy/helm/agent-host-worker/values.yaml \
+            -f "${HELM_VALUES_FILE}" \
+            --set-string image.repository="${WORKER_IMAGE_REPOSITORY}" \
+            --set-string image.tag="${WORKER_IMAGE_TAG}" \
+            --set-string serviceAccount.gcpServiceAccountEmail="${WORKER_GCP_SERVICE_ACCOUNT}" \
+            --set-string temporal.address="${TEMPORAL_ADDRESS}" \
+            --set-string temporal.namespace="${TEMPORAL_NAMESPACE}" \
+            --set-string temporal.taskQueue="${TEMPORAL_TASK_QUEUE}" \
+            --set-string temporal.apiKeySecret.projectId="${GCP_PROJECT_ID}"
+
+      - name: Wait for worker rollout
+        if: env.SKIP_DEPLOY != 'true'
+        run: |
+          kubectl rollout status deployment/"${HELM_RELEASE_NAME}" \
+            --namespace "${KUBE_NAMESPACE}" \
+            --timeout=10m

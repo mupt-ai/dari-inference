@@ -92,8 +92,11 @@ This keeps PR plans unblocked by protected GitHub environments while still allow
 After bootstrap and GitHub environment setup, the normal workflow is:
 
 - open a PR to see Terraform plans for both envs
-- merge to `main` to apply `dev`
-- trigger the prod workflow manually to apply `prod`
+- merge to `main` to apply `dev` infra/db changes
+- publish a GitHub release to deploy `prod` end-to-end from the tagged commit
+
+The manual `prod` Terraform apply workflow still exists as an escape hatch for
+infra-only changes, but the normal production rollout is release-driven.
 
 Terraform provisions database infrastructure, but it does not run Alembic
 schema migrations. Treat schema upgrades as a separate application operation.
@@ -109,6 +112,7 @@ The main stack provisions:
 - runtime service account
 - worker runtime service account for GKE
 - public Cloud Run API service
+- Cloud Run Job for Alembic migrations
 - optional global HTTPS load balancer in front of the API service
 - Temporal Cloud namespace management
 
@@ -168,10 +172,10 @@ used for both environments if that key has the required permissions.
 - CI validates the migration chain against an ephemeral Postgres instance in
   the `Database Migration Checks` workflow.
 - The main stack provisions a Cloud Run Job named `agent-host-db-migrate`.
-- `Terraform Apply Dev` builds the migration image, applies the job image
+- `Deploy Dev Infra + DB Migrate` builds the migration image, applies the job image
   update, and executes the job after `dev` apply runs on `main`.
-- `Terraform Apply Prod` performs the same image update and job execution after
-  the manual `prod` apply.
+- `Deploy Prod Release` performs the same image update and execution as part of
+  the release-driven `prod` rollout.
 - Application rollouts must not assume a new schema is present until the
   matching Alembic migration has been applied in that environment.
 
@@ -185,14 +189,18 @@ database publicly.
   GKE Autopilot cluster.
 - The worker workload itself is deployed separately from Terraform through the
   `Deploy Worker to GKE` GitHub Actions workflow.
+- `Deploy Prod Release` runs the same worker deploy path for `prod` from the
+  published release tag after the infra and migration phases complete.
 - The worker deploy workflow builds `services/worker/Dockerfile`, reads the
   Temporal and cluster outputs from the matching Terraform environment root,
   and installs the Helm chart in `deploy/helm/agent-host-worker`.
 
 ## Placeholder image
 
-The Terraform stack deploys a default placeholder image so infra can be created before the app image pipeline exists:
+The Terraform stack deploys a default placeholder API image so infra can be
+created before the app image pipeline exists:
 
 - `us-docker.pkg.dev/cloudrun/container/hello`
 
-Replace `cloud_run_image` in the environment root later once the app build pipeline is live.
+Replace `cloud_run_image` in the environment root later once the API build
+pipeline is live.

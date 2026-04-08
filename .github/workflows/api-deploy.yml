@@ -9,7 +9,9 @@ on:
       - "libs/**"
       - "pyproject.toml"
       - "uv.lock"
+      - "scripts/check_api_lint.sh"
       - ".github/workflows/api-deploy.yml"
+      - ".github/workflows/runtime-deploy-reusable.yml"
   workflow_dispatch:
     inputs:
       target_environment:
@@ -25,132 +27,10 @@ permissions:
   contents: read
   id-token: write
 
-concurrency:
-  group: terraform-apply-${{ github.event_name == 'workflow_dispatch' && github.event.inputs.target_environment || 'dev' }}
-  cancel-in-progress: false
-
 jobs:
   deploy:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    environment: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.target_environment || 'dev' }}
-
-    env:
-      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
-      GCP_REGION: ${{ vars.GCP_REGION }}
-      ARTIFACT_REGISTRY_REPOSITORY: agent-host
-      API_IMAGE_NAME: agent-host-api
-      CLOUD_RUN_SERVICE_NAME: agent-host-api
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          python-version: "3.12"
-          enable-cache: true
-
-      - name: Install API dependencies
-        run: uv sync --group dev --frozen
-
-      - name: Lint API service
-        run: bash scripts/check_api_lint.sh
-
-      - name: Run API tests
-        run: uv run pytest -q services/api/tests
-
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
-          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
-
-      - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v2
-        with:
-          project_id: ${{ env.GCP_PROJECT_ID }}
-
-      - name: Ensure API service exists
-        run: |
-          gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            >/dev/null
-
-      - name: Configure Docker for Artifact Registry
-        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
-
-      - name: Build and push API image
-        run: |
-          set -euo pipefail
-
-          api_image_repo="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${ARTIFACT_REGISTRY_REPOSITORY}/${API_IMAGE_NAME}"
-
-          docker build \
-            -f services/api/Dockerfile \
-            -t "${api_image_repo}:${GITHUB_SHA}" \
-            -t "${api_image_repo}:latest" \
-            .
-
-          docker push --all-tags "${api_image_repo}"
-
-          echo "API_IMAGE=${api_image_repo}:${GITHUB_SHA}" >> "$GITHUB_ENV"
-
-      - name: Deploy API image
-        run: |
-          gcloud run deploy "${CLOUD_RUN_SERVICE_NAME}" \
-            --image "${API_IMAGE}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --quiet
-
-      - name: Verify deployed API response
-        run: |
-          set -euo pipefail
-
-          service_url="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --format='value(status.url)')"
-          latest_created_revision="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --format='value(status.latestCreatedRevisionName)')"
-          latest_ready_revision="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --format='value(status.latestReadyRevisionName)')"
-
-          if [ -z "${service_url}" ]; then
-            echo "Failed to resolve ${GCP_PROJECT_ID} API service URL." >&2
-            exit 1
-          fi
-          if [ -z "${latest_created_revision}" ] || [ "${latest_created_revision}" != "${latest_ready_revision}" ]; then
-            echo "Cloud Run service is not fully ready after deployment." >&2
-            echo "latest_created_revision=${latest_created_revision}" >&2
-            echo "latest_ready_revision=${latest_ready_revision}" >&2
-            exit 1
-          fi
-
-          echo "Verifying ${service_url}/ is served by the API"
-
-          for attempt in $(seq 1 12); do
-            header_file="$(mktemp)"
-            body_file="$(mktemp)"
-            status_code="$(curl --silent --show-error --dump-header "${header_file}" --output "${body_file}" --write-out '%{http_code}' "${service_url}/" || true)"
-
-            if [ "${status_code}" != "000" ] && ! printf '%s' "${status_code}" | grep -q '^5' && grep -qi '^x-request-id:' "${header_file}"; then
-              rm -f "${header_file}"
-              rm -f "${body_file}"
-              exit 0
-            fi
-
-            rm -f "${header_file}"
-            rm -f "${body_file}"
-            sleep 10
-          done
-
-          echo "API response verification failed after deployment." >&2
-          exit 1
+    uses: ./.github/workflows/runtime-deploy-reusable.yml
+    secrets: inherit
+    with:
+      target_environment: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.target_environment || 'dev' }}
+      checkout_ref: ${{ github.sha }}

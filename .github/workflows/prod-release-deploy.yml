@@ -1,0 +1,77 @@
+name: Deploy Prod Release
+
+on:
+  release:
+    types:
+      - published
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: prod-release-deploy
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare release deploy
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    outputs:
+      checkout_ref: ${{ steps.release.outputs.checkout_ref }}
+
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name }}
+          fetch-depth: 0
+
+      - name: Verify release commit is on main
+        run: |
+          set -euo pipefail
+
+          git fetch origin main --depth=1
+
+          if ! git merge-base --is-ancestor "$(git rev-parse HEAD)" origin/main; then
+            echo "Release tag ${GITHUB_REF_NAME} does not point to a commit reachable from origin/main." >&2
+            exit 1
+          fi
+
+      - name: Capture checkout ref
+        id: release
+        run: echo "checkout_ref=refs/tags/${{ github.event.release.tag_name }}" >> "$GITHUB_OUTPUT"
+
+  deploy-infra:
+    name: Deploy prod infrastructure
+    needs: prepare
+    uses: ./.github/workflows/terraform-apply-reusable.yml
+    secrets: inherit
+    with:
+      target_environment: prod
+      tf_working_dir: terraform/environments/prod
+      skip_if_backend_missing: false
+      checkout_ref: ${{ needs.prepare.outputs.checkout_ref }}
+
+  deploy-api:
+    name: Deploy prod API
+    needs:
+      - prepare
+      - deploy-infra
+    uses: ./.github/workflows/runtime-deploy-reusable.yml
+    secrets: inherit
+    with:
+      target_environment: prod
+      checkout_ref: ${{ needs.prepare.outputs.checkout_ref }}
+
+  deploy-worker:
+    name: Deploy prod worker
+    needs:
+      - prepare
+      - deploy-infra
+    uses: ./.github/workflows/worker-deploy-reusable.yml
+    secrets: inherit
+    with:
+      target_environment: prod
+      checkout_ref: ${{ needs.prepare.outputs.checkout_ref }}
