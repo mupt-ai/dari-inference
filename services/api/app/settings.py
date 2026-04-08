@@ -134,6 +134,10 @@ class Settings(BaseSettings):
             "DARI_TEMPORAL_TASK_QUEUE",
         ),
     )
+    credentials_kms_key_name: str | None = Field(
+        default=None,
+        validation_alias="CREDENTIALS_KMS_KEY_NAME",
+    )
     e2b_template: str | None = Field(
         default=None,
         validation_alias="E2B_TEMPLATE",
@@ -216,6 +220,17 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         return normalized
 
+    @field_validator("supabase_publishable_key", mode="before")
+    @classmethod
+    def normalize_supabase_publishable_key(cls, value: object) -> object:
+        """Treat empty publishable-key values as unconfigured."""
+        if value in (None, ""):
+            return None
+        if not isinstance(value, str):
+            return value
+        normalized = value.strip()
+        return normalized or None
+
     @model_validator(mode="after")
     def apply_environment_defaults(self) -> "Settings":
         """Use prod-safe defaults unless callers explicitly opt into dev mode."""
@@ -268,6 +283,11 @@ class Settings(BaseSettings):
     def supabase_jwks_url(self) -> str:
         """Return the Supabase JWKS endpoint."""
         return f"{self.supabase_auth_url}/.well-known/jwks.json"
+
+    @property
+    def credential_encryption_configured(self) -> bool:
+        """Return whether Cloud KMS credential encryption is configured."""
+        return self.credentials_kms_key_name is not None
 
 
 @lru_cache(maxsize=1)

@@ -16,6 +16,7 @@ from agent_host.application import (
     AgentPublishingService,
     FileService,
     MessageService,
+    OrganizationCredentialService,
     OrganizationService,
     SessionService,
     SourceSnapshotService,
@@ -24,9 +25,12 @@ from agent_host.db import build_async_engine, build_async_session_factory, metad
 from agent_host.execution import (
     E2BRuntimeSandboxProvider,
     GcsObjectStore,
+    GoogleKmsCredentialCipher,
     InMemoryObjectStore,
+    InsecureTestCredentialCipher,
     LocalRuntimeSandboxProvider,
     OpenAIAgentsAdapter,
+    SessionRuntimeEnvironmentResolver,
     VersionedMessageProcessor,
 )
 from app.auth import SupabaseJwtVerifier
@@ -45,6 +49,7 @@ def create_lifespan(settings: Settings):
         engine = _build_engine(settings)
         session_factory = build_async_session_factory(engine)
         object_store = _build_object_store(settings)
+        credential_cipher = _build_credential_cipher(settings)
 
         if settings.app_env == "test":
             async with engine.begin() as connection:
@@ -78,6 +83,9 @@ def create_lifespan(settings: Settings):
         sandbox_provider = _build_sandbox_provider(settings)
         app.state.agent_publishing_service = AgentPublishingService()
         app.state.organization_service = OrganizationService()
+        app.state.organization_credential_service = OrganizationCredentialService(
+            cipher=credential_cipher
+        )
         app.state.message_service = MessageService()
         app.state.message_processor = VersionedMessageProcessor(
             session_factory,
@@ -88,6 +96,10 @@ def create_lifespan(settings: Settings):
                     default_timeout_seconds=settings.sandbox_timeout_seconds,
                 )
             },
+            runtime_environment_resolver=SessionRuntimeEnvironmentResolver(
+                session_factory,
+                cipher=credential_cipher,
+            ),
         )
         app.state.session_service = SessionService()
         logger.info(
@@ -95,6 +107,9 @@ def create_lifespan(settings: Settings):
             extra={
                 "app_env": settings.app_env,
                 "api_prefix": PUBLIC_API_PREFIX,
+                "credential_encryption_configured": (
+                    settings.credential_encryption_configured
+                ),
                 "file_bucket": settings.file_bucket,
                 "file_upload_max_size_bytes": settings.file_upload_max_size_bytes,
                 "sandbox_timeout_seconds": settings.sandbox_timeout_seconds,
@@ -129,6 +144,16 @@ def _build_object_store(settings: Settings):
             seconds=settings.source_snapshot_upload_url_ttl_seconds
         )
     )
+
+
+def _build_credential_cipher(settings: Settings):
+    if settings.app_env == "test":
+        return InsecureTestCredentialCipher()
+    if settings.credentials_kms_key_name is None:
+        raise RuntimeError("CREDENTIALS_KMS_KEY_NAME is not configured.")
+    if settings.credentials_kms_key_name.startswith("test-kms://"):
+        return InsecureTestCredentialCipher(settings.credentials_kms_key_name)
+    return GoogleKmsCredentialCipher(settings.credentials_kms_key_name)
 
 
 def _build_sandbox_provider(settings: Settings):

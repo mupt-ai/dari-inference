@@ -72,6 +72,8 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: dari-sessions-dev
+      SOURCE_SNAPSHOT_STORE_BACKEND: memory
+      CREDENTIALS_KMS_KEY_NAME: test-kms://local-dev
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
       WATCHFILES_FORCE_POLLING: "true"

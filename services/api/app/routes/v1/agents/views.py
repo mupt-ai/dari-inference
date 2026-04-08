@@ -9,6 +9,7 @@ from agent_host.application import (
     AgentAccessError,
     AgentNotFoundError,
     AgentPublishingService,
+    ManifestValidationError,
     SourceSnapshotAccessError,
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
@@ -69,6 +70,8 @@ async def create_agent(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except SourceSnapshotNotReadyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ManifestValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return CreateAgentResponseBody(
         id=created.agent_id,
@@ -115,6 +118,8 @@ async def publish_agent_version(
     except SourceSnapshotAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except SourceSnapshotNotReadyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ManifestValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return PublishAgentVersionResponseBody(

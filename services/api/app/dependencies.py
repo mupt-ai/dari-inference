@@ -15,6 +15,7 @@ from agent_host.application import (
     AuthenticatedOrganizationApiKey,
     FileService,
     MessageService,
+    OrganizationCredentialService,
     OrganizationService,
     SessionService,
     SourceSnapshotService,
@@ -114,6 +115,16 @@ def get_organization_service(request: Request) -> OrganizationService:
     service = getattr(request.app.state, "organization_service", None)
     if service is None:
         raise RuntimeError("Organization service is not configured.")
+    return service
+
+
+def get_organization_credential_service(
+    request: Request,
+) -> OrganizationCredentialService:
+    """Return the shared organization credential application service."""
+    service = getattr(request.app.state, "organization_credential_service", None)
+    if service is None:
+        raise RuntimeError("Organization credential service is not configured.")
     return service
 
 

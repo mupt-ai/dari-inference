@@ -26,16 +26,25 @@ from .sandboxes import (
     SandboxCommandResult,
 )
 from .message_processor import VersionedMessageProcessor
+from .runtime_environment import (
+    ExecutionContext,
+    GoogleKmsCredentialCipher,
+    InsecureTestCredentialCipher,
+    SessionRuntimeEnvironmentResolver,
+)
 from .temporal import connect_temporal_client
 from .adapters.openai_agents_sdk import OpenAIAgentsAdapter
 
 __all__ = [
     "BuiltSourceSnapshot",
     "E2BRuntimeSandboxProvider",
+    "ExecutionContext",
     "GcsObjectStore",
     "GcsSourceSnapshotObjectStore",
+    "GoogleKmsCredentialCipher",
     "InMemoryObjectStore",
     "InMemorySourceSnapshotObjectStore",
+    "InsecureTestCredentialCipher",
     "LocalRuntimeSandbox",
     "LocalRuntimeSandboxProvider",
     "OpenAIAgentsAdapter",
@@ -43,6 +52,7 @@ __all__ = [
     "RuntimeSandbox",
     "RuntimeSandboxProvider",
     "SandboxCommandResult",
+    "SessionRuntimeEnvironmentResolver",
     "SignedUpload",
     "SourceSnapshotObjectStore",
     "StoredObjectMetadata",

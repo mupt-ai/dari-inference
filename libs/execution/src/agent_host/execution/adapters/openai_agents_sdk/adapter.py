@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import textwrap
+from collections.abc import Mapping
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -14,8 +15,9 @@ from agent_host.application.messages import (
 )
 from agent_host.contracts import MessageResponse
 from agent_host.db import Session, Version
+from agent_host.execution.runtime_environment import ExecutionContext
 
-from ...sandboxes import RuntimeSandboxProvider
+from ...sandboxes import LocalRuntimeSandboxProvider, RuntimeSandboxProvider
 
 DEFAULT_TIMEOUT_SECONDS = 1800
 RESULT_MARKER = "__DARI_RESULT__"
@@ -28,14 +30,19 @@ class OpenAIAgentsAdapter:
         self,
         session_factory: async_sessionmaker[AsyncSession],
         *,
-        sandbox_provider: RuntimeSandboxProvider,
+        sandbox_provider: RuntimeSandboxProvider | None = None,
         default_timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
     ) -> None:
         self._session_factory = session_factory
-        self._sandbox_provider = sandbox_provider
+        self._sandbox_provider = sandbox_provider or LocalRuntimeSandboxProvider()
         self._default_timeout_seconds = default_timeout_seconds
 
-    async def __call__(self, message: MessageResponse) -> MessageProcessingResult:
+    async def __call__(
+        self,
+        payload: ExecutionContext | MessageResponse,
+    ) -> MessageProcessingResult:
+        context = _coerce_execution_context(payload)
+        message = context.message
         loaded = await self._load_session_context(message.session_id)
         if loaded is None:
             return MessageProcessingResult(
@@ -54,7 +61,7 @@ class OpenAIAgentsAdapter:
             sandbox_envs = self._build_runtime_env(
                 manifest=manifest,
                 version=version,
-                message=message,
+                context=context,
             )
         except ValueError as exc:
             return MessageProcessingResult(
@@ -116,16 +123,25 @@ class OpenAIAgentsAdapter:
         *,
         manifest: dict[str, Any],
         version: Version,
-        message: MessageResponse,
+        context: ExecutionContext,
     ) -> dict[str, str]:
         manifest_env = manifest.get("env")
-        if not isinstance(manifest_env, dict):
+        if not isinstance(manifest_env, Mapping):
             manifest_env = {}
         runtime_env = {
             key: str(value)
             for key, value in manifest_env.items()
             if isinstance(key, str)
         }
+        runtime_env.update(
+            {
+                key: str(value)
+                for key, value in context.environment.items()
+                if isinstance(key, str)
+            }
+        )
+        has_runtime_environment = bool(runtime_env)
+        message = context.message
 
         runtime_env.update(
             {
@@ -145,7 +161,17 @@ class OpenAIAgentsAdapter:
                 ),
             }
         )
+        if has_runtime_environment:
+            runtime_env["DARI_HAS_RUNTIME_ENV"] = "1"
         return runtime_env
+
+
+def _coerce_execution_context(
+    payload: ExecutionContext | MessageResponse,
+) -> ExecutionContext:
+    if isinstance(payload, ExecutionContext):
+        return payload
+    return ExecutionContext(message=payload, environment={})
 
 
 def _build_processing_result(command_result) -> MessageProcessingResult:  # noqa: ANN001
@@ -286,7 +312,10 @@ def _adapter_script() -> str:
         output_dir.mkdir(parents=True, exist_ok=True)
         (output_dir / "reply.md").write_text(rendered + "\\n", encoding="utf-8")
 
-        print("OpenAI Agents adapter processed the text input.")
+        if os.environ.get("DARI_HAS_RUNTIME_ENV") == "1":
+            print("OpenAI Agents adapter processed the text input with runtime environment.")
+        else:
+            print("OpenAI Agents adapter processed the text input.")
         print("{RESULT_MARKER}" + json.dumps({{
             "output": {{
                 "parts": [{{"type": "text", "text": rendered}}],

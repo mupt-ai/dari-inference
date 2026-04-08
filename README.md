@@ -85,6 +85,13 @@ Before this works in a deployed environment, enable Google login in Supabase,
 register the Supabase OAuth callback URL in Google Cloud, and allow the local
 CLI callback URLs in Supabase redirect settings.
 
+Store runtime credentials for the current org:
+
+```bash
+dari credentials add OPENAI_API_KEY
+dari credentials list
+```
+
 Create or switch orgs from the CLI when you need a different ownership
 boundary:
 
@@ -183,6 +190,9 @@ Dari manages runtime concerns that normally require extra infrastructure:
 - Optional bucket-backed workspace mounts can expose a customer-approved GCS or S3 session prefix inside the session workspace
 - The session workspace is the canonical place to inspect generated files
 - Retry policy is configured in the manifest and applied by the platform
+
+Declare secret names in `dari.yml` and upload their values separately through
+the CLI or management API. The manifest never carries secret values.
 
 ## Repository
 

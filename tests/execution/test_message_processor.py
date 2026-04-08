@@ -16,6 +16,7 @@ from agent_host.contracts import MessageResponse
 from agent_host.db import (
     Agent,
     Organization,
+    OrganizationCredential,
     OrganizationMembership,
     Session,
     User,
@@ -23,7 +24,12 @@ from agent_host.db import (
     metadata,
 )
 from agent_host.domain import MessageStatus, OrganizationRole
-from agent_host.execution import VersionedMessageProcessor
+from agent_host.execution import (
+    ExecutionContext,
+    InsecureTestCredentialCipher,
+    SessionRuntimeEnvironmentResolver,
+    VersionedMessageProcessor,
+)
 
 
 async def build_session_factory() -> tuple[
@@ -57,9 +63,11 @@ def build_message(message_id: str, session_id: str) -> MessageResponse:
 async def test_versioned_message_processor_routes_to_manifest_sdk() -> None:
     session_factory, engine = await build_session_factory()
     calls: list[str] = []
+    environments: list[dict[str, str]] = []
 
-    async def fake_processor(message: MessageResponse) -> MessageProcessingResult:
-        calls.append(message.id)
+    async def fake_processor(context: ExecutionContext) -> MessageProcessingResult:
+        calls.append(context.message.id)
+        environments.append(dict(context.environment))
         return MessageProcessingResult(
             status="completed",
             output={"parts": [{"type": "text", "text": "ok"}]},
@@ -68,6 +76,10 @@ async def test_versioned_message_processor_routes_to_manifest_sdk() -> None:
     processor = VersionedMessageProcessor(
         session_factory,
         adapter_factories={"custom-sdk": lambda _: fake_processor},
+        runtime_environment_resolver=SessionRuntimeEnvironmentResolver(
+            session_factory,
+            cipher=InsecureTestCredentialCipher(),
+        ),
     )
 
     async with session_factory() as session:
@@ -95,6 +107,18 @@ async def test_versioned_message_processor_routes_to_manifest_sdk() -> None:
             )
         )
         session.add(
+            OrganizationCredential(
+                id="cred_123",
+                organization_id="org_123",
+                name="OPENAI_API_KEY",
+                ciphertext=await InsecureTestCredentialCipher().encrypt("sk-test"),
+                kms_key_name=InsecureTestCredentialCipher().key_name,
+                value_fingerprint="fp",
+                created_by_user_id="usr_123",
+                updated_by_user_id="usr_123",
+            )
+        )
+        session.add(
             Agent(
                 id="agt_123",
                 name="support-agent",
@@ -106,7 +130,12 @@ async def test_versioned_message_processor_routes_to_manifest_sdk() -> None:
             Version(
                 id="ver_123",
                 agent_id="agt_123",
-                manifest_json={"sdk": "custom-sdk", "entrypoint": "agent.py:agent"},
+                manifest_json={
+                    "sdk": "custom-sdk",
+                    "entrypoint": "agent.py:agent",
+                    "env": {"APP_ENV": "test"},
+                    "secrets": ["OPENAI_API_KEY"],
+                },
                 source_bundle_key="bundles/source.tar.gz",
             )
         )
@@ -125,8 +154,96 @@ async def test_versioned_message_processor_routes_to_manifest_sdk() -> None:
     result = await processor(build_message("msg_123", "sess_123"))
 
     assert calls == ["msg_123"]
+    assert environments == [{"APP_ENV": "test", "OPENAI_API_KEY": "sk-test"}]
     assert result.status == "completed"
     assert result.output == {"parts": [{"type": "text", "text": "ok"}]}
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_versioned_message_processor_preserves_legacy_lowercase_env_keys() -> (
+    None
+):
+    session_factory, engine = await build_session_factory()
+    environments: list[dict[str, str]] = []
+
+    async def fake_processor(context: ExecutionContext) -> MessageProcessingResult:
+        environments.append(dict(context.environment))
+        return MessageProcessingResult(
+            status="completed",
+            output={"parts": [{"type": "text", "text": "ok"}]},
+        )
+
+    processor = VersionedMessageProcessor(
+        session_factory,
+        adapter_factories={"custom-sdk": lambda _: fake_processor},
+        runtime_environment_resolver=SessionRuntimeEnvironmentResolver(
+            session_factory,
+            cipher=InsecureTestCredentialCipher(),
+        ),
+    )
+
+    async with session_factory() as session:
+        session.add(
+            User(
+                id="usr_legacy",
+                supabase_user_id="sup_legacy",
+                email="legacy@example.test",
+                display_name="Legacy",
+            )
+        )
+        session.add(
+            Organization(
+                id="org_legacy",
+                name="Legacy Support",
+                slug="legacy-support",
+                created_by_user_id="usr_legacy",
+            )
+        )
+        session.add(
+            OrganizationMembership(
+                organization_id="org_legacy",
+                user_id="usr_legacy",
+                role=OrganizationRole.OWNER,
+            )
+        )
+        session.add(
+            Agent(
+                id="agt_legacy",
+                name="support-agent",
+                organization_id="org_legacy",
+                active_version_id="ver_legacy",
+            )
+        )
+        session.add(
+            Version(
+                id="ver_legacy",
+                agent_id="agt_legacy",
+                manifest_json={
+                    "sdk": "custom-sdk",
+                    "entrypoint": "agent.py:agent",
+                    "env": {"app_env": "test"},
+                },
+                source_bundle_key="bundles/source.tar.gz",
+            )
+        )
+        session.add(
+            Session(
+                id="sess_legacy",
+                organization_id="org_legacy",
+                agent_id="agt_legacy",
+                version_id="ver_legacy",
+                last_message_id=None,
+                last_message_status=None,
+            )
+        )
+        await session.commit()
+
+    result = await processor(build_message("msg_legacy", "sess_legacy"))
+
+    assert result.status == "completed"
+    assert environments == [{"app_env": "test"}]
 
     await engine.dispose()
 
@@ -193,6 +310,88 @@ async def test_versioned_message_processor_returns_failed_for_unknown_sdk() -> N
     assert result.status == "failed"
     assert result.output == {
         "error": {"message": "No sync processor is configured for sdk 'opencode'."}
+    }
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_versioned_message_processor_fails_when_declared_credential_is_missing() -> (
+    None
+):
+    session_factory, engine = await build_session_factory()
+    processor = VersionedMessageProcessor(
+        session_factory,
+        adapter_factories={"custom-sdk": lambda _: pytest.fail("adapter not reached")},
+        runtime_environment_resolver=SessionRuntimeEnvironmentResolver(
+            session_factory,
+            cipher=InsecureTestCredentialCipher(),
+        ),
+    )
+
+    async with session_factory() as session:
+        session.add(
+            User(
+                id="usr_missing",
+                supabase_user_id="sup_missing",
+                email="missing@example.test",
+                display_name="Missing",
+            )
+        )
+        session.add(
+            Organization(
+                id="org_missing",
+                name="Support Missing",
+                slug="support-missing",
+                created_by_user_id="usr_missing",
+            )
+        )
+        session.add(
+            OrganizationMembership(
+                organization_id="org_missing",
+                user_id="usr_missing",
+                role=OrganizationRole.OWNER,
+            )
+        )
+        session.add(
+            Agent(
+                id="agt_missing",
+                name="support-agent",
+                organization_id="org_missing",
+                active_version_id="ver_missing",
+            )
+        )
+        session.add(
+            Version(
+                id="ver_missing",
+                agent_id="agt_missing",
+                manifest_json={
+                    "sdk": "custom-sdk",
+                    "entrypoint": "agent.py:agent",
+                    "secrets": ["OPENAI_API_KEY"],
+                },
+                source_bundle_key="bundles/source.tar.gz",
+            )
+        )
+        session.add(
+            Session(
+                id="sess_missing",
+                organization_id="org_missing",
+                agent_id="agt_missing",
+                version_id="ver_missing",
+                last_message_id=None,
+                last_message_status=None,
+            )
+        )
+        await session.commit()
+
+    result = await processor(build_message("msg_missing", "sess_missing"))
+
+    assert result.status == "failed"
+    assert result.output == {
+        "error": {
+            "message": ("Missing credentials for this organization: OPENAI_API_KEY")
+        }
     }
 
     await engine.dispose()

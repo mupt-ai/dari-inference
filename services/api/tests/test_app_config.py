@@ -138,6 +138,18 @@ def test_settings_reject_partial_supabase_configuration() -> None:
         )
 
 
+def test_settings_allow_empty_supabase_env_values(monkeypatch) -> None:
+    monkeypatch.setenv("SUPABASE_URL", "")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", " ")
+    monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
+    monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
+
+    settings = Settings()
+
+    assert settings.supabase_url is None
+    assert settings.supabase_publishable_key is None
+
+
 def test_build_settings_is_hermetic_against_ambient_environment(monkeypatch) -> None:
     monkeypatch.setenv("HOST", "127.0.0.1")
     monkeypatch.setenv("PORT", "9090")
