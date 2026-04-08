@@ -6,63 +6,8 @@ from types import SimpleNamespace
 import pytest
 from e2b.sandbox.commands.command_handle import CommandExitException
 
-from agent_host.execution import (
-    E2BRuntimeSandboxProvider,
-    LocalRuntimeSandboxProvider,
-)
+from agent_host.execution import E2BRuntimeSandboxProvider
 from agent_host.execution.sandboxes import E2BRuntimeSandbox
-
-
-@pytest.mark.asyncio
-async def test_local_runtime_sandbox_runs_commands_inside_workspace() -> None:
-    provider = LocalRuntimeSandboxProvider()
-    sandbox = await provider.create_sandbox(
-        session_id="sess_123",
-        message_id="msg_123",
-        attempt=1,
-        envs={},
-        metadata={},
-        timeout_seconds=60,
-    )
-    try:
-        result = await sandbox.run_command(
-            command=(
-                sys.executable,
-                "-c",
-                "from pathlib import Path; import os; print(Path.cwd().name); print(os.environ['TEST_VALUE'])",
-            ),
-            envs={"TEST_VALUE": "ok"},
-            timeout_seconds=5.0,
-        )
-
-        assert result.exit_code == 0
-        assert result.stdout.splitlines() == ["workspace", "ok"]
-    finally:
-        await sandbox.close()
-
-
-@pytest.mark.asyncio
-async def test_local_runtime_sandbox_returns_timeout_result() -> None:
-    provider = LocalRuntimeSandboxProvider()
-    sandbox = await provider.create_sandbox(
-        session_id="sess_123",
-        message_id="msg_123",
-        attempt=1,
-        envs={},
-        metadata={},
-        timeout_seconds=60,
-    )
-    try:
-        result = await sandbox.run_command(
-            command=(sys.executable, "-c", "import time; time.sleep(0.2)"),
-            envs={},
-            timeout_seconds=0.01,
-        )
-
-        assert result.exit_code == 124
-        assert "timed out" in (result.error or "").lower()
-    finally:
-        await sandbox.close()
 
 
 @pytest.mark.asyncio

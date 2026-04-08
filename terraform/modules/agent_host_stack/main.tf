@@ -56,10 +56,7 @@ locals {
     local.temporal_runtime_configured
     && var.temporal_require_api_key
   )
-  e2b_runtime_uses_api_key = (
-    var.runtime_sandbox_backend == "e2b"
-    && var.e2b_api_key != null
-  )
+  e2b_runtime_uses_api_key = var.e2b_api_key != null
 
   required_services = toset([
     "artifactregistry.googleapis.com",
@@ -319,11 +316,6 @@ resource "google_cloud_run_v2_service" "api" {
       env {
         name  = "SOURCE_SNAPSHOT_BUCKET"
         value = google_storage_bucket.app_data.name
-      }
-
-      env {
-        name  = "RUNTIME_SANDBOX_BACKEND"
-        value = var.runtime_sandbox_backend
       }
 
       env {

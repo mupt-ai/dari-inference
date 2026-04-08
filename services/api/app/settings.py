@@ -134,10 +134,6 @@ class Settings(BaseSettings):
             "DARI_TEMPORAL_TASK_QUEUE",
         ),
     )
-    runtime_sandbox_backend: Literal["local", "e2b"] | None = Field(
-        default=None,
-        validation_alias="RUNTIME_SANDBOX_BACKEND",
-    )
     e2b_template: str | None = Field(
         default=None,
         validation_alias="E2B_TEMPLATE",
@@ -149,10 +145,6 @@ class Settings(BaseSettings):
     sandbox_allow_internet_access: bool = Field(
         default=True,
         validation_alias="SANDBOX_ALLOW_INTERNET_ACCESS",
-    )
-    allow_unsafe_local_sandbox: bool = Field(
-        default=False,
-        validation_alias="ALLOW_UNSAFE_LOCAL_SANDBOX",
     )
 
     @field_validator("cors_allow_origins", mode="before")
@@ -247,20 +239,8 @@ class Settings(BaseSettings):
             raise ValueError("FILE_UPLOAD_MAX_SIZE_BYTES must be positive")
         if self.temporal_task_queue is None:
             self.temporal_task_queue = f"dari-sessions-{self.app_env}"
-        if self.runtime_sandbox_backend is None:
-            self.runtime_sandbox_backend = "local" if self.app_env == "test" else "e2b"
         if self.sandbox_timeout_seconds <= 0:
             raise ValueError("SANDBOX_TIMEOUT_SECONDS must be positive")
-        if (
-            self.runtime_sandbox_backend == "local"
-            and self.app_env != "test"
-            and not self.allow_unsafe_local_sandbox
-        ):
-            msg = (
-                "RUNTIME_SANDBOX_BACKEND=local is only allowed in test unless "
-                "ALLOW_UNSAFE_LOCAL_SANDBOX=true is set explicitly."
-            )
-            raise ValueError(msg)
         if (self.temporal_address is None) != (self.temporal_namespace is None):
             msg = "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE must be set together"
             raise ValueError(msg)

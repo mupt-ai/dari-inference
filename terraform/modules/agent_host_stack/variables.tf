@@ -154,12 +154,6 @@ variable "secret_names" {
   type        = list(string)
 }
 
-variable "runtime_sandbox_backend" {
-  description = "Sandbox backend used by the API runtime."
-  type        = string
-  default     = "e2b"
-}
-
 variable "sandbox_timeout_seconds" {
   description = "Default sandbox timeout in seconds."
   type        = number

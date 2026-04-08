@@ -163,32 +163,6 @@ def test_settings_default_temporal_task_queue_tracks_environment() -> None:
     assert settings.temporal_task_queue == "dari-sessions-test"
 
 
-def test_settings_default_runtime_sandbox_backend_tracks_environment() -> None:
-    test_settings = build_settings(app_env="test")
-    dev_settings = build_settings(app_env="dev")
-
-    assert test_settings.runtime_sandbox_backend == "local"
-    assert dev_settings.runtime_sandbox_backend == "e2b"
-
-
-def test_settings_reject_local_sandbox_outside_tests_by_default() -> None:
-    with pytest.raises(ValidationError):
-        build_settings(
-            app_env="dev",
-            runtime_sandbox_backend="local",
-        )
-
-
-def test_settings_allow_local_sandbox_outside_tests_when_explicitly_enabled() -> None:
-    settings = build_settings(
-        app_env="dev",
-        runtime_sandbox_backend="local",
-        allow_unsafe_local_sandbox=True,
-    )
-
-    assert settings.runtime_sandbox_backend == "local"
-
-
 def test_settings_allow_temporal_to_be_unconfigured() -> None:
     settings = Settings(
         app_env="prod",

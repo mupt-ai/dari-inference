@@ -97,7 +97,6 @@ def create_lifespan(settings: Settings):
                 "api_prefix": PUBLIC_API_PREFIX,
                 "file_bucket": settings.file_bucket,
                 "file_upload_max_size_bytes": settings.file_upload_max_size_bytes,
-                "runtime_sandbox_backend": settings.runtime_sandbox_backend,
                 "sandbox_timeout_seconds": settings.sandbox_timeout_seconds,
                 "source_snapshot_store_backend": settings.source_snapshot_store_backend,
                 "source_snapshot_bucket": settings.source_snapshot_bucket,
@@ -133,7 +132,7 @@ def _build_object_store(settings: Settings):
 
 
 def _build_sandbox_provider(settings: Settings):
-    if settings.runtime_sandbox_backend == "local":
+    if settings.app_env == "test":
         return LocalRuntimeSandboxProvider()
     return E2BRuntimeSandboxProvider(
         template=settings.e2b_template,
