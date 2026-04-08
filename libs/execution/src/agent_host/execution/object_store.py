@@ -32,8 +32,23 @@ class StoredObjectMetadata:
     size_bytes: int
 
 
+@dataclass(frozen=True, slots=True)
+class StoredObjectEntry:
+    """One object listed from a storage prefix."""
+
+    object_key: str
+    size_bytes: int
+
+
 class ObjectStore(Protocol):
     """Storage operations required by persisted platform blobs."""
+
+    async def list_objects(
+        self,
+        *,
+        bucket: str,
+        prefix: str,
+    ) -> list[StoredObjectEntry]: ...
 
     async def create_signed_upload(
         self,
@@ -116,6 +131,21 @@ class InMemoryObjectStore:
 
         return StoredObjectMetadata(size_bytes=len(payload))
 
+    async def list_objects(
+        self,
+        *,
+        bucket: str,
+        prefix: str,
+    ) -> list[StoredObjectEntry]:
+        return sorted(
+            [
+                StoredObjectEntry(object_key=object_key, size_bytes=len(payload))
+                for (stored_bucket, object_key), payload in self._objects.items()
+                if stored_bucket == bucket and object_key.startswith(prefix)
+            ],
+            key=lambda entry: entry.object_key,
+        )
+
     async def delete_object(self, *, bucket: str, object_key: str) -> None:
         self._objects.pop((bucket, object_key), None)
 
@@ -194,6 +224,14 @@ class GcsObjectStore:
             bucket,
             object_key,
         )
+
+    async def list_objects(
+        self,
+        *,
+        bucket: str,
+        prefix: str,
+    ) -> list[StoredObjectEntry]:
+        return await asyncio.to_thread(self._list_objects_sync, bucket, prefix)
 
     async def delete_object(self, *, bucket: str, object_key: str) -> None:
         await asyncio.to_thread(self._delete_object_sync, bucket, object_key)
@@ -330,6 +368,16 @@ class GcsObjectStore:
         not_found = self._get_not_found_error()
         with suppress(not_found):
             blob.delete()
+
+    def _list_objects_sync(self, bucket: str, prefix: str) -> list[StoredObjectEntry]:
+        blobs = self._get_client().bucket(bucket).list_blobs(prefix=prefix)
+        return [
+            StoredObjectEntry(
+                object_key=str(blob.name),
+                size_bytes=0 if blob.size is None else int(blob.size),
+            )
+            for blob in blobs
+        ]
 
     def _write_object_sync(
         self,

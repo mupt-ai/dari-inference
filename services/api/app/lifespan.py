@@ -22,8 +22,12 @@ from agent_host.application import (
 )
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
-    GcsSourceSnapshotObjectStore,
-    InMemorySourceSnapshotObjectStore,
+    E2BRuntimeSandboxProvider,
+    GcsObjectStore,
+    InMemoryObjectStore,
+    LocalRuntimeSandboxProvider,
+    ObjectStoreSessionWorkspaceStore,
+    OpenAIAgentsAdapter,
     VersionedMessageProcessor,
 )
 from app.auth import SupabaseJwtVerifier
@@ -72,10 +76,25 @@ def create_lifespan(settings: Settings):
             object_store=object_store,
             max_size_bytes=settings.file_upload_max_size_bytes,
         )
+        sandbox_provider = _build_sandbox_provider(settings)
+        workspace_store = ObjectStoreSessionWorkspaceStore(
+            bucket=settings.session_workspace_bucket,
+            object_store=object_store,
+        )
         app.state.agent_publishing_service = AgentPublishingService()
         app.state.organization_service = OrganizationService()
         app.state.message_service = MessageService()
-        app.state.message_processor = VersionedMessageProcessor(session_factory)
+        app.state.message_processor = VersionedMessageProcessor(
+            session_factory,
+            adapter_factories={
+                "openai-agents": lambda factory: OpenAIAgentsAdapter(
+                    factory,
+                    sandbox_provider=sandbox_provider,
+                    workspace_store=workspace_store,
+                    default_timeout_seconds=settings.sandbox_timeout_seconds,
+                )
+            },
+        )
         app.state.session_service = SessionService()
         logger.info(
             "service.startup",
@@ -84,6 +103,9 @@ def create_lifespan(settings: Settings):
                 "api_prefix": PUBLIC_API_PREFIX,
                 "file_bucket": settings.file_bucket,
                 "file_upload_max_size_bytes": settings.file_upload_max_size_bytes,
+                "runtime_sandbox_backend": settings.runtime_sandbox_backend,
+                "sandbox_timeout_seconds": settings.sandbox_timeout_seconds,
+                "session_workspace_bucket": settings.session_workspace_bucket,
                 "source_snapshot_store_backend": settings.source_snapshot_store_backend,
                 "source_snapshot_bucket": settings.source_snapshot_bucket,
                 "supabase_configured": settings.supabase_configured,
@@ -109,9 +131,19 @@ def _build_engine(settings: Settings) -> AsyncEngine:
 
 def _build_object_store(settings: Settings):
     if settings.source_snapshot_store_backend == "memory":
-        return InMemorySourceSnapshotObjectStore()
-    return GcsSourceSnapshotObjectStore(
+        return InMemoryObjectStore()
+    return GcsObjectStore(
         upload_url_ttl=timedelta(
             seconds=settings.source_snapshot_upload_url_ttl_seconds
         )
+    )
+
+
+def _build_sandbox_provider(settings: Settings):
+    if settings.runtime_sandbox_backend == "local":
+        return LocalRuntimeSandboxProvider()
+    return E2BRuntimeSandboxProvider(
+        template=settings.e2b_template,
+        timeout_seconds=settings.sandbox_timeout_seconds,
+        allow_internet_access=settings.sandbox_allow_internet_access,
     )

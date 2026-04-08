@@ -115,6 +115,13 @@ variable "temporal_api_key" {
   sensitive   = true
 }
 
+variable "e2b_api_key" {
+  description = "E2B API key made available to sandbox-backed runtime execution."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
 variable "temporal_require_api_key" {
   description = "Whether runtime services should wait for a Temporal API key before enabling Temporal."
   type        = bool
@@ -145,4 +152,28 @@ variable "vpc_connector_cidr" {
 variable "secret_names" {
   description = "Secret Manager secret container names to create."
   type        = list(string)
+}
+
+variable "runtime_sandbox_backend" {
+  description = "Sandbox backend used by the API runtime."
+  type        = string
+  default     = "e2b"
+}
+
+variable "sandbox_timeout_seconds" {
+  description = "Default sandbox timeout in seconds."
+  type        = number
+  default     = 1800
+}
+
+variable "sandbox_allow_internet_access" {
+  description = "Whether runtime sandboxes may access the public internet."
+  type        = bool
+  default     = true
+}
+
+variable "e2b_template" {
+  description = "Optional E2B template name for runtime sandboxes."
+  type        = string
+  default     = null
 }
