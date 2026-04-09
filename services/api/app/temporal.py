@@ -4,15 +4,19 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
 from temporalio.client import Client
 from temporalio.exceptions import WorkflowAlreadyStartedError
 
 from agent_host.application import (
+    MessageProcessingResult,
+    MessageService,
     SESSION_WORKFLOW_NAME,
     SESSION_WORKFLOW_WAKE_SIGNAL,
 )
 from agent_host.contracts import SessionWorkflowInput, SessionWorkflowWakeSignal
-from agent_host.execution import connect_temporal_client
+from agent_host.execution import VersionedMessageProcessor, connect_temporal_client
 from app.settings import Settings
 
 
@@ -132,3 +136,48 @@ async def start_or_signal_session_workflow(
         SESSION_WORKFLOW_WAKE_SIGNAL,
         SessionWorkflowWakeSignal(trigger=trigger),
     )
+
+
+def build_in_memory_session_signal_handler(
+    *,
+    session_factory: async_sessionmaker[AsyncSession],
+    message_service: MessageService,
+    processor: VersionedMessageProcessor,
+) -> Callable[[str, str, object], Awaitable[None]]:
+    """Build the test-only in-memory session workflow signal handler."""
+
+    async def handle_signal(
+        session_id: str,
+        signal_name: str,
+        signal_arg: object,
+    ) -> None:
+        del signal_arg
+        if signal_name != SESSION_WORKFLOW_WAKE_SIGNAL:
+            return
+
+        while True:
+            async with session_factory() as session:
+                message = await message_service.start_next_queued_message(
+                    session,
+                    session_id=session_id,
+                )
+            if message is None:
+                return
+
+            try:
+                result = await processor(message)
+            except Exception as exc:  # pragma: no cover - defensive fallback
+                result = MessageProcessingResult(
+                    status="failed",
+                    output={"error": {"message": str(exc)}},
+                )
+
+            async with session_factory() as session:
+                await message_service.complete_processed_message(
+                    session,
+                    session_id=session_id,
+                    message_id=message.id,
+                    result=result,
+                )
+
+    return handle_signal

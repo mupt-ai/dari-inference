@@ -15,10 +15,8 @@ from sqlalchemy.pool import StaticPool
 from agent_host.application import (
     AgentPublishingService,
     FileService,
-    MessageProcessingResult,
     MessageService,
     OrganizationCredentialService,
-    SESSION_WORKFLOW_WAKE_SIGNAL,
     OrganizationService,
     SessionService,
     SourceSnapshotService,
@@ -41,6 +39,7 @@ from app.settings import Settings
 from app.temporal import (
     DisabledTemporalClient,
     InMemoryTemporalClient,
+    build_in_memory_session_signal_handler,
     create_temporal_client,
 )
 
@@ -110,7 +109,11 @@ def create_lifespan(settings: Settings):
         app.state.session_service = SessionService()
         if isinstance(temporal_client, InMemoryTemporalClient):
             temporal_client.set_signal_handler(
-                _build_in_memory_signal_handler(app, session_factory)
+                build_in_memory_session_signal_handler(
+                    session_factory=session_factory,
+                    message_service=app.state.message_service,
+                    processor=app.state.message_processor,
+                )
             )
         logger.info(
             "service.startup",
@@ -135,48 +138,6 @@ def create_lifespan(settings: Settings):
         logger.info("service.shutdown", extra={"app_env": settings.app_env})
 
     return lifespan
-
-
-def _build_in_memory_signal_handler(
-    app: FastAPI,
-    session_factory,
-):
-    async def handle_signal(
-        workflow_id: str, signal_name: str, signal_arg: object
-    ) -> None:
-        del signal_arg
-        if signal_name != SESSION_WORKFLOW_WAKE_SIGNAL:
-            return
-        session_id = workflow_id
-        message_service: MessageService = app.state.message_service
-        processor: VersionedMessageProcessor = app.state.message_processor
-
-        while True:
-            async with session_factory() as session:
-                message = await message_service.start_next_queued_message(
-                    session,
-                    session_id=session_id,
-                )
-            if message is None:
-                return
-
-            try:
-                result = await processor(message)
-            except Exception as exc:  # pragma: no cover - defensive fallback
-                result = MessageProcessingResult(
-                    status="failed",
-                    output={"error": {"message": str(exc)}},
-                )
-
-            async with session_factory() as session:
-                await message_service.complete_processed_message(
-                    session,
-                    session_id=session_id,
-                    message_id=message.id,
-                    result=result,
-                )
-
-    return handle_signal
 
 
 def _build_engine(settings: Settings) -> AsyncEngine:
