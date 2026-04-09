@@ -14,12 +14,6 @@ uv run pytest tests
 bash scripts/run_db_migration_checks.sh
 
 (
-  cd services/cli
-  uv sync --group dev --frozen
-  uv run pytest tests -q
-)
-
-(
   cd services/api
   uv sync --group dev --frozen
   uv run pytest -q

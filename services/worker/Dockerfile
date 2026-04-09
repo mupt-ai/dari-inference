@@ -11,7 +11,6 @@ RUN groupadd --system app && useradd --system --gid app --home-dir /app app \
 
 COPY pyproject.toml uv.lock README.md ./
 COPY libs ./libs
-COPY services/cli/dari_cli ./services/cli/dari_cli
 COPY services/worker/pyproject.toml ./services/worker/pyproject.toml
 COPY services/worker/uv.lock ./services/worker/uv.lock
 

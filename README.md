@@ -21,6 +21,7 @@ Language support by harness:
 - TypeScript only: OpenCode, Pi
 
 Full docs live at `https://docs.dari.dev`.
+The public CLI source lives in [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli).
 
 Minimal checked-in example repos live in [`examples/`](examples/) and cover the
 current supported SDK and language combinations.
@@ -208,11 +209,12 @@ the CLI or management API. The manifest never carries secret values.
 
 ## Repository
 
-This repository is the planning and implementation home for Dari. It contains the
-service code (`services/api`, `services/worker`, and the standalone
-`services/cli` package), shared libraries under `libs/`, the docs source in
-[`docs/`](docs/), and the Terraform configuration under [`terraform/`](terraform/).
-Planning and implementation tracking live in Linear.
+This repository is the planning and implementation home for the Dari platform.
+It contains the service code (`services/api` and `services/worker`), shared
+libraries under `libs/`, and the Terraform configuration under
+[`terraform/`](terraform/). The public `dari` CLI is maintained separately in
+[`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli). Planning and
+implementation tracking live in Linear.
 
 ## Local quality checks
 
@@ -229,15 +231,9 @@ Run the shared-library checks from the repo root:
 uv run pytest tests
 ```
 
-Run CLI tests and packaging checks from [`services/cli/`](services/cli/) so the
-standalone `dari-cli` package stays decoupled from the root shared package:
-
-```bash
-cd services/cli
-uv sync --group dev --frozen
-uv run pytest
-uv build
-```
+The CLI has its own repository, test suite, and release flow. Run CLI checks
+from [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli), not from this
+monorepo.
 
 You need to run `uv run pre-commit install` in each local checkout or git
 worktree where you plan to commit or push. Without it, the local `pre-commit`
