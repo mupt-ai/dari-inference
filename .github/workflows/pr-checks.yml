@@ -193,7 +193,7 @@ jobs:
       - name: Terraform plan
         if: steps.backend.outputs.exists == 'true'
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform plan -no-color -out=tfplan
+        run: terraform plan -refresh=false -no-color -out=tfplan
 
       - name: Render plan output
         if: steps.backend.outputs.exists == 'true'

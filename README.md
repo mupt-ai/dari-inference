@@ -247,8 +247,9 @@ GitHub Actions now uses three canonical workflows:
 - `Deploy Dev` runs on pushes to `main` for deploy-relevant changes. It executes
   the full environment sequence: tests, Terraform apply, DB migrations, deploy,
   and verification.
-- `Deploy Prod` runs when a `v*` tag is pushed for a commit already on `main`.
-  It runs the same full deploy sequence against `prod`.
+- `Deploy Prod` runs when a non-draft, non-prerelease GitHub release is
+  published for a tag that points at a commit already on `main`. It runs the
+  same full deploy sequence against `prod`.
 
 The shared predeploy test suite used by both `PR Checks` and the deploy
 workflows is available locally as:
