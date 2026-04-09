@@ -94,7 +94,13 @@ After bootstrap and GitHub environment setup, the normal workflow is:
 - open a PR to run `PR Checks` and see Terraform plans for both envs when
   Terraform or workflow files changed
 - merge to `main` to run `Deploy Dev`
-- push a `v*` tag for a commit on `main` to run `Deploy Prod`
+- publish a non-draft, non-prerelease GitHub release for a tag on a commit from
+  `main` to run `Deploy Prod`
+
+If a stack change adds new permissions for the GitHub Actions Terraform
+deployer, apply the matching `terraform/bootstrap/<env>` change before rerunning
+the environment deploy. The reusable deploy workflow now fails early when the
+required KMS bootstrap role is missing.
 
 Terraform provisions database infrastructure, but it does not run Alembic
 schema migrations. Treat schema upgrades as a separate application operation.
@@ -172,8 +178,9 @@ used for both environments if that key has the required permissions.
 - `Deploy Dev` runs on pushes to `main` for deploy-relevant changes and performs
   the full sequence for `dev`: tests, Terraform apply, migration image build,
   migration job execution, runtime deploy, and verification.
-- `Deploy Prod` runs on `v*` tag pushes for commits already on `main` and runs
-  the same full sequence against `prod`.
+- `Deploy Prod` runs when a non-draft, non-prerelease GitHub release is
+  published for a tag on a commit already on `main`, and runs the same full
+  sequence against `prod`.
 - Terraform continues to own the API service, worker pool, and migration job
   infrastructure, while runtime image rollouts for the API service and worker
   pool use `gcloud` deploy/update commands because Terraform intentionally

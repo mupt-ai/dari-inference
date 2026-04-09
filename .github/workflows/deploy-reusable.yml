@@ -136,6 +136,21 @@ jobs:
         with:
           project_id: ${{ env.GCP_PROJECT_ID }}
 
+      - name: Verify bootstrap IAM for KMS-managed Terraform
+        env:
+          TERRAFORM_DEPLOYER_SERVICE_ACCOUNT: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+        run: |
+          if gcloud projects get-iam-policy "${GCP_PROJECT_ID}" \
+            --flatten="bindings[].members" \
+            --filter="bindings.role=roles/cloudkms.admin AND bindings.members=serviceAccount:${TERRAFORM_DEPLOYER_SERVICE_ACCOUNT}" \
+            --format="value(bindings.role)" \
+            | grep -qx "roles/cloudkms.admin"; then
+            exit 0
+          fi
+
+          echo "::error title=Bootstrap apply required::${TERRAFORM_DEPLOYER_SERVICE_ACCOUNT} is missing roles/cloudkms.admin. Apply terraform/bootstrap/${{ inputs.target_environment }} before rerunning this deploy."
+          exit 1
+
       - name: Terraform init
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: terraform init
@@ -153,7 +168,7 @@ jobs:
 
       - name: Terraform apply
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform apply -auto-approve
+        run: terraform apply -refresh=false -auto-approve
 
   apply-db-migrations:
     name: apply-db-migrations
@@ -222,7 +237,7 @@ jobs:
 
       - name: Apply migration image
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform apply -auto-approve -var="db_migration_image=${{ steps.image.outputs.db_migration_image }}"
+        run: terraform apply -refresh=false -auto-approve -var="db_migration_image=${{ steps.image.outputs.db_migration_image }}"
 
       - name: Execute migration job
         run: gcloud run jobs execute "${DB_MIGRATION_JOB_NAME}" --region "${GCP_REGION}" --wait
