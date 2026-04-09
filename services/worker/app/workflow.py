@@ -10,16 +10,23 @@ DEFAULT_IDLE_TIMEOUT_SECONDS = 1800
 ACTIVITY_TIMEOUT = timedelta(seconds=30)
 
 with workflow.unsafe.imports_passed_through():
-    from agent_host.contracts import (
-        CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
-        ClaimedQueuedMessage,
-        COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
-        PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
-        RUN_TURN_STUB_ACTIVITY_NAME,
+    from agent_host.application import (
         SESSION_WORKFLOW_NAME,
+        SESSION_WORKFLOW_SHUTDOWN_SIGNAL,
+        SESSION_WORKFLOW_STATE_QUERY,
+        SESSION_WORKFLOW_WAKE_SIGNAL,
+    )
+    from agent_host.contracts import (
+        ClaimedQueuedMessage,
         SessionWorkflowInput,
         SessionWorkflowState,
         SessionWorkflowWakeSignal,
+    )
+    from app.activity_names import (
+        CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+        COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+        PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+        RUN_TURN_STUB_ACTIVITY_NAME,
     )
 
 
@@ -34,18 +41,18 @@ class SessionWorkflow:
         self._current_message_id: str | None = None
         self._processed_message_count = 0
 
-    @workflow.signal
+    @workflow.signal(name=SESSION_WORKFLOW_WAKE_SIGNAL)
     def wake(self, signal: SessionWorkflowWakeSignal) -> None:
         """Record that new work has arrived for this workflow."""
         del signal
         self._wake_count += 1
 
-    @workflow.signal
+    @workflow.signal(name=SESSION_WORKFLOW_SHUTDOWN_SIGNAL)
     def shutdown(self) -> None:
         """Terminate the workflow immediately after the current task boundary."""
         self._shutdown_requested = True
 
-    @workflow.query
+    @workflow.query(name=SESSION_WORKFLOW_STATE_QUERY)
     def get_state(self) -> SessionWorkflowState:
         """Expose current workflow state for tests and observability."""
         return SessionWorkflowState(

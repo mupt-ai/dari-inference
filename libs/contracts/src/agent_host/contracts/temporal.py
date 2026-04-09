@@ -5,12 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-SESSION_WORKFLOW_NAME = "session_workflow"
 SessionWorkflowTrigger = Literal["message_enqueued", "resume", "manual"]
-CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME = "claim_next_queued_message"
-PREPARE_SESSION_EXECUTION_ACTIVITY_NAME = "prepare_session_execution"
-RUN_TURN_STUB_ACTIVITY_NAME = "run_turn_stub"
-COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME = "complete_processed_message"
 SessionTurnStatus = Literal["completed", "failed"]
 
 
@@ -65,8 +60,3 @@ class SessionTurnResult:
 
     status: SessionTurnStatus
     output: dict[str, object] | None = None
-
-
-def build_session_workflow_id(session_id: str) -> str:
-    """Return the canonical workflow ID for one session."""
-    return f"session:{session_id}"

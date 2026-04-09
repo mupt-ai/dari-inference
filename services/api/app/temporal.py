@@ -7,12 +7,12 @@ from collections.abc import Awaitable, Callable
 from temporalio.client import Client
 from temporalio.exceptions import WorkflowAlreadyStartedError
 
-from agent_host.contracts import (
+from agent_host.application import (
     SESSION_WORKFLOW_NAME,
-    SessionWorkflowInput,
-    SessionWorkflowWakeSignal,
+    SESSION_WORKFLOW_WAKE_SIGNAL,
     build_session_workflow_id,
 )
+from agent_host.contracts import SessionWorkflowInput, SessionWorkflowWakeSignal
 from agent_host.execution import connect_temporal_client
 from app.settings import Settings
 
@@ -129,4 +129,7 @@ async def start_or_signal_session_workflow(
         pass
 
     handle = client.get_workflow_handle(workflow_id)
-    await handle.signal("wake", SessionWorkflowWakeSignal(trigger=trigger))
+    await handle.signal(
+        SESSION_WORKFLOW_WAKE_SIGNAL,
+        SessionWorkflowWakeSignal(trigger=trigger),
+    )

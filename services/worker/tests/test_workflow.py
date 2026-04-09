@@ -5,18 +5,20 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 import app.workflow as workflow_module
+from agent_host.application import build_session_workflow_id
 from agent_host.contracts import (
-    CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
     ClaimedQueuedMessage,
-    COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
-    PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
-    RUN_TURN_STUB_ACTIVITY_NAME,
     PreparedSessionExecution,
     SessionTurnResult,
     SessionWorkflowInput,
     SessionWorkflowState,
     SessionWorkflowWakeSignal,
-    build_session_workflow_id,
+)
+from app.activity_names import (
+    CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+    COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+    PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+    RUN_TURN_STUB_ACTIVITY_NAME,
 )
 
 

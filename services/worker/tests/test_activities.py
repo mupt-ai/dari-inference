@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from agent_host.application import MessageService
+from agent_host.application import SessionExecutionService
 from agent_host.contracts import SessionTurnResult
 from agent_host.db import (
     Agent,
@@ -130,8 +130,7 @@ def _build_activities(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> SessionWorkflowActivities:
     return SessionWorkflowActivities(
-        session_factory,
-        message_service=MessageService(),
+        execution_service=SessionExecutionService(session_factory),
     )
 
 
