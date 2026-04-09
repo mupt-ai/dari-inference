@@ -5,7 +5,7 @@ This repository is the planning and implementation home for Agent Host.
 ## Repo Context
 
 - Product name: `Agent Host`
-- CLI name: `dari`
+- CLI name: `dari` (maintained in a separate public repo)
 - Primary deploy model: CLI-first source deploys
 - Current infra target: Google Cloud
 - Environments: `dev` and `prod`
@@ -21,10 +21,6 @@ This repository is the planning and implementation home for Agent Host.
   - the background execution service
   - owns Temporal workflows and activities
   - should run session/message orchestration and sandbox-backed execution
-- `services/cli`
-  - the `dari` CLI
-  - owns manifest parsing, source packaging, and publish/deploy client flows
-  - should remain publishable as a standalone package and OSS-friendly
 
 - `libs/application`
   - shared use-case layer called by both `api` and `worker`
@@ -51,7 +47,7 @@ This repository is the planning and implementation home for Agent Host.
 - Keep provider-specific runtime code out of `api` and `worker`. It belongs in `libs/execution`.
 - Keep the public API provider-neutral even when the execution layer supports multiple SDK adapters.
 - Do not define reusable public API request/response models inline in `services/api/.../views.py`. Put them in `libs/contracts`. Route modules may keep only route-local HTTP translation or validation helpers.
-- Keep `services/cli` standalone. Do not make the CLI depend on `agent_host.*` packages that drag in server/runtime/platform concerns. If the CLI needs a shared helper or schema, extract a small CLI-safe package or duplicate the wire shape deliberately instead of coupling it to the monorepo internals.
+- The public `dari` CLI lives in a separate repo. Do not reintroduce the CLI into this monorepo or make API/worker images, tests, or local workflows depend on a sibling CLI checkout.
 
 ## Working Rules
 
@@ -59,7 +55,7 @@ This repository is the planning and implementation home for Agent Host.
 - Do not revert unrelated user changes.
 - Treat `README.md` as the external product description and Linear as the internal implementation plan.
 - For application settings and environment variables, define exactly one canonical variable name per setting. Do not add alias env vars or `AliasChoices(...)` compatibility shims unless the task explicitly requires a migration path.
-- When a public API wire shape is used by more than one component, prefer a shared schema in `libs/contracts`. When a shape is only consumed by the standalone CLI, prefer keeping it inside `services/cli` unless and until there is a truly standalone shared package for it.
+- When a public API wire shape is used by more than one component, prefer a shared schema in `libs/contracts`. When a shape is only consumed by the standalone CLI, prefer keeping it in the CLI repo unless and until there is a truly standalone shared package for it.
 - Generate new Alembic revisions with `uv run alembic -c libs/db/alembic.ini revision --autogenerate`. Do not hand-write new migrations from scratch or copy old revision files as templates. If the generated migration is wrong, fix the SQLAlchemy metadata and regenerate. Only make minimal non-structural cleanup to the generated file afterward, such as import order or formatting required by repo lint rules.
 - When adding a durable resource that will later be referenced by public ID, persist ownership metadata on the resource at creation time so later read/materialization flows can enforce principal boundaries.
 - Keep user-visible filenames and paths separate from internal storage keys. Normalize user-supplied names at ingress, and store provider-specific object locations as internal metadata rather than exposing them through the public API.
