@@ -24,10 +24,10 @@ class SessionExecutionService:
         self,
         session_factory: async_sessionmaker[AsyncSession],
         *,
-        message_service: MessageService | None = None,
+        message_service: MessageService,
     ) -> None:
         self._session_factory = session_factory
-        self._message_service = message_service or MessageService()
+        self._message_service = message_service
 
     async def claim_next_queued_message(
         self,

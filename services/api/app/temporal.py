@@ -10,7 +10,6 @@ from temporalio.exceptions import WorkflowAlreadyStartedError
 from agent_host.application import (
     SESSION_WORKFLOW_NAME,
     SESSION_WORKFLOW_WAKE_SIGNAL,
-    build_session_workflow_id,
 )
 from agent_host.contracts import SessionWorkflowInput, SessionWorkflowWakeSignal
 from agent_host.execution import connect_temporal_client
@@ -117,7 +116,7 @@ async def start_or_signal_session_workflow(
 ) -> None:
     """Ensure a per-session workflow exists and is woken for new work."""
     require_temporal_client(client)
-    workflow_id = build_session_workflow_id(session_id)
+    workflow_id = session_id
     try:
         await client.start_workflow(
             SESSION_WORKFLOW_NAME,

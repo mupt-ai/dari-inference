@@ -6,7 +6,7 @@ import logging
 
 from temporalio.worker import Worker
 
-from agent_host.application import SessionExecutionService
+from agent_host.application import MessageService, SessionExecutionService
 from agent_host.db import build_async_engine, build_async_session_factory
 from agent_host.execution import connect_temporal_client
 from app.activities import SessionWorkflowActivities
@@ -37,7 +37,10 @@ async def main(settings: Settings | None = None) -> None:
 
     engine = build_async_engine()
     session_factory = build_async_session_factory(engine)
-    execution_service = SessionExecutionService(session_factory)
+    execution_service = SessionExecutionService(
+        session_factory,
+        message_service=MessageService(),
+    )
     activities = SessionWorkflowActivities(
         execution_service=execution_service,
     )

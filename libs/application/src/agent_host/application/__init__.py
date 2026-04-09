@@ -40,7 +40,6 @@ from .session_workflow import (
     SESSION_WORKFLOW_SHUTDOWN_SIGNAL,
     SESSION_WORKFLOW_STATE_QUERY,
     SESSION_WORKFLOW_WAKE_SIGNAL,
-    build_session_workflow_id,
 )
 from .source_snapshots import (
     SourceSnapshotService,
@@ -88,7 +87,6 @@ __all__ = [
     "SourceSnapshotNotFoundError",
     "SourceSnapshotNotReadyError",
     "SourceSnapshotService",
-    "build_session_workflow_id",
     "build_create_source_snapshot_request",
     "normalize_environment_variable_name",
 ]

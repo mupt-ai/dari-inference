@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 import app.workflow as workflow_module
-from agent_host.application import build_session_workflow_id
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     PreparedSessionExecution,
@@ -285,11 +284,6 @@ async def test_session_workflow_shutdown_signal_exits_immediately() -> None:
         )
 
     assert result == "shutdown"
-
-
-def test_build_session_workflow_id_is_deterministic() -> None:
-    assert build_session_workflow_id("sess_123") == "sess_123"
-
 
 def test_session_workflow_query_exposes_current_state() -> None:
     workflow_instance = workflow_module.SessionWorkflow()
