@@ -288,7 +288,7 @@ async def test_session_workflow_shutdown_signal_exits_immediately() -> None:
 
 
 def test_build_session_workflow_id_is_deterministic() -> None:
-    assert build_session_workflow_id("sess_123") == "session:sess_123"
+    assert build_session_workflow_id("sess_123") == "sess_123"
 
 
 def test_session_workflow_query_exposes_current_state() -> None:

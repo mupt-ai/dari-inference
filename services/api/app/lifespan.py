@@ -22,7 +22,6 @@ from agent_host.application import (
     OrganizationService,
     SessionService,
     SourceSnapshotService,
-    parse_session_workflow_id,
 )
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
@@ -148,7 +147,7 @@ def _build_in_memory_signal_handler(
         del signal_arg
         if signal_name != SESSION_WORKFLOW_WAKE_SIGNAL:
             return
-        session_id = parse_session_workflow_id(workflow_id)
+        session_id = workflow_id
         message_service: MessageService = app.state.message_service
         processor: VersionedMessageProcessor = app.state.message_processor
 

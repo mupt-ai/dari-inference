@@ -88,9 +88,9 @@ async def test_start_or_signal_session_workflow_starts_missing_workflow() -> Non
 
     client.start_workflow.assert_awaited_once()
     _, kwargs = client.start_workflow.await_args
-    assert kwargs["id"] == "session:sess_123"
+    assert kwargs["id"] == "sess_123"
     assert kwargs["task_queue"] == "dari-sessions-test"
-    client.get_workflow_handle.assert_called_once_with("session:sess_123")
+    client.get_workflow_handle.assert_called_once_with("sess_123")
     handle.signal.assert_awaited_once()
 
 
@@ -99,9 +99,7 @@ async def test_start_or_signal_session_workflow_signals_existing_workflow() -> N
     handle = SimpleNamespace(signal=AsyncMock())
     client = SimpleNamespace(
         start_workflow=AsyncMock(
-            side_effect=WorkflowAlreadyStartedError(
-                "session:sess_123", "session_workflow"
-            )
+            side_effect=WorkflowAlreadyStartedError("sess_123", "session_workflow")
         ),
         get_workflow_handle=Mock(return_value=handle),
     )
@@ -113,7 +111,7 @@ async def test_start_or_signal_session_workflow_signals_existing_workflow() -> N
         session_id="sess_123",
     )
 
-    client.get_workflow_handle.assert_called_once_with("session:sess_123")
+    client.get_workflow_handle.assert_called_once_with("sess_123")
     handle.signal.assert_awaited_once()
 
 
