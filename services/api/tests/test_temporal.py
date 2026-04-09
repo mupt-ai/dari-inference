@@ -24,7 +24,8 @@ def test_api_startup_uses_in_memory_temporal_client_in_tests() -> None:
 def test_api_startup_connects_temporal_client_when_configured(monkeypatch) -> None:
     connected_client = SimpleNamespace(name="temporal-client")
 
-    async def fake_create_temporal_client(settings):  # noqa: ANN001
+    async def fake_create_temporal_client(settings, **kwargs):  # noqa: ANN001
+        del kwargs
         assert settings.temporal_address == "temporal.example:7233"
         assert settings.temporal_namespace == "agents"
         return connected_client
@@ -42,7 +43,8 @@ def test_api_startup_connects_temporal_client_when_configured(monkeypatch) -> No
 
 
 def test_api_startup_fails_when_temporal_connection_fails(monkeypatch) -> None:
-    async def fake_create_temporal_client(settings):  # noqa: ANN001
+    async def fake_create_temporal_client(settings, **kwargs):  # noqa: ANN001
+        del settings, kwargs
         raise RuntimeError("temporal unavailable")
 
     monkeypatch.setattr(

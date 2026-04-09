@@ -88,10 +88,17 @@ class InMemoryTemporalClient:
 TemporalClientLike = Client | InMemoryTemporalClient | DisabledTemporalClient
 
 
-async def create_temporal_client(settings: Settings) -> TemporalClientLike:
+async def create_temporal_client(
+    settings: Settings,
+    *,
+    in_memory_signal_handler: Callable[[str, str, object], Awaitable[None]]
+    | None = None,
+) -> TemporalClientLike:
     """Create a Temporal client for the configured environment."""
     if settings.app_env == "test":
-        return InMemoryTemporalClient()
+        client = InMemoryTemporalClient()
+        client.set_signal_handler(in_memory_signal_handler)
+        return client
     if not settings.temporal_configured:
         return DisabledTemporalClient()
     assert settings.temporal_address is not None

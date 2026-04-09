@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -38,7 +39,6 @@ from app.constants import PUBLIC_API_PREFIX
 from app.settings import Settings
 from app.temporal import (
     DisabledTemporalClient,
-    InMemoryTemporalClient,
     build_in_memory_session_signal_handler,
     create_temporal_client,
 )
@@ -60,7 +60,30 @@ def create_lifespan(settings: Settings):
             async with engine.begin() as connection:
                 await connection.run_sync(metadata.create_all)
 
-        temporal_client = await create_temporal_client(settings)
+        sandbox_provider = _build_sandbox_provider(settings)
+        message_service = MessageService()
+        message_processor = VersionedMessageProcessor(
+            session_factory,
+            adapter_factories={
+                "openai-agents": lambda factory: OpenAIAgentsAdapter(
+                    factory,
+                    sandbox_provider=sandbox_provider,
+                    default_timeout_seconds=settings.sandbox_timeout_seconds,
+                )
+            },
+            runtime_environment_resolver=SessionRuntimeEnvironmentResolver(
+                session_factory,
+                cipher=credential_cipher,
+            ),
+        )
+        temporal_client = await create_temporal_client(
+            settings,
+            in_memory_signal_handler=build_in_memory_session_signal_handler(
+                session_factory=session_factory,
+                message_service=message_service,
+                processor=message_processor,
+            ),
+        )
         if isinstance(temporal_client, DisabledTemporalClient):
             logger.warning(
                 "service.temporal_disabled",
@@ -85,36 +108,14 @@ def create_lifespan(settings: Settings):
             object_store=object_store,
             max_size_bytes=settings.file_upload_max_size_bytes,
         )
-        sandbox_provider = _build_sandbox_provider(settings)
         app.state.agent_publishing_service = AgentPublishingService()
         app.state.organization_service = OrganizationService()
         app.state.organization_credential_service = OrganizationCredentialService(
             cipher=credential_cipher
         )
-        app.state.message_service = MessageService()
-        app.state.message_processor = VersionedMessageProcessor(
-            session_factory,
-            adapter_factories={
-                "openai-agents": lambda factory: OpenAIAgentsAdapter(
-                    factory,
-                    sandbox_provider=sandbox_provider,
-                    default_timeout_seconds=settings.sandbox_timeout_seconds,
-                )
-            },
-            runtime_environment_resolver=SessionRuntimeEnvironmentResolver(
-                session_factory,
-                cipher=credential_cipher,
-            ),
-        )
+        app.state.message_service = message_service
+        app.state.message_processor = message_processor
         app.state.session_service = SessionService()
-        if isinstance(temporal_client, InMemoryTemporalClient):
-            temporal_client.set_signal_handler(
-                build_in_memory_session_signal_handler(
-                    session_factory=session_factory,
-                    message_service=app.state.message_service,
-                    processor=app.state.message_processor,
-                )
-            )
         logger.info(
             "service.startup",
             extra={
@@ -135,6 +136,8 @@ def create_lifespan(settings: Settings):
         )
         yield
         await engine.dispose()
+        if settings.app_env == "test":
+            await asyncio.sleep(0)
         logger.info("service.shutdown", extra={"app_env": settings.app_env})
 
     return lifespan

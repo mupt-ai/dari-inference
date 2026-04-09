@@ -244,7 +244,8 @@ def test_send_session_events_returns_202_when_temporal_wakeup_fails_after_append
 def test_send_session_events_returns_503_when_temporal_is_not_configured(
     monkeypatch,
 ) -> None:
-    async def fake_create_temporal_client(settings):  # noqa: ANN001
+    async def fake_create_temporal_client(settings, **kwargs):  # noqa: ANN001
+        del settings, kwargs
         return DisabledTemporalClient()
 
     monkeypatch.setattr(
