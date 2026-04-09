@@ -4,16 +4,19 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
 from temporalio.client import Client
 from temporalio.exceptions import WorkflowAlreadyStartedError
 
-from agent_host.contracts import (
+from agent_host.application import (
+    MessageProcessingResult,
+    MessageService,
     SESSION_WORKFLOW_NAME,
-    SessionWorkflowInput,
-    SessionWorkflowWakeSignal,
-    build_session_workflow_id,
+    SESSION_WORKFLOW_WAKE_SIGNAL,
 )
-from agent_host.execution import connect_temporal_client
+from agent_host.contracts import SessionWorkflowInput, SessionWorkflowWakeSignal
+from agent_host.execution import VersionedMessageProcessor, connect_temporal_client
 from app.settings import Settings
 
 
@@ -85,10 +88,17 @@ class InMemoryTemporalClient:
 TemporalClientLike = Client | InMemoryTemporalClient | DisabledTemporalClient
 
 
-async def create_temporal_client(settings: Settings) -> TemporalClientLike:
+async def create_temporal_client(
+    settings: Settings,
+    *,
+    in_memory_signal_handler: Callable[[str, str, object], Awaitable[None]]
+    | None = None,
+) -> TemporalClientLike:
     """Create a Temporal client for the configured environment."""
     if settings.app_env == "test":
-        return InMemoryTemporalClient()
+        client = InMemoryTemporalClient()
+        client.set_signal_handler(in_memory_signal_handler)
+        return client
     if not settings.temporal_configured:
         return DisabledTemporalClient()
     assert settings.temporal_address is not None
@@ -117,7 +127,7 @@ async def start_or_signal_session_workflow(
 ) -> None:
     """Ensure a per-session workflow exists and is woken for new work."""
     require_temporal_client(client)
-    workflow_id = build_session_workflow_id(session_id)
+    workflow_id = session_id
     try:
         await client.start_workflow(
             SESSION_WORKFLOW_NAME,
@@ -129,4 +139,52 @@ async def start_or_signal_session_workflow(
         pass
 
     handle = client.get_workflow_handle(workflow_id)
-    await handle.signal("wake", SessionWorkflowWakeSignal(trigger=trigger))
+    await handle.signal(
+        SESSION_WORKFLOW_WAKE_SIGNAL,
+        SessionWorkflowWakeSignal(trigger=trigger),
+    )
+
+
+def build_in_memory_session_signal_handler(
+    *,
+    session_factory: async_sessionmaker[AsyncSession],
+    message_service: MessageService,
+    processor: VersionedMessageProcessor,
+) -> Callable[[str, str, object], Awaitable[None]]:
+    """Build the test-only in-memory session workflow signal handler."""
+
+    async def handle_signal(
+        session_id: str,
+        signal_name: str,
+        signal_arg: object,
+    ) -> None:
+        del signal_arg
+        if signal_name != SESSION_WORKFLOW_WAKE_SIGNAL:
+            return
+
+        while True:
+            async with session_factory() as session:
+                message = await message_service.start_next_queued_message(
+                    session,
+                    session_id=session_id,
+                )
+            if message is None:
+                return
+
+            try:
+                result = await processor(message)
+            except Exception as exc:  # pragma: no cover - defensive fallback
+                result = MessageProcessingResult(
+                    status="failed",
+                    output={"error": {"message": str(exc)}},
+                )
+
+            async with session_factory() as session:
+                await message_service.complete_processed_message(
+                    session,
+                    session_id=session_id,
+                    message_id=message.id,
+                    result=result,
+                )
+
+    return handle_signal

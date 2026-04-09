@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
 
 from agent_host.domain import MessageStatus
 
@@ -16,11 +15,11 @@ class MessageResponse:
     id: str
     session_id: str
     sequence_number: int
-    parts: list[dict[str, Any]]
-    metadata: dict[str, Any] | None
+    parts: list[dict[str, object]]
+    metadata: dict[str, object] | None
     status: MessageStatus
     attempt: int
-    output: dict[str, Any] | None
+    output: dict[str, object] | None
     created_at: datetime
     completed_at: datetime | None
 
@@ -34,5 +33,5 @@ class MessageEventRecord:
     session_id: str
     sequence_number: int
     event_type: str
-    data: dict[str, Any]
+    data: dict[str, object]
     created_at: datetime

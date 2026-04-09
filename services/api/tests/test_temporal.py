@@ -24,7 +24,8 @@ def test_api_startup_uses_in_memory_temporal_client_in_tests() -> None:
 def test_api_startup_connects_temporal_client_when_configured(monkeypatch) -> None:
     connected_client = SimpleNamespace(name="temporal-client")
 
-    async def fake_create_temporal_client(settings):  # noqa: ANN001
+    async def fake_create_temporal_client(settings, **kwargs):  # noqa: ANN001
+        del kwargs
         assert settings.temporal_address == "temporal.example:7233"
         assert settings.temporal_namespace == "agents"
         return connected_client
@@ -42,7 +43,8 @@ def test_api_startup_connects_temporal_client_when_configured(monkeypatch) -> No
 
 
 def test_api_startup_fails_when_temporal_connection_fails(monkeypatch) -> None:
-    async def fake_create_temporal_client(settings):  # noqa: ANN001
+    async def fake_create_temporal_client(settings, **kwargs):  # noqa: ANN001
+        del settings, kwargs
         raise RuntimeError("temporal unavailable")
 
     monkeypatch.setattr(
@@ -88,9 +90,9 @@ async def test_start_or_signal_session_workflow_starts_missing_workflow() -> Non
 
     client.start_workflow.assert_awaited_once()
     _, kwargs = client.start_workflow.await_args
-    assert kwargs["id"] == "session:sess_123"
+    assert kwargs["id"] == "sess_123"
     assert kwargs["task_queue"] == "dari-sessions-test"
-    client.get_workflow_handle.assert_called_once_with("session:sess_123")
+    client.get_workflow_handle.assert_called_once_with("sess_123")
     handle.signal.assert_awaited_once()
 
 
@@ -99,9 +101,7 @@ async def test_start_or_signal_session_workflow_signals_existing_workflow() -> N
     handle = SimpleNamespace(signal=AsyncMock())
     client = SimpleNamespace(
         start_workflow=AsyncMock(
-            side_effect=WorkflowAlreadyStartedError(
-                "session:sess_123", "session_workflow"
-            )
+            side_effect=WorkflowAlreadyStartedError("sess_123", "session_workflow")
         ),
         get_workflow_handle=Mock(return_value=handle),
     )
@@ -113,7 +113,7 @@ async def test_start_or_signal_session_workflow_signals_existing_workflow() -> N
         session_id="sess_123",
     )
 
-    client.get_workflow_handle.assert_called_once_with("session:sess_123")
+    client.get_workflow_handle.assert_called_once_with("sess_123")
     handle.signal.assert_awaited_once()
 
 

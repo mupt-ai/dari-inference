@@ -76,11 +76,12 @@ from .session_events_api import (
     UserMessageEventPayload,
 )
 from .temporal import (
-    SESSION_WORKFLOW_NAME,
+    ClaimedQueuedMessage,
+    PreparedSessionExecution,
+    SessionTurnResult,
     SessionWorkflowInput,
     SessionWorkflowState,
     SessionWorkflowWakeSignal,
-    build_session_workflow_id,
 )
 from .source_snapshots import (
     CreateSourceSnapshotRequest,
@@ -156,14 +157,15 @@ __all__ = [
     "PublishAgentVersionResponse",
     "PublishAgentVersionResponseBody",
     "PublishInlineAgentVersionRequest",
-    "SESSION_WORKFLOW_NAME",
+    "ClaimedQueuedMessage",
+    "PreparedSessionExecution",
     "SessionResponse",
     "SessionResponseBody",
+    "SessionTurnResult",
     "UserMessageEventPayload",
     "UserMessageEventRequest",
     "SessionWorkflowInput",
     "SessionWorkflowState",
     "SessionWorkflowWakeSignal",
     "TextMessagePart",
-    "build_session_workflow_id",
 ]

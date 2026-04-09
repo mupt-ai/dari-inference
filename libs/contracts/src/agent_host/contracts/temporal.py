@@ -3,10 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
-
-SESSION_WORKFLOW_NAME = "session_workflow"
-SessionWorkflowTrigger = Literal["message_enqueued", "resume", "manual"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,8 +27,32 @@ class SessionWorkflowState:
     session_id: str | None
     wake_count: int
     shutdown_requested: bool
+    current_message_id: str | None = None
+    processed_message_count: int = 0
 
 
-def build_session_workflow_id(session_id: str) -> str:
-    """Return the canonical workflow ID for one session."""
-    return f"session:{session_id}"
+@dataclass(frozen=True, slots=True)
+class ClaimedQueuedMessage:
+    """Minimal claimed-message ref carried inside the workflow."""
+
+    session_id: str
+    message_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedSessionExecution:
+    """Version-pinned execution refs prepared for one claimed message."""
+
+    session_id: str
+    message_id: str
+    version_id: str
+    manifest_json: dict
+    runtime_metadata_json: dict | None
+
+
+@dataclass(frozen=True, slots=True)
+class SessionTurnResult:
+    """Normalized result for one session workflow turn attempt."""
+
+    status: str
+    output: dict | None = None

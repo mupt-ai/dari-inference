@@ -34,6 +34,13 @@ from .inline_publishing import InlineAgentPublishingService
 from .messages import MessageEventSpec, MessageProcessingResult, MessageService
 from .organizations import AuthenticatedOrganizationApiKey, OrganizationService
 from .publishing import AgentPublishingService
+from .session_execution import SessionExecutionService
+from .session_workflow import (
+    SESSION_WORKFLOW_NAME,
+    SESSION_WORKFLOW_SHUTDOWN_SIGNAL,
+    SESSION_WORKFLOW_STATE_QUERY,
+    SESSION_WORKFLOW_WAKE_SIGNAL,
+)
 from .source_snapshots import (
     SourceSnapshotService,
     build_create_source_snapshot_request,
@@ -66,8 +73,13 @@ __all__ = [
     "OrganizationService",
     "RuntimeEnvironmentResolutionError",
     "SessionAccessError",
+    "SessionExecutionService",
     "SessionNotFoundError",
     "SessionService",
+    "SESSION_WORKFLOW_NAME",
+    "SESSION_WORKFLOW_SHUTDOWN_SIGNAL",
+    "SESSION_WORKFLOW_STATE_QUERY",
+    "SESSION_WORKFLOW_WAKE_SIGNAL",
     "StoredOrganizationCredential",
     "SourceSnapshotFinalizeError",
     "SourceSnapshotAccessError",

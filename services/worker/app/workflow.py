@@ -1,4 +1,4 @@
-"""Minimal Temporal workflow for durable session ownership."""
+"""Temporal workflow for durable session ownership and queued turn draining."""
 
 from __future__ import annotations
 
@@ -7,48 +7,67 @@ from datetime import timedelta
 from temporalio import workflow
 
 DEFAULT_IDLE_TIMEOUT_SECONDS = 1800
+ACTIVITY_TIMEOUT = timedelta(seconds=30)
 
 with workflow.unsafe.imports_passed_through():
-    from agent_host.contracts import (
+    from agent_host.application import (
         SESSION_WORKFLOW_NAME,
+        SESSION_WORKFLOW_SHUTDOWN_SIGNAL,
+        SESSION_WORKFLOW_STATE_QUERY,
+        SESSION_WORKFLOW_WAKE_SIGNAL,
+    )
+    from agent_host.contracts import (
+        ClaimedQueuedMessage,
+        PreparedSessionExecution,
+        SessionTurnResult,
         SessionWorkflowInput,
         SessionWorkflowState,
         SessionWorkflowWakeSignal,
+    )
+    from app.activity_names import (
+        CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+        COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+        PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+        RUN_TURN_STUB_ACTIVITY_NAME,
     )
 
 
 @workflow.defn(name=SESSION_WORKFLOW_NAME)
 class SessionWorkflow:
-    """Idle-until-signaled workflow keyed by session ID."""
+    """One durable workflow that owns one session's queued execution."""
 
     def __init__(self) -> None:
         self._session_id: str | None = None
         self._wake_count = 0
         self._shutdown_requested = False
+        self._current_message_id: str | None = None
+        self._processed_message_count = 0
 
-    @workflow.signal
+    @workflow.signal(name=SESSION_WORKFLOW_WAKE_SIGNAL)
     def wake(self, signal: SessionWorkflowWakeSignal) -> None:
-        """Reset the idle timer after external work arrives."""
+        """Record that new work has arrived for this workflow."""
         del signal
         self._wake_count += 1
 
-    @workflow.signal
+    @workflow.signal(name=SESSION_WORKFLOW_SHUTDOWN_SIGNAL)
     def shutdown(self) -> None:
-        """Terminate the workflow immediately."""
+        """Terminate the workflow immediately after the current task boundary."""
         self._shutdown_requested = True
 
-    @workflow.query
+    @workflow.query(name=SESSION_WORKFLOW_STATE_QUERY)
     def get_state(self) -> SessionWorkflowState:
         """Expose current workflow state for tests and observability."""
         return SessionWorkflowState(
             session_id=self._session_id,
             wake_count=self._wake_count,
             shutdown_requested=self._shutdown_requested,
+            current_message_id=self._current_message_id,
+            processed_message_count=self._processed_message_count,
         )
 
     @workflow.run
     async def run(self, input: SessionWorkflowInput) -> str:
-        """Wait for wake signals until the session goes idle or is shut down."""
+        """Drain queued messages on wake, then return to idle waiting."""
         self._session_id = input.session_id
         idle_timeout = timedelta(
             seconds=input.idle_timeout_seconds or DEFAULT_IDLE_TIMEOUT_SECONDS
@@ -56,16 +75,68 @@ class SessionWorkflow:
         observed_wake_count = self._wake_count
 
         while True:
-            try:
-                await workflow.wait_condition(
-                    lambda: self._shutdown_requested
-                    or self._wake_count != observed_wake_count,
-                    timeout=idle_timeout,
-                )
-            except TimeoutError:
-                return "idle_timeout"
-
             if self._shutdown_requested:
                 return "shutdown"
 
+            if self._wake_count == observed_wake_count:
+                try:
+                    await workflow.wait_condition(
+                        lambda: self._shutdown_requested
+                        or self._wake_count != observed_wake_count,
+                        timeout=idle_timeout,
+                    )
+                except TimeoutError:
+                    return "idle_timeout"
+
+                if self._shutdown_requested:
+                    return "shutdown"
+
             observed_wake_count = self._wake_count
+            await self._drain_queued_messages()
+
+    async def _drain_queued_messages(self) -> None:
+        assert self._session_id is not None
+
+        while not self._shutdown_requested:
+            message = await workflow.execute_activity(
+                CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+                self._session_id,
+                result_type=ClaimedQueuedMessage,
+                start_to_close_timeout=ACTIVITY_TIMEOUT,
+            )
+            if message is None:
+                return
+
+            self._current_message_id = message.message_id
+            result = await self._run_one_turn(message.session_id, message.message_id)
+            await workflow.execute_activity(
+                COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+                args=[message.session_id, message.message_id, result],
+                start_to_close_timeout=ACTIVITY_TIMEOUT,
+            )
+            self._processed_message_count += 1
+            self._current_message_id = None
+
+    async def _run_one_turn(
+        self,
+        session_id: str,
+        message_id: str,
+    ) -> SessionTurnResult:
+        try:
+            prepared = await workflow.execute_activity(
+                PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+                args=[session_id, message_id],
+                result_type=PreparedSessionExecution,
+                start_to_close_timeout=ACTIVITY_TIMEOUT,
+            )
+            return await workflow.execute_activity(
+                RUN_TURN_STUB_ACTIVITY_NAME,
+                prepared,
+                result_type=SessionTurnResult,
+                start_to_close_timeout=ACTIVITY_TIMEOUT,
+            )
+        except Exception as exc:
+            return SessionTurnResult(
+                status="failed",
+                output={"error": {"message": str(exc)}},
+            )
