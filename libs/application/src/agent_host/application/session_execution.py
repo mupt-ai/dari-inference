@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Literal, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -16,8 +15,6 @@ from agent_host.contracts import (
 from agent_host.db import Session, Version
 
 from .messages import MessageProcessingResult, MessageService
-
-ProcessorStatus = Literal["completed", "failed"]
 
 
 class SessionExecutionService:
@@ -78,10 +75,13 @@ class SessionExecutionService:
         self,
         session_id: str,
         message_id: str,
-        result: SessionTurnResult | dict,
+        result: SessionTurnResult,
     ) -> MessageResponse:
         """Persist the terminal state for one claimed message."""
-        processing_result = self._build_processing_result(result)
+        processing_result = MessageProcessingResult(
+            status=result.status,
+            output=deepcopy(result.output),
+        )
         async with self._session_factory() as session:
             return await self._message_service.complete_processed_message(
                 session,
@@ -89,18 +89,3 @@ class SessionExecutionService:
                 message_id=message_id,
                 result=processing_result,
             )
-
-    @staticmethod
-    def _build_processing_result(
-        result: SessionTurnResult | dict,
-    ) -> MessageProcessingResult:
-        if isinstance(result, SessionTurnResult):
-            status = result.status
-            output = cast(dict[str, object] | None, deepcopy(result.output))
-        else:
-            status = cast(ProcessorStatus, result["status"])
-            output = cast(dict[str, object] | None, deepcopy(result.get("output")))
-        return MessageProcessingResult(
-            status=status,
-            output=output,
-        )

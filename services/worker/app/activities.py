@@ -58,7 +58,7 @@ class SessionWorkflowActivities:
     @activity.defn(name=RUN_TURN_STUB_ACTIVITY_NAME)
     async def run_turn_stub(
         self,
-        prepared: dict,
+        prepared: PreparedSessionExecution,
     ) -> SessionTurnResult:
         """Return the fixed placeholder result for the v2 skeleton."""
         del prepared
@@ -76,7 +76,7 @@ class SessionWorkflowActivities:
         self,
         session_id: str,
         message_id: str,
-        result: dict,
+        result: SessionTurnResult,
     ) -> MessageResponse:
         """Persist the terminal state for one claimed message."""
         return await self._execution_service.complete_processed_message(

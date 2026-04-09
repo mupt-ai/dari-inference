@@ -78,11 +78,11 @@ async def test_session_workflow_drains_messages_after_wake_signal() -> None:
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
             assert args == ()
             assert kwargs["args"] == ["sess_123", message.message_id]
-            assert "result_type" not in kwargs
+            assert kwargs["result_type"] is PreparedSessionExecution
             return prepared
         if name == RUN_TURN_STUB_ACTIVITY_NAME:
             assert args == (prepared,)
-            assert "result_type" not in kwargs
+            assert kwargs["result_type"] is SessionTurnResult
             return completed
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             assert args == ()
@@ -157,7 +157,7 @@ async def test_session_workflow_redrains_when_wake_arrives_during_drain() -> Non
                 ["sess_123", first_message.message_id],
                 ["sess_123", second_message.message_id],
             )
-            assert "result_type" not in kwargs
+            assert kwargs["result_type"] is PreparedSessionExecution
             return (
                 first_prepared
                 if kwargs["args"][1] == first_message.message_id
@@ -165,7 +165,7 @@ async def test_session_workflow_redrains_when_wake_arrives_during_drain() -> Non
             )
         if name == RUN_TURN_STUB_ACTIVITY_NAME:
             run_calls += 1
-            assert "result_type" not in kwargs
+            assert kwargs["result_type"] is SessionTurnResult
             if run_calls == 1:
                 workflow_instance.wake(
                     SessionWorkflowWakeSignal(trigger="message_enqueued")
@@ -223,7 +223,7 @@ async def test_session_workflow_completes_claimed_message_after_prepare_failure(
     workflow_instance = workflow_module.SessionWorkflow()
     message = _build_message("msg_1")
     claim_calls = 0
-    completed_results: list[dict[str, object]] = []
+    completed_results: list[SessionTurnResult] = []
 
     async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
         nonlocal claim_calls
@@ -234,10 +234,10 @@ async def test_session_workflow_completes_claimed_message_after_prepare_failure(
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
             assert args == ()
             assert kwargs["args"] == ["sess_123", message.message_id]
-            assert "result_type" not in kwargs
+            assert kwargs["result_type"] is PreparedSessionExecution
             raise RuntimeError("missing runtime refs")
         if name == RUN_TURN_STUB_ACTIVITY_NAME:
-            assert "result_type" not in kwargs
+            assert kwargs["result_type"] is SessionTurnResult
             raise AssertionError("run_turn_stub should not be called")
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             assert args == ()
@@ -266,10 +266,10 @@ async def test_session_workflow_completes_claimed_message_after_prepare_failure(
 
     assert result == "idle_timeout"
     assert completed_results == [
-        {
-            "status": "failed",
-            "output": {"error": {"message": "missing runtime refs"}},
-        }
+        SessionTurnResult(
+            status="failed",
+            output={"error": {"message": "missing runtime refs"}},
+        )
     ]
     assert workflow_instance.get_state().processed_message_count == 1
 

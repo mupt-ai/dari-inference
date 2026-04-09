@@ -3,10 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
-
-SessionWorkflowTrigger = Literal["message_enqueued", "resume", "manual"]
-SessionTurnStatus = Literal["completed", "failed"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,13 +46,13 @@ class PreparedSessionExecution:
     session_id: str
     message_id: str
     version_id: str
-    manifest_json: dict[str, object]
-    runtime_metadata_json: dict[str, object] | None
+    manifest_json: dict
+    runtime_metadata_json: dict | None
 
 
 @dataclass(frozen=True, slots=True)
 class SessionTurnResult:
     """Normalized result for one session workflow turn attempt."""
 
-    status: SessionTurnStatus
-    output: dict[str, object] | None = None
+    status: str
+    output: dict | None = None

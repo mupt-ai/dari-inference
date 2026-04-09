@@ -18,6 +18,8 @@ with workflow.unsafe.imports_passed_through():
     )
     from agent_host.contracts import (
         ClaimedQueuedMessage,
+        PreparedSessionExecution,
+        SessionTurnResult,
         SessionWorkflowInput,
         SessionWorkflowState,
         SessionWorkflowWakeSignal,
@@ -119,20 +121,22 @@ class SessionWorkflow:
         self,
         session_id: str,
         message_id: str,
-    ) -> dict[str, object]:
+    ) -> SessionTurnResult:
         try:
             prepared = await workflow.execute_activity(
                 PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
                 args=[session_id, message_id],
+                result_type=PreparedSessionExecution,
                 start_to_close_timeout=ACTIVITY_TIMEOUT,
             )
             return await workflow.execute_activity(
                 RUN_TURN_STUB_ACTIVITY_NAME,
                 prepared,
+                result_type=SessionTurnResult,
                 start_to_close_timeout=ACTIVITY_TIMEOUT,
             )
         except Exception as exc:
-            return {
-                "status": "failed",
-                "output": {"error": {"message": str(exc)}},
-            }
+            return SessionTurnResult(
+                status="failed",
+                output={"error": {"message": str(exc)}},
+            )
