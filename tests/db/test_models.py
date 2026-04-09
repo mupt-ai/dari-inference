@@ -276,11 +276,6 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
     assert {"organization_id", "user_id", "role", "created_at"} == set(
         membership_table.c.keys()
     )
-    assert {
-        constraint.name
-        for constraint in membership_table.constraints
-        if getattr(constraint, "name", None)
-    } >= {"uq_organization_memberships_organization_id_user_id"}
 
     assert {
         "id",

@@ -43,15 +43,6 @@ MessagePart = Annotated[
 ]
 
 
-class CreateMessagePayload(BaseModel):
-    """Documented async message submission payload."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    parts: list[MessagePart] = Field(min_length=1)
-    metadata: dict[str, Any] | None = None
-
-
 class MessageResponseBody(BaseModel):
     """Documented message response payload."""
 
@@ -67,3 +58,11 @@ class MessageResponseBody(BaseModel):
     output: dict[str, Any] | None = None
     created_at: datetime
     completed_at: datetime | None = None
+
+
+class MessagesResponseBody(BaseModel):
+    """Documented message list payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    messages: list[MessageResponseBody]

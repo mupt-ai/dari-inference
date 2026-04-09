@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.domain import SourceSnapshotStatus
 
-from .models import Agent, Message, Session, SourceSnapshot, Version
+from .models import Agent, File, Message, Session, SessionEvent, SourceSnapshot, Version
 
 RecordT = TypeVar("RecordT")
 
@@ -136,6 +136,16 @@ async def get_message(
     )
 
 
+async def get_file_by_id(session: AsyncSession, file_id: str) -> File | None:
+    """Load one uploaded file by primary key."""
+    return await session.get(File, file_id)
+
+
+async def get_file(session: AsyncSession, *, file_id: str) -> File | None:
+    """Load one uploaded file by primary key."""
+    return await get_file_by_id(session, file_id)
+
+
 async def get_next_message_sequence_number(
     session: AsyncSession,
     *,
@@ -145,6 +155,20 @@ async def get_next_message_sequence_number(
     current_max = await session.scalar(
         select(func.max(Message.sequence_number)).where(
             Message.session_id == session_id
+        )
+    )
+    return 1 if current_max is None else int(current_max) + 1
+
+
+async def get_next_session_event_sequence_number(
+    session: AsyncSession,
+    *,
+    session_id: str,
+) -> int:
+    """Return the next sequence number for a session event."""
+    current_max = await session.scalar(
+        select(func.max(SessionEvent.sequence_number)).where(
+            SessionEvent.session_id == session_id
         )
     )
     return 1 if current_max is None else int(current_max) + 1
@@ -183,6 +207,21 @@ async def lookup_session_for_principal(
 
     record, _agent = loaded
     if record.organization_id != principal_id:
+        return AccessLookup(exists=True, record=None)
+    return AccessLookup(exists=True, record=record)
+
+
+async def lookup_file_for_principal(
+    session: AsyncSession,
+    *,
+    file_id: str,
+    principal_id: str,
+) -> AccessLookup[File]:
+    """Load a file and report whether it exists but is inaccessible."""
+    record = await get_file(session, file_id=file_id)
+    if record is None:
+        return AccessLookup(exists=False, record=None)
+    if record.created_by_principal_id != principal_id:
         return AccessLookup(exists=True, record=None)
     return AccessLookup(exists=True, record=record)
 

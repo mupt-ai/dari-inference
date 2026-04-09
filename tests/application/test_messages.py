@@ -19,18 +19,19 @@ from agent_host.application import (
     SessionAccessError,
     SessionNotFoundError,
 )
+from agent_host.contracts import UserMessageEventRequest
 from agent_host.db import (
     Agent,
     Message,
-    MessageEvent,
     Organization,
     OrganizationMembership,
     Session,
+    SessionEvent,
     User,
     Version,
     metadata,
 )
-from agent_host.domain import MessageStatus, OrganizationRole
+from agent_host.domain import MessageStatus, OrganizationRole, SessionStatus
 
 
 async def build_session() -> tuple[AsyncSession, AsyncEngine]:
@@ -91,6 +92,7 @@ async def seed_session(session: AsyncSession) -> Session:
         organization_id=organization.id,
         agent_id=agent.id,
         version_id=version.id,
+        status=SessionStatus.IDLE.value,
         last_message_id=None,
         last_message_status=None,
         created_at=now,
@@ -101,23 +103,27 @@ async def seed_session(session: AsyncSession) -> Session:
 
 
 @pytest.mark.asyncio
-async def test_enqueue_message_persists_fifo_sequence_numbers() -> None:
+async def test_send_session_events_persists_fifo_sequence_numbers() -> None:
     session, engine = await build_session()
     await seed_session(session)
     service = MessageService()
 
-    first = await service.enqueue_message(
+    first = await service.send_session_events(
         session,
         session_id="sess_123",
         principal_id="org_123",
-        parts=[{"type": "text", "text": "first"}],
-        metadata={"ticket_id": "T-1"},
+        events=[
+            UserMessageEventRequest(
+                content=[{"type": "text", "text": "first"}],
+                metadata={"ticket_id": "T-1"},
+            )
+        ],
     )
-    second = await service.enqueue_message(
+    second = await service.send_session_events(
         session,
         session_id="sess_123",
         principal_id="org_123",
-        parts=[{"type": "text", "text": "second"}],
+        events=[UserMessageEventRequest(content=[{"type": "text", "text": "second"}])],
     )
 
     messages = list(
@@ -133,45 +139,55 @@ async def test_enqueue_message_persists_fifo_sequence_numbers() -> None:
     events = list(
         (
             await session.execute(
-                select(MessageEvent)
-                .where(MessageEvent.session_id == "sess_123")
-                .order_by(
-                    MessageEvent.message_id.asc(),
-                    MessageEvent.sequence_number.asc(),
-                )
+                select(SessionEvent)
+                .where(SessionEvent.session_id == "sess_123")
+                .order_by(SessionEvent.sequence_number.asc())
             )
         ).scalars()
     )
 
-    assert first.sequence_number == 1
-    assert second.sequence_number == 2
+    assert [event.event_id for event in first] == ["evt_1"]
+    assert [event.event_id for event in second] == ["evt_4"]
     assert [message.sequence_number for message in messages] == [1, 2]
     assert [message.status for message in messages] == ["queued", "queued"]
     assert session_record is not None
-    assert session_record.last_message_id == second.id
+    assert session_record.status == SessionStatus.RUNNING.value
+    assert session_record.last_message_id == messages[1].id
     assert session_record.last_message_status == MessageStatus.QUEUED.value
     assert [event.event_type for event in events] == [
+        "user.message",
+        "session.status_running",
         "message.status",
+        "user.message",
         "message.status",
     ]
-    assert [event.data["status"] for event in events] == ["queued", "queued"]
+    assert [
+        event.data["message_id"]
+        for event in events
+        if event.event_type == "user.message"
+    ] == [
+        messages[0].id,
+        messages[1].id,
+    ]
 
     await session.close()
     await engine.dispose()
 
 
 @pytest.mark.asyncio
-async def test_enqueue_message_rejects_non_owner() -> None:
+async def test_send_session_events_rejects_non_owner() -> None:
     session, engine = await build_session()
     await seed_session(session)
     service = MessageService()
 
     with pytest.raises(SessionAccessError):
-        await service.enqueue_message(
+        await service.send_session_events(
             session,
             session_id="sess_123",
             principal_id="org_other",
-            parts=[{"type": "text", "text": "hello"}],
+            events=[
+                UserMessageEventRequest(content=[{"type": "text", "text": "hello"}])
+            ],
         )
 
     await session.close()
@@ -179,16 +195,18 @@ async def test_enqueue_message_rejects_non_owner() -> None:
 
 
 @pytest.mark.asyncio
-async def test_enqueue_message_rejects_unknown_session() -> None:
+async def test_send_session_events_rejects_unknown_session() -> None:
     session, engine = await build_session()
     service = MessageService()
 
     with pytest.raises(SessionNotFoundError):
-        await service.enqueue_message(
+        await service.send_session_events(
             session,
             session_id="sess_missing",
             principal_id="org_123",
-            parts=[{"type": "text", "text": "hello"}],
+            events=[
+                UserMessageEventRequest(content=[{"type": "text", "text": "hello"}])
+            ],
         )
 
     await session.close()
@@ -196,13 +214,31 @@ async def test_enqueue_message_rejects_unknown_session() -> None:
 
 
 @pytest.mark.asyncio
-async def test_send_message_sync_persists_ordered_message_events() -> None:
+async def test_processing_persists_ordered_session_and_message_events() -> None:
     session, engine = await build_session()
     await seed_session(session)
     service = MessageService()
 
-    async def fake_processor(_message) -> MessageProcessingResult:  # noqa: ANN001
-        return MessageProcessingResult(
+    created = await service.send_session_events(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        events=[UserMessageEventRequest(content=[{"type": "text", "text": "hello"}])],
+    )
+    message_id = created[0].message_id
+    assert message_id is not None
+
+    running = await service.start_next_queued_message(
+        session,
+        session_id="sess_123",
+    )
+    assert running is not None
+
+    response = await service.complete_processed_message(
+        session,
+        session_id="sess_123",
+        message_id=message_id,
+        result=MessageProcessingResult(
             status="completed",
             output={"parts": [{"type": "text", "text": "done"}]},
             events=(
@@ -215,43 +251,49 @@ async def test_send_message_sync_persists_ordered_message_events() -> None:
                     data={"type": "text_delta", "text": "done"},
                 ),
             ),
-        )
-
-    response = await service.send_message_sync(
-        session,
-        session_id="sess_123",
-        principal_id="org_123",
-        parts=[{"type": "text", "text": "hello"}],
-        processor=fake_processor,
+        ),
     )
-    events = await service.list_message_events(
+    message_events = await service.list_message_events(
         session,
         session_id="sess_123",
         message_id=response.id,
         principal_id="org_123",
     )
+    session_events = await service.list_session_events(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+    )
+    session_record = await session.get(Session, "sess_123")
 
     assert response.status == MessageStatus.COMPLETED
-    assert [event.event_id for event in events] == [
-        "evt_1",
-        "evt_2",
+    assert [event.event_id for event in message_events] == [
         "evt_3",
         "evt_4",
         "evt_5",
+        "evt_6",
+        "evt_7",
     ]
-    assert [event.event_type for event in events] == [
+    assert [event.event_type for event in message_events] == [
         "message.status",
         "message.status",
         "message.log.delta",
         "message.output.delta",
         "message.completed",
     ]
-    assert events[0].data["status"] == "queued"
-    assert events[1].data["status"] == "running"
-    assert events[2].data == {"stream": "stdout", "chunk": "processing\n"}
-    assert events[3].data == {"type": "text_delta", "text": "done"}
-    assert events[4].data["status"] == "completed"
-    assert events[4].data["id"] == response.id
+    assert [event.event_type for event in session_events] == [
+        "user.message",
+        "session.status_running",
+        "message.status",
+        "message.status",
+        "message.log.delta",
+        "message.output.delta",
+        "message.completed",
+        "session.status_idle",
+    ]
+    assert session_record is not None
+    assert session_record.status == SessionStatus.IDLE.value
+    assert session_record.last_message_status == MessageStatus.COMPLETED.value
 
     await session.close()
     await engine.dispose()

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from agent_host.domain import MessageStatus
+from agent_host.domain import MessageStatus, SessionStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,6 +15,7 @@ class SessionResponse:
     id: str
     agent_id: str
     version_id: str
+    status: SessionStatus
     last_message_id: str | None
     last_message_status: MessageStatus | None
     created_at: datetime

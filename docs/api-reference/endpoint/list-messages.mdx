@@ -1,0 +1,26 @@
+---
+title: "List Messages"
+api: "GET https://api.dari.dev/v1/sessions/{session_id}/messages"
+description: "List durable messages for a session"
+---
+
+Returns the durable message read models for a session in sequence order.
+
+## Path Parameters
+
+<ParamField path="session_id" type="string" required>
+  Session ID.
+</ParamField>
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token using your Dari API key.
+</ParamField>
+
+<RequestExample>
+```bash cURL
+curl https://api.dari.dev/v1/sessions/sess_123/messages \
+  -H "Authorization: Bearer $DARI_API_KEY"
+```
+</RequestExample>

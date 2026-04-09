@@ -134,6 +134,7 @@ Example response:
   "id": "sess_123",
   "agent_id": "agt_123",
   "version_id": "ver_9",
+  "status": "idle",
   "last_message_id": null,
   "last_message_status": null,
   "created_at": "2026-03-31T18:40:00Z"
@@ -148,46 +149,59 @@ curl -X POST https://api.dari.dev/v1/files \
   -F "file=@ticket.txt"
 ```
 
-Uploaded files can later be referenced from message parts by `file_id`.
+Uploaded files can later be referenced from `user.message` content blocks by `file_id`.
 
-## 7. Send a multimodal message
+## 7. Send a multimodal user message
 
 ```bash
-curl -X POST https://api.dari.dev/v1/sessions/sess_123/messages/sync \
+curl -X POST https://api.dari.dev/v1/sessions/sess_123/events \
   -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "parts": [
-      { "type": "text", "text": "Summarize this ticket and draft a reply." },
-      { "type": "file", "file_id": "file_456" },
-      { "type": "image", "file_id": "file_789" }
-    ],
-    "metadata": {
-      "ticket_id": "T-1042"
-    }
+    "events": [
+      {
+        "type": "user.message",
+        "content": [
+          { "type": "text", "text": "Summarize this ticket and draft a reply." },
+          { "type": "file", "file_id": "file_456" },
+          { "type": "image", "file_id": "file_789" }
+        ],
+        "metadata": {
+          "ticket_id": "T-1042"
+        }
+      }
+    ]
 }'
 ```
 
-This quickstart uses the sync endpoint so the request returns the completed message result directly. Use the async endpoint if you want to return immediately, then poll the message record or attach to the message event stream.
+This returns the accepted `user.message` event and the derived `message_id`.
+Use the session event log for session-wide progress, then fetch the message read
+model when you want per-turn status or output.
 
 Example response:
 
 ```json
 {
-  "id": "msg_123",
-  "session_id": "sess_123",
-  "status": "completed",
-  "output": {
-    "parts": [
-      {
-        "type": "text",
-        "text": "Here is a draft response for the customer..."
+  "events": [
+    {
+      "id": "evt_1",
+      "session_id": "sess_123",
+      "message_id": "msg_123",
+      "type": "user.message",
+      "data": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Summarize this ticket and draft a reply."
+          }
+        ],
+        "metadata": {
+          "ticket_id": "T-1042"
+        },
+        "message_id": "msg_123"
       }
-    ]
-  },
-  "attempt": 1,
-  "created_at": "2026-03-31T18:40:00Z",
-  "completed_at": "2026-03-31T18:40:12Z"
+    }
+  ]
 }
 ```
 

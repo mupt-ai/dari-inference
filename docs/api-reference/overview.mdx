@@ -1,10 +1,10 @@
 ---
 title: "API Overview"
-description: "How authentication, resources, message submission, and message observation work in the Dari API."
+description: "How authentication, session events, message read models, and event observation work in the Dari API."
 icon: "brackets-curly"
 ---
 
-Use the Dari API to create agents, start durable sessions, send messages, and inspect session files.
+Use the Dari API to create agents, start durable sessions, submit session events, and inspect durable message state.
 
 ## Base URL
 
@@ -43,20 +43,22 @@ Auth. Read [Authentication](/authentication) for the full auth guide.
   </Card>
 </CardGroup>
 
-## Submit a message
+## Submit work
 
-The Dari API supports two message submission paths:
+The Dari API uses a session event write path:
 
-- `async`: `POST /v1/sessions/{session_id}/messages` returns `202 Accepted` and creates a message resource
-- `sync`: `POST /v1/sessions/{session_id}/messages/sync` waits for a terminal message result
+- `POST /v1/sessions/{session_id}/events` accepts one or more `user.message` events and returns `202 Accepted`
+- Each `user.message` creates a durable message read model that can be listed or fetched later
 
-Async responses should point clients at the canonical message resource with `Location` and suggest a poll cadence with `Retry-After`.
+The accepted user event payload includes the derived `message_id`, which clients can use for message-specific reads.
 
-## Observe async execution
+## Observe execution
 
-After async submission, clients can observe the message in two standard ways:
+After event submission, clients can observe execution in two standard ways:
 
-- Poll [Get Message](/api-reference/endpoint/get-message) for status and final output
+- Poll [Get Session](/api-reference/endpoint/get-session) or [List Session Events](/api-reference/endpoint/list-session-events) for session-wide progress
+- Attach to [Stream Session Events](/api-reference/endpoint/stream-session-events) for the session-wide event log over SSE
+- Poll [Get Message](/api-reference/endpoint/get-message) for per-message status and final output
 - Attach to [Stream Message Events](/api-reference/endpoint/stream-message-events) for live logs, output deltas, and terminal status over SSE
 
 ## Common flow
@@ -64,8 +66,8 @@ After async submission, clients can observe the message in two standard ways:
 1. Create or publish an agent.
 2. Create a session from that agent.
 3. Upload any files you want to reference in a message.
-4. Submit a message with either the async or sync endpoint.
-5. If you submitted async work, poll the message resource or attach to its event stream.
+4. Submit a `user.message` event to the session.
+5. Follow the session event log or fetch the derived message resource.
 6. Inspect session files as needed.
 
 ## Start with these endpoints
@@ -73,9 +75,11 @@ After async submission, clients can observe the message in two standard ways:
 - [Create Agent](/api-reference/endpoint/create-agent)
 - [Publish New Version](/api-reference/endpoint/publish-agent-version)
 - [Create Session](/api-reference/endpoint/create-session)
-- [Send Message Async](/api-reference/endpoint/send-message-async)
+- [Send Session Events](/api-reference/endpoint/send-session-events)
+- [List Session Events](/api-reference/endpoint/list-session-events)
+- [Stream Session Events](/api-reference/endpoint/stream-session-events)
+- [List Messages](/api-reference/endpoint/list-messages)
 - [Get Message](/api-reference/endpoint/get-message)
 - [Stream Message Events](/api-reference/endpoint/stream-message-events)
-- [Send Message Sync](/api-reference/endpoint/send-message-sync)
 - [Upload File](/api-reference/endpoint/upload-file)
 - [List Session Files](/api-reference/endpoint/list-session-files)

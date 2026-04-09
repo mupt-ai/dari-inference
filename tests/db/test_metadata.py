@@ -14,6 +14,7 @@ def test_metadata_export_matches_declarative_base() -> None:
         "organization_memberships",
         "organizations",
         "sessions",
+        "session_events",
         "source_snapshots",
         "users",
         "versions",
