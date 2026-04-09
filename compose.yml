@@ -90,11 +90,18 @@ services:
       context: .
       dockerfile: services/worker/Dockerfile.dev
     depends_on:
+      db-migrate:
+        condition: service_completed_successfully
       temporal:
         condition: service_healthy
     environment:
       APP_ENV: dev
       HEALTH_PORT: 8080
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: agent_host
+      DATABASE_USER: agent_host_app
+      DATABASE_PASSWORD: agent_host_dev
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: dari-sessions-dev

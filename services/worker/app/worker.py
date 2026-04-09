@@ -6,7 +6,10 @@ import logging
 
 from temporalio.worker import Worker
 
+from agent_host.application import MessageService
+from agent_host.db import build_async_engine, build_async_session_factory
 from agent_host.execution import connect_temporal_client
+from app.activities import SessionWorkflowActivities
 from app.health import start_health_server
 from app.settings import Settings, get_settings
 from app.workflow import SessionWorkflow
@@ -32,6 +35,12 @@ async def main(settings: Settings | None = None) -> None:
         },
     )
 
+    engine = build_async_engine()
+    session_factory = build_async_session_factory(engine)
+    activities = SessionWorkflowActivities(
+        session_factory,
+        message_service=MessageService(),
+    )
     client = await connect_temporal_client(
         address=resolved_settings.temporal_address,
         namespace=resolved_settings.temporal_namespace,
@@ -40,6 +49,15 @@ async def main(settings: Settings | None = None) -> None:
     worker = Worker(
         client,
         task_queue=resolved_settings.temporal_task_queue,
+        activities=[
+            activities.claim_next_queued_message,
+            activities.prepare_session_execution,
+            activities.run_turn_stub,
+            activities.complete_processed_message,
+        ],
         workflows=[SessionWorkflow],
     )
-    await worker.run()
+    try:
+        await worker.run()
+    finally:
+        await engine.dispose()
