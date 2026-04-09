@@ -14,6 +14,34 @@ def _auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+def _send_user_message_event_and_get_message(
+    client,
+    *,
+    session_id: str,
+    api_key: str,
+    text: str = "hello",
+):
+    accepted = client.post(
+        f"/v1/sessions/{session_id}/events",
+        headers=_auth_headers(api_key),
+        json={
+            "events": [
+                {
+                    "type": "user.message",
+                    "content": [{"type": "text", "text": text}],
+                }
+            ]
+        },
+    )
+    assert accepted.status_code == 202
+    message_id = accepted.json()["events"][0]["message_id"]
+    message = client.get(
+        f"/v1/sessions/{session_id}/messages/{message_id}",
+        headers=_auth_headers(api_key),
+    )
+    return accepted, message
+
+
 def test_owner_can_upsert_list_and_delete_credentials_without_plaintext_reads() -> None:
     with build_test_client() as client:
         user_token = install_test_supabase_user(
@@ -169,12 +197,13 @@ def test_sync_message_fails_when_manifest_declares_missing_credential() -> None:
             headers=_auth_headers(managed_key),
         ).json()
 
-        message = client.post(
-            f"/v1/sessions/{session['id']}/messages/sync",
-            headers=_auth_headers(managed_key),
-            json={"parts": [{"type": "text", "text": "hello"}]},
+        accepted, message = _send_user_message_event_and_get_message(
+            client,
+            session_id=session["id"],
+            api_key=managed_key,
         )
 
+    assert accepted.status_code == 202
     assert message.status_code == 200
     payload = message.json()
     assert payload["status"] == "failed"
@@ -236,10 +265,10 @@ def test_sync_message_uses_stored_credentials_and_updates_last_used_at() -> None
             f"/v1/agents/{agent['id']}/sessions",
             headers=_auth_headers(managed_key),
         ).json()
-        message = client.post(
-            f"/v1/sessions/{session['id']}/messages/sync",
-            headers=_auth_headers(managed_key),
-            json={"parts": [{"type": "text", "text": "hello"}]},
+        accepted, message = _send_user_message_event_and_get_message(
+            client,
+            session_id=session["id"],
+            api_key=managed_key,
         )
 
         async def fetch_last_used_at() -> str | None:
@@ -257,6 +286,7 @@ def test_sync_message_uses_stored_credentials_and_updates_last_used_at() -> None
 
         last_used_at = asyncio.run(fetch_last_used_at())
 
+    assert accepted.status_code == 202
     assert message.status_code == 200
     assert message.json()["status"] == "completed"
     assert last_used_at is not None
