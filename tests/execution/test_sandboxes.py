@@ -40,6 +40,35 @@ async def test_e2b_runtime_sandbox_normalizes_non_zero_command_exits() -> None:
 
 
 @pytest.mark.asyncio
+async def test_e2b_runtime_sandbox_treats_empty_error_as_none() -> None:
+    class FakeCommands:
+        def run(self, *args, **kwargs):  # noqa: ANN002, ANN003
+            return SimpleNamespace(
+                exit_code=0,
+                stdout="ok",
+                stderr="",
+                error="",
+            )
+
+    fake_sandbox = SimpleNamespace(
+        sandbox_id="sbx_789",
+        commands=FakeCommands(),
+    )
+    sandbox = E2BRuntimeSandbox(fake_sandbox)
+
+    result = await sandbox.run_command(
+        command=("true",),
+        envs={},
+        timeout_seconds=5.0,
+    )
+
+    assert result.exit_code == 0
+    assert result.stdout == "ok"
+    assert result.stderr == ""
+    assert result.error is None
+
+
+@pytest.mark.asyncio
 async def test_e2b_runtime_sandbox_provider_passes_expected_create_args(
     monkeypatch,
 ) -> None:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 import logging
 from pathlib import Path
 
@@ -11,11 +10,8 @@ from temporalio.worker import Worker
 from agent_host.application import MessageService, SessionExecutionService
 from agent_host.db import build_async_engine, build_async_session_factory
 from agent_host.execution import (
-    DbBackedSourceBundleResolver,
     E2BRuntimeSandboxProvider,
-    GcsObjectStore,
     GoogleKmsCredentialCipher,
-    InMemoryObjectStore,
     InsecureTestCredentialCipher,
     LocalRuntimeSandboxProvider,
     PiSessionRunner,
@@ -50,7 +46,6 @@ async def main(settings: Settings | None = None) -> None:
 
     engine = build_async_engine()
     session_factory = build_async_session_factory(engine)
-    object_store = _build_object_store(resolved_settings)
     credential_cipher = _build_credential_cipher(resolved_settings)
     runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
         session_factory,
@@ -62,16 +57,10 @@ async def main(settings: Settings | None = None) -> None:
     )
     sandbox_provider = _build_sandbox_provider(resolved_settings)
     assert resolved_settings.pi_runtime_root is not None
-    assert resolved_settings.source_snapshot_bucket is not None
     pi_session_runner = PiSessionRunner(
         runtime_root=Path(resolved_settings.pi_runtime_root),
         node_executable=resolved_settings.node_executable,
         sandbox_provider=sandbox_provider,
-        source_bundle_resolver=DbBackedSourceBundleResolver(
-            session_factory,
-            object_store=object_store,
-            default_bucket=resolved_settings.source_snapshot_bucket,
-        ),
         runtime_environment_resolver=runtime_environment_resolver,
         sandbox_timeout_seconds=resolved_settings.sandbox_timeout_seconds,
         runner_timeout_seconds=resolved_settings.pi_runner_timeout_seconds,
@@ -113,12 +102,6 @@ def _build_credential_cipher(settings: Settings):
     if settings.credentials_kms_key_name.startswith("test-kms://"):
         return InsecureTestCredentialCipher(settings.credentials_kms_key_name)
     return GoogleKmsCredentialCipher(settings.credentials_kms_key_name)
-
-
-def _build_object_store(settings: Settings):
-    if settings.source_snapshot_store_backend == "memory":
-        return InMemoryObjectStore()
-    return GcsObjectStore(upload_url_ttl=timedelta(minutes=15))
 
 
 def _build_sandbox_provider(settings: Settings):

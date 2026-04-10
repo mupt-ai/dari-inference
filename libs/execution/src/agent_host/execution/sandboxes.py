@@ -241,13 +241,13 @@ class E2BRuntimeSandbox:
                 exit_code=int(result.exit_code),
                 stdout=str(result.stdout),
                 stderr=str(result.stderr),
-                error=None if result.error is None else str(result.error),
+                error=_normalize_command_error(result.error),
             )
         return SandboxCommandResult(
             exit_code=int(result.exit_code),
             stdout=str(result.stdout),
             stderr=str(result.stderr),
-            error=None if result.error is None else str(result.error),
+            error=_normalize_command_error(result.error),
         )
 
     async def path_exists(self, path: str) -> bool:
@@ -284,6 +284,13 @@ class E2BRuntimeSandbox:
             )
         except CommandExitException as exc:
             return exc
+
+
+def _normalize_command_error(value: object) -> str | None:
+    if value is None:
+        return None
+    text = str(value)
+    return text or None
 
 
 class E2BRuntimeSandboxProvider:

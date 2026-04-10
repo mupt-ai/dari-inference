@@ -40,13 +40,12 @@ from .runtime_environment import (
     InsecureTestCredentialCipher,
     SessionRuntimeEnvironmentResolver,
 )
-from .pi_session_runner import DbBackedSourceBundleResolver, PiSessionRunner
+from .pi_session_runner import PiSessionRunner
 from .temporal import connect_temporal_client
 from .adapters.openai_agents_sdk import OpenAIAgentsAdapter
 
 __all__ = [
     "BuiltSourceSnapshot",
-    "DbBackedSourceBundleResolver",
     "E2BRuntimeSandboxProvider",
     "ExecutionContext",
     "GcsObjectStore",

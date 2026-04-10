@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import get_type_hints
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -26,6 +27,15 @@ from app.activity_names import (
     RUN_PI_STEP_ACTIVITY_NAME,
     RUN_PI_TOOL_CALL_ACTIVITY_NAME,
 )
+
+
+def test_pi_session_execution_state_type_hints_resolve_in_workflow_module() -> None:
+    hints = get_type_hints(
+        PiSessionExecutionState,
+        globalns=workflow_module.__dict__,
+    )
+
+    assert hints["pending_tool_requests"] == tuple[PiToolExecutionRequest, ...]
 
 
 def _build_message(message_id: str) -> ClaimedQueuedMessage:

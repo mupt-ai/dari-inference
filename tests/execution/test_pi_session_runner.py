@@ -21,16 +21,6 @@ class FakeRuntimeEnvironmentResolver:
         return {"ANTHROPIC_API_KEY": f"key-for-{session_id}"}
 
 
-class FakeSourceBundleResolver:
-    def __init__(self, archive_bytes: bytes) -> None:
-        self.archive_bytes = archive_bytes
-        self.calls: list[str] = []
-
-    async def read_source_bundle(self, version_id: str) -> bytes:
-        self.calls.append(version_id)
-        return self.archive_bytes
-
-
 class FakeSandbox:
     def __init__(
         self,
@@ -38,10 +28,12 @@ class FakeSandbox:
         sandbox_id: str = "sandbox_123",
         backend_name: str = "local",
         workspace_root: str = "/workspace",
+        command_result: SandboxCommandResult | None = None,
     ) -> None:
         self.sandbox_id = sandbox_id
         self.backend_name = backend_name
         self.workspace_root = workspace_root
+        self.command_result = command_result
         self.command_calls: list[tuple[tuple[str, ...], dict[str, str], float]] = []
         self.written_files: dict[str, bytes] = {}
         self.created_directories: list[str] = []
@@ -55,7 +47,11 @@ class FakeSandbox:
         timeout_seconds: float,
     ) -> SandboxCommandResult:
         self.command_calls.append((command, dict(envs), timeout_seconds))
-        return SandboxCommandResult(exit_code=0, stdout="", stderr="")
+        return self.command_result or SandboxCommandResult(
+            exit_code=0,
+            stdout="",
+            stderr="",
+        )
 
     async def path_exists(self, path: str) -> bool:
         return path in self.written_files
@@ -178,8 +174,7 @@ def _sandbox_path(*parts: str) -> str:
 
 
 @pytest.mark.asyncio
-async def test_pi_session_runner_stages_runtime_and_source_in_sandbox() -> None:
-    source_bundle_resolver = FakeSourceBundleResolver(b"source-archive")
+async def test_pi_session_runner_stages_runtime_in_fresh_sandbox() -> None:
     sandbox_provider = FakeSandboxProvider()
     runner = FakePiSessionRunner(
         responses=[
@@ -194,7 +189,6 @@ async def test_pi_session_runner_stages_runtime_and_source_in_sandbox() -> None:
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
         sandbox_provider=sandbox_provider,
-        source_bundle_resolver=source_bundle_resolver,
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -212,15 +206,18 @@ async def test_pi_session_runner_stages_runtime_and_source_in_sandbox() -> None:
             timeout_seconds=45,
         )
     ]
-    assert source_bundle_resolver.calls == ["ver_123"]
     assert sandbox_provider.sandbox.written_files == {
         _sandbox_path(".dari", "agent-resources", "runtime-config.json"): (
             b'{"executionBackend":"sandbox","toolProfile":{"builtinTools":["read","bash","edit","write"]}}'
         ),
         _sandbox_path(".dari", "pi-runtime.tar.gz"): b"runtime-archive",
-        _sandbox_path(".dari", "source.tar.gz"): b"source-archive",
     }
     assert len(sandbox_provider.sandbox.command_calls) == 1
+    assert sandbox_provider.sandbox.command_calls[0][0][:2] == ("sh", "-c")
+    assert (
+        "npm ci --ignore-scripts --no-fund --no-audit --loglevel=error"
+        in (sandbox_provider.sandbox.command_calls[0][0][2])
+    )
     assert state.sandbox_id == "sandbox_123"
     assert state.sandbox_backend_name == "local"
     assert state.next_command_json == {"type": "prepare_prompt"}
@@ -293,7 +290,6 @@ async def test_pi_session_runner_caches_step_and_tool_results_by_input() -> None
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
         sandbox_provider=sandbox_provider,
-        source_bundle_resolver=FakeSourceBundleResolver(b"source-archive"),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -351,7 +347,6 @@ async def test_pi_session_runner_can_close_existing_sandbox() -> None:
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
         sandbox_provider=sandbox_provider,
-        source_bundle_resolver=FakeSourceBundleResolver(b"source-archive"),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -366,8 +361,40 @@ async def test_pi_session_runner_can_close_existing_sandbox() -> None:
 
 
 @pytest.mark.asyncio
+async def test_pi_session_runner_invokes_node_with_non_login_shell() -> None:
+    sandbox = FakeSandbox(
+        command_result=SandboxCommandResult(
+            exit_code=0,
+            stdout='{"ok":true,"state":{"phase":"preparing_prompt"}}',
+            stderr="",
+        )
+    )
+    runner = PiSessionRunner(
+        runtime_root=Path("/tmp/runtime"),
+        node_executable="node",
+        sandbox_provider=FakeSandboxProvider(sandbox=sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
+        sandbox_timeout_seconds=45,
+        runner_timeout_seconds=30,
+    )
+
+    payload = await runner._invoke_runner(  # type: ignore[attr-defined]
+        sandbox,
+        {
+            "command": "initialize_session_loop",
+            "cwd": "/workspace",
+            "agentDir": "/workspace/.dari/pi-agent-host",
+            "prompt": "Hello from Dari",
+        },
+        runtime_environment={"ANTHROPIC_API_KEY": "key-for-sess_123"},
+    )
+
+    assert payload == {"ok": True, "state": {"phase": "preparing_prompt"}}
+    assert sandbox.command_calls[0][0][:2] == ("sh", "-c")
+
+
+@pytest.mark.asyncio
 async def test_pi_session_runner_materializes_managed_resources() -> None:
-    source_bundle_resolver = FakeSourceBundleResolver(b"source-archive")
     sandbox_provider = FakeSandboxProvider()
     runner = FakePiSessionRunner(
         responses=[
@@ -382,7 +409,6 @@ async def test_pi_session_runner_materializes_managed_resources() -> None:
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
         sandbox_provider=sandbox_provider,
-        source_bundle_resolver=source_bundle_resolver,
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -447,7 +473,6 @@ async def test_pi_session_runner_rejects_worker_only_execution_backend() -> None
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
         sandbox_provider=FakeSandboxProvider(),
-        source_bundle_resolver=FakeSourceBundleResolver(b"source-archive"),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,

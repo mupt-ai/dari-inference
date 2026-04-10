@@ -10,9 +10,7 @@ import tarfile
 from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
-from typing import Protocol
-
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from typing import Any
 
 from agent_host.contracts import (
     PiSandboxSession,
@@ -22,14 +20,12 @@ from agent_host.contracts import (
     SessionTurnEvent,
     SessionTurnResult,
 )
-from agent_host.db import Version
 
 from .managed_runtime import (
     ManagedRuntimeConfig,
     build_managed_runtime_manifest,
     parse_managed_runtime_config,
 )
-from .object_store import ObjectStore
 from .runtime_environment import SessionRuntimeEnvironmentResolver
 from .sandboxes import RuntimeSandbox, RuntimeSandboxProvider
 
@@ -40,55 +36,7 @@ _PI_AGENT_DIR = _DARI_DIR / "pi-agent-host"
 _PI_STEP_CACHE_DIR = _DARI_DIR / "pi-step-results"
 _PI_TOOL_CACHE_DIR = _DARI_DIR / "pi-tool-results"
 _PI_RUNTIME_ARCHIVE = _DARI_DIR / "pi-runtime.tar.gz"
-_PI_SOURCE_ARCHIVE = _DARI_DIR / "source.tar.gz"
 _PI_RUNTIME_CONFIG = _PI_RESOURCE_DIR / "runtime-config.json"
-
-
-class SourceBundleResolver(Protocol):
-    """Resolve one published source archive by immutable version ID."""
-
-    async def read_source_bundle(self, version_id: str) -> bytes: ...
-
-
-class DbBackedSourceBundleResolver:
-    """Resolve published source bundles via the shared DB and object store."""
-
-    def __init__(
-        self,
-        session_factory: async_sessionmaker[AsyncSession],
-        *,
-        object_store: ObjectStore,
-        default_bucket: str,
-    ) -> None:
-        self._session_factory = session_factory
-        self._object_store = object_store
-        self._default_bucket = default_bucket
-
-    async def read_source_bundle(self, version_id: str) -> bytes:
-        async with self._session_factory() as session:
-            version = await session.get(Version, version_id)
-            if version is None:
-                raise RuntimeError(f"Unknown version {version_id!r}.")
-
-            object_key = version.source_bundle_key
-            if not object_key:
-                raise RuntimeError(
-                    f"Version {version_id!r} does not declare a source bundle key."
-                )
-
-            bucket = self._default_bucket
-            if isinstance(version.source_metadata, dict):
-                raw_bucket = version.source_metadata.get("bucket")
-                if isinstance(raw_bucket, str) and raw_bucket:
-                    bucket = raw_bucket
-
-        archive_chunks: list[bytes] = []
-        async for chunk in self._object_store.read_object_chunks(
-            bucket=bucket,
-            object_key=object_key,
-        ):
-            archive_chunks.append(chunk)
-        return b"".join(archive_chunks)
 
 
 class PiSessionRunner:
@@ -100,7 +48,6 @@ class PiSessionRunner:
         runtime_root: Path,
         node_executable: str,
         sandbox_provider: RuntimeSandboxProvider,
-        source_bundle_resolver: SourceBundleResolver,
         runtime_environment_resolver: SessionRuntimeEnvironmentResolver,
         sandbox_timeout_seconds: int = 1800,
         runner_timeout_seconds: int = 1800,
@@ -108,7 +55,6 @@ class PiSessionRunner:
         self._runtime_root = runtime_root
         self._node_executable = node_executable
         self._sandbox_provider = sandbox_provider
-        self._source_bundle_resolver = source_bundle_resolver
         self._runtime_environment_resolver = runtime_environment_resolver
         self._sandbox_timeout_seconds = sandbox_timeout_seconds
         self._runner_timeout_seconds = runner_timeout_seconds
@@ -272,7 +218,6 @@ class PiSessionRunner:
         try:
             await self._prepare_new_sandbox(
                 sandbox,
-                prepared.version_id,
                 managed_runtime=managed_runtime,
             )
         except Exception:
@@ -284,7 +229,6 @@ class PiSessionRunner:
     async def _prepare_new_sandbox(
         self,
         sandbox: RuntimeSandbox,
-        version_id: str,
         *,
         managed_runtime: ManagedRuntimeConfig,
     ) -> None:
@@ -293,10 +237,6 @@ class PiSessionRunner:
         await sandbox.write_file(
             _sandbox_path(sandbox.workspace_root, _PI_RUNTIME_ARCHIVE),
             self._build_runtime_archive_bytes(),
-        )
-        await sandbox.write_file(
-            _sandbox_path(sandbox.workspace_root, _PI_SOURCE_ARCHIVE),
-            await self._source_bundle_resolver.read_source_bundle(version_id),
         )
         await sandbox.write_file(
             _sandbox_path(sandbox.workspace_root, _PI_RUNTIME_CONFIG),
@@ -314,7 +254,7 @@ class PiSessionRunner:
             sandbox,
             command=(
                 "sh",
-                "-lc",
+                "-c",
                 "mkdir -p "
                 + " ".join(
                     shlex.quote(str(path))
@@ -328,12 +268,11 @@ class PiSessionRunner:
                 + shlex.quote(str(_PI_RUNTIME_ARCHIVE))
                 + " -C "
                 + shlex.quote(str(_DARI_DIR))
-                + " && tar -xzf "
-                + shlex.quote(str(_PI_SOURCE_ARCHIVE))
-                + " -C . && rm -f "
+                + " && rm -f "
                 + shlex.quote(str(_PI_RUNTIME_ARCHIVE))
-                + " "
-                + shlex.quote(str(_PI_SOURCE_ARCHIVE)),
+                + " && cd "
+                + shlex.quote(str(_PI_RUNTIME_DIR))
+                + " && npm ci --ignore-scripts --no-fund --no-audit --loglevel=error",
             ),
             envs={},
             timeout_seconds=self._runner_timeout_seconds,
@@ -357,13 +296,15 @@ class PiSessionRunner:
 
         payload = await self._invoke_runner(
             sandbox,
-            {
-                "command": "step_session_loop",
-                "cwd": sandbox.workspace_root,
-                "agentDir": _sandbox_path(sandbox.workspace_root, _PI_AGENT_DIR),
-                "state": state.loop_state_json,
-                "stepCommand": state.next_command_json,
-            },
+            cast_payload(
+                {
+                    "command": "step_session_loop",
+                    "cwd": sandbox.workspace_root,
+                    "agentDir": _sandbox_path(sandbox.workspace_root, _PI_AGENT_DIR),
+                    "state": state.loop_state_json,
+                    "stepCommand": state.next_command_json,
+                }
+            ),
             runtime_environment=runtime_environment,
         )
         await sandbox.write_file(cache_path, _json_dumps(payload))
@@ -386,17 +327,19 @@ class PiSessionRunner:
 
         payload = await self._invoke_runner(
             sandbox,
-            {
-                "command": "execute_tool_call",
-                "cwd": sandbox.workspace_root,
-                "agentDir": _sandbox_path(sandbox.workspace_root, _PI_AGENT_DIR),
-                "toolRequest": {
-                    "toolCallId": tool_request.tool_call_id,
-                    "toolName": tool_request.tool_name,
-                    "rawArguments": tool_request.raw_arguments,
-                    "args": tool_request.args,
-                },
-            },
+            cast_payload(
+                {
+                    "command": "execute_tool_call",
+                    "cwd": sandbox.workspace_root,
+                    "agentDir": _sandbox_path(sandbox.workspace_root, _PI_AGENT_DIR),
+                    "toolRequest": {
+                        "toolCallId": tool_request.tool_call_id,
+                        "toolName": tool_request.tool_name,
+                        "rawArguments": tool_request.raw_arguments,
+                        "args": tool_request.args,
+                    },
+                }
+            ),
             runtime_environment=runtime_environment,
         )
         await sandbox.write_file(cache_path, _json_dumps(payload))
@@ -418,7 +361,7 @@ class PiSessionRunner:
         request_payload = _json_dumps(payload)
         command = (
             "sh",
-            "-lc",
+            "-c",
             "cd "
             + shlex.quote(str(_PI_RUNTIME_DIR))
             + " && "
@@ -552,6 +495,10 @@ async def _read_json_cache(
 
 def _json_dumps(payload: object) -> str:
     return json.dumps(payload, separators=(",", ":"), sort_keys=True)
+
+
+def cast_payload(payload: dict[str, Any]) -> dict[str, object]:
+    return payload
 
 
 def _maybe_build_terminal_result(

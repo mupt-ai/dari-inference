@@ -23,6 +23,7 @@ with workflow.unsafe.imports_passed_through():
         ClaimedQueuedMessage,
         PiSandboxSession,
         PiSessionExecutionState,
+        PiToolExecutionRequest,
         PreparedSessionExecution,
         SessionTurnResult,
         SessionWorkflowInput,
@@ -38,6 +39,8 @@ with workflow.unsafe.imports_passed_through():
         RUN_PI_STEP_ACTIVITY_NAME,
         RUN_PI_TOOL_CALL_ACTIVITY_NAME,
     )
+
+_TEMPORAL_TYPE_HINT_IMPORTS = (PiToolExecutionRequest,)
 
 
 @workflow.defn(name=SESSION_WORKFLOW_NAME)
