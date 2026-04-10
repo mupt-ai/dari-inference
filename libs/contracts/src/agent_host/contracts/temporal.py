@@ -48,8 +48,8 @@ class PreparedSessionExecution:
     attempt: int
     version_id: str
     manifest_json: dict
-    message_parts: list[dict[str, object]]
-    message_metadata: dict[str, object] | None
+    message_parts: list[dict]
+    message_metadata: dict | None
     runtime_metadata_json: dict | None
 
 
@@ -58,7 +58,7 @@ class SessionTurnEvent:
     """Normalized event emitted during one managed turn attempt."""
 
     event_type: str
-    data: dict[str, object]
+    data: dict
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,8 +84,8 @@ class PiToolExecutionRequest:
 
     tool_call_id: str
     tool_name: str
-    raw_arguments: object
-    args: object
+    raw_arguments: dict | list | str | int | float | bool | None
+    args: dict | list | str | int | float | bool | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,7 +97,7 @@ class PiSessionExecutionState:
     attempt: int
     sandbox_id: str
     sandbox_backend_name: str
-    loop_state_json: dict[str, object]
-    next_command_json: dict[str, object]
+    loop_state_json: dict
+    next_command_json: dict
     pending_tool_requests: tuple[PiToolExecutionRequest, ...] = ()
     terminal_result: SessionTurnResult | None = None

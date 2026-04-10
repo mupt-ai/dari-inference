@@ -82,6 +82,8 @@ class SessionWorkflow:
             seconds=input.idle_timeout_seconds or DEFAULT_IDLE_TIMEOUT_SECONDS
         )
         observed_wake_count = self._wake_count
+        if observed_wake_count > 0:
+            observed_wake_count -= 1
 
         while True:
             if self._shutdown_requested:

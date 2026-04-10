@@ -3,6 +3,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from temporalio.converter import default as default_data_converter
 
 import app.workflow as workflow_module
 from agent_host.contracts import (
@@ -133,12 +134,17 @@ async def test_session_workflow_drains_messages_after_wake_signal() -> None:
             return message
         raise AssertionError(f"Unexpected activity {name!r}")
 
-    wait_condition = AsyncMock(
-        side_effect=[
-            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual")),
-            TimeoutError,
-        ]
-    )
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    wait_condition = AsyncMock(side_effect=wait_condition_side_effect)
 
     with (
         patch.object(workflow_module.workflow, "wait_condition", wait_condition),
@@ -153,6 +159,84 @@ async def test_session_workflow_drains_messages_after_wake_signal() -> None:
         )
 
     assert result == "idle_timeout"
+    assert activity_names == [
+        CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+        PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+        INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
+        RUN_PI_STEP_ACTIVITY_NAME,
+        COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+        CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+        CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
+    ]
+    assert workflow_instance.get_state() == SessionWorkflowState(
+        session_id="sess_123",
+        wake_count=1,
+        shutdown_requested=False,
+        current_message_id=None,
+        processed_message_count=1,
+    )
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_drains_messages_when_signal_arrives_before_run() -> (
+    None
+):
+    workflow_instance = workflow_module.SessionWorkflow()
+    workflow_instance.wake(SessionWorkflowWakeSignal(trigger="message_enqueued"))
+
+    message = _build_message("msg_1")
+    prepared = _build_prepared(message.message_id)
+    initialized = _build_state(next_command_type="prepare_prompt")
+    completed = _build_state(
+        next_command_type="completed",
+        terminal_result=SessionTurnResult(
+            status="completed",
+            output={"parts": [{"type": "text", "text": "done"}]},
+        ),
+    )
+    claim_results = [message, None]
+    activity_names: list[str] = []
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        activity_names.append(name)
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return prepared
+        if name == INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
+            assert kwargs["args"] == [prepared, None]
+            return initialized
+        if name == RUN_PI_STEP_ACTIVITY_NAME:
+            assert args == (initialized,)
+            return completed
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            assert kwargs["args"][2] == completed.terminal_result
+            return message
+        if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
+            assert args == (
+                PiSandboxSession(sandbox_id="sandbox_123", backend_name="local"),
+            )
+            return None
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=TimeoutError),
+        ) as wait_condition,
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+    ):
+        result = await workflow_instance.run(
+            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+        )
+
+    assert result == "idle_timeout"
+    assert wait_condition.await_count == 1
     assert activity_names == [
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
         PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
@@ -240,12 +324,17 @@ async def test_session_workflow_runs_tool_activity_when_pi_requests_tool_result(
             return message
         raise AssertionError(f"Unexpected activity {name!r}")
 
-    wait_condition = AsyncMock(
-        side_effect=[
-            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual")),
-            TimeoutError,
-        ]
-    )
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    wait_condition = AsyncMock(side_effect=wait_condition_side_effect)
 
     with (
         patch.object(workflow_module.workflow, "wait_condition", wait_condition),
@@ -344,12 +433,17 @@ async def test_session_workflow_redrains_when_wake_arrives_during_drain() -> Non
             )
         raise AssertionError(f"Unexpected activity {name!r}")
 
-    wait_condition = AsyncMock(
-        side_effect=[
-            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual")),
-            TimeoutError,
-        ]
-    )
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    wait_condition = AsyncMock(side_effect=wait_condition_side_effect)
 
     with (
         patch.object(workflow_module.workflow, "wait_condition", wait_condition),
@@ -411,12 +505,17 @@ async def test_session_workflow_completes_claimed_message_after_prepare_failure(
             return message
         raise AssertionError(f"Unexpected activity {name!r}")
 
-    wait_condition = AsyncMock(
-        side_effect=[
-            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual")),
-            TimeoutError,
-        ]
-    )
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    wait_condition = AsyncMock(side_effect=wait_condition_side_effect)
 
     with (
         patch.object(workflow_module.workflow, "wait_condition", wait_condition),
@@ -464,3 +563,16 @@ def test_session_workflow_query_exposes_current_state() -> None:
         current_message_id=None,
         processed_message_count=0,
     )
+
+
+@pytest.mark.asyncio
+async def test_prepared_session_execution_round_trips_through_temporal_converter() -> (
+    None
+):
+    converter = default_data_converter()
+    prepared = _build_prepared("msg_1")
+
+    payloads = await converter.encode([prepared])
+    decoded = await converter.decode(payloads, [PreparedSessionExecution])
+
+    assert decoded == [prepared]
