@@ -45,9 +45,21 @@ class PreparedSessionExecution:
 
     session_id: str
     message_id: str
+    attempt: int
     version_id: str
     manifest_json: dict
+    source_bundle_key: str
+    message_parts: list[dict[str, object]]
+    message_metadata: dict[str, object] | None
     runtime_metadata_json: dict | None
+
+
+@dataclass(frozen=True, slots=True)
+class SessionTurnEvent:
+    """Normalized event emitted during one managed turn attempt."""
+
+    event_type: str
+    data: dict[str, object]
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,3 +68,30 @@ class SessionTurnResult:
 
     status: str
     output: dict | None = None
+    events: tuple[SessionTurnEvent, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PiToolExecutionRequest:
+    """One external Pi tool execution request prepared by the Node runtime."""
+
+    tool_call_id: str
+    tool_name: str
+    raw_arguments: object
+    args: object
+
+
+@dataclass(frozen=True, slots=True)
+class PiSessionExecutionState:
+    """Persisted Pi managed-runtime state across activity boundaries."""
+
+    session_id: str
+    message_id: str
+    attempt: int
+    workspace_path: str
+    agent_dir_path: str
+    runtime_environment: dict[str, str]
+    loop_state_json: dict[str, object]
+    next_command_json: dict[str, object]
+    pending_tool_requests: tuple[PiToolExecutionRequest, ...] = ()
+    terminal_result: SessionTurnResult | None = None

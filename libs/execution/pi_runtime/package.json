@@ -1,0 +1,12 @@
+{
+  "name": "@agent-host/pi-runtime",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/agent",
+    "packages/coding-agent"
+  ],
+  "dependencies": {
+    "tsx": "^4.20.6"
+  }
+}

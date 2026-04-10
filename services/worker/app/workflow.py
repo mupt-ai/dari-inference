@@ -7,7 +7,9 @@ from datetime import timedelta
 from temporalio import workflow
 
 DEFAULT_IDLE_TIMEOUT_SECONDS = 1800
-ACTIVITY_TIMEOUT = timedelta(seconds=30)
+CLAIM_ACTIVITY_TIMEOUT = timedelta(seconds=30)
+PREPARE_ACTIVITY_TIMEOUT = timedelta(seconds=30)
+PI_ACTIVITY_TIMEOUT = timedelta(minutes=30)
 
 with workflow.unsafe.imports_passed_through():
     from agent_host.application import (
@@ -18,6 +20,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from agent_host.contracts import (
         ClaimedQueuedMessage,
+        PiSessionExecutionState,
         PreparedSessionExecution,
         SessionTurnResult,
         SessionWorkflowInput,
@@ -27,8 +30,10 @@ with workflow.unsafe.imports_passed_through():
     from app.activity_names import (
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
         COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+        INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
         PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
-        RUN_TURN_STUB_ACTIVITY_NAME,
+        RUN_PI_STEP_ACTIVITY_NAME,
+        RUN_PI_TOOL_CALL_ACTIVITY_NAME,
     )
 
 
@@ -102,7 +107,7 @@ class SessionWorkflow:
                 CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
                 self._session_id,
                 result_type=ClaimedQueuedMessage,
-                start_to_close_timeout=ACTIVITY_TIMEOUT,
+                start_to_close_timeout=CLAIM_ACTIVITY_TIMEOUT,
             )
             if message is None:
                 return
@@ -112,7 +117,7 @@ class SessionWorkflow:
             await workflow.execute_activity(
                 COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
                 args=[message.session_id, message.message_id, result],
-                start_to_close_timeout=ACTIVITY_TIMEOUT,
+                start_to_close_timeout=CLAIM_ACTIVITY_TIMEOUT,
             )
             self._processed_message_count += 1
             self._current_message_id = None
@@ -127,14 +132,40 @@ class SessionWorkflow:
                 PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
                 args=[session_id, message_id],
                 result_type=PreparedSessionExecution,
-                start_to_close_timeout=ACTIVITY_TIMEOUT,
+                start_to_close_timeout=PREPARE_ACTIVITY_TIMEOUT,
             )
-            return await workflow.execute_activity(
-                RUN_TURN_STUB_ACTIVITY_NAME,
+            state = await workflow.execute_activity(
+                INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
                 prepared,
-                result_type=SessionTurnResult,
-                start_to_close_timeout=ACTIVITY_TIMEOUT,
+                result_type=PiSessionExecutionState,
+                start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
             )
+            while state.terminal_result is None:
+                command_type = state.next_command_json.get("type")
+                if (
+                    command_type == "complete_tool_call"
+                    and "result" not in state.next_command_json
+                ):
+                    if not state.pending_tool_requests:
+                        raise RuntimeError(
+                            "Pi session is awaiting a tool result with no pending request."
+                        )
+                    state = await workflow.execute_activity(
+                        RUN_PI_TOOL_CALL_ACTIVITY_NAME,
+                        state,
+                        result_type=PiSessionExecutionState,
+                        start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                    )
+                    continue
+
+                state = await workflow.execute_activity(
+                    RUN_PI_STEP_ACTIVITY_NAME,
+                    state,
+                    result_type=PiSessionExecutionState,
+                    start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                )
+
+            return state.terminal_result
         except Exception as exc:
             return SessionTurnResult(
                 status="failed",

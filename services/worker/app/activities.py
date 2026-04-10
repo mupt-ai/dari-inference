@@ -1,4 +1,4 @@
-"""Temporal activities for the session workflow v2 skeleton."""
+"""Temporal activities for managed session execution."""
 
 from __future__ import annotations
 
@@ -8,18 +8,18 @@ from agent_host.application import SessionExecutionService
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     MessageResponse,
+    PiSessionExecutionState,
     PreparedSessionExecution,
     SessionTurnResult,
 )
+from agent_host.execution import PiSessionRunner
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+    INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
-    RUN_TURN_STUB_ACTIVITY_NAME,
-)
-
-TURN_RUNNER_NOT_IMPLEMENTED_MESSAGE = (
-    "Managed session turn runner is not implemented yet."
+    RUN_PI_STEP_ACTIVITY_NAME,
+    RUN_PI_TOOL_CALL_ACTIVITY_NAME,
 )
 
 
@@ -30,8 +30,10 @@ class SessionWorkflowActivities:
         self,
         *,
         execution_service: SessionExecutionService,
+        pi_session_runner: PiSessionRunner,
     ) -> None:
         self._execution_service = execution_service
+        self._pi_session_runner = pi_session_runner
 
     @activity.defn(name=CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME)
     async def claim_next_queued_message(
@@ -55,21 +57,29 @@ class SessionWorkflowActivities:
             message_id=message_id,
         )
 
-    @activity.defn(name=RUN_TURN_STUB_ACTIVITY_NAME)
-    async def run_turn_stub(
+    @activity.defn(name=INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME)
+    async def initialize_pi_session_execution(
         self,
         prepared: PreparedSessionExecution,
-    ) -> SessionTurnResult:
-        """Return the fixed placeholder result for the v2 skeleton."""
-        del prepared
-        return SessionTurnResult(
-            status="failed",
-            output={
-                "error": {
-                    "message": TURN_RUNNER_NOT_IMPLEMENTED_MESSAGE,
-                }
-            },
-        )
+    ) -> PiSessionExecutionState:
+        """Initialize one Pi managed session execution."""
+        return await self._pi_session_runner.initialize_execution(prepared)
+
+    @activity.defn(name=RUN_PI_STEP_ACTIVITY_NAME)
+    async def run_pi_step(
+        self,
+        state: PiSessionExecutionState,
+    ) -> PiSessionExecutionState:
+        """Advance one non-tool Pi boundary."""
+        return await self._pi_session_runner.run_step(state)
+
+    @activity.defn(name=RUN_PI_TOOL_CALL_ACTIVITY_NAME)
+    async def run_pi_tool_call(
+        self,
+        state: PiSessionExecutionState,
+    ) -> PiSessionExecutionState:
+        """Execute one Pi tool call outside the Pi step loop."""
+        return await self._pi_session_runner.execute_tool_call(state)
 
     @activity.defn(name=COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME)
     async def complete_processed_message(
