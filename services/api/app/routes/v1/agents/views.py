@@ -9,7 +9,6 @@ from agent_host.application import (
     AgentAccessError,
     AgentNotFoundError,
     AgentPublishingService,
-    ManifestValidationError,
     SourceSnapshotAccessError,
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
@@ -32,7 +31,7 @@ from app.dependencies import (
     get_principal_id,
     get_session_service,
 )
-from app.routes.v1.agents.translation import resolve_agent_name
+from app.routes.v1.agents.translation import build_agent_manifest, resolve_agent_name
 from app.routes.v1.sessions.translation import build_session_response
 
 router = APIRouter(prefix="/agents", tags=["agents"])
@@ -52,12 +51,13 @@ async def create_agent(
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> CreateAgentResponseBody:
     """Create an agent and its initial active version."""
+    manifest = build_agent_manifest(payload.manifest)
     try:
         created = await publishing_service.create_agent(
             session,
             CreateAgentRequest(
-                name=resolve_agent_name(payload.name, payload.manifest),
-                manifest=payload.manifest,
+                name=resolve_agent_name(payload.name, manifest),
+                manifest=manifest,
                 source_snapshot_id=payload.source_snapshot_id,
                 runtime_metadata=payload.runtime_metadata,
             ),
@@ -69,8 +69,6 @@ async def create_agent(
     except SourceSnapshotAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except SourceSnapshotNotReadyError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ManifestValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return CreateAgentResponseBody(
@@ -97,13 +95,16 @@ async def publish_agent_version(
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> PublishAgentVersionResponseBody:
     """Publish a new immutable version for an existing agent."""
+    manifest = (
+        build_agent_manifest(payload.manifest) if payload.manifest is not None else None
+    )
     try:
         published = await publishing_service.publish_agent_version(
             session,
             PublishAgentVersionRequest(
                 agent_id=agent_id,
                 source_snapshot_id=payload.source_snapshot_id,
-                manifest=payload.manifest,
+                manifest=manifest,
                 runtime_metadata=payload.runtime_metadata,
             ),
             principal_id=principal_id,
@@ -118,8 +119,6 @@ async def publish_agent_version(
     except SourceSnapshotAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except SourceSnapshotNotReadyError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ManifestValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return PublishAgentVersionResponseBody(

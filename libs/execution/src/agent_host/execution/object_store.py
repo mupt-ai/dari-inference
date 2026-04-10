@@ -159,7 +159,7 @@ class GcsObjectStore:
     def __init__(
         self,
         *,
-        client: Any | None = None,
+        client: Any,
         upload_url_ttl: timedelta = timedelta(minutes=15),
     ) -> None:
         self._client = client
@@ -362,10 +362,6 @@ class GcsObjectStore:
             ) from exc
 
     def _get_client(self) -> Any:
-        if self._client is None:
-            from google.cloud import storage
-
-            self._client = storage.Client()
         return self._client
 
     @staticmethod

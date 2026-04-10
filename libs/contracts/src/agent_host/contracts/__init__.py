@@ -38,6 +38,7 @@ from .publishing import (
     PublishAgentVersionResponse,
     PublishInlineAgentVersionRequest,
 )
+from .manifest import AgentManifest, ManifestRuntime, RetryPolicy
 from .organizations import (
     BootstrapUserRequest,
     BootstrapUserResponse,
@@ -130,6 +131,8 @@ __all__ = [
     "MessagesResponseBody",
     "MessageResponse",
     "MessageResponseBody",
+    "AgentManifest",
+    "ManifestRuntime",
     "SendSessionEventsPayload",
     "SessionEventRecord",
     "SessionEventResponseBody",
@@ -159,6 +162,7 @@ __all__ = [
     "PublishInlineAgentVersionRequest",
     "ClaimedQueuedMessage",
     "PreparedSessionExecution",
+    "RetryPolicy",
     "SessionResponse",
     "SessionResponseBody",
     "SessionTurnResult",

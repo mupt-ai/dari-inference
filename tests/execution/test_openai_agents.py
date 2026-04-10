@@ -21,7 +21,11 @@ from agent_host.db import (
     metadata,
 )
 from agent_host.domain import MessageStatus, OrganizationRole
-from agent_host.execution import OpenAIAgentsAdapter, SandboxCommandResult
+from agent_host.execution import (
+    ExecutionContext,
+    OpenAIAgentsAdapter,
+    SandboxCommandResult,
+)
 
 
 async def build_runtime_context(
@@ -191,7 +195,12 @@ async def test_openai_agents_adapter_injects_manifest_env_and_platform_metadata(
         sandbox_provider=sandbox_provider,
     )
 
-    result = await adapter(build_message(metadata={"ticket_id": "T-1"}))
+    result = await adapter(
+        ExecutionContext(
+            message=build_message(metadata={"ticket_id": "T-1"}),
+            environment={},
+        )
+    )
 
     assert result.status == "completed"
     assert len(sandbox_provider.calls) == 1
@@ -235,7 +244,12 @@ async def test_openai_agents_adapter_launches_even_when_manifest_declares_secret
         sandbox_provider=sandbox_provider,
     )
 
-    result = await adapter(build_message(parts=[{"type": "text", "text": "hello"}]))
+    result = await adapter(
+        ExecutionContext(
+            message=build_message(parts=[{"type": "text", "text": "hello"}]),
+            environment={},
+        )
+    )
 
     assert result.status == "completed"
     assert len(sandbox_provider.calls) == 1
@@ -260,7 +274,12 @@ async def test_openai_agents_adapter_rejects_manifest_timeout_above_budget() -> 
         default_timeout_seconds=300,
     )
 
-    result = await adapter(build_message(parts=[{"type": "text", "text": "hello"}]))
+    result = await adapter(
+        ExecutionContext(
+            message=build_message(parts=[{"type": "text", "text": "hello"}]),
+            environment={},
+        )
+    )
 
     assert result.status == "failed"
     assert result.output == {
@@ -295,7 +314,12 @@ async def test_openai_agents_adapter_closes_sandbox_on_failed_command() -> None:
         sandbox_provider=sandbox_provider,
     )
 
-    result = await adapter(build_message(parts=[{"type": "text", "text": "hello"}]))
+    result = await adapter(
+        ExecutionContext(
+            message=build_message(parts=[{"type": "text", "text": "hello"}]),
+            environment={},
+        )
+    )
 
     assert result.status == "failed"
     assert sandbox_provider.sandbox.closed is True
