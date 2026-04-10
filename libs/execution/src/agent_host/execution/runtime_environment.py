@@ -7,7 +7,6 @@ import base64
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
 
 from google.cloud import kms
 from sqlalchemy import select
@@ -16,9 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from agent_host.application import (
     CredentialCipher,
     RuntimeEnvironmentResolutionError,
-    normalize_environment_variable_name,
 )
-from agent_host.contracts import MessageResponse
+from agent_host.contracts import AgentManifest, MessageResponse
 from agent_host.db import OrganizationCredential, Session, Version
 
 
@@ -55,10 +53,10 @@ class GoogleKmsCredentialCipher:
         self,
         key_name: str,
         *,
-        client: kms.KeyManagementServiceClient | None = None,
+        client: kms.KeyManagementServiceClient,
     ) -> None:
         self._key_name = key_name
-        self._client = client or kms.KeyManagementServiceClient()
+        self._client = client
 
     @property
     def key_name(self) -> str:
@@ -115,16 +113,9 @@ class SessionRuntimeEnvironmentResolver:
                     f"Session {session_id!r} is pinned to a missing version."
                 )
 
-            manifest = version.manifest_json
-            env_values = _extract_manifest_env(manifest)
-            secret_names = _extract_manifest_secrets(manifest)
-
-            overlap = sorted(set(env_values) & set(secret_names))
-            if overlap:
-                raise RuntimeEnvironmentResolutionError(
-                    "Agent version declares overlapping env and secret names: "
-                    + ", ".join(overlap)
-                )
+            manifest = _load_manifest(version)
+            env_values = dict(manifest.env)
+            secret_names = list(manifest.secrets)
             if not secret_names:
                 return env_values
 
@@ -161,50 +152,8 @@ class SessionRuntimeEnvironmentResolver:
         return environment
 
 
-def _extract_manifest_env(manifest: Mapping[str, Any]) -> dict[str, str]:
-    raw_env = manifest.get("env")
-    if raw_env is None:
-        return {}
-    if not isinstance(raw_env, Mapping):
-        raise RuntimeEnvironmentResolutionError(
-            "Agent version manifest env must be a mapping."
-        )
-
-    resolved: dict[str, str] = {}
-    for raw_name, raw_value in raw_env.items():
-        if not isinstance(raw_name, str):
-            raise RuntimeEnvironmentResolutionError(
-                "Agent version manifest env keys must be strings."
-            )
-        if not isinstance(raw_value, str):
-            raise RuntimeEnvironmentResolutionError(
-                f"Agent version manifest env value for {raw_name!r} must be a string."
-            )
-        resolved[raw_name] = raw_value
-    return resolved
-
-
-def _extract_manifest_secrets(manifest: Mapping[str, Any]) -> list[str]:
-    raw_secrets = manifest.get("secrets")
-    if raw_secrets is None:
-        return []
-    if not isinstance(raw_secrets, list):
-        raise RuntimeEnvironmentResolutionError(
-            "Agent version manifest secrets must be a list."
-        )
-
-    resolved: list[str] = []
-    seen: set[str] = set()
-    for raw_name in raw_secrets:
-        if not isinstance(raw_name, str):
-            raise RuntimeEnvironmentResolutionError(
-                "Agent version manifest secret names must be strings."
-            )
-        name = normalize_environment_variable_name(raw_name)
-        if name in seen:
-            raise RuntimeEnvironmentResolutionError(
-                f"Agent version declares duplicate secret name {name!r}."
-            )
-        seen.add(name)
-        resolved.append(name)
-    return resolved
+def _load_manifest(version: Version) -> AgentManifest:
+    try:
+        return AgentManifest.from_stored_object(version.manifest_json)
+    except ValueError as exc:
+        raise RuntimeEnvironmentResolutionError(str(exc)) from exc

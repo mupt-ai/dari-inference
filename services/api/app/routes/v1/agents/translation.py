@@ -8,7 +8,7 @@ from typing import Any, Protocol
 
 from fastapi import HTTPException
 
-from agent_host.contracts import InlineSourceBundle
+from agent_host.contracts import AgentManifest, InlineSourceBundle
 from agent_host.domain import SourceSnapshotAuditMetadata, SourceSnapshotOrigin
 
 
@@ -103,9 +103,17 @@ def resolve_source_origin(metadata: dict[str, Any] | None) -> SourceSnapshotOrig
     return SourceSnapshotOrigin.LOCAL_CLI
 
 
-def resolve_agent_name(explicit_name: str | None, manifest: dict[str, Any]) -> str:
+def build_agent_manifest(manifest: dict[str, Any]) -> AgentManifest:
+    """Translate raw manifest transport data into the shared manifest contract."""
+    try:
+        return AgentManifest.from_mapping(manifest)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def resolve_agent_name(explicit_name: str | None, manifest: AgentManifest) -> str:
     """Resolve the effective agent name from the request payload."""
-    manifest_name = manifest.get("name")
+    manifest_name = manifest.name
     if explicit_name and manifest_name and explicit_name != manifest_name:
         raise HTTPException(
             status_code=400,
@@ -113,8 +121,8 @@ def resolve_agent_name(explicit_name: str | None, manifest: dict[str, Any]) -> s
         )
     if explicit_name:
         return explicit_name
-    if isinstance(manifest_name, str) and manifest_name.strip():
-        return manifest_name.strip()
+    if manifest_name:
+        return manifest_name
     raise HTTPException(status_code=400, detail="Agent name is required")
 
 

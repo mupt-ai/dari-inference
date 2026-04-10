@@ -7,10 +7,9 @@ from collections.abc import Awaitable, Callable, Mapping
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.application.messages import MessageProcessingResult
-from agent_host.contracts import MessageResponse
+from agent_host.contracts import AgentManifest, MessageResponse
 from agent_host.db import Session, Version
 
-from .adapters.openai_agents_sdk import OpenAIAgentsAdapter
 from .runtime_environment import ExecutionContext, SessionRuntimeEnvironmentResolver
 
 MessageProcessor = Callable[[ExecutionContext], Awaitable[MessageProcessingResult]]
@@ -24,18 +23,22 @@ class VersionedMessageProcessor:
         self,
         session_factory: async_sessionmaker[AsyncSession],
         *,
-        adapter_factories: Mapping[str, MessageProcessorFactory] | None = None,
+        adapter_factories: Mapping[str, MessageProcessorFactory],
         runtime_environment_resolver: SessionRuntimeEnvironmentResolver | None = None,
     ) -> None:
         self._session_factory = session_factory
-        self._adapter_factories = dict(
-            adapter_factories or {"openai-agents": OpenAIAgentsAdapter}
-        )
+        self._adapter_factories = dict(adapter_factories)
         self._processors: dict[str, MessageProcessor] = {}
         self._runtime_environment_resolver = runtime_environment_resolver
 
     async def __call__(self, message: MessageResponse) -> MessageProcessingResult:
-        sdk = await self._resolve_sdk(message.session_id)
+        try:
+            sdk = await self._resolve_sdk(message.session_id)
+        except ValueError as exc:
+            return MessageProcessingResult(
+                status="failed",
+                output={"error": {"message": str(exc)}},
+            )
         if sdk is None:
             return MessageProcessingResult(
                 status="failed",
@@ -74,10 +77,8 @@ class VersionedMessageProcessor:
             if version is None:
                 return None
 
-        sdk = version.manifest_json.get("sdk")
-        if not isinstance(sdk, str) or not sdk.strip():
-            return None
-        return sdk
+        manifest = AgentManifest.from_stored_object(version.manifest_json)
+        return manifest.sdk
 
     def _processor_for_sdk(self, sdk: str) -> MessageProcessor | None:
         processor = self._processors.get(sdk)

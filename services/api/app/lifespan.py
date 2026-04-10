@@ -155,10 +155,13 @@ def _build_engine(settings: Settings) -> AsyncEngine:
 def _build_object_store(settings: Settings):
     if settings.source_snapshot_store_backend == "memory":
         return InMemoryObjectStore()
+    from google.cloud import storage
+
     return GcsObjectStore(
+        client=storage.Client(),
         upload_url_ttl=timedelta(
             seconds=settings.source_snapshot_upload_url_ttl_seconds
-        )
+        ),
     )
 
 
@@ -169,7 +172,12 @@ def _build_credential_cipher(settings: Settings):
         raise RuntimeError("CREDENTIALS_KMS_KEY_NAME is not configured.")
     if settings.credentials_kms_key_name.startswith("test-kms://"):
         return InsecureTestCredentialCipher(settings.credentials_kms_key_name)
-    return GoogleKmsCredentialCipher(settings.credentials_kms_key_name)
+    from google.cloud import kms
+
+    return GoogleKmsCredentialCipher(
+        settings.credentials_kms_key_name,
+        client=kms.KeyManagementServiceClient(),
+    )
 
 
 def _build_sandbox_provider(settings: Settings):

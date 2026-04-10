@@ -251,7 +251,7 @@ async def test_versioned_message_processor_preserves_legacy_lowercase_env_keys()
 @pytest.mark.asyncio
 async def test_versioned_message_processor_returns_failed_for_unknown_sdk() -> None:
     session_factory, engine = await build_session_factory()
-    processor = VersionedMessageProcessor(session_factory)
+    processor = VersionedMessageProcessor(session_factory, adapter_factories={})
 
     async with session_factory() as session:
         session.add(

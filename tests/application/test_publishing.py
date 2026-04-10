@@ -26,6 +26,7 @@ from agent_host.application import (
     SourceSnapshotService,
 )
 from agent_host.contracts import (
+    AgentManifest,
     CreateAgentRequest,
     CreateInlineAgentRequest,
     CreateSourceSnapshotRequest,
@@ -63,6 +64,15 @@ async def build_session() -> tuple[
     session = session_factory()
     store = InMemorySourceSnapshotObjectStore()
     return session, engine, store
+
+
+def build_manifest(**overrides: object) -> AgentManifest:
+    payload: dict[str, object] = {
+        "name": "support-agent",
+        "entrypoint": "agent.py:agent",
+    }
+    payload.update(overrides)
+    return AgentManifest.from_mapping(payload)
 
 
 @pytest.mark.asyncio
@@ -217,7 +227,7 @@ async def test_delete_source_snapshot_rejects_referenced_snapshot() -> None:
         CreateAgentRequest(
             name="support-agent",
             source_snapshot_id=ready_snapshot.source_snapshot_id,
-            manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+            manifest=build_manifest(),
         ),
         principal_id="principal_123",
     )
@@ -268,7 +278,7 @@ async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> No
         CreateAgentRequest(
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
-            manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+            manifest=build_manifest(),
             runtime_metadata={"language": "python"},
         ),
         principal_id="principal_123",
@@ -341,7 +351,7 @@ async def test_publish_rejects_pending_snapshot() -> None:
         CreateAgentRequest(
             name="support-agent",
             source_snapshot_id=ready_snapshot.source_snapshot_id,
-            manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+            manifest=build_manifest(),
         ),
         principal_id="principal_123",
     )
@@ -360,7 +370,7 @@ async def test_publish_rejects_pending_snapshot() -> None:
             PublishAgentVersionRequest(
                 agent_id=created.agent_id,
                 source_snapshot_id=pending_snapshot.source_snapshot_id,
-                manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+                manifest=build_manifest(),
             ),
             principal_id="principal_123",
         )
@@ -395,7 +405,7 @@ async def test_create_session_pins_current_active_version() -> None:
         CreateAgentRequest(
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
-            manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+            manifest=build_manifest(),
         ),
         principal_id="principal_123",
     )
@@ -474,7 +484,7 @@ async def test_create_session_rejects_inaccessible_agent() -> None:
         CreateAgentRequest(
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
-            manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+            manifest=build_manifest(),
         ),
         principal_id="principal_123",
     )
@@ -516,7 +526,7 @@ async def test_get_session_returns_the_stored_record() -> None:
         CreateAgentRequest(
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
-            manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+            manifest=build_manifest(),
         ),
         principal_id="principal_123",
     )
@@ -564,7 +574,7 @@ async def test_get_session_rejects_unknown_or_inaccessible_session() -> None:
         CreateAgentRequest(
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
-            manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+            manifest=build_manifest(),
         ),
         principal_id="principal_123",
     )
@@ -607,7 +617,7 @@ async def test_inline_publishing_creates_agent_and_persists_ready_snapshot() -> 
     created = await inline_publishing_service.create_agent(
         CreateInlineAgentRequest(
             name="support-agent",
-            manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+            manifest=build_manifest(),
             source=InlineSourceBundle(
                 archive_bytes=b"123456",
                 archive_sha256=(
@@ -681,7 +691,7 @@ async def test_inline_publishing_raises_when_snapshot_verification_fails() -> No
         CreateAgentRequest(
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
-            manifest={"name": "support-agent", "entrypoint": "agent.py:agent"},
+            manifest=build_manifest(),
         ),
         principal_id="principal_123",
     )
