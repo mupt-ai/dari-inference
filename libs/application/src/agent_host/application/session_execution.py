@@ -75,7 +75,6 @@ class SessionExecutionService:
                 attempt=message.attempt,
                 version_id=version.id,
                 manifest_json=deepcopy(version.manifest_json),
-                source_bundle_key=version.source_bundle_key,
                 message_parts=deepcopy(message.parts),
                 message_metadata=deepcopy(message.message_metadata),
                 runtime_metadata_json=deepcopy(version.runtime_metadata_json),

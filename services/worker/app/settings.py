@@ -7,7 +7,7 @@ import logging
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -49,21 +49,23 @@ class Settings(BaseSettings):
     )
     source_snapshot_store_backend: Literal["memory", "gcs"] | None = Field(
         default=None,
-        validation_alias=AliasChoices(
-            "SOURCE_SNAPSHOT_STORE_BACKEND",
-            "DARI_SOURCE_SNAPSHOT_STORE_BACKEND",
-        ),
+        validation_alias="SOURCE_SNAPSHOT_STORE_BACKEND",
     )
     source_snapshot_bucket: str | None = Field(
         default=None,
-        validation_alias=AliasChoices(
-            "SOURCE_SNAPSHOT_BUCKET",
-            "GCS_BUCKET",
-        ),
+        validation_alias="SOURCE_SNAPSHOT_BUCKET",
     )
     credentials_kms_key_name: str | None = Field(
         default=None,
         validation_alias="CREDENTIALS_KMS_KEY_NAME",
+    )
+    e2b_template: str | None = Field(
+        default=None,
+        validation_alias="E2B_TEMPLATE",
+    )
+    sandbox_timeout_seconds: int = Field(
+        default=1800,
+        validation_alias="SANDBOX_TIMEOUT_SECONDS",
     )
     node_executable: str = Field(
         default="node",
@@ -72,10 +74,6 @@ class Settings(BaseSettings):
     pi_runtime_root: str | None = Field(
         default=None,
         validation_alias="PI_RUNTIME_ROOT",
-    )
-    pi_workspace_root: str = Field(
-        default="/tmp/dari-pi-workspaces",
-        validation_alias="PI_WORKSPACE_ROOT",
     )
     pi_runner_timeout_seconds: int = Field(
         default=1800,
@@ -112,17 +110,26 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         return value
 
+    @field_validator("sandbox_timeout_seconds")
+    @classmethod
+    def validate_sandbox_timeout(cls, value: int) -> int:
+        """Require a positive sandbox timeout."""
+        if value <= 0:
+            msg = "SANDBOX_TIMEOUT_SECONDS must be positive"
+            raise ValueError(msg)
+        return value
+
     @model_validator(mode="after")
     def apply_environment_defaults(self) -> "Settings":
         """Apply defaults derived from the selected environment."""
         if self.temporal_task_queue is None:
             self.temporal_task_queue = f"dari-sessions-{self.app_env}"
-        if self.source_snapshot_store_backend is None:
-            self.source_snapshot_store_backend = (
-                "gcs" if self.source_snapshot_bucket else "memory"
-            )
         if self.source_snapshot_bucket is None:
             self.source_snapshot_bucket = f"dari-source-snapshots-{self.app_env}"
+        if self.source_snapshot_store_backend is None:
+            self.source_snapshot_store_backend = (
+                "memory" if self.app_env == "test" else "gcs"
+            )
         if self.pi_runtime_root is None:
             repo_root = Path(__file__).resolve().parents[3]
             self.pi_runtime_root = str(repo_root / "libs" / "execution" / "pi_runtime")

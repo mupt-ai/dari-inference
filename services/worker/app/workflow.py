@@ -10,6 +10,7 @@ DEFAULT_IDLE_TIMEOUT_SECONDS = 1800
 CLAIM_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PREPARE_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PI_ACTIVITY_TIMEOUT = timedelta(minutes=30)
+CLOSE_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 
 with workflow.unsafe.imports_passed_through():
     from agent_host.application import (
@@ -20,6 +21,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from agent_host.contracts import (
         ClaimedQueuedMessage,
+        PiSandboxSession,
         PiSessionExecutionState,
         PreparedSessionExecution,
         SessionTurnResult,
@@ -29,6 +31,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from app.activity_names import (
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+        CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
         COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
         INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
         PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
@@ -47,6 +50,7 @@ class SessionWorkflow:
         self._shutdown_requested = False
         self._current_message_id: str | None = None
         self._processed_message_count = 0
+        self._pi_sandbox_session: PiSandboxSession | None = None
 
     @workflow.signal(name=SESSION_WORKFLOW_WAKE_SIGNAL)
     def wake(self, signal: SessionWorkflowWakeSignal) -> None:
@@ -81,19 +85,24 @@ class SessionWorkflow:
 
         while True:
             if self._shutdown_requested:
+                await self._close_pi_session_if_needed()
                 return "shutdown"
 
             if self._wake_count == observed_wake_count:
                 try:
                     await workflow.wait_condition(
-                        lambda: self._shutdown_requested
-                        or self._wake_count != observed_wake_count,
+                        lambda: (
+                            self._shutdown_requested
+                            or self._wake_count != observed_wake_count
+                        ),
                         timeout=idle_timeout,
                     )
                 except TimeoutError:
+                    await self._close_pi_session_if_needed()
                     return "idle_timeout"
 
                 if self._shutdown_requested:
+                    await self._close_pi_session_if_needed()
                     return "shutdown"
 
             observed_wake_count = self._wake_count
@@ -127,6 +136,7 @@ class SessionWorkflow:
         session_id: str,
         message_id: str,
     ) -> SessionTurnResult:
+        initialized_sandbox = False
         try:
             prepared = await workflow.execute_activity(
                 PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
@@ -136,10 +146,15 @@ class SessionWorkflow:
             )
             state = await workflow.execute_activity(
                 INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
-                prepared,
+                args=[prepared, self._pi_sandbox_session],
                 result_type=PiSessionExecutionState,
                 start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
             )
+            self._pi_sandbox_session = PiSandboxSession(
+                sandbox_id=state.sandbox_id,
+                backend_name=state.sandbox_backend_name,
+            )
+            initialized_sandbox = True
             while state.terminal_result is None:
                 command_type = state.next_command_json.get("type")
                 if (
@@ -167,7 +182,24 @@ class SessionWorkflow:
 
             return state.terminal_result
         except Exception as exc:
+            if initialized_sandbox:
+                await self._close_pi_session_if_needed()
             return SessionTurnResult(
                 status="failed",
                 output={"error": {"message": str(exc)}},
             )
+
+    async def _close_pi_session_if_needed(self) -> None:
+        if self._pi_sandbox_session is None:
+            return
+
+        sandbox_session = self._pi_sandbox_session
+        self._pi_sandbox_session = None
+        try:
+            await workflow.execute_activity(
+                CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
+                sandbox_session,
+                start_to_close_timeout=CLOSE_ACTIVITY_TIMEOUT,
+            )
+        except Exception:
+            return

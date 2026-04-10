@@ -7,6 +7,7 @@ import pytest
 import app.workflow as workflow_module
 from agent_host.contracts import (
     ClaimedQueuedMessage,
+    PiSandboxSession,
     PiSessionExecutionState,
     PiToolExecutionRequest,
     PreparedSessionExecution,
@@ -17,6 +18,7 @@ from agent_host.contracts import (
 )
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+    CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
     INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
@@ -39,7 +41,6 @@ def _build_prepared(message_id: str) -> PreparedSessionExecution:
         attempt=1,
         version_id="ver_123",
         manifest_json={"harness": "pi", "sdk": "pi"},
-        source_bundle_key="bundles/agent.tar.gz",
         message_parts=[{"type": "text", "text": "Hello"}],
         message_metadata={"ticket_id": "T-1"},
         runtime_metadata_json={"image": "gcr.io/dari/agent@sha256:123"},
@@ -57,9 +58,8 @@ def _build_state(
         session_id="sess_123",
         message_id="msg_1",
         attempt=1,
-        workspace_path="/tmp/workspace",
-        agent_dir_path="/tmp/workspace/.dari/pi-agent-host",
-        runtime_environment={"ANTHROPIC_API_KEY": "test-key"},
+        sandbox_id="sandbox_123",
+        sandbox_backend_name="local",
         loop_state_json={"phase": "awaiting_assistant", "terminalStatus": "running"},
         next_command_json=next_command_json or {"type": next_command_type},
         pending_tool_requests=pending_tool_requests,
@@ -112,13 +112,18 @@ async def test_session_workflow_drains_messages_after_wake_signal() -> None:
             assert kwargs["result_type"] is PreparedSessionExecution
             return prepared
         if name == INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
-            assert args == (prepared,)
+            assert kwargs["args"] == [prepared, None]
             assert kwargs["result_type"] is PiSessionExecutionState
             return initialized
         if name == RUN_PI_STEP_ACTIVITY_NAME:
             assert args == (initialized,)
             assert kwargs["result_type"] is PiSessionExecutionState
             return stepped
+        if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
+            assert args == (
+                PiSandboxSession(sandbox_id="sandbox_123", backend_name="local"),
+            )
+            return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             assert kwargs["args"] == [
                 "sess_123",
@@ -155,6 +160,7 @@ async def test_session_workflow_drains_messages_after_wake_signal() -> None:
         RUN_PI_STEP_ACTIVITY_NAME,
         COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+        CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
     ]
     assert workflow_instance.get_state() == SessionWorkflowState(
         session_id="sess_123",
@@ -166,7 +172,9 @@ async def test_session_workflow_drains_messages_after_wake_signal() -> None:
 
 
 @pytest.mark.asyncio
-async def test_session_workflow_runs_tool_activity_when_pi_requests_tool_result() -> None:
+async def test_session_workflow_runs_tool_activity_when_pi_requests_tool_result() -> (
+    None
+):
     workflow_instance = workflow_module.SessionWorkflow()
     message = _build_message("msg_1")
     prepared = _build_prepared(message.message_id)
@@ -210,6 +218,7 @@ async def test_session_workflow_runs_tool_activity_when_pi_requests_tool_result(
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
             return prepared
         if name == INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
+            assert kwargs["args"] == [prepared, None]
             return initialized
         if name == RUN_PI_STEP_ACTIVITY_NAME:
             step_calls += 1
@@ -221,6 +230,11 @@ async def test_session_workflow_runs_tool_activity_when_pi_requests_tool_result(
         if name == RUN_PI_TOOL_CALL_ACTIVITY_NAME:
             assert args == (after_prepare,)
             return after_tool
+        if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
+            assert args == (
+                PiSandboxSession(sandbox_id="sandbox_123", backend_name="local"),
+            )
+            return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             assert kwargs["args"][2] == completed.terminal_result
             return message
@@ -255,6 +269,7 @@ async def test_session_workflow_runs_tool_activity_when_pi_requests_tool_result(
         RUN_PI_STEP_ACTIVITY_NAME,
         COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+        CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
     ]
 
 
@@ -296,6 +311,17 @@ async def test_session_workflow_redrains_when_wake_arrives_during_drain() -> Non
                 else second_prepared
             )
         if name == INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
+            expected_prepared = (
+                first_prepared
+                if kwargs["args"][0].message_id == first_message.message_id
+                else second_prepared
+            )
+            expected_sandbox = (
+                None
+                if expected_prepared is first_prepared
+                else PiSandboxSession(sandbox_id="sandbox_123", backend_name="local")
+            )
+            assert kwargs["args"] == [expected_prepared, expected_sandbox]
             return initialized
         if name == RUN_PI_STEP_ACTIVITY_NAME:
             run_calls += 1
@@ -305,6 +331,11 @@ async def test_session_workflow_redrains_when_wake_arrives_during_drain() -> Non
                 )
                 return first_result_state
             return second_result_state
+        if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
+            assert args == (
+                PiSandboxSession(sandbox_id="sandbox_123", backend_name="local"),
+            )
+            return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             return (
                 first_message
@@ -347,12 +378,15 @@ async def test_session_workflow_redrains_when_wake_arrives_during_drain() -> Non
         RUN_PI_STEP_ACTIVITY_NAME,
         COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+        CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
     ]
     assert workflow_instance.get_state().processed_message_count == 2
 
 
 @pytest.mark.asyncio
-async def test_session_workflow_completes_claimed_message_after_prepare_failure() -> None:
+async def test_session_workflow_completes_claimed_message_after_prepare_failure() -> (
+    None
+):
     workflow_instance = workflow_module.SessionWorkflow()
     message = _build_message("msg_1")
     claim_calls = 0

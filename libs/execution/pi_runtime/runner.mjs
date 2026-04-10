@@ -2,10 +2,10 @@ import { mkdir } from "node:fs/promises";
 import process from "node:process";
 
 import {
-	createSessionStepRuntime,
 	initializeSessionLoopState,
 	stepSessionLoop,
 } from "./packages/coding-agent/src/core/sdk.ts";
+import { createAgentHostSessionStepRuntime } from "./agent_host_runtime.ts";
 
 async function readRequest() {
 	const chunks = [];
@@ -42,7 +42,7 @@ async function createRuntime(request) {
 		throw new Error("Runner request agentDir must be a non-empty string.");
 	}
 	await mkdir(request.agentDir, { recursive: true });
-	return createSessionStepRuntime({
+	return createAgentHostSessionStepRuntime({
 		cwd: request.cwd,
 		agentDir: request.agentDir,
 	});

@@ -42,6 +42,14 @@ class RuntimeSandbox(Protocol):
         timeout_seconds: float,
     ) -> SandboxCommandResult: ...
 
+    async def path_exists(self, path: str) -> bool: ...
+
+    async def make_dir(self, path: str) -> bool: ...
+
+    async def read_file(self, path: str) -> bytes: ...
+
+    async def write_file(self, path: str, data: bytes | str) -> None: ...
+
     async def close(self) -> None: ...
 
 
@@ -59,12 +67,18 @@ class RuntimeSandboxProvider(Protocol):
         timeout_seconds: int,
     ) -> RuntimeSandbox: ...
 
+    async def connect_sandbox(
+        self,
+        *,
+        sandbox_id: str,
+        timeout_seconds: int,
+    ) -> RuntimeSandbox: ...
+
 
 class LocalRuntimeSandbox:
     """Local tempdir-backed sandbox used for tests and non-E2B fallback."""
 
     backend_name = "local"
-    workspace_root = WORKSPACE_ROOT
 
     def __init__(
         self,
@@ -77,6 +91,7 @@ class LocalRuntimeSandbox:
         self._root_dir = root_dir
         self._workspace_dir = root_dir / "workspace"
         self._workspace_dir.mkdir(parents=True, exist_ok=True)
+        self.workspace_root = str(self._workspace_dir)
         self._registry = registry
 
     async def run_command(
@@ -131,6 +146,26 @@ class LocalRuntimeSandbox:
             error=None,
         )
 
+    async def path_exists(self, path: str) -> bool:
+        return await asyncio.to_thread(Path(path).exists)
+
+    async def make_dir(self, path: str) -> bool:
+        directory = Path(path)
+        existed = directory.exists()
+        await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
+        return not existed
+
+    async def read_file(self, path: str) -> bytes:
+        return await asyncio.to_thread(Path(path).read_bytes)
+
+    async def write_file(self, path: str, data: bytes | str) -> None:
+        file_path = Path(path)
+        await asyncio.to_thread(file_path.parent.mkdir, parents=True, exist_ok=True)
+        if isinstance(data, str):
+            await asyncio.to_thread(file_path.write_text, data, "utf-8")
+            return
+        await asyncio.to_thread(file_path.write_bytes, data)
+
     async def close(self) -> None:
         self._registry.pop(self.sandbox_id, None)
         await asyncio.to_thread(_cleanup_local_root, self._root_dir)
@@ -161,6 +196,18 @@ class LocalRuntimeSandboxProvider:
             registry=self._sandboxes,
         )
         self._sandboxes[sandbox_id] = sandbox
+        return sandbox
+
+    async def connect_sandbox(
+        self,
+        *,
+        sandbox_id: str,
+        timeout_seconds: int,
+    ) -> RuntimeSandbox:
+        del timeout_seconds
+        sandbox = self._sandboxes.get(sandbox_id)
+        if sandbox is None:
+            raise RuntimeError(f"Unknown local sandbox {sandbox_id!r}.")
         return sandbox
 
 
@@ -202,6 +249,19 @@ class E2BRuntimeSandbox:
             stderr=str(result.stderr),
             error=None if result.error is None else str(result.error),
         )
+
+    async def path_exists(self, path: str) -> bool:
+        return await asyncio.to_thread(self._sandbox.files.exists, path)
+
+    async def make_dir(self, path: str) -> bool:
+        return await asyncio.to_thread(self._sandbox.files.make_dir, path)
+
+    async def read_file(self, path: str) -> bytes:
+        data = await asyncio.to_thread(self._sandbox.files.read, path, "bytes")
+        return bytes(data)
+
+    async def write_file(self, path: str, data: bytes | str) -> None:
+        await asyncio.to_thread(self._sandbox.files.write, path, data)
 
     async def close(self) -> None:
         with suppress(Exception):
@@ -264,6 +324,21 @@ class E2BRuntimeSandboxProvider:
             secure=self._secure,
         )
         await asyncio.to_thread(sandbox.files.make_dir, WORKSPACE_ROOT)
+        return E2BRuntimeSandbox(sandbox)
+
+    async def connect_sandbox(
+        self,
+        *,
+        sandbox_id: str,
+        timeout_seconds: int,
+    ) -> RuntimeSandbox:
+        from e2b import Sandbox
+
+        sandbox = await asyncio.to_thread(
+            Sandbox.connect,
+            sandbox_id,
+            timeout=timeout_seconds,
+        )
         return E2BRuntimeSandbox(sandbox)
 
 

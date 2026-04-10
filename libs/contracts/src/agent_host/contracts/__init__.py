@@ -77,6 +77,7 @@ from .session_events_api import (
 )
 from .temporal import (
     ClaimedQueuedMessage,
+    PiSandboxSession,
     PiSessionExecutionState,
     PiToolExecutionRequest,
     PreparedSessionExecution,
@@ -161,6 +162,7 @@ __all__ = [
     "PublishAgentVersionResponseBody",
     "PublishInlineAgentVersionRequest",
     "ClaimedQueuedMessage",
+    "PiSandboxSession",
     "PiSessionExecutionState",
     "PiToolExecutionRequest",
     "PreparedSessionExecution",

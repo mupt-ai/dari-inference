@@ -9,6 +9,7 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import MessageService, SessionExecutionService
 from agent_host.contracts import (
+    PiSandboxSession,
     PiSessionExecutionState,
     PiToolExecutionRequest,
     SessionTurnEvent,
@@ -32,16 +33,19 @@ from app.activities import SessionWorkflowActivities
 class FakePiSessionRunner:
     def __init__(self) -> None:
         self.initialize_calls: list[object] = []
+        self.close_calls: list[PiSandboxSession] = []
         self.step_calls: list[PiSessionExecutionState] = []
         self.tool_calls: list[PiSessionExecutionState] = []
 
-    async def initialize_execution(self, prepared):  # noqa: ANN001
-        self.initialize_calls.append(prepared)
+    async def initialize_execution(  # noqa: ANN001
+        self,
+        prepared,
+        sandbox_session=None,
+    ):
+        self.initialize_calls.append((prepared, sandbox_session))
         return _build_state(next_command_type="prepare_prompt")
 
-    async def run_step(
-        self, state: PiSessionExecutionState
-    ) -> PiSessionExecutionState:
+    async def run_step(self, state: PiSessionExecutionState) -> PiSessionExecutionState:
         self.step_calls.append(state)
         return _build_state(
             next_command_type="run_post_turn_effects",
@@ -64,6 +68,9 @@ class FakePiSessionRunner:
                 "isError": False,
             },
         )
+
+    async def close_execution(self, sandbox_session: PiSandboxSession) -> None:
+        self.close_calls.append(sandbox_session)
 
 
 @pytest.fixture
@@ -190,9 +197,8 @@ def _build_state(
         session_id="sess_123",
         message_id="msg_1",
         attempt=1,
-        workspace_path="/tmp/workspace",
-        agent_dir_path="/tmp/workspace/.dari/pi-agent-host",
-        runtime_environment={"ANTHROPIC_API_KEY": "test-key"},
+        sandbox_id="sandbox_123",
+        sandbox_backend_name="local",
         loop_state_json={"phase": "awaiting_assistant", "terminalStatus": "running"},
         next_command_json=next_command_json or {"type": next_command_type},
         pending_tool_requests=pending_tool_requests,
@@ -269,7 +275,6 @@ async def test_prepare_session_execution_returns_pinned_version_refs(
     assert prepared.attempt == 1
     assert prepared.version_id == seeded["version_id"]
     assert prepared.manifest_json == {"harness": "pi", "sdk": "pi"}
-    assert prepared.source_bundle_key == "bundles/agent.tar.gz"
     assert prepared.message_parts == [{"type": "text", "text": "message 1"}]
     assert prepared.message_metadata == {"message_index": 1}
     assert prepared.runtime_metadata_json == {"prepared_ref": "e2b-template-123"}
@@ -296,7 +301,7 @@ async def test_initialize_pi_session_execution_delegates_to_runner(
 
     state = await activities.initialize_pi_session_execution(prepared)
 
-    assert fake_runner.initialize_calls == [prepared]
+    assert fake_runner.initialize_calls == [(prepared, None)]
     assert state.next_command_json == {"type": "prepare_prompt"}
 
 
@@ -344,6 +349,19 @@ async def test_run_pi_tool_call_delegates_to_runner(
         "result": {"content": [{"type": "text", "text": "echo"}]},
         "isError": False,
     }
+
+
+@pytest.mark.asyncio
+async def test_close_pi_session_execution_delegates_to_runner(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    fake_runner = FakePiSessionRunner()
+    activities = _build_activities(session_factory, pi_session_runner=fake_runner)
+    sandbox_session = PiSandboxSession(sandbox_id="sandbox_123", backend_name="local")
+
+    await activities.close_pi_session_execution(sandbox_session)
+
+    assert fake_runner.close_calls == [sandbox_session]
 
 
 @pytest.mark.asyncio

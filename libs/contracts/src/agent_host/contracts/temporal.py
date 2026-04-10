@@ -48,7 +48,6 @@ class PreparedSessionExecution:
     attempt: int
     version_id: str
     manifest_json: dict
-    source_bundle_key: str
     message_parts: list[dict[str, object]]
     message_metadata: dict[str, object] | None
     runtime_metadata_json: dict | None
@@ -72,6 +71,14 @@ class SessionTurnResult:
 
 
 @dataclass(frozen=True, slots=True)
+class PiSandboxSession:
+    """Durable ref for one resumable Pi sandbox session."""
+
+    sandbox_id: str
+    backend_name: str
+
+
+@dataclass(frozen=True, slots=True)
 class PiToolExecutionRequest:
     """One external Pi tool execution request prepared by the Node runtime."""
 
@@ -88,9 +95,8 @@ class PiSessionExecutionState:
     session_id: str
     message_id: str
     attempt: int
-    workspace_path: str
-    agent_dir_path: str
-    runtime_environment: dict[str, str]
+    sandbox_id: str
+    sandbox_backend_name: str
     loop_state_json: dict[str, object]
     next_command_json: dict[str, object]
     pending_tool_requests: tuple[PiToolExecutionRequest, ...] = ()

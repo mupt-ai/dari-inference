@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import logging
 from datetime import timedelta
+import logging
 from pathlib import Path
 
 from temporalio.worker import Worker
@@ -11,10 +11,13 @@ from temporalio.worker import Worker
 from agent_host.application import MessageService, SessionExecutionService
 from agent_host.db import build_async_engine, build_async_session_factory
 from agent_host.execution import (
+    DbBackedSourceBundleResolver,
+    E2BRuntimeSandboxProvider,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
+    LocalRuntimeSandboxProvider,
     PiSessionRunner,
     SessionRuntimeEnvironmentResolver,
     connect_temporal_client,
@@ -57,13 +60,20 @@ async def main(settings: Settings | None = None) -> None:
         session_factory,
         message_service=MessageService(),
     )
+    sandbox_provider = _build_sandbox_provider(resolved_settings)
+    assert resolved_settings.pi_runtime_root is not None
+    assert resolved_settings.source_snapshot_bucket is not None
     pi_session_runner = PiSessionRunner(
         runtime_root=Path(resolved_settings.pi_runtime_root),
-        workspace_root=Path(resolved_settings.pi_workspace_root),
         node_executable=resolved_settings.node_executable,
-        object_store=object_store,
-        source_snapshot_bucket=resolved_settings.source_snapshot_bucket,
+        sandbox_provider=sandbox_provider,
+        source_bundle_resolver=DbBackedSourceBundleResolver(
+            session_factory,
+            object_store=object_store,
+            default_bucket=resolved_settings.source_snapshot_bucket,
+        ),
         runtime_environment_resolver=runtime_environment_resolver,
+        sandbox_timeout_seconds=resolved_settings.sandbox_timeout_seconds,
         runner_timeout_seconds=resolved_settings.pi_runner_timeout_seconds,
     )
     activities = SessionWorkflowActivities(
@@ -84,6 +94,7 @@ async def main(settings: Settings | None = None) -> None:
             activities.initialize_pi_session_execution,
             activities.run_pi_step,
             activities.run_pi_tool_call,
+            activities.close_pi_session_execution,
             activities.complete_processed_message,
         ],
         workflows=[SessionWorkflow],
@@ -94,12 +105,6 @@ async def main(settings: Settings | None = None) -> None:
         await engine.dispose()
 
 
-def _build_object_store(settings: Settings):
-    if settings.source_snapshot_store_backend == "memory":
-        return InMemoryObjectStore()
-    return GcsObjectStore(upload_url_ttl=timedelta(minutes=15))
-
-
 def _build_credential_cipher(settings: Settings):
     if settings.app_env == "test":
         return InsecureTestCredentialCipher()
@@ -108,3 +113,15 @@ def _build_credential_cipher(settings: Settings):
     if settings.credentials_kms_key_name.startswith("test-kms://"):
         return InsecureTestCredentialCipher(settings.credentials_kms_key_name)
     return GoogleKmsCredentialCipher(settings.credentials_kms_key_name)
+
+
+def _build_object_store(settings: Settings):
+    if settings.source_snapshot_store_backend == "memory":
+        return InMemoryObjectStore()
+    return GcsObjectStore(upload_url_ttl=timedelta(minutes=15))
+
+
+def _build_sandbox_provider(settings: Settings):
+    if settings.app_env == "test":
+        return LocalRuntimeSandboxProvider()
+    return E2BRuntimeSandboxProvider(template=settings.e2b_template)

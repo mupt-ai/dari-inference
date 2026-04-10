@@ -8,6 +8,7 @@ from agent_host.application import SessionExecutionService
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     MessageResponse,
+    PiSandboxSession,
     PiSessionExecutionState,
     PreparedSessionExecution,
     SessionTurnResult,
@@ -15,6 +16,7 @@ from agent_host.contracts import (
 from agent_host.execution import PiSessionRunner
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+    CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
     INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
@@ -61,9 +63,13 @@ class SessionWorkflowActivities:
     async def initialize_pi_session_execution(
         self,
         prepared: PreparedSessionExecution,
+        sandbox_session: PiSandboxSession | None = None,
     ) -> PiSessionExecutionState:
         """Initialize one Pi managed session execution."""
-        return await self._pi_session_runner.initialize_execution(prepared)
+        return await self._pi_session_runner.initialize_execution(
+            prepared,
+            sandbox_session=sandbox_session,
+        )
 
     @activity.defn(name=RUN_PI_STEP_ACTIVITY_NAME)
     async def run_pi_step(
@@ -80,6 +86,14 @@ class SessionWorkflowActivities:
     ) -> PiSessionExecutionState:
         """Execute one Pi tool call outside the Pi step loop."""
         return await self._pi_session_runner.execute_tool_call(state)
+
+    @activity.defn(name=CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME)
+    async def close_pi_session_execution(
+        self,
+        sandbox_session: PiSandboxSession,
+    ) -> None:
+        """Close one active Pi sandbox session."""
+        await self._pi_session_runner.close_execution(sandbox_session)
 
     @activity.defn(name=COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME)
     async def complete_processed_message(

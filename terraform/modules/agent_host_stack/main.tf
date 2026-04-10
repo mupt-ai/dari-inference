@@ -541,6 +541,20 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       }
 
       env {
+        name  = "SANDBOX_TIMEOUT_SECONDS"
+        value = tostring(var.sandbox_timeout_seconds)
+      }
+
+      dynamic "env" {
+        for_each = var.e2b_template == null ? [] : [var.e2b_template]
+
+        content {
+          name  = "E2B_TEMPLATE"
+          value = env.value
+        }
+      }
+
+      env {
         name  = "DATABASE_HOST"
         value = google_sql_database_instance.postgres.private_ip_address
       }
@@ -617,6 +631,21 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
           }
         }
       }
+
+      dynamic "env" {
+        for_each = local.e2b_runtime_uses_api_key ? [google_secret_manager_secret_version.e2b_api_key[0]] : []
+
+        content {
+          name = "E2B_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["E2B_API_KEY"].secret_id
+              version = env.value.version
+            }
+          }
+        }
+      }
     }
   }
 
@@ -624,6 +653,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
     google_artifact_registry_repository.main,
     google_project_iam_member.runtime_cloudsql_client,
     google_kms_crypto_key_iam_member.runtime_credentials_access,
+    google_secret_manager_secret_version.e2b_api_key,
     google_secret_manager_secret_version.temporal_api_key,
     google_secret_manager_secret_iam_member.runtime_database_password_access,
     google_secret_manager_secret_iam_member.runtime_secret_access,

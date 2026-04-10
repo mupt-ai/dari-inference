@@ -105,6 +105,8 @@ services:
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: dari-sessions-dev
       SESSION_IDLE_TIMEOUT_SECONDS: 1800
+      SOURCE_SNAPSHOT_STORE_BACKEND: memory
+      CREDENTIALS_KMS_KEY_NAME: test-kms://local-dev
     ports:
       - "127.0.0.1:${WORKER_HEALTH_HOST_PORT:-8082}:8080"
     volumes:
