@@ -69,6 +69,61 @@ async def test_e2b_runtime_sandbox_treats_empty_error_as_none() -> None:
 
 
 @pytest.mark.asyncio
+async def test_e2b_runtime_sandbox_sends_stdin_when_requested() -> None:
+    class FakeHandle:
+        pid = 321
+
+        def wait(self):  # noqa: ANN201
+            return SimpleNamespace(
+                exit_code=0,
+                stdout="ok",
+                stderr="",
+                error=None,
+            )
+
+    class FakeCommands:
+        def __init__(self) -> None:
+            self.run_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
+            self.stdin_calls: list[tuple[int, str]] = []
+
+        def run(self, *args, **kwargs):  # noqa: ANN002, ANN003
+            self.run_calls.append((args, kwargs))
+            return FakeHandle()
+
+        def send_stdin(self, pid: int, data: str) -> None:
+            self.stdin_calls.append((pid, data))
+
+    fake_commands = FakeCommands()
+    fake_sandbox = SimpleNamespace(
+        sandbox_id="sbx_987",
+        commands=fake_commands,
+    )
+    sandbox = E2BRuntimeSandbox(fake_sandbox)
+
+    result = await sandbox.run_command(
+        command=("node", "runner.mjs"),
+        envs={"TEST": "1"},
+        timeout_seconds=5.0,
+        stdin_text='{"ok":true}\n',
+    )
+
+    assert result.exit_code == 0
+    assert fake_commands.run_calls == [
+        (
+            ("node runner.mjs",),
+            {
+                "background": True,
+                "envs": {"TEST": "1"},
+                "cwd": "/workspace",
+                "stdin": True,
+                "timeout": 5.0,
+            },
+        )
+    ]
+    assert fake_commands.stdin_calls == [(321, '{"ok":true}\n')]
+
+
+@pytest.mark.asyncio
 async def test_e2b_runtime_sandbox_provider_passes_expected_create_args(
     monkeypatch,
 ) -> None:

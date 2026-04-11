@@ -32,6 +32,7 @@ from .sandboxes import RuntimeSandbox, RuntimeSandboxProvider
 _DARI_DIR = PurePosixPath(".dari")
 _PI_RESOURCE_DIR = _DARI_DIR / "agent-resources"
 _PI_RUNTIME_DIR = _DARI_DIR / "pi-runtime"
+_PI_TSX_LOADER = _PI_RUNTIME_DIR / "node_modules" / "tsx" / "dist" / "loader.mjs"
 _PI_AGENT_DIR = _DARI_DIR / "pi-agent-host"
 _PI_STEP_CACHE_DIR = _DARI_DIR / "pi-step-results"
 _PI_TOOL_CACHE_DIR = _DARI_DIR / "pi-tool-results"
@@ -169,6 +170,7 @@ class PiSessionRunner:
         tool_request = state.pending_tool_requests[0]
         payload = await self._load_or_run_tool_call(
             sandbox,
+            state=state,
             tool_request=tool_request,
             runtime_environment=runtime_environment,
         )
@@ -311,12 +313,13 @@ class PiSessionRunner:
         self,
         sandbox: RuntimeSandbox,
         *,
+        state: PiSessionExecutionState,
         tool_request: PiToolExecutionRequest,
         runtime_environment: dict[str, str],
     ) -> dict[str, object]:
         cache_path = _sandbox_path(
             sandbox.workspace_root,
-            _PI_TOOL_CACHE_DIR / f"{tool_request.tool_call_id}.json",
+            _PI_TOOL_CACHE_DIR / f"{_tool_cache_key(state, tool_request)}.json",
         )
         cached_payload = await _read_json_cache(sandbox, cache_path)
         if cached_payload is not None:
@@ -355,22 +358,21 @@ class PiSessionRunner:
         *,
         runtime_environment: dict[str, str],
     ) -> dict[str, object]:
-        request_payload = _json_dumps(payload)
+        request_payload = _json_dumps(payload) + "\n"
         command = (
-            "sh",
-            "-c",
-            "cd "
-            + shlex.quote(str(_PI_RUNTIME_DIR))
-            + " && "
-            + shlex.quote(self._node_executable)
-            + " --import tsx runner.mjs <<'__DARI_PI_REQUEST__'\n"
-            + request_payload
-            + "\n__DARI_PI_REQUEST__",
+            self._node_executable,
+            "--import",
+            _sandbox_path(sandbox.workspace_root, _PI_TSX_LOADER),
+            _sandbox_path(
+                sandbox.workspace_root,
+                _PI_RUNTIME_DIR / "runner.mjs",
+            ),
         )
         result = await sandbox.run_command(
             command=command,
             envs=runtime_environment,
             timeout_seconds=self._runner_timeout_seconds,
+            stdin_text=request_payload,
         )
         stdout_text = result.stdout.strip()
         stderr_text = result.stderr.strip()
@@ -469,6 +471,21 @@ def _sandbox_path(workspace_root: str, relative_path: PurePosixPath) -> str:
     return str(PurePosixPath(workspace_root).joinpath(relative_path))
 
 
+def _tool_cache_key(
+    state: PiSessionExecutionState,
+    tool_request: PiToolExecutionRequest,
+) -> str:
+    payload = _json_dumps(
+        {
+            "session_id": state.session_id,
+            "message_id": state.message_id,
+            "attempt": state.attempt,
+            "tool_call_id": tool_request.tool_call_id,
+        }
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
 async def _read_json_cache(
     sandbox: RuntimeSandbox,
     path: str,
@@ -510,14 +527,13 @@ def _maybe_build_terminal_result(
     assistant_message = _find_last_assistant_message(terminal_messages)
     if terminal_status == "completed":
         parts = _extract_text_output_parts(assistant_message)
-        events: tuple[SessionTurnEvent, ...] = ()
-        if parts:
-            events = (
-                SessionTurnEvent(
-                    event_type="message.output.delta",
-                    data={"type": "text_delta", "text": parts[0]["text"]},
-                ),
+        events = tuple(
+            SessionTurnEvent(
+                event_type="message.output.delta",
+                data={"type": "text_delta", "text": part["text"]},
             )
+            for part in parts
+        )
         return SessionTurnResult(
             status="completed",
             output={"parts": parts},
