@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import process from "node:process";
+import { createInterface } from "node:readline";
 
 import {
 	initializeSessionLoopState,
@@ -8,15 +9,24 @@ import {
 import { createAgentHostSessionStepRuntime } from "./agent_host_runtime.ts";
 
 async function readRequest() {
-	const chunks = [];
-	for await (const chunk of process.stdin) {
-		chunks.push(chunk);
+	const lines = createInterface({
+		input: process.stdin,
+		crlfDelay: Infinity,
+	});
+
+	try {
+		for await (const line of lines) {
+			const raw = line.trim();
+			if (!raw) {
+				continue;
+			}
+			return JSON.parse(raw);
+		}
+	} finally {
+		lines.close();
 	}
-	const raw = Buffer.concat(chunks).toString("utf8").trim();
-	if (!raw) {
-		throw new Error("Missing JSON request payload on stdin.");
-	}
-	return JSON.parse(raw);
+
+	throw new Error("Missing JSON request payload on stdin.");
 }
 
 function writeResponse(payload) {

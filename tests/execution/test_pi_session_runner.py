@@ -9,6 +9,7 @@ import pytest
 from agent_host.contracts import (
     PiSandboxSession,
     PiSessionExecutionState,
+    PiToolExecutionRequest,
     PreparedSessionExecution,
     SessionTurnEvent,
     SessionTurnResult,
@@ -34,7 +35,9 @@ class FakeSandbox:
         self.backend_name = backend_name
         self.workspace_root = workspace_root
         self.command_result = command_result
-        self.command_calls: list[tuple[tuple[str, ...], dict[str, str], float]] = []
+        self.command_calls: list[
+            tuple[tuple[str, ...], dict[str, str], float, str | None]
+        ] = []
         self.written_files: dict[str, bytes] = {}
         self.created_directories: list[str] = []
         self.closed = False
@@ -45,8 +48,9 @@ class FakeSandbox:
         command: tuple[str, ...],
         envs: dict[str, str],
         timeout_seconds: float,
+        stdin_text: str | None = None,
     ) -> SandboxCommandResult:
-        self.command_calls.append((command, dict(envs), timeout_seconds))
+        self.command_calls.append((command, dict(envs), timeout_seconds, stdin_text))
         return self.command_result or SandboxCommandResult(
             exit_code=0,
             stdout="",
@@ -336,6 +340,149 @@ async def test_pi_session_runner_caches_step_and_tool_results_by_input() -> None
 
 
 @pytest.mark.asyncio
+async def test_pi_session_runner_does_not_reuse_tool_cache_across_messages() -> None:
+    sandbox_provider = FakeSandboxProvider()
+    runner = FakePiSessionRunner(
+        responses=[
+            {
+                "ok": True,
+                "result": {
+                    "content": [{"type": "text", "text": "README contents"}],
+                    "details": None,
+                },
+                "isError": False,
+            },
+            {
+                "ok": True,
+                "result": {
+                    "content": [{"type": "text", "text": "Different contents"}],
+                    "details": None,
+                },
+                "isError": False,
+            },
+        ],
+        runtime_root=Path("/tmp/runtime"),
+        node_executable="node",
+        sandbox_provider=sandbox_provider,
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
+        sandbox_timeout_seconds=45,
+        runner_timeout_seconds=30,
+    )
+
+    first_state = PiSessionExecutionState(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        sandbox_id="sandbox_123",
+        sandbox_backend_name="local",
+        loop_state_json={
+            "phase": "awaiting_tool_execution",
+            "terminalStatus": "running",
+        },
+        next_command_json={"type": "prepare_tool_calls"},
+        pending_tool_requests=(
+            PiToolExecutionRequest(
+                tool_call_id="tool_1",
+                tool_name="read",
+                raw_arguments={"filePath": "README.md"},
+                args={"filePath": "README.md"},
+            ),
+        ),
+    )
+    second_state = PiSessionExecutionState(
+        session_id="sess_123",
+        message_id="msg_456",
+        attempt=1,
+        sandbox_id="sandbox_123",
+        sandbox_backend_name="local",
+        loop_state_json={
+            "phase": "awaiting_tool_execution",
+            "terminalStatus": "running",
+        },
+        next_command_json={"type": "prepare_tool_calls"},
+        pending_tool_requests=(
+            PiToolExecutionRequest(
+                tool_call_id="tool_1",
+                tool_name="read",
+                raw_arguments={"filePath": "README.md"},
+                args={"filePath": "README.md"},
+            ),
+        ),
+    )
+
+    first_tool = await runner.execute_tool_call(first_state)
+    second_tool = await runner.execute_tool_call(second_state)
+
+    assert first_tool.next_command_json["result"] == {
+        "content": [{"type": "text", "text": "README contents"}],
+        "details": None,
+    }
+    assert second_tool.next_command_json["result"] == {
+        "content": [{"type": "text", "text": "Different contents"}],
+        "details": None,
+    }
+    assert [payload["command"] for payload, _env, _sandbox_id in runner.calls] == [
+        "execute_tool_call",
+        "execute_tool_call",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_pi_session_runner_emits_terminal_delta_for_each_text_block() -> None:
+    terminal_result = SessionTurnResult(
+        status="completed",
+        output={
+            "parts": [
+                {"type": "text", "text": "First block"},
+                {"type": "text", "text": "Second block"},
+            ]
+        },
+        events=(
+            SessionTurnEvent(
+                event_type="message.output.delta",
+                data={"type": "text_delta", "text": "First block"},
+            ),
+            SessionTurnEvent(
+                event_type="message.output.delta",
+                data={"type": "text_delta", "text": "Second block"},
+            ),
+        ),
+    )
+
+    completed = await FakePiSessionRunner(
+        responses=[
+            {
+                "ok": True,
+                "result": {
+                    "state": {
+                        "phase": "completed",
+                        "terminalStatus": "completed",
+                    },
+                    "nextAction": "completed",
+                    "terminalMessages": [
+                        {
+                            "role": "assistant",
+                            "content": [
+                                {"type": "text", "text": "First block"},
+                                {"type": "text", "text": "Second block"},
+                            ],
+                        }
+                    ],
+                },
+            },
+        ],
+        runtime_root=Path("/tmp/runtime"),
+        node_executable="node",
+        sandbox_provider=FakeSandboxProvider(),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
+        sandbox_timeout_seconds=45,
+        runner_timeout_seconds=30,
+    ).run_step(_build_state({"type": "prepare_prompt"}))
+
+    assert completed.terminal_result == terminal_result
+
+
+@pytest.mark.asyncio
 async def test_pi_session_runner_can_close_existing_sandbox() -> None:
     sandbox = FakeSandbox()
     sandbox_provider = FakeSandboxProvider(sandbox=sandbox)
@@ -358,7 +505,7 @@ async def test_pi_session_runner_can_close_existing_sandbox() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pi_session_runner_invokes_node_with_non_login_shell() -> None:
+async def test_pi_session_runner_invokes_node_with_stdin_request_payload() -> None:
     sandbox = FakeSandbox(
         command_result=SandboxCommandResult(
             exit_code=0,
@@ -387,7 +534,15 @@ async def test_pi_session_runner_invokes_node_with_non_login_shell() -> None:
     )
 
     assert payload == {"ok": True, "state": {"phase": "preparing_prompt"}}
-    assert sandbox.command_calls[0][0][:2] == ("sh", "-c")
+    assert sandbox.command_calls[0][0] == (
+        "node",
+        "--import",
+        "/workspace/.dari/pi-runtime/node_modules/tsx/dist/loader.mjs",
+        "/workspace/.dari/pi-runtime/runner.mjs",
+    )
+    assert sandbox.command_calls[0][3] == (
+        '{"agentDir":"/workspace/.dari/pi-agent-host","command":"initialize_session_loop","cwd":"/workspace","prompt":"Hello from Dari"}\n'
+    )
 
 
 @pytest.mark.asyncio

@@ -40,6 +40,7 @@ class RuntimeSandbox(Protocol):
         command: Sequence[str],
         envs: dict[str, str],
         timeout_seconds: float,
+        stdin_text: str | None = None,
     ) -> SandboxCommandResult: ...
 
     async def path_exists(self, path: str) -> bool: ...
@@ -100,49 +101,38 @@ class LocalRuntimeSandbox:
         command: Sequence[str],
         envs: dict[str, str],
         timeout_seconds: float,
+        stdin_text: str | None = None,
     ) -> SandboxCommandResult:
         process = await asyncio.create_subprocess_exec(
             *command,
             cwd=str(self._workspace_dir),
             env={**_local_sandbox_base_env(), **envs},
+            stdin=(asyncio.subprocess.PIPE if stdin_text is not None else None),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout_chunks: list[bytes] = []
-        stderr_chunks: list[bytes] = []
-
-        async def _collect(stream, sink: list[bytes]) -> None:  # noqa: ANN001
-            if stream is None:
-                return
-            while True:
-                chunk = await stream.read(4096)
-                if not chunk:
-                    break
-                sink.append(chunk)
 
         try:
-            await asyncio.wait_for(
-                asyncio.gather(
-                    _collect(process.stdout, stdout_chunks),
-                    _collect(process.stderr, stderr_chunks),
-                    process.wait(),
+            stdout, stderr = await asyncio.wait_for(
+                process.communicate(
+                    None if stdin_text is None else stdin_text.encode("utf-8")
                 ),
                 timeout=timeout_seconds,
             )
         except asyncio.TimeoutError:
             process.kill()
-            await process.wait()
+            stdout, stderr = await process.communicate()
             return SandboxCommandResult(
                 exit_code=124,
-                stdout=b"".join(stdout_chunks).decode("utf-8", errors="replace"),
-                stderr=b"".join(stderr_chunks).decode("utf-8", errors="replace"),
+                stdout=stdout.decode("utf-8", errors="replace"),
+                stderr=stderr.decode("utf-8", errors="replace"),
                 error=f"Command timed out after {timeout_seconds} seconds.",
             )
 
         return SandboxCommandResult(
             exit_code=int(process.returncode or 0),
-            stdout=b"".join(stdout_chunks).decode("utf-8", errors="replace"),
-            stderr=b"".join(stderr_chunks).decode("utf-8", errors="replace"),
+            stdout=stdout.decode("utf-8", errors="replace"),
+            stderr=stderr.decode("utf-8", errors="replace"),
             error=None,
         )
 
@@ -227,6 +217,7 @@ class E2BRuntimeSandbox:
         command: Sequence[str],
         envs: dict[str, str],
         timeout_seconds: float,
+        stdin_text: str | None = None,
     ) -> SandboxCommandResult:
         from e2b.sandbox.commands.command_handle import CommandExitException
 
@@ -235,6 +226,7 @@ class E2BRuntimeSandbox:
             shlex.join(command),
             envs,
             timeout_seconds,
+            stdin_text,
         )
         if isinstance(result, CommandExitException):
             return SandboxCommandResult(
@@ -272,16 +264,29 @@ class E2BRuntimeSandbox:
         command: str,
         envs: dict[str, str],
         timeout_seconds: float,
+        stdin_text: str | None,
     ):  # noqa: ANN202
         from e2b.sandbox.commands.command_handle import CommandExitException
 
         try:
-            return self._sandbox.commands.run(
+            if stdin_text is None:
+                return self._sandbox.commands.run(
+                    command,
+                    envs=envs,
+                    cwd=self.workspace_root,
+                    timeout=timeout_seconds,
+                )
+
+            handle = self._sandbox.commands.run(
                 command,
+                background=True,
                 envs=envs,
                 cwd=self.workspace_root,
+                stdin=True,
                 timeout=timeout_seconds,
             )
+            self._sandbox.commands.send_stdin(handle.pid, stdin_text)
+            return handle.wait()
         except CommandExitException as exc:
             return exc
 
