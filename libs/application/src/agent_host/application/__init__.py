@@ -3,6 +3,10 @@
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
+    ExecutionBackendAccessError,
+    ExecutionBackendNotFoundError,
+    ExecutionBackendPlatformError,
+    ExecutionBackendValidationError,
     FileAccessError,
     FileNotFoundError,
     FileTooLargeError,
@@ -29,6 +33,11 @@ from .credentials import (
     StoredOrganizationCredential,
     normalize_environment_variable_name,
 )
+from .execution_backends import (
+    ExecutionBackendControlPlane,
+    ExecutionBackendService,
+    StoredExecutionBackend,
+)
 from .files import FileService
 from .inline_publishing import InlineAgentPublishingService
 from .messages import MessageEventSpec, MessageProcessingResult, MessageService
@@ -51,6 +60,12 @@ __all__ = [
     "AgentAccessError",
     "AgentNotFoundError",
     "AgentPublishingService",
+    "ExecutionBackendAccessError",
+    "ExecutionBackendControlPlane",
+    "ExecutionBackendNotFoundError",
+    "ExecutionBackendPlatformError",
+    "ExecutionBackendService",
+    "ExecutionBackendValidationError",
     "FileAccessError",
     "FileService",
     "FileNotFoundError",
@@ -81,6 +96,7 @@ __all__ = [
     "SESSION_WORKFLOW_STATE_QUERY",
     "SESSION_WORKFLOW_WAKE_SIGNAL",
     "StoredOrganizationCredential",
+    "StoredExecutionBackend",
     "SourceSnapshotFinalizeError",
     "SourceSnapshotAccessError",
     "SourceSnapshotInUseError",

@@ -13,6 +13,7 @@ import jwt
 from agent_host.application import (
     AgentPublishingService,
     AuthenticatedOrganizationApiKey,
+    ExecutionBackendService,
     FileService,
     MessageService,
     OrganizationCredentialService,
@@ -125,6 +126,14 @@ def get_organization_credential_service(
     service = getattr(request.app.state, "organization_credential_service", None)
     if service is None:
         raise RuntimeError("Organization credential service is not configured.")
+    return service
+
+
+def get_execution_backend_service(request: Request) -> ExecutionBackendService:
+    """Return the shared execution backend application service."""
+    service = getattr(request.app.state, "execution_backend_service", None)
+    if service is None:
+        raise RuntimeError("Execution backend service is not configured.")
     return service
 
 

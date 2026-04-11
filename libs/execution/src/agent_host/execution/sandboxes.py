@@ -305,9 +305,11 @@ class E2BRuntimeSandboxProvider:
         self,
         *,
         template: str | None = None,
+        api_key: str | None = None,
         secure: bool = True,
     ) -> None:
         self._template = template
+        self._api_key = api_key
         self._secure = secure
 
     async def create_sandbox(
@@ -333,6 +335,7 @@ class E2BRuntimeSandboxProvider:
                 "attempt": str(attempt),
             },
             envs=envs,
+            api_key=self._api_key,
             secure=self._secure,
         )
         await asyncio.to_thread(sandbox.files.make_dir, WORKSPACE_ROOT)
@@ -349,6 +352,7 @@ class E2BRuntimeSandboxProvider:
         sandbox = await asyncio.to_thread(
             Sandbox.connect,
             sandbox_id,
+            api_key=self._api_key,
             timeout=timeout_seconds,
         )
         return E2BRuntimeSandbox(sandbox)

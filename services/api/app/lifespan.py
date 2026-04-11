@@ -15,6 +15,7 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
     AgentPublishingService,
+    ExecutionBackendService,
     FileService,
     MessageService,
     OrganizationCredentialService,
@@ -24,6 +25,7 @@ from agent_host.application import (
 )
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
+    DefaultExecutionBackendControlPlane,
     E2BRuntimeSandboxProvider,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
@@ -55,6 +57,9 @@ def create_lifespan(settings: Settings):
         session_factory = build_async_session_factory(engine)
         object_store = _build_object_store(settings)
         credential_cipher = _build_credential_cipher(settings)
+        execution_backend_control_plane = DefaultExecutionBackendControlPlane(
+            e2b_template=settings.e2b_template
+        )
 
         if settings.app_env == "test":
             async with engine.begin() as connection:
@@ -108,10 +113,16 @@ def create_lifespan(settings: Settings):
             object_store=object_store,
             max_size_bytes=settings.file_upload_max_size_bytes,
         )
-        app.state.agent_publishing_service = AgentPublishingService()
+        app.state.agent_publishing_service = AgentPublishingService(
+            execution_backend_control_plane=execution_backend_control_plane
+        )
         app.state.organization_service = OrganizationService()
         app.state.organization_credential_service = OrganizationCredentialService(
             cipher=credential_cipher
+        )
+        app.state.execution_backend_service = ExecutionBackendService(
+            cipher=credential_cipher,
+            control_plane=execution_backend_control_plane,
         )
         app.state.message_service = message_service
         app.state.message_processor = message_processor
