@@ -12,12 +12,14 @@ import {
 	createWriteTool,
 	type SessionStepRuntime,
 	type Tool,
-} from "./packages/coding-agent/src/core/sdk.ts";
-import { AuthStorage } from "./packages/coding-agent/src/core/auth-storage.ts";
-import { ModelRegistry } from "./packages/coding-agent/src/core/model-registry.ts";
-import { DefaultResourceLoader } from "./packages/coding-agent/src/core/resource-loader.ts";
-import { SessionManager } from "./packages/coding-agent/src/core/session-manager.ts";
-import { SettingsManager } from "./packages/coding-agent/src/core/settings-manager.ts";
+} from "@mupt-ai/pi-coding-agent";
+import {
+	AuthStorage,
+	DefaultResourceLoader,
+	ModelRegistry,
+	SessionManager,
+	SettingsManager,
+} from "@mupt-ai/pi-coding-agent";
 
 const DEFAULT_BUILTIN_TOOLS = ["read", "bash", "edit", "write"] as const;
 const RESOURCE_ROOT_RELATIVE_PATH = ".dari/agent-resources";

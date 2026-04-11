@@ -4,7 +4,7 @@ import process from "node:process";
 import {
 	initializeSessionLoopState,
 	stepSessionLoop,
-} from "./packages/coding-agent/src/core/sdk.ts";
+} from "@mupt-ai/pi-coding-agent";
 import { createAgentHostSessionStepRuntime } from "./agent_host_runtime.ts";
 
 async function readRequest() {

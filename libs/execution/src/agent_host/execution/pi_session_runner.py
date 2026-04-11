@@ -40,7 +40,7 @@ _PI_RUNTIME_CONFIG = _PI_RESOURCE_DIR / "runtime-config.json"
 
 
 class PiSessionRunner:
-    """Drive the vendored Pi runtime one activity boundary at a time."""
+    """Drive the managed Pi runtime one activity boundary at a time."""
 
     def __init__(
         self,
@@ -269,10 +269,7 @@ class PiSessionRunner:
                 + " -C "
                 + shlex.quote(str(_DARI_DIR))
                 + " && rm -f "
-                + shlex.quote(str(_PI_RUNTIME_ARCHIVE))
-                + " && cd "
-                + shlex.quote(str(_PI_RUNTIME_DIR))
-                + " && npm ci --ignore-scripts --no-fund --no-audit --loglevel=error",
+                + shlex.quote(str(_PI_RUNTIME_ARCHIVE)),
             ),
             envs={},
             timeout_seconds=self._runner_timeout_seconds,

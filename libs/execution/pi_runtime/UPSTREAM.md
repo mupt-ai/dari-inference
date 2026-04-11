@@ -1,19 +1,17 @@
-# Upstream Source
+# Pi Runtime Source
 
-- Repository: `/Users/avyayvaradarajan/code/Mupt/core-dari-work/pi-mono`
-- Commit: `7c364c4077fff2f83f7c0f7d37586830f4f378bf`
-- Vendored package paths:
-  - `packages/agent`
-  - `packages/coding-agent`
+- Upstream package: `@mupt-ai/pi-coding-agent`
+- Pinned version: see [package.json](/Users/avyayvaradarajan/.avyay-worktrees/avyay-pi-v1/libs/execution/pi_runtime/package.json)
+- This directory should contain only the thin Agent Host runtime wrapper, not upstream Pi sources.
 
 # Local Layout
 
-- `packages/agent/dist` is vendored as built runtime code.
-- `packages/coding-agent/src` is vendored as source and executed with `tsx`.
+- `agent_host_runtime.ts` wires the published Pi package into the managed Agent Host runtime.
 - `runner.mjs` is a thin JSON stdin/stdout wrapper used by the Python worker.
+- `.npmrc` points the `@mupt-ai` scope at GitHub Packages for installs in local dev, CI, and worker images.
 
 # Delta Policy
 
-- Keep the vendored Pi sources near-verbatim.
-- Put agent-host-specific orchestration logic in Python, not in the vendored Pi code.
-- Restrict Node-side logic to runtime reconstruction, step execution, and tool-call marshaling.
+- Keep Agent Host-specific orchestration in this directory or in Python.
+- Land reusable Pi changes in the upstream package, then bump the pinned version here.
+- Do not vendor or copy upstream Pi package sources into this repo.

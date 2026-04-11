@@ -214,10 +214,7 @@ async def test_pi_session_runner_stages_runtime_in_fresh_sandbox() -> None:
     }
     assert len(sandbox_provider.sandbox.command_calls) == 1
     assert sandbox_provider.sandbox.command_calls[0][0][:2] == ("sh", "-c")
-    assert (
-        "npm ci --ignore-scripts --no-fund --no-audit --loglevel=error"
-        in (sandbox_provider.sandbox.command_calls[0][0][2])
-    )
+    assert "npm ci" not in sandbox_provider.sandbox.command_calls[0][0][2]
     assert state.sandbox_id == "sandbox_123"
     assert state.sandbox_backend_name == "local"
     assert state.next_command_json == {"type": "prepare_prompt"}
