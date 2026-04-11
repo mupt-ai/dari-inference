@@ -1,10 +1,11 @@
 ---
 title: "Create Agent"
 api: "POST https://api.dari.dev/v1/agents"
-description: "Create an agent from a repo"
+description: "Create an agent from a managed bundle"
 ---
 
-Creates an agent from your repo and makes it available through a stable agent URL.
+Creates an agent from your managed bundle and makes it available through a
+stable agent URL.
 
 ## Headers
 
@@ -23,11 +24,12 @@ Creates an agent from your repo and makes it available through a stable agent UR
 </ParamField>
 
 <ParamField body="manifest" type="object" required>
-  Parsed contents of `dari.yml`.
+  Normalized managed-bundle manifest derived from `dari.yml`, `Dockerfile`, and
+  discovered `tools/*`.
 </ParamField>
 
-<ParamField body="source" type="object" required>
-  Uploaded repo contents and publish input metadata.
+<ParamField body="source_snapshot_id" type="string" required>
+  Ready uploaded source snapshot to publish from.
 </ParamField>
 
 ## Response Fields
@@ -59,13 +61,34 @@ curl -X POST https://api.dari.dev/v1/agents \
   -H "Content-Type: application/json" \
   -d '{
     "name": "support-agent",
+    "source_snapshot_id": "src_456",
     "manifest": {
       "name": "support-agent",
-      "sdk": "openai-agents",
-      "entrypoint": "agent.py:agent"
-    },
-    "source": {
-      "type": "upload"
+      "harness": "openai-agents",
+      "instructions": {
+        "system": "prompts/system.md"
+      },
+      "runtime": {
+        "dockerfile": "Dockerfile"
+      },
+      "built_in_tools": [
+        {
+          "name": "sandbox.exec",
+          "execution_mode": "ephemeral"
+        }
+      ],
+      "custom_tools": [
+        {
+          "name": "repo_search",
+          "source_name": "repo_search",
+          "source_path": "tools/repo_search",
+          "description": "Search the checked-out repository for matching content.",
+          "input_schema": "tools/repo_search/input.schema.json",
+          "runtime": "python",
+          "handler": "tools/repo_search/handler.py:main",
+          "execution_mode": "main"
+        }
+      ]
     }
   }'
 ```

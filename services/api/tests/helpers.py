@@ -80,19 +80,97 @@ def build_test_client(
     )
 
 
-def build_archive_bytes(*, suffix: bytes = b"") -> bytes:
-    """Create a small deterministic tar.gz source bundle for agent routes."""
+def build_archive_bytes(
+    *,
+    harness: str = "opencode",
+    env: dict[str, str] | None = None,
+    secrets: list[str] | None = None,
+    suffix: bytes = b"",
+) -> bytes:
+    """Create a small deterministic managed-bundle tar.gz source snapshot."""
     buffer = io.BytesIO()
+    manifest_lines = [
+        "name: support-agent",
+        f"harness: {harness}",
+        "instructions:",
+        "  system: prompts/system.md",
+        "runtime:",
+        "  dockerfile: Dockerfile",
+        "tools:",
+        "  - name: repo_search",
+        "    path: tools/repo_search",
+        "    kind: main",
+        "  - name: sandbox.exec",
+        "    kind: ephemeral",
+    ]
+    if env:
+        manifest_lines.append("env:")
+        for key, value in env.items():
+            manifest_lines.append(f"  {key}: {value}")
+    if secrets:
+        manifest_lines.append("secrets:")
+        for name in secrets:
+            manifest_lines.append(f"  - {name}")
     with tarfile.open(
         fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
     ) as archive:
-        payload = b'export const agent = { name: "support-agent" };\n' + suffix
-        member = tarfile.TarInfo("src/agent.ts")
-        member.size = len(payload)
-        member.mode = 0o644
-        member.mtime = 0
-        archive.addfile(member, io.BytesIO(payload))
+        files = {
+            "dari.yml": ("\n".join(manifest_lines) + "\n").encode("utf-8"),
+            "Dockerfile": b"FROM node:20-bookworm\nWORKDIR /bundle\nCOPY . /bundle\n",
+            "prompts/system.md": b"You are a managed API test bundle.\n",
+            "tools/repo_search/tool.yml": (
+                "\n".join(
+                    [
+                        "name: repo_search",
+                        "description: Search the repository for matching content.",
+                        "input_schema: input.schema.json",
+                        "runtime: typescript",
+                        "handler: handler.ts:main",
+                    ]
+                )
+                + "\n"
+            ).encode("utf-8"),
+            "tools/repo_search/handler.ts": (
+                b"export async function main() { return { matches: [] }; }\n" + suffix
+            ),
+            "tools/repo_search/input.schema.json": (
+                b'{"type":"object","properties":{"query":{"type":"string"}}}'
+            ),
+        }
+        for relative_path, payload in files.items():
+            member = tarfile.TarInfo(relative_path)
+            member.size = len(payload)
+            member.mode = 0o644
+            member.mtime = 0
+            archive.addfile(member, io.BytesIO(payload))
     return buffer.getvalue()
+
+
+def build_manifest_payload(**overrides: Any) -> dict[str, object]:
+    """Build the normalized managed-bundle payload sent to publish routes."""
+    payload: dict[str, object] = {
+        "name": "support-agent",
+        "harness": "opencode",
+        "instructions": {"system": "prompts/system.md"},
+        "runtime": {"dockerfile": "Dockerfile"},
+        "built_in_tools": [
+            {"name": "sandbox.exec", "execution_mode": "ephemeral"},
+        ],
+        "custom_tools": [
+            {
+                "name": "repo_search",
+                "source_name": "repo_search",
+                "source_path": "tools/repo_search",
+                "description": "Search the repository for matching content.",
+                "input_schema": "tools/repo_search/input.schema.json",
+                "runtime": "typescript",
+                "handler": "tools/repo_search/handler.ts:main",
+                "execution_mode": "main",
+            }
+        ],
+    }
+    payload.update(overrides)
+    return payload
 
 
 def build_upload_payload(archive_bytes: bytes) -> dict[str, object]:

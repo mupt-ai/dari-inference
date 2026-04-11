@@ -66,11 +66,11 @@ class PublishAgentVersionRequest:
 
     agent_id: str
     source_snapshot_id: str
-    manifest: AgentManifest | None = None
+    manifest: AgentManifest
     runtime_metadata: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
-        if self.manifest is not None and not isinstance(self.manifest, AgentManifest):
+        if not isinstance(self.manifest, AgentManifest):
             raise TypeError("manifest must be an AgentManifest.")
 
 
@@ -80,11 +80,11 @@ class PublishInlineAgentVersionRequest:
 
     agent_id: str
     source: InlineSourceBundle
-    manifest: AgentManifest | None = None
+    manifest: AgentManifest
     runtime_metadata: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
-        if self.manifest is not None and not isinstance(self.manifest, AgentManifest):
+        if not isinstance(self.manifest, AgentManifest):
             raise TypeError("manifest must be an AgentManifest.")
 
 

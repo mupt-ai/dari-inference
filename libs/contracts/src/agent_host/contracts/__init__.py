@@ -38,7 +38,14 @@ from .publishing import (
     PublishAgentVersionResponse,
     PublishInlineAgentVersionRequest,
 )
-from .manifest import AgentManifest, ManifestRuntime, RetryPolicy
+from .manifest import (
+    AgentManifest,
+    BundleInstructions,
+    BuiltInTool,
+    CustomTool,
+    ManifestRuntime,
+    RetryPolicy,
+)
 from .organizations import (
     BootstrapUserRequest,
     BootstrapUserResponse,
@@ -136,6 +143,9 @@ __all__ = [
     "MessageResponse",
     "MessageResponseBody",
     "AgentManifest",
+    "BundleInstructions",
+    "BuiltInTool",
+    "CustomTool",
     "ManifestRuntime",
     "SendSessionEventsPayload",
     "SessionEventRecord",

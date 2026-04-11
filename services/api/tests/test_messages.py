@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 from app.temporal import DisabledTemporalClient
 from tests.helpers import (
     build_archive_bytes,
+    build_manifest_payload,
     build_test_client,
     create_ready_source_snapshot,
 )
@@ -39,7 +40,7 @@ def _create_session(
 ) -> dict[str, object]:
     source_snapshot_id = create_ready_source_snapshot(
         client=client,
-        archive_bytes=build_archive_bytes(),
+        archive_bytes=build_archive_bytes(harness=sdk),
         api_key=api_key,
     )
     created = client.post(
@@ -47,11 +48,7 @@ def _create_session(
         headers={"Authorization": f"Bearer {api_key}"},
         json={
             "name": "support-agent",
-            "manifest": {
-                "name": "support-agent",
-                "sdk": sdk,
-                "entrypoint": "agent.py:agent",
-            },
+            "manifest": build_manifest_payload(harness=sdk),
             "source_snapshot_id": source_snapshot_id,
         },
     )

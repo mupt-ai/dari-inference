@@ -11,6 +11,7 @@ from agent_host.domain import SourceSnapshotOrigin, SourceSnapshotStatus
 from agent_host.execution import InMemorySourceSnapshotObjectStore
 from tests.helpers import (
     build_archive_bytes,
+    build_manifest_payload,
     build_reserve_payload,
     build_test_app,
     create_ready_source_snapshot,
@@ -68,11 +69,7 @@ def test_create_agent_persists_ready_source_snapshot_and_active_version() -> Non
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": {
-                    "name": "support-agent",
-                    "sdk": "opencode",
-                    "entrypoint": "src/agent.ts:agent",
-                },
+                "manifest": build_manifest_payload(),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -116,11 +113,7 @@ def test_create_agent_uses_configured_public_api_base_url_for_agent_url() -> Non
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": {
-                    "name": "support-agent",
-                    "sdk": "opencode",
-                    "entrypoint": "src/agent.ts:agent",
-                },
+                "manifest": build_manifest_payload(),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -145,11 +138,7 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": {
-                    "name": "support-agent",
-                    "sdk": "opencode",
-                    "entrypoint": "src/agent.ts:agent",
-                },
+                "manifest": build_manifest_payload(),
                 "source_snapshot_id": initial_source_snapshot_id,
                 "runtime_metadata": {"language": "typescript"},
             },
@@ -166,6 +155,7 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "source_snapshot_id": next_source_snapshot_id,
+                "manifest": build_manifest_payload(),
             },
         )
 
@@ -195,11 +185,7 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
         version for version in versions if version.id == published_payload["version_id"]
     )
     assert latest_version.runtime_metadata_json == {"language": "typescript"}
-    assert latest_version.manifest_json == {
-        "name": "support-agent",
-        "sdk": "opencode",
-        "entrypoint": "src/agent.ts:agent",
-    }
+    assert latest_version.manifest_json == build_manifest_payload()
 
 
 def test_create_agent_rejects_pending_source_snapshot() -> None:
@@ -220,11 +206,7 @@ def test_create_agent_rejects_pending_source_snapshot() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": {
-                    "name": "support-agent",
-                    "sdk": "opencode",
-                    "entrypoint": "src/agent.ts:agent",
-                },
+                "manifest": build_manifest_payload(),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -253,12 +235,7 @@ def test_create_agent_rejects_invalid_manifest_env_key() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": {
-                    "name": "support-agent",
-                    "sdk": "opencode",
-                    "entrypoint": "src/agent.ts:agent",
-                    "env": {"app_env": "test"},
-                },
+                "manifest": build_manifest_payload(env={"app_env": "test"}),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -283,6 +260,7 @@ def test_publish_unknown_agent_does_not_create_version() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "source_snapshot_id": source_snapshot_id,
+                "manifest": build_manifest_payload(),
             },
         )
 
@@ -311,11 +289,7 @@ def test_publish_version_rejects_invalid_manifest_secret_name() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": {
-                    "name": "support-agent",
-                    "sdk": "opencode",
-                    "entrypoint": "src/agent.ts:agent",
-                },
+                "manifest": build_manifest_payload(),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -331,12 +305,7 @@ def test_publish_version_rejects_invalid_manifest_secret_name() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "source_snapshot_id": next_source_snapshot_id,
-                "manifest": {
-                    "name": "support-agent",
-                    "sdk": "opencode",
-                    "entrypoint": "src/agent.ts:agent",
-                    "secrets": ["openai_api_key"],
-                },
+                "manifest": build_manifest_payload(secrets=["openai_api_key"]),
             },
         )
 
@@ -356,11 +325,7 @@ def test_inline_source_payload_is_rejected() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": {
-                    "name": "support-agent",
-                    "sdk": "opencode",
-                    "entrypoint": "src/agent.ts:agent",
-                },
+                "manifest": build_manifest_payload(),
                 "source": {
                     "format": "tar.gz",
                     "sha256": hashlib.sha256(archive_bytes).hexdigest(),
@@ -389,11 +354,7 @@ def test_create_session_pins_version_active_at_creation_time() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": {
-                    "name": "support-agent",
-                    "sdk": "opencode",
-                    "entrypoint": "src/agent.ts:agent",
-                },
+                "manifest": build_manifest_payload(),
                 "source_snapshot_id": initial_source_snapshot_id,
             },
         )
@@ -412,7 +373,10 @@ def test_create_session_pins_version_active_at_creation_time() -> None:
         published = client.post(
             f"/v1/agents/{created_payload['id']}/versions",
             headers={"Authorization": "Bearer test-api-key"},
-            json={"source_snapshot_id": next_source_snapshot_id},
+            json={
+                "source_snapshot_id": next_source_snapshot_id,
+                "manifest": build_manifest_payload(),
+            },
         )
         assert published.status_code == 201
         published_payload = published.json()
@@ -461,11 +425,7 @@ def test_create_session_returns_403_for_non_owner() -> None:
             headers={"Authorization": "Bearer owner-key"},
             json={
                 "name": "support-agent",
-                "manifest": {
-                    "name": "support-agent",
-                    "sdk": "opencode",
-                    "entrypoint": "src/agent.ts:agent",
-                },
+                "manifest": build_manifest_payload(),
                 "source_snapshot_id": source_snapshot_id,
             },
         )

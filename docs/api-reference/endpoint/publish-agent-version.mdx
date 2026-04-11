@@ -24,12 +24,12 @@ Publishes a new agent version for an existing agent. The stable agent URL stays 
 
 ## Request Body
 
-<ParamField body="manifest" type="object">
-  Updated manifest values for the new version.
+<ParamField body="manifest" type="object" required>
+  Full normalized managed-bundle manifest for the new version.
 </ParamField>
 
-<ParamField body="source" type="object">
-  Updated uploaded repo contents and publish input metadata.
+<ParamField body="source_snapshot_id" type="string" required>
+  Ready uploaded source snapshot to publish from.
 </ParamField>
 
 ## Response Fields
@@ -52,8 +52,34 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/versions \
   -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "source": {
-      "type": "upload"
+    "source_snapshot_id": "src_789",
+    "manifest": {
+      "name": "support-agent",
+      "harness": "opencode",
+      "instructions": {
+        "system": "prompts/system.md"
+      },
+      "runtime": {
+        "dockerfile": "Dockerfile"
+      },
+      "built_in_tools": [
+        {
+          "name": "sandbox.exec",
+          "execution_mode": "ephemeral"
+        }
+      ],
+      "custom_tools": [
+        {
+          "name": "repo_search",
+          "source_name": "repo_search",
+          "source_path": "tools/repo_search",
+          "description": "Search the checked-out repository for matching content.",
+          "input_schema": "tools/repo_search/input.schema.json",
+          "runtime": "typescript",
+          "handler": "tools/repo_search/handler.ts:main",
+          "execution_mode": "main"
+        }
+      ]
     }
   }'
 ```

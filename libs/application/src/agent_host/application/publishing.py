@@ -22,10 +22,13 @@ from agent_host.db import (
     lookup_source_snapshot_for_principal,
 )
 from agent_host.domain import SourceSnapshotStatus, generate_prefixed_id
+from agent_host.execution import SourceSnapshotObjectStore
 
+from .bundle_inspection import load_bundle_from_archive_bytes
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
+    ManifestValidationError,
     SourceSnapshotAccessError,
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
@@ -34,6 +37,13 @@ from .errors import (
 
 class AgentPublishingService:
     """Create agents and publish immutable versions from ready snapshots."""
+
+    def __init__(
+        self,
+        *,
+        object_store: SourceSnapshotObjectStore | None = None,
+    ) -> None:
+        self._object_store = object_store
 
     async def create_agent(
         self,
@@ -47,6 +57,7 @@ class AgentPublishingService:
         snapshot = await self._require_ready_snapshot(
             session, request.source_snapshot_id, principal_id=principal_id
         )
+        await self._validate_manifest_against_snapshot(snapshot, request.manifest)
 
         agent = Agent(
             id=generate_prefixed_id("agt"),
@@ -92,15 +103,13 @@ class AgentPublishingService:
         snapshot = await self._require_ready_snapshot(
             session, request.source_snapshot_id, principal_id=principal_id
         )
-        prior_manifest, prior_runtime_metadata = await self._get_active_version_data(
-            session, agent
-        )
-        manifest = request.manifest if request.manifest is not None else prior_manifest
+        await self._validate_manifest_against_snapshot(snapshot, request.manifest)
+        _, prior_runtime_metadata = await self._get_active_version_data(session, agent)
         version = Version(
             id=generate_prefixed_id("ver"),
             agent=agent,
             source_snapshot=snapshot,
-            manifest_json=manifest.to_dict(),
+            manifest_json=request.manifest.to_dict(),
             source_bundle_key=snapshot.object_key,
             source_metadata=self._build_source_metadata(snapshot),
             runtime_metadata_json=(
@@ -178,6 +187,29 @@ class AgentPublishingService:
             AgentManifest.from_stored_object(version.manifest_json),
             version.runtime_metadata_json,
         )
+
+    async def _validate_manifest_against_snapshot(
+        self,
+        snapshot: SourceSnapshot,
+        manifest: AgentManifest,
+    ) -> None:
+        if self._object_store is None:
+            raise RuntimeError("Source snapshot object store is not configured.")
+
+        archive_bytes = bytearray()
+        async for chunk in self._object_store.read_object_chunks(
+            bucket=snapshot.bucket,
+            object_key=snapshot.object_key,
+        ):
+            archive_bytes.extend(chunk)
+
+        archive_manifest = load_bundle_from_archive_bytes(bytes(archive_bytes))
+        request_payload = manifest.to_dict()
+        archive_payload = archive_manifest.to_dict()
+        if archive_payload != request_payload:
+            raise ManifestValidationError(
+                "Uploaded source snapshot bundle did not match the publish request manifest."
+            )
 
     @staticmethod
     async def _require_publishable_agent(

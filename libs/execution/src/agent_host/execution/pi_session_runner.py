@@ -67,7 +67,9 @@ class PiSessionRunner:
         sandbox_session: PiSandboxSession | None = None,
     ) -> PiSessionExecutionState:
         """Create or resume one sandbox and seed the Pi loop state."""
-        manifest_sdk = prepared.manifest_json.get("sdk")
+        manifest_sdk = prepared.manifest_json.get("harness") or prepared.manifest_json.get(
+            "sdk"
+        )
         if manifest_sdk != "pi":
             raise RuntimeError(
                 f"Managed Pi runtime only supports sdk 'pi', got {manifest_sdk!r}."

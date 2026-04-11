@@ -4,6 +4,7 @@ import asyncio
 
 from tests.helpers import (
     build_archive_bytes,
+    build_manifest_payload,
     build_test_client,
     create_ready_source_snapshot,
     install_test_supabase_user,
@@ -155,7 +156,10 @@ def test_non_admin_members_cannot_manage_credentials() -> None:
 
 
 def test_sync_message_fails_when_manifest_declares_missing_credential() -> None:
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(
+        harness="openai-agents",
+        secrets=["OPENAI_API_KEY"],
+    )
 
     with build_test_client() as client:
         owner_token = install_test_supabase_user(
@@ -183,12 +187,10 @@ def test_sync_message_fails_when_manifest_declares_missing_credential() -> None:
             headers=_auth_headers(managed_key),
             json={
                 "name": "support-agent",
-                "manifest": {
-                    "name": "support-agent",
-                    "sdk": "openai-agents",
-                    "entrypoint": "agent.py:agent",
-                    "secrets": ["OPENAI_API_KEY"],
-                },
+                "manifest": build_manifest_payload(
+                    harness="openai-agents",
+                    secrets=["OPENAI_API_KEY"],
+                ),
                 "source_snapshot_id": source_snapshot_id,
             },
         ).json()
@@ -215,7 +217,11 @@ def test_sync_message_fails_when_manifest_declares_missing_credential() -> None:
 
 
 def test_sync_message_uses_stored_credentials_and_updates_last_used_at() -> None:
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(
+        harness="openai-agents",
+        env={"APP_ENV": "test"},
+        secrets=["OPENAI_API_KEY"],
+    )
 
     with build_test_client() as client:
         owner_token = install_test_supabase_user(
@@ -251,13 +257,11 @@ def test_sync_message_uses_stored_credentials_and_updates_last_used_at() -> None
             headers=_auth_headers(managed_key),
             json={
                 "name": "support-agent",
-                "manifest": {
-                    "name": "support-agent",
-                    "sdk": "openai-agents",
-                    "entrypoint": "agent.py:agent",
-                    "env": {"APP_ENV": "test"},
-                    "secrets": ["OPENAI_API_KEY"],
-                },
+                "manifest": build_manifest_payload(
+                    harness="openai-agents",
+                    env={"APP_ENV": "test"},
+                    secrets=["OPENAI_API_KEY"],
+                ),
                 "source_snapshot_id": source_snapshot_id,
             },
         ).json()

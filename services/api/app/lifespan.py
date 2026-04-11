@@ -108,7 +108,9 @@ def create_lifespan(settings: Settings):
             object_store=object_store,
             max_size_bytes=settings.file_upload_max_size_bytes,
         )
-        app.state.agent_publishing_service = AgentPublishingService()
+        app.state.agent_publishing_service = AgentPublishingService(
+            object_store=object_store
+        )
         app.state.organization_service = OrganizationService()
         app.state.organization_credential_service = OrganizationCredentialService(
             cipher=credential_cipher
