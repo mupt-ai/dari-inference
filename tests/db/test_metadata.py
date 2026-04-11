@@ -5,6 +5,7 @@ def test_metadata_export_matches_declarative_base() -> None:
     assert metadata is Base.metadata
     assert set(metadata.tables) == {
         "agents",
+        "execution_backends",
         "files",
         "messages",
         "message_events",
