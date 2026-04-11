@@ -1,7 +1,5 @@
 """Temporal workflow contracts."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 
@@ -45,9 +43,20 @@ class PreparedSessionExecution:
 
     session_id: str
     message_id: str
+    attempt: int
     version_id: str
     manifest_json: dict
+    message_parts: list[dict]
+    message_metadata: dict | None
     runtime_metadata_json: dict | None
+
+
+@dataclass(frozen=True, slots=True)
+class SessionTurnEvent:
+    """Normalized event emitted during one managed turn attempt."""
+
+    event_type: str
+    data: dict
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,3 +65,37 @@ class SessionTurnResult:
 
     status: str
     output: dict | None = None
+    events: tuple[SessionTurnEvent, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PiSandboxSession:
+    """Durable ref for one resumable Pi sandbox session."""
+
+    sandbox_id: str
+    backend_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class PiToolExecutionRequest:
+    """One external Pi tool execution request prepared by the Node runtime."""
+
+    tool_call_id: str
+    tool_name: str
+    raw_arguments: dict | list | str | int | float | bool | None
+    args: dict | list | str | int | float | bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class PiSessionExecutionState:
+    """Persisted Pi managed-runtime state across activity boundaries."""
+
+    session_id: str
+    message_id: str
+    attempt: int
+    sandbox_id: str
+    sandbox_backend_name: str
+    loop_state_json: dict
+    next_command_json: dict
+    pending_tool_requests: tuple[PiToolExecutionRequest, ...] = ()
+    terminal_result: SessionTurnResult | None = None

@@ -12,9 +12,10 @@ from agent_host.contracts import (
     PreparedSessionExecution,
     SessionTurnResult,
 )
-from agent_host.db import Session, Version
+from agent_host.db import Message, Session, Version
 
 from .messages import MessageProcessingResult, MessageService
+from .messages import MessageEventSpec
 
 
 class SessionExecutionService:
@@ -62,12 +63,20 @@ class SessionExecutionService:
                 raise RuntimeError(
                     f"Session {session_id!r} is pinned to a missing version."
                 )
+            message = await session.get(Message, message_id)
+            if message is None or message.session_id != session_id:
+                raise RuntimeError(
+                    f"Unknown message {message_id!r} for session {session_id!r}."
+                )
 
             return PreparedSessionExecution(
                 session_id=session_id,
                 message_id=message_id,
+                attempt=message.attempt,
                 version_id=version.id,
                 manifest_json=deepcopy(version.manifest_json),
+                message_parts=deepcopy(message.parts),
+                message_metadata=deepcopy(message.message_metadata),
                 runtime_metadata_json=deepcopy(version.runtime_metadata_json),
             )
 
@@ -81,6 +90,13 @@ class SessionExecutionService:
         processing_result = MessageProcessingResult(
             status=result.status,
             output=deepcopy(result.output),
+            events=tuple(
+                MessageEventSpec(
+                    event_type=event.event_type,
+                    data=deepcopy(event.data),
+                )
+                for event in result.events
+            ),
         )
         async with self._session_factory() as session:
             return await self._message_service.complete_processed_message(

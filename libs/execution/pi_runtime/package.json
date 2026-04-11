@@ -1,0 +1,9 @@
+{
+  "name": "@agent-host/pi-runtime",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mupt-ai/pi-coding-agent": "0.66.1",
+    "tsx": "^4.20.6"
+  }
+}

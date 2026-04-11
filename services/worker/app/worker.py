@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 from temporalio.worker import Worker
 
 from agent_host.application import MessageService, SessionExecutionService
 from agent_host.db import build_async_engine, build_async_session_factory
-from agent_host.execution import connect_temporal_client
+from agent_host.execution import (
+    E2BRuntimeSandboxProvider,
+    GoogleKmsCredentialCipher,
+    InsecureTestCredentialCipher,
+    LocalRuntimeSandboxProvider,
+    PiSessionRunner,
+    SessionRuntimeEnvironmentResolver,
+    connect_temporal_client,
+)
 from app.activities import SessionWorkflowActivities
 from app.health import start_health_server
 from app.settings import Settings, get_settings
@@ -37,12 +46,28 @@ async def main(settings: Settings | None = None) -> None:
 
     engine = build_async_engine()
     session_factory = build_async_session_factory(engine)
+    credential_cipher = _build_credential_cipher(resolved_settings)
+    runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
+        session_factory,
+        cipher=credential_cipher,
+    )
     execution_service = SessionExecutionService(
         session_factory,
         message_service=MessageService(),
     )
+    sandbox_provider = _build_sandbox_provider(resolved_settings)
+    assert resolved_settings.pi_runtime_root is not None
+    pi_session_runner = PiSessionRunner(
+        runtime_root=Path(resolved_settings.pi_runtime_root),
+        node_executable=resolved_settings.node_executable,
+        sandbox_provider=sandbox_provider,
+        runtime_environment_resolver=runtime_environment_resolver,
+        sandbox_timeout_seconds=resolved_settings.sandbox_timeout_seconds,
+        runner_timeout_seconds=resolved_settings.pi_runner_timeout_seconds,
+    )
     activities = SessionWorkflowActivities(
         execution_service=execution_service,
+        pi_session_runner=pi_session_runner,
     )
     client = await connect_temporal_client(
         address=resolved_settings.temporal_address,
@@ -55,7 +80,10 @@ async def main(settings: Settings | None = None) -> None:
         activities=[
             activities.claim_next_queued_message,
             activities.prepare_session_execution,
-            activities.run_turn_stub,
+            activities.initialize_pi_session_execution,
+            activities.run_pi_step,
+            activities.run_pi_tool_call,
+            activities.close_pi_session_execution,
             activities.complete_processed_message,
         ],
         workflows=[SessionWorkflow],
@@ -64,3 +92,19 @@ async def main(settings: Settings | None = None) -> None:
         await worker.run()
     finally:
         await engine.dispose()
+
+
+def _build_credential_cipher(settings: Settings):
+    if settings.app_env == "test":
+        return InsecureTestCredentialCipher()
+    if settings.credentials_kms_key_name is None:
+        raise RuntimeError("CREDENTIALS_KMS_KEY_NAME is not configured.")
+    if settings.credentials_kms_key_name.startswith("test-kms://"):
+        return InsecureTestCredentialCipher(settings.credentials_kms_key_name)
+    return GoogleKmsCredentialCipher(settings.credentials_kms_key_name)
+
+
+def _build_sandbox_provider(settings: Settings):
+    if settings.app_env == "test":
+        return LocalRuntimeSandboxProvider()
+    return E2BRuntimeSandboxProvider(template=settings.e2b_template)

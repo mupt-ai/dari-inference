@@ -7,7 +7,10 @@ from datetime import timedelta
 from temporalio import workflow
 
 DEFAULT_IDLE_TIMEOUT_SECONDS = 1800
-ACTIVITY_TIMEOUT = timedelta(seconds=30)
+CLAIM_ACTIVITY_TIMEOUT = timedelta(seconds=30)
+PREPARE_ACTIVITY_TIMEOUT = timedelta(seconds=30)
+PI_ACTIVITY_TIMEOUT = timedelta(minutes=30)
+CLOSE_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 
 with workflow.unsafe.imports_passed_through():
     from agent_host.application import (
@@ -18,6 +21,9 @@ with workflow.unsafe.imports_passed_through():
     )
     from agent_host.contracts import (
         ClaimedQueuedMessage,
+        PiSandboxSession,
+        PiSessionExecutionState,
+        PiToolExecutionRequest,
         PreparedSessionExecution,
         SessionTurnResult,
         SessionWorkflowInput,
@@ -26,10 +32,15 @@ with workflow.unsafe.imports_passed_through():
     )
     from app.activity_names import (
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+        CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
         COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+        INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
         PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
-        RUN_TURN_STUB_ACTIVITY_NAME,
+        RUN_PI_STEP_ACTIVITY_NAME,
+        RUN_PI_TOOL_CALL_ACTIVITY_NAME,
     )
+
+_TEMPORAL_TYPE_HINT_IMPORTS = (PiToolExecutionRequest,)
 
 
 @workflow.defn(name=SESSION_WORKFLOW_NAME)
@@ -42,6 +53,7 @@ class SessionWorkflow:
         self._shutdown_requested = False
         self._current_message_id: str | None = None
         self._processed_message_count = 0
+        self._pi_sandbox_session: PiSandboxSession | None = None
 
     @workflow.signal(name=SESSION_WORKFLOW_WAKE_SIGNAL)
     def wake(self, signal: SessionWorkflowWakeSignal) -> None:
@@ -73,22 +85,29 @@ class SessionWorkflow:
             seconds=input.idle_timeout_seconds or DEFAULT_IDLE_TIMEOUT_SECONDS
         )
         observed_wake_count = self._wake_count
+        if observed_wake_count > 0:
+            observed_wake_count -= 1
 
         while True:
             if self._shutdown_requested:
+                await self._close_pi_session_if_needed()
                 return "shutdown"
 
             if self._wake_count == observed_wake_count:
                 try:
                     await workflow.wait_condition(
-                        lambda: self._shutdown_requested
-                        or self._wake_count != observed_wake_count,
+                        lambda: (
+                            self._shutdown_requested
+                            or self._wake_count != observed_wake_count
+                        ),
                         timeout=idle_timeout,
                     )
                 except TimeoutError:
+                    await self._close_pi_session_if_needed()
                     return "idle_timeout"
 
                 if self._shutdown_requested:
+                    await self._close_pi_session_if_needed()
                     return "shutdown"
 
             observed_wake_count = self._wake_count
@@ -102,7 +121,7 @@ class SessionWorkflow:
                 CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
                 self._session_id,
                 result_type=ClaimedQueuedMessage,
-                start_to_close_timeout=ACTIVITY_TIMEOUT,
+                start_to_close_timeout=CLAIM_ACTIVITY_TIMEOUT,
             )
             if message is None:
                 return
@@ -112,7 +131,7 @@ class SessionWorkflow:
             await workflow.execute_activity(
                 COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
                 args=[message.session_id, message.message_id, result],
-                start_to_close_timeout=ACTIVITY_TIMEOUT,
+                start_to_close_timeout=CLAIM_ACTIVITY_TIMEOUT,
             )
             self._processed_message_count += 1
             self._current_message_id = None
@@ -122,21 +141,70 @@ class SessionWorkflow:
         session_id: str,
         message_id: str,
     ) -> SessionTurnResult:
+        initialized_sandbox = False
         try:
             prepared = await workflow.execute_activity(
                 PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
                 args=[session_id, message_id],
                 result_type=PreparedSessionExecution,
-                start_to_close_timeout=ACTIVITY_TIMEOUT,
+                start_to_close_timeout=PREPARE_ACTIVITY_TIMEOUT,
             )
-            return await workflow.execute_activity(
-                RUN_TURN_STUB_ACTIVITY_NAME,
-                prepared,
-                result_type=SessionTurnResult,
-                start_to_close_timeout=ACTIVITY_TIMEOUT,
+            state = await workflow.execute_activity(
+                INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
+                args=[prepared, self._pi_sandbox_session],
+                result_type=PiSessionExecutionState,
+                start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
             )
+            self._pi_sandbox_session = PiSandboxSession(
+                sandbox_id=state.sandbox_id,
+                backend_name=state.sandbox_backend_name,
+            )
+            initialized_sandbox = True
+            while state.terminal_result is None:
+                command_type = state.next_command_json.get("type")
+                if (
+                    command_type == "complete_tool_call"
+                    and "result" not in state.next_command_json
+                ):
+                    if not state.pending_tool_requests:
+                        raise RuntimeError(
+                            "Pi session is awaiting a tool result with no pending request."
+                        )
+                    state = await workflow.execute_activity(
+                        RUN_PI_TOOL_CALL_ACTIVITY_NAME,
+                        state,
+                        result_type=PiSessionExecutionState,
+                        start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                    )
+                    continue
+
+                state = await workflow.execute_activity(
+                    RUN_PI_STEP_ACTIVITY_NAME,
+                    state,
+                    result_type=PiSessionExecutionState,
+                    start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                )
+
+            return state.terminal_result
         except Exception as exc:
+            if initialized_sandbox:
+                await self._close_pi_session_if_needed()
             return SessionTurnResult(
                 status="failed",
                 output={"error": {"message": str(exc)}},
             )
+
+    async def _close_pi_session_if_needed(self) -> None:
+        if self._pi_sandbox_session is None:
+            return
+
+        sandbox_session = self._pi_sandbox_session
+        self._pi_sandbox_session = None
+        try:
+            await workflow.execute_activity(
+                CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
+                sandbox_session,
+                start_to_close_timeout=CLOSE_ACTIVITY_TIMEOUT,
+            )
+        except Exception:
+            return

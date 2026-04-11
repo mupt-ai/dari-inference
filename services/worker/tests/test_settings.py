@@ -39,3 +39,25 @@ def test_settings_honor_idle_timeout_override() -> None:
     )
 
     assert settings.session_idle_timeout_seconds == 12
+
+
+def test_settings_default_test_source_store_is_in_memory() -> None:
+    settings = Settings(
+        app_env="test",
+        temporal_address="localhost:7233",
+        temporal_namespace="default",
+    )
+
+    assert settings.source_snapshot_store_backend == "memory"
+    assert settings.source_snapshot_bucket == "dari-source-snapshots-test"
+
+
+def test_settings_honor_sandbox_timeout_override() -> None:
+    settings = Settings(
+        app_env="test",
+        temporal_address="localhost:7233",
+        temporal_namespace="default",
+        sandbox_timeout_seconds=90,
+    )
+
+    assert settings.sandbox_timeout_seconds == 90
