@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from agent_host.application import (
     CredentialCipher,
     ExecutionBackendControlPlane,
-    ExecutionBackendPlatformError,
     ExecutionBackendValidationError,
 )
 from agent_host.contracts import (
@@ -40,10 +39,6 @@ class DefaultExecutionBackendControlPlane(ExecutionBackendControlPlane):
             raise ExecutionBackendValidationError(
                 f"Execution backend provider {request.provider.value!r} is not supported yet."
             )
-        if self._e2b_template is None:
-            raise ExecutionBackendPlatformError(
-                "E2B execution backends are not configured in this environment."
-            )
         if not isinstance(request.config, E2BExecutionBackendConfig):
             raise ExecutionBackendValidationError(
                 "Execution backend config must match the selected provider."
@@ -70,10 +65,6 @@ class DefaultExecutionBackendControlPlane(ExecutionBackendControlPlane):
         if provider is not ExecutionBackendProvider.E2B:
             raise ExecutionBackendValidationError(
                 f"Execution backend provider {provider.value!r} is not supported yet."
-            )
-        if self._e2b_template is None:
-            raise ExecutionBackendPlatformError(
-                "E2B execution backends are not configured in this environment."
             )
 
 
@@ -157,10 +148,6 @@ class ExecutionBackendSandboxProviderFactory:
         """Build a provider for one pinned execution backend."""
         backend = await self._backend_resolver.resolve_backend(execution_backend_id)
         if backend.provider is ExecutionBackendProvider.E2B:
-            if self._e2b_template is None:
-                raise RuntimeError(
-                    "E2B execution backends are not configured in this environment."
-                )
             assert isinstance(backend.config, E2BExecutionBackendConfig)
             return E2BRuntimeSandboxProvider(
                 template=self._e2b_template,
