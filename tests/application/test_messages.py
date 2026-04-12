@@ -253,7 +253,7 @@ async def test_processing_persists_ordered_session_and_message_events() -> None:
             ),
         ),
     )
-    message_events = await service.list_message_events(
+    message_snapshot = await service.get_message_event_snapshot(
         session,
         session_id="sess_123",
         message_id=response.id,
@@ -267,14 +267,15 @@ async def test_processing_persists_ordered_session_and_message_events() -> None:
     session_record = await session.get(Session, "sess_123")
 
     assert response.status == MessageStatus.COMPLETED
-    assert [event.event_id for event in message_events] == [
+    assert message_snapshot.status is MessageStatus.COMPLETED
+    assert [event.event_id for event in message_snapshot.events] == [
         "evt_3",
         "evt_4",
         "evt_5",
         "evt_6",
         "evt_7",
     ]
-    assert [event.event_type for event in message_events] == [
+    assert [event.event_type for event in message_snapshot.events] == [
         "message.status",
         "message.status",
         "message.log.delta",

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -9,6 +11,7 @@ from sqlalchemy import select
 from agent_host.db import Agent, Session, SourceSnapshot, Version
 from agent_host.domain import SourceSnapshotOrigin, SourceSnapshotStatus
 from agent_host.execution import InMemorySourceSnapshotObjectStore
+from app.routes.v1.agents.translation import build_inline_source_bundle
 from tests.helpers import (
     build_archive_bytes,
     build_manifest_payload,
@@ -387,6 +390,55 @@ def test_inline_source_payload_is_rejected() -> None:
         )
 
         assert response.status_code == 422
+
+
+def test_build_inline_source_bundle_normalizes_ci_metadata_aliases() -> None:
+    archive_bytes = build_archive_bytes()
+
+    bundle = build_inline_source_bundle(
+        SimpleNamespace(
+            sha256=hashlib.sha256(archive_bytes).hexdigest(),
+            size_bytes=len(archive_bytes),
+            bundle_base64=base64.b64encode(archive_bytes).decode("ascii"),
+            metadata={
+                "commit_sha": "deadbeef",
+                "github_run_id": "42",
+            },
+        )
+    )
+
+    assert bundle.origin is SourceSnapshotOrigin.CI
+    assert bundle.audit_metadata.git_commit_sha == "deadbeef"
+    assert bundle.audit_metadata.ci_run_id == "42"
+    assert bundle.audit_metadata.ci_provider == "github_actions"
+    assert bundle.metadata == {
+        "commit_sha": "deadbeef",
+        "github_run_id": "42",
+    }
+
+
+def test_build_inline_source_bundle_preserves_explicit_origin_and_bool_normalization() -> (
+    None
+):
+    archive_bytes = build_archive_bytes()
+
+    bundle = build_inline_source_bundle(
+        SimpleNamespace(
+            sha256=hashlib.sha256(archive_bytes).hexdigest(),
+            size_bytes=len(archive_bytes),
+            bundle_base64=base64.b64encode(archive_bytes).decode("ascii"),
+            metadata={
+                "origin": "local_cli",
+                "ci_run_id": "84",
+                "git_dirty": "true",
+            },
+        )
+    )
+
+    assert bundle.origin is SourceSnapshotOrigin.LOCAL_CLI
+    assert bundle.audit_metadata.ci_run_id == "84"
+    assert bundle.audit_metadata.ci_provider == "github_actions"
+    assert bundle.audit_metadata.git_dirty is None
 
 
 def test_create_session_pins_version_active_at_creation_time() -> None:

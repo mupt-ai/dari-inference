@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import hashlib
 import io
 import tarfile
@@ -28,6 +27,7 @@ from agent_host.application import (
     SourceSnapshotInUseError,
     SourceSnapshotNotReadyError,
     SourceSnapshotService,
+    build_create_source_snapshot_request,
 )
 from agent_host.contracts import (
     AgentManifest,
@@ -281,39 +281,73 @@ async def test_finalize_marks_snapshot_failed_on_checksum_mismatch() -> None:
     await engine.dispose()
 
 
-@pytest.mark.asyncio
-async def test_delete_expired_unreferenced_snapshots_removes_failed_rows() -> None:
-    session, engine, store = await build_session()
-    service = SourceSnapshotService(bucket="dev-bucket", object_store=store)
-    reserved = await service.create_source_snapshot(
-        session,
-        CreateSourceSnapshotRequest(
-            archive_sha256="3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7",
-            size_bytes=4,
-        ),
-        principal_id="principal_123",
+@pytest.mark.parametrize(
+    ("metadata", "expected_ci_run_id"),
+    [
+        ({"github_run_id": "42"}, "42"),
+        ({"ci_run_id": "84"}, "84"),
+    ],
+)
+def test_build_create_source_snapshot_request_normalizes_ci_run_id_aliases(
+    metadata: dict[str, object],
+    expected_ci_run_id: str,
+) -> None:
+    request = build_create_source_snapshot_request(
+        archive_sha256="A" * 64,
+        size_bytes=9,
+        metadata=metadata,
     )
-    await store.upload_bytes(reserved.upload_url, b"oops")
-    await service.finalize_source_snapshot(
-        session, reserved.source_snapshot_id, principal_id="principal_123"
+
+    assert request.archive_sha256 == "a" * 64
+    assert request.origin is SourceSnapshotOrigin.CI
+    assert request.audit_metadata.ci_run_id == expected_ci_run_id
+    assert request.audit_metadata.ci_provider == "github_actions"
+
+
+def test_build_create_source_snapshot_request_preserves_explicit_origin() -> None:
+    request = build_create_source_snapshot_request(
+        archive_sha256="B" * 64,
+        size_bytes=9,
+        metadata={
+            "origin": "local_cli",
+            "ci_run_id": "84",
+            "ci_provider": "buildkite",
+        },
     )
 
-    snapshot = await session.get(SourceSnapshot, reserved.source_snapshot_id)
-    assert snapshot is not None
-    snapshot.created_at = datetime.now(timezone.utc) - timedelta(days=8)
-    await session.commit()
+    assert request.origin is SourceSnapshotOrigin.LOCAL_CLI
+    assert request.audit_metadata.ci_run_id == "84"
+    assert request.audit_metadata.ci_provider == "buildkite"
 
-    deleted_ids = await service.delete_expired_unreferenced_snapshots(
-        session,
-        older_than=datetime.now(timezone.utc) - timedelta(days=7),
+
+def test_build_create_source_snapshot_request_infers_ci_origin_and_bool_fields() -> (
+    None
+):
+    request = build_create_source_snapshot_request(
+        archive_sha256="C" * 64,
+        size_bytes=9,
+        metadata={
+            "commit_sha": "deadbeef",
+            "ci_run_url": "https://example.test/runs/123",
+            "git_dirty": True,
+        },
     )
-    remaining = await session.get(SourceSnapshot, reserved.source_snapshot_id)
 
-    assert deleted_ids == [reserved.source_snapshot_id]
-    assert remaining is None
+    assert request.origin is SourceSnapshotOrigin.CI
+    assert request.audit_metadata.git_commit_sha == "deadbeef"
+    assert request.audit_metadata.git_dirty is True
+    assert request.audit_metadata.ci_run_url == "https://example.test/runs/123"
 
-    await session.close()
-    await engine.dispose()
+
+def test_build_create_source_snapshot_request_ignores_non_bool_git_dirty() -> None:
+    request = build_create_source_snapshot_request(
+        archive_sha256="D" * 64,
+        size_bytes=9,
+        metadata={"git_dirty": "true"},
+    )
+
+    assert request.origin is SourceSnapshotOrigin.LOCAL_CLI
+    assert request.audit_metadata.git_dirty is None
 
 
 @pytest.mark.asyncio

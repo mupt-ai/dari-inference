@@ -36,7 +36,6 @@ from .credentials import (
 from .execution_backends import (
     ExecutionBackendControlPlane,
     ExecutionBackendService,
-    StoredExecutionBackend,
 )
 from .files import FileService
 from .inline_publishing import InlineAgentPublishingService
@@ -96,7 +95,6 @@ __all__ = [
     "SESSION_WORKFLOW_STATE_QUERY",
     "SESSION_WORKFLOW_WAKE_SIGNAL",
     "StoredOrganizationCredential",
-    "StoredExecutionBackend",
     "SourceSnapshotFinalizeError",
     "SourceSnapshotAccessError",
     "SourceSnapshotInUseError",
