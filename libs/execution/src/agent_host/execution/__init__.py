@@ -46,6 +46,15 @@ from .runtime_environment import (
     InsecureTestCredentialCipher,
     SessionRuntimeEnvironmentResolver,
 )
+from .runtime_images import (
+    CloudBuildRuntimeImageBuilder,
+    InMemoryRuntimeImageBuilder,
+    RuntimeImageBuildFailure,
+    RuntimeImageBuilder,
+    RuntimeImageBuildPlatformError,
+    RuntimeImageBuildRequest,
+    RuntimeImageBuildResult,
+)
 from .pi_session_runner import PiSessionRunner
 from .temporal import connect_temporal_client
 from .adapters.openai_agents_sdk import OpenAIAgentsAdapter
@@ -73,6 +82,11 @@ __all__ = [
     "ObjectStore",
     "PiSessionRunner",
     "ResolvedExecutionBackend",
+    "RuntimeImageBuildFailure",
+    "RuntimeImageBuildPlatformError",
+    "RuntimeImageBuildRequest",
+    "RuntimeImageBuildResult",
+    "RuntimeImageBuilder",
     "RuntimeSandbox",
     "RuntimeSandboxProvider",
     "SandboxCommandResult",
@@ -81,6 +95,8 @@ __all__ = [
     "SourceSnapshotObjectStore",
     "StoredObjectMetadata",
     "VersionedMessageProcessor",
+    "CloudBuildRuntimeImageBuilder",
+    "InMemoryRuntimeImageBuilder",
     "build_managed_runtime_manifest",
     "build_source_snapshot_archive",
     "collect_source_snapshot_audit_metadata",

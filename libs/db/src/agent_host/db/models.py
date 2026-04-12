@@ -690,6 +690,8 @@ class Version(Base):
         JSON_TYPE,
         nullable=True,
     )
+    runtime_image_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
+    runtime_image_digest: Mapped[str | None] = mapped_column(Text, nullable=True)
     execution_backend_id: Mapped[str | None] = mapped_column(
         Text,
         ForeignKey(

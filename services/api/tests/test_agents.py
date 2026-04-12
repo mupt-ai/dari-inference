@@ -6,9 +6,14 @@ import hashlib
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from agent_host.application import AgentPublishingService
 from agent_host.db import Agent, Session, SourceSnapshot, Version
 from agent_host.domain import SourceSnapshotOrigin, SourceSnapshotStatus
-from agent_host.execution import InMemorySourceSnapshotObjectStore
+from agent_host.execution import (
+    InMemorySourceSnapshotObjectStore,
+    RuntimeImageBuildFailure,
+    RuntimeImageBuildPlatformError,
+)
 from tests.helpers import (
     build_archive_bytes,
     build_manifest_payload,
@@ -95,6 +100,13 @@ def test_create_agent_persists_ready_source_snapshot_and_active_version() -> Non
     assert len(snapshots) == 1
     assert versions[0].source_snapshot_id == snapshots[0].id
     assert versions[0].source_bundle_key == snapshots[0].object_key
+    assert versions[0].runtime_image_ref is not None
+    assert versions[0].runtime_image_ref.endswith(
+        f"@sha256:{hashlib.sha256(archive_bytes).hexdigest()}"
+    )
+    assert versions[0].runtime_image_digest == (
+        f"sha256:{hashlib.sha256(archive_bytes).hexdigest()}"
+    )
     assert snapshots[0].origin is SourceSnapshotOrigin.CI
     assert snapshots[0].status is SourceSnapshotStatus.READY
 
@@ -186,6 +198,13 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
     )
     assert latest_version.runtime_metadata_json == {"language": "typescript"}
     assert latest_version.manifest_json == build_manifest_payload()
+    assert latest_version.runtime_image_ref is not None
+    assert latest_version.runtime_image_ref.endswith(
+        f"@sha256:{hashlib.sha256(next_archive).hexdigest()}"
+    )
+    assert latest_version.runtime_image_digest == (
+        f"sha256:{hashlib.sha256(next_archive).hexdigest()}"
+    )
 
 
 def test_create_agent_rejects_pending_source_snapshot() -> None:
@@ -244,6 +263,70 @@ def test_create_agent_rejects_invalid_manifest_env_key() -> None:
         assert response.json()["detail"] == (
             "Manifest env key 'app_env' must match ^[A-Z_][A-Z0-9_]*$."
         )
+
+
+def test_create_agent_returns_422_when_runtime_image_build_fails() -> None:
+    class FailingBuilder:
+        async def build_runtime_image(self, request) -> None:  # noqa: ANN001
+            del request
+            raise RuntimeImageBuildFailure("Docker build failed.")
+
+    app = build_test_app()
+    archive_bytes = build_archive_bytes()
+
+    with TestClient(app) as client:
+        app.state.agent_publishing_service = AgentPublishingService(
+            object_store=app.state.source_snapshot_object_store,
+            runtime_image_builder=FailingBuilder(),
+        )
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        response = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": build_manifest_payload(),
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Docker build failed."
+
+
+def test_create_agent_returns_503_when_runtime_image_builder_is_unavailable() -> None:
+    class FailingBuilder:
+        async def build_runtime_image(self, request) -> None:  # noqa: ANN001
+            del request
+            raise RuntimeImageBuildPlatformError("Cloud Build is unavailable.")
+
+    app = build_test_app()
+    archive_bytes = build_archive_bytes()
+
+    with TestClient(app) as client:
+        app.state.agent_publishing_service = AgentPublishingService(
+            object_store=app.state.source_snapshot_object_store,
+            runtime_image_builder=FailingBuilder(),
+        )
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        response = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": build_manifest_payload(),
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Cloud Build is unavailable."
 
 
 def test_create_pi_agent_requires_execution_backend_id() -> None:
