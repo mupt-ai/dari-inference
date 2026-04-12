@@ -88,5 +88,8 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert "ALTER TABLE agents DROP COLUMN owner_principal_id" in sql
     assert "ALTER TABLE source_snapshots DROP COLUMN created_by_principal_id" in sql
     assert "ALTER TABLE versions DROP COLUMN created_by_principal_id" in sql
+    assert "CREATE TABLE session_runtime_states" in sql
+    assert "fk_session_runtime_states_session_id_sessions" in sql
+    assert "ck_session_runtime_states_runtime_kind_non_empty" in sql
     assert "CREATE TABLE session_executions" not in sql
     assert "DROP TABLE session_executions" not in sql

@@ -56,7 +56,9 @@ This repository is the planning and implementation home for Agent Host.
 - Treat `README.md` as the external product description and Linear as the internal implementation plan.
 - For application settings and environment variables, define exactly one canonical variable name per setting. Do not add alias env vars or `AliasChoices(...)` compatibility shims unless the task explicitly requires a migration path.
 - When a public API wire shape is used by more than one component, prefer a shared schema in `libs/contracts`. When a shape is only consumed by the standalone CLI, prefer keeping it in the CLI repo unless and until there is a truly standalone shared package for it.
+- Keep branch history linear. Do not create merge commits on feature branches; rebase or cherry-pick onto the current target branch instead.
 - Generate new Alembic revisions with `uv run alembic -c libs/db/alembic.ini revision --autogenerate`. Do not hand-write new migrations from scratch or copy old revision files as templates. If the generated migration is wrong, fix the SQLAlchemy metadata and regenerate. Only make minimal non-structural cleanup to the generated file afterward, such as import order or formatting required by repo lint rules.
+- When a branch picks up a newer Alembic head from the target branch, repoint the new migration's `down_revision` to that current head to keep the migration graph linear. Do not add Alembic merge revisions unless the task explicitly requires one.
 - When adding a durable resource that will later be referenced by public ID, persist ownership metadata on the resource at creation time so later read/materialization flows can enforce principal boundaries.
 - Keep user-visible filenames and paths separate from internal storage keys. Normalize user-supplied names at ingress, and store provider-specific object locations as internal metadata rather than exposing them through the public API.
 - Keep session behavior aligned with the current plan:

@@ -21,8 +21,10 @@ with workflow.unsafe.imports_passed_through():
     )
     from agent_host.contracts import (
         ClaimedQueuedMessage,
+        PiHostRuntimeState,
         PiSandboxSession,
         PiSessionExecutionState,
+        PiTurnResumeState,
         PiToolExecutionRequest,
         PreparedSessionExecution,
         SessionTurnResult,
@@ -40,7 +42,11 @@ with workflow.unsafe.imports_passed_through():
         RUN_PI_TOOL_CALL_ACTIVITY_NAME,
     )
 
-_TEMPORAL_TYPE_HINT_IMPORTS = (PiToolExecutionRequest,)
+_TEMPORAL_TYPE_HINT_IMPORTS = (
+    PiHostRuntimeState,
+    PiToolExecutionRequest,
+    PiTurnResumeState,
+)
 
 
 @workflow.defn(name=SESSION_WORKFLOW_NAME)
@@ -53,6 +59,8 @@ class SessionWorkflow:
         self._shutdown_requested = False
         self._current_message_id: str | None = None
         self._processed_message_count = 0
+        # Reconnect/cleanup handle for the current sandbox only. The actual PI
+        # turn state stays on `PiSessionExecutionState.pi_turn_state`.
         self._pi_sandbox_session: PiSandboxSession | None = None
 
     @workflow.signal(name=SESSION_WORKFLOW_WAKE_SIGNAL)
@@ -155,19 +163,16 @@ class SessionWorkflow:
                 result_type=PiSessionExecutionState,
                 start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
             )
-            self._pi_sandbox_session = PiSandboxSession(
-                sandbox_id=state.sandbox_id,
-                backend_name=state.sandbox_backend_name,
-                execution_backend_id=state.execution_backend_id,
-            )
+            self._remember_pi_sandbox_session(state)
             initialized_sandbox = True
-            while state.terminal_result is None:
-                command_type = state.next_command_json.get("type")
+            while state.terminal_turn_result is None:
+                pi_turn_state = state.pi_turn_state
+                command_type = pi_turn_state.pi_next_command_json.get("type")
                 if (
                     command_type == "complete_tool_call"
-                    and "result" not in state.next_command_json
+                    and "result" not in pi_turn_state.pi_next_command_json
                 ):
-                    if not state.pending_tool_requests:
+                    if not pi_turn_state.pending_tool_execution_requests:
                         raise RuntimeError(
                             "Pi session is awaiting a tool result with no pending request."
                         )
@@ -177,6 +182,7 @@ class SessionWorkflow:
                         result_type=PiSessionExecutionState,
                         start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
                     )
+                    self._remember_pi_sandbox_session(state)
                     continue
 
                 state = await workflow.execute_activity(
@@ -185,8 +191,9 @@ class SessionWorkflow:
                     result_type=PiSessionExecutionState,
                     start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
                 )
+                self._remember_pi_sandbox_session(state)
 
-            return state.terminal_result
+            return state.terminal_turn_result
         except Exception as exc:
             if initialized_sandbox:
                 await self._close_pi_session_if_needed()
@@ -194,6 +201,16 @@ class SessionWorkflow:
                 status="failed",
                 output={"error": {"message": str(exc)}},
             )
+
+    def _remember_pi_sandbox_session(self, state: PiSessionExecutionState) -> None:
+        # Keep only the sandbox reconnect handle in workflow memory. PI-owned
+        # resume state remains inside the Temporal activity payload.
+        host_runtime_state = state.host_runtime_state
+        self._pi_sandbox_session = PiSandboxSession(
+            sandbox_id=host_runtime_state.sandbox_id,
+            backend_name=host_runtime_state.sandbox_backend_name,
+            execution_backend_id=host_runtime_state.execution_backend_id,
+        )
 
     async def _close_pi_session_if_needed(self) -> None:
         if self._pi_sandbox_session is None:

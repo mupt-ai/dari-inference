@@ -52,18 +52,19 @@ interface ManagedRuntimeConfig {
 export interface CreateAgentHostSessionStepRuntimeOptions {
 	cwd: string;
 	agentDir: string;
+	sessionFilePath: string;
 }
 
 export async function createAgentHostSessionStepRuntime(
 	options: CreateAgentHostSessionStepRuntimeOptions,
 ): Promise<SessionStepRuntime> {
-	const { cwd, agentDir } = options;
+	const { cwd, agentDir, sessionFilePath } = options;
 	const resourceRoot = join(cwd, RESOURCE_ROOT_RELATIVE_PATH);
 	const runtimeConfig = loadManagedRuntimeConfig(resourceRoot);
 	const authStorage = AuthStorage.inMemory();
 	const modelRegistry = ModelRegistry.inMemory(authStorage);
 	const settingsManager = SettingsManager.inMemory();
-	const sessionManager = SessionManager.inMemory(cwd);
+	const sessionManager = SessionManager.open(sessionFilePath, undefined, cwd);
 
 	const skillPaths = resolveResourcePaths(resourceRoot, "skills");
 	const promptPaths = resolveResourcePaths(resourceRoot, "prompts");

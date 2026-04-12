@@ -823,6 +823,11 @@ class Session(Base):
         foreign_keys="SessionEvent.session_id",
         order_by="SessionEvent.sequence_number",
     )
+    runtime_state: Mapped["SessionRuntimeState | None"] = relationship(
+        back_populates="session",
+        foreign_keys="SessionRuntimeState.session_id",
+        uselist=False,
+    )
     last_message: Mapped["Message | None"] = relationship(
         foreign_keys=[last_message_id],
         post_update=True,
@@ -970,6 +975,41 @@ class SessionEvent(Base):
 
     session: Mapped[Session] = relationship(
         back_populates="session_events",
+        foreign_keys=[session_id],
+    )
+
+
+class SessionRuntimeState(Base):
+    """Durable metadata for one session's runtime-owned artifacts."""
+
+    __tablename__ = "session_runtime_states"
+    __table_args__ = (
+        CheckConstraint(
+            "runtime_kind <> ''",
+            name="ck_session_runtime_states_runtime_kind_non_empty",
+        ),
+    )
+
+    session_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "sessions.id",
+            name="fk_session_runtime_states_session_id_sessions",
+            ondelete="RESTRICT",
+        ),
+        primary_key=True,
+    )
+    runtime_kind: Mapped[str] = mapped_column(Text, nullable=False)
+    session_file_bucket: Mapped[str | None] = mapped_column(Text, nullable=True)
+    session_file_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    session: Mapped[Session] = relationship(
+        back_populates="runtime_state",
         foreign_keys=[session_id],
     )
 
