@@ -1,14 +1,15 @@
 # Dari
 
-Dari is a hosted durable execution platform for long-running agent repos.
+Dari is a hosted durable execution platform for long-running agent bundles.
 
-You point the `dari` CLI at a Python or TypeScript agent repo, publish it once, and get:
+You point the `dari` CLI at a managed Python or TypeScript bundle, publish it
+once, and get:
 
 - A stable agent URL for creating and resuming sessions
 - Durable session state for long-running conversations and tasks
 - Managed secrets, logs, filesystem access, and retries
 
-Dari supports Python and TypeScript repos built with:
+Dari supports Python and TypeScript bundles that target these harness values:
 
 - OpenAI Agents SDK
 - Claude Agent SDK
@@ -30,7 +31,7 @@ current supported SDK and language combinations.
 
 1. Add `dari.yml` at the repo root.
 2. Run `dari deploy` from a local checkout or CI workspace.
-3. The CLI uploads your source code and manifest-derived config.
+3. The CLI uploads your bundle and normalized manifest payload.
 4. The platform publishes a new agent version.
 5. Clients create a session from the agent's stable URL.
 6. Clients send text, file, and image inputs into that session.
@@ -54,16 +55,20 @@ Create `dari.yml` at the repo root:
 
 ```yaml
 name: support-agent
-sdk: opencode
-entrypoint: src/agent.ts:agent
+harness: opencode
+
+instructions:
+  system: prompts/system.md
 
 runtime:
-  language: "typescript"
-  version: "20"
-  timeout_seconds: 1800
+  dockerfile: Dockerfile
 
-retries:
-  max_attempts: 3
+tools:
+  - name: repo_search
+    path: tools/repo_search
+    kind: main
+  - name: sandbox.exec
+    kind: ephemeral
 
 secrets:
   - OPENAI_API_KEY
@@ -71,6 +76,19 @@ secrets:
 
 env:
   APP_ENV: production
+```
+
+Add a repo-root `Dockerfile` and at least one custom tool under `tools/<name>/`:
+
+```yaml
+# tools/repo_search/tool.yml
+name: repo_search
+description: Search the checked-out repository for matching content.
+input_schema: input.schema.json
+runtime: typescript
+handler: handler.ts:main
+retries: 3
+timeout_seconds: 20
 ```
 
 Log in from the CLI:
@@ -202,7 +220,7 @@ Dari manages runtime concerns that normally require extra infrastructure:
 - Files written by the runtime remain available in the session workspace over time
 - Optional bucket-backed workspace mounts can expose a customer-approved GCS or S3 session prefix inside the session workspace
 - The session workspace is the canonical place to inspect generated files
-- Retry policy is configured in the manifest and applied by the platform
+- Custom tool retry policy is declared in `tools/<name>/tool.yml` and applied by the platform
 
 Declare secret names in `dari.yml` and upload their values separately through
 the CLI or management API. The manifest never carries secret values.

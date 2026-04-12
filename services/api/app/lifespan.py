@@ -114,7 +114,8 @@ def create_lifespan(settings: Settings):
             max_size_bytes=settings.file_upload_max_size_bytes,
         )
         app.state.agent_publishing_service = AgentPublishingService(
-            execution_backend_control_plane=execution_backend_control_plane
+            object_store=object_store,
+            execution_backend_control_plane=execution_backend_control_plane,
         )
         app.state.organization_service = OrganizationService()
         app.state.organization_credential_service = OrganizationCredentialService(

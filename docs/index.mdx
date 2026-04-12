@@ -1,10 +1,12 @@
 ---
 title: "Introduction"
-description: "Publish Python and TypeScript agent repos to Dari and operate them through durable sessions."
+description: "Publish Python and TypeScript agent bundles to Dari and operate them through durable sessions."
 icon: "flag-checkered"
 ---
 
-Dari is a hosted durable execution platform for long-running agent repos. Use the `dari` CLI to publish an agent, then interact with it through a stable API for sessions, messages, and files.
+Dari is a hosted durable execution platform for long-running agent bundles. Use
+the `dari` CLI to publish an agent, then interact with it through a stable API
+for sessions, messages, and files.
 
 ## What Dari gives you
 
@@ -25,7 +27,7 @@ Dari is a hosted durable execution platform for long-running agent repos. Use th
 
 ## Runtime support
 
-Dari supports Python and TypeScript repos built with:
+Dari supports Python and TypeScript bundles built for:
 
 - OpenAI Agents SDK
 - Claude Agent SDK
@@ -37,7 +39,9 @@ Language support by harness:
 - Python + TypeScript: OpenAI Agents SDK, Claude Agent SDK
 - TypeScript only: OpenCode, Pi
 
-The public API is provider-neutral. You publish one repo, create sessions, and send typed message parts without switching to provider-specific public endpoints.
+The public API is provider-neutral. You publish one bundle, create sessions, and
+send typed message parts without switching to provider-specific public
+endpoints.
 
 ## Core resources
 
@@ -60,7 +64,7 @@ The public API is provider-neutral. You publish one repo, create sessions, and s
 
 1. Add `dari.yml` to the repo root.
 2. Run `dari deploy` from a local checkout or CI workspace.
-3. The CLI uploads your source code and manifest-derived config.
+3. The CLI uploads your bundle and normalized manifest payload.
 4. The platform publishes a new agent version.
 5. Create a session from the agent's stable URL.
 6. Send text, file, and image inputs into that session.

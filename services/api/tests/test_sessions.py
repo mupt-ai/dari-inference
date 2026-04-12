@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from tests.helpers import (
     build_archive_bytes,
+    build_manifest_payload,
     build_test_client,
     create_ready_source_snapshot,
 )
@@ -20,11 +21,7 @@ def test_get_session_returns_the_stored_session_record() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": {
-                    "name": "support-agent",
-                    "sdk": "opencode",
-                    "entrypoint": "src/agent.ts:agent",
-                },
+                "manifest": build_manifest_payload(),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -61,11 +58,7 @@ def test_get_session_returns_403_for_non_owner() -> None:
             headers={"Authorization": "Bearer owner-key"},
             json={
                 "name": "support-agent",
-                "manifest": {
-                    "name": "support-agent",
-                    "sdk": "opencode",
-                    "entrypoint": "src/agent.ts:agent",
-                },
+                "manifest": build_manifest_payload(),
                 "source_snapshot_id": source_snapshot_id,
             },
         )

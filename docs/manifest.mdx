@@ -1,28 +1,35 @@
 ---
 title: "Manifest Reference"
-description: "Define a publishable repo with `dari.yml`."
+description: "Define a publishable managed bundle with `dari.yml`."
 icon: "file-code"
 ---
 
-Every publishable repo declares its runtime contract in a repo-root manifest named `dari.yml`.
+Every publishable bundle declares its root contract in a repo-root manifest
+named `dari.yml`.
 
-`sdk` selects the harness integration for the repo. Some harnesses have official Python and TypeScript SDKs, while others are TypeScript-first integrations in Dari.
+`harness` selects the runtime family for the bundle. The bundle root declares
+instructions, the Docker build recipe, and any execution-policy overrides for
+custom tools discovered under `tools/*`.
 
 ## Example
 
 <CodeGroup>
 ```yaml TypeScript
 name: support-agent
-sdk: opencode
-entrypoint: src/agent.ts:agent
+harness: opencode
+
+instructions:
+  system: prompts/system.md
 
 runtime:
-  language: "typescript"
-  version: "20"
-  timeout_seconds: 1800
+  dockerfile: Dockerfile
 
-retries:
-  max_attempts: 3
+tools:
+  - name: repo_search
+    path: tools/repo_search
+    kind: main
+  - name: sandbox.exec
+    kind: ephemeral
 
 secrets:
   - OPENAI_API_KEY
@@ -34,16 +41,20 @@ env:
 
 ```yaml Python
 name: support-agent
-sdk: openai-agents
-entrypoint: agent.py:agent
+harness: openai-agents
+
+instructions:
+  system: prompts/system.md
 
 runtime:
-  language: "python"
-  version: "3.11"
-  timeout_seconds: 1800
+  dockerfile: Dockerfile
 
-retries:
-  max_attempts: 3
+tools:
+  - name: repo_search
+    path: tools/repo_search
+    kind: main
+  - name: sandbox.exec
+    kind: ephemeral
 
 secrets:
   - OPENAI_API_KEY
@@ -55,11 +66,9 @@ env:
 </CodeGroup>
 
 <Note>
-TypeScript repos can use `openai-agents`, `claude-agent-sdk`, `opencode`, or `pi`.
-
-Python repos can use `openai-agents` or `claude-agent-sdk`.
-
-There is no Python-only harness integration today.
+The bundle root must also contain `Dockerfile`. Every immediate
+`tools/<name>/` directory is treated as a custom tool and must contain a valid
+`tool.yml`.
 </Note>
 
 ## Required fields
@@ -67,23 +76,25 @@ There is no Python-only harness integration today.
 | Field | Description |
 | --- | --- |
 | `name` | Human-readable agent name |
-| `sdk` | Harness selection. Supported values are `openai-agents`, `claude-agent-sdk`, `opencode`, and `pi` |
-| `entrypoint` | Entrypoint to invoke, such as `agent.py:agent` or `src/agent.ts:agent` |
+| `harness` | Harness selection. Supported values are `openai-agents`, `claude-agent-sdk`, `opencode`, and `pi` |
+| `instructions.system` | Repo-relative path to the system prompt file |
+| `runtime.dockerfile` | Must be exactly `Dockerfile` |
 
 ## Optional sections
 
 | Section | Description |
 | --- | --- |
-| `runtime` | Execution settings such as language, version, and per-message execution timeout |
-| `retries` | Default retry policy for message execution |
+| `runtime` | Docker build recipe reference for the bundle |
+| `tools` | Built-in tool declarations and execution-policy overrides for discovered custom tools |
 | `secrets` | Platform-managed secret names to inject at runtime |
 | `env` | Non-secret environment variables |
 
 ## Field behavior
 
-### `sdk`
+### `harness`
 
-`sdk` selects the harness integration for the agent. The public API remains the same across supported integrations.
+`harness` selects the runtime family for the bundle. The public API remains the
+same across supported harnesses.
 
 Current values by language support:
 
@@ -91,36 +102,44 @@ Current values by language support:
 - TypeScript only: `opencode`, `pi`
 - Python only: none
 
-Use the matrix below when you want to match the manifest value to the harness' upstream surface and the repo language Dari supports for that integration.
+Use the matrix below when you want to match the manifest value to the harness'
+upstream surface and the repo language Dari supports for that integration.
 
-| `sdk` | Harness | Official upstream surface | Repo language support in Dari |
+| `harness` | Harness | Official upstream surface | Repo language support in Dari |
 | --- | --- | --- | --- |
 | `openai-agents` | [OpenAI Agents SDK](https://developers.openai.com/api/docs/guides/agents-sdk) | Official Python SDK and official TypeScript SDK | Python or TypeScript |
 | `claude-agent-sdk` | [Claude Agent SDK](https://platform.claude.com/docs/en/agent-sdk/overview) | Official Python SDK and official TypeScript SDK | Python or TypeScript |
 | `opencode` | [OpenCode](https://opencode.ai/docs/sdk/) | Official JS/TS SDK | TypeScript |
 | `pi` | [Pi](https://pi.dev) | TypeScript extensions and packages, plus RPC for non-Node integrations | TypeScript |
 
-### `entrypoint`
+### `tools`
 
-`entrypoint` identifies the entrypoint the runtime should invoke. Keep it stable across publishes unless you are intentionally changing agent behavior.
+Custom tools are discovered from `tools/<name>/tool.yml`. Root `tools` entries
+serve two purposes:
+
+- declare built-in/default tools such as `sandbox.exec`
+- opt a discovered custom tool into platform-managed execution with `kind:
+  main` or `kind: ephemeral`
+
+Discovered custom tools that are not listed in the root manifest still exist and
+default to client-executed behavior.
+
+Example custom tool manifest:
+
+```yaml
+name: repo_search
+description: Search the checked-out repository for matching content.
+input_schema: input.schema.json
+runtime: typescript
+handler: handler.ts:main
+retries: 3
+timeout_seconds: 20
+```
 
 ### `runtime`
 
-Use `runtime` for execution settings. Representative values include:
-
-- `language`
-- `version`
-- `timeout_seconds`
-
-<Note>
-`timeout_seconds` is the maximum runtime for a single message execution. It does not limit the lifetime of the session itself.
-
-If a message reaches `timeout_seconds`, that turn stops and returns a terminal message status. The session remains addressable and can accept later messages unless it has been explicitly completed or expired.
-</Note>
-
-### `retries`
-
-Retry policy is platform-managed. Message attempts follow the manifest policy instead of requiring client-side retry orchestration.
+`runtime` currently contains only `dockerfile`, and it must be exactly
+`Dockerfile`. The Dockerfile defines the build-time environment for the bundle.
 
 ### `secrets`
 
@@ -133,6 +152,7 @@ Use `env` for non-secret runtime configuration that should be available to the r
 ## Recommendations
 
 - Keep the manifest minimal and explicit
-- Put only stable, repo-owned runtime configuration in the manifest
+- Put only bundle-level configuration in the root manifest
+- Keep executable metadata in `tools/<name>/tool.yml`
 - Treat `secrets` as references to platform-managed values
 - Publish a new version for source changes instead of mutating a running session

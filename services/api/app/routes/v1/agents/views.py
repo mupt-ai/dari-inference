@@ -9,6 +9,7 @@ from agent_host.application import (
     AgentAccessError,
     AgentNotFoundError,
     AgentPublishingService,
+    ManifestValidationError,
     ExecutionBackendAccessError,
     ExecutionBackendNotFoundError,
     ExecutionBackendPlatformError,
@@ -83,6 +84,8 @@ async def create_agent(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ExecutionBackendValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ManifestValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return CreateAgentResponseBody(
         id=created.agent_id,
@@ -108,9 +111,7 @@ async def publish_agent_version(
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> PublishAgentVersionResponseBody:
     """Publish a new immutable version for an existing agent."""
-    manifest = (
-        build_agent_manifest(payload.manifest) if payload.manifest is not None else None
-    )
+    manifest = build_agent_manifest(payload.manifest)
     try:
         published = await publishing_service.publish_agent_version(
             session,
@@ -141,6 +142,8 @@ async def publish_agent_version(
     except ExecutionBackendPlatformError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ExecutionBackendValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ManifestValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return PublishAgentVersionResponseBody(

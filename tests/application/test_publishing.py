@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import hashlib
+import io
+import tarfile
 
 import pytest
 from sqlalchemy import select
@@ -73,10 +76,122 @@ async def build_session() -> tuple[
 def build_manifest(**overrides: object) -> AgentManifest:
     payload: dict[str, object] = {
         "name": "support-agent",
-        "entrypoint": "agent.py:agent",
+        "harness": "opencode",
+        "instructions": {"system": "prompts/system.md"},
+        "runtime": {"dockerfile": "Dockerfile"},
+        "built_in_tools": [
+            {"name": "sandbox.exec", "execution_mode": "ephemeral"},
+        ],
+        "custom_tools": [
+            {
+                "name": "repo_search",
+                "source_name": "repo_search",
+                "source_path": "tools/repo_search",
+                "description": "Search the repository for matching content.",
+                "input_schema": "tools/repo_search/input.schema.json",
+                "runtime": "typescript",
+                "handler": "tools/repo_search/handler.ts:main",
+                "execution_mode": "main",
+            }
+        ],
     }
     payload.update(overrides)
     return AgentManifest.from_mapping(payload)
+
+
+def build_bundle_archive_bytes(
+    *,
+    harness: str = "opencode",
+    suffix: bytes = b"",
+) -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(
+        fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
+    ) as archive:
+        files = {
+            "dari.yml": (
+                "\n".join(
+                    [
+                        "name: support-agent",
+                        f"harness: {harness}",
+                        "instructions:",
+                        "  system: prompts/system.md",
+                        "runtime:",
+                        "  dockerfile: Dockerfile",
+                        "tools:",
+                        "  - name: repo_search",
+                        "    path: tools/repo_search",
+                        "    kind: main",
+                        "  - name: sandbox.exec",
+                        "    kind: ephemeral",
+                    ]
+                )
+                + "\n"
+            ).encode("utf-8"),
+            "Dockerfile": b"FROM node:20-bookworm\nWORKDIR /bundle\nCOPY . /bundle\n",
+            "prompts/system.md": b"You are a managed application test bundle.\n",
+            "tools/repo_search/tool.yml": (
+                "\n".join(
+                    [
+                        "name: repo_search",
+                        "description: Search the repository for matching content.",
+                        "input_schema: input.schema.json",
+                        "runtime: typescript",
+                        "handler: handler.ts:main",
+                    ]
+                )
+                + "\n"
+            ).encode("utf-8"),
+            "tools/repo_search/handler.ts": (
+                b"export async function main() { return { matches: [] }; }\n" + suffix
+            ),
+            "tools/repo_search/input.schema.json": (
+                b'{"type":"object","properties":{"query":{"type":"string"}}}'
+            ),
+        }
+        for relative_path, payload in files.items():
+            member = tarfile.TarInfo(relative_path)
+            member.size = len(payload)
+            member.mode = 0o644
+            member.mtime = 0
+            archive.addfile(member, io.BytesIO(payload))
+    return buffer.getvalue()
+
+
+def build_snapshot_request(
+    archive_bytes: bytes,
+    *,
+    origin: SourceSnapshotOrigin = SourceSnapshotOrigin.LOCAL_CLI,
+) -> CreateSourceSnapshotRequest:
+    return CreateSourceSnapshotRequest(
+        archive_sha256=hashlib.sha256(archive_bytes).hexdigest(),
+        size_bytes=len(archive_bytes),
+        archive_format=ArchiveFormat.TAR_GZ,
+        origin=origin,
+    )
+
+
+async def create_ready_bundle_snapshot(
+    *,
+    session: AsyncSession,
+    service: SourceSnapshotService,
+    store: InMemorySourceSnapshotObjectStore,
+    archive_bytes: bytes,
+    principal_id: str = "principal_123",
+    origin: SourceSnapshotOrigin = SourceSnapshotOrigin.LOCAL_CLI,
+):
+    reserved = await service.create_source_snapshot(
+        session,
+        build_snapshot_request(archive_bytes, origin=origin),
+        principal_id=principal_id,
+    )
+    await store.upload_bytes(reserved.upload_url, archive_bytes)
+    await service.finalize_source_snapshot(
+        session,
+        reserved.source_snapshot_id,
+        principal_id=principal_id,
+    )
+    return reserved
 
 
 class FakeExecutionBackendControlPlane:
@@ -242,18 +357,13 @@ async def test_delete_source_snapshot_rejects_referenced_snapshot() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = AgentPublishingService()
-    ready_snapshot = await source_snapshot_service.create_source_snapshot(
-        session,
-        CreateSourceSnapshotRequest(
-            archive_sha256="8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
-            size_bytes=6,
-        ),
-        principal_id="principal_123",
-    )
-    await store.upload_bytes(ready_snapshot.upload_url, b"123456")
-    await source_snapshot_service.finalize_source_snapshot(
-        session, ready_snapshot.source_snapshot_id, principal_id="principal_123"
+    publishing_service = AgentPublishingService(object_store=store)
+    archive_bytes = build_bundle_archive_bytes()
+    ready_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=archive_bytes,
     )
     await publishing_service.create_agent(
         session,
@@ -291,19 +401,14 @@ async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> No
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = AgentPublishingService()
+    publishing_service = AgentPublishingService(object_store=store)
 
-    initial = await source_snapshot_service.create_source_snapshot(
-        session,
-        CreateSourceSnapshotRequest(
-            archive_sha256="8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
-            size_bytes=6,
-        ),
-        principal_id="principal_123",
-    )
-    await store.upload_bytes(initial.upload_url, b"123456")
-    await source_snapshot_service.finalize_source_snapshot(
-        session, initial.source_snapshot_id, principal_id="principal_123"
+    initial_archive = build_bundle_archive_bytes()
+    initial = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=initial_archive,
     )
 
     created = await publishing_service.create_agent(
@@ -317,18 +422,13 @@ async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> No
         principal_id="principal_123",
     )
 
-    next_snapshot = await source_snapshot_service.create_source_snapshot(
-        session,
-        CreateSourceSnapshotRequest(
-            archive_sha256="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-            size_bytes=3,
-            origin=SourceSnapshotOrigin.CI,
-        ),
-        principal_id="principal_123",
-    )
-    await store.upload_bytes(next_snapshot.upload_url, b"abc")
-    await source_snapshot_service.finalize_source_snapshot(
-        session, next_snapshot.source_snapshot_id, principal_id="principal_123"
+    next_archive = build_bundle_archive_bytes(suffix=b"// v2\n")
+    next_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=next_archive,
+        origin=SourceSnapshotOrigin.CI,
     )
 
     published = await publishing_service.publish_agent_version(
@@ -336,6 +436,7 @@ async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> No
         PublishAgentVersionRequest(
             agent_id=created.agent_id,
             source_snapshot_id=next_snapshot.source_snapshot_id,
+            manifest=build_manifest(),
         ),
         principal_id="principal_123",
     )
@@ -349,10 +450,7 @@ async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> No
     assert version is not None
     assert version.source_snapshot_id == next_snapshot.source_snapshot_id
     assert version.source_bundle_key == next_snapshot.object_key
-    assert version.manifest_json == {
-        "name": "support-agent",
-        "entrypoint": "agent.py:agent",
-    }
+    assert version.manifest_json == build_manifest().to_dict()
     assert version.runtime_metadata_json == {"language": "python"}
 
     await session.close()
@@ -365,19 +463,14 @@ async def test_publish_rejects_pending_snapshot() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = AgentPublishingService()
+    publishing_service = AgentPublishingService(object_store=store)
 
-    ready_snapshot = await source_snapshot_service.create_source_snapshot(
-        session,
-        CreateSourceSnapshotRequest(
-            archive_sha256="8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
-            size_bytes=6,
-        ),
-        principal_id="principal_123",
-    )
-    await store.upload_bytes(ready_snapshot.upload_url, b"123456")
-    await source_snapshot_service.finalize_source_snapshot(
-        session, ready_snapshot.source_snapshot_id, principal_id="principal_123"
+    archive_bytes = build_bundle_archive_bytes()
+    ready_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=archive_bytes,
     )
     created = await publishing_service.create_agent(
         session,
@@ -420,20 +513,15 @@ async def test_create_pi_agent_requires_execution_backend_id() -> None:
         object_store=store,
     )
     publishing_service = AgentPublishingService(
-        execution_backend_control_plane=FakeExecutionBackendControlPlane()
+        object_store=store,
+        execution_backend_control_plane=FakeExecutionBackendControlPlane(),
     )
-
-    initial = await source_snapshot_service.create_source_snapshot(
-        session,
-        CreateSourceSnapshotRequest(
-            archive_sha256="8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
-            size_bytes=6,
-        ),
-        principal_id="principal_123",
-    )
-    await store.upload_bytes(initial.upload_url, b"123456")
-    await source_snapshot_service.finalize_source_snapshot(
-        session, initial.source_snapshot_id, principal_id="principal_123"
+    initial_archive = build_bundle_archive_bytes(harness="pi")
+    initial = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=initial_archive,
     )
 
     with pytest.raises(
@@ -445,7 +533,7 @@ async def test_create_pi_agent_requires_execution_backend_id() -> None:
             CreateAgentRequest(
                 name="support-agent",
                 source_snapshot_id=initial.source_snapshot_id,
-                manifest=build_manifest(sdk="pi"),
+                manifest=build_manifest(harness="pi"),
             ),
             principal_id="principal_123",
         )
@@ -462,21 +550,16 @@ async def test_create_pi_agent_pins_selected_execution_backend() -> None:
         object_store=store,
     )
     publishing_service = AgentPublishingService(
-        execution_backend_control_plane=FakeExecutionBackendControlPlane()
+        object_store=store,
+        execution_backend_control_plane=FakeExecutionBackendControlPlane(),
     )
     await seed_execution_backend(session, organization_id="principal_123")
-
-    initial = await source_snapshot_service.create_source_snapshot(
-        session,
-        CreateSourceSnapshotRequest(
-            archive_sha256="8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
-            size_bytes=6,
-        ),
-        principal_id="principal_123",
-    )
-    await store.upload_bytes(initial.upload_url, b"123456")
-    await source_snapshot_service.finalize_source_snapshot(
-        session, initial.source_snapshot_id, principal_id="principal_123"
+    initial_archive = build_bundle_archive_bytes(harness="pi")
+    initial = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=initial_archive,
     )
 
     created = await publishing_service.create_agent(
@@ -484,7 +567,7 @@ async def test_create_pi_agent_pins_selected_execution_backend() -> None:
         CreateAgentRequest(
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
-            manifest=build_manifest(sdk="pi"),
+            manifest=build_manifest(harness="pi"),
             execution_backend_id="execb_123",
         ),
         principal_id="principal_123",
@@ -506,44 +589,34 @@ async def test_publish_pi_version_requires_explicit_execution_backend_id() -> No
         object_store=store,
     )
     publishing_service = AgentPublishingService(
-        execution_backend_control_plane=FakeExecutionBackendControlPlane()
+        object_store=store,
+        execution_backend_control_plane=FakeExecutionBackendControlPlane(),
     )
     await seed_execution_backend(session, organization_id="principal_123")
-
-    initial = await source_snapshot_service.create_source_snapshot(
-        session,
-        CreateSourceSnapshotRequest(
-            archive_sha256="8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
-            size_bytes=6,
-        ),
-        principal_id="principal_123",
-    )
-    await store.upload_bytes(initial.upload_url, b"123456")
-    await source_snapshot_service.finalize_source_snapshot(
-        session, initial.source_snapshot_id, principal_id="principal_123"
+    initial_archive = build_bundle_archive_bytes(harness="pi")
+    initial = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=initial_archive,
     )
     created = await publishing_service.create_agent(
         session,
         CreateAgentRequest(
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
-            manifest=build_manifest(sdk="pi"),
+            manifest=build_manifest(harness="pi"),
             execution_backend_id="execb_123",
         ),
         principal_id="principal_123",
     )
 
-    next_snapshot = await source_snapshot_service.create_source_snapshot(
-        session,
-        CreateSourceSnapshotRequest(
-            archive_sha256="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-            size_bytes=3,
-        ),
-        principal_id="principal_123",
-    )
-    await store.upload_bytes(next_snapshot.upload_url, b"abc")
-    await source_snapshot_service.finalize_source_snapshot(
-        session, next_snapshot.source_snapshot_id, principal_id="principal_123"
+    next_archive = build_bundle_archive_bytes(harness="pi", suffix=b"// v2\n")
+    next_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=next_archive,
     )
 
     with pytest.raises(
@@ -555,6 +628,7 @@ async def test_publish_pi_version_requires_explicit_execution_backend_id() -> No
             PublishAgentVersionRequest(
                 agent_id=created.agent_id,
                 source_snapshot_id=next_snapshot.source_snapshot_id,
+                manifest=build_manifest(harness="pi"),
             ),
             principal_id="principal_123",
         )
@@ -569,20 +643,15 @@ async def test_create_session_pins_current_active_version() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = AgentPublishingService()
+    publishing_service = AgentPublishingService(object_store=store)
     session_service = SessionService()
 
-    initial = await source_snapshot_service.create_source_snapshot(
-        session,
-        CreateSourceSnapshotRequest(
-            archive_sha256="8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
-            size_bytes=6,
-        ),
-        principal_id="principal_123",
-    )
-    await store.upload_bytes(initial.upload_url, b"123456")
-    await source_snapshot_service.finalize_source_snapshot(
-        session, initial.source_snapshot_id, principal_id="principal_123"
+    initial_archive = build_bundle_archive_bytes()
+    initial = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=initial_archive,
     )
     created = await publishing_service.create_agent(
         session,
@@ -600,23 +669,19 @@ async def test_create_session_pins_current_active_version() -> None:
         principal_id="principal_123",
     )
 
-    next_snapshot = await source_snapshot_service.create_source_snapshot(
-        session,
-        CreateSourceSnapshotRequest(
-            archive_sha256="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-            size_bytes=3,
-        ),
-        principal_id="principal_123",
-    )
-    await store.upload_bytes(next_snapshot.upload_url, b"abc")
-    await source_snapshot_service.finalize_source_snapshot(
-        session, next_snapshot.source_snapshot_id, principal_id="principal_123"
+    next_archive = build_bundle_archive_bytes(suffix=b"// v2\n")
+    next_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=next_archive,
     )
     published = await publishing_service.publish_agent_version(
         session,
         PublishAgentVersionRequest(
             agent_id=created.agent_id,
             source_snapshot_id=next_snapshot.source_snapshot_id,
+            manifest=build_manifest(),
         ),
         principal_id="principal_123",
     )
@@ -648,20 +713,15 @@ async def test_create_session_rejects_inaccessible_agent() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = AgentPublishingService()
+    publishing_service = AgentPublishingService(object_store=store)
     session_service = SessionService()
 
-    initial = await source_snapshot_service.create_source_snapshot(
-        session,
-        CreateSourceSnapshotRequest(
-            archive_sha256="8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
-            size_bytes=6,
-        ),
-        principal_id="principal_123",
-    )
-    await store.upload_bytes(initial.upload_url, b"123456")
-    await source_snapshot_service.finalize_source_snapshot(
-        session, initial.source_snapshot_id, principal_id="principal_123"
+    archive_bytes = build_bundle_archive_bytes()
+    initial = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=archive_bytes,
     )
     created = await publishing_service.create_agent(
         session,
@@ -690,20 +750,15 @@ async def test_get_session_returns_the_stored_record() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = AgentPublishingService()
+    publishing_service = AgentPublishingService(object_store=store)
     session_service = SessionService()
 
-    initial = await source_snapshot_service.create_source_snapshot(
-        session,
-        CreateSourceSnapshotRequest(
-            archive_sha256="8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
-            size_bytes=6,
-        ),
-        principal_id="principal_123",
-    )
-    await store.upload_bytes(initial.upload_url, b"123456")
-    await source_snapshot_service.finalize_source_snapshot(
-        session, initial.source_snapshot_id, principal_id="principal_123"
+    archive_bytes = build_bundle_archive_bytes()
+    initial = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=archive_bytes,
     )
     created = await publishing_service.create_agent(
         session,
@@ -738,20 +793,15 @@ async def test_get_session_rejects_unknown_or_inaccessible_session() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = AgentPublishingService()
+    publishing_service = AgentPublishingService(object_store=store)
     session_service = SessionService()
 
-    initial = await source_snapshot_service.create_source_snapshot(
-        session,
-        CreateSourceSnapshotRequest(
-            archive_sha256="8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
-            size_bytes=6,
-        ),
-        principal_id="principal_123",
-    )
-    await store.upload_bytes(initial.upload_url, b"123456")
-    await source_snapshot_service.finalize_source_snapshot(
-        session, initial.source_snapshot_id, principal_id="principal_123"
+    archive_bytes = build_bundle_archive_bytes()
+    initial = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=archive_bytes,
     )
     created = await publishing_service.create_agent(
         session,
@@ -795,19 +845,18 @@ async def test_inline_publishing_creates_agent_and_persists_ready_snapshot() -> 
             bucket="dev-bucket",
             object_store=store,
         ),
-        publishing_service=AgentPublishingService(),
+        publishing_service=AgentPublishingService(object_store=store),
     )
 
+    archive_bytes = build_bundle_archive_bytes()
     created = await inline_publishing_service.create_agent(
         CreateInlineAgentRequest(
             name="support-agent",
             manifest=build_manifest(),
             source=InlineSourceBundle(
-                archive_bytes=b"123456",
-                archive_sha256=(
-                    "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92"
-                ),
-                size_bytes=6,
+                archive_bytes=archive_bytes,
+                archive_sha256=hashlib.sha256(archive_bytes).hexdigest(),
+                size_bytes=len(archive_bytes),
                 origin=SourceSnapshotOrigin.CI,
                 audit_metadata=SourceSnapshotAuditMetadata(
                     git_commit_sha="deadbeef",
@@ -851,26 +900,21 @@ async def test_inline_publishing_raises_when_snapshot_verification_fails() -> No
             bucket="dev-bucket",
             object_store=store,
         ),
-        publishing_service=AgentPublishingService(),
+        publishing_service=AgentPublishingService(object_store=store),
     )
 
+    ready_archive = build_bundle_archive_bytes()
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket",
         object_store=store,
     )
-    initial = await source_snapshot_service.create_source_snapshot(
-        session,
-        CreateSourceSnapshotRequest(
-            archive_sha256="8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
-            size_bytes=6,
-        ),
-        principal_id="principal_123",
+    initial = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=ready_archive,
     )
-    await store.upload_bytes(initial.upload_url, b"123456")
-    await source_snapshot_service.finalize_source_snapshot(
-        session, initial.source_snapshot_id, principal_id="principal_123"
-    )
-    created = await AgentPublishingService().create_agent(
+    created = await AgentPublishingService(object_store=store).create_agent(
         session,
         CreateAgentRequest(
             name="support-agent",
@@ -884,6 +928,7 @@ async def test_inline_publishing_raises_when_snapshot_verification_fails() -> No
         await inline_publishing_service.publish_agent_version(
             PublishInlineAgentVersionRequest(
                 agent_id=created.agent_id,
+                manifest=build_manifest(),
                 source=InlineSourceBundle(
                     archive_bytes=b"bad",
                     archive_sha256=(
@@ -908,19 +953,19 @@ async def test_inline_publishing_preflights_agent_before_ingesting_snapshot() ->
             bucket="dev-bucket",
             object_store=store,
         ),
-        publishing_service=AgentPublishingService(),
+        publishing_service=AgentPublishingService(object_store=store),
     )
 
+    archive_bytes = build_bundle_archive_bytes()
     with pytest.raises(AgentNotFoundError):
         await inline_publishing_service.publish_agent_version(
             PublishInlineAgentVersionRequest(
                 agent_id="agt_missing",
+                manifest=build_manifest(),
                 source=InlineSourceBundle(
-                    archive_bytes=b"123456",
-                    archive_sha256=(
-                        "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92"
-                    ),
-                    size_bytes=6,
+                    archive_bytes=archive_bytes,
+                    archive_sha256=hashlib.sha256(archive_bytes).hexdigest(),
+                    size_bytes=len(archive_bytes),
                 ),
             ),
             principal_id="principal_123",

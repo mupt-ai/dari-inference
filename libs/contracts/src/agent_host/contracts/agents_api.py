@@ -24,7 +24,7 @@ class PublishAgentVersionPayload(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    manifest: dict[str, Any] | None = None
+    manifest: dict[str, Any]
     source_snapshot_id: str = Field(min_length=1)
     runtime_metadata: dict[str, Any] | None = None
     execution_backend_id: str | None = Field(default=None, min_length=1)
