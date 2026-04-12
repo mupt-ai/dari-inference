@@ -126,6 +126,7 @@ async def _seed_session_context(
             source_metadata=None,
             runtime_metadata_json=runtime_metadata_json
             or {"prepared_ref": "template-123"},
+            execution_backend_id="execb_123",
             created_by_api_key_id=None,
         )
         session_record = Session(
@@ -199,6 +200,7 @@ def _build_state(
         attempt=1,
         sandbox_id="sandbox_123",
         sandbox_backend_name="local",
+        execution_backend_id="execb_123",
         loop_state_json={"phase": "awaiting_assistant", "terminalStatus": "running"},
         next_command_json=next_command_json or {"type": next_command_type},
         pending_tool_requests=pending_tool_requests,
@@ -278,6 +280,7 @@ async def test_prepare_session_execution_returns_pinned_version_refs(
     assert prepared.message_parts == [{"type": "text", "text": "message 1"}]
     assert prepared.message_metadata == {"message_index": 1}
     assert prepared.runtime_metadata_json == {"prepared_ref": "e2b-template-123"}
+    assert prepared.execution_backend_id == "execb_123"
 
 
 @pytest.mark.asyncio
@@ -357,7 +360,11 @@ async def test_close_pi_session_execution_delegates_to_runner(
 ) -> None:
     fake_runner = FakePiSessionRunner()
     activities = _build_activities(session_factory, pi_session_runner=fake_runner)
-    sandbox_session = PiSandboxSession(sandbox_id="sandbox_123", backend_name="local")
+    sandbox_session = PiSandboxSession(
+        sandbox_id="sandbox_123",
+        backend_name="local",
+        execution_backend_id="execb_123",
+    )
 
     await activities.close_pi_session_execution(sandbox_session)
 

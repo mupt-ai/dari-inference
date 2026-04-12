@@ -240,9 +240,59 @@ def test_create_agent_rejects_invalid_manifest_env_key() -> None:
             },
         )
 
+        assert response.status_code == 400
+        assert response.json()["detail"] == (
+            "Manifest env key 'app_env' must match ^[A-Z_][A-Z0-9_]*$."
+        )
+
+
+def test_create_pi_agent_requires_execution_backend_id() -> None:
+    app = build_test_app()
+    archive_bytes = build_archive_bytes(harness="pi")
+
+    with TestClient(app) as client:
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        response = client.post(
+                "/v1/agents",
+                headers={"Authorization": "Bearer test-api-key"},
+                json={
+                    "name": "support-agent",
+                    "manifest": build_manifest_payload(harness="pi"),
+                    "source_snapshot_id": source_snapshot_id,
+                },
+            )
+
     assert response.status_code == 400
-    assert response.json()["detail"] == (
-        "Manifest env key 'app_env' must match ^[A-Z_][A-Z0-9_]*$."
+    assert response.json()["detail"] == "execution_backend_id is required for sdk 'pi'."
+
+
+def test_create_non_pi_agent_rejects_execution_backend_id() -> None:
+    app = build_test_app()
+    archive_bytes = build_archive_bytes()
+
+    with TestClient(app) as client:
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        response = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": build_manifest_payload(),
+                "source_snapshot_id": source_snapshot_id,
+                "execution_backend_id": "execb_123",
+            },
+        )
+
+    assert response.status_code == 400
+    assert (
+        response.json()["detail"]
+        == "execution_backend_id is only supported for sdk 'pi'."
     )
 
 

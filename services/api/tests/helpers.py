@@ -57,6 +57,7 @@ def build_settings(**overrides: Any) -> Settings:
         "file_upload_max_size_bytes": 50 * 1024 * 1024,
         "temporal_address": "temporal.example:7233",
         "temporal_namespace": "test",
+        "e2b_template": "test-e2b-template",
     }
     defaults.update(overrides)
     return TestSettings(**defaults)

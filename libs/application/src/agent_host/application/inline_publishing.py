@@ -55,6 +55,7 @@ class InlineAgentPublishingService:
                 source_snapshot_id=source_snapshot_id,
                 manifest=request.manifest,
                 runtime_metadata=request.runtime_metadata,
+                execution_backend_id=request.execution_backend_id,
             ),
             principal_id=principal_id,
         )
@@ -82,6 +83,7 @@ class InlineAgentPublishingService:
                 source_snapshot_id=source_snapshot_id,
                 manifest=request.manifest,
                 runtime_metadata=request.runtime_metadata,
+                execution_backend_id=request.execution_backend_id,
             ),
             principal_id=principal_id,
         )

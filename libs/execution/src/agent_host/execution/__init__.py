@@ -25,6 +25,12 @@ from .sandboxes import (
     RuntimeSandboxProvider,
     SandboxCommandResult,
 )
+from .execution_backends import (
+    DefaultExecutionBackendControlPlane,
+    ExecutionBackendResolver,
+    ExecutionBackendSandboxProviderFactory,
+    ResolvedExecutionBackend,
+)
 from .message_processor import VersionedMessageProcessor
 from .managed_runtime import (
     DEFAULT_MANAGED_BUILTIN_TOOLS,
@@ -48,6 +54,8 @@ __all__ = [
     "BuiltSourceSnapshot",
     "E2BRuntimeSandboxProvider",
     "ExecutionContext",
+    "ExecutionBackendResolver",
+    "ExecutionBackendSandboxProviderFactory",
     "GcsObjectStore",
     "GcsSourceSnapshotObjectStore",
     "GoogleKmsCredentialCipher",
@@ -57,12 +65,14 @@ __all__ = [
     "LocalRuntimeSandbox",
     "LocalRuntimeSandboxProvider",
     "DEFAULT_MANAGED_BUILTIN_TOOLS",
+    "DefaultExecutionBackendControlPlane",
     "ManagedResourceFile",
     "ManagedRuntimeConfig",
     "ManagedToolProfile",
     "OpenAIAgentsAdapter",
     "ObjectStore",
     "PiSessionRunner",
+    "ResolvedExecutionBackend",
     "RuntimeSandbox",
     "RuntimeSandboxProvider",
     "SandboxCommandResult",

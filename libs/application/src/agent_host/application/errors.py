@@ -53,6 +53,22 @@ class OrganizationCredentialNotFoundError(LookupError):
     """Raised when an organization credential does not exist."""
 
 
+class ExecutionBackendNotFoundError(LookupError):
+    """Raised when an execution backend does not exist."""
+
+
+class ExecutionBackendAccessError(PermissionError):
+    """Raised when a principal cannot access an execution backend."""
+
+
+class ExecutionBackendValidationError(ValueError):
+    """Raised when execution backend input or compatibility checks fail."""
+
+
+class ExecutionBackendPlatformError(RuntimeError):
+    """Raised when the current environment cannot support an execution backend."""
+
+
 class RuntimeEnvironmentResolutionError(RuntimeError):
     """Raised when runtime environment preparation cannot complete."""
 

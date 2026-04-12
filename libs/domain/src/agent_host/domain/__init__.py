@@ -1,5 +1,6 @@
 """Domain helpers for Agent Host."""
 
+from .execution_backends import ExecutionBackendProvider, ExecutionBackendStatus
 from .files import build_file_storage_key, normalize_uploaded_filename
 from .ids import generate_prefixed_id
 from .messages import MessageStatus
@@ -16,6 +17,8 @@ from .source_snapshots import (
 
 __all__ = [
     "ArchiveFormat",
+    "ExecutionBackendProvider",
+    "ExecutionBackendStatus",
     "build_file_storage_key",
     "normalize_uploaded_filename",
     "MessageStatus",

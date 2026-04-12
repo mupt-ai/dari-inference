@@ -19,6 +19,7 @@ from agent_host.application import (
     AgentAccessError,
     AgentPublishingService,
     AgentNotFoundError,
+    ExecutionBackendValidationError,
     InlineAgentPublishingService,
     SessionAccessError,
     SessionNotFoundError,
@@ -39,6 +40,7 @@ from agent_host.contracts import (
 )
 from agent_host.db import (
     Agent,
+    ExecutionBackend,
     Session,
     SourceSnapshot,
     Version,
@@ -46,6 +48,8 @@ from agent_host.db import (
 )
 from agent_host.domain import (
     ArchiveFormat,
+    ExecutionBackendProvider,
+    ExecutionBackendStatus,
     SourceSnapshotAuditMetadata,
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
@@ -95,7 +99,11 @@ def build_manifest(**overrides: object) -> AgentManifest:
     return AgentManifest.from_mapping(payload)
 
 
-def build_bundle_archive_bytes(*, suffix: bytes = b"") -> bytes:
+def build_bundle_archive_bytes(
+    *,
+    harness: str = "opencode",
+    suffix: bytes = b"",
+) -> bytes:
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT) as archive:
         files = {
@@ -103,7 +111,7 @@ def build_bundle_archive_bytes(*, suffix: bytes = b"") -> bytes:
                 "\n".join(
                     [
                         "name: support-agent",
-                        "harness: opencode",
+                        f"harness: {harness}",
                         "instructions:",
                         "  system: prompts/system.md",
                         "runtime:",
@@ -182,6 +190,35 @@ async def create_ready_bundle_snapshot(
         principal_id=principal_id,
     )
     return reserved
+
+
+class FakeExecutionBackendControlPlane:
+    def validate_publish_selection(self, *, provider) -> None:  # noqa: ANN001
+        del provider
+
+
+async def seed_execution_backend(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    execution_backend_id: str = "execb_123",
+) -> ExecutionBackend:
+    record = ExecutionBackend(
+        id=execution_backend_id,
+        organization_id=organization_id,
+        name="Primary E2B",
+        provider=ExecutionBackendProvider.E2B,
+        status=ExecutionBackendStatus.READY,
+        status_reason=None,
+        ciphertext="encrypted",
+        kms_key_name="test-kms://local",
+        config_fingerprint="fingerprint",
+        created_by_user_id="usr_owner",
+        updated_by_user_id="usr_owner",
+    )
+    session.add(record)
+    await session.commit()
+    return record
 
 
 @pytest.mark.asyncio
@@ -458,6 +495,138 @@ async def test_publish_rejects_pending_snapshot() -> None:
                 agent_id=created.agent_id,
                 source_snapshot_id=pending_snapshot.source_snapshot_id,
                 manifest=build_manifest(),
+            ),
+            principal_id="principal_123",
+        )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_pi_agent_requires_execution_backend_id() -> None:
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket",
+        object_store=store,
+    )
+    publishing_service = AgentPublishingService(
+        object_store=store,
+        execution_backend_control_plane=FakeExecutionBackendControlPlane()
+    )
+    initial_archive = build_bundle_archive_bytes(harness="pi")
+    initial = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=initial_archive,
+    )
+
+    with pytest.raises(
+        ExecutionBackendValidationError,
+        match="execution_backend_id is required for sdk 'pi'",
+    ):
+        await publishing_service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=initial.source_snapshot_id,
+                manifest=build_manifest(harness="pi"),
+            ),
+            principal_id="principal_123",
+        )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_pi_agent_pins_selected_execution_backend() -> None:
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket",
+        object_store=store,
+    )
+    publishing_service = AgentPublishingService(
+        object_store=store,
+        execution_backend_control_plane=FakeExecutionBackendControlPlane()
+    )
+    await seed_execution_backend(session, organization_id="principal_123")
+    initial_archive = build_bundle_archive_bytes(harness="pi")
+    initial = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=initial_archive,
+    )
+
+    created = await publishing_service.create_agent(
+        session,
+        CreateAgentRequest(
+            name="support-agent",
+            source_snapshot_id=initial.source_snapshot_id,
+            manifest=build_manifest(harness="pi"),
+            execution_backend_id="execb_123",
+        ),
+        principal_id="principal_123",
+    )
+    version = await session.get(Version, created.version_id)
+
+    assert version is not None
+    assert version.execution_backend_id == "execb_123"
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_publish_pi_version_requires_explicit_execution_backend_id() -> None:
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket",
+        object_store=store,
+    )
+    publishing_service = AgentPublishingService(
+        object_store=store,
+        execution_backend_control_plane=FakeExecutionBackendControlPlane()
+    )
+    await seed_execution_backend(session, organization_id="principal_123")
+    initial_archive = build_bundle_archive_bytes(harness="pi")
+    initial = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=initial_archive,
+    )
+    created = await publishing_service.create_agent(
+        session,
+        CreateAgentRequest(
+            name="support-agent",
+            source_snapshot_id=initial.source_snapshot_id,
+            manifest=build_manifest(harness="pi"),
+            execution_backend_id="execb_123",
+        ),
+        principal_id="principal_123",
+    )
+
+    next_archive = build_bundle_archive_bytes(harness="pi", suffix=b"// v2\n")
+    next_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=next_archive,
+    )
+
+    with pytest.raises(
+        ExecutionBackendValidationError,
+        match="execution_backend_id is required for sdk 'pi'",
+    ):
+        await publishing_service.publish_agent_version(
+            session,
+            PublishAgentVersionRequest(
+                agent_id=created.agent_id,
+                source_snapshot_id=next_snapshot.source_snapshot_id,
+                manifest=build_manifest(harness="pi"),
             ),
             principal_id="principal_123",
         )

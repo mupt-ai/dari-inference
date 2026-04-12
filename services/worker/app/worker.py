@@ -10,10 +10,10 @@ from temporalio.worker import Worker
 from agent_host.application import MessageService, SessionExecutionService
 from agent_host.db import build_async_engine, build_async_session_factory
 from agent_host.execution import (
-    E2BRuntimeSandboxProvider,
+    ExecutionBackendResolver,
+    ExecutionBackendSandboxProviderFactory,
     GoogleKmsCredentialCipher,
     InsecureTestCredentialCipher,
-    LocalRuntimeSandboxProvider,
     PiSessionRunner,
     SessionRuntimeEnvironmentResolver,
     connect_temporal_client,
@@ -55,12 +55,18 @@ async def main(settings: Settings | None = None) -> None:
         session_factory,
         message_service=MessageService(),
     )
-    sandbox_provider = _build_sandbox_provider(resolved_settings)
+    sandbox_provider_factory = ExecutionBackendSandboxProviderFactory(
+        backend_resolver=ExecutionBackendResolver(
+            session_factory,
+            cipher=credential_cipher,
+        ),
+        e2b_template=resolved_settings.e2b_template,
+    )
     assert resolved_settings.pi_runtime_root is not None
     pi_session_runner = PiSessionRunner(
         runtime_root=Path(resolved_settings.pi_runtime_root),
         node_executable=resolved_settings.node_executable,
-        sandbox_provider=sandbox_provider,
+        sandbox_provider_factory=sandbox_provider_factory,
         runtime_environment_resolver=runtime_environment_resolver,
         sandbox_timeout_seconds=resolved_settings.sandbox_timeout_seconds,
         runner_timeout_seconds=resolved_settings.pi_runner_timeout_seconds,
@@ -101,10 +107,9 @@ def _build_credential_cipher(settings: Settings):
         raise RuntimeError("CREDENTIALS_KMS_KEY_NAME is not configured.")
     if settings.credentials_kms_key_name.startswith("test-kms://"):
         return InsecureTestCredentialCipher(settings.credentials_kms_key_name)
-    return GoogleKmsCredentialCipher(settings.credentials_kms_key_name)
+    from google.cloud import kms
 
-
-def _build_sandbox_provider(settings: Settings):
-    if settings.app_env == "test":
-        return LocalRuntimeSandboxProvider()
-    return E2BRuntimeSandboxProvider(template=settings.e2b_template)
+    return GoogleKmsCredentialCipher(
+        settings.credentials_kms_key_name,
+        client=kms.KeyManagementServiceClient(),
+    )

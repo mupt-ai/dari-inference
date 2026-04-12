@@ -17,6 +17,7 @@ class CreateAgentRequest:
     source_snapshot_id: str
     manifest: AgentManifest
     runtime_metadata: dict[str, Any] | None = None
+    execution_backend_id: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.manifest, AgentManifest):
@@ -45,6 +46,7 @@ class CreateInlineAgentRequest:
     manifest: AgentManifest
     source: InlineSourceBundle
     runtime_metadata: dict[str, Any] | None = None
+    execution_backend_id: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.manifest, AgentManifest):
@@ -68,6 +70,7 @@ class PublishAgentVersionRequest:
     source_snapshot_id: str
     manifest: AgentManifest
     runtime_metadata: dict[str, Any] | None = None
+    execution_backend_id: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.manifest, AgentManifest):
@@ -82,6 +85,7 @@ class PublishInlineAgentVersionRequest:
     source: InlineSourceBundle
     manifest: AgentManifest
     runtime_metadata: dict[str, Any] | None = None
+    execution_backend_id: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.manifest, AgentManifest):

@@ -3,6 +3,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from agent_host.db import (
     Agent,
+    ExecutionBackend,
     File,
     MESSAGE_STATUS_VALUES,
     Message,
@@ -23,6 +24,7 @@ from agent_host.domain import MessageStatus
 
 def test_models_are_registered_with_metadata() -> None:
     assert Agent.__table__ is metadata.tables["agents"]
+    assert ExecutionBackend.__table__ is metadata.tables["execution_backends"]
     assert File.__table__ is metadata.tables["files"]
     assert Message.__table__ is metadata.tables["messages"]
     assert MessageEvent.__table__ is metadata.tables["message_events"]
@@ -58,12 +60,14 @@ def test_version_model_tracks_snapshot_and_runtime_metadata() -> None:
         "source_bundle_key",
         "source_metadata",
         "runtime_metadata_json",
+        "execution_backend_id",
         "created_by_api_key_id",
         "created_at",
     } <= set(table.c.keys())
     assert {index.name for index in table.indexes} == {
         "ix_versions_agent_id",
         "ix_versions_created_by_api_key_id",
+        "ix_versions_execution_backend_id",
         "ix_versions_source_snapshot_id",
     }
     assert isinstance(table.c.manifest_json.type, JSONB)
@@ -78,6 +82,7 @@ def test_version_model_tracks_snapshot_and_runtime_metadata() -> None:
 
     assert foreign_key_targets == {
         "agents.id",
+        "execution_backends.id",
         "organization_api_keys.id",
         "source_snapshots.id",
     }

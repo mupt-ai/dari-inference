@@ -49,6 +49,7 @@ class PreparedSessionExecution:
     message_parts: list[dict]
     message_metadata: dict | None
     runtime_metadata_json: dict | None
+    execution_backend_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +75,7 @@ class PiSandboxSession:
 
     sandbox_id: str
     backend_name: str
+    execution_backend_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +97,7 @@ class PiSessionExecutionState:
     attempt: int
     sandbox_id: str
     sandbox_backend_name: str
+    execution_backend_id: str | None
     loop_state_json: dict
     next_command_json: dict
     pending_tool_requests: tuple[PiToolExecutionRequest, ...] = ()

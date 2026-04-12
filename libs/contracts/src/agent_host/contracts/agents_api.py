@@ -16,6 +16,7 @@ class CreateAgentPayload(BaseModel):
     manifest: dict[str, Any]
     source_snapshot_id: str = Field(min_length=1)
     runtime_metadata: dict[str, Any] | None = None
+    execution_backend_id: str | None = Field(default=None, min_length=1)
 
 
 class PublishAgentVersionPayload(BaseModel):
@@ -26,6 +27,7 @@ class PublishAgentVersionPayload(BaseModel):
     manifest: dict[str, Any]
     source_snapshot_id: str = Field(min_length=1)
     runtime_metadata: dict[str, Any] | None = None
+    execution_backend_id: str | None = Field(default=None, min_length=1)
 
 
 class CreateAgentResponseBody(BaseModel):

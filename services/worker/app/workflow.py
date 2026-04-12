@@ -158,6 +158,7 @@ class SessionWorkflow:
             self._pi_sandbox_session = PiSandboxSession(
                 sandbox_id=state.sandbox_id,
                 backend_name=state.sandbox_backend_name,
+                execution_backend_id=state.execution_backend_id,
             )
             initialized_sandbox = True
             while state.terminal_result is None:

@@ -92,6 +92,11 @@ class FakeSandboxProvider:
         self.sandbox = sandbox or FakeSandbox()
         self.create_calls: list[CreateSandboxCall] = []
         self.connect_calls: list[tuple[str, int]] = []
+        self.provider_calls: list[str] = []
+
+    async def get_provider(self, execution_backend_id: str) -> "FakeSandboxProvider":
+        self.provider_calls.append(execution_backend_id)
+        return self
 
     async def create_sandbox(
         self,
@@ -158,6 +163,7 @@ def _build_prepared() -> PreparedSessionExecution:
         message_parts=[{"type": "text", "text": "Hello from Dari"}],
         message_metadata={"ticket_id": "T-1042"},
         runtime_metadata_json=None,
+        execution_backend_id="execb_123",
     )
 
 
@@ -168,6 +174,7 @@ def _build_state(next_command_json: dict[str, object]) -> PiSessionExecutionStat
         attempt=1,
         sandbox_id="sandbox_123",
         sandbox_backend_name="local",
+        execution_backend_id="execb_123",
         loop_state_json={"phase": "awaiting_assistant", "terminalStatus": "running"},
         next_command_json=next_command_json,
     )
@@ -192,7 +199,7 @@ async def test_pi_session_runner_stages_runtime_in_fresh_sandbox() -> None:
         ],
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
-        sandbox_provider=sandbox_provider,
+        sandbox_provider_factory=sandbox_provider,
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -210,6 +217,7 @@ async def test_pi_session_runner_stages_runtime_in_fresh_sandbox() -> None:
             timeout_seconds=45,
         )
     ]
+    assert sandbox_provider.provider_calls == ["execb_123"]
     assert sandbox_provider.sandbox.written_files == {
         _sandbox_path(".dari", "agent-resources", "runtime-config.json"): (
             b'{"executionBackend":"sandbox","toolProfile":{"builtinTools":["read","bash","edit","write"]}}'
@@ -290,7 +298,7 @@ async def test_pi_session_runner_caches_step_and_tool_results_by_input() -> None
         ],
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
-        sandbox_provider=sandbox_provider,
+        sandbox_provider_factory=sandbox_provider,
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -363,7 +371,7 @@ async def test_pi_session_runner_does_not_reuse_tool_cache_across_messages() -> 
         ],
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
-        sandbox_provider=sandbox_provider,
+        sandbox_provider_factory=sandbox_provider,
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -375,6 +383,7 @@ async def test_pi_session_runner_does_not_reuse_tool_cache_across_messages() -> 
         attempt=1,
         sandbox_id="sandbox_123",
         sandbox_backend_name="local",
+        execution_backend_id="execb_123",
         loop_state_json={
             "phase": "awaiting_tool_execution",
             "terminalStatus": "running",
@@ -395,6 +404,7 @@ async def test_pi_session_runner_does_not_reuse_tool_cache_across_messages() -> 
         attempt=1,
         sandbox_id="sandbox_123",
         sandbox_backend_name="local",
+        execution_backend_id="execb_123",
         loop_state_json={
             "phase": "awaiting_tool_execution",
             "terminalStatus": "running",
@@ -473,7 +483,7 @@ async def test_pi_session_runner_emits_terminal_delta_for_each_text_block() -> N
         ],
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
-        sandbox_provider=FakeSandboxProvider(),
+        sandbox_provider_factory=FakeSandboxProvider(),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -490,14 +500,18 @@ async def test_pi_session_runner_can_close_existing_sandbox() -> None:
         responses=[],
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
-        sandbox_provider=sandbox_provider,
+        sandbox_provider_factory=sandbox_provider,
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
     )
 
     await runner.close_execution(
-        PiSandboxSession(sandbox_id="sandbox_123", backend_name="local")
+        PiSandboxSession(
+            sandbox_id="sandbox_123",
+            backend_name="local",
+            execution_backend_id="execb_123",
+        )
     )
 
     assert sandbox_provider.connect_calls == [("sandbox_123", 45)]
@@ -516,7 +530,7 @@ async def test_pi_session_runner_invokes_node_with_stdin_request_payload() -> No
     runner = PiSessionRunner(
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
-        sandbox_provider=FakeSandboxProvider(sandbox=sandbox),
+        sandbox_provider_factory=FakeSandboxProvider(sandbox=sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -560,7 +574,7 @@ async def test_pi_session_runner_materializes_managed_resources() -> None:
         ],
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
-        sandbox_provider=sandbox_provider,
+        sandbox_provider_factory=sandbox_provider,
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -595,6 +609,7 @@ async def test_pi_session_runner_materializes_managed_resources() -> None:
                 },
             }
         },
+        execution_backend_id=prepared.execution_backend_id,
     )
 
     await runner.initialize_execution(prepared)
@@ -624,7 +639,7 @@ async def test_pi_session_runner_rejects_worker_only_execution_backend() -> None
         responses=[],
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
-        sandbox_provider=FakeSandboxProvider(),
+        sandbox_provider_factory=FakeSandboxProvider(),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -643,6 +658,7 @@ async def test_pi_session_runner_rejects_worker_only_execution_backend() -> None
                 "execution_backend": "worker",
             }
         },
+        execution_backend_id=prepared.execution_backend_id,
     )
 
     with pytest.raises(RuntimeError, match="execution_backend"):

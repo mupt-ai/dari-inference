@@ -1,0 +1,37 @@
+from __future__ import annotations
+
+from google.cloud import kms
+
+from app.settings import Settings
+from app.worker import _build_credential_cipher
+
+
+def test_build_credential_cipher_creates_kms_client(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeKmsClient:
+        pass
+
+    class FakeCipher:
+        def __init__(self, key_name: str, *, client: object) -> None:
+            captured["key_name"] = key_name
+            captured["client"] = client
+
+    monkeypatch.setattr(kms, "KeyManagementServiceClient", FakeKmsClient)
+    monkeypatch.setattr("app.worker.GoogleKmsCredentialCipher", FakeCipher)
+
+    settings = Settings(
+        app_env="dev",
+        temporal_address="localhost:7233",
+        temporal_namespace="default",
+        credentials_kms_key_name=(
+            "projects/test/locations/us-central1/keyRings/test/cryptoKeys/runtime"
+        ),
+    )
+
+    _build_credential_cipher(settings)
+
+    assert captured["key_name"] == (
+        "projects/test/locations/us-central1/keyRings/test/cryptoKeys/runtime"
+    )
+    assert isinstance(captured["client"], FakeKmsClient)

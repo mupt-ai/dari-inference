@@ -1,12 +1,14 @@
 name: Deploy Dev
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
     paths:
       - "services/**"
       - "libs/**"
+      - "tests/**"
       - "terraform/**"
       - "scripts/**"
       - "pyproject.toml"

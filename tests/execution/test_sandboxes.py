@@ -6,7 +6,17 @@ from types import SimpleNamespace
 import pytest
 from e2b.sandbox.commands.command_handle import CommandExitException
 
-from agent_host.execution import E2BRuntimeSandboxProvider
+from agent_host.contracts import (
+    CreateExecutionBackendRequest,
+    E2BExecutionBackendConfig,
+)
+from agent_host.domain import ExecutionBackendProvider
+from agent_host.execution import (
+    DefaultExecutionBackendControlPlane,
+    E2BRuntimeSandboxProvider,
+    ExecutionBackendSandboxProviderFactory,
+    ResolvedExecutionBackend,
+)
 from agent_host.execution.sandboxes import E2BRuntimeSandbox
 
 
@@ -146,7 +156,10 @@ async def test_e2b_runtime_sandbox_provider_passes_expected_create_args(
 
     monkeypatch.setitem(sys.modules, "e2b", SimpleNamespace(Sandbox=FakeSandbox))
 
-    provider = E2BRuntimeSandboxProvider(template="python-3-12")
+    provider = E2BRuntimeSandboxProvider(
+        template="python-3-12",
+        api_key="e2b_api_123",
+    )
     created_runtime = await provider.create_sandbox(
         session_id="sess_123",
         message_id="msg_123",
@@ -171,7 +184,62 @@ async def test_e2b_runtime_sandbox_provider_passes_expected_create_args(
                     "attempt": "1",
                 },
                 "envs": {"APP_ENV": "test"},
+                "api_key": "e2b_api_123",
                 "secure": True,
             },
         )
     ]
+
+
+@pytest.mark.asyncio
+async def test_default_execution_backend_control_plane_allows_missing_template(
+    monkeypatch,
+) -> None:
+    list_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
+
+    class FakeSandbox:
+        @classmethod
+        def list(cls, *args, **kwargs):  # noqa: ANN002, ANN003
+            list_calls.append((args, kwargs))
+            return []
+
+    monkeypatch.setitem(sys.modules, "e2b", SimpleNamespace(Sandbox=FakeSandbox))
+
+    control_plane = DefaultExecutionBackendControlPlane(e2b_template=None)
+    request = CreateExecutionBackendRequest(
+        name="Primary E2B",
+        provider=ExecutionBackendProvider.E2B,
+        config=E2BExecutionBackendConfig(api_key="e2b_api_123"),
+    )
+
+    await control_plane.validate_create_request(request)
+    control_plane.validate_publish_selection(provider=ExecutionBackendProvider.E2B)
+
+    assert list_calls == [((), {"limit": 1, "api_key": "e2b_api_123"})]
+
+
+@pytest.mark.asyncio
+async def test_execution_backend_sandbox_provider_factory_allows_missing_template() -> (
+    None
+):
+    class FakeResolver:
+        async def resolve_backend(
+            self,
+            execution_backend_id: str,
+        ) -> ResolvedExecutionBackend:
+            return ResolvedExecutionBackend(
+                id=execution_backend_id,
+                provider=ExecutionBackendProvider.E2B,
+                config=E2BExecutionBackendConfig(api_key="e2b_api_123"),
+            )
+
+    factory = ExecutionBackendSandboxProviderFactory(
+        backend_resolver=FakeResolver(),
+        e2b_template=None,
+    )
+
+    provider = await factory.get_provider("execb_123")
+
+    assert isinstance(provider, E2BRuntimeSandboxProvider)
+    assert provider._template is None
+    assert provider._api_key == "e2b_api_123"

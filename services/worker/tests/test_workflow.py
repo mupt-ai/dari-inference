@@ -55,6 +55,7 @@ def _build_prepared(message_id: str) -> PreparedSessionExecution:
         message_parts=[{"type": "text", "text": "Hello"}],
         message_metadata={"ticket_id": "T-1"},
         runtime_metadata_json={"image": "gcr.io/dari/agent@sha256:123"},
+        execution_backend_id="execb_123",
     )
 
 
@@ -71,6 +72,7 @@ def _build_state(
         attempt=1,
         sandbox_id="sandbox_123",
         sandbox_backend_name="local",
+        execution_backend_id="execb_123",
         loop_state_json={"phase": "awaiting_assistant", "terminalStatus": "running"},
         next_command_json=next_command_json or {"type": next_command_type},
         pending_tool_requests=pending_tool_requests,
@@ -132,7 +134,11 @@ async def test_session_workflow_drains_messages_after_wake_signal() -> None:
             return stepped
         if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
             assert args == (
-                PiSandboxSession(sandbox_id="sandbox_123", backend_name="local"),
+                PiSandboxSession(
+                    sandbox_id="sandbox_123",
+                    backend_name="local",
+                    execution_backend_id="execb_123",
+                ),
             )
             return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
@@ -224,7 +230,11 @@ async def test_session_workflow_drains_messages_when_signal_arrives_before_run()
             return message
         if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
             assert args == (
-                PiSandboxSession(sandbox_id="sandbox_123", backend_name="local"),
+                PiSandboxSession(
+                    sandbox_id="sandbox_123",
+                    backend_name="local",
+                    execution_backend_id="execb_123",
+                ),
             )
             return None
         raise AssertionError(f"Unexpected activity {name!r}")
@@ -326,7 +336,11 @@ async def test_session_workflow_runs_tool_activity_when_pi_requests_tool_result(
             return after_tool
         if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
             assert args == (
-                PiSandboxSession(sandbox_id="sandbox_123", backend_name="local"),
+                PiSandboxSession(
+                    sandbox_id="sandbox_123",
+                    backend_name="local",
+                    execution_backend_id="execb_123",
+                ),
             )
             return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
@@ -418,7 +432,11 @@ async def test_session_workflow_redrains_when_wake_arrives_during_drain() -> Non
             expected_sandbox = (
                 None
                 if expected_prepared is first_prepared
-                else PiSandboxSession(sandbox_id="sandbox_123", backend_name="local")
+                else PiSandboxSession(
+                    sandbox_id="sandbox_123",
+                    backend_name="local",
+                    execution_backend_id="execb_123",
+                )
             )
             assert kwargs["args"] == [expected_prepared, expected_sandbox]
             return initialized
@@ -432,7 +450,11 @@ async def test_session_workflow_redrains_when_wake_arrives_during_drain() -> Non
             return second_result_state
         if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
             assert args == (
-                PiSandboxSession(sandbox_id="sandbox_123", backend_name="local"),
+                PiSandboxSession(
+                    sandbox_id="sandbox_123",
+                    backend_name="local",
+                    execution_backend_id="execb_123",
+                ),
             )
             return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:

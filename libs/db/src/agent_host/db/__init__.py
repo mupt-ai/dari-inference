@@ -3,6 +3,7 @@
 from .base import Base, metadata
 from .models import (
     Agent,
+    ExecutionBackend,
     File,
     MESSAGE_STATUS_VALUES,
     SESSION_STATUS_VALUES,
@@ -44,6 +45,7 @@ __all__ = [
     "Agent",
     "Base",
     "DbSettings",
+    "ExecutionBackend",
     "File",
     "MESSAGE_STATUS_VALUES",
     "SESSION_STATUS_VALUES",

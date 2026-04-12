@@ -10,7 +10,7 @@ import tarfile
 from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Protocol
 
 from agent_host.contracts import (
     PiSandboxSession,
@@ -40,6 +40,13 @@ _PI_RUNTIME_ARCHIVE = _DARI_DIR / "pi-runtime.tar.gz"
 _PI_RUNTIME_CONFIG = _PI_RESOURCE_DIR / "runtime-config.json"
 
 
+class SandboxProviderFactory(Protocol):
+    """Resolve a runtime sandbox provider for one pinned execution backend."""
+
+    async def get_provider(self, execution_backend_id: str) -> RuntimeSandboxProvider:
+        """Return a runtime sandbox provider for one execution backend."""
+
+
 class PiSessionRunner:
     """Drive the managed Pi runtime one activity boundary at a time."""
 
@@ -48,14 +55,14 @@ class PiSessionRunner:
         *,
         runtime_root: Path,
         node_executable: str,
-        sandbox_provider: RuntimeSandboxProvider,
+        sandbox_provider_factory: SandboxProviderFactory,
         runtime_environment_resolver: SessionRuntimeEnvironmentResolver,
         sandbox_timeout_seconds: int = 1800,
         runner_timeout_seconds: int = 1800,
     ) -> None:
         self._runtime_root = runtime_root
         self._node_executable = node_executable
-        self._sandbox_provider = sandbox_provider
+        self._sandbox_provider_factory = sandbox_provider_factory
         self._runtime_environment_resolver = runtime_environment_resolver
         self._sandbox_timeout_seconds = sandbox_timeout_seconds
         self._runner_timeout_seconds = runner_timeout_seconds
@@ -108,6 +115,7 @@ class PiSessionRunner:
             attempt=prepared.attempt,
             sandbox_id=sandbox.sandbox_id,
             sandbox_backend_name=sandbox.backend_name,
+            execution_backend_id=prepared.execution_backend_id,
             loop_state_json=state_json,
             next_command_json={"type": "prepare_prompt"},
         )
@@ -117,7 +125,10 @@ class PiSessionRunner:
         state: PiSessionExecutionState,
     ) -> PiSessionExecutionState:
         """Run one non-tool Pi step in the sandboxed Node runtime."""
-        sandbox = await self._connect_sandbox(state.sandbox_id)
+        sandbox = await self._connect_sandbox(
+            state.sandbox_id,
+            execution_backend_id=state.execution_backend_id,
+        )
         runtime_environment = (
             await self._runtime_environment_resolver.build_for_session(state.session_id)
         )
@@ -147,6 +158,7 @@ class PiSessionRunner:
             attempt=state.attempt,
             sandbox_id=state.sandbox_id,
             sandbox_backend_name=state.sandbox_backend_name,
+            execution_backend_id=state.execution_backend_id,
             loop_state_json=loop_state_json,
             next_command_json={"type": next_action},
             pending_tool_requests=pending_tool_requests,
@@ -165,7 +177,10 @@ class PiSessionRunner:
         if not state.pending_tool_requests:
             raise RuntimeError("No pending Pi tool request is available to execute.")
 
-        sandbox = await self._connect_sandbox(state.sandbox_id)
+        sandbox = await self._connect_sandbox(
+            state.sandbox_id,
+            execution_backend_id=state.execution_backend_id,
+        )
         runtime_environment = (
             await self._runtime_environment_resolver.build_for_session(state.session_id)
         )
@@ -192,7 +207,10 @@ class PiSessionRunner:
     async def close_execution(self, sandbox_session: PiSandboxSession) -> None:
         """Close one active Pi sandbox, ignoring already-closed runtimes."""
         with suppress(Exception):
-            sandbox = await self._connect_sandbox(sandbox_session.sandbox_id)
+            sandbox = await self._connect_sandbox(
+                sandbox_session.sandbox_id,
+                execution_backend_id=sandbox_session.execution_backend_id,
+            )
             await sandbox.close()
 
     async def _create_or_resume_sandbox(
@@ -207,11 +225,15 @@ class PiSessionRunner:
             raise RuntimeError(
                 "Managed Pi runtime currently requires runtime_metadata.agent_host.execution_backend to be 'sandbox'."
             )
+        provider = await self._get_sandbox_provider(prepared.execution_backend_id)
         if sandbox_session is not None:
             with suppress(Exception):
-                return await self._connect_sandbox(sandbox_session.sandbox_id)
+                return await provider.connect_sandbox(
+                    sandbox_id=sandbox_session.sandbox_id,
+                    timeout_seconds=self._sandbox_timeout_seconds,
+                )
 
-        sandbox = await self._sandbox_provider.create_sandbox(
+        sandbox = await provider.create_sandbox(
             session_id=prepared.session_id,
             message_id=prepared.message_id,
             attempt=prepared.attempt,
@@ -347,11 +369,27 @@ class PiSessionRunner:
         await sandbox.write_file(cache_path, _json_dumps(payload))
         return payload
 
-    async def _connect_sandbox(self, sandbox_id: str) -> RuntimeSandbox:
-        return await self._sandbox_provider.connect_sandbox(
+    async def _connect_sandbox(
+        self,
+        sandbox_id: str,
+        *,
+        execution_backend_id: str | None,
+    ) -> RuntimeSandbox:
+        provider = await self._get_sandbox_provider(execution_backend_id)
+        return await provider.connect_sandbox(
             sandbox_id=sandbox_id,
             timeout_seconds=self._sandbox_timeout_seconds,
         )
+
+    async def _get_sandbox_provider(
+        self,
+        execution_backend_id: str | None,
+    ) -> RuntimeSandboxProvider:
+        if execution_backend_id is None:
+            raise RuntimeError(
+                "Managed Pi runtime requires execution_backend_id to be pinned on the version."
+            )
+        return await self._sandbox_provider_factory.get_provider(execution_backend_id)
 
     async def _invoke_runner(
         self,

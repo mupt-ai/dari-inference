@@ -18,6 +18,17 @@ from .credentials_api import (
     UpsertOrganizationCredentialPayload,
     UpsertOrganizationCredentialResponseBody,
 )
+from .execution_backends import (
+    CreateExecutionBackendRequest,
+    ExecutionBackendConfig,
+    E2BExecutionBackendConfig,
+    ExecutionBackendSummary,
+)
+from .execution_backends_api import (
+    CreateExecutionBackendPayload,
+    ExecutionBackendResponseBody,
+    ExecutionBackendsResponseBody,
+)
 from .files import UploadedFileResponse
 from .files_api import UploadedFileResponseBody
 from .messages import MessageEventRecord, MessageResponse
@@ -111,6 +122,8 @@ __all__ = [
     "CreateAgentRequest",
     "CreateAgentResponse",
     "CreateAgentResponseBody",
+    "CreateExecutionBackendPayload",
+    "CreateExecutionBackendRequest",
     "CreateOrganizationApiKeyPayload",
     "CreateOrganizationApiKeyRequest",
     "CreateOrganizationPayload",
@@ -126,6 +139,11 @@ __all__ = [
     "CreateSourceSnapshotRequest",
     "CreateSourceSnapshotResponse",
     "CreateSourceSnapshotResponseBody",
+    "ExecutionBackendConfig",
+    "E2BExecutionBackendConfig",
+    "ExecutionBackendResponseBody",
+    "ExecutionBackendSummary",
+    "ExecutionBackendsResponseBody",
     "EnsureManagedCliApiKeyPayload",
     "EnsureManagedCliApiKeyRequest",
     "FileMessagePart",

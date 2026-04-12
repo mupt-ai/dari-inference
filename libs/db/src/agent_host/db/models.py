@@ -25,6 +25,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from agent_host.domain import (
     ArchiveFormat,
+    ExecutionBackendProvider,
+    ExecutionBackendStatus,
     MessageStatus,
     OrganizationApiKeyKind,
     OrganizationRole,
@@ -130,6 +132,10 @@ class Organization(Base):
     api_keys: Mapped[list["OrganizationApiKey"]] = relationship(
         back_populates="organization",
         foreign_keys="OrganizationApiKey.organization_id",
+    )
+    execution_backends: Mapped[list["ExecutionBackend"]] = relationship(
+        back_populates="organization",
+        foreign_keys="ExecutionBackend.organization_id",
     )
     agents: Mapped[list["Agent"]] = relationship(
         back_populates="organization",
@@ -411,6 +417,103 @@ class OrganizationCredential(Base):
     )
 
 
+class ExecutionBackend(Base):
+    """One org-scoped encrypted execution backend config."""
+
+    __tablename__ = "execution_backends"
+    __table_args__ = (
+        Index(
+            "ix_execution_backends_organization_id_updated_at",
+            "organization_id",
+            "updated_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_execution_backends_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    provider: Mapped[ExecutionBackendProvider] = mapped_column(
+        SQLEnum(
+            ExecutionBackendProvider,
+            name="execution_backend_provider",
+            native_enum=False,
+        ),
+        nullable=False,
+    )
+    status: Mapped[ExecutionBackendStatus] = mapped_column(
+        SQLEnum(
+            ExecutionBackendStatus,
+            name="execution_backend_status",
+            native_enum=False,
+        ),
+        nullable=False,
+    )
+    status_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    kms_key_name: Mapped[str] = mapped_column(Text, nullable=False)
+    config_fingerprint: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by_user_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_execution_backends_created_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    updated_by_user_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_execution_backends_updated_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    last_validated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    organization: Mapped[Organization] = relationship(
+        back_populates="execution_backends",
+        foreign_keys=[organization_id],
+    )
+    versions: Mapped[list["Version"]] = relationship(
+        back_populates="execution_backend",
+        foreign_keys="Version.execution_backend_id",
+    )
+
+
 class Agent(Base):
     """Hosted agent definition with one stable public handle."""
 
@@ -587,6 +690,16 @@ class Version(Base):
         JSON_TYPE,
         nullable=True,
     )
+    execution_backend_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "execution_backends.id",
+            name="fk_versions_execution_backend_id_execution_backends",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
     created_by_api_key_id: Mapped[str | None] = mapped_column(
         Text,
         ForeignKey(
@@ -610,6 +723,10 @@ class Version(Base):
     source_snapshot: Mapped["SourceSnapshot | None"] = relationship(
         back_populates="versions",
         foreign_keys=[source_snapshot_id],
+    )
+    execution_backend: Mapped["ExecutionBackend | None"] = relationship(
+        back_populates="versions",
+        foreign_keys=[execution_backend_id],
     )
     sessions: Mapped[list["Session"]] = relationship(
         back_populates="version",

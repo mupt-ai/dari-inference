@@ -78,6 +78,7 @@ class SessionExecutionService:
                 message_parts=deepcopy(message.parts),
                 message_metadata=deepcopy(message.message_metadata),
                 runtime_metadata_json=deepcopy(version.runtime_metadata_json),
+                execution_backend_id=version.execution_backend_id,
             )
 
     async def complete_processed_message(
