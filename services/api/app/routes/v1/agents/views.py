@@ -14,6 +14,8 @@ from agent_host.application import (
     ExecutionBackendNotFoundError,
     ExecutionBackendPlatformError,
     ExecutionBackendValidationError,
+    RuntimeImageBuildError,
+    RuntimeImageBuildPlatformError,
     SourceSnapshotAccessError,
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
@@ -84,6 +86,10 @@ async def create_agent(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ExecutionBackendValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeImageBuildError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeImageBuildPlatformError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ManifestValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -143,6 +149,10 @@ async def publish_agent_version(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ExecutionBackendValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeImageBuildError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeImageBuildPlatformError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ManifestValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

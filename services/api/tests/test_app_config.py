@@ -10,6 +10,17 @@ from app.settings import Settings
 from tests.helpers import build_settings, build_test_client
 
 
+def _set_runtime_image_env(monkeypatch) -> None:
+    monkeypatch.setenv(
+        "RUNTIME_IMAGE_REPOSITORY_URL",
+        "us-central1-docker.pkg.dev/test-project/agent-host",
+    )
+    monkeypatch.setenv(
+        "RUNTIME_IMAGE_BUILD_SERVICE_ACCOUNT_EMAIL",
+        "test-builder@test-project.iam.gserviceaccount.com",
+    )
+
+
 def test_settings_default_to_prod_safe_values() -> None:
     settings = build_settings(
         app_env="prod",
@@ -34,6 +45,7 @@ def test_dev_environment_opt_in_enables_docs_and_openapi_by_default() -> None:
 
 
 def test_settings_support_comma_separated_cors_env(monkeypatch) -> None:
+    _set_runtime_image_env(monkeypatch)
     monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
     monkeypatch.setenv(
@@ -50,6 +62,7 @@ def test_settings_support_comma_separated_cors_env(monkeypatch) -> None:
 
 
 def test_settings_support_json_array_cors_env(monkeypatch) -> None:
+    _set_runtime_image_env(monkeypatch)
     monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
     monkeypatch.setenv(
@@ -139,6 +152,7 @@ def test_settings_reject_partial_supabase_configuration() -> None:
 
 
 def test_settings_allow_empty_supabase_env_values(monkeypatch) -> None:
+    _set_runtime_image_env(monkeypatch)
     monkeypatch.setenv("SUPABASE_URL", "")
     monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", " ")
     monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
@@ -180,6 +194,8 @@ def test_settings_allow_temporal_to_be_unconfigured() -> None:
         app_env="prod",
         docs_enabled=False,
         openapi_enabled=False,
+        runtime_image_repository_url="us-central1-docker.pkg.dev/test-project/agent-host",
+        runtime_image_build_service_account_email="test-builder@test-project.iam.gserviceaccount.com",
     )
 
     assert settings.temporal_configured is False
@@ -198,6 +214,7 @@ def test_settings_reject_partial_temporal_configuration() -> None:
 
 
 def test_settings_support_legacy_gcs_bucket_env(monkeypatch) -> None:
+    _set_runtime_image_env(monkeypatch)
     monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
     monkeypatch.setenv("GCS_BUCKET", "legacy-source-bucket")
@@ -208,6 +225,7 @@ def test_settings_support_legacy_gcs_bucket_env(monkeypatch) -> None:
 
 
 def test_settings_use_canonical_file_env_names_only(monkeypatch) -> None:
+    _set_runtime_image_env(monkeypatch)
     monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
     monkeypatch.setenv("FILE_BUCKET", "canonical-file-bucket")
@@ -220,6 +238,7 @@ def test_settings_use_canonical_file_env_names_only(monkeypatch) -> None:
 
 
 def test_settings_ignore_undocumented_legacy_file_env_aliases(monkeypatch) -> None:
+    _set_runtime_image_env(monkeypatch)
     monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
     monkeypatch.setenv("DARI_FILE_BUCKET", "legacy-file-bucket")

@@ -73,6 +73,14 @@ class RuntimeEnvironmentResolutionError(RuntimeError):
     """Raised when runtime environment preparation cannot complete."""
 
 
+class RuntimeImageBuildError(RuntimeError):
+    """Raised when a runtime image build fails for user-actionable reasons."""
+
+
+class RuntimeImageBuildPlatformError(RuntimeError):
+    """Raised when the platform cannot complete a runtime image build."""
+
+
 class ManifestValidationError(ValueError):
     """Raised when an agent manifest fails publish-time validation."""
 
