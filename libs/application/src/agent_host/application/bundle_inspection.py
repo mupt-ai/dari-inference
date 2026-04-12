@@ -94,7 +94,9 @@ def load_bundle_from_directory(repo_root: Path) -> AgentManifest:
     try:
         raw_text = manifest_path.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
-        raise ManifestValidationError("Managed bundle is missing repo-root dari.yml.") from exc
+        raise ManifestValidationError(
+            "Managed bundle is missing repo-root dari.yml."
+        ) from exc
 
     data = _load_yaml_mapping(raw_text, manifest_path)
     issues: list[str] = []
@@ -122,7 +124,9 @@ def load_bundle_from_directory(repo_root: Path) -> AgentManifest:
     )
 
     if issues:
-        raise ManifestValidationError("Managed bundle validation failed:\n- " + "\n- ".join(issues))
+        raise ManifestValidationError(
+            "Managed bundle validation failed:\n- " + "\n- ".join(issues)
+        )
 
     assert instructions is not None
     assert runtime is not None
@@ -148,7 +152,9 @@ def _load_yaml_mapping(raw_text: str, manifest_path: Path) -> dict[str, Any]:
     if loaded is None and yaml.compose(raw_text) is None:
         loaded = {}
     if not isinstance(loaded, dict):
-        raise ManifestValidationError("Managed bundle manifest must be a top-level mapping.")
+        raise ManifestValidationError(
+            "Managed bundle manifest must be a top-level mapping."
+        )
     return dict(loaded)
 
 
@@ -570,7 +576,9 @@ def _normalize_relative_path(
     return candidate.as_posix()
 
 
-def _optional_positive_int(field_name: str, value: object, issues: list[str]) -> int | None:
+def _optional_positive_int(
+    field_name: str, value: object, issues: list[str]
+) -> int | None:
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:

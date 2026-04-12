@@ -105,7 +105,9 @@ def build_bundle_archive_bytes(
     suffix: bytes = b"",
 ) -> bytes:
     buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT) as archive:
+    with tarfile.open(
+        fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
+    ) as archive:
         files = {
             "dari.yml": (
                 "\n".join(
@@ -512,7 +514,7 @@ async def test_create_pi_agent_requires_execution_backend_id() -> None:
     )
     publishing_service = AgentPublishingService(
         object_store=store,
-        execution_backend_control_plane=FakeExecutionBackendControlPlane()
+        execution_backend_control_plane=FakeExecutionBackendControlPlane(),
     )
     initial_archive = build_bundle_archive_bytes(harness="pi")
     initial = await create_ready_bundle_snapshot(
@@ -549,7 +551,7 @@ async def test_create_pi_agent_pins_selected_execution_backend() -> None:
     )
     publishing_service = AgentPublishingService(
         object_store=store,
-        execution_backend_control_plane=FakeExecutionBackendControlPlane()
+        execution_backend_control_plane=FakeExecutionBackendControlPlane(),
     )
     await seed_execution_backend(session, organization_id="principal_123")
     initial_archive = build_bundle_archive_bytes(harness="pi")
@@ -588,7 +590,7 @@ async def test_publish_pi_version_requires_explicit_execution_backend_id() -> No
     )
     publishing_service = AgentPublishingService(
         object_store=store,
-        execution_backend_control_plane=FakeExecutionBackendControlPlane()
+        execution_backend_control_plane=FakeExecutionBackendControlPlane(),
     )
     await seed_execution_backend(session, organization_id="principal_123")
     initial_archive = build_bundle_archive_bytes(harness="pi")

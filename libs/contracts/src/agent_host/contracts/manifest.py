@@ -67,7 +67,9 @@ class BundleInstructions:
         if not isinstance(value, Mapping):
             raise ValueError("Manifest instructions must be a mapping.")
         _reject_unknown_keys(value, INSTRUCTIONS_FIELDS, context="instructions")
-        system = _require_non_empty_string(value.get("system"), label="instructions.system")
+        system = _require_non_empty_string(
+            value.get("system"), label="instructions.system"
+        )
         _normalize_relative_path(system, label="instructions.system")
         return cls(system=system)
 
@@ -98,7 +100,9 @@ class ManifestRuntime:
                 label="runtime.dockerfile",
             )
             if dockerfile != "Dockerfile":
-                raise ValueError("Manifest runtime.dockerfile must be exactly 'Dockerfile'.")
+                raise ValueError(
+                    "Manifest runtime.dockerfile must be exactly 'Dockerfile'."
+                )
             return cls(dockerfile="Dockerfile")
 
         _reject_unknown_keys(value, LEGACY_RUNTIME_FIELDS, context="runtime")
@@ -254,7 +258,9 @@ class CustomTool:
                 label=f"{label}.output_schema",
             )
 
-        runtime = _require_non_empty_string(value.get("runtime"), label=f"{label}.runtime")
+        runtime = _require_non_empty_string(
+            value.get("runtime"), label=f"{label}.runtime"
+        )
         if runtime not in SUPPORTED_TOOL_RUNTIMES:
             raise ValueError(
                 "Manifest "
@@ -358,7 +364,9 @@ class AgentManifest:
     def from_stored_object(cls, value: object) -> AgentManifest:
         if not isinstance(value, Mapping):
             raise ValueError("Manifest must be a mapping.")
-        mapping = {str(key): item for key, item in value.items() if isinstance(key, str)}
+        mapping = {
+            str(key): item for key, item in value.items() if isinstance(key, str)
+        }
         if _looks_like_managed_bundle_manifest(mapping):
             return cls._from_new_mapping(mapping)
         return cls._from_legacy_mapping(mapping, preserve_legacy_env_keys=True)
@@ -634,7 +642,9 @@ def _ensure_descends_from_source_path(
     if not candidate.is_relative_to(source_prefix):
         raise ValueError(f"Manifest {label} must point inside {source_path!r}.")
     if candidate == source_prefix:
-        raise ValueError(f"Manifest {label} must point to a file inside {source_path!r}.")
+        raise ValueError(
+            f"Manifest {label} must point to a file inside {source_path!r}."
+        )
 
 
 def _normalize_handler_reference(

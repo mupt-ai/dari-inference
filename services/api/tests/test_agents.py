@@ -256,14 +256,14 @@ def test_create_pi_agent_requires_execution_backend_id() -> None:
             archive_bytes=archive_bytes,
         )
         response = client.post(
-                "/v1/agents",
-                headers={"Authorization": "Bearer test-api-key"},
-                json={
-                    "name": "support-agent",
-                    "manifest": build_manifest_payload(harness="pi"),
-                    "source_snapshot_id": source_snapshot_id,
-                },
-            )
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": build_manifest_payload(harness="pi"),
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
 
     assert response.status_code == 400
     assert response.json()["detail"] == "execution_backend_id is required for sdk 'pi'."
