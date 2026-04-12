@@ -284,11 +284,7 @@ class AgentPublishingService:
             runtime_metadata
         )
         if manifest.sdk != "pi":
-            if execution_backend_id is not None:
-                raise ExecutionBackendValidationError(
-                    "execution_backend_id is only supported for sdk 'pi'."
-                )
-            return None
+            raise ExecutionBackendValidationError("Only sdk 'pi' is supported.")
 
         if explicit_managed_execution_backend not in (None, "sandbox"):
             raise ExecutionBackendValidationError(

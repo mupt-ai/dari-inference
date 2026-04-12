@@ -21,12 +21,7 @@ from agent_host.execution import extract_source_snapshot_archive
 
 from .errors import ManifestValidationError
 
-SUPPORTED_HARNESSES = (
-    "openai-agents",
-    "claude-agent-sdk",
-    "opencode",
-    "pi",
-)
+SUPPORTED_HARNESSES = ("pi",)
 ENVIRONMENT_VARIABLE_NAME_PATTERN = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 TOP_LEVEL_FIELDS = {
     "name",

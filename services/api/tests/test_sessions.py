@@ -5,6 +5,7 @@ from tests.helpers import (
     build_manifest_payload,
     build_test_client,
     create_ready_source_snapshot,
+    ensure_test_execution_backend,
 )
 
 
@@ -12,6 +13,7 @@ def test_get_session_returns_the_stored_session_record() -> None:
     archive_bytes = build_archive_bytes()
 
     with build_test_client() as client:
+        execution_backend_id = ensure_test_execution_backend(client.app)
         source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=archive_bytes,
@@ -23,6 +25,7 @@ def test_get_session_returns_the_stored_session_record() -> None:
                 "name": "support-agent",
                 "manifest": build_manifest_payload(),
                 "source_snapshot_id": source_snapshot_id,
+                "execution_backend_id": execution_backend_id,
             },
         )
         assert created.status_code == 201
@@ -48,6 +51,10 @@ def test_get_session_returns_403_for_non_owner() -> None:
     archive_bytes = build_archive_bytes()
 
     with build_test_client() as client:
+        execution_backend_id = ensure_test_execution_backend(
+            client.app,
+            api_key="owner-key",
+        )
         source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=archive_bytes,
@@ -60,6 +67,7 @@ def test_get_session_returns_403_for_non_owner() -> None:
                 "name": "support-agent",
                 "manifest": build_manifest_payload(),
                 "source_snapshot_id": source_snapshot_id,
+                "execution_backend_id": execution_backend_id,
             },
         )
         assert created.status_code == 201

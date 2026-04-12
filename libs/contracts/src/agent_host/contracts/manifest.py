@@ -9,12 +9,7 @@ import re
 from typing import Any, Literal
 
 ENVIRONMENT_VARIABLE_NAME_PATTERN = re.compile(r"^[A-Z_][A-Z0-9_]*$")
-SUPPORTED_HARNESSES = (
-    "openai-agents",
-    "claude-agent-sdk",
-    "opencode",
-    "pi",
-)
+SUPPORTED_HARNESSES = ("pi",)
 SUPPORTED_TOOL_RUNTIMES = ("typescript", "python")
 ROOT_FIELDS = {
     "name",
@@ -418,6 +413,10 @@ class AgentManifest:
         *,
         preserve_legacy_env_keys: bool,
     ) -> AgentManifest:
+        harness = _optional_manifest_string(value.get("sdk"), label="sdk")
+        if harness not in (None, "pi"):
+            raise ValueError("Manifest sdk must be 'pi'.")
+
         env = _parse_manifest_env(
             value.get("env"),
             preserve_legacy_env_keys=preserve_legacy_env_keys,
@@ -431,7 +430,7 @@ class AgentManifest:
 
         return cls(
             name=_optional_manifest_string(value.get("name"), label="name"),
-            harness=_optional_manifest_string(value.get("sdk"), label="sdk"),
+            harness=harness,
             legacy_entrypoint=_optional_manifest_string(
                 value.get("entrypoint"),
                 label="entrypoint",

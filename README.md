@@ -9,23 +9,13 @@ once, and get:
 - Durable session state for long-running conversations and tasks
 - Managed secrets, logs, filesystem access, and retries
 
-Dari supports Python and TypeScript bundles that target these harness values:
-
-- OpenAI Agents SDK
-- Claude Agent SDK
-- OpenCode
-- Pi
-
-Language support by harness:
-
-- Python + TypeScript: OpenAI Agents SDK, Claude Agent SDK
-- TypeScript only: OpenCode, Pi
+Dari currently supports TypeScript bundles that target the Pi harness.
 
 Full docs live at `https://docs.dari.dev`.
 The public CLI source lives in [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli).
 
 Minimal checked-in example repos live in [`examples/`](examples/) and cover the
-current supported SDK and language combinations.
+current supported Pi flow.
 
 ## How Dari works
 
@@ -55,7 +45,7 @@ Create `dari.yml` at the repo root:
 
 ```yaml
 name: support-agent
-harness: opencode
+harness: pi
 
 instructions:
   system: prompts/system.md
