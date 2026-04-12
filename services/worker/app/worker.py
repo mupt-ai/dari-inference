@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from datetime import timedelta
 
 from temporalio.worker import Worker
 
@@ -12,7 +13,9 @@ from agent_host.db import build_async_engine, build_async_session_factory
 from agent_host.execution import (
     ExecutionBackendResolver,
     ExecutionBackendSandboxProviderFactory,
+    GcsObjectStore,
     GoogleKmsCredentialCipher,
+    InMemoryObjectStore,
     InsecureTestCredentialCipher,
     PiSessionRunner,
     SessionRuntimeEnvironmentResolver,
@@ -51,9 +54,12 @@ async def main(settings: Settings | None = None) -> None:
         session_factory,
         cipher=credential_cipher,
     )
+    object_store = _build_object_store(resolved_settings)
     execution_service = SessionExecutionService(
         session_factory,
         message_service=MessageService(),
+        object_store=object_store,
+        runtime_state_bucket=resolved_settings.source_snapshot_bucket,
     )
     sandbox_provider_factory = ExecutionBackendSandboxProviderFactory(
         backend_resolver=ExecutionBackendResolver(
@@ -112,4 +118,15 @@ def _build_credential_cipher(settings: Settings):
     return GoogleKmsCredentialCipher(
         settings.credentials_kms_key_name,
         client=kms.KeyManagementServiceClient(),
+    )
+
+
+def _build_object_store(settings: Settings):
+    if settings.source_snapshot_store_backend == "memory":
+        return InMemoryObjectStore()
+    from google.cloud import storage
+
+    return GcsObjectStore(
+        client=storage.Client(),
+        upload_url_ttl=timedelta(minutes=15),
     )

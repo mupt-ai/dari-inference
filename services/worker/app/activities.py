@@ -66,10 +66,21 @@ class SessionWorkflowActivities:
         sandbox_session: PiSandboxSession | None = None,
     ) -> PiSessionExecutionState:
         """Initialize one Pi managed session execution."""
-        return await self._pi_session_runner.initialize_execution(
+        runtime_state = await self._execution_service.load_pi_runtime_state(
+            prepared.session_id
+        )
+        boundary = await self._pi_session_runner.initialize_execution(
             prepared,
             sandbox_session=sandbox_session,
+            session_file_text=runtime_state.session_file_text,
         )
+        await self._execution_service.persist_pi_boundary(
+            session_id=prepared.session_id,
+            message_id=prepared.message_id,
+            session_file_text=boundary.session_file_text,
+            events=boundary.events,
+        )
+        return boundary.state
 
     @activity.defn(name=RUN_PI_STEP_ACTIVITY_NAME)
     async def run_pi_step(
@@ -77,7 +88,20 @@ class SessionWorkflowActivities:
         state: PiSessionExecutionState,
     ) -> PiSessionExecutionState:
         """Advance one non-tool Pi boundary."""
-        return await self._pi_session_runner.run_step(state)
+        runtime_state = await self._execution_service.load_pi_runtime_state(
+            state.session_id
+        )
+        boundary = await self._pi_session_runner.run_step(
+            state,
+            session_file_text=runtime_state.session_file_text,
+        )
+        await self._execution_service.persist_pi_boundary(
+            session_id=state.session_id,
+            message_id=state.message_id,
+            session_file_text=boundary.session_file_text,
+            events=boundary.events,
+        )
+        return boundary.state
 
     @activity.defn(name=RUN_PI_TOOL_CALL_ACTIVITY_NAME)
     async def run_pi_tool_call(
@@ -85,7 +109,20 @@ class SessionWorkflowActivities:
         state: PiSessionExecutionState,
     ) -> PiSessionExecutionState:
         """Execute one Pi tool call outside the Pi step loop."""
-        return await self._pi_session_runner.execute_tool_call(state)
+        runtime_state = await self._execution_service.load_pi_runtime_state(
+            state.session_id
+        )
+        boundary = await self._pi_session_runner.execute_tool_call(
+            state,
+            session_file_text=runtime_state.session_file_text,
+        )
+        await self._execution_service.persist_pi_boundary(
+            session_id=state.session_id,
+            message_id=state.message_id,
+            session_file_text=boundary.session_file_text,
+            events=boundary.events,
+        )
+        return boundary.state
 
     @activity.defn(name=CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME)
     async def close_pi_session_execution(

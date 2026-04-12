@@ -32,6 +32,10 @@ Publishes a new agent version for an existing agent. The stable agent URL stays 
   Ready uploaded source snapshot to publish from.
 </ParamField>
 
+<ParamField body="execution_backend_id" type="string" required>
+  Execution backend to pin for the published Pi version.
+</ParamField>
+
 ## Response Fields
 
 <ResponseField name="agent_id" type="string">
@@ -53,9 +57,10 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/versions \
   -H "Content-Type: application/json" \
   -d '{
     "source_snapshot_id": "src_789",
+    "execution_backend_id": "execb_123",
     "manifest": {
       "name": "support-agent",
-      "harness": "opencode",
+      "harness": "pi",
       "instructions": {
         "system": "prompts/system.md"
       },

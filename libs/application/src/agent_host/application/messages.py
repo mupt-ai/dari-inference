@@ -394,6 +394,49 @@ class MessageService:
         await session.commit()
         return self._build_response(message)
 
+    async def append_processing_events(
+        self,
+        session: AsyncSession,
+        *,
+        session_id: str,
+        message_id: str,
+        events: tuple[MessageEventSpec, ...],
+        commit: bool = True,
+    ) -> list[MessageEventRecord]:
+        """Append non-terminal processing events for one claimed message."""
+        if not events:
+            return []
+
+        await self._require_session_by_id(
+            session,
+            session_id=session_id,
+            lock_for_update=True,
+        )
+        message = await get_message(
+            session,
+            session_id=session_id,
+            message_id=message_id,
+            lock_for_update=True,
+        )
+        if message is None:
+            raise MessageNotFoundError(
+                f"Unknown message {message_id!r} for session {session_id!r}."
+            )
+
+        persisted: list[MessageEventRecord] = []
+        for event in events:
+            record = await self._append_session_event(
+                session,
+                session_id=session_id,
+                message_id=message.id,
+                event_type=event.event_type,
+                data=event.data,
+            )
+            persisted.append(self._build_message_event_record(record))
+        if commit:
+            await session.commit()
+        return persisted
+
     async def _create_message_record(
         self,
         session: AsyncSession,

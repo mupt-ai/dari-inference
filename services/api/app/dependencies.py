@@ -21,7 +21,7 @@ from agent_host.application import (
     SessionService,
     SourceSnapshotService,
 )
-from agent_host.execution import SourceSnapshotObjectStore, VersionedMessageProcessor
+from agent_host.execution import SourceSnapshotObjectStore
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
 from app.settings import Settings, get_settings
 from app.temporal import TemporalClientLike
@@ -239,14 +239,6 @@ def get_message_service(request: Request) -> MessageService:
     if service is None:
         raise RuntimeError("Message service is not configured.")
     return service
-
-
-def get_message_processor(request: Request) -> VersionedMessageProcessor:
-    """Return the configured version-aware message processor."""
-    processor = getattr(request.app.state, "message_processor", None)
-    if processor is None:
-        raise RuntimeError("Message processor is not configured.")
-    return processor
 
 
 def get_temporal_client(request: Request) -> TemporalClientLike:

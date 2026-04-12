@@ -32,6 +32,10 @@ stable agent URL.
   Ready uploaded source snapshot to publish from.
 </ParamField>
 
+<ParamField body="execution_backend_id" type="string" required>
+  Execution backend to pin for the published Pi version.
+</ParamField>
+
 ## Response Fields
 
 <ResponseField name="id" type="string">
@@ -62,9 +66,10 @@ curl -X POST https://api.dari.dev/v1/agents \
   -d '{
     "name": "support-agent",
     "source_snapshot_id": "src_456",
+    "execution_backend_id": "execb_123",
     "manifest": {
       "name": "support-agent",
-      "harness": "openai-agents",
+      "harness": "pi",
       "instructions": {
         "system": "prompts/system.md"
       },
@@ -84,8 +89,8 @@ curl -X POST https://api.dari.dev/v1/agents \
           "source_path": "tools/repo_search",
           "description": "Search the checked-out repository for matching content.",
           "input_schema": "tools/repo_search/input.schema.json",
-          "runtime": "python",
-          "handler": "tools/repo_search/handler.py:main",
+          "runtime": "typescript",
+          "handler": "tools/repo_search/handler.ts:main",
           "execution_mode": "main"
         }
       ]
