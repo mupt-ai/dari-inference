@@ -8,8 +8,10 @@ from typing import Any, Protocol
 
 from fastapi import HTTPException
 
+from agent_host.application.source_snapshot_metadata import (
+    normalize_source_snapshot_metadata,
+)
 from agent_host.contracts import AgentManifest, InlineSourceBundle
-from agent_host.domain import SourceSnapshotAuditMetadata, SourceSnapshotOrigin
 
 
 class SourceUploadPayloadLike(Protocol):
@@ -23,14 +25,14 @@ class SourceUploadPayloadLike(Protocol):
 
 def build_inline_source_bundle(source: SourceUploadPayloadLike) -> InlineSourceBundle:
     """Convert a validated HTTP source payload into a shared contract."""
-    metadata = dict(source.metadata or {}) or None
+    normalized_metadata = normalize_source_snapshot_metadata(source.metadata)
     return InlineSourceBundle(
         archive_bytes=decode_inline_source_payload(source),
         archive_sha256=source.sha256.lower(),
         size_bytes=source.size_bytes,
-        origin=resolve_source_origin(metadata),
-        audit_metadata=build_source_snapshot_audit_metadata(metadata),
-        metadata=metadata,
+        origin=normalized_metadata.origin,
+        audit_metadata=normalized_metadata.audit_metadata,
+        metadata=normalized_metadata.metadata,
     )
 
 
@@ -60,49 +62,6 @@ def decode_inline_source_payload(source: SourceUploadPayloadLike) -> bytes:
     return payload
 
 
-def build_source_snapshot_audit_metadata(
-    metadata: dict[str, Any] | None,
-) -> SourceSnapshotAuditMetadata:
-    """Translate raw transport metadata into typed source snapshot audit fields."""
-    resolved_metadata = metadata or {}
-    ci_run_id = optional_string(
-        resolved_metadata.get("github_run_id")
-    ) or optional_string(resolved_metadata.get("ci_run_id"))
-    ci_provider = optional_string(resolved_metadata.get("ci_provider"))
-    if ci_provider is None and ci_run_id is not None:
-        ci_provider = "github_actions"
-
-    return SourceSnapshotAuditMetadata(
-        git_commit_sha=optional_string(resolved_metadata.get("git_commit_sha"))
-        or optional_string(resolved_metadata.get("commit_sha")),
-        git_ref=optional_string(resolved_metadata.get("git_ref")),
-        git_dirty=optional_bool(resolved_metadata.get("git_dirty")),
-        ci_provider=ci_provider,
-        ci_run_id=ci_run_id,
-        ci_run_url=optional_string(resolved_metadata.get("ci_run_url")),
-    )
-
-
-def resolve_source_origin(metadata: dict[str, Any] | None) -> SourceSnapshotOrigin:
-    """Infer whether the source upload originated from local CLI or CI."""
-    resolved_metadata = metadata or {}
-    raw_origin = optional_string(resolved_metadata.get("origin"))
-    if raw_origin == SourceSnapshotOrigin.CI.value:
-        return SourceSnapshotOrigin.CI
-    if raw_origin == SourceSnapshotOrigin.LOCAL_CLI.value:
-        return SourceSnapshotOrigin.LOCAL_CLI
-    if any(
-        (
-            optional_string(resolved_metadata.get("github_run_id")),
-            optional_string(resolved_metadata.get("ci_run_id")),
-            optional_string(resolved_metadata.get("ci_provider")),
-            optional_string(resolved_metadata.get("ci_run_url")),
-        )
-    ):
-        return SourceSnapshotOrigin.CI
-    return SourceSnapshotOrigin.LOCAL_CLI
-
-
 def build_agent_manifest(manifest: dict[str, Any]) -> AgentManifest:
     """Translate raw manifest transport data into the shared manifest contract."""
     try:
@@ -124,18 +83,3 @@ def resolve_agent_name(explicit_name: str | None, manifest: AgentManifest) -> st
     if manifest_name:
         return manifest_name
     raise HTTPException(status_code=400, detail="Agent name is required")
-
-
-def optional_string(value: object) -> str | None:
-    """Normalize an optional string-like transport value."""
-    if not isinstance(value, str):
-        return None
-    stripped = value.strip()
-    return stripped or None
-
-
-def optional_bool(value: object) -> bool | None:
-    """Normalize an optional boolean transport value."""
-    if isinstance(value, bool):
-        return value
-    return None

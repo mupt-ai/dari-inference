@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
 from datetime import datetime, timezone
 import hashlib
 import re
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,13 +17,10 @@ from agent_host.contracts import (
 from agent_host.db import (
     SourceSnapshot,
     get_referencing_version_id_for_source_snapshot,
-    list_expired_unreferenced_source_snapshots,
     lookup_source_snapshot_for_principal,
 )
 from agent_host.domain import (
     ArchiveFormat,
-    SourceSnapshotAuditMetadata,
-    SourceSnapshotOrigin,
     SourceSnapshotStatus,
     StorageProvider,
     build_source_snapshot_object_key,
@@ -36,6 +33,7 @@ from .errors import (
     SourceSnapshotInUseError,
     SourceSnapshotNotFoundError,
 )
+from .source_snapshot_metadata import normalize_source_snapshot_metadata
 
 CHECKSUM_RE = re.compile(r"^[0-9a-f]{64}$")
 ARCHIVE_CONTENT_TYPE = "application/gzip"
@@ -48,59 +46,16 @@ def build_create_source_snapshot_request(
     metadata: dict[str, Any] | None,
 ) -> CreateSourceSnapshotRequest:
     """Build a validated create request from CLI-provided metadata."""
-    resolved_metadata = dict(metadata or {})
-    ci_run_id = _optional_string(
-        resolved_metadata.get("github_run_id")
-    ) or _optional_string(resolved_metadata.get("ci_run_id"))
-    ci_provider = _optional_string(resolved_metadata.get("ci_provider"))
-    if ci_provider is None and ci_run_id is not None:
-        ci_provider = "github_actions"
-
-    raw_origin = _optional_string(resolved_metadata.get("origin"))
-    if raw_origin == SourceSnapshotOrigin.CI.value:
-        origin = SourceSnapshotOrigin.CI
-    elif raw_origin == SourceSnapshotOrigin.LOCAL_CLI.value:
-        origin = SourceSnapshotOrigin.LOCAL_CLI
-    elif any(
-        (
-            ci_run_id,
-            ci_provider,
-            _optional_string(resolved_metadata.get("ci_run_url")),
-        )
-    ):
-        origin = SourceSnapshotOrigin.CI
-    else:
-        origin = SourceSnapshotOrigin.LOCAL_CLI
+    normalized_metadata = normalize_source_snapshot_metadata(metadata)
 
     return CreateSourceSnapshotRequest(
         archive_sha256=archive_sha256.lower(),
         size_bytes=size_bytes,
         archive_format=ArchiveFormat.TAR_GZ,
-        origin=origin,
-        audit_metadata=SourceSnapshotAuditMetadata(
-            git_commit_sha=_optional_string(resolved_metadata.get("git_commit_sha"))
-            or _optional_string(resolved_metadata.get("commit_sha")),
-            git_ref=_optional_string(resolved_metadata.get("git_ref")),
-            git_dirty=_optional_bool(resolved_metadata.get("git_dirty")),
-            ci_provider=ci_provider,
-            ci_run_id=ci_run_id,
-            ci_run_url=_optional_string(resolved_metadata.get("ci_run_url")),
-        ),
-        metadata=resolved_metadata or None,
+        origin=normalized_metadata.origin,
+        audit_metadata=normalized_metadata.audit_metadata,
+        metadata=normalized_metadata.metadata,
     )
-
-
-def _optional_string(value: object) -> str | None:
-    if not isinstance(value, str):
-        return None
-    stripped = value.strip()
-    return stripped or None
-
-
-def _optional_bool(value: object) -> bool | None:
-    if isinstance(value, bool):
-        return value
-    return None
 
 
 class SourceSnapshotService:
@@ -255,25 +210,6 @@ class SourceSnapshotService:
         return FinalizeSourceSnapshotResponse(
             source_snapshot_id=snapshot.id, status=snapshot.status
         )
-
-    async def delete_expired_unreferenced_snapshots(
-        self, session: AsyncSession, *, older_than: datetime
-    ) -> list[str]:
-        """Delete unreferenced pending or failed snapshots older than a cutoff."""
-        expired_snapshots = await list_expired_unreferenced_source_snapshots(
-            session,
-            older_than=older_than,
-        )
-        deleted_ids: list[str] = []
-        for snapshot in expired_snapshots:
-            await self._object_store.delete_object(
-                bucket=snapshot.bucket, object_key=snapshot.object_key
-            )
-            deleted_ids.append(snapshot.id)
-            await session.delete(snapshot)
-
-        await session.commit()
-        return deleted_ids
 
     async def delete_source_snapshot(
         self,

@@ -53,6 +53,7 @@ This repository is the planning and implementation home for Agent Host.
 
 - Prefer updating docs and infra definitions in this repo over making undocumented product or platform changes.
 - Do not revert unrelated user changes.
+- Do not report a task as done until the working branch can merge cleanly with the latest `main` and the relevant tests and linter pass on that merged result.
 - Treat `README.md` as the external product description and Linear as the internal implementation plan.
 - For application settings and environment variables, define exactly one canonical variable name per setting. Do not add alias env vars or `AliasChoices(...)` compatibility shims unless the task explicitly requires a migration path.
 - When a public API wire shape is used by more than one component, prefer a shared schema in `libs/contracts`. When a shape is only consumed by the standalone CLI, prefer keeping it in the CLI repo unless and until there is a truly standalone shared package for it.
