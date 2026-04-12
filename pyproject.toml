@@ -18,6 +18,7 @@ dependencies = [
   "google-cloud-storage>=3.4,<4",
   "greenlet>=3.1,<4",
   "pydantic>=2.7,<3",
+  "pyyaml>=6.0,<7",
   "psycopg[binary]>=3.2,<4",
   "sqlalchemy>=2.0.40,<3",
   "temporalio>=1.23,<2",
