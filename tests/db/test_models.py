@@ -60,6 +60,8 @@ def test_version_model_tracks_snapshot_and_runtime_metadata() -> None:
         "source_bundle_key",
         "source_metadata",
         "runtime_metadata_json",
+        "runtime_image_ref",
+        "runtime_image_digest",
         "execution_backend_id",
         "created_by_api_key_id",
         "created_at",

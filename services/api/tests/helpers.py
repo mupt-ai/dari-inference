@@ -53,6 +53,11 @@ def build_settings(**overrides: Any) -> Settings:
         "supabase_publishable_key": "sb_publishable_test",
         "source_snapshot_store_backend": "memory",
         "source_snapshot_bucket": "test-source-snapshots",
+        "runtime_image_repository_url": (
+            "us-central1-docker.pkg.dev/test-project/agent-host"
+        ),
+        "runtime_image_build_service_account_email": "test-builder@test-project.iam.gserviceaccount.com",
+        "runtime_image_build_timeout_seconds": 1800,
         "file_bucket": "test-files",
         "file_upload_max_size_bytes": 50 * 1024 * 1024,
         "temporal_address": "temporal.example:7233",

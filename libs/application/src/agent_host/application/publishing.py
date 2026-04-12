@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from sqlalchemy import select
@@ -25,20 +26,31 @@ from agent_host.db import (
     lookup_source_snapshot_for_principal,
 )
 from agent_host.domain import SourceSnapshotStatus, generate_prefixed_id
-from agent_host.execution import SourceSnapshotObjectStore
+from agent_host.execution.object_store import SourceSnapshotObjectStore
+from agent_host.execution.runtime_images import (
+    RuntimeImageBuildFailure as ExecutionRuntimeImageBuildFailure,
+    RuntimeImageBuildPlatformError as ExecutionRuntimeImageBuildPlatformError,
+    RuntimeImageBuildRequest,
+    RuntimeImageBuildResult,
+    RuntimeImageBuilder,
+)
 
 from .bundle_inspection import load_bundle_from_archive_bytes
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
-    ManifestValidationError,
     ExecutionBackendAccessError,
     ExecutionBackendNotFoundError,
     ExecutionBackendValidationError,
+    ManifestValidationError,
+    RuntimeImageBuildError,
+    RuntimeImageBuildPlatformError,
     SourceSnapshotAccessError,
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class AgentPublishingService:
@@ -49,9 +61,11 @@ class AgentPublishingService:
         *,
         object_store: SourceSnapshotObjectStore | None = None,
         execution_backend_control_plane: ExecutionBackendControlPlane | None = None,
+        runtime_image_builder: RuntimeImageBuilder | None = None,
     ) -> None:
         self._object_store = object_store
         self._execution_backend_control_plane = execution_backend_control_plane
+        self._runtime_image_builder = runtime_image_builder
 
     async def create_agent(
         self,
@@ -73,27 +87,56 @@ class AgentPublishingService:
             runtime_metadata=request.runtime_metadata,
             execution_backend_id=request.execution_backend_id,
         )
+        agent_id = generate_prefixed_id("agt")
+        version_id = generate_prefixed_id("ver")
+        snapshot_id = snapshot.id
+        snapshot_object_key = snapshot.object_key
+        source_metadata = self._build_source_metadata(snapshot)
+        manifest_json = request.manifest.to_dict()
+        runtime_image_request = RuntimeImageBuildRequest(
+            version_id=version_id,
+            source_snapshot_id=snapshot.id,
+            source_bucket=snapshot.bucket,
+            source_object_key=snapshot.object_key,
+            source_archive_sha256=snapshot.archive_sha256,
+            dockerfile_path=request.manifest.runtime.dockerfile,
+        )
+        await session.rollback()
+        runtime_image = await self._build_runtime_image(runtime_image_request)
 
         agent = Agent(
-            id=generate_prefixed_id("agt"),
+            id=agent_id,
             name=request.name,
             organization_id=principal_id,
         )
         version = Version(
-            id=generate_prefixed_id("ver"),
+            id=version_id,
             agent=agent,
-            source_snapshot=snapshot,
-            manifest_json=request.manifest.to_dict(),
-            source_bundle_key=snapshot.object_key,
-            source_metadata=self._build_source_metadata(snapshot),
+            source_snapshot_id=snapshot_id,
+            manifest_json=manifest_json,
+            source_bundle_key=snapshot_object_key,
+            source_metadata=source_metadata,
             runtime_metadata_json=request.runtime_metadata,
+            runtime_image_ref=runtime_image.runtime_image_ref,
+            runtime_image_digest=runtime_image.runtime_image_digest,
             execution_backend_id=execution_backend_id,
             created_by_api_key_id=api_key_id,
         )
-        session.add_all([agent, version])
-        await session.flush()
-        agent.active_version_id = version.id
-        await session.commit()
+        try:
+            session.add_all([agent, version])
+            await session.flush()
+            agent.active_version_id = version.id
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            logger.warning(
+                "publish.runtime_image_orphaned",
+                extra={
+                    "version_id": version_id,
+                    "runtime_image_ref": runtime_image.runtime_image_ref,
+                },
+            )
+            raise
 
         return CreateAgentResponse(
             agent_id=agent.id,
@@ -133,24 +176,56 @@ class AgentPublishingService:
             runtime_metadata=runtime_metadata,
             execution_backend_id=request.execution_backend_id,
         )
+        version_id = generate_prefixed_id("ver")
+        agent_id = agent.id
+        snapshot_id = snapshot.id
+        snapshot_object_key = snapshot.object_key
+        source_metadata = self._build_source_metadata(snapshot)
+        manifest_json = request.manifest.to_dict()
+        runtime_image_request = RuntimeImageBuildRequest(
+            version_id=version_id,
+            source_snapshot_id=snapshot.id,
+            source_bucket=snapshot.bucket,
+            source_object_key=snapshot.object_key,
+            source_archive_sha256=snapshot.archive_sha256,
+            dockerfile_path=request.manifest.runtime.dockerfile,
+        )
+        await session.rollback()
+        runtime_image = await self._build_runtime_image(runtime_image_request)
+        persisted_agent = await session.get(Agent, agent_id)
+        if persisted_agent is None:
+            raise RuntimeError(f"Agent {agent_id!r} disappeared before publish commit.")
         version = Version(
-            id=generate_prefixed_id("ver"),
-            agent=agent,
-            source_snapshot=snapshot,
-            manifest_json=request.manifest.to_dict(),
-            source_bundle_key=snapshot.object_key,
-            source_metadata=self._build_source_metadata(snapshot),
+            id=version_id,
+            agent=persisted_agent,
+            source_snapshot_id=snapshot_id,
+            manifest_json=manifest_json,
+            source_bundle_key=snapshot_object_key,
+            source_metadata=source_metadata,
             runtime_metadata_json=runtime_metadata,
+            runtime_image_ref=runtime_image.runtime_image_ref,
+            runtime_image_digest=runtime_image.runtime_image_digest,
             execution_backend_id=execution_backend_id,
             created_by_api_key_id=api_key_id,
         )
-        session.add(version)
-        await session.flush()
-        agent.active_version_id = version.id
-        await session.commit()
+        try:
+            session.add(version)
+            await session.flush()
+            persisted_agent.active_version_id = version.id
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            logger.warning(
+                "publish.runtime_image_orphaned",
+                extra={
+                    "version_id": version_id,
+                    "runtime_image_ref": runtime_image.runtime_image_ref,
+                },
+            )
+            raise
 
         return PublishAgentVersionResponse(
-            agent_id=agent.id,
+            agent_id=agent_id,
             version_id=version.id,
         )
 
@@ -274,6 +349,21 @@ class AgentPublishingService:
             raise ManifestValidationError(
                 "Uploaded source snapshot bundle did not match the publish request manifest."
             )
+
+    async def _build_runtime_image(
+        self,
+        request: RuntimeImageBuildRequest,
+    ) -> RuntimeImageBuildResult:
+        if self._runtime_image_builder is None:
+            raise RuntimeImageBuildPlatformError(
+                "Runtime image builder is not configured."
+            )
+        try:
+            return await self._runtime_image_builder.build_runtime_image(request)
+        except ExecutionRuntimeImageBuildFailure as exc:
+            raise RuntimeImageBuildError(str(exc)) from exc
+        except ExecutionRuntimeImageBuildPlatformError as exc:
+            raise RuntimeImageBuildPlatformError(str(exc)) from exc
 
     @staticmethod
     async def _require_publishable_execution_backend(

@@ -160,6 +160,12 @@ variable "sandbox_timeout_seconds" {
   default     = 1800
 }
 
+variable "runtime_image_build_timeout_seconds" {
+  description = "Synchronous runtime image build timeout in seconds."
+  type        = number
+  default     = 1800
+}
+
 variable "e2b_template" {
   description = "Optional E2B template name for runtime sandboxes."
   type        = string

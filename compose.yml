@@ -73,6 +73,9 @@ services:
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: dari-sessions-dev
       SOURCE_SNAPSHOT_STORE_BACKEND: memory
+      RUNTIME_IMAGE_REPOSITORY_URL: us-central1-docker.pkg.dev/local-dev/agent-host
+      RUNTIME_IMAGE_BUILD_SERVICE_ACCOUNT_EMAIL: local-dev-image-builder@example.test
+      RUNTIME_IMAGE_BUILD_TIMEOUT_SECONDS: 1800
       CREDENTIALS_KMS_KEY_NAME: test-kms://local-dev
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}

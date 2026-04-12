@@ -20,6 +20,8 @@ from agent_host.application import (
     AgentNotFoundError,
     ExecutionBackendValidationError,
     InlineAgentPublishingService,
+    RuntimeImageBuildError,
+    RuntimeImageBuildPlatformError as ApplicationRuntimeImageBuildPlatformError,
     SessionAccessError,
     SessionNotFoundError,
     SessionService,
@@ -55,6 +57,12 @@ from agent_host.domain import (
     SourceSnapshotStatus,
 )
 from agent_host.execution import InMemorySourceSnapshotObjectStore
+from agent_host.execution import (
+    InMemoryRuntimeImageBuilder,
+    RuntimeImageBuildFailure,
+    RuntimeImageBuildPlatformError,
+    RuntimeImageBuilder,
+)
 
 
 async def build_session() -> tuple[
@@ -197,6 +205,28 @@ async def create_ready_bundle_snapshot(
 class FakeExecutionBackendControlPlane:
     def validate_publish_selection(self, *, provider) -> None:  # noqa: ANN001
         del provider
+
+
+class FailingRuntimeImageBuilder:
+    def __init__(self, exc: Exception) -> None:
+        self._exc = exc
+
+    async def build_runtime_image(self, request) -> None:  # noqa: ANN001
+        del request
+        raise self._exc
+
+
+def build_publishing_service(
+    *,
+    store: InMemorySourceSnapshotObjectStore,
+    execution_backend_control_plane: FakeExecutionBackendControlPlane | None = None,
+    runtime_image_builder: RuntimeImageBuilder | None = None,
+) -> AgentPublishingService:
+    return AgentPublishingService(
+        object_store=store,
+        execution_backend_control_plane=execution_backend_control_plane,
+        runtime_image_builder=runtime_image_builder or InMemoryRuntimeImageBuilder(),
+    )
 
 
 async def seed_execution_backend(
@@ -391,7 +421,7 @@ async def test_delete_source_snapshot_rejects_referenced_snapshot() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = AgentPublishingService(object_store=store)
+    publishing_service = build_publishing_service(store=store)
     archive_bytes = build_bundle_archive_bytes()
     ready_snapshot = await create_ready_bundle_snapshot(
         session=session,
@@ -435,7 +465,7 @@ async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> No
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = AgentPublishingService(object_store=store)
+    publishing_service = build_publishing_service(store=store)
 
     initial_archive = build_bundle_archive_bytes()
     initial = await create_ready_bundle_snapshot(
@@ -486,6 +516,96 @@ async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> No
     assert version.source_bundle_key == next_snapshot.object_key
     assert version.manifest_json == build_manifest().to_dict()
     assert version.runtime_metadata_json == {"language": "python"}
+    assert version.runtime_image_ref is not None
+    assert version.runtime_image_ref.endswith(
+        f"@sha256:{hashlib.sha256(next_archive).hexdigest()}"
+    )
+    assert version.runtime_image_digest == (
+        f"sha256:{hashlib.sha256(next_archive).hexdigest()}"
+    )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_surfaces_runtime_image_build_failure() -> None:
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket", object_store=store
+    )
+    archive_bytes = build_bundle_archive_bytes()
+    ready_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=archive_bytes,
+    )
+    publishing_service = build_publishing_service(
+        store=store,
+        runtime_image_builder=FailingRuntimeImageBuilder(
+            RuntimeImageBuildFailure("Docker build failed.")
+        ),
+    )
+
+    with pytest.raises(RuntimeImageBuildError, match="Docker build failed."):
+        await publishing_service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=ready_snapshot.source_snapshot_id,
+                manifest=build_manifest(),
+            ),
+            principal_id="principal_123",
+        )
+
+    versions = list((await session.execute(select(Version))).scalars())
+    agents = list((await session.execute(select(Agent))).scalars())
+    assert versions == []
+    assert agents == []
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_surfaces_runtime_image_build_platform_failure() -> None:
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket", object_store=store
+    )
+    archive_bytes = build_bundle_archive_bytes()
+    ready_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=archive_bytes,
+    )
+    publishing_service = build_publishing_service(
+        store=store,
+        runtime_image_builder=FailingRuntimeImageBuilder(
+            RuntimeImageBuildPlatformError("Cloud Build is unavailable.")
+        ),
+    )
+
+    with pytest.raises(
+        ApplicationRuntimeImageBuildPlatformError,
+        match="Cloud Build is unavailable.",
+    ):
+        await publishing_service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=ready_snapshot.source_snapshot_id,
+                manifest=build_manifest(),
+            ),
+            principal_id="principal_123",
+        )
+
+    versions = list((await session.execute(select(Version))).scalars())
+    agents = list((await session.execute(select(Agent))).scalars())
+    assert versions == []
+    assert agents == []
 
     await session.close()
     await engine.dispose()
@@ -497,7 +617,7 @@ async def test_publish_rejects_pending_snapshot() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = AgentPublishingService(object_store=store)
+    publishing_service = build_publishing_service(store=store)
 
     archive_bytes = build_bundle_archive_bytes()
     ready_snapshot = await create_ready_bundle_snapshot(
@@ -546,8 +666,8 @@ async def test_create_pi_agent_requires_execution_backend_id() -> None:
         bucket="dev-bucket",
         object_store=store,
     )
-    publishing_service = AgentPublishingService(
-        object_store=store,
+    publishing_service = build_publishing_service(
+        store=store,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
     )
     initial_archive = build_bundle_archive_bytes(harness="pi")
@@ -583,8 +703,8 @@ async def test_create_pi_agent_pins_selected_execution_backend() -> None:
         bucket="dev-bucket",
         object_store=store,
     )
-    publishing_service = AgentPublishingService(
-        object_store=store,
+    publishing_service = build_publishing_service(
+        store=store,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
     )
     await seed_execution_backend(session, organization_id="principal_123")
@@ -622,8 +742,8 @@ async def test_publish_pi_version_requires_explicit_execution_backend_id() -> No
         bucket="dev-bucket",
         object_store=store,
     )
-    publishing_service = AgentPublishingService(
-        object_store=store,
+    publishing_service = build_publishing_service(
+        store=store,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
     )
     await seed_execution_backend(session, organization_id="principal_123")
@@ -677,7 +797,7 @@ async def test_create_session_pins_current_active_version() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = AgentPublishingService(object_store=store)
+    publishing_service = build_publishing_service(store=store)
     session_service = SessionService()
 
     initial_archive = build_bundle_archive_bytes()
@@ -747,7 +867,7 @@ async def test_create_session_rejects_inaccessible_agent() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = AgentPublishingService(object_store=store)
+    publishing_service = build_publishing_service(store=store)
     session_service = SessionService()
 
     archive_bytes = build_bundle_archive_bytes()
@@ -784,7 +904,7 @@ async def test_get_session_returns_the_stored_record() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = AgentPublishingService(object_store=store)
+    publishing_service = build_publishing_service(store=store)
     session_service = SessionService()
 
     archive_bytes = build_bundle_archive_bytes()
@@ -827,7 +947,7 @@ async def test_get_session_rejects_unknown_or_inaccessible_session() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = AgentPublishingService(object_store=store)
+    publishing_service = build_publishing_service(store=store)
     session_service = SessionService()
 
     archive_bytes = build_bundle_archive_bytes()
@@ -879,7 +999,7 @@ async def test_inline_publishing_creates_agent_and_persists_ready_snapshot() -> 
             bucket="dev-bucket",
             object_store=store,
         ),
-        publishing_service=AgentPublishingService(object_store=store),
+        publishing_service=build_publishing_service(store=store),
     )
 
     archive_bytes = build_bundle_archive_bytes()
@@ -934,7 +1054,7 @@ async def test_inline_publishing_raises_when_snapshot_verification_fails() -> No
             bucket="dev-bucket",
             object_store=store,
         ),
-        publishing_service=AgentPublishingService(object_store=store),
+        publishing_service=build_publishing_service(store=store),
     )
 
     ready_archive = build_bundle_archive_bytes()
@@ -948,7 +1068,7 @@ async def test_inline_publishing_raises_when_snapshot_verification_fails() -> No
         store=store,
         archive_bytes=ready_archive,
     )
-    created = await AgentPublishingService(object_store=store).create_agent(
+    created = await build_publishing_service(store=store).create_agent(
         session,
         CreateAgentRequest(
             name="support-agent",
@@ -987,7 +1107,7 @@ async def test_inline_publishing_preflights_agent_before_ingesting_snapshot() ->
             bucket="dev-bucket",
             object_store=store,
         ),
-        publishing_service=AgentPublishingService(object_store=store),
+        publishing_service=build_publishing_service(store=store),
     )
 
     archive_bytes = build_bundle_archive_bytes()

@@ -25,10 +25,12 @@ from agent_host.application import (
 )
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
+    CloudBuildRuntimeImageBuilder,
     DefaultExecutionBackendControlPlane,
     E2BRuntimeSandboxProvider,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
+    InMemoryRuntimeImageBuilder,
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
     LocalRuntimeSandboxProvider,
@@ -57,6 +59,7 @@ def create_lifespan(settings: Settings):
         session_factory = build_async_session_factory(engine)
         object_store = _build_object_store(settings)
         credential_cipher = _build_credential_cipher(settings)
+        runtime_image_builder = _build_runtime_image_builder(settings)
         execution_backend_control_plane = DefaultExecutionBackendControlPlane(
             e2b_template=settings.e2b_template
         )
@@ -103,6 +106,7 @@ def create_lifespan(settings: Settings):
         app.state.supabase_jwt_verifier = (
             SupabaseJwtVerifier(settings) if settings.supabase_configured else None
         )
+        app.state.runtime_image_builder = runtime_image_builder
         app.state.file_object_store = object_store
         app.state.source_snapshot_service = SourceSnapshotService(
             bucket=settings.source_snapshot_bucket,
@@ -116,6 +120,7 @@ def create_lifespan(settings: Settings):
         app.state.agent_publishing_service = AgentPublishingService(
             object_store=object_store,
             execution_backend_control_plane=execution_backend_control_plane,
+            runtime_image_builder=runtime_image_builder,
         )
         app.state.organization_service = OrganizationService()
         app.state.organization_credential_service = OrganizationCredentialService(
@@ -139,6 +144,7 @@ def create_lifespan(settings: Settings):
                 "file_bucket": settings.file_bucket,
                 "file_upload_max_size_bytes": settings.file_upload_max_size_bytes,
                 "sandbox_timeout_seconds": settings.sandbox_timeout_seconds,
+                "runtime_image_repository_url": settings.runtime_image_repository_url,
                 "source_snapshot_store_backend": settings.source_snapshot_store_backend,
                 "source_snapshot_bucket": settings.source_snapshot_bucket,
                 "supabase_configured": settings.supabase_configured,
@@ -189,6 +195,25 @@ def _build_credential_cipher(settings: Settings):
     return GoogleKmsCredentialCipher(
         settings.credentials_kms_key_name,
         client=kms.KeyManagementServiceClient(),
+    )
+
+
+def _build_runtime_image_builder(settings: Settings):
+    if settings.app_env == "test":
+        repository_url = settings.runtime_image_repository_url or (
+            "us-central1-docker.pkg.dev/test-project/agent-host"
+        )
+        return InMemoryRuntimeImageBuilder(repository_url=repository_url)
+    if settings.runtime_image_repository_url is None:
+        raise RuntimeError("RUNTIME_IMAGE_REPOSITORY_URL is not configured.")
+    if settings.runtime_image_build_service_account_email is None:
+        raise RuntimeError(
+            "RUNTIME_IMAGE_BUILD_SERVICE_ACCOUNT_EMAIL is not configured."
+        )
+    return CloudBuildRuntimeImageBuilder(
+        repository_url=settings.runtime_image_repository_url,
+        build_service_account_email=settings.runtime_image_build_service_account_email,
+        build_timeout_seconds=settings.runtime_image_build_timeout_seconds,
     )
 
 
