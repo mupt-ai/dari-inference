@@ -16,6 +16,8 @@ from agent_host.contracts import (
 )
 from agent_host.execution import PiSessionRunner, SandboxCommandResult
 
+_SESSION_FILE_TEXT = """{"type":"session","id":"pi_sess_123","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/workspace"}"""
+
 
 class FakeRuntimeEnvironmentResolver:
     async def build_for_session(self, session_id: str) -> dict[str, str]:
@@ -195,6 +197,7 @@ async def test_pi_session_runner_stages_runtime_in_fresh_sandbox() -> None:
                     "phase": "preparing_prompt",
                     "terminalStatus": "running",
                 },
+                "sessionFileText": _SESSION_FILE_TEXT,
             }
         ],
         runtime_root=Path("/tmp/runtime"),
@@ -205,7 +208,8 @@ async def test_pi_session_runner_stages_runtime_in_fresh_sandbox() -> None:
         runner_timeout_seconds=30,
     )
 
-    state = await runner.initialize_execution(_build_prepared())
+    boundary = await runner.initialize_execution(_build_prepared())
+    state = boundary.state
 
     assert sandbox_provider.create_calls == [
         CreateSandboxCall(
@@ -234,6 +238,7 @@ async def test_pi_session_runner_stages_runtime_in_fresh_sandbox() -> None:
         "phase": "preparing_prompt",
         "terminalStatus": "running",
     }
+    assert boundary.session_file_text == _SESSION_FILE_TEXT
     assert runner.calls == [
         (
             {
@@ -269,7 +274,37 @@ async def test_pi_session_runner_caches_step_and_tool_results_by_input() -> None
                             "args": {"filePath": "README.md"},
                         }
                     ],
+                    "coreEvents": [
+                        {"type": "turn_start"},
+                        {
+                            "type": "message_update",
+                            "assistantMessageEvent": {
+                                "type": "text_delta",
+                                "delta": "Reading",
+                            },
+                        },
+                    ],
+                    "sessionEvents": [
+                        {
+                            "type": "queue_update",
+                            "steering": [],
+                            "followUp": [],
+                        },
+                        {
+                            "type": "compaction_start",
+                            "reason": "threshold",
+                        },
+                    ],
+                    "sessionOps": [
+                        {
+                            "type": "append_custom_message",
+                            "customType": "agent_host.note",
+                            "content": "prepared",
+                            "display": True,
+                        }
+                    ],
                 },
+                "sessionFileText": _SESSION_FILE_TEXT,
             },
             {
                 "ok": True,
@@ -278,6 +313,8 @@ async def test_pi_session_runner_caches_step_and_tool_results_by_input() -> None
                     "details": None,
                 },
                 "isError": False,
+                "sessionFileText": _SESSION_FILE_TEXT
+                + '\n{"type":"message","id":"entry_1"}',
             },
             {
                 "ok": True,
@@ -294,6 +331,8 @@ async def test_pi_session_runner_caches_step_and_tool_results_by_input() -> None
                         }
                     ],
                 },
+                "sessionFileText": _SESSION_FILE_TEXT
+                + '\n{"type":"message","id":"entry_2"}',
             },
         ],
         runtime_root=Path("/tmp/runtime"),
@@ -310,14 +349,48 @@ async def test_pi_session_runner_caches_step_and_tool_results_by_input() -> None
     cached_step = await runner.run_step(initial_state)
 
     assert first_step == cached_step
-    assert first_step.pending_tool_requests[0].tool_name == "read"
-    assert first_step.next_command_json == {"type": "complete_tool_call"}
+    assert first_step.state.pending_tool_requests[0].tool_name == "read"
+    assert first_step.state.next_command_json == {"type": "complete_tool_call"}
+    assert first_step.session_file_text == _SESSION_FILE_TEXT
+    assert first_step.events == (
+        SessionTurnEvent(
+            event_type="tool.call.prepared",
+            data={
+                "tool_call_id": "tool_1",
+                "tool_name": "read",
+                "raw_arguments": {"filePath": "README.md"},
+                "args": {"filePath": "README.md"},
+            },
+        ),
+        SessionTurnEvent(event_type="assistant.turn.start", data={}),
+        SessionTurnEvent(
+            event_type="message.output.delta",
+            data={"type": "text_delta", "text": "Reading"},
+        ),
+        SessionTurnEvent(
+            event_type="session.queue.updated",
+            data={"steering": [], "followUp": []},
+        ),
+        SessionTurnEvent(
+            event_type="session.compaction.start",
+            data={"reason": "threshold"},
+        ),
+        SessionTurnEvent(
+            event_type="session.custom_message.persisted",
+            data={
+                "custom_type": "agent_host.note",
+                "content": "prepared",
+                "display": True,
+                "details": None,
+            },
+        ),
+    )
 
-    first_tool = await runner.execute_tool_call(first_step)
-    cached_tool = await runner.execute_tool_call(first_step)
+    first_tool = await runner.execute_tool_call(first_step.state)
+    cached_tool = await runner.execute_tool_call(first_step.state)
 
     assert first_tool == cached_tool
-    assert first_tool.next_command_json == {
+    assert first_tool.state.next_command_json == {
         "type": "complete_tool_call",
         "toolCallId": "tool_1",
         "result": {
@@ -326,10 +399,14 @@ async def test_pi_session_runner_caches_step_and_tool_results_by_input() -> None
         },
         "isError": False,
     }
+    assert (
+        first_tool.session_file_text
+        == _SESSION_FILE_TEXT + '\n{"type":"message","id":"entry_1"}'
+    )
 
-    completed = await runner.run_step(first_tool)
+    completed = await runner.run_step(first_tool.state)
 
-    assert completed.terminal_result == SessionTurnResult(
+    assert completed.state.terminal_result == SessionTurnResult(
         status="completed",
         output={"parts": [{"type": "text", "text": "All done"}]},
         events=(
@@ -359,6 +436,8 @@ async def test_pi_session_runner_does_not_reuse_tool_cache_across_messages() -> 
                     "details": None,
                 },
                 "isError": False,
+                "sessionFileText": _SESSION_FILE_TEXT
+                + '\n{"type":"message","id":"entry_1"}',
             },
             {
                 "ok": True,
@@ -367,6 +446,8 @@ async def test_pi_session_runner_does_not_reuse_tool_cache_across_messages() -> 
                     "details": None,
                 },
                 "isError": False,
+                "sessionFileText": _SESSION_FILE_TEXT
+                + '\n{"type":"message","id":"entry_2"}',
             },
         ],
         runtime_root=Path("/tmp/runtime"),
@@ -423,11 +504,11 @@ async def test_pi_session_runner_does_not_reuse_tool_cache_across_messages() -> 
     first_tool = await runner.execute_tool_call(first_state)
     second_tool = await runner.execute_tool_call(second_state)
 
-    assert first_tool.next_command_json["result"] == {
+    assert first_tool.state.next_command_json["result"] == {
         "content": [{"type": "text", "text": "README contents"}],
         "details": None,
     }
-    assert second_tool.next_command_json["result"] == {
+    assert second_tool.state.next_command_json["result"] == {
         "content": [{"type": "text", "text": "Different contents"}],
         "details": None,
     }
@@ -479,6 +560,7 @@ async def test_pi_session_runner_emits_terminal_delta_for_each_text_block() -> N
                         }
                     ],
                 },
+                "sessionFileText": _SESSION_FILE_TEXT,
             },
         ],
         runtime_root=Path("/tmp/runtime"),
@@ -489,7 +571,7 @@ async def test_pi_session_runner_emits_terminal_delta_for_each_text_block() -> N
         runner_timeout_seconds=30,
     ).run_step(_build_state({"type": "prepare_prompt"}))
 
-    assert completed.terminal_result == terminal_result
+    assert completed.state.terminal_result == terminal_result
 
 
 @pytest.mark.asyncio

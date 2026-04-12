@@ -102,3 +102,4 @@ class PiSessionExecutionState:
     next_command_json: dict
     pending_tool_requests: tuple[PiToolExecutionRequest, ...] = ()
     terminal_result: SessionTurnResult | None = None
+    runtime_metadata_json: dict | None = None
