@@ -55,6 +55,17 @@ from .runtime_images import (
     RuntimeImageBuildRequest,
     RuntimeImageBuildResult,
 )
+from .prepared_runtimes import (
+    E2BPreparedRuntimeBuilder,
+    InMemoryPreparedRuntimeBuilder,
+    PreparedRuntimeBuildFailure,
+    PreparedRuntimeBuilder,
+    PreparedRuntimeBuildPlatformError,
+    PreparedRuntimeBuildRequest,
+    PreparedRuntimeBuildResult,
+    PreparedRuntimeCleanupRequest,
+    build_prepared_runtime_ref,
+)
 from .pi_session_runner import PiSessionRunner
 from .temporal import connect_temporal_client
 from .adapters.openai_agents_sdk import OpenAIAgentsAdapter
@@ -96,8 +107,17 @@ __all__ = [
     "StoredObjectMetadata",
     "VersionedMessageProcessor",
     "CloudBuildRuntimeImageBuilder",
+    "E2BPreparedRuntimeBuilder",
+    "InMemoryPreparedRuntimeBuilder",
     "InMemoryRuntimeImageBuilder",
+    "PreparedRuntimeBuildFailure",
+    "PreparedRuntimeBuildPlatformError",
+    "PreparedRuntimeBuildRequest",
+    "PreparedRuntimeBuildResult",
+    "PreparedRuntimeBuilder",
+    "PreparedRuntimeCleanupRequest",
     "build_managed_runtime_manifest",
+    "build_prepared_runtime_ref",
     "build_source_snapshot_archive",
     "collect_source_snapshot_audit_metadata",
     "connect_temporal_client",

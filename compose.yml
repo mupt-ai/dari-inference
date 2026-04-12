@@ -75,6 +75,7 @@ services:
       SOURCE_SNAPSHOT_STORE_BACKEND: memory
       RUNTIME_IMAGE_REPOSITORY_URL: us-central1-docker.pkg.dev/local-dev/agent-host
       RUNTIME_IMAGE_BUILD_SERVICE_ACCOUNT_EMAIL: local-dev-image-builder@example.test
+      PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON: '{"type":"service_account","client_email":"local-dev-image-puller@example.test","private_key":"placeholder"}'
       RUNTIME_IMAGE_BUILD_TIMEOUT_SECONDS: 1800
       CREDENTIALS_KMS_KEY_NAME: test-kms://local-dev
       SUPABASE_URL: ${SUPABASE_URL:-}

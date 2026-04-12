@@ -19,6 +19,10 @@ def _set_runtime_image_env(monkeypatch) -> None:
         "RUNTIME_IMAGE_BUILD_SERVICE_ACCOUNT_EMAIL",
         "test-builder@test-project.iam.gserviceaccount.com",
     )
+    monkeypatch.setenv(
+        "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON",
+        '{"type":"service_account","client_email":"test-puller@test-project.iam.gserviceaccount.com","private_key":"placeholder"}',
+    )
 
 
 def test_settings_default_to_prod_safe_values() -> None:
@@ -196,11 +200,26 @@ def test_settings_allow_temporal_to_be_unconfigured() -> None:
         openapi_enabled=False,
         runtime_image_repository_url="us-central1-docker.pkg.dev/test-project/agent-host",
         runtime_image_build_service_account_email="test-builder@test-project.iam.gserviceaccount.com",
+        prepared_runtime_registry_service_account_json='{"type":"service_account","client_email":"test-puller@test-project.iam.gserviceaccount.com","private_key":"placeholder"}',
     )
 
     assert settings.temporal_configured is False
     assert settings.temporal_address is None
     assert settings.temporal_namespace is None
+
+
+def test_settings_require_prepared_runtime_registry_credentials_outside_test() -> None:
+    with pytest.raises(
+        ValidationError,
+        match="PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON is required.",
+    ):
+        Settings(
+            app_env="prod",
+            docs_enabled=False,
+            openapi_enabled=False,
+            runtime_image_repository_url="us-central1-docker.pkg.dev/test-project/agent-host",
+            runtime_image_build_service_account_email="test-builder@test-project.iam.gserviceaccount.com",
+        )
 
 
 def test_settings_reject_partial_temporal_configuration() -> None:

@@ -114,6 +114,10 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="RUNTIME_IMAGE_BUILD_SERVICE_ACCOUNT_EMAIL",
     )
+    prepared_runtime_registry_service_account_json: str | None = Field(
+        default=None,
+        validation_alias="PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON",
+    )
     runtime_image_build_timeout_seconds: int = Field(
         default=1800,
         validation_alias="RUNTIME_IMAGE_BUILD_TIMEOUT_SECONDS",
@@ -243,6 +247,19 @@ class Settings(BaseSettings):
         normalized = value.strip()
         return normalized or None
 
+    @field_validator("prepared_runtime_registry_service_account_json", mode="before")
+    @classmethod
+    def normalize_prepared_runtime_registry_service_account_json(
+        cls, value: object
+    ) -> object:
+        """Treat empty prepared-runtime registry credentials as unconfigured."""
+        if value in (None, ""):
+            return None
+        if not isinstance(value, str):
+            return value
+        normalized = value.strip()
+        return normalized or None
+
     @model_validator(mode="after")
     def apply_environment_defaults(self) -> "Settings":
         """Use prod-safe defaults unless callers explicitly opt into dev mode."""
@@ -272,6 +289,10 @@ class Settings(BaseSettings):
             if self.runtime_image_build_service_account_email is None:
                 raise ValueError(
                     "RUNTIME_IMAGE_BUILD_SERVICE_ACCOUNT_EMAIL is required."
+                )
+            if self.prepared_runtime_registry_service_account_json is None:
+                raise ValueError(
+                    "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON is required."
                 )
         if (self.temporal_address is None) != (self.temporal_namespace is None):
             msg = "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE must be set together"

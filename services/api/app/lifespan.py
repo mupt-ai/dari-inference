@@ -27,9 +27,12 @@ from agent_host.db import build_async_engine, build_async_session_factory, metad
 from agent_host.execution import (
     CloudBuildRuntimeImageBuilder,
     DefaultExecutionBackendControlPlane,
+    E2BPreparedRuntimeBuilder,
     E2BRuntimeSandboxProvider,
+    ExecutionBackendResolver,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
+    InMemoryPreparedRuntimeBuilder,
     InMemoryRuntimeImageBuilder,
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
@@ -60,6 +63,14 @@ def create_lifespan(settings: Settings):
         object_store = _build_object_store(settings)
         credential_cipher = _build_credential_cipher(settings)
         runtime_image_builder = _build_runtime_image_builder(settings)
+        execution_backend_resolver = ExecutionBackendResolver(
+            session_factory,
+            cipher=credential_cipher,
+        )
+        prepared_runtime_builder = _build_prepared_runtime_builder(
+            settings,
+            backend_resolver=execution_backend_resolver,
+        )
         execution_backend_control_plane = DefaultExecutionBackendControlPlane(
             e2b_template=settings.e2b_template
         )
@@ -107,6 +118,7 @@ def create_lifespan(settings: Settings):
             SupabaseJwtVerifier(settings) if settings.supabase_configured else None
         )
         app.state.runtime_image_builder = runtime_image_builder
+        app.state.prepared_runtime_builder = prepared_runtime_builder
         app.state.file_object_store = object_store
         app.state.source_snapshot_service = SourceSnapshotService(
             bucket=settings.source_snapshot_bucket,
@@ -121,6 +133,7 @@ def create_lifespan(settings: Settings):
             object_store=object_store,
             execution_backend_control_plane=execution_backend_control_plane,
             runtime_image_builder=runtime_image_builder,
+            prepared_runtime_builder=prepared_runtime_builder,
         )
         app.state.organization_service = OrganizationService()
         app.state.organization_credential_service = OrganizationCredentialService(
@@ -214,6 +227,25 @@ def _build_runtime_image_builder(settings: Settings):
         repository_url=settings.runtime_image_repository_url,
         build_service_account_email=settings.runtime_image_build_service_account_email,
         build_timeout_seconds=settings.runtime_image_build_timeout_seconds,
+    )
+
+
+def _build_prepared_runtime_builder(
+    settings: Settings,
+    *,
+    backend_resolver: ExecutionBackendResolver,
+):
+    if settings.app_env == "test":
+        return InMemoryPreparedRuntimeBuilder()
+    if settings.prepared_runtime_registry_service_account_json is None:
+        raise RuntimeError(
+            "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON is not configured."
+        )
+    return E2BPreparedRuntimeBuilder(
+        backend_resolver=backend_resolver,
+        registry_service_account_json=(
+            settings.prepared_runtime_registry_service_account_json
+        ),
     )
 
 

@@ -85,6 +85,7 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert "ALTER TABLE versions ADD COLUMN created_by_api_key_id TEXT" in sql
     assert "ALTER TABLE versions ADD COLUMN runtime_image_ref TEXT" in sql
     assert "ALTER TABLE versions ADD COLUMN runtime_image_digest TEXT" in sql
+    assert "CREATE TABLE prepared_runtime_refs" in sql
     assert "ALTER TABLE agents DROP COLUMN owner_principal_id" in sql
     assert "ALTER TABLE source_snapshots DROP COLUMN created_by_principal_id" in sql
     assert "ALTER TABLE versions DROP COLUMN created_by_principal_id" in sql
