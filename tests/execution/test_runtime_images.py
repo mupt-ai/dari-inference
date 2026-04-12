@@ -70,8 +70,7 @@ def test_cloud_build_runtime_image_builder_uses_valid_build_tags() -> None:
     result = builder._build_runtime_image_sync(request)
 
     assert result.runtime_image_ref == (
-        "us-central1-docker.pkg.dev/test-project/agent-host/ver_123"
-        "@sha256:deadbeef"
+        "us-central1-docker.pkg.dev/test-project/agent-host/ver_123@sha256:deadbeef"
     )
     assert result.runtime_image_digest == "sha256:deadbeef"
     assert fake_client.operation.timeout == 960
