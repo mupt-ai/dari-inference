@@ -20,6 +20,7 @@ from tests.helpers import (
     build_reserve_payload,
     build_test_app,
     create_ready_source_snapshot,
+    ensure_test_execution_backend,
 )
 
 
@@ -65,6 +66,7 @@ def test_create_agent_persists_ready_source_snapshot_and_active_version() -> Non
     archive_bytes = build_archive_bytes()
 
     with TestClient(app, base_url="https://dev-api.dari.dev") as client:
+        execution_backend_id = ensure_test_execution_backend(client.app)
         source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=archive_bytes,
@@ -76,6 +78,7 @@ def test_create_agent_persists_ready_source_snapshot_and_active_version() -> Non
                 "name": "support-agent",
                 "manifest": build_manifest_payload(),
                 "source_snapshot_id": source_snapshot_id,
+                "execution_backend_id": execution_backend_id,
             },
         )
 
@@ -116,6 +119,7 @@ def test_create_agent_uses_configured_public_api_base_url_for_agent_url() -> Non
     archive_bytes = build_archive_bytes()
 
     with TestClient(app, base_url="http://dev-api.dari.dev") as client:
+        execution_backend_id = ensure_test_execution_backend(client.app)
         source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=archive_bytes,
@@ -127,6 +131,7 @@ def test_create_agent_uses_configured_public_api_base_url_for_agent_url() -> Non
                 "name": "support-agent",
                 "manifest": build_manifest_payload(),
                 "source_snapshot_id": source_snapshot_id,
+                "execution_backend_id": execution_backend_id,
             },
         )
 
@@ -141,6 +146,7 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
     next_archive = build_archive_bytes(suffix=b"// v2\n")
 
     with TestClient(app, base_url="https://dev-api.dari.dev") as client:
+        execution_backend_id = ensure_test_execution_backend(client.app)
         initial_source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=initial_archive,
@@ -153,6 +159,7 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
                 "manifest": build_manifest_payload(),
                 "source_snapshot_id": initial_source_snapshot_id,
                 "runtime_metadata": {"language": "typescript"},
+                "execution_backend_id": execution_backend_id,
             },
         )
         assert created.status_code == 201
@@ -168,6 +175,7 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
             json={
                 "source_snapshot_id": next_source_snapshot_id,
                 "manifest": build_manifest_payload(),
+                "execution_backend_id": execution_backend_id,
             },
         )
 
@@ -275,6 +283,7 @@ def test_create_agent_returns_422_when_runtime_image_build_fails() -> None:
     archive_bytes = build_archive_bytes()
 
     with TestClient(app) as client:
+        execution_backend_id = ensure_test_execution_backend(client.app)
         app.state.agent_publishing_service = AgentPublishingService(
             object_store=app.state.source_snapshot_object_store,
             runtime_image_builder=FailingBuilder(),
@@ -290,6 +299,7 @@ def test_create_agent_returns_422_when_runtime_image_build_fails() -> None:
                 "name": "support-agent",
                 "manifest": build_manifest_payload(),
                 "source_snapshot_id": source_snapshot_id,
+                "execution_backend_id": execution_backend_id,
             },
         )
 
@@ -307,6 +317,7 @@ def test_create_agent_returns_503_when_runtime_image_builder_is_unavailable() ->
     archive_bytes = build_archive_bytes()
 
     with TestClient(app) as client:
+        execution_backend_id = ensure_test_execution_backend(client.app)
         app.state.agent_publishing_service = AgentPublishingService(
             object_store=app.state.source_snapshot_object_store,
             runtime_image_builder=FailingBuilder(),
@@ -322,6 +333,7 @@ def test_create_agent_returns_503_when_runtime_image_builder_is_unavailable() ->
                 "name": "support-agent",
                 "manifest": build_manifest_payload(),
                 "source_snapshot_id": source_snapshot_id,
+                "execution_backend_id": execution_backend_id,
             },
         )
 
@@ -352,9 +364,9 @@ def test_create_pi_agent_requires_execution_backend_id() -> None:
     assert response.json()["detail"] == "execution_backend_id is required for sdk 'pi'."
 
 
-def test_create_non_pi_agent_rejects_execution_backend_id() -> None:
+def test_create_agent_rejects_non_pi_manifest() -> None:
     app = build_test_app()
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(harness="other-sdk")
 
     with TestClient(app) as client:
         source_snapshot_id = create_ready_source_snapshot(
@@ -366,17 +378,14 @@ def test_create_non_pi_agent_rejects_execution_backend_id() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(),
+                "manifest": build_manifest_payload(harness="other-sdk"),
                 "source_snapshot_id": source_snapshot_id,
                 "execution_backend_id": "execb_123",
             },
         )
 
     assert response.status_code == 400
-    assert (
-        response.json()["detail"]
-        == "execution_backend_id is only supported for sdk 'pi'."
-    )
+    assert response.json()["detail"] == "Manifest harness must be one of 'pi'."
 
 
 def test_publish_unknown_agent_does_not_create_version() -> None:
@@ -413,6 +422,7 @@ def test_publish_version_rejects_invalid_manifest_secret_name() -> None:
     next_archive = build_archive_bytes(suffix=b"// v2\n")
 
     with TestClient(app) as client:
+        execution_backend_id = ensure_test_execution_backend(client.app)
         source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=archive_bytes,
@@ -424,6 +434,7 @@ def test_publish_version_rejects_invalid_manifest_secret_name() -> None:
                 "name": "support-agent",
                 "manifest": build_manifest_payload(),
                 "source_snapshot_id": source_snapshot_id,
+                "execution_backend_id": execution_backend_id,
             },
         )
         assert created.status_code == 201
@@ -478,6 +489,7 @@ def test_create_session_pins_version_active_at_creation_time() -> None:
     next_archive = build_archive_bytes(suffix=b"// v2\n")
 
     with TestClient(app, base_url="https://dev-api.dari.dev") as client:
+        execution_backend_id = ensure_test_execution_backend(client.app)
         initial_source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=initial_archive,
@@ -489,6 +501,7 @@ def test_create_session_pins_version_active_at_creation_time() -> None:
                 "name": "support-agent",
                 "manifest": build_manifest_payload(),
                 "source_snapshot_id": initial_source_snapshot_id,
+                "execution_backend_id": execution_backend_id,
             },
         )
         assert created.status_code == 201
@@ -509,6 +522,7 @@ def test_create_session_pins_version_active_at_creation_time() -> None:
             json={
                 "source_snapshot_id": next_source_snapshot_id,
                 "manifest": build_manifest_payload(),
+                "execution_backend_id": execution_backend_id,
             },
         )
         assert published.status_code == 201
@@ -548,6 +562,10 @@ def test_create_session_returns_403_for_non_owner() -> None:
     archive_bytes = build_archive_bytes()
 
     with TestClient(app) as client:
+        execution_backend_id = ensure_test_execution_backend(
+            client.app,
+            api_key="owner-key",
+        )
         source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=archive_bytes,
@@ -560,6 +578,7 @@ def test_create_session_returns_403_for_non_owner() -> None:
                 "name": "support-agent",
                 "manifest": build_manifest_payload(),
                 "source_snapshot_id": source_snapshot_id,
+                "execution_backend_id": execution_backend_id,
             },
         )
         assert created.status_code == 201

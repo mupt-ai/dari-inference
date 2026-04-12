@@ -27,16 +27,12 @@ from agent_host.db import build_async_engine, build_async_session_factory, metad
 from agent_host.execution import (
     CloudBuildRuntimeImageBuilder,
     DefaultExecutionBackendControlPlane,
-    E2BRuntimeSandboxProvider,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
     InMemoryRuntimeImageBuilder,
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
-    LocalRuntimeSandboxProvider,
-    OpenAIAgentsAdapter,
     SessionRuntimeEnvironmentResolver,
-    VersionedMessageProcessor,
 )
 from app.auth import SupabaseJwtVerifier
 from app.constants import PUBLIC_API_PREFIX
@@ -68,28 +64,17 @@ def create_lifespan(settings: Settings):
             async with engine.begin() as connection:
                 await connection.run_sync(metadata.create_all)
 
-        sandbox_provider = _build_sandbox_provider(settings)
         message_service = MessageService()
-        message_processor = VersionedMessageProcessor(
+        runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
             session_factory,
-            adapter_factories={
-                "openai-agents": lambda factory: OpenAIAgentsAdapter(
-                    factory,
-                    sandbox_provider=sandbox_provider,
-                    default_timeout_seconds=settings.sandbox_timeout_seconds,
-                )
-            },
-            runtime_environment_resolver=SessionRuntimeEnvironmentResolver(
-                session_factory,
-                cipher=credential_cipher,
-            ),
+            cipher=credential_cipher,
         )
         temporal_client = await create_temporal_client(
             settings,
             in_memory_signal_handler=build_in_memory_session_signal_handler(
                 session_factory=session_factory,
                 message_service=message_service,
-                processor=message_processor,
+                runtime_environment_resolver=runtime_environment_resolver,
             ),
         )
         if isinstance(temporal_client, DisabledTemporalClient):
@@ -131,7 +116,6 @@ def create_lifespan(settings: Settings):
             control_plane=execution_backend_control_plane,
         )
         app.state.message_service = message_service
-        app.state.message_processor = message_processor
         app.state.session_service = SessionService()
         logger.info(
             "service.startup",
@@ -215,9 +199,3 @@ def _build_runtime_image_builder(settings: Settings):
         build_service_account_email=settings.runtime_image_build_service_account_email,
         build_timeout_seconds=settings.runtime_image_build_timeout_seconds,
     )
-
-
-def _build_sandbox_provider(settings: Settings):
-    if settings.app_env == "test":
-        return LocalRuntimeSandboxProvider()
-    return E2BRuntimeSandboxProvider(template=settings.e2b_template)

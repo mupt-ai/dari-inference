@@ -64,6 +64,8 @@ from agent_host.execution import (
     RuntimeImageBuilder,
 )
 
+DEFAULT_EXECUTION_BACKEND_ID = "execb_123"
+
 
 async def build_session() -> tuple[
     AsyncSession, AsyncEngine, InMemorySourceSnapshotObjectStore
@@ -77,6 +79,11 @@ async def build_session() -> tuple[
 
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     session = session_factory()
+    await seed_execution_backend(
+        session,
+        organization_id="principal_123",
+        execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
+    )
     store = InMemorySourceSnapshotObjectStore()
     return session, engine, store
 
@@ -84,7 +91,7 @@ async def build_session() -> tuple[
 def build_manifest(**overrides: object) -> AgentManifest:
     payload: dict[str, object] = {
         "name": "support-agent",
-        "harness": "opencode",
+        "harness": "pi",
         "instructions": {"system": "prompts/system.md"},
         "runtime": {"dockerfile": "Dockerfile"},
         "built_in_tools": [
@@ -109,7 +116,7 @@ def build_manifest(**overrides: object) -> AgentManifest:
 
 def build_bundle_archive_bytes(
     *,
-    harness: str = "opencode",
+    harness: str = "pi",
     suffix: bytes = b"",
 ) -> bytes:
     buffer = io.BytesIO()
@@ -233,8 +240,12 @@ async def seed_execution_backend(
     session: AsyncSession,
     *,
     organization_id: str,
-    execution_backend_id: str = "execb_123",
+    execution_backend_id: str = DEFAULT_EXECUTION_BACKEND_ID,
 ) -> ExecutionBackend:
+    existing = await session.get(ExecutionBackend, execution_backend_id)
+    if existing is not None:
+        return existing
+
     record = ExecutionBackend(
         id=execution_backend_id,
         organization_id=organization_id,
@@ -401,6 +412,7 @@ async def test_delete_source_snapshot_rejects_referenced_snapshot() -> None:
             name="support-agent",
             source_snapshot_id=ready_snapshot.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -448,6 +460,7 @@ async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> No
             source_snapshot_id=initial.source_snapshot_id,
             manifest=build_manifest(),
             runtime_metadata={"language": "python"},
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -467,6 +480,7 @@ async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> No
             agent_id=created.agent_id,
             source_snapshot_id=next_snapshot.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -521,6 +535,7 @@ async def test_create_agent_surfaces_runtime_image_build_failure() -> None:
                 name="support-agent",
                 source_snapshot_id=ready_snapshot.source_snapshot_id,
                 manifest=build_manifest(),
+                execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
             ),
             principal_id="principal_123",
         )
@@ -564,6 +579,7 @@ async def test_create_agent_surfaces_runtime_image_build_platform_failure() -> N
                 name="support-agent",
                 source_snapshot_id=ready_snapshot.source_snapshot_id,
                 manifest=build_manifest(),
+                execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
             ),
             principal_id="principal_123",
         )
@@ -598,6 +614,7 @@ async def test_publish_rejects_pending_snapshot() -> None:
             name="support-agent",
             source_snapshot_id=ready_snapshot.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -673,7 +690,6 @@ async def test_create_pi_agent_pins_selected_execution_backend() -> None:
         store=store,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
     )
-    await seed_execution_backend(session, organization_id="principal_123")
     initial_archive = build_bundle_archive_bytes(harness="pi")
     initial = await create_ready_bundle_snapshot(
         session=session,
@@ -688,14 +704,14 @@ async def test_create_pi_agent_pins_selected_execution_backend() -> None:
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
             manifest=build_manifest(harness="pi"),
-            execution_backend_id="execb_123",
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
     version = await session.get(Version, created.version_id)
 
     assert version is not None
-    assert version.execution_backend_id == "execb_123"
+    assert version.execution_backend_id == DEFAULT_EXECUTION_BACKEND_ID
 
     await session.close()
     await engine.dispose()
@@ -712,7 +728,6 @@ async def test_publish_pi_version_requires_explicit_execution_backend_id() -> No
         store=store,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
     )
-    await seed_execution_backend(session, organization_id="principal_123")
     initial_archive = build_bundle_archive_bytes(harness="pi")
     initial = await create_ready_bundle_snapshot(
         session=session,
@@ -726,7 +741,7 @@ async def test_publish_pi_version_requires_explicit_execution_backend_id() -> No
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
             manifest=build_manifest(harness="pi"),
-            execution_backend_id="execb_123",
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -779,6 +794,7 @@ async def test_create_session_pins_current_active_version() -> None:
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -802,6 +818,7 @@ async def test_create_session_pins_current_active_version() -> None:
             agent_id=created.agent_id,
             source_snapshot_id=next_snapshot.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -849,6 +866,7 @@ async def test_create_session_rejects_inaccessible_agent() -> None:
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -886,6 +904,7 @@ async def test_get_session_returns_the_stored_record() -> None:
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -929,6 +948,7 @@ async def test_get_session_rejects_unknown_or_inaccessible_session() -> None:
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -973,6 +993,7 @@ async def test_inline_publishing_creates_agent_and_persists_ready_snapshot() -> 
         CreateInlineAgentRequest(
             name="support-agent",
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
             source=InlineSourceBundle(
                 archive_bytes=archive_bytes,
                 archive_sha256=hashlib.sha256(archive_bytes).hexdigest(),
@@ -1040,6 +1061,7 @@ async def test_inline_publishing_raises_when_snapshot_verification_fails() -> No
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )

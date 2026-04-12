@@ -10,6 +10,7 @@ from tests.helpers import (
     build_manifest_payload,
     build_test_client,
     create_ready_source_snapshot,
+    ensure_test_execution_backend,
 )
 
 
@@ -36,11 +37,12 @@ def _create_session(
     client,
     *,
     api_key: str = "test-api-key",
-    sdk: str = "openai-agents",
+    harness: str = "pi",
 ) -> dict[str, object]:
+    execution_backend_id = ensure_test_execution_backend(client.app, api_key=api_key)
     source_snapshot_id = create_ready_source_snapshot(
         client=client,
-        archive_bytes=build_archive_bytes(harness=sdk),
+        archive_bytes=build_archive_bytes(harness=harness),
         api_key=api_key,
     )
     created = client.post(
@@ -48,8 +50,9 @@ def _create_session(
         headers={"Authorization": f"Bearer {api_key}"},
         json={
             "name": "support-agent",
-            "manifest": build_manifest_payload(harness=sdk),
+            "manifest": build_manifest_payload(harness=harness),
             "source_snapshot_id": source_snapshot_id,
+            "execution_backend_id": execution_backend_id,
         },
     )
     assert created.status_code == 201
@@ -292,7 +295,7 @@ def test_get_message_returns_the_completed_message_record() -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "completed"
-    assert payload["output"]["parts"][0]["text"] == "OpenAI Agents response: stream me"
+    assert payload["output"]["parts"][0]["text"] == "Pi response: stream me"
     assert session_response.json()["status"] == "idle"
     assert session_response.json()["last_message_status"] == "completed"
 
@@ -474,11 +477,11 @@ def test_stream_message_events_replays_completed_history() -> None:
     assert events[1][2] == {"id": message_id, "status": "running", "attempt": 1}
     assert events[2][2] == {
         "stream": "stdout",
-        "chunk": "OpenAI Agents adapter processed the text input.\n",
+        "chunk": "Pi test runtime processed the text input.\n",
     }
     assert events[3][2] == {
         "type": "text_delta",
-        "text": "OpenAI Agents response: stream me",
+        "text": "Pi response: stream me",
     }
     assert events[4][2]["status"] == "completed"
 

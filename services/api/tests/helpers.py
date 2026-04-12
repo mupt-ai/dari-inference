@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from datetime import UTC, datetime
+import json
 import hashlib
 import io
 import tarfile
@@ -14,6 +16,8 @@ from fastapi.testclient import TestClient
 from pydantic_settings import PydanticBaseSettingsSource
 import jwt
 
+from agent_host.db import ExecutionBackend, Organization
+from agent_host.domain import ExecutionBackendProvider, ExecutionBackendStatus
 from agent_host.execution import InMemorySourceSnapshotObjectStore
 from app.auth import VerifiedSupabaseUser
 from app.main import create_app
@@ -88,7 +92,7 @@ def build_test_client(
 
 def build_archive_bytes(
     *,
-    harness: str = "opencode",
+    harness: str = "pi",
     env: dict[str, str] | None = None,
     secrets: list[str] | None = None,
     suffix: bytes = b"",
@@ -156,7 +160,7 @@ def build_manifest_payload(**overrides: Any) -> dict[str, object]:
     """Build the normalized managed-bundle payload sent to publish routes."""
     payload: dict[str, object] = {
         "name": "support-agent",
-        "harness": "opencode",
+        "harness": "pi",
         "instructions": {"system": "prompts/system.md"},
         "runtime": {"dockerfile": "Dockerfile"},
         "built_in_tools": [
@@ -282,3 +286,75 @@ def install_test_supabase_user(
         display_name=display_name,
     )
     return token
+
+
+def ensure_test_execution_backend(
+    app: FastAPI,
+    *,
+    api_key: str = "test-api-key",
+    execution_backend_id: str | None = None,
+) -> str:
+    """Persist a ready execution backend for the synthetic test org API key."""
+
+    async def seed() -> str:
+        session_factory = app.state.db_session_factory
+        organization_service = app.state.organization_service
+        execution_backend_service = app.state.execution_backend_service
+
+        async with session_factory() as session:
+            auth_context = await organization_service.authenticate_api_key(
+                session,
+                plaintext_key=api_key,
+            )
+            if auth_context is None:
+                auth_context = await organization_service.ensure_test_api_key(
+                    session,
+                    plaintext_key=api_key,
+                )
+            organization = await session.get(Organization, auth_context.organization_id)
+            if organization is None:
+                raise RuntimeError(
+                    f"Unknown test organization {auth_context.organization_id!r}."
+                )
+
+            backend_id = (
+                execution_backend_id or f"execb_test_{api_key.replace('-', '_')}"
+            )
+            existing = await session.get(ExecutionBackend, backend_id)
+            if existing is not None:
+                return existing.id
+
+            plaintext_config = json.dumps(
+                {"api_key": f"e2b_api_for_{api_key}"},
+                separators=(",", ":"),
+            )
+            ciphertext = await execution_backend_service._cipher.encrypt(
+                plaintext_config
+            )
+            now = datetime.now(tz=UTC)
+            session.add(
+                ExecutionBackend(
+                    id=backend_id,
+                    organization_id=organization.id,
+                    name="Test E2B Backend",
+                    provider=ExecutionBackendProvider.E2B,
+                    status=ExecutionBackendStatus.READY,
+                    status_reason=None,
+                    ciphertext=ciphertext,
+                    kms_key_name=execution_backend_service._cipher.key_name,
+                    config_fingerprint=hashlib.sha256(
+                        plaintext_config.encode("utf-8")
+                    ).hexdigest(),
+                    created_by_user_id=organization.created_by_user_id,
+                    updated_by_user_id=organization.created_by_user_id,
+                    created_at=now,
+                    updated_at=now,
+                    last_validated_at=now,
+                    last_used_at=None,
+                    deleted_at=None,
+                )
+            )
+            await session.commit()
+            return backend_id
+
+    return asyncio.run(seed())

@@ -20,7 +20,7 @@ This quickstart walks through the core Dari flow:
 The examples below assume:
 
 - `dari` is installed
-- you have a Python or TypeScript bundle ready to publish
+- you have a TypeScript bundle ready to publish
 
 ## 1. Log in and pick an org
 
@@ -46,10 +46,9 @@ dari org switch team-blue
 
 Create `dari.yml` at the repo root.
 
-<CodeGroup>
-```yaml TypeScript
+```yaml
 name: support-agent
-harness: opencode
+harness: pi
 
 instructions:
   system: prompts/system.md
@@ -71,32 +70,6 @@ secrets:
 env:
   APP_ENV: production
 ```
-
-```yaml Python
-name: support-agent
-harness: openai-agents
-
-instructions:
-  system: prompts/system.md
-
-runtime:
-  dockerfile: Dockerfile
-
-tools:
-  - name: repo_search
-    path: tools/repo_search
-    kind: main
-  - name: sandbox.exec
-    kind: ephemeral
-
-secrets:
-  - OPENAI_API_KEY
-  - INTERNAL_API_TOKEN
-
-env:
-  APP_ENV: production
-```
-</CodeGroup>
 
 <Note>
 The root manifest declares the bundle contract. Executable custom tools live

@@ -7,7 +7,12 @@ from fastapi.testclient import TestClient
 
 from agent_host.db import SourceSnapshot
 from agent_host.execution import InMemorySourceSnapshotObjectStore
-from tests.helpers import build_archive_bytes, build_manifest_payload, build_test_app
+from tests.helpers import (
+    build_archive_bytes,
+    build_manifest_payload,
+    build_test_app,
+    ensure_test_execution_backend,
+)
 
 
 def _build_reserve_payload(archive_bytes: bytes) -> dict[str, object]:
@@ -183,9 +188,10 @@ def test_delete_source_snapshot_removes_unreferenced_ready_snapshot() -> None:
 
 def test_delete_source_snapshot_rejects_referenced_ready_snapshot() -> None:
     app = build_test_app()
-    archive_bytes = build_archive_bytes(harness="openai-agents")
+    archive_bytes = build_archive_bytes()
 
     with TestClient(app) as client:
+        execution_backend_id = ensure_test_execution_backend(client.app)
         created_payload = _create_ready_source_snapshot(
             app=app,
             client=client,
@@ -197,8 +203,9 @@ def test_delete_source_snapshot_rejects_referenced_ready_snapshot() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(harness="openai-agents"),
+                "manifest": build_manifest_payload(),
                 "source_snapshot_id": created_payload["source_snapshot_id"],
+                "execution_backend_id": execution_backend_id,
             },
         )
         assert created_agent.status_code == 201
