@@ -9,8 +9,10 @@ from temporalio.converter import default as default_data_converter
 import app.workflow as workflow_module
 from agent_host.contracts import (
     ClaimedQueuedMessage,
+    PiHostRuntimeState,
     PiSandboxSession,
     PiSessionExecutionState,
+    PiTurnResumeState,
     PiToolExecutionRequest,
     PreparedSessionExecution,
     SessionTurnResult,
@@ -29,13 +31,15 @@ from app.activity_names import (
 )
 
 
-def test_pi_session_execution_state_type_hints_resolve_in_workflow_module() -> None:
+def test_pi_turn_resume_state_type_hints_resolve_in_workflow_module() -> None:
     hints = get_type_hints(
-        PiSessionExecutionState,
+        PiTurnResumeState,
         globalns=workflow_module.__dict__,
     )
 
-    assert hints["pending_tool_requests"] == tuple[PiToolExecutionRequest, ...]
+    assert hints["pending_tool_execution_requests"] == tuple[
+        PiToolExecutionRequest, ...
+    ]
 
 
 def _build_message(message_id: str) -> ClaimedQueuedMessage:
@@ -54,7 +58,7 @@ def _build_prepared(message_id: str) -> PreparedSessionExecution:
         manifest_json={"harness": "pi", "sdk": "pi"},
         message_parts=[{"type": "text", "text": "Hello"}],
         message_metadata={"ticket_id": "T-1"},
-        runtime_metadata_json={"image": "gcr.io/dari/agent@sha256:123"},
+        version_runtime_metadata_json={"image": "gcr.io/dari/agent@sha256:123"},
         execution_backend_id="execb_123",
     )
 
@@ -62,21 +66,28 @@ def _build_prepared(message_id: str) -> PreparedSessionExecution:
 def _build_state(
     *,
     next_command_type: str,
-    next_command_json: dict[str, object] | None = None,
-    pending_tool_requests: tuple[PiToolExecutionRequest, ...] = (),
-    terminal_result: SessionTurnResult | None = None,
+    pi_next_command_json: dict[str, object] | None = None,
+    pending_tool_execution_requests: tuple[PiToolExecutionRequest, ...] = (),
+    terminal_turn_result: SessionTurnResult | None = None,
 ) -> PiSessionExecutionState:
     return PiSessionExecutionState(
         session_id="sess_123",
         message_id="msg_1",
         attempt=1,
-        sandbox_id="sandbox_123",
-        sandbox_backend_name="local",
-        execution_backend_id="execb_123",
-        loop_state_json={"phase": "awaiting_assistant", "terminalStatus": "running"},
-        next_command_json=next_command_json or {"type": next_command_type},
-        pending_tool_requests=pending_tool_requests,
-        terminal_result=terminal_result,
+        host_runtime_state=PiHostRuntimeState(
+            sandbox_id="sandbox_123",
+            sandbox_backend_name="local",
+            execution_backend_id="execb_123",
+        ),
+        pi_turn_state=PiTurnResumeState(
+            pi_loop_state_json={
+                "phase": "awaiting_assistant",
+                "terminalStatus": "running",
+            },
+            pi_next_command_json=pi_next_command_json or {"type": next_command_type},
+            pending_tool_execution_requests=pending_tool_execution_requests,
+        ),
+        terminal_turn_result=terminal_turn_result,
     )
 
 
@@ -104,7 +115,7 @@ async def test_session_workflow_drains_messages_after_wake_signal() -> None:
     initialized = _build_state(next_command_type="prepare_prompt")
     stepped = _build_state(
         next_command_type="completed",
-        terminal_result=SessionTurnResult(
+        terminal_turn_result=SessionTurnResult(
             status="completed",
             output={"parts": [{"type": "text", "text": "done"}]},
         ),
@@ -145,7 +156,7 @@ async def test_session_workflow_drains_messages_after_wake_signal() -> None:
             assert kwargs["args"] == [
                 "sess_123",
                 message.message_id,
-                stepped.terminal_result,
+                stepped.terminal_turn_result,
             ]
             return message
         raise AssertionError(f"Unexpected activity {name!r}")
@@ -205,7 +216,7 @@ async def test_session_workflow_drains_messages_when_signal_arrives_before_run()
     initialized = _build_state(next_command_type="prepare_prompt")
     completed = _build_state(
         next_command_type="completed",
-        terminal_result=SessionTurnResult(
+        terminal_turn_result=SessionTurnResult(
             status="completed",
             output={"parts": [{"type": "text", "text": "done"}]},
         ),
@@ -226,7 +237,7 @@ async def test_session_workflow_drains_messages_when_signal_arrives_before_run()
             assert args == (initialized,)
             return completed
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
-            assert kwargs["args"][2] == completed.terminal_result
+            assert kwargs["args"][2] == completed.terminal_turn_result
             return message
         if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
             assert args == (
@@ -285,7 +296,7 @@ async def test_session_workflow_runs_tool_activity_when_pi_requests_tool_result(
     initialized = _build_state(next_command_type="prepare_prompt")
     after_prepare = _build_state(
         next_command_type="complete_tool_call",
-        pending_tool_requests=(
+        pending_tool_execution_requests=(
             PiToolExecutionRequest(
                 tool_call_id="tool_1",
                 tool_name="read",
@@ -296,7 +307,7 @@ async def test_session_workflow_runs_tool_activity_when_pi_requests_tool_result(
     )
     after_tool = _build_state(
         next_command_type="complete_tool_call",
-        next_command_json={
+        pi_next_command_json={
             "type": "complete_tool_call",
             "toolCallId": "tool_1",
             "result": {"content": [{"type": "text", "text": "hello"}]},
@@ -305,7 +316,7 @@ async def test_session_workflow_runs_tool_activity_when_pi_requests_tool_result(
     )
     completed = _build_state(
         next_command_type="completed",
-        terminal_result=SessionTurnResult(
+        terminal_turn_result=SessionTurnResult(
             status="completed",
             output={"parts": [{"type": "text", "text": "done"}]},
         ),
@@ -344,7 +355,7 @@ async def test_session_workflow_runs_tool_activity_when_pi_requests_tool_result(
             )
             return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
-            assert kwargs["args"][2] == completed.terminal_result
+            assert kwargs["args"][2] == completed.terminal_turn_result
             return message
         raise AssertionError(f"Unexpected activity {name!r}")
 
@@ -396,14 +407,14 @@ async def test_session_workflow_redrains_when_wake_arrives_during_drain() -> Non
     initialized = _build_state(next_command_type="prepare_prompt")
     first_result_state = _build_state(
         next_command_type="completed",
-        terminal_result=SessionTurnResult(
+        terminal_turn_result=SessionTurnResult(
             status="completed",
             output={"parts": [{"type": "text", "text": "first"}]},
         ),
     )
     second_result_state = _build_state(
         next_command_type="completed",
-        terminal_result=SessionTurnResult(
+        terminal_turn_result=SessionTurnResult(
             status="completed",
             output={"parts": [{"type": "text", "text": "second"}]},
         ),

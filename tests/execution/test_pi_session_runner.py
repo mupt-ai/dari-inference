@@ -7,8 +7,10 @@ from pathlib import PurePosixPath
 import pytest
 
 from agent_host.contracts import (
+    PiHostRuntimeState,
     PiSandboxSession,
     PiSessionExecutionState,
+    PiTurnResumeState,
     PiToolExecutionRequest,
     PreparedSessionExecution,
     SessionTurnEvent,
@@ -164,21 +166,28 @@ def _build_prepared() -> PreparedSessionExecution:
         manifest_json={"sdk": "pi", "entrypoint": "src/agent.ts:agent"},
         message_parts=[{"type": "text", "text": "Hello from Dari"}],
         message_metadata={"ticket_id": "T-1042"},
-        runtime_metadata_json=None,
+        version_runtime_metadata_json=None,
         execution_backend_id="execb_123",
     )
 
 
-def _build_state(next_command_json: dict[str, object]) -> PiSessionExecutionState:
+def _build_state(pi_next_command_json: dict[str, object]) -> PiSessionExecutionState:
     return PiSessionExecutionState(
         session_id="sess_123",
         message_id="msg_123",
         attempt=1,
-        sandbox_id="sandbox_123",
-        sandbox_backend_name="local",
-        execution_backend_id="execb_123",
-        loop_state_json={"phase": "awaiting_assistant", "terminalStatus": "running"},
-        next_command_json=next_command_json,
+        host_runtime_state=PiHostRuntimeState(
+            sandbox_id="sandbox_123",
+            sandbox_backend_name="local",
+            execution_backend_id="execb_123",
+        ),
+        pi_turn_state=PiTurnResumeState(
+            pi_loop_state_json={
+                "phase": "awaiting_assistant",
+                "terminalStatus": "running",
+            },
+            pi_next_command_json=pi_next_command_json,
+        ),
     )
 
 
@@ -231,10 +240,10 @@ async def test_pi_session_runner_stages_runtime_in_fresh_sandbox() -> None:
     assert len(sandbox_provider.sandbox.command_calls) == 1
     assert sandbox_provider.sandbox.command_calls[0][0][:2] == ("sh", "-c")
     assert "npm ci" not in sandbox_provider.sandbox.command_calls[0][0][2]
-    assert state.sandbox_id == "sandbox_123"
-    assert state.sandbox_backend_name == "local"
-    assert state.next_command_json == {"type": "prepare_prompt"}
-    assert state.loop_state_json == {
+    assert state.host_runtime_state.sandbox_id == "sandbox_123"
+    assert state.host_runtime_state.sandbox_backend_name == "local"
+    assert state.pi_turn_state.pi_next_command_json == {"type": "prepare_prompt"}
+    assert state.pi_turn_state.pi_loop_state_json == {
         "phase": "preparing_prompt",
         "terminalStatus": "running",
     }
@@ -349,8 +358,13 @@ async def test_pi_session_runner_caches_step_and_tool_results_by_input() -> None
     cached_step = await runner.run_step(initial_state)
 
     assert first_step == cached_step
-    assert first_step.state.pending_tool_requests[0].tool_name == "read"
-    assert first_step.state.next_command_json == {"type": "complete_tool_call"}
+    assert (
+        first_step.state.pi_turn_state.pending_tool_execution_requests[0].tool_name
+        == "read"
+    )
+    assert first_step.state.pi_turn_state.pi_next_command_json == {
+        "type": "complete_tool_call"
+    }
     assert first_step.session_file_text == _SESSION_FILE_TEXT
     assert first_step.events == (
         SessionTurnEvent(
@@ -390,7 +404,7 @@ async def test_pi_session_runner_caches_step_and_tool_results_by_input() -> None
     cached_tool = await runner.execute_tool_call(first_step.state)
 
     assert first_tool == cached_tool
-    assert first_tool.state.next_command_json == {
+    assert first_tool.state.pi_turn_state.pi_next_command_json == {
         "type": "complete_tool_call",
         "toolCallId": "tool_1",
         "result": {
@@ -406,7 +420,7 @@ async def test_pi_session_runner_caches_step_and_tool_results_by_input() -> None
 
     completed = await runner.run_step(first_tool.state)
 
-    assert completed.state.terminal_result == SessionTurnResult(
+    assert completed.state.terminal_turn_result == SessionTurnResult(
         status="completed",
         output={"parts": [{"type": "text", "text": "All done"}]},
         events=(
@@ -462,20 +476,24 @@ async def test_pi_session_runner_does_not_reuse_tool_cache_across_messages() -> 
         session_id="sess_123",
         message_id="msg_123",
         attempt=1,
-        sandbox_id="sandbox_123",
-        sandbox_backend_name="local",
-        execution_backend_id="execb_123",
-        loop_state_json={
-            "phase": "awaiting_tool_execution",
-            "terminalStatus": "running",
-        },
-        next_command_json={"type": "prepare_tool_calls"},
-        pending_tool_requests=(
-            PiToolExecutionRequest(
-                tool_call_id="tool_1",
-                tool_name="read",
-                raw_arguments={"filePath": "README.md"},
-                args={"filePath": "README.md"},
+        host_runtime_state=PiHostRuntimeState(
+            sandbox_id="sandbox_123",
+            sandbox_backend_name="local",
+            execution_backend_id="execb_123",
+        ),
+        pi_turn_state=PiTurnResumeState(
+            pi_loop_state_json={
+                "phase": "awaiting_tool_execution",
+                "terminalStatus": "running",
+            },
+            pi_next_command_json={"type": "prepare_tool_calls"},
+            pending_tool_execution_requests=(
+                PiToolExecutionRequest(
+                    tool_call_id="tool_1",
+                    tool_name="read",
+                    raw_arguments={"filePath": "README.md"},
+                    args={"filePath": "README.md"},
+                ),
             ),
         ),
     )
@@ -483,20 +501,24 @@ async def test_pi_session_runner_does_not_reuse_tool_cache_across_messages() -> 
         session_id="sess_123",
         message_id="msg_456",
         attempt=1,
-        sandbox_id="sandbox_123",
-        sandbox_backend_name="local",
-        execution_backend_id="execb_123",
-        loop_state_json={
-            "phase": "awaiting_tool_execution",
-            "terminalStatus": "running",
-        },
-        next_command_json={"type": "prepare_tool_calls"},
-        pending_tool_requests=(
-            PiToolExecutionRequest(
-                tool_call_id="tool_1",
-                tool_name="read",
-                raw_arguments={"filePath": "README.md"},
-                args={"filePath": "README.md"},
+        host_runtime_state=PiHostRuntimeState(
+            sandbox_id="sandbox_123",
+            sandbox_backend_name="local",
+            execution_backend_id="execb_123",
+        ),
+        pi_turn_state=PiTurnResumeState(
+            pi_loop_state_json={
+                "phase": "awaiting_tool_execution",
+                "terminalStatus": "running",
+            },
+            pi_next_command_json={"type": "prepare_tool_calls"},
+            pending_tool_execution_requests=(
+                PiToolExecutionRequest(
+                    tool_call_id="tool_1",
+                    tool_name="read",
+                    raw_arguments={"filePath": "README.md"},
+                    args={"filePath": "README.md"},
+                ),
             ),
         ),
     )
@@ -504,11 +526,11 @@ async def test_pi_session_runner_does_not_reuse_tool_cache_across_messages() -> 
     first_tool = await runner.execute_tool_call(first_state)
     second_tool = await runner.execute_tool_call(second_state)
 
-    assert first_tool.state.next_command_json["result"] == {
+    assert first_tool.state.pi_turn_state.pi_next_command_json["result"] == {
         "content": [{"type": "text", "text": "README contents"}],
         "details": None,
     }
-    assert second_tool.state.next_command_json["result"] == {
+    assert second_tool.state.pi_turn_state.pi_next_command_json["result"] == {
         "content": [{"type": "text", "text": "Different contents"}],
         "details": None,
     }
@@ -520,7 +542,7 @@ async def test_pi_session_runner_does_not_reuse_tool_cache_across_messages() -> 
 
 @pytest.mark.asyncio
 async def test_pi_session_runner_emits_terminal_delta_for_each_text_block() -> None:
-    terminal_result = SessionTurnResult(
+    terminal_turn_result = SessionTurnResult(
         status="completed",
         output={
             "parts": [
@@ -571,7 +593,7 @@ async def test_pi_session_runner_emits_terminal_delta_for_each_text_block() -> N
         runner_timeout_seconds=30,
     ).run_step(_build_state({"type": "prepare_prompt"}))
 
-    assert completed.state.terminal_result == terminal_result
+    assert completed.state.terminal_turn_result == terminal_turn_result
 
 
 @pytest.mark.asyncio
@@ -671,7 +693,7 @@ async def test_pi_session_runner_materializes_managed_resources() -> None:
         manifest_json=prepared.manifest_json,
         message_parts=prepared.message_parts,
         message_metadata=prepared.message_metadata,
-        runtime_metadata_json={
+        version_runtime_metadata_json={
             "agent_host": {
                 "execution_backend": "sandbox",
                 "managed_resources": {
@@ -735,7 +757,7 @@ async def test_pi_session_runner_rejects_worker_only_execution_backend() -> None
         manifest_json=prepared.manifest_json,
         message_parts=prepared.message_parts,
         message_metadata=prepared.message_metadata,
-        runtime_metadata_json={
+        version_runtime_metadata_json={
             "agent_host": {
                 "execution_backend": "worker",
             }

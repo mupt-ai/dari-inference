@@ -10,8 +10,10 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import MessageService, SessionExecutionService
 from agent_host.contracts import (
+    PiHostRuntimeState,
     PiSandboxSession,
     PiSessionExecutionState,
+    PiTurnResumeState,
     PiToolExecutionRequest,
     SessionTurnEvent,
     SessionTurnResult,
@@ -71,7 +73,7 @@ class FakePiSessionRunner:
         return FakeBoundaryResult(
             state=_build_state(
                 next_command_type="run_post_turn_effects",
-                terminal_result=SessionTurnResult(
+                terminal_turn_result=SessionTurnResult(
                     status="completed",
                     output={"parts": [{"type": "text", "text": "done"}]},
                 ),
@@ -98,7 +100,7 @@ class FakePiSessionRunner:
         return FakeBoundaryResult(
             state=_build_state(
                 next_command_type="complete_tool_call",
-                next_command_json={
+                pi_next_command_json={
                     "type": "complete_tool_call",
                     "toolCallId": "tool_1",
                     "result": {"content": [{"type": "text", "text": "echo"}]},
@@ -233,21 +235,28 @@ def _build_activities(
 def _build_state(
     *,
     next_command_type: str,
-    next_command_json: dict[str, object] | None = None,
-    pending_tool_requests: tuple[PiToolExecutionRequest, ...] = (),
-    terminal_result: SessionTurnResult | None = None,
+    pi_next_command_json: dict[str, object] | None = None,
+    pending_tool_execution_requests: tuple[PiToolExecutionRequest, ...] = (),
+    terminal_turn_result: SessionTurnResult | None = None,
 ) -> PiSessionExecutionState:
     return PiSessionExecutionState(
         session_id="sess_123",
         message_id="msg_1",
         attempt=1,
-        sandbox_id="sandbox_123",
-        sandbox_backend_name="local",
-        execution_backend_id="execb_123",
-        loop_state_json={"phase": "awaiting_assistant", "terminalStatus": "running"},
-        next_command_json=next_command_json or {"type": next_command_type},
-        pending_tool_requests=pending_tool_requests,
-        terminal_result=terminal_result,
+        host_runtime_state=PiHostRuntimeState(
+            sandbox_id="sandbox_123",
+            sandbox_backend_name="local",
+            execution_backend_id="execb_123",
+        ),
+        pi_turn_state=PiTurnResumeState(
+            pi_loop_state_json={
+                "phase": "awaiting_assistant",
+                "terminalStatus": "running",
+            },
+            pi_next_command_json=pi_next_command_json or {"type": next_command_type},
+            pending_tool_execution_requests=pending_tool_execution_requests,
+        ),
+        terminal_turn_result=terminal_turn_result,
     )
 
 
@@ -322,7 +331,7 @@ async def test_prepare_session_execution_returns_pinned_version_refs(
     assert prepared.manifest_json == {"harness": "pi", "sdk": "pi"}
     assert prepared.message_parts == [{"type": "text", "text": "message 1"}]
     assert prepared.message_metadata == {"message_index": 1}
-    assert prepared.runtime_metadata_json == {"prepared_ref": "e2b-template-123"}
+    assert prepared.version_runtime_metadata_json == {"prepared_ref": "e2b-template-123"}
     assert prepared.execution_backend_id == "execb_123"
 
 
@@ -353,7 +362,7 @@ async def test_initialize_pi_session_execution_delegates_to_runner(
     state = await activities.initialize_pi_session_execution(prepared)
 
     assert fake_runner.initialize_calls == [(prepared, None, None)]
-    assert state.next_command_json == {"type": "prepare_prompt"}
+    assert state.pi_turn_state.pi_next_command_json == {"type": "prepare_prompt"}
 
     async with session_factory() as session:
         runtime_state = await session.get(SessionRuntimeState, seeded["session_id"])
@@ -434,7 +443,7 @@ async def test_run_pi_step_delegates_to_runner(
     updated = await activities.run_pi_step(state)
 
     assert fake_runner.step_calls == [(state, None)]
-    assert updated.terminal_result == SessionTurnResult(
+    assert updated.terminal_turn_result == SessionTurnResult(
         status="completed",
         output={"parts": [{"type": "text", "text": "done"}]},
     )
@@ -521,7 +530,7 @@ async def test_run_pi_tool_call_delegates_to_runner(
     )
     state = _build_state(
         next_command_type="complete_tool_call",
-        pending_tool_requests=(
+        pending_tool_execution_requests=(
             PiToolExecutionRequest(
                 tool_call_id="tool_1",
                 tool_name="read",
@@ -534,7 +543,7 @@ async def test_run_pi_tool_call_delegates_to_runner(
     updated = await activities.run_pi_tool_call(state)
 
     assert fake_runner.tool_calls == [(state, None)]
-    assert updated.next_command_json == {
+    assert updated.pi_turn_state.pi_next_command_json == {
         "type": "complete_tool_call",
         "toolCallId": "tool_1",
         "result": {"content": [{"type": "text", "text": "echo"}]},

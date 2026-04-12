@@ -13,8 +13,10 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
 from agent_host.contracts import (
+    PiHostRuntimeState,
     PiSandboxSession,
     PiSessionExecutionState,
+    PiTurnResumeState,
     PiToolExecutionRequest,
     PreparedSessionExecution,
     SessionTurnEvent,
@@ -132,12 +134,18 @@ class PiSessionRunner:
                 session_id=prepared.session_id,
                 message_id=prepared.message_id,
                 attempt=prepared.attempt,
-                sandbox_id=sandbox.sandbox_id,
-                sandbox_backend_name=sandbox.backend_name,
-                execution_backend_id=prepared.execution_backend_id,
-                loop_state_json=state_json,
-                next_command_json={"type": "prepare_prompt"},
-                runtime_metadata_json=prepared.runtime_metadata_json,
+                host_runtime_state=PiHostRuntimeState(
+                    sandbox_id=sandbox.sandbox_id,
+                    sandbox_backend_name=sandbox.backend_name,
+                    execution_backend_id=prepared.execution_backend_id,
+                    version_runtime_metadata_json=(
+                        prepared.version_runtime_metadata_json
+                    ),
+                ),
+                pi_turn_state=PiTurnResumeState(
+                    pi_loop_state_json=state_json,
+                    pi_next_command_json={"type": "prepare_prompt"},
+                ),
             ),
             session_file_text=_maybe_require_string(payload, "sessionFileText"),
         )
@@ -163,33 +171,41 @@ class PiSessionRunner:
             session_file_text=session_file_text,
         )
         result = _require_object(payload, "result")
-        loop_state_json = _require_object(result, "state")
+        pi_loop_state_json = _require_object(result, "state")
         next_action = _require_string(result, "nextAction")
         tool_requests = tuple(
             _build_tool_request(item)
             for item in _require_list(result.get("toolExecutionRequests"))
         )
-        terminal_result = _maybe_build_terminal_result(loop_state_json, result)
+        terminal_turn_result = _maybe_build_terminal_result(pi_loop_state_json, result)
 
-        pending_tool_requests = state.pending_tool_requests
+        pi_turn_state = state.pi_turn_state
+        host_runtime_state = state.host_runtime_state
+        pending_tool_execution_requests = pi_turn_state.pending_tool_execution_requests
         if tool_requests:
-            pending_tool_requests = tool_requests
+            pending_tool_execution_requests = tool_requests
         elif next_action != "complete_tool_call":
-            pending_tool_requests = ()
+            pending_tool_execution_requests = ()
 
         return PiSessionBoundaryResult(
             state=PiSessionExecutionState(
                 session_id=state.session_id,
                 message_id=state.message_id,
                 attempt=state.attempt,
-                sandbox_id=sandbox.sandbox_id,
-                sandbox_backend_name=sandbox.backend_name,
-                execution_backend_id=state.execution_backend_id,
-                loop_state_json=loop_state_json,
-                next_command_json={"type": next_action},
-                pending_tool_requests=pending_tool_requests,
-                terminal_result=terminal_result,
-                runtime_metadata_json=state.runtime_metadata_json,
+                host_runtime_state=PiHostRuntimeState(
+                    sandbox_id=sandbox.sandbox_id,
+                    sandbox_backend_name=sandbox.backend_name,
+                    execution_backend_id=host_runtime_state.execution_backend_id,
+                    version_runtime_metadata_json=(
+                        host_runtime_state.version_runtime_metadata_json
+                    ),
+                ),
+                pi_turn_state=PiTurnResumeState(
+                    pi_loop_state_json=pi_loop_state_json,
+                    pi_next_command_json={"type": next_action},
+                    pending_tool_execution_requests=pending_tool_execution_requests,
+                ),
+                terminal_turn_result=terminal_turn_result,
             ),
             session_file_text=_maybe_require_string(payload, "sessionFileText"),
             events=_build_boundary_events(result, tool_requests),
@@ -202,11 +218,11 @@ class PiSessionRunner:
         session_file_text: str | None = None,
     ) -> PiSessionBoundaryResult:
         """Execute exactly one prepared Pi tool call in the sandbox."""
-        if state.terminal_result is not None:
+        if state.terminal_turn_result is not None:
             raise RuntimeError(
                 "Cannot execute a Pi tool call after terminal completion."
             )
-        if not state.pending_tool_requests:
+        if not state.pi_turn_state.pending_tool_execution_requests:
             raise RuntimeError("No pending Pi tool request is available to execute.")
 
         runtime_environment = (
@@ -217,7 +233,7 @@ class PiSessionRunner:
             runtime_environment=runtime_environment,
             session_file_text=session_file_text,
         )
-        tool_request = state.pending_tool_requests[0]
+        tool_request = state.pi_turn_state.pending_tool_execution_requests[0]
         payload = await self._load_or_run_tool_call(
             sandbox,
             state=state,
@@ -230,15 +246,23 @@ class PiSessionRunner:
         return PiSessionBoundaryResult(
             state=replace(
                 state,
-                sandbox_id=sandbox.sandbox_id,
-                sandbox_backend_name=sandbox.backend_name,
-                next_command_json={
-                    "type": "complete_tool_call",
-                    "toolCallId": tool_request.tool_call_id,
-                    "result": result,
-                    "isError": is_error,
-                },
-                pending_tool_requests=state.pending_tool_requests[1:],
+                host_runtime_state=replace(
+                    state.host_runtime_state,
+                    sandbox_id=sandbox.sandbox_id,
+                    sandbox_backend_name=sandbox.backend_name,
+                ),
+                pi_turn_state=replace(
+                    state.pi_turn_state,
+                    pi_next_command_json={
+                        "type": "complete_tool_call",
+                        "toolCallId": tool_request.tool_call_id,
+                        "result": result,
+                        "isError": is_error,
+                    },
+                    pending_tool_execution_requests=(
+                        state.pi_turn_state.pending_tool_execution_requests[1:]
+                    ),
+                ),
             ),
             session_file_text=_maybe_require_string(payload, "sessionFileText"),
         )
@@ -259,7 +283,9 @@ class PiSessionRunner:
         runtime_environment: dict[str, str],
         sandbox_session: PiSandboxSession | None,
     ) -> RuntimeSandbox:
-        managed_runtime = parse_managed_runtime_config(prepared.runtime_metadata_json)
+        managed_runtime = parse_managed_runtime_config(
+            prepared.version_runtime_metadata_json
+        )
         if managed_runtime.execution_backend != "sandbox":
             raise RuntimeError(
                 "Managed Pi runtime currently requires runtime_metadata.agent_host.execution_backend to be 'sandbox'."
@@ -368,8 +394,8 @@ class PiSessionRunner:
                             sandbox.workspace_root,
                             _PI_AGENT_DIR,
                         ),
-                        "state": state.loop_state_json,
-                        "stepCommand": state.next_command_json,
+                        "state": state.pi_turn_state.pi_loop_state_json,
+                        "stepCommand": state.pi_turn_state.pi_next_command_json,
                     }
                 ),
                 session_file_text=session_file_text,
@@ -432,26 +458,30 @@ class PiSessionRunner:
     ) -> RuntimeSandbox:
         try:
             return await self._connect_sandbox(
-                state.sandbox_id,
-                execution_backend_id=state.execution_backend_id,
+                state.host_runtime_state.sandbox_id,
+                execution_backend_id=state.host_runtime_state.execution_backend_id,
             )
         except Exception:
             if session_file_text is None:
                 raise
 
-        managed_runtime = parse_managed_runtime_config(state.runtime_metadata_json)
+        managed_runtime = parse_managed_runtime_config(
+            state.host_runtime_state.version_runtime_metadata_json
+        )
         if managed_runtime.execution_backend != "sandbox":
             raise RuntimeError(
                 "Managed Pi runtime currently requires runtime_metadata.agent_host.execution_backend to be 'sandbox'."
             )
 
-        provider = await self._get_sandbox_provider(state.execution_backend_id)
+        provider = await self._get_sandbox_provider(
+            state.host_runtime_state.execution_backend_id
+        )
         sandbox = await provider.create_sandbox(
             session_id=state.session_id,
             message_id=state.message_id,
             attempt=state.attempt,
             envs=runtime_environment,
-            metadata={"restored_from_sandbox_id": state.sandbox_id},
+            metadata={"restored_from_sandbox_id": state.host_runtime_state.sandbox_id},
             timeout_seconds=self._sandbox_timeout_seconds,
         )
         try:
@@ -602,8 +632,8 @@ def _step_cache_key(
             "session_id": state.session_id,
             "message_id": state.message_id,
             "attempt": state.attempt,
-            "loop_state_json": state.loop_state_json,
-            "next_command_json": state.next_command_json,
+            "pi_loop_state_json": state.pi_turn_state.pi_loop_state_json,
+            "pi_next_command_json": state.pi_turn_state.pi_next_command_json,
             "session_file_sha256": _text_sha256(session_file_text),
         }
     ).encode("utf-8")
