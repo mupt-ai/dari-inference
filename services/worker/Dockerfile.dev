@@ -44,12 +44,16 @@ RUN --mount=type=secret,id=github_token \
         && npm run build --workspace packages/tui \
         && npm run build --workspace packages/agent \
         && npm run build --workspace packages/coding-agent \
+        && pack_dir="$(mktemp -d)" \
+        && npm pack --pack-destination "${pack_dir}" "${PI_MONO_ROOT}/packages/ai" >/dev/null \
+        && npm pack --pack-destination "${pack_dir}" "${PI_MONO_ROOT}/packages/tui" >/dev/null \
+        && npm pack --pack-destination "${pack_dir}" "${PI_MONO_ROOT}/packages/agent" >/dev/null \
+        && npm pack --pack-destination "${pack_dir}" "${PI_MONO_ROOT}/packages/coding-agent" >/dev/null \
         && cd /opt/pi_runtime \
         && npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
-            "${PI_MONO_ROOT}/packages/ai" \
-            "${PI_MONO_ROOT}/packages/tui" \
-            "${PI_MONO_ROOT}/packages/agent" \
-            "${PI_MONO_ROOT}/packages/coding-agent"; \
+            --cpu=x64 --os=linux --libc=glibc \
+            "${pack_dir}"/*.tgz \
+        && rm -rf "${pack_dir}"; \
       else \
         if [ ! -s /run/secrets/github_token ]; then \
           echo "GITHUB_TOKEN is required when PI_MONO_PATH is not set" >&2; \
@@ -61,7 +65,8 @@ RUN --mount=type=secret,id=github_token \
           '@mupt-ai:registry=https://npm.pkg.github.com' \
           "//npm.pkg.github.com/:_authToken=${token}" \
           'always-auth=true' > .npmrc; \
-        npm install --ignore-scripts --no-fund --no-audit --loglevel=error; \
+        npm install --ignore-scripts --no-fund --no-audit --loglevel=error \
+          --cpu=x64 --os=linux --libc=glibc; \
         rm -f .npmrc; \
       fi
 
