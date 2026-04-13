@@ -29,22 +29,7 @@ locals {
     "sts.googleapis.com",
   ])
 
-  terraform_project_roles = toset([
-    "roles/artifactregistry.admin",
-    "roles/cloudkms.admin",
-    "roles/cloudsql.admin",
-    "roles/compute.loadBalancerAdmin",
-    "roles/compute.networkAdmin",
-    "roles/iam.serviceAccountAdmin",
-    "roles/iam.serviceAccountKeyAdmin",
-    "roles/iam.serviceAccountUser",
-    "roles/resourcemanager.projectIamAdmin",
-    "roles/run.admin",
-    "roles/secretmanager.admin",
-    "roles/serviceusage.serviceUsageAdmin",
-    "roles/storage.admin",
-    "roles/vpcaccess.admin",
-  ])
+  terraform_project_roles = toset(compact(split("\n", trimspace(file("${path.module}/terraform_deployer_roles.txt")))))
 }
 
 resource "google_project_service" "bootstrap" {

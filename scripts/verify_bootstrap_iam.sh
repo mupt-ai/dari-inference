@@ -13,22 +13,18 @@ if [[ -z "${TERRAFORM_DEPLOYER_SERVICE_ACCOUNT:-}" ]]; then
 fi
 
 readonly MEMBER="serviceAccount:${TERRAFORM_DEPLOYER_SERVICE_ACCOUNT}"
-readonly REQUIRED_ROLES=(
-  "roles/artifactregistry.admin"
-  "roles/cloudkms.admin"
-  "roles/cloudsql.admin"
-  "roles/compute.loadBalancerAdmin"
-  "roles/compute.networkAdmin"
-  "roles/iam.serviceAccountAdmin"
-  "roles/iam.serviceAccountKeyAdmin"
-  "roles/iam.serviceAccountUser"
-  "roles/resourcemanager.projectIamAdmin"
-  "roles/run.admin"
-  "roles/secretmanager.admin"
-  "roles/serviceusage.serviceUsageAdmin"
-  "roles/storage.admin"
-  "roles/vpcaccess.admin"
-)
+readonly ROLES_FILE="${REPO_ROOT:-$(git rev-parse --show-toplevel)}/terraform/modules/bootstrap/terraform_deployer_roles.txt"
+
+if [[ ! -f "${ROLES_FILE}" ]]; then
+  echo "Bootstrap roles file not found at ${ROLES_FILE}" >&2
+  exit 1
+fi
+
+REQUIRED_ROLES=()
+while IFS= read -r role; do
+  [[ -z "${role}" || "${role}" =~ ^[[:space:]]*# ]] && continue
+  REQUIRED_ROLES+=("${role}")
+done < "${ROLES_FILE}"
 
 current_roles="$(
   gcloud projects get-iam-policy "${GCP_PROJECT_ID}" \
