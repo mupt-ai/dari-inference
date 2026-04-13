@@ -11,6 +11,8 @@ from sqlalchemy.pool import StaticPool
 from agent_host.application import MessageService, SessionExecutionService
 from agent_host.contracts import (
     PiHostRuntimeState,
+    PiNormalizedAssistantEvent,
+    PiPreparedProviderRequest,
     PiSandboxSession,
     PiSessionExecutionState,
     PiTurnResumeState,
@@ -120,6 +122,56 @@ class FakePiSessionRunner:
         self.close_calls.append(sandbox_session)
 
 
+class FakePiOpenAIResponsesExecutor:
+    def __init__(self) -> None:
+        self.calls: list[PiSessionExecutionState] = []
+
+    async def complete_provider_response(
+        self,
+        state: PiSessionExecutionState,
+    ) -> PiSessionExecutionState:
+        self.calls.append(state)
+        return _build_state(
+            next_command_type="complete_provider_response",
+            pending_provider_response_events=(
+                PiNormalizedAssistantEvent(event_json={"type": "start"}),
+                PiNormalizedAssistantEvent(
+                    event_json={"type": "text_start", "contentIndex": 0}
+                ),
+                PiNormalizedAssistantEvent(
+                    event_json={
+                        "type": "text_delta",
+                        "contentIndex": 0,
+                        "delta": "hello",
+                    }
+                ),
+                PiNormalizedAssistantEvent(
+                    event_json={"type": "text_end", "contentIndex": 0}
+                ),
+                PiNormalizedAssistantEvent(
+                    event_json={
+                        "type": "done",
+                        "reason": "stop",
+                        "usage": {
+                            "input": 1,
+                            "output": 1,
+                            "cacheRead": 0,
+                            "cacheWrite": 0,
+                            "totalTokens": 2,
+                            "cost": {
+                                "input": 0,
+                                "output": 0,
+                                "cacheRead": 0,
+                                "cacheWrite": 0,
+                                "total": 0,
+                            },
+                        },
+                    }
+                ),
+            ),
+        )
+
+
 @pytest.fixture
 async def session_factory() -> async_sessionmaker[AsyncSession]:
     engine = create_async_engine(
@@ -223,6 +275,7 @@ async def _seed_session_context(
 def _build_activities(
     session_factory: async_sessionmaker[AsyncSession],
     *,
+    pi_openai_responses_executor: FakePiOpenAIResponsesExecutor | None = None,
     pi_session_runner: FakePiSessionRunner | None = None,
     object_store: InMemoryObjectStore | None = None,
 ) -> SessionWorkflowActivities:
@@ -234,6 +287,9 @@ def _build_activities(
             object_store=resolved_object_store,
             runtime_state_bucket="runtime-state-test",
         ),
+        pi_openai_responses_executor=(
+            pi_openai_responses_executor or FakePiOpenAIResponsesExecutor()
+        ),
         pi_session_runner=pi_session_runner or FakePiSessionRunner(),
     )
 
@@ -243,6 +299,8 @@ def _build_state(
     next_command_type: str,
     pi_next_command_json: dict[str, object] | None = None,
     pending_tool_execution_requests: tuple[PiToolExecutionRequest, ...] = (),
+    pending_provider_request: PiPreparedProviderRequest | None = None,
+    pending_provider_response_events: tuple[PiNormalizedAssistantEvent, ...] = (),
     terminal_turn_result: SessionTurnResult | None = None,
 ) -> PiSessionExecutionState:
     return PiSessionExecutionState(
@@ -261,6 +319,8 @@ def _build_state(
             },
             pi_next_command_json=pi_next_command_json or {"type": next_command_type},
             pending_tool_execution_requests=pending_tool_execution_requests,
+            pending_provider_request=pending_provider_request,
+            pending_provider_response_events=pending_provider_response_events,
         ),
         terminal_turn_result=terminal_turn_result,
     )
@@ -512,6 +572,50 @@ async def test_run_pi_step_uses_restored_session_file_text(
     await activities.run_pi_step(state)
 
     assert fake_runner.step_calls == [(state, _SESSION_FILE_TEXT)]
+
+
+@pytest.mark.asyncio
+async def test_run_pi_llm_call_delegates_to_executor(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    fake_executor = FakePiOpenAIResponsesExecutor()
+    activities = _build_activities(
+        session_factory,
+        pi_openai_responses_executor=fake_executor,
+    )
+    await _seed_session_context(
+        session_factory,
+        session_status=SessionStatus.RUNNING,
+        message_statuses=(MessageStatus.RUNNING,),
+    )
+    state = _build_state(
+        next_command_type="complete_provider_response",
+        pending_provider_request=PiPreparedProviderRequest(
+            model_json={
+                "id": "gpt-4.1-mini",
+                "api": "openai-responses",
+                "provider": "openai",
+                "baseUrl": "https://api.openai.com/v1",
+            },
+            context_json={"systemPrompt": "You are helpful.", "messages": []},
+            options_json={"reasoning": "low"},
+        ),
+    )
+
+    updated = await activities.run_pi_llm_call(state)
+
+    assert fake_executor.calls == [state]
+    assert updated.pi_turn_state.pi_next_command_json == {
+        "type": "complete_provider_response"
+    }
+    assert updated.pi_turn_state.pending_provider_request is None
+    assert [event.event_json["type"] for event in updated.pi_turn_state.pending_provider_response_events] == [
+        "start",
+        "text_start",
+        "text_delta",
+        "text_end",
+        "done",
+    ]
 
 
 @pytest.mark.asyncio
