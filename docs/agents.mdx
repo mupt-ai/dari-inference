@@ -4,8 +4,8 @@ description: "How publishing, agent versions, stable URLs, and CI publishing wor
 icon: "box"
 ---
 
-An agent is the hosted form of your managed bundle. This page explains how
-publishing, versioning, and stable agent URLs work in Dari.
+An agent is the hosted resource created from your agent project. This page
+explains how publishing, versioning, and stable agent URLs work in Dari.
 
 Each agent has:
 
@@ -18,7 +18,7 @@ Each agent has:
 Publishing is CLI-first:
 
 1. Run `dari deploy` from a local checkout or CI workspace
-2. The CLI uploads your bundle and normalized manifest payload
+2. The CLI uploads a source snapshot and normalized manifest payload
 3. Dari calls `POST /v1/agents` for a first publish or `POST /v1/agents/{agent_id}/versions` for a later publish
 4. The stable agent URL continues pointing at the active version
 
@@ -26,11 +26,11 @@ Publishing is CLI-first:
 
 Each publish is driven by:
 
-- The uploaded bundle contents
+- The uploaded source snapshot
 - The repo-root `dari.yml` manifest
 - Platform-managed auth and runtime configuration
 
-Read [Manifest Reference](/manifest) for the bundle contract.
+Read [Manifest Reference](/manifest) for the agent project contract.
 
 ## Publishing a new version
 
@@ -44,7 +44,7 @@ That matters because:
 
 ## Version and source model
 
-Dari creates agent versions from uploaded bundle contents, not mutable branch references.
+Dari creates agent versions from uploaded source snapshots, not mutable branch references.
 
 That gives you:
 

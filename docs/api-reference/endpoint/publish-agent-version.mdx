@@ -25,7 +25,7 @@ Publishes a new agent version for an existing agent. The stable agent URL stays 
 ## Request Body
 
 <ParamField body="manifest" type="object" required>
-  Full normalized managed-bundle manifest for the new version.
+  Full normalized agent manifest for the new version.
 </ParamField>
 
 <ParamField body="source_snapshot_id" type="string" required>
@@ -33,7 +33,7 @@ Publishes a new agent version for an existing agent. The stable agent URL stays 
 </ParamField>
 
 <ParamField body="execution_backend_id" type="string" required>
-  Execution backend to pin for the published Pi version.
+  Execution backend to pin for the published version.
 </ParamField>
 
 ## Response Fields

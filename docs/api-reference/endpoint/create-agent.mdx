@@ -1,11 +1,11 @@
 ---
 title: "Create Agent"
 api: "POST https://api.dari.dev/v1/agents"
-description: "Create an agent from a managed bundle"
+description: "Create an agent from an uploaded source snapshot"
 ---
 
-Creates an agent from your managed bundle and makes it available through a
-stable agent URL.
+Creates an agent from your uploaded source snapshot and normalized manifest, and
+makes it available through a stable agent URL.
 
 ## Headers
 
@@ -24,7 +24,7 @@ stable agent URL.
 </ParamField>
 
 <ParamField body="manifest" type="object" required>
-  Normalized managed-bundle manifest derived from `dari.yml`, `Dockerfile`, and
+  Normalized agent manifest derived from `dari.yml`, `Dockerfile`, and
   discovered `tools/*`.
 </ParamField>
 
@@ -33,7 +33,7 @@ stable agent URL.
 </ParamField>
 
 <ParamField body="execution_backend_id" type="string" required>
-  Execution backend to pin for the published Pi version.
+  Execution backend to pin for the published version.
 </ParamField>
 
 ## Response Fields

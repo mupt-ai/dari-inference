@@ -4,8 +4,8 @@ description: "Run `dari deploy` in CI using the same publishing path as local us
 icon: "github"
 ---
 
-Run the same `dari deploy` command in CI that you use locally, whether the
-bundle is Python- or TypeScript-based.
+Run the same `dari deploy` command in CI that you use locally for your agent
+project.
 
 For CI, create a dedicated manual org API key from a logged-in local checkout:
 
@@ -50,7 +50,7 @@ Local and CI publishing use the same backend path:
 - The platform creates the same agent version type
 
 This keeps CI predictable and avoids introducing a separate source-ingestion
-path just for Git-hosted bundles.
+path just for Git-hosted repositories.
 
 ## Recommended setup
 
