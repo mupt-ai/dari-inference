@@ -243,10 +243,12 @@ resource "google_project_iam_member" "image_builder_artifact_registry_writer" {
   member  = "serviceAccount:${google_service_account.image_builder.email}"
 }
 
-resource "google_project_iam_member" "runtime_artifact_registry_reader" {
-  project = var.project_id
-  role    = "roles/artifactregistry.reader"
-  member  = "serviceAccount:${google_service_account.runtime.email}"
+resource "google_artifact_registry_repository_iam_member" "runtime_artifact_registry_repo_admin" {
+  project    = var.project_id
+  location   = google_artifact_registry_repository.main.location
+  repository = google_artifact_registry_repository.main.repository_id
+  role       = "roles/artifactregistry.repoAdmin"
+  member     = "serviceAccount:${google_service_account.runtime.email}"
 }
 
 resource "google_project_iam_member" "image_puller_artifact_registry_reader" {
@@ -600,7 +602,7 @@ resource "google_cloud_run_v2_service" "api" {
     google_project_iam_member.image_builder_artifact_registry_writer,
     google_project_iam_member.image_puller_artifact_registry_reader,
     google_project_iam_member.image_builder_log_writer,
-    google_project_iam_member.runtime_artifact_registry_reader,
+    google_artifact_registry_repository_iam_member.runtime_artifact_registry_repo_admin,
     google_project_iam_member.runtime_cloudbuild_editor,
     google_project_iam_member.runtime_cloudsql_client,
     google_service_account_iam_member.cloudbuild_service_agent_act_as_image_builder,
