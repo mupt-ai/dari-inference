@@ -229,6 +229,9 @@ class FailingRuntimeImageBuilder:
         del request
         raise self._exc
 
+    async def delete_runtime_image(self, request) -> None:  # noqa: ANN001
+        del request
+
 
 class FailingPreparedRuntimeBuilder:
     def __init__(self, exc: Exception) -> None:
@@ -657,6 +660,18 @@ async def test_create_pi_agent_surfaces_prepared_runtime_build_failure() -> None
         object_store=store,
     )
     await seed_execution_backend(session, organization_id="principal_123")
+
+    class TrackingRuntimeImageBuilder(InMemoryRuntimeImageBuilder):
+        def __init__(self) -> None:
+            super().__init__()
+            self.last_result = None
+
+        async def build_runtime_image(self, request):  # noqa: ANN001
+            result = await super().build_runtime_image(request)
+            self.last_result = result
+            return result
+
+    runtime_image_builder = TrackingRuntimeImageBuilder()
     archive_bytes = build_bundle_archive_bytes(harness="pi")
     ready_snapshot = await create_ready_bundle_snapshot(
         session=session,
@@ -667,6 +682,7 @@ async def test_create_pi_agent_surfaces_prepared_runtime_build_failure() -> None
     publishing_service = build_publishing_service(
         store=store,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
+        runtime_image_builder=runtime_image_builder,
         prepared_runtime_builder=FailingPreparedRuntimeBuilder(
             PreparedRuntimeBuildFailure("E2B template build failed.")
         ),
@@ -690,6 +706,10 @@ async def test_create_pi_agent_surfaces_prepared_runtime_build_failure() -> None
     assert list((await session.execute(select(PreparedRuntimeRef))).scalars()) == []
     assert list((await session.execute(select(Version))).scalars()) == []
     assert list((await session.execute(select(Agent))).scalars()) == []
+    assert runtime_image_builder.last_result is not None
+    assert runtime_image_builder.was_deleted(
+        runtime_image_ref=runtime_image_builder.last_result.runtime_image_ref
+    )
 
     await session.close()
     await engine.dispose()
@@ -1077,6 +1097,123 @@ async def test_create_pi_agent_cleans_up_prepared_runtime_when_commit_fails(
     assert list((await session.execute(select(PreparedRuntimeRef))).scalars()) == []
     assert list((await session.execute(select(Version))).scalars()) == []
     assert list((await session.execute(select(Agent))).scalars()) == []
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_pi_agent_cleans_up_runtime_image_when_commit_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket",
+        object_store=store,
+    )
+
+    class TrackingRuntimeImageBuilder(InMemoryRuntimeImageBuilder):
+        def __init__(self) -> None:
+            super().__init__()
+            self.last_result = None
+
+        async def build_runtime_image(self, request):  # noqa: ANN001
+            result = await super().build_runtime_image(request)
+            self.last_result = result
+            return result
+
+    runtime_image_builder = TrackingRuntimeImageBuilder()
+    publishing_service = build_publishing_service(
+        store=store,
+        execution_backend_control_plane=FakeExecutionBackendControlPlane(),
+        runtime_image_builder=runtime_image_builder,
+    )
+    archive_bytes = build_bundle_archive_bytes(harness="pi")
+    ready_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=archive_bytes,
+    )
+
+    async def failing_commit() -> None:
+        raise RuntimeError("commit exploded")
+
+    monkeypatch.setattr(session, "commit", failing_commit)
+
+    with pytest.raises(RuntimeError, match="commit exploded"):
+        await publishing_service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=ready_snapshot.source_snapshot_id,
+                manifest=build_manifest(harness="pi"),
+                execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
+            ),
+            principal_id="principal_123",
+        )
+
+    assert runtime_image_builder.last_result is not None
+    assert runtime_image_builder.was_deleted(
+        runtime_image_ref=runtime_image_builder.last_result.runtime_image_ref
+    )
+    assert list((await session.execute(select(PreparedRuntimeRef))).scalars()) == []
+    assert list((await session.execute(select(Version))).scalars()) == []
+    assert list((await session.execute(select(Agent))).scalars()) == []
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_pi_agent_logs_orphaned_runtime_image_when_cleanup_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket",
+        object_store=store,
+    )
+
+    class FailingCleanupRuntimeImageBuilder(InMemoryRuntimeImageBuilder):
+        async def delete_runtime_image(self, request) -> None:  # noqa: ANN001
+            raise RuntimeError("delete exploded")
+
+    runtime_image_builder = FailingCleanupRuntimeImageBuilder()
+    publishing_service = build_publishing_service(
+        store=store,
+        execution_backend_control_plane=FakeExecutionBackendControlPlane(),
+        runtime_image_builder=runtime_image_builder,
+    )
+    archive_bytes = build_bundle_archive_bytes(harness="pi")
+    ready_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=archive_bytes,
+    )
+
+    async def failing_commit() -> None:
+        raise RuntimeError("commit exploded")
+
+    monkeypatch.setattr(session, "commit", failing_commit)
+    caplog.set_level("WARNING")
+
+    with pytest.raises(RuntimeError, match="commit exploded"):
+        await publishing_service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=ready_snapshot.source_snapshot_id,
+                manifest=build_manifest(harness="pi"),
+                execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
+            ),
+            principal_id="principal_123",
+        )
+
+    assert "publish.runtime_image_cleanup_failed" in caplog.text
+    assert "publish.runtime_image_orphaned" in caplog.text
 
     await session.close()
     await engine.dispose()

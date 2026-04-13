@@ -34,6 +34,7 @@ from agent_host.execution.runtime_images import (
     RuntimeImageBuildRequest,
     RuntimeImageBuildResult,
     RuntimeImageBuilder,
+    RuntimeImageCleanupRequest,
 )
 from agent_host.execution.prepared_runtimes import (
     PreparedRuntimeBuildFailure as ExecutionPreparedRuntimeBuildFailure,
@@ -116,37 +117,38 @@ class AgentPublishingService:
         )
         await session.rollback()
         runtime_image = await self._build_runtime_image(runtime_image_request)
-        prepared_runtime = await self._maybe_build_prepared_runtime(
-            runtime_image=runtime_image,
-            version_id=version_id,
-            execution_backend_id=execution_backend_id,
-        )
-
-        agent = Agent(
-            id=agent_id,
-            name=request.name,
-            organization_id=principal_id,
-        )
-        version = Version(
-            id=version_id,
-            agent=agent,
-            source_snapshot_id=snapshot_id,
-            manifest_json=manifest_json,
-            source_bundle_key=snapshot_object_key,
-            source_metadata=source_metadata,
-            runtime_metadata_json=request.runtime_metadata,
-            runtime_image_ref=runtime_image.runtime_image_ref,
-            runtime_image_digest=runtime_image.runtime_image_digest,
-            execution_backend_id=execution_backend_id,
-            created_by_api_key_id=api_key_id,
-        )
-        prepared_runtime_record = self._build_prepared_runtime_record(
-            version_id=version_id,
-            execution_backend_id=execution_backend_id,
-            runtime_image_ref=runtime_image.runtime_image_ref,
-            prepared_runtime=prepared_runtime,
-        )
+        prepared_runtime: PreparedRuntimeBuildResult | None = None
         try:
+            prepared_runtime = await self._maybe_build_prepared_runtime(
+                runtime_image=runtime_image,
+                version_id=version_id,
+                execution_backend_id=execution_backend_id,
+            )
+
+            agent = Agent(
+                id=agent_id,
+                name=request.name,
+                organization_id=principal_id,
+            )
+            version = Version(
+                id=version_id,
+                agent=agent,
+                source_snapshot_id=snapshot_id,
+                manifest_json=manifest_json,
+                source_bundle_key=snapshot_object_key,
+                source_metadata=source_metadata,
+                runtime_metadata_json=request.runtime_metadata,
+                runtime_image_ref=runtime_image.runtime_image_ref,
+                runtime_image_digest=runtime_image.runtime_image_digest,
+                execution_backend_id=execution_backend_id,
+                created_by_api_key_id=api_key_id,
+            )
+            prepared_runtime_record = self._build_prepared_runtime_record(
+                version_id=version_id,
+                execution_backend_id=execution_backend_id,
+                runtime_image_ref=runtime_image.runtime_image_ref,
+                prepared_runtime=prepared_runtime,
+            )
             session.add_all([agent, version])
             if prepared_runtime_record is not None:
                 session.add(prepared_runtime_record)
@@ -160,12 +162,9 @@ class AgentPublishingService:
                 execution_backend_id=execution_backend_id,
                 prepared_runtime=prepared_runtime,
             )
-            logger.warning(
-                "publish.runtime_image_orphaned",
-                extra={
-                    "version_id": version_id,
-                    "runtime_image_ref": runtime_image.runtime_image_ref,
-                },
+            await self._cleanup_failed_runtime_image(
+                version_id=version_id,
+                runtime_image_ref=runtime_image.runtime_image_ref,
             )
             raise
 
@@ -223,34 +222,37 @@ class AgentPublishingService:
         )
         await session.rollback()
         runtime_image = await self._build_runtime_image(runtime_image_request)
-        prepared_runtime = await self._maybe_build_prepared_runtime(
-            runtime_image=runtime_image,
-            version_id=version_id,
-            execution_backend_id=execution_backend_id,
-        )
-        persisted_agent = await session.get(Agent, agent_id)
-        if persisted_agent is None:
-            raise RuntimeError(f"Agent {agent_id!r} disappeared before publish commit.")
-        version = Version(
-            id=version_id,
-            agent=persisted_agent,
-            source_snapshot_id=snapshot_id,
-            manifest_json=manifest_json,
-            source_bundle_key=snapshot_object_key,
-            source_metadata=source_metadata,
-            runtime_metadata_json=runtime_metadata,
-            runtime_image_ref=runtime_image.runtime_image_ref,
-            runtime_image_digest=runtime_image.runtime_image_digest,
-            execution_backend_id=execution_backend_id,
-            created_by_api_key_id=api_key_id,
-        )
-        prepared_runtime_record = self._build_prepared_runtime_record(
-            version_id=version_id,
-            execution_backend_id=execution_backend_id,
-            runtime_image_ref=runtime_image.runtime_image_ref,
-            prepared_runtime=prepared_runtime,
-        )
+        prepared_runtime: PreparedRuntimeBuildResult | None = None
         try:
+            prepared_runtime = await self._maybe_build_prepared_runtime(
+                runtime_image=runtime_image,
+                version_id=version_id,
+                execution_backend_id=execution_backend_id,
+            )
+            persisted_agent = await session.get(Agent, agent_id)
+            if persisted_agent is None:
+                raise RuntimeError(
+                    f"Agent {agent_id!r} disappeared before publish commit."
+                )
+            version = Version(
+                id=version_id,
+                agent=persisted_agent,
+                source_snapshot_id=snapshot_id,
+                manifest_json=manifest_json,
+                source_bundle_key=snapshot_object_key,
+                source_metadata=source_metadata,
+                runtime_metadata_json=runtime_metadata,
+                runtime_image_ref=runtime_image.runtime_image_ref,
+                runtime_image_digest=runtime_image.runtime_image_digest,
+                execution_backend_id=execution_backend_id,
+                created_by_api_key_id=api_key_id,
+            )
+            prepared_runtime_record = self._build_prepared_runtime_record(
+                version_id=version_id,
+                execution_backend_id=execution_backend_id,
+                runtime_image_ref=runtime_image.runtime_image_ref,
+                prepared_runtime=prepared_runtime,
+            )
             session.add(version)
             if prepared_runtime_record is not None:
                 session.add(prepared_runtime_record)
@@ -264,12 +266,9 @@ class AgentPublishingService:
                 execution_backend_id=execution_backend_id,
                 prepared_runtime=prepared_runtime,
             )
-            logger.warning(
-                "publish.runtime_image_orphaned",
-                extra={
-                    "version_id": version_id,
-                    "runtime_image_ref": runtime_image.runtime_image_ref,
-                },
+            await self._cleanup_failed_runtime_image(
+                version_id=version_id,
+                runtime_image_ref=runtime_image.runtime_image_ref,
             )
             raise
 
@@ -419,24 +418,13 @@ class AgentPublishingService:
     ) -> PreparedRuntimeBuildResult | None:
         if execution_backend_id is None:
             return None
-
-        try:
-            return await self._build_prepared_runtime(
-                PreparedRuntimeBuildRequest(
-                    version_id=version_id,
-                    execution_backend_id=execution_backend_id,
-                    runtime_image_ref=runtime_image.runtime_image_ref,
-                )
+        return await self._build_prepared_runtime(
+            PreparedRuntimeBuildRequest(
+                version_id=version_id,
+                execution_backend_id=execution_backend_id,
+                runtime_image_ref=runtime_image.runtime_image_ref,
             )
-        except Exception:
-            logger.warning(
-                "publish.runtime_image_orphaned",
-                extra={
-                    "version_id": version_id,
-                    "runtime_image_ref": runtime_image.runtime_image_ref,
-                },
-            )
-            raise
+        )
 
     async def _build_prepared_runtime(
         self,
@@ -470,6 +458,17 @@ class AgentPublishingService:
             )
         )
 
+    async def _delete_runtime_image(
+        self,
+        *,
+        runtime_image_ref: str,
+    ) -> None:
+        if self._runtime_image_builder is None:
+            return
+        await self._runtime_image_builder.delete_runtime_image(
+            RuntimeImageCleanupRequest(runtime_image_ref=runtime_image_ref)
+        )
+
     async def _cleanup_failed_prepared_runtime(
         self,
         *,
@@ -493,6 +492,31 @@ class AgentPublishingService:
                     "prepared_ref": prepared_runtime.prepared_ref,
                 },
                 exc_info=True,
+            )
+
+    async def _cleanup_failed_runtime_image(
+        self,
+        *,
+        version_id: str,
+        runtime_image_ref: str,
+    ) -> None:
+        try:
+            await self._delete_runtime_image(runtime_image_ref=runtime_image_ref)
+        except Exception:
+            logger.warning(
+                "publish.runtime_image_cleanup_failed",
+                extra={
+                    "version_id": version_id,
+                    "runtime_image_ref": runtime_image_ref,
+                },
+                exc_info=True,
+            )
+            logger.warning(
+                "publish.runtime_image_orphaned",
+                extra={
+                    "version_id": version_id,
+                    "runtime_image_ref": runtime_image_ref,
+                },
             )
 
     @staticmethod

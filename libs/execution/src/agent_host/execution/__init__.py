@@ -52,6 +52,8 @@ from .runtime_images import (
     RuntimeImageBuildPlatformError,
     RuntimeImageBuildRequest,
     RuntimeImageBuildResult,
+    RuntimeImageCleanupError,
+    RuntimeImageCleanupRequest,
 )
 from .prepared_runtimes import (
     E2BPreparedRuntimeBuilder,
@@ -92,6 +94,8 @@ __all__ = [
     "RuntimeImageBuildPlatformError",
     "RuntimeImageBuildRequest",
     "RuntimeImageBuildResult",
+    "RuntimeImageCleanupError",
+    "RuntimeImageCleanupRequest",
     "RuntimeImageBuilder",
     "RuntimeSandbox",
     "RuntimeSandboxProvider",
