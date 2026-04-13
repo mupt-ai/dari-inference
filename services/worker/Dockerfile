@@ -1,6 +1,6 @@
-FROM python:3.12-slim
+# syntax=docker/dockerfile:1.7
 
-ARG NODE_AUTH_TOKEN
+FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -28,9 +28,16 @@ COPY services/worker/pyproject.toml ./services/worker/pyproject.toml
 COPY services/worker/uv.lock ./services/worker/uv.lock
 COPY libs/execution/pi_runtime /opt/pi_runtime
 
-RUN if [ -z "${NODE_AUTH_TOKEN}" ]; then echo "NODE_AUTH_TOKEN is required to install @mupt-ai/pi-coding-agent" >&2; exit 1; fi \
+RUN --mount=type=secret,id=github_token,required=true \
+    set -eu \
+    && token="$(cat /run/secrets/github_token)" \
     && cd /opt/pi_runtime \
-    && NODE_AUTH_TOKEN="${NODE_AUTH_TOKEN}" npm install --ignore-scripts --no-fund --no-audit --loglevel=error
+    && printf '%s\n' \
+        '@mupt-ai:registry=https://npm.pkg.github.com' \
+        "//npm.pkg.github.com/:_authToken=${token}" \
+        'always-auth=true' > .npmrc \
+    && npm install --ignore-scripts --no-fund --no-audit --loglevel=error \
+    && rm -f .npmrc
 
 WORKDIR /app/services/worker
 
