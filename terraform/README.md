@@ -13,12 +13,16 @@ This directory provisions the GCP foundation for Agent Host.
 
 ## Operating model
 
-- Run bootstrap once per environment from your machine.
-- After bootstrap, normal `plan` and `apply` run only in GitHub Actions.
+- `bootstrap/dev` and `bootstrap/prod` now use remote GCS state in the same
+  environment state bucket, under `terraform/bootstrap/<env>`.
+- Bootstrap changes for the existing `dev` and `prod` environments should be
+  applied via the manual GitHub Actions workflow `Bootstrap Terraform`.
+- After bootstrap, normal environment `plan` and `apply` continue to run only
+  in GitHub Actions.
 - Each environment keeps its own Terraform state bucket and GitHub OIDC trust.
 - No Terraform workspaces are used.
 
-## One-time bootstrap
+## Bootstrap
 
 Bootstrap creates:
 
@@ -27,7 +31,16 @@ Bootstrap creates:
 - the Terraform deployer service account
 - IAM bindings so GitHub Actions in `mupt-ai/agent-host` can impersonate that service account
 
-Run once for dev:
+For the already-created `dev` and `prod` environments in this repo, use the
+manual GitHub Actions workflow:
+
+- `Bootstrap Terraform` with `target_environment=dev`
+- `Bootstrap Terraform` with `target_environment=prod`
+
+The original local commands remain the fallback path for a brand-new
+environment before its bootstrap state bucket and GitHub OIDC trust exist.
+
+Local bootstrap for dev:
 
 ```bash
 cd terraform/bootstrap/dev
@@ -35,7 +48,7 @@ terraform init
 terraform apply
 ```
 
-Run once for prod:
+Local bootstrap for prod:
 
 ```bash
 cd terraform/bootstrap/prod
@@ -100,7 +113,7 @@ After bootstrap and GitHub environment setup, the normal workflow is:
 If a stack change adds new permissions for the GitHub Actions Terraform
 deployer, apply the matching `terraform/bootstrap/<env>` change before rerunning
 the environment deploy. The reusable deploy workflow now fails early when the
-required KMS bootstrap role is missing.
+Terraform deployer is missing any required bootstrap IAM role.
 
 Terraform provisions database infrastructure, but it does not run Alembic
 schema migrations. Treat schema upgrades as a separate application operation.
