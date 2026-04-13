@@ -18,7 +18,7 @@ dependencies = [
   "google-cloud-kms>=3.5,<4",
   "google-cloud-storage>=3.4,<4",
   "greenlet>=3.1,<4",
-  "httpx>=0.28,<1",
+  "openai>=2.8,<3",
   "pydantic>=2.7,<3",
   "pyyaml>=6.0,<7",
   "psycopg[binary]>=3.2,<4",
@@ -31,6 +31,7 @@ dev = [
   "pre-commit>=4.2,<5",
   "ruff>=0.15,<1",
   "aiosqlite>=0.20,<1",
+  "httpx>=0.28,<1",
   "pytest>=8.3,<9",
   "pytest-asyncio>=0.25,<1",
 ]
