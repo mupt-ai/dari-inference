@@ -45,7 +45,6 @@ RUN --mount=type=secret,id=github_token \
         && npm run build --workspace packages/agent \
         && npm run build --workspace packages/coding-agent \
         && cd /opt/pi_runtime \
-        && npm pkg delete overrides \
         && npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
             "${PI_MONO_ROOT}/packages/ai" \
             "${PI_MONO_ROOT}/packages/tui" \

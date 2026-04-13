@@ -3,12 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@mupt-ai/pi-coding-agent": "0.66.1",
+    "@mupt-ai/pi-coding-agent": "0.67.1",
     "tsx": "^4.20.6"
-  },
-  "overrides": {
-    "@mupt-ai/pi-agent-core": "0.66.1",
-    "@mariozechner/pi-ai": "0.66.1",
-    "@mariozechner/pi-tui": "0.66.1"
   }
 }
