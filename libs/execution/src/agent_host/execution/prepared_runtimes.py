@@ -275,13 +275,13 @@ class E2BPreparedRuntimeBuilder:
         if self._lookup_template_id_fn is not None:
             return self._lookup_template_id_fn(api_key, prepared_ref)
 
-        from e2b.api.client import AuthenticatedClient
+        from e2b.api import ApiClient
         from e2b.api.client.api.templates import get_templates_aliases_alias
         from e2b.api.client.models.template_alias_response import TemplateAliasResponse
         from e2b.connection_config import ConnectionConfig
 
         connection = ConnectionConfig(api_key=api_key)
-        with AuthenticatedClient(base_url=connection.api_url, token=api_key) as client:
+        with ApiClient(connection, require_api_key=True) as client:
             response = get_templates_aliases_alias.sync_detailed(
                 prepared_ref,
                 client=client,
@@ -306,12 +306,12 @@ class E2BPreparedRuntimeBuilder:
             self._delete_template_fn(api_key, template_id)
             return
 
-        from e2b.api.client import AuthenticatedClient
+        from e2b.api import ApiClient
         from e2b.api.client.api.templates import delete_templates_template_id
         from e2b.connection_config import ConnectionConfig
 
         connection = ConnectionConfig(api_key=api_key)
-        with AuthenticatedClient(base_url=connection.api_url, token=api_key) as client:
+        with ApiClient(connection, require_api_key=True) as client:
             response = delete_templates_template_id.sync_detailed(
                 template_id,
                 client=client,
