@@ -137,20 +137,12 @@ jobs:
         with:
           project_id: ${{ env.GCP_PROJECT_ID }}
 
-      - name: Verify bootstrap IAM for KMS-managed Terraform
+      - name: Verify bootstrap IAM for Terraform deployer
         env:
           TERRAFORM_DEPLOYER_SERVICE_ACCOUNT: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+          TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
         run: |
-          if gcloud projects get-iam-policy "${GCP_PROJECT_ID}" \
-            --flatten="bindings[].members" \
-            --filter="bindings.role=roles/cloudkms.admin AND bindings.members=serviceAccount:${TERRAFORM_DEPLOYER_SERVICE_ACCOUNT}" \
-            --format="value(bindings.role)" \
-            | grep -qx "roles/cloudkms.admin"; then
-            exit 0
-          fi
-
-          echo "::error title=Bootstrap apply required::${TERRAFORM_DEPLOYER_SERVICE_ACCOUNT} is missing roles/cloudkms.admin. Apply terraform/bootstrap/${{ inputs.target_environment }} before rerunning this deploy."
-          exit 1
+          bash scripts/verify_bootstrap_iam.sh
 
       - name: Terraform init
         working-directory: ${{ env.TF_WORKING_DIR }}
