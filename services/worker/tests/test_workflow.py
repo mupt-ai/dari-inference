@@ -75,9 +75,7 @@ def _build_state(
         message_id="msg_1",
         attempt=1,
         host_runtime_state=PiHostRuntimeState(
-            sandbox_id="sandbox_123",
-            sandbox_backend_name="local",
-            execution_backend_id="execb_123",
+            session_sandbox_id="ssbx_123",
         ),
         pi_turn_state=PiTurnResumeState(
             pi_loop_state_json={
@@ -146,9 +144,7 @@ async def test_session_workflow_drains_messages_after_wake_signal() -> None:
         if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
             assert args == (
                 PiSandboxSession(
-                    sandbox_id="sandbox_123",
-                    backend_name="local",
-                    execution_backend_id="execb_123",
+                    session_sandbox_id="ssbx_123",
                 ),
             )
             return None
@@ -242,9 +238,7 @@ async def test_session_workflow_drains_messages_when_signal_arrives_before_run()
         if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
             assert args == (
                 PiSandboxSession(
-                    sandbox_id="sandbox_123",
-                    backend_name="local",
-                    execution_backend_id="execb_123",
+                    session_sandbox_id="ssbx_123",
                 ),
             )
             return None
@@ -348,9 +342,7 @@ async def test_session_workflow_runs_tool_activity_when_pi_requests_tool_result(
         if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
             assert args == (
                 PiSandboxSession(
-                    sandbox_id="sandbox_123",
-                    backend_name="local",
-                    execution_backend_id="execb_123",
+                    session_sandbox_id="ssbx_123",
                 ),
             )
             return None
@@ -444,9 +436,7 @@ async def test_session_workflow_redrains_when_wake_arrives_during_drain() -> Non
                 None
                 if expected_prepared is first_prepared
                 else PiSandboxSession(
-                    sandbox_id="sandbox_123",
-                    backend_name="local",
-                    execution_backend_id="execb_123",
+                    session_sandbox_id="ssbx_123",
                 )
             )
             assert kwargs["args"] == [expected_prepared, expected_sandbox]
@@ -462,9 +452,7 @@ async def test_session_workflow_redrains_when_wake_arrives_during_drain() -> Non
         if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
             assert args == (
                 PiSandboxSession(
-                    sandbox_id="sandbox_123",
-                    backend_name="local",
-                    execution_backend_id="execb_123",
+                    session_sandbox_id="ssbx_123",
                 ),
             )
             return None

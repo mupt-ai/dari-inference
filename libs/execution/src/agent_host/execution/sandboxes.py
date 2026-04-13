@@ -14,6 +14,7 @@ from typing import Protocol
 
 from agent_host.domain import generate_prefixed_id
 
+BUNDLE_ROOT = "/bundle"
 WORKSPACE_ROOT = "/workspace"
 
 
@@ -32,6 +33,7 @@ class RuntimeSandbox(Protocol):
 
     sandbox_id: str
     backend_name: str
+    bundle_root: str
     workspace_root: str
 
     async def run_command(
@@ -50,6 +52,8 @@ class RuntimeSandbox(Protocol):
     async def read_file(self, path: str) -> bytes: ...
 
     async def write_file(self, path: str, data: bytes | str) -> None: ...
+
+    async def pause(self) -> None: ...
 
     async def close(self) -> None: ...
 
@@ -90,8 +94,11 @@ class LocalRuntimeSandbox:
     ) -> None:
         self.sandbox_id = sandbox_id
         self._root_dir = root_dir
+        self._bundle_dir = root_dir / "bundle"
         self._workspace_dir = root_dir / "workspace"
+        self._bundle_dir.mkdir(parents=True, exist_ok=True)
         self._workspace_dir.mkdir(parents=True, exist_ok=True)
+        self.bundle_root = str(self._bundle_dir)
         self.workspace_root = str(self._workspace_dir)
         self._registry = registry
 
@@ -160,6 +167,9 @@ class LocalRuntimeSandbox:
         self._registry.pop(self.sandbox_id, None)
         await asyncio.to_thread(_cleanup_local_root, self._root_dir)
 
+    async def pause(self) -> None:
+        return None
+
 
 class LocalRuntimeSandboxProvider:
     """Create local tempdir-backed sandboxes."""
@@ -205,6 +215,7 @@ class E2BRuntimeSandbox:
     """Thin async wrapper over the synchronous E2B Sandbox SDK."""
 
     backend_name = "e2b"
+    bundle_root = BUNDLE_ROOT
     workspace_root = WORKSPACE_ROOT
 
     def __init__(self, sandbox) -> None:  # noqa: ANN001
@@ -258,6 +269,9 @@ class E2BRuntimeSandbox:
     async def close(self) -> None:
         with suppress(Exception):
             await asyncio.to_thread(self._sandbox.kill)
+
+    async def pause(self) -> None:
+        await asyncio.to_thread(self._sandbox.pause)
 
     def _run_command_sync(
         self,
@@ -338,6 +352,7 @@ class E2BRuntimeSandboxProvider:
             api_key=self._api_key,
             secure=self._secure,
         )
+        await asyncio.to_thread(sandbox.files.make_dir, BUNDLE_ROOT)
         await asyncio.to_thread(sandbox.files.make_dir, WORKSPACE_ROOT)
         return E2BRuntimeSandbox(sandbox)
 

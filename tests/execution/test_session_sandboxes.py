@@ -1,0 +1,423 @@
+from __future__ import annotations
+
+import io
+import tarfile
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import StaticPool
+
+from agent_host.contracts import E2BExecutionBackendConfig, PreparedSessionExecution
+from agent_host.db import (
+    Agent,
+    ExecutionBackend,
+    Organization,
+    PreparedRuntimeRef,
+    Session,
+    SessionSandbox,
+    SourceSnapshot,
+    User,
+    Version,
+    metadata,
+)
+from agent_host.domain import (
+    ArchiveFormat,
+    ExecutionBackendProvider,
+    ExecutionBackendStatus,
+    SessionSandboxStatus,
+    SessionStatus,
+    SourceSnapshotOrigin,
+    SourceSnapshotStatus,
+    StorageProvider,
+)
+from agent_host.execution import (
+    InMemoryObjectStore,
+    LocalSessionSandboxBackend,
+    SessionSandboxBackendRegistry,
+    SessionSandboxManager,
+)
+from agent_host.execution.execution_backends import ResolvedExecutionBackend
+
+
+class FakeExecutionBackendResolver:
+    def __init__(self, backend: ResolvedExecutionBackend) -> None:
+        self._backend = backend
+        self.requested_ids: list[str] = []
+
+    async def resolve_backend(
+        self, execution_backend_id: str
+    ) -> ResolvedExecutionBackend:
+        self.requested_ids.append(execution_backend_id)
+        return self._backend
+
+
+@pytest.fixture
+async def session_factory() -> async_sessionmaker[AsyncSession]:
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
+    )
+    async with engine.begin() as connection:
+        await connection.run_sync(metadata.create_all)
+
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        yield factory
+    finally:
+        await engine.dispose()
+
+
+async def _seed_context(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    object_store: InMemoryObjectStore,
+) -> dict[str, str]:
+    source_bundle_key = "source-snapshots/src_123/source.tar.gz"
+    archive_bytes = _build_bundle_archive_bytes(
+        {
+            "dari.yml": b"name: support-agent\nharness: pi\n",
+            "bundle.txt": b"hello from bundle\n",
+        }
+    )
+    await object_store.write_object(
+        bucket="source-bucket",
+        object_key=source_bundle_key,
+        content_type="application/gzip",
+        payload=archive_bytes,
+    )
+
+    async with session_factory() as session:
+        user = User(
+            id="usr_123",
+            supabase_user_id="sup_usr_123",
+            email="user@example.test",
+            display_name="User",
+        )
+        organization = Organization(
+            id="org_123",
+            name="Test Org",
+            slug="test-org",
+            created_by_user_id=user.id,
+            personal_owner_user_id=None,
+        )
+        agent = Agent(
+            id="agt_123",
+            name="support-agent",
+            organization_id=organization.id,
+            active_version_id=None,
+        )
+        source_snapshot = SourceSnapshot(
+            id="src_123",
+            organization_id=organization.id,
+            status=SourceSnapshotStatus.READY,
+            storage_provider=StorageProvider.GCS,
+            bucket="source-bucket",
+            object_key=source_bundle_key,
+            archive_format=ArchiveFormat.TAR_GZ,
+            size_bytes=len(archive_bytes),
+            archive_sha256="sha256-source",
+            origin=SourceSnapshotOrigin.LOCAL_CLI,
+            metadata_json=None,
+            created_by_api_key_id=None,
+            uploaded_at=datetime.now(tz=UTC),
+            verified_at=datetime.now(tz=UTC),
+        )
+        execution_backend = ExecutionBackend(
+            id="execb_123",
+            organization_id=organization.id,
+            name="Primary E2B",
+            provider=ExecutionBackendProvider.E2B,
+            status=ExecutionBackendStatus.READY,
+            status_reason=None,
+            ciphertext="unused",
+            kms_key_name="test-kms://local",
+            config_fingerprint="fingerprint",
+            created_by_user_id=user.id,
+            updated_by_user_id=user.id,
+        )
+        version = Version(
+            id="ver_123",
+            agent_id=agent.id,
+            source_snapshot_id=source_snapshot.id,
+            manifest_json={"harness": "pi", "sdk": "pi"},
+            source_bundle_key=source_bundle_key,
+            source_metadata=None,
+            runtime_metadata_json={"agent_host": {"execution_backend": "sandbox"}},
+            runtime_image_ref="us-central1-docker.pkg.dev/test-project/agent-host/ver_123@sha256:abc",
+            runtime_image_digest="sha256:abc",
+            execution_backend_id=execution_backend.id,
+            created_by_api_key_id=None,
+        )
+        prepared_runtime = PreparedRuntimeRef(
+            id="prrt_123",
+            version_id=version.id,
+            execution_backend_id=execution_backend.id,
+            provider=ExecutionBackendProvider.E2B,
+            runtime_image_ref=version.runtime_image_ref,
+            prepared_ref="dari-ver-123",
+            metadata_json={"template_id": "tpl_123"},
+        )
+        session_record = Session(
+            id="sess_123",
+            organization_id=organization.id,
+            agent_id=agent.id,
+            version_id=version.id,
+            status=SessionStatus.IDLE.value,
+            last_message_id=None,
+            last_message_status=None,
+        )
+        agent.active_version_id = version.id
+        session.add_all(
+            [
+                user,
+                organization,
+                agent,
+                source_snapshot,
+                execution_backend,
+                version,
+                prepared_runtime,
+                session_record,
+            ]
+        )
+        await session.commit()
+
+    return {
+        "session_id": "sess_123",
+        "message_id": "msg_123",
+        "version_id": "ver_123",
+        "execution_backend_id": "execb_123",
+        "prepared_runtime_ref_id": "prrt_123",
+        "source_bundle_key": source_bundle_key,
+    }
+
+
+def _build_manager(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    object_store: InMemoryObjectStore,
+    backend_resolver: FakeExecutionBackendResolver,
+) -> SessionSandboxManager:
+    return SessionSandboxManager(
+        session_factory,
+        object_store=object_store,
+        source_snapshot_bucket="source-bucket",
+        backend_resolver=backend_resolver,
+        backend_registry=SessionSandboxBackendRegistry(
+            {ExecutionBackendProvider.E2B: LocalSessionSandboxBackend()}
+        ),
+    )
+
+
+def _build_prepared_execution() -> PreparedSessionExecution:
+    return PreparedSessionExecution(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        version_id="ver_123",
+        manifest_json={"harness": "pi", "sdk": "pi"},
+        message_parts=[{"type": "text", "text": "hello"}],
+        message_metadata=None,
+        version_runtime_metadata_json={"agent_host": {"execution_backend": "sandbox"}},
+        execution_backend_id="execb_123",
+        session_sandbox_id=None,
+    )
+
+
+@pytest.mark.asyncio
+async def test_acquire_for_prepared_execution_provisions_session_sandbox(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    seeded = await _seed_context(session_factory, object_store=object_store)
+    backend_resolver = FakeExecutionBackendResolver(
+        ResolvedExecutionBackend(
+            id="execb_123",
+            provider=ExecutionBackendProvider.E2B,
+            config=E2BExecutionBackendConfig(api_key="test-key"),
+        )
+    )
+    manager = _build_manager(
+        session_factory,
+        object_store=object_store,
+        backend_resolver=backend_resolver,
+    )
+
+    acquired = await manager.acquire_for_prepared_execution(
+        _build_prepared_execution(),
+        runtime_environment={"OPENAI_API_KEY": "sk-test"},
+    )
+
+    assert acquired.provisioned is True
+    assert (
+        Path(acquired.sandbox.bundle_root, "bundle.txt").read_text()
+        == "hello from bundle\n"
+    )
+    assert backend_resolver.requested_ids == ["execb_123"]
+
+    async with session_factory() as session:
+        record = await session.get(SessionSandbox, acquired.session_sandbox_id)
+
+    assert record is not None
+    assert record.session_id == seeded["session_id"]
+    assert record.version_id == seeded["version_id"]
+    assert record.execution_backend_id == seeded["execution_backend_id"]
+    assert record.prepared_runtime_ref_id == seeded["prepared_runtime_ref_id"]
+    assert record.provider is ExecutionBackendProvider.E2B
+    assert record.status is SessionSandboxStatus.ACTIVE
+    assert record.provider_handle_json is not None
+    assert record.metadata_json == {
+        "source_bundle_bucket": "source-bucket",
+        "source_bundle_key": seeded["source_bundle_key"],
+        "source_bundle_sha256": "sha256-source",
+    }
+
+
+@pytest.mark.asyncio
+async def test_acquire_existing_session_sandbox_reuses_active_handle(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    await _seed_context(session_factory, object_store=object_store)
+    manager = _build_manager(
+        session_factory,
+        object_store=object_store,
+        backend_resolver=FakeExecutionBackendResolver(
+            ResolvedExecutionBackend(
+                id="execb_123",
+                provider=ExecutionBackendProvider.E2B,
+                config=E2BExecutionBackendConfig(api_key="test-key"),
+            )
+        ),
+    )
+    first = await manager.acquire_for_prepared_execution(
+        _build_prepared_execution(),
+        runtime_environment={},
+    )
+
+    reopened = await manager.acquire_existing_session_sandbox(
+        session_sandbox_id=first.session_sandbox_id,
+        session_id="sess_123",
+        message_id="msg_456",
+        attempt=2,
+        runtime_environment={},
+    )
+
+    assert reopened.session_sandbox_id == first.session_sandbox_id
+    assert reopened.provisioned is False
+    assert reopened.sandbox.sandbox_id == first.sandbox.sandbox_id
+
+
+@pytest.mark.asyncio
+async def test_acquire_existing_session_sandbox_reprovisions_when_reconnect_fails(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    await _seed_context(session_factory, object_store=object_store)
+    manager = _build_manager(
+        session_factory,
+        object_store=object_store,
+        backend_resolver=FakeExecutionBackendResolver(
+            ResolvedExecutionBackend(
+                id="execb_123",
+                provider=ExecutionBackendProvider.E2B,
+                config=E2BExecutionBackendConfig(api_key="test-key"),
+            )
+        ),
+    )
+    first = await manager.acquire_for_prepared_execution(
+        _build_prepared_execution(),
+        runtime_environment={},
+    )
+    original_sandbox_id = first.sandbox.sandbox_id
+    await first.sandbox.close()
+
+    reprovisioned = await manager.acquire_existing_session_sandbox(
+        session_sandbox_id=first.session_sandbox_id,
+        session_id="sess_123",
+        message_id="msg_456",
+        attempt=2,
+        runtime_environment={},
+    )
+
+    assert reprovisioned.session_sandbox_id == first.session_sandbox_id
+    assert reprovisioned.provisioned is True
+    assert reprovisioned.sandbox.sandbox_id != original_sandbox_id
+    assert (
+        Path(reprovisioned.sandbox.bundle_root, "bundle.txt").read_text()
+        == "hello from bundle\n"
+    )
+
+    async with session_factory() as session:
+        record = await session.get(SessionSandbox, first.session_sandbox_id)
+
+    assert record is not None
+    assert record.status is SessionSandboxStatus.ACTIVE
+    assert record.provider_handle_json == {
+        "sandbox_id": reprovisioned.sandbox.sandbox_id,
+        "backend_name": "local",
+    }
+
+
+@pytest.mark.asyncio
+async def test_suspend_and_terminate_update_session_sandbox_status(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    await _seed_context(session_factory, object_store=object_store)
+    manager = _build_manager(
+        session_factory,
+        object_store=object_store,
+        backend_resolver=FakeExecutionBackendResolver(
+            ResolvedExecutionBackend(
+                id="execb_123",
+                provider=ExecutionBackendProvider.E2B,
+                config=E2BExecutionBackendConfig(api_key="test-key"),
+            )
+        ),
+    )
+    acquired = await manager.acquire_for_prepared_execution(
+        _build_prepared_execution(),
+        runtime_environment={},
+    )
+
+    await manager.suspend_session_sandbox(acquired.session_sandbox_id)
+
+    async with session_factory() as session:
+        stopped = await session.get(SessionSandbox, acquired.session_sandbox_id)
+
+    assert stopped is not None
+    assert stopped.status is SessionSandboxStatus.STOPPED
+    assert stopped.provider_handle_json == {
+        "sandbox_id": acquired.sandbox.sandbox_id,
+        "backend_name": "local",
+    }
+
+    await manager.terminate_session_sandbox(acquired.session_sandbox_id)
+
+    async with session_factory() as session:
+        closed = await session.get(SessionSandbox, acquired.session_sandbox_id)
+
+    assert closed is not None
+    assert closed.status is SessionSandboxStatus.CLOSED
+    assert closed.provider_handle_json is None
+    assert closed.closed_at is not None
+
+
+def _build_bundle_archive_bytes(files: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(
+        fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
+    ) as archive:
+        for relative_path, payload in files.items():
+            member = tarfile.TarInfo(relative_path)
+            member.size = len(payload)
+            member.mode = 0o644
+            member.mtime = 0
+            archive.addfile(member, io.BytesIO(payload))
+    return buffer.getvalue()

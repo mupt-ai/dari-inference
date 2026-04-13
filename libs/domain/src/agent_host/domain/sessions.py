@@ -14,6 +14,15 @@ class SessionStatus(StrEnum):
     TERMINATED = "terminated"
 
 
+class SessionSandboxStatus(StrEnum):
+    """Supported session-owned sandbox lifecycle states."""
+
+    ACTIVE = "active"
+    STOPPED = "stopped"
+    CLOSED = "closed"
+    ERROR = "error"
+
+
 def build_session_runtime_object_key(session_id: str, runtime_kind: str) -> str:
     """Build the internal object-store key for one session runtime artifact."""
     normalized_session_id = session_id.strip()

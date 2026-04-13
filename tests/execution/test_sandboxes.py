@@ -170,7 +170,7 @@ async def test_e2b_runtime_sandbox_provider_passes_expected_create_args(
     )
 
     assert created_runtime.workspace_root == "/workspace"
-    assert created.files.make_dir_calls == ["/workspace"]
+    assert created.files.make_dir_calls == ["/bundle", "/workspace"]
     assert create_calls == [
         (
             (),

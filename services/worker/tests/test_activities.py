@@ -24,6 +24,7 @@ from agent_host.db import (
     Organization,
     Session,
     SessionEvent,
+    SessionSandbox,
     SessionRuntimeState,
     User,
     Version,
@@ -31,7 +32,9 @@ from agent_host.db import (
     metadata,
 )
 from agent_host.domain import (
+    ExecutionBackendProvider,
     MessageStatus,
+    SessionSandboxStatus,
     SessionStatus,
     build_session_runtime_object_key,
 )
@@ -250,9 +253,7 @@ def _build_state(
         message_id="msg_1",
         attempt=1,
         host_runtime_state=PiHostRuntimeState(
-            sandbox_id="sandbox_123",
-            sandbox_backend_name="local",
-            execution_backend_id="execb_123",
+            session_sandbox_id="ssbx_123",
         ),
         pi_turn_state=PiTurnResumeState(
             pi_loop_state_json={
@@ -341,6 +342,7 @@ async def test_prepare_session_execution_returns_pinned_version_refs(
         "prepared_ref": "e2b-template-123"
     }
     assert prepared.execution_backend_id == "execb_123"
+    assert prepared.session_sandbox_id is None
 
 
 @pytest.mark.asyncio
@@ -351,6 +353,37 @@ async def test_prepare_session_execution_rejects_unknown_session(
 
     with pytest.raises(RuntimeError, match="Unknown session 'sess_missing'"):
         await activities.prepare_session_execution("sess_missing", "msg_1")
+
+
+@pytest.mark.asyncio
+async def test_prepare_session_execution_includes_existing_session_sandbox_id(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    async with session_factory() as session:
+        session.add(
+            SessionSandbox(
+                id="ssbx_123",
+                session_id=seeded["session_id"],
+                version_id=seeded["version_id"],
+                execution_backend_id="execb_123",
+                prepared_runtime_ref_id=None,
+                provider=ExecutionBackendProvider.E2B,
+                status=SessionSandboxStatus.STOPPED,
+                provider_handle_json={"sandbox_id": "sandbox_123"},
+                metadata_json=None,
+            )
+        )
+        await session.commit()
+
+    activities = _build_activities(session_factory)
+
+    prepared = await activities.prepare_session_execution(
+        seeded["session_id"],
+        "msg_1",
+    )
+
+    assert prepared.session_sandbox_id == "ssbx_123"
 
 
 @pytest.mark.asyncio
@@ -567,9 +600,7 @@ async def test_close_pi_session_execution_delegates_to_runner(
     fake_runner = FakePiSessionRunner()
     activities = _build_activities(session_factory, pi_session_runner=fake_runner)
     sandbox_session = PiSandboxSession(
-        sandbox_id="sandbox_123",
-        backend_name="local",
-        execution_backend_id="execb_123",
+        session_sandbox_id="ssbx_123",
     )
 
     await activities.close_pi_session_execution(sandbox_session)

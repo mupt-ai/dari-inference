@@ -10,14 +10,18 @@ from temporalio.worker import Worker
 
 from agent_host.application import MessageService, SessionExecutionService
 from agent_host.db import build_async_engine, build_async_session_factory
+from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import (
+    E2BSessionSandboxBackend,
     ExecutionBackendResolver,
-    ExecutionBackendSandboxProviderFactory,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
+    LocalSessionSandboxBackend,
     PiSessionRunner,
+    SessionSandboxBackendRegistry,
+    SessionSandboxManager,
     SessionRuntimeEnvironmentResolver,
     connect_temporal_client,
 )
@@ -61,18 +65,33 @@ async def main(settings: Settings | None = None) -> None:
         object_store=object_store,
         runtime_state_bucket=resolved_settings.source_snapshot_bucket,
     )
-    sandbox_provider_factory = ExecutionBackendSandboxProviderFactory(
-        backend_resolver=ExecutionBackendResolver(
-            session_factory,
-            cipher=credential_cipher,
+    backend_resolver = ExecutionBackendResolver(
+        session_factory,
+        cipher=credential_cipher,
+    )
+    session_sandbox_manager = SessionSandboxManager(
+        session_factory,
+        object_store=object_store,
+        source_snapshot_bucket=resolved_settings.source_snapshot_bucket,
+        backend_resolver=backend_resolver,
+        backend_registry=SessionSandboxBackendRegistry(
+            {
+                ExecutionBackendProvider.E2B: (
+                    LocalSessionSandboxBackend()
+                    if resolved_settings.app_env == "test"
+                    else E2BSessionSandboxBackend(
+                        fallback_template=resolved_settings.e2b_template
+                    )
+                )
+            }
         ),
-        e2b_template=resolved_settings.e2b_template,
+        sandbox_timeout_seconds=resolved_settings.sandbox_timeout_seconds,
     )
     assert resolved_settings.pi_runtime_root is not None
     pi_session_runner = PiSessionRunner(
         runtime_root=Path(resolved_settings.pi_runtime_root),
         node_executable=resolved_settings.node_executable,
-        sandbox_provider_factory=sandbox_provider_factory,
+        session_sandbox_manager=session_sandbox_manager,
         runtime_environment_resolver=runtime_environment_resolver,
         sandbox_timeout_seconds=resolved_settings.sandbox_timeout_seconds,
         runner_timeout_seconds=resolved_settings.pi_runner_timeout_seconds,

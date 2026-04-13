@@ -58,6 +58,7 @@ class PreparedSessionExecution:
     # PI session state.
     version_runtime_metadata_json: dict | None
     execution_backend_id: str | None
+    session_sandbox_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,12 +95,13 @@ class PiSandboxSession:
     resume a turn by itself.
     """
 
-    # Provider-issued sandbox identifier.
-    sandbox_id: str
-    # Sandbox provider/backend name associated with `sandbox_id`.
-    backend_name: str
-    # Execution backend pinned on the published version.
-    execution_backend_id: str | None
+    # Durable Agent Host-owned session sandbox identifier.
+    session_sandbox_id: str | None = None
+    # Legacy raw provider handle fields kept only for in-flight workflow replay
+    # compatibility during the DAR-150 rollout.
+    sandbox_id: str | None = None
+    backend_name: str | None = None
+    execution_backend_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,13 +146,15 @@ class PiHostRuntimeState:
     existing sandbox or rebuild a replacement sandbox if the old one disappears.
     """
 
-    # Last known sandbox identity for the active turn. If the sandbox still exists,
-    # the worker reconnects to it; if not, it may create a replacement sandbox.
-    sandbox_id: str
-    # Sandbox provider/backend name associated with `sandbox_id`.
-    sandbox_backend_name: str
-    # Execution backend pinned on the published version.
-    execution_backend_id: str | None
+    # Durable Agent Host-owned session sandbox identity. The execution layer
+    # resolves this to provider-native handles when reconnecting or reprovisioning
+    # the runtime.
+    session_sandbox_id: str | None = None
+    # Legacy raw provider handle fields kept only for in-flight workflow replay
+    # compatibility during the DAR-150 rollout.
+    sandbox_id: str | None = None
+    backend_name: str | None = None
+    execution_backend_id: str | None = None
     # Agent Host runtime metadata copied from the pinned version so the worker can
     # rebuild a sandbox mid-turn if necessary. This is not PI-owned state.
     version_runtime_metadata_json: dict | None = None

@@ -207,9 +207,7 @@ class SessionWorkflow:
         # resume state remains inside the Temporal activity payload.
         host_runtime_state = state.host_runtime_state
         self._pi_sandbox_session = PiSandboxSession(
-            sandbox_id=host_runtime_state.sandbox_id,
-            backend_name=host_runtime_state.sandbox_backend_name,
-            execution_backend_id=host_runtime_state.execution_backend_id,
+            session_sandbox_id=host_runtime_state.session_sandbox_id,
         )
 
     async def _close_pi_session_if_needed(self) -> None:
