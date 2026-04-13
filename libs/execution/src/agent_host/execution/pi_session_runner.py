@@ -44,7 +44,7 @@ _PI_RUNTIME_CONFIG = _PI_RESOURCE_DIR / "runtime-config.json"
 _PI_SESSION_FILE = _DARI_DIR / "pi-session.jsonl"
 
 
-class SessionSandboxManagerLike(Protocol):
+class SessionSandboxManagerProtocol(Protocol):
     """Provider-neutral lifecycle manager for one session-owned sandbox."""
 
     async def acquire_for_prepared_execution(
@@ -91,7 +91,7 @@ class PiSessionRunner:
         *,
         runtime_root: Path,
         node_executable: str,
-        session_sandbox_manager: SessionSandboxManagerLike,
+        session_sandbox_manager: SessionSandboxManagerProtocol,
         runtime_environment_resolver: SessionRuntimeEnvironmentResolver,
         sandbox_timeout_seconds: int = 1800,
         runner_timeout_seconds: int = 1800,
