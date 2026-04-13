@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from pathlib import PurePosixPath
 
 import pytest
-from temporalio.converter import value_to_type
 
 from agent_host.contracts import (
     PiHostRuntimeState,
@@ -104,9 +103,6 @@ class FakeSessionSandboxManager:
         self.provider_calls: list[str] = []
         self.suspended_ids: list[str] = []
         self.terminated_ids: list[str] = []
-        self.legacy_provider_handles: list[dict[str, str]] = []
-        self.legacy_suspended: list[tuple[str, dict[str, str]]] = []
-        self.legacy_terminated: list[tuple[str, dict[str, str]]] = []
         self.session_sandbox_id = "ssbx_123"
 
     async def acquire_for_prepared_execution(
@@ -114,18 +110,10 @@ class FakeSessionSandboxManager:
         prepared: PreparedSessionExecution,
         *,
         runtime_environment: dict[str, str],
-        session_sandbox_id: str | None = None,
-        legacy_provider_handle_json: dict[str, str] | None = None,
     ) -> SessionSandboxAcquireResult:
         if prepared.execution_backend_id is not None:
             self.provider_calls.append(prepared.execution_backend_id)
-        if legacy_provider_handle_json is not None:
-            self.legacy_provider_handles.append(dict(legacy_provider_handle_json))
-        if (
-            session_sandbox_id is None
-            and prepared.session_sandbox_id is None
-            and legacy_provider_handle_json is None
-        ):
+        if prepared.session_sandbox_id is None:
             self.create_calls.append(
                 CreateSandboxCall(
                     session_id=prepared.session_id,
@@ -143,7 +131,7 @@ class FakeSessionSandboxManager:
             )
 
         resolved_session_sandbox_id = (
-            session_sandbox_id or prepared.session_sandbox_id or self.session_sandbox_id
+            prepared.session_sandbox_id or self.session_sandbox_id
         )
         self.connect_calls.append(resolved_session_sandbox_id)
         return SessionSandboxAcquireResult(
@@ -155,21 +143,16 @@ class FakeSessionSandboxManager:
     async def acquire_existing_session_sandbox(
         self,
         *,
-        session_sandbox_id: str | None,
+        session_sandbox_id: str,
         session_id: str,
         message_id: str,
         attempt: int,
         runtime_environment: dict[str, str],
-        execution_backend_id: str | None = None,
-        legacy_provider_handle_json: dict[str, str] | None = None,
     ) -> SessionSandboxAcquireResult:
-        del session_id, message_id, attempt, runtime_environment, execution_backend_id
-        if legacy_provider_handle_json is not None:
-            self.legacy_provider_handles.append(dict(legacy_provider_handle_json))
-        resolved_session_sandbox_id = session_sandbox_id or self.session_sandbox_id
-        self.connect_calls.append(resolved_session_sandbox_id)
+        del session_id, message_id, attempt, runtime_environment
+        self.connect_calls.append(session_sandbox_id)
         return SessionSandboxAcquireResult(
-            session_sandbox_id=resolved_session_sandbox_id,
+            session_sandbox_id=session_sandbox_id,
             sandbox=self.sandbox,
             provisioned=False,
         )
@@ -179,24 +162,6 @@ class FakeSessionSandboxManager:
 
     async def terminate_session_sandbox(self, session_sandbox_id: str) -> None:
         self.terminated_ids.append(session_sandbox_id)
-
-    async def suspend_legacy_provider_sandbox(
-        self,
-        *,
-        execution_backend_id: str,
-        provider_handle_json: dict[str, str],
-    ) -> None:
-        self.legacy_suspended.append((execution_backend_id, dict(provider_handle_json)))
-
-    async def terminate_legacy_provider_sandbox(
-        self,
-        *,
-        execution_backend_id: str,
-        provider_handle_json: dict[str, str],
-    ) -> None:
-        self.legacy_terminated.append(
-            (execution_backend_id, dict(provider_handle_json))
-        )
 
 
 class FakePiSessionRunner(PiSessionRunner):
@@ -321,136 +286,6 @@ async def test_pi_session_runner_stages_runtime_in_fresh_sandbox() -> None:
             "sandbox_123",
         )
     ]
-
-
-def test_temporal_converter_accepts_legacy_pi_sandbox_contracts() -> None:
-    sandbox_session = value_to_type(
-        PiSandboxSession,
-        {
-            "sandbox_id": "sandbox_legacy",
-            "backend_name": "e2b",
-            "execution_backend_id": "execb_123",
-        },
-        [],
-    )
-    host_runtime_state = value_to_type(
-        PiHostRuntimeState,
-        {
-            "sandbox_id": "sandbox_legacy",
-            "backend_name": "e2b",
-            "execution_backend_id": "execb_123",
-            "version_runtime_metadata_json": {
-                "agent_host": {"execution_backend": "sandbox"}
-            },
-        },
-        [],
-    )
-
-    assert sandbox_session == PiSandboxSession(
-        session_sandbox_id=None,
-        sandbox_id="sandbox_legacy",
-        backend_name="e2b",
-        execution_backend_id="execb_123",
-    )
-    assert host_runtime_state == PiHostRuntimeState(
-        session_sandbox_id=None,
-        sandbox_id="sandbox_legacy",
-        backend_name="e2b",
-        execution_backend_id="execb_123",
-        version_runtime_metadata_json={"agent_host": {"execution_backend": "sandbox"}},
-    )
-
-
-@pytest.mark.asyncio
-async def test_pi_session_runner_can_resume_legacy_sandbox_handle() -> None:
-    sandbox_provider = FakeSessionSandboxManager()
-    runner = FakePiSessionRunner(
-        responses=[
-            {
-                "ok": True,
-                "state": {
-                    "phase": "preparing_prompt",
-                    "terminalStatus": "running",
-                },
-                "sessionFileText": _SESSION_FILE_TEXT,
-            }
-        ],
-        runtime_root=Path("/tmp/runtime"),
-        node_executable="node",
-        session_sandbox_manager=sandbox_provider,
-        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
-        sandbox_timeout_seconds=45,
-        runner_timeout_seconds=30,
-    )
-
-    boundary = await runner.initialize_execution(
-        _build_prepared(),
-        sandbox_session=PiSandboxSession(
-            session_sandbox_id=None,
-            sandbox_id="sandbox_legacy",
-            backend_name="e2b",
-            execution_backend_id="execb_123",
-        ),
-    )
-
-    assert sandbox_provider.create_calls == []
-    assert sandbox_provider.connect_calls == ["ssbx_123"]
-    assert sandbox_provider.legacy_provider_handles == [
-        {"sandbox_id": "sandbox_legacy", "backend_name": "e2b"}
-    ]
-    assert boundary.state.host_runtime_state.session_sandbox_id == "ssbx_123"
-
-
-@pytest.mark.asyncio
-async def test_pi_session_runner_can_resume_legacy_host_runtime_state() -> None:
-    sandbox_provider = FakeSessionSandboxManager()
-    runner = FakePiSessionRunner(
-        responses=[
-            {
-                "ok": True,
-                "result": {
-                    "state": {
-                        "phase": "completed",
-                        "terminalStatus": "completed",
-                    },
-                    "nextAction": "completed",
-                    "terminalMessages": [
-                        {
-                            "role": "assistant",
-                            "content": [{"type": "text", "text": "done"}],
-                        }
-                    ],
-                },
-                "sessionFileText": _SESSION_FILE_TEXT,
-            }
-        ],
-        runtime_root=Path("/tmp/runtime"),
-        node_executable="node",
-        session_sandbox_manager=sandbox_provider,
-        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
-        sandbox_timeout_seconds=45,
-        runner_timeout_seconds=30,
-    )
-    legacy_state = replace(
-        _build_state({"type": "prepare_prompt"}),
-        host_runtime_state=PiHostRuntimeState(
-            session_sandbox_id=None,
-            sandbox_id="sandbox_legacy",
-            backend_name="e2b",
-            execution_backend_id="execb_123",
-            version_runtime_metadata_json={
-                "agent_host": {"execution_backend": "sandbox"}
-            },
-        ),
-    )
-
-    completed = await runner.run_step(legacy_state)
-
-    assert sandbox_provider.connect_calls == ["ssbx_123"]
-    assert sandbox_provider.legacy_provider_handles == [
-        {"sandbox_id": "sandbox_legacy", "backend_name": "e2b"}
-    ]
-    assert completed.state.host_runtime_state.session_sandbox_id == "ssbx_123"
 
 
 @pytest.mark.asyncio
@@ -804,33 +639,6 @@ async def test_pi_session_runner_can_close_existing_sandbox() -> None:
     )
 
     assert sandbox_provider.suspended_ids == ["ssbx_123"]
-
-
-@pytest.mark.asyncio
-async def test_pi_session_runner_can_close_legacy_sandbox_handle() -> None:
-    sandbox_provider = FakeSessionSandboxManager()
-    runner = FakePiSessionRunner(
-        responses=[],
-        runtime_root=Path("/tmp/runtime"),
-        node_executable="node",
-        session_sandbox_manager=sandbox_provider,
-        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
-        sandbox_timeout_seconds=45,
-        runner_timeout_seconds=30,
-    )
-
-    await runner.close_execution(
-        PiSandboxSession(
-            session_sandbox_id=None,
-            sandbox_id="sandbox_legacy",
-            backend_name="e2b",
-            execution_backend_id="execb_123",
-        )
-    )
-
-    assert sandbox_provider.legacy_suspended == [
-        ("execb_123", {"sandbox_id": "sandbox_legacy", "backend_name": "e2b"})
-    ]
 
 
 @pytest.mark.asyncio

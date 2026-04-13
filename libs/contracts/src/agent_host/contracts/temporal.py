@@ -97,11 +97,6 @@ class PiSandboxSession:
 
     # Durable Agent Host-owned session sandbox identifier.
     session_sandbox_id: str | None = None
-    # Legacy raw provider handle fields kept only for in-flight workflow replay
-    # compatibility during the DAR-150 rollout.
-    sandbox_id: str | None = None
-    backend_name: str | None = None
-    execution_backend_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,11 +145,6 @@ class PiHostRuntimeState:
     # resolves this to provider-native handles when reconnecting or reprovisioning
     # the runtime.
     session_sandbox_id: str | None = None
-    # Legacy raw provider handle fields kept only for in-flight workflow replay
-    # compatibility during the DAR-150 rollout.
-    sandbox_id: str | None = None
-    backend_name: str | None = None
-    execution_backend_id: str | None = None
     # Agent Host runtime metadata copied from the pinned version so the worker can
     # rebuild a sandbox mid-turn if necessary. This is not PI-owned state.
     version_runtime_metadata_json: dict | None = None

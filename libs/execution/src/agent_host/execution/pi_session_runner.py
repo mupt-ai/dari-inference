@@ -52,21 +52,17 @@ class SessionSandboxManagerLike(Protocol):
         prepared: PreparedSessionExecution,
         *,
         runtime_environment: dict[str, str],
-        session_sandbox_id: str | None = None,
-        legacy_provider_handle_json: dict[str, Any] | None = None,
     ) -> SessionSandboxAcquireResult:
         """Reconnect or provision the sandbox for one prepared execution."""
 
     async def acquire_existing_session_sandbox(
         self,
         *,
-        session_sandbox_id: str | None,
+        session_sandbox_id: str,
         session_id: str,
         message_id: str,
         attempt: int,
         runtime_environment: dict[str, str],
-        execution_backend_id: str | None = None,
-        legacy_provider_handle_json: dict[str, Any] | None = None,
     ) -> SessionSandboxAcquireResult:
         """Reconnect or reprovision one existing session sandbox."""
 
@@ -75,22 +71,6 @@ class SessionSandboxManagerLike(Protocol):
 
     async def terminate_session_sandbox(self, session_sandbox_id: str) -> None:
         """Terminate one session sandbox and clear its active handle."""
-
-    async def suspend_legacy_provider_sandbox(
-        self,
-        *,
-        execution_backend_id: str,
-        provider_handle_json: dict[str, Any],
-    ) -> None:
-        """Pause one legacy raw provider sandbox during rollout."""
-
-    async def terminate_legacy_provider_sandbox(
-        self,
-        *,
-        execution_backend_id: str,
-        provider_handle_json: dict[str, Any],
-    ) -> None:
-        """Terminate one legacy raw provider sandbox during rollout."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +111,7 @@ class PiSessionRunner:
         session_file_text: str | None = None,
     ) -> PiSessionBoundaryResult:
         """Create or resume one sandbox and seed the Pi loop state."""
+        del sandbox_session
         manifest_sdk = prepared.manifest_json.get(
             "harness"
         ) or prepared.manifest_json.get("sdk")
@@ -154,7 +135,6 @@ class PiSessionRunner:
         sandbox_acquisition = await self._create_or_resume_sandbox(
             prepared,
             runtime_environment=runtime_environment,
-            sandbox_session=sandbox_session,
         )
         sandbox = sandbox_acquisition.sandbox
         try:
@@ -273,9 +253,6 @@ class PiSessionRunner:
                     version_runtime_metadata_json=(
                         host_runtime_state.version_runtime_metadata_json
                     ),
-                    sandbox_id=None,
-                    backend_name=None,
-                    execution_backend_id=None,
                 ),
                 pi_turn_state=PiTurnResumeState(
                     pi_loop_state_json=pi_loop_state_json,
@@ -346,9 +323,6 @@ class PiSessionRunner:
                 host_runtime_state=replace(
                     state.host_runtime_state,
                     session_sandbox_id=sandbox_acquisition.session_sandbox_id,
-                    sandbox_id=None,
-                    backend_name=None,
-                    execution_backend_id=None,
                 ),
                 pi_turn_state=replace(
                     state.pi_turn_state,
@@ -373,41 +347,16 @@ class PiSessionRunner:
                 await self._session_sandbox_manager.suspend_session_sandbox(
                     sandbox_session.session_sandbox_id
                 )
-                return
-
-            legacy_execution_backend_id = (
-                _legacy_execution_backend_id_from_sandbox_session(sandbox_session)
-            )
-            legacy_provider_handle_json = _legacy_provider_handle_from_sandbox_session(
-                sandbox_session
-            )
-            if (
-                legacy_execution_backend_id is not None
-                and legacy_provider_handle_json is not None
-            ):
-                await self._session_sandbox_manager.suspend_legacy_provider_sandbox(
-                    execution_backend_id=legacy_execution_backend_id,
-                    provider_handle_json=legacy_provider_handle_json,
-                )
 
     async def _create_or_resume_sandbox(
         self,
         prepared: PreparedSessionExecution,
         *,
         runtime_environment: dict[str, str],
-        sandbox_session: PiSandboxSession | None,
     ) -> SessionSandboxAcquireResult:
         return await self._session_sandbox_manager.acquire_for_prepared_execution(
             prepared,
             runtime_environment=runtime_environment,
-            session_sandbox_id=(
-                None if sandbox_session is None else sandbox_session.session_sandbox_id
-            ),
-            legacy_provider_handle_json=(
-                None
-                if sandbox_session is None
-                else _legacy_provider_handle_from_sandbox_session(sandbox_session)
-            ),
         )
 
     async def _prepare_new_sandbox(
@@ -550,16 +499,16 @@ class PiSessionRunner:
         session_file_text: str | None,
     ) -> SessionSandboxAcquireResult:
         del session_file_text
+        if state.host_runtime_state.session_sandbox_id is None:
+            raise RuntimeError(
+                "Pi host runtime state did not contain session_sandbox_id."
+            )
         return await self._session_sandbox_manager.acquire_existing_session_sandbox(
             session_sandbox_id=state.host_runtime_state.session_sandbox_id,
             session_id=state.session_id,
             message_id=state.message_id,
             attempt=state.attempt,
             runtime_environment=runtime_environment,
-            execution_backend_id=state.host_runtime_state.execution_backend_id,
-            legacy_provider_handle_json=_legacy_provider_handle_from_host_runtime_state(
-                state.host_runtime_state
-            ),
         )
 
     async def _invoke_runner(
@@ -687,34 +636,6 @@ def _step_cache_key(
 
 def _sandbox_path(workspace_root: str, relative_path: PurePosixPath) -> str:
     return str(PurePosixPath(workspace_root).joinpath(relative_path))
-
-
-def _legacy_provider_handle_from_sandbox_session(
-    sandbox_session: PiSandboxSession,
-) -> dict[str, str] | None:
-    if sandbox_session.sandbox_id is None:
-        return None
-    return {
-        "sandbox_id": sandbox_session.sandbox_id,
-        "backend_name": sandbox_session.backend_name or "e2b",
-    }
-
-
-def _legacy_execution_backend_id_from_sandbox_session(
-    sandbox_session: PiSandboxSession,
-) -> str | None:
-    return sandbox_session.execution_backend_id
-
-
-def _legacy_provider_handle_from_host_runtime_state(
-    host_runtime_state: PiHostRuntimeState,
-) -> dict[str, str] | None:
-    if host_runtime_state.sandbox_id is None:
-        return None
-    return {
-        "sandbox_id": host_runtime_state.sandbox_id,
-        "backend_name": host_runtime_state.backend_name or "e2b",
-    }
 
 
 def _tool_cache_key(
