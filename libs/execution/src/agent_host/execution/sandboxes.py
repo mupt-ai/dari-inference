@@ -18,6 +18,14 @@ BUNDLE_ROOT = "/bundle"
 WORKSPACE_ROOT = "/workspace"
 
 
+def build_default_e2b_lifecycle() -> dict[str, str | bool]:
+    """Return the default E2B lifecycle config for explicit pause/reconnect."""
+    return {
+        "on_timeout": "pause",
+        "auto_resume": False,
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class SandboxCommandResult:
     """Result of a command executed inside a sandbox."""
@@ -342,6 +350,7 @@ class E2BRuntimeSandboxProvider:
             Sandbox.create,
             template=self._template,
             timeout=timeout_seconds,
+            lifecycle=build_default_e2b_lifecycle(),
             metadata={
                 **metadata,
                 "session_id": session_id,
