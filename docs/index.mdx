@@ -1,12 +1,12 @@
 ---
 title: "Introduction"
-description: "Publish Python and TypeScript agent bundles to Dari and operate them through durable sessions."
+description: "Publish an agent project to Dari and operate it through durable sessions."
 icon: "flag-checkered"
 ---
 
-Dari is a hosted durable execution platform for long-running agent bundles. Use
-the `dari` CLI to publish an agent, then interact with it through a stable API
-for sessions, messages, and files.
+Dari is a hosted durable execution platform for long-running agents. Use the
+`dari` CLI to publish an agent project, then interact with it through a stable
+API for sessions, messages, and files.
 
 ## What Dari gives you
 
@@ -27,11 +27,12 @@ for sessions, messages, and files.
 
 ## Runtime support
 
-Dari currently supports TypeScript bundles built for the `pi` harness.
+Dari agent projects currently set `harness: pi`. Custom tools can use
+`runtime: typescript` or `runtime: python` in `tools/<name>/tool.yml`.
 
-The public API is provider-neutral. You publish one bundle, create sessions, and
-send typed message parts without switching to provider-specific public
-endpoints.
+The public API is provider-neutral. You publish an agent project, create
+sessions, and send typed message parts without switching to provider-specific
+public endpoints.
 
 ## Core resources
 
@@ -54,7 +55,7 @@ endpoints.
 
 1. Add `dari.yml` to the repo root.
 2. Run `dari deploy` from a local checkout or CI workspace.
-3. The CLI uploads your bundle and normalized manifest payload.
+3. The CLI uploads a source snapshot and normalized manifest payload.
 4. The platform publishes a new agent version.
 5. Create a session from the agent's stable URL.
 6. Send text, file, and image inputs into that session.

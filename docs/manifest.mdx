@@ -1,15 +1,15 @@
 ---
 title: "Manifest Reference"
-description: "Define a publishable managed bundle with `dari.yml`."
+description: "Define a publishable agent project with `dari.yml`."
 icon: "file-code"
 ---
 
-Every publishable bundle declares its root contract in a repo-root manifest
-named `dari.yml`.
+Every publishable agent project declares its root contract in a repo-root
+manifest named `dari.yml`.
 
-`harness` selects the runtime family for the bundle. The bundle root declares
-instructions, the Docker build recipe, and any execution-policy overrides for
-custom tools discovered under `tools/*`.
+`harness` selects the runtime family for the agent project. The project root
+declares instructions, the Docker build recipe, and any execution-policy
+overrides for custom tools discovered under `tools/*`.
 
 ## Example
 
@@ -39,7 +39,7 @@ env:
 ```
 
 <Note>
-The bundle root must also contain `Dockerfile`. Every immediate
+The project root must also contain `Dockerfile`. Every immediate
 `tools/<name>/` directory is treated as a custom tool and must contain a valid
 `tool.yml`.
 </Note>
@@ -57,7 +57,7 @@ The bundle root must also contain `Dockerfile`. Every immediate
 
 | Section | Description |
 | --- | --- |
-| `runtime` | Docker build recipe reference for the bundle |
+| `runtime` | Docker build recipe reference for the agent project |
 | `tools` | Built-in tool declarations and execution-policy overrides for discovered custom tools |
 | `secrets` | Platform-managed secret names to inject at runtime |
 | `env` | Non-secret environment variables |
@@ -66,8 +66,8 @@ The bundle root must also contain `Dockerfile`. Every immediate
 
 ### `harness`
 
-`harness` selects the runtime family for the bundle. Dari currently supports
-only `pi`, which is a TypeScript-oriented runtime surface.
+`harness` selects the runtime family for the agent project. Dari currently
+supports only `pi` as the public harness value.
 
 ### `tools`
 
@@ -80,6 +80,9 @@ serve two purposes:
 
 Discovered custom tools that are not listed in the root manifest still exist and
 default to client-executed behavior.
+
+Each custom tool declares its own `runtime` in `tools/<name>/tool.yml`.
+Supported values are `typescript` and `python`.
 
 Example custom tool manifest:
 
@@ -96,7 +99,8 @@ timeout_seconds: 20
 ### `runtime`
 
 `runtime` currently contains only `dockerfile`, and it must be exactly
-`Dockerfile`. The Dockerfile defines the build-time environment for the bundle.
+`Dockerfile`. The Dockerfile defines the build-time environment for the agent
+project.
 
 ### `secrets`
 
@@ -109,7 +113,7 @@ Use `env` for non-secret runtime configuration that should be available to the r
 ## Recommendations
 
 - Keep the manifest minimal and explicit
-- Put only bundle-level configuration in the root manifest
+- Put only agent-project-level configuration in the root manifest
 - Keep executable metadata in `tools/<name>/tool.yml`
 - Treat `secrets` as references to platform-managed values
 - Publish a new version for source changes instead of mutating a running session
