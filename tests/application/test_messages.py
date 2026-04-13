@@ -253,7 +253,7 @@ async def test_processing_persists_ordered_session_and_message_events() -> None:
             ),
         ),
     )
-    message_events = await service.list_message_events(
+    message_snapshot = await service.get_message_event_snapshot(
         session,
         session_id="sess_123",
         message_id=response.id,
@@ -267,14 +267,15 @@ async def test_processing_persists_ordered_session_and_message_events() -> None:
     session_record = await session.get(Session, "sess_123")
 
     assert response.status == MessageStatus.COMPLETED
-    assert [event.event_id for event in message_events] == [
+    assert message_snapshot.status is MessageStatus.COMPLETED
+    assert [event.event_id for event in message_snapshot.events] == [
         "evt_3",
         "evt_4",
         "evt_5",
         "evt_6",
         "evt_7",
     ]
-    assert [event.event_type for event in message_events] == [
+    assert [event.event_type for event in message_snapshot.events] == [
         "message.status",
         "message.status",
         "message.log.delta",
@@ -294,6 +295,63 @@ async def test_processing_persists_ordered_session_and_message_events() -> None:
     assert session_record is not None
     assert session_record.status == SessionStatus.IDLE.value
     assert session_record.last_message_status == MessageStatus.COMPLETED.value
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_append_processing_events_persists_non_terminal_events() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = MessageService()
+
+    created = await service.send_session_events(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        events=[UserMessageEventRequest(content=[{"type": "text", "text": "hello"}])],
+    )
+    message_id = created[0].message_id
+    assert message_id is not None
+
+    await service.start_next_queued_message(
+        session,
+        session_id="sess_123",
+    )
+    appended = await service.append_processing_events(
+        session,
+        session_id="sess_123",
+        message_id=message_id,
+        events=(
+            MessageEventSpec(
+                event_type="assistant.turn.start",
+                data={},
+            ),
+            MessageEventSpec(
+                event_type="tool.call.prepared",
+                data={"tool_call_id": "tool_1", "tool_name": "read"},
+            ),
+        ),
+    )
+
+    assert [event.event_type for event in appended] == [
+        "assistant.turn.start",
+        "tool.call.prepared",
+    ]
+
+    message_snapshot = await service.get_message_event_snapshot(
+        session,
+        session_id="sess_123",
+        message_id=message_id,
+        principal_id="org_123",
+    )
+    assert [event.event_type for event in message_snapshot.events] == [
+        "message.status",
+        "message.status",
+        "assistant.turn.start",
+        "tool.call.prepared",
+    ]
 
     await session.close()
     await engine.dispose()

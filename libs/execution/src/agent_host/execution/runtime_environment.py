@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from collections.abc import Mapping
-from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from google.cloud import kms
@@ -16,16 +14,8 @@ from agent_host.application import (
     CredentialCipher,
     RuntimeEnvironmentResolutionError,
 )
-from agent_host.contracts import AgentManifest, MessageResponse
+from agent_host.contracts import AgentManifest
 from agent_host.db import OrganizationCredential, Session, Version
-
-
-@dataclass(frozen=True, slots=True)
-class ExecutionContext:
-    """Message plus prepared runtime environment."""
-
-    message: MessageResponse
-    environment: Mapping[str, str]
 
 
 class InsecureTestCredentialCipher:

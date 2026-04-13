@@ -7,6 +7,7 @@ from tests.helpers import (
     build_manifest_payload,
     build_test_client,
     create_ready_source_snapshot,
+    ensure_test_execution_backend,
     install_test_supabase_user,
 )
 
@@ -157,7 +158,6 @@ def test_non_admin_members_cannot_manage_credentials() -> None:
 
 def test_sync_message_fails_when_manifest_declares_missing_credential() -> None:
     archive_bytes = build_archive_bytes(
-        harness="openai-agents",
         secrets=["OPENAI_API_KEY"],
     )
 
@@ -182,16 +182,20 @@ def test_sync_message_fails_when_manifest_declares_missing_credential() -> None:
             archive_bytes=archive_bytes,
             api_key=managed_key,
         )
+        execution_backend_id = ensure_test_execution_backend(
+            client.app,
+            api_key=managed_key,
+        )
         agent = client.post(
             "/v1/agents",
             headers=_auth_headers(managed_key),
             json={
                 "name": "support-agent",
                 "manifest": build_manifest_payload(
-                    harness="openai-agents",
                     secrets=["OPENAI_API_KEY"],
                 ),
                 "source_snapshot_id": source_snapshot_id,
+                "execution_backend_id": execution_backend_id,
             },
         ).json()
         session = client.post(
@@ -218,7 +222,6 @@ def test_sync_message_fails_when_manifest_declares_missing_credential() -> None:
 
 def test_sync_message_uses_stored_credentials_and_updates_last_used_at() -> None:
     archive_bytes = build_archive_bytes(
-        harness="openai-agents",
         env={"APP_ENV": "test"},
         secrets=["OPENAI_API_KEY"],
     )
@@ -252,17 +255,21 @@ def test_sync_message_uses_stored_credentials_and_updates_last_used_at() -> None
             archive_bytes=archive_bytes,
             api_key=managed_key,
         )
+        execution_backend_id = ensure_test_execution_backend(
+            client.app,
+            api_key=managed_key,
+        )
         agent = client.post(
             "/v1/agents",
             headers=_auth_headers(managed_key),
             json={
                 "name": "support-agent",
                 "manifest": build_manifest_payload(
-                    harness="openai-agents",
                     env={"APP_ENV": "test"},
                     secrets=["OPENAI_API_KEY"],
                 ),
                 "source_snapshot_id": source_snapshot_id,
+                "execution_backend_id": execution_backend_id,
             },
         ).json()
         session = client.post(

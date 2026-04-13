@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import UTC, datetime
 import hashlib
 import json
@@ -47,16 +46,6 @@ class ExecutionBackendControlPlane(Protocol):
         provider: ExecutionBackendProvider,
     ) -> None:
         """Validate that a stored backend can be selected for publish."""
-
-
-@dataclass(frozen=True, slots=True)
-class StoredExecutionBackend:
-    """Decrypted execution backend config for runtime use."""
-
-    id: str
-    provider: ExecutionBackendProvider
-    status: ExecutionBackendStatus
-    config_json: dict[str, object]
 
 
 class ExecutionBackendService:
@@ -187,46 +176,6 @@ class ExecutionBackendService:
             record.updated_by_user_id = user_id
             await session.commit()
         return self._build_summary(record)
-
-    async def get_runtime_backend(
-        self,
-        session: AsyncSession,
-        execution_backend_id: str,
-    ) -> StoredExecutionBackend:
-        """Resolve a backend for internal runtime use, including soft-deleted rows."""
-        record = await session.get(ExecutionBackend, execution_backend_id)
-        if record is None:
-            raise ExecutionBackendNotFoundError(
-                f"Unknown execution backend {execution_backend_id!r}."
-            )
-        if record.status is not ExecutionBackendStatus.READY:
-            raise ExecutionBackendNotFoundError(
-                f"Execution backend {execution_backend_id!r} is not ready."
-            )
-
-        now = datetime.now(tz=UTC)
-        record.last_used_at = now
-        await session.commit()
-        plaintext = await self._cipher.decrypt(
-            record.ciphertext,
-            key_name=record.kms_key_name,
-        )
-        try:
-            config_json = json.loads(plaintext)
-        except json.JSONDecodeError as exc:
-            raise RuntimeError(
-                f"Execution backend {execution_backend_id!r} stored invalid config."
-            ) from exc
-        if not isinstance(config_json, dict):
-            raise RuntimeError(
-                f"Execution backend {execution_backend_id!r} stored non-object config."
-            )
-        return StoredExecutionBackend(
-            id=record.id,
-            provider=record.provider,
-            status=record.status,
-            config_json=config_json,
-        )
 
     @staticmethod
     async def _require_admin_membership(

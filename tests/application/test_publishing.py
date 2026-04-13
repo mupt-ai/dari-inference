@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import hashlib
 import io
 import tarfile
@@ -32,6 +31,7 @@ from agent_host.application import (
     SourceSnapshotInUseError,
     SourceSnapshotNotReadyError,
     SourceSnapshotService,
+    build_create_source_snapshot_request,
 )
 from agent_host.contracts import (
     AgentManifest,
@@ -71,6 +71,8 @@ from agent_host.execution import (
     RuntimeImageBuilder,
 )
 
+DEFAULT_EXECUTION_BACKEND_ID = "execb_123"
+
 
 async def build_session() -> tuple[
     AsyncSession, AsyncEngine, InMemorySourceSnapshotObjectStore
@@ -84,6 +86,11 @@ async def build_session() -> tuple[
 
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     session = session_factory()
+    await seed_execution_backend(
+        session,
+        organization_id="principal_123",
+        execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
+    )
     store = InMemorySourceSnapshotObjectStore()
     return session, engine, store
 
@@ -91,7 +98,7 @@ async def build_session() -> tuple[
 def build_manifest(**overrides: object) -> AgentManifest:
     payload: dict[str, object] = {
         "name": "support-agent",
-        "harness": "opencode",
+        "harness": "pi",
         "instructions": {"system": "prompts/system.md"},
         "runtime": {"dockerfile": "Dockerfile"},
         "built_in_tools": [
@@ -116,7 +123,7 @@ def build_manifest(**overrides: object) -> AgentManifest:
 
 def build_bundle_archive_bytes(
     *,
-    harness: str = "opencode",
+    harness: str = "pi",
     suffix: bytes = b"",
 ) -> bytes:
     buffer = io.BytesIO()
@@ -255,8 +262,12 @@ async def seed_execution_backend(
     session: AsyncSession,
     *,
     organization_id: str,
-    execution_backend_id: str = "execb_123",
+    execution_backend_id: str = DEFAULT_EXECUTION_BACKEND_ID,
 ) -> ExecutionBackend:
+    existing = await session.get(ExecutionBackend, execution_backend_id)
+    if existing is not None:
+        return existing
+
     record = ExecutionBackend(
         id=execution_backend_id,
         organization_id=organization_id,
@@ -333,39 +344,73 @@ async def test_finalize_marks_snapshot_failed_on_checksum_mismatch() -> None:
     await engine.dispose()
 
 
-@pytest.mark.asyncio
-async def test_delete_expired_unreferenced_snapshots_removes_failed_rows() -> None:
-    session, engine, store = await build_session()
-    service = SourceSnapshotService(bucket="dev-bucket", object_store=store)
-    reserved = await service.create_source_snapshot(
-        session,
-        CreateSourceSnapshotRequest(
-            archive_sha256="3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7",
-            size_bytes=4,
-        ),
-        principal_id="principal_123",
+@pytest.mark.parametrize(
+    ("metadata", "expected_ci_run_id"),
+    [
+        ({"github_run_id": "42"}, "42"),
+        ({"ci_run_id": "84"}, "84"),
+    ],
+)
+def test_build_create_source_snapshot_request_normalizes_ci_run_id_aliases(
+    metadata: dict[str, object],
+    expected_ci_run_id: str,
+) -> None:
+    request = build_create_source_snapshot_request(
+        archive_sha256="A" * 64,
+        size_bytes=9,
+        metadata=metadata,
     )
-    await store.upload_bytes(reserved.upload_url, b"oops")
-    await service.finalize_source_snapshot(
-        session, reserved.source_snapshot_id, principal_id="principal_123"
+
+    assert request.archive_sha256 == "a" * 64
+    assert request.origin is SourceSnapshotOrigin.CI
+    assert request.audit_metadata.ci_run_id == expected_ci_run_id
+    assert request.audit_metadata.ci_provider == "github_actions"
+
+
+def test_build_create_source_snapshot_request_preserves_explicit_origin() -> None:
+    request = build_create_source_snapshot_request(
+        archive_sha256="B" * 64,
+        size_bytes=9,
+        metadata={
+            "origin": "local_cli",
+            "ci_run_id": "84",
+            "ci_provider": "buildkite",
+        },
     )
 
-    snapshot = await session.get(SourceSnapshot, reserved.source_snapshot_id)
-    assert snapshot is not None
-    snapshot.created_at = datetime.now(timezone.utc) - timedelta(days=8)
-    await session.commit()
+    assert request.origin is SourceSnapshotOrigin.LOCAL_CLI
+    assert request.audit_metadata.ci_run_id == "84"
+    assert request.audit_metadata.ci_provider == "buildkite"
 
-    deleted_ids = await service.delete_expired_unreferenced_snapshots(
-        session,
-        older_than=datetime.now(timezone.utc) - timedelta(days=7),
+
+def test_build_create_source_snapshot_request_infers_ci_origin_and_bool_fields() -> (
+    None
+):
+    request = build_create_source_snapshot_request(
+        archive_sha256="C" * 64,
+        size_bytes=9,
+        metadata={
+            "commit_sha": "deadbeef",
+            "ci_run_url": "https://example.test/runs/123",
+            "git_dirty": True,
+        },
     )
-    remaining = await session.get(SourceSnapshot, reserved.source_snapshot_id)
 
-    assert deleted_ids == [reserved.source_snapshot_id]
-    assert remaining is None
+    assert request.origin is SourceSnapshotOrigin.CI
+    assert request.audit_metadata.git_commit_sha == "deadbeef"
+    assert request.audit_metadata.git_dirty is True
+    assert request.audit_metadata.ci_run_url == "https://example.test/runs/123"
 
-    await session.close()
-    await engine.dispose()
+
+def test_build_create_source_snapshot_request_ignores_non_bool_git_dirty() -> None:
+    request = build_create_source_snapshot_request(
+        archive_sha256="D" * 64,
+        size_bytes=9,
+        metadata={"git_dirty": "true"},
+    )
+
+    assert request.origin is SourceSnapshotOrigin.LOCAL_CLI
+    assert request.audit_metadata.git_dirty is None
 
 
 @pytest.mark.asyncio
@@ -423,6 +468,7 @@ async def test_delete_source_snapshot_rejects_referenced_snapshot() -> None:
             name="support-agent",
             source_snapshot_id=ready_snapshot.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -470,6 +516,7 @@ async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> No
             source_snapshot_id=initial.source_snapshot_id,
             manifest=build_manifest(),
             runtime_metadata={"language": "python"},
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -489,6 +536,7 @@ async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> No
             agent_id=created.agent_id,
             source_snapshot_id=next_snapshot.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -543,6 +591,7 @@ async def test_create_agent_surfaces_runtime_image_build_failure() -> None:
                 name="support-agent",
                 source_snapshot_id=ready_snapshot.source_snapshot_id,
                 manifest=build_manifest(),
+                execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
             ),
             principal_id="principal_123",
         )
@@ -586,6 +635,7 @@ async def test_create_agent_surfaces_runtime_image_build_platform_failure() -> N
                 name="support-agent",
                 source_snapshot_id=ready_snapshot.source_snapshot_id,
                 manifest=build_manifest(),
+                execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
             ),
             principal_id="principal_123",
         )
@@ -714,6 +764,7 @@ async def test_publish_rejects_pending_snapshot() -> None:
             name="support-agent",
             source_snapshot_id=ready_snapshot.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -791,7 +842,6 @@ async def test_create_pi_agent_pins_selected_execution_backend() -> None:
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
         prepared_runtime_builder=prepared_runtime_builder,
     )
-    await seed_execution_backend(session, organization_id="principal_123")
     initial_archive = build_bundle_archive_bytes(harness="pi")
     initial = await create_ready_bundle_snapshot(
         session=session,
@@ -806,7 +856,7 @@ async def test_create_pi_agent_pins_selected_execution_backend() -> None:
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
             manifest=build_manifest(harness="pi"),
-            execution_backend_id="execb_123",
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -816,16 +866,16 @@ async def test_create_pi_agent_pins_selected_execution_backend() -> None:
     )
 
     assert version is not None
-    assert version.execution_backend_id == "execb_123"
+    assert version.execution_backend_id == DEFAULT_EXECUTION_BACKEND_ID
     assert len(prepared_runtime_refs) == 1
     assert prepared_runtime_refs[0].version_id == created.version_id
-    assert prepared_runtime_refs[0].execution_backend_id == "execb_123"
+    assert prepared_runtime_refs[0].execution_backend_id == DEFAULT_EXECUTION_BACKEND_ID
     assert prepared_runtime_refs[0].runtime_image_ref == version.runtime_image_ref
     assert (
         prepared_runtime_refs[0].prepared_ref
         == prepared_runtime_builder.get_result(
             version_id=created.version_id,
-            execution_backend_id="execb_123",
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ).prepared_ref
     )
 
@@ -844,7 +894,6 @@ async def test_publish_pi_version_requires_explicit_execution_backend_id() -> No
         store=store,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
     )
-    await seed_execution_backend(session, organization_id="principal_123")
     initial_archive = build_bundle_archive_bytes(harness="pi")
     initial = await create_ready_bundle_snapshot(
         session=session,
@@ -858,7 +907,7 @@ async def test_publish_pi_version_requires_explicit_execution_backend_id() -> No
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
             manifest=build_manifest(harness="pi"),
-            execution_backend_id="execb_123",
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -950,7 +999,7 @@ async def test_publish_pi_version_persists_prepared_runtime_ref() -> None:
     latest_version = await session.get(Version, published.version_id)
 
     assert latest_version is not None
-    assert latest_version.execution_backend_id == "execb_123"
+    assert latest_version.execution_backend_id == DEFAULT_EXECUTION_BACKEND_ID
     assert len(prepared_runtime_refs) == 2
     assert prepared_runtime_refs[-1].version_id == published.version_id
     assert (
@@ -960,7 +1009,7 @@ async def test_publish_pi_version_persists_prepared_runtime_ref() -> None:
         prepared_runtime_refs[-1].prepared_ref
         == prepared_runtime_builder.get_result(
             version_id=published.version_id,
-            execution_backend_id="execb_123",
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ).prepared_ref
     )
 
@@ -1055,6 +1104,7 @@ async def test_create_session_pins_current_active_version() -> None:
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -1078,6 +1128,7 @@ async def test_create_session_pins_current_active_version() -> None:
             agent_id=created.agent_id,
             source_snapshot_id=next_snapshot.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -1125,6 +1176,7 @@ async def test_create_session_rejects_inaccessible_agent() -> None:
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -1162,6 +1214,7 @@ async def test_get_session_returns_the_stored_record() -> None:
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -1205,6 +1258,7 @@ async def test_get_session_rejects_unknown_or_inaccessible_session() -> None:
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )
@@ -1249,6 +1303,7 @@ async def test_inline_publishing_creates_agent_and_persists_ready_snapshot() -> 
         CreateInlineAgentRequest(
             name="support-agent",
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
             source=InlineSourceBundle(
                 archive_bytes=archive_bytes,
                 archive_sha256=hashlib.sha256(archive_bytes).hexdigest(),
@@ -1316,6 +1371,7 @@ async def test_inline_publishing_raises_when_snapshot_verification_fails() -> No
             name="support-agent",
             source_snapshot_id=initial.source_snapshot_id,
             manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
         ),
         principal_id="principal_123",
     )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -10,13 +11,22 @@ from temporalio.client import Client
 from temporalio.exceptions import WorkflowAlreadyStartedError
 
 from agent_host.application import (
+    MessageEventSpec,
     MessageProcessingResult,
     MessageService,
     SESSION_WORKFLOW_NAME,
     SESSION_WORKFLOW_WAKE_SIGNAL,
 )
-from agent_host.contracts import SessionWorkflowInput, SessionWorkflowWakeSignal
-from agent_host.execution import VersionedMessageProcessor, connect_temporal_client
+from agent_host.contracts import (
+    AgentManifest,
+    SessionWorkflowInput,
+    SessionWorkflowWakeSignal,
+)
+from agent_host.db import Session, Version
+from agent_host.execution import (
+    SessionRuntimeEnvironmentResolver,
+    connect_temporal_client,
+)
 from app.settings import Settings
 
 
@@ -149,7 +159,7 @@ def build_in_memory_session_signal_handler(
     *,
     session_factory: async_sessionmaker[AsyncSession],
     message_service: MessageService,
-    processor: VersionedMessageProcessor,
+    runtime_environment_resolver: SessionRuntimeEnvironmentResolver,
 ) -> Callable[[str, str, object], Awaitable[None]]:
     """Build the test-only in-memory session workflow signal handler."""
 
@@ -172,7 +182,12 @@ def build_in_memory_session_signal_handler(
                 return
 
             try:
-                result = await processor(message)
+                result = await _process_in_memory_pi_message(
+                    session_factory,
+                    session_id=session_id,
+                    message=message,
+                    runtime_environment_resolver=runtime_environment_resolver,
+                )
             except Exception as exc:  # pragma: no cover - defensive fallback
                 result = MessageProcessingResult(
                     status="failed",
@@ -188,3 +203,70 @@ def build_in_memory_session_signal_handler(
                 )
 
     return handle_signal
+
+
+async def _process_in_memory_pi_message(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    session_id: str,
+    message,
+    runtime_environment_resolver: SessionRuntimeEnvironmentResolver,
+) -> MessageProcessingResult:
+    manifest = await _load_session_manifest(session_factory, session_id)
+    if manifest.sdk != "pi":
+        return MessageProcessingResult(
+            status="failed",
+            output={"error": {"message": "Only sdk 'pi' is supported."}},
+        )
+
+    try:
+        await runtime_environment_resolver.build_for_session(session_id)
+    except Exception as exc:
+        return MessageProcessingResult(
+            status="failed",
+            output={"error": {"message": str(exc)}},
+        )
+
+    response_text = f"Pi response: {_first_text_part(message.parts)}"
+    return MessageProcessingResult(
+        status="completed",
+        output={"parts": [{"type": "text", "text": response_text}]},
+        events=(
+            MessageEventSpec(
+                event_type="message.log.delta",
+                data={
+                    "stream": "stdout",
+                    "chunk": "Pi test runtime processed the text input.\n",
+                },
+            ),
+            MessageEventSpec(
+                event_type="message.output.delta",
+                data={"type": "text_delta", "text": response_text},
+            ),
+        ),
+    )
+
+
+async def _load_session_manifest(
+    session_factory: async_sessionmaker[AsyncSession],
+    session_id: str,
+) -> AgentManifest:
+    async with session_factory() as session:
+        session_record = await session.get(Session, session_id)
+        if session_record is None:
+            raise RuntimeError(f"Unknown session {session_id!r}.")
+        version = await session.get(Version, session_record.version_id)
+        if version is None:
+            raise RuntimeError(
+                f"Session {session_id!r} is pinned to a missing version."
+            )
+    return AgentManifest.from_stored_object(version.manifest_json)
+
+
+def _first_text_part(parts: list[dict[str, Any]]) -> str:
+    for part in parts:
+        if part.get("type") == "text":
+            text = part.get("text")
+            if isinstance(text, str) and text.strip():
+                return text
+    return "No text provided."

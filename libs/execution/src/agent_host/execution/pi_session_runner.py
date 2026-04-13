@@ -8,13 +8,15 @@ import json
 import shlex
 import tarfile
 from contextlib import suppress
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
 from agent_host.contracts import (
+    PiHostRuntimeState,
     PiSandboxSession,
     PiSessionExecutionState,
+    PiTurnResumeState,
     PiToolExecutionRequest,
     PreparedSessionExecution,
     SessionTurnEvent,
@@ -38,6 +40,7 @@ _PI_STEP_CACHE_DIR = _DARI_DIR / "pi-step-results"
 _PI_TOOL_CACHE_DIR = _DARI_DIR / "pi-tool-results"
 _PI_RUNTIME_ARCHIVE = _DARI_DIR / "pi-runtime.tar.gz"
 _PI_RUNTIME_CONFIG = _PI_RESOURCE_DIR / "runtime-config.json"
+_PI_SESSION_FILE = _DARI_DIR / "pi-session.jsonl"
 
 
 class SandboxProviderFactory(Protocol):
@@ -45,6 +48,16 @@ class SandboxProviderFactory(Protocol):
 
     async def get_provider(self, execution_backend_id: str) -> RuntimeSandboxProvider:
         """Return a runtime sandbox provider for one execution backend."""
+
+
+@dataclass(frozen=True, slots=True)
+class PiSessionBoundaryResult:
+    """One runner boundary plus durable session-file contents."""
+
+    state: PiSessionExecutionState
+    session_file_text: str | None
+    events: tuple[SessionTurnEvent, ...] = ()
+    provider_request_payload: object | None = None
 
 
 class PiSessionRunner:
@@ -72,7 +85,8 @@ class PiSessionRunner:
         self,
         prepared: PreparedSessionExecution,
         sandbox_session: PiSandboxSession | None = None,
-    ) -> PiSessionExecutionState:
+        session_file_text: str | None = None,
+    ) -> PiSessionBoundaryResult:
         """Create or resume one sandbox and seed the Pi loop state."""
         manifest_sdk = prepared.manifest_json.get(
             "harness"
@@ -96,12 +110,18 @@ class PiSessionRunner:
             prompt = _render_prompt(prepared.message_parts)
             payload = await self._invoke_runner(
                 sandbox,
-                {
-                    "command": "initialize_session_loop",
-                    "cwd": sandbox.workspace_root,
-                    "agentDir": _sandbox_path(sandbox.workspace_root, _PI_AGENT_DIR),
-                    "prompt": prompt,
-                },
+                _with_session_file_text(
+                    {
+                        "command": "initialize_session_loop",
+                        "cwd": sandbox.workspace_root,
+                        "agentDir": _sandbox_path(
+                            sandbox.workspace_root,
+                            _PI_AGENT_DIR,
+                        ),
+                        "prompt": prompt,
+                    },
+                    session_file_text=session_file_text,
+                ),
                 runtime_environment=runtime_environment,
             )
         except Exception:
@@ -109,99 +129,142 @@ class PiSessionRunner:
                 await sandbox.close()
             raise
         state_json = _require_object(payload, "state")
-        return PiSessionExecutionState(
-            session_id=prepared.session_id,
-            message_id=prepared.message_id,
-            attempt=prepared.attempt,
-            sandbox_id=sandbox.sandbox_id,
-            sandbox_backend_name=sandbox.backend_name,
-            execution_backend_id=prepared.execution_backend_id,
-            loop_state_json=state_json,
-            next_command_json={"type": "prepare_prompt"},
+        return PiSessionBoundaryResult(
+            state=PiSessionExecutionState(
+                session_id=prepared.session_id,
+                message_id=prepared.message_id,
+                attempt=prepared.attempt,
+                host_runtime_state=PiHostRuntimeState(
+                    sandbox_id=sandbox.sandbox_id,
+                    sandbox_backend_name=sandbox.backend_name,
+                    execution_backend_id=prepared.execution_backend_id,
+                    version_runtime_metadata_json=(
+                        prepared.version_runtime_metadata_json
+                    ),
+                ),
+                pi_turn_state=PiTurnResumeState(
+                    pi_loop_state_json=state_json,
+                    pi_next_command_json={"type": "prepare_prompt"},
+                ),
+            ),
+            session_file_text=_maybe_require_string(payload, "sessionFileText"),
         )
 
     async def run_step(
         self,
         state: PiSessionExecutionState,
-    ) -> PiSessionExecutionState:
+        session_file_text: str | None = None,
+    ) -> PiSessionBoundaryResult:
         """Run one non-tool Pi step in the sandboxed Node runtime."""
-        sandbox = await self._connect_sandbox(
-            state.sandbox_id,
-            execution_backend_id=state.execution_backend_id,
-        )
         runtime_environment = (
             await self._runtime_environment_resolver.build_for_session(state.session_id)
+        )
+        sandbox = await self._connect_or_recreate_sandbox(
+            state,
+            runtime_environment=runtime_environment,
+            session_file_text=session_file_text,
         )
         payload = await self._load_or_run_step(
             sandbox,
             state=state,
             runtime_environment=runtime_environment,
+            session_file_text=session_file_text,
         )
         result = _require_object(payload, "result")
-        loop_state_json = _require_object(result, "state")
+        pi_loop_state_json = _require_object(result, "state")
         next_action = _require_string(result, "nextAction")
         tool_requests = tuple(
             _build_tool_request(item)
             for item in _require_list(result.get("toolExecutionRequests"))
         )
-        terminal_result = _maybe_build_terminal_result(loop_state_json, result)
+        terminal_turn_result = _maybe_build_terminal_result(pi_loop_state_json, result)
 
-        pending_tool_requests = state.pending_tool_requests
+        pi_turn_state = state.pi_turn_state
+        host_runtime_state = state.host_runtime_state
+        pending_tool_execution_requests = pi_turn_state.pending_tool_execution_requests
         if tool_requests:
-            pending_tool_requests = tool_requests
+            pending_tool_execution_requests = tool_requests
         elif next_action != "complete_tool_call":
-            pending_tool_requests = ()
+            pending_tool_execution_requests = ()
 
-        return PiSessionExecutionState(
-            session_id=state.session_id,
-            message_id=state.message_id,
-            attempt=state.attempt,
-            sandbox_id=state.sandbox_id,
-            sandbox_backend_name=state.sandbox_backend_name,
-            execution_backend_id=state.execution_backend_id,
-            loop_state_json=loop_state_json,
-            next_command_json={"type": next_action},
-            pending_tool_requests=pending_tool_requests,
-            terminal_result=terminal_result,
+        return PiSessionBoundaryResult(
+            state=PiSessionExecutionState(
+                session_id=state.session_id,
+                message_id=state.message_id,
+                attempt=state.attempt,
+                host_runtime_state=PiHostRuntimeState(
+                    sandbox_id=sandbox.sandbox_id,
+                    sandbox_backend_name=sandbox.backend_name,
+                    execution_backend_id=host_runtime_state.execution_backend_id,
+                    version_runtime_metadata_json=(
+                        host_runtime_state.version_runtime_metadata_json
+                    ),
+                ),
+                pi_turn_state=PiTurnResumeState(
+                    pi_loop_state_json=pi_loop_state_json,
+                    pi_next_command_json={"type": next_action},
+                    pending_tool_execution_requests=pending_tool_execution_requests,
+                ),
+                terminal_turn_result=terminal_turn_result,
+            ),
+            session_file_text=_maybe_require_string(payload, "sessionFileText"),
+            events=_build_boundary_events(result, tool_requests),
+            provider_request_payload=result.get("providerRequestPayload"),
         )
 
     async def execute_tool_call(
         self,
         state: PiSessionExecutionState,
-    ) -> PiSessionExecutionState:
+        session_file_text: str | None = None,
+    ) -> PiSessionBoundaryResult:
         """Execute exactly one prepared Pi tool call in the sandbox."""
-        if state.terminal_result is not None:
+        if state.terminal_turn_result is not None:
             raise RuntimeError(
                 "Cannot execute a Pi tool call after terminal completion."
             )
-        if not state.pending_tool_requests:
+        if not state.pi_turn_state.pending_tool_execution_requests:
             raise RuntimeError("No pending Pi tool request is available to execute.")
 
-        sandbox = await self._connect_sandbox(
-            state.sandbox_id,
-            execution_backend_id=state.execution_backend_id,
-        )
         runtime_environment = (
             await self._runtime_environment_resolver.build_for_session(state.session_id)
         )
-        tool_request = state.pending_tool_requests[0]
+        sandbox = await self._connect_or_recreate_sandbox(
+            state,
+            runtime_environment=runtime_environment,
+            session_file_text=session_file_text,
+        )
+        tool_request = state.pi_turn_state.pending_tool_execution_requests[0]
         payload = await self._load_or_run_tool_call(
             sandbox,
             state=state,
             tool_request=tool_request,
             runtime_environment=runtime_environment,
+            session_file_text=session_file_text,
         )
         result = _require_object(payload, "result")
         is_error = _require_bool(payload, "isError")
-        return replace(
-            state,
-            next_command_json={
-                "type": "complete_tool_call",
-                "toolCallId": tool_request.tool_call_id,
-                "result": result,
-                "isError": is_error,
-            },
-            pending_tool_requests=state.pending_tool_requests[1:],
+        return PiSessionBoundaryResult(
+            state=replace(
+                state,
+                host_runtime_state=replace(
+                    state.host_runtime_state,
+                    sandbox_id=sandbox.sandbox_id,
+                    sandbox_backend_name=sandbox.backend_name,
+                ),
+                pi_turn_state=replace(
+                    state.pi_turn_state,
+                    pi_next_command_json={
+                        "type": "complete_tool_call",
+                        "toolCallId": tool_request.tool_call_id,
+                        "result": result,
+                        "isError": is_error,
+                    },
+                    pending_tool_execution_requests=(
+                        state.pi_turn_state.pending_tool_execution_requests[1:]
+                    ),
+                ),
+            ),
+            session_file_text=_maybe_require_string(payload, "sessionFileText"),
         )
 
     async def close_execution(self, sandbox_session: PiSandboxSession) -> None:
@@ -220,7 +283,9 @@ class PiSessionRunner:
         runtime_environment: dict[str, str],
         sandbox_session: PiSandboxSession | None,
     ) -> RuntimeSandbox:
-        managed_runtime = parse_managed_runtime_config(prepared.runtime_metadata_json)
+        managed_runtime = parse_managed_runtime_config(
+            prepared.version_runtime_metadata_json
+        )
         if managed_runtime.execution_backend != "sandbox":
             raise RuntimeError(
                 "Managed Pi runtime currently requires runtime_metadata.agent_host.execution_backend to be 'sandbox'."
@@ -308,10 +373,11 @@ class PiSessionRunner:
         *,
         state: PiSessionExecutionState,
         runtime_environment: dict[str, str],
+        session_file_text: str | None,
     ) -> dict[str, object]:
         cache_path = _sandbox_path(
             sandbox.workspace_root,
-            _PI_STEP_CACHE_DIR / f"{_step_cache_key(state)}.json",
+            _PI_STEP_CACHE_DIR / f"{_step_cache_key(state, session_file_text)}.json",
         )
         cached_payload = await _read_json_cache(sandbox, cache_path)
         if cached_payload is not None:
@@ -319,14 +385,20 @@ class PiSessionRunner:
 
         payload = await self._invoke_runner(
             sandbox,
-            cast_payload(
-                {
-                    "command": "step_session_loop",
-                    "cwd": sandbox.workspace_root,
-                    "agentDir": _sandbox_path(sandbox.workspace_root, _PI_AGENT_DIR),
-                    "state": state.loop_state_json,
-                    "stepCommand": state.next_command_json,
-                }
+            _with_session_file_text(
+                cast_payload(
+                    {
+                        "command": "step_session_loop",
+                        "cwd": sandbox.workspace_root,
+                        "agentDir": _sandbox_path(
+                            sandbox.workspace_root,
+                            _PI_AGENT_DIR,
+                        ),
+                        "state": state.pi_turn_state.pi_loop_state_json,
+                        "stepCommand": state.pi_turn_state.pi_next_command_json,
+                    }
+                ),
+                session_file_text=session_file_text,
             ),
             runtime_environment=runtime_environment,
         )
@@ -340,10 +412,12 @@ class PiSessionRunner:
         state: PiSessionExecutionState,
         tool_request: PiToolExecutionRequest,
         runtime_environment: dict[str, str],
+        session_file_text: str | None,
     ) -> dict[str, object]:
         cache_path = _sandbox_path(
             sandbox.workspace_root,
-            _PI_TOOL_CACHE_DIR / f"{_tool_cache_key(state, tool_request)}.json",
+            _PI_TOOL_CACHE_DIR
+            / f"{_tool_cache_key(state, tool_request, session_file_text)}.json",
         )
         cached_payload = await _read_json_cache(sandbox, cache_path)
         if cached_payload is not None:
@@ -351,23 +425,75 @@ class PiSessionRunner:
 
         payload = await self._invoke_runner(
             sandbox,
-            cast_payload(
-                {
-                    "command": "execute_tool_call",
-                    "cwd": sandbox.workspace_root,
-                    "agentDir": _sandbox_path(sandbox.workspace_root, _PI_AGENT_DIR),
-                    "toolRequest": {
-                        "toolCallId": tool_request.tool_call_id,
-                        "toolName": tool_request.tool_name,
-                        "rawArguments": tool_request.raw_arguments,
-                        "args": tool_request.args,
-                    },
-                }
+            _with_session_file_text(
+                cast_payload(
+                    {
+                        "command": "execute_tool_call",
+                        "cwd": sandbox.workspace_root,
+                        "agentDir": _sandbox_path(
+                            sandbox.workspace_root,
+                            _PI_AGENT_DIR,
+                        ),
+                        "toolRequest": {
+                            "toolCallId": tool_request.tool_call_id,
+                            "toolName": tool_request.tool_name,
+                            "rawArguments": tool_request.raw_arguments,
+                            "args": tool_request.args,
+                        },
+                    }
+                ),
+                session_file_text=session_file_text,
             ),
             runtime_environment=runtime_environment,
         )
         await sandbox.write_file(cache_path, _json_dumps(payload))
         return payload
+
+    async def _connect_or_recreate_sandbox(
+        self,
+        state: PiSessionExecutionState,
+        *,
+        runtime_environment: dict[str, str],
+        session_file_text: str | None,
+    ) -> RuntimeSandbox:
+        try:
+            return await self._connect_sandbox(
+                state.host_runtime_state.sandbox_id,
+                execution_backend_id=state.host_runtime_state.execution_backend_id,
+            )
+        except Exception:
+            if session_file_text is None:
+                raise
+
+        managed_runtime = parse_managed_runtime_config(
+            state.host_runtime_state.version_runtime_metadata_json
+        )
+        if managed_runtime.execution_backend != "sandbox":
+            raise RuntimeError(
+                "Managed Pi runtime currently requires runtime_metadata.agent_host.execution_backend to be 'sandbox'."
+            )
+
+        provider = await self._get_sandbox_provider(
+            state.host_runtime_state.execution_backend_id
+        )
+        sandbox = await provider.create_sandbox(
+            session_id=state.session_id,
+            message_id=state.message_id,
+            attempt=state.attempt,
+            envs=runtime_environment,
+            metadata={"restored_from_sandbox_id": state.host_runtime_state.sandbox_id},
+            timeout_seconds=self._sandbox_timeout_seconds,
+        )
+        try:
+            await self._prepare_new_sandbox(
+                sandbox,
+                managed_runtime=managed_runtime,
+            )
+        except Exception:
+            with suppress(Exception):
+                await sandbox.close()
+            raise
+        return sandbox
 
     async def _connect_sandbox(
         self,
@@ -497,11 +623,18 @@ def _render_prompt(message_parts: list[dict[str, object]]) -> str:
     return "\n\n".join(chunk.strip() for chunk in text_chunks if chunk.strip())
 
 
-def _step_cache_key(state: PiSessionExecutionState) -> str:
+def _step_cache_key(
+    state: PiSessionExecutionState,
+    session_file_text: str | None,
+) -> str:
     payload = _json_dumps(
         {
-            "loop_state_json": state.loop_state_json,
-            "next_command_json": state.next_command_json,
+            "session_id": state.session_id,
+            "message_id": state.message_id,
+            "attempt": state.attempt,
+            "pi_loop_state_json": state.pi_turn_state.pi_loop_state_json,
+            "pi_next_command_json": state.pi_turn_state.pi_next_command_json,
+            "session_file_sha256": _text_sha256(session_file_text),
         }
     ).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
@@ -514,6 +647,7 @@ def _sandbox_path(workspace_root: str, relative_path: PurePosixPath) -> str:
 def _tool_cache_key(
     state: PiSessionExecutionState,
     tool_request: PiToolExecutionRequest,
+    session_file_text: str | None,
 ) -> str:
     payload = _json_dumps(
         {
@@ -521,9 +655,16 @@ def _tool_cache_key(
             "message_id": state.message_id,
             "attempt": state.attempt,
             "tool_call_id": tool_request.tool_call_id,
+            "session_file_sha256": _text_sha256(session_file_text),
         }
     ).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+def _text_sha256(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 async def _read_json_cache(
@@ -553,6 +694,19 @@ def _json_dumps(payload: object) -> str:
 
 def cast_payload(payload: dict[str, Any]) -> dict[str, object]:
     return payload
+
+
+def _with_session_file_text(
+    payload: dict[str, object],
+    *,
+    session_file_text: str | None,
+) -> dict[str, object]:
+    if session_file_text is None:
+        return payload
+
+    wrapped = dict(payload)
+    wrapped["sessionFileText"] = session_file_text
+    return wrapped
 
 
 def _maybe_build_terminal_result(
@@ -638,6 +792,279 @@ def _build_tool_request(payload: object) -> PiToolExecutionRequest:
     )
 
 
+def _build_boundary_events(
+    result_json: dict[str, object],
+    tool_requests: tuple[PiToolExecutionRequest, ...],
+) -> tuple[SessionTurnEvent, ...]:
+    events: list[SessionTurnEvent] = []
+
+    for tool_request in tool_requests:
+        events.append(
+            SessionTurnEvent(
+                event_type="tool.call.prepared",
+                data={
+                    "tool_call_id": tool_request.tool_call_id,
+                    "tool_name": tool_request.tool_name,
+                    "raw_arguments": tool_request.raw_arguments,
+                    "args": tool_request.args,
+                },
+            )
+        )
+
+    for event in _require_list(result_json.get("coreEvents")):
+        events.extend(_normalize_core_event(event))
+    for event in _require_list(result_json.get("sessionEvents")):
+        events.extend(_normalize_session_event(event))
+    for op in _require_list(result_json.get("sessionOps")):
+        events.extend(_normalize_session_op(op))
+
+    return tuple(events)
+
+
+def _normalize_core_event(payload: object) -> tuple[SessionTurnEvent, ...]:
+    if not isinstance(payload, dict):
+        return ()
+
+    event_type = payload.get("type")
+    if not isinstance(event_type, str):
+        return ()
+
+    if event_type == "turn_start":
+        return (SessionTurnEvent(event_type="assistant.turn.start", data={}),)
+
+    if event_type == "turn_end":
+        return (
+            SessionTurnEvent(
+                event_type="assistant.turn.end",
+                data={
+                    "message": payload.get("message"),
+                    "tool_results": payload.get("toolResults"),
+                },
+            ),
+        )
+
+    if event_type == "message_start":
+        return (
+            SessionTurnEvent(
+                event_type=_message_lifecycle_event_type(
+                    payload.get("message"),
+                    phase="start",
+                ),
+                data={"message": payload.get("message")},
+            ),
+        )
+
+    if event_type == "message_update":
+        assistant_event = payload.get("assistantMessageEvent")
+        if (
+            isinstance(assistant_event, dict)
+            and assistant_event.get("type") == "text_delta"
+            and isinstance(assistant_event.get("delta"), str)
+        ):
+            return (
+                SessionTurnEvent(
+                    event_type="message.output.delta",
+                    data={
+                        "type": "text_delta",
+                        "text": assistant_event["delta"],
+                    },
+                ),
+            )
+        if (
+            isinstance(assistant_event, dict)
+            and assistant_event.get("type") == "thinking_delta"
+            and isinstance(assistant_event.get("delta"), str)
+        ):
+            return (
+                SessionTurnEvent(
+                    event_type="assistant.thinking.delta",
+                    data={
+                        "type": "thinking_delta",
+                        "text": assistant_event["delta"],
+                    },
+                ),
+            )
+
+        return (
+            SessionTurnEvent(
+                event_type="assistant.message.update",
+                data={
+                    "message": payload.get("message"),
+                    "assistant_message_event": assistant_event,
+                },
+            ),
+        )
+
+    if event_type == "message_end":
+        return (
+            SessionTurnEvent(
+                event_type=_message_lifecycle_event_type(
+                    payload.get("message"),
+                    phase="end",
+                ),
+                data={"message": payload.get("message")},
+            ),
+        )
+
+    if event_type == "tool_execution_start":
+        return (
+            SessionTurnEvent(
+                event_type="tool.execution.start",
+                data={
+                    "tool_call_id": payload.get("toolCallId"),
+                    "tool_name": payload.get("toolName"),
+                    "args": payload.get("args"),
+                },
+            ),
+        )
+
+    if event_type == "tool_execution_update":
+        return (
+            SessionTurnEvent(
+                event_type="tool.execution.update",
+                data={
+                    "tool_call_id": payload.get("toolCallId"),
+                    "tool_name": payload.get("toolName"),
+                    "args": payload.get("args"),
+                    "partial_result": payload.get("partialResult"),
+                },
+            ),
+        )
+
+    if event_type == "tool_execution_end":
+        return (
+            SessionTurnEvent(
+                event_type="tool.execution.end",
+                data={
+                    "tool_call_id": payload.get("toolCallId"),
+                    "tool_name": payload.get("toolName"),
+                    "result": payload.get("result"),
+                    "is_error": payload.get("isError"),
+                },
+            ),
+        )
+
+    return (
+        SessionTurnEvent(
+            event_type=f"pi.core.{event_type}",
+            data={"raw": payload},
+        ),
+    )
+
+
+def _normalize_session_event(payload: object) -> tuple[SessionTurnEvent, ...]:
+    if not isinstance(payload, dict):
+        return ()
+
+    event_type = payload.get("type")
+    if not isinstance(event_type, str):
+        return ()
+
+    normalized_types = {
+        "queue_update": "session.queue.updated",
+        "compaction_start": "session.compaction.start",
+        "compaction_end": "session.compaction.end",
+        "auto_retry_start": "session.auto_retry.start",
+        "auto_retry_end": "session.auto_retry.end",
+    }
+    normalized_type = normalized_types.get(event_type, f"pi.session.{event_type}")
+    return (
+        SessionTurnEvent(
+            event_type=normalized_type,
+            data=_normalize_event_payload(payload),
+        ),
+    )
+
+
+def _normalize_session_op(payload: object) -> tuple[SessionTurnEvent, ...]:
+    if not isinstance(payload, dict):
+        return ()
+
+    op_type = payload.get("type")
+    if not isinstance(op_type, str):
+        return ()
+
+    if op_type == "append_message":
+        message = payload.get("message")
+        return (
+            SessionTurnEvent(
+                event_type=_session_message_persisted_event_type(message),
+                data={"message": message},
+            ),
+        )
+
+    if op_type == "append_custom_message":
+        return (
+            SessionTurnEvent(
+                event_type="session.custom_message.persisted",
+                data={
+                    "custom_type": payload.get("customType"),
+                    "content": payload.get("content"),
+                    "display": payload.get("display"),
+                    "details": payload.get("details"),
+                },
+            ),
+        )
+
+    if op_type == "append_compaction":
+        return (
+            SessionTurnEvent(
+                event_type="session.compaction.persisted",
+                data={
+                    "summary": payload.get("summary"),
+                    "first_kept_entry_id": payload.get("firstKeptEntryId"),
+                    "tokens_before": payload.get("tokensBefore"),
+                    "details": payload.get("details"),
+                    "from_extension": payload.get("fromExtension"),
+                },
+            ),
+        )
+
+    return (
+        SessionTurnEvent(
+            event_type=f"pi.session_op.{op_type}",
+            data={"raw": payload},
+        ),
+    )
+
+
+def _message_lifecycle_event_type(message: object, *, phase: str) -> str:
+    role = _message_role(message)
+    if role == "assistant":
+        return f"assistant.message.{phase}"
+    if role == "toolResult":
+        return f"tool.result.{phase}"
+    if role == "custom":
+        return f"custom.message.{phase}"
+    if role == "user":
+        return f"user.message.{phase}"
+    return f"message.{phase}"
+
+
+def _session_message_persisted_event_type(message: object) -> str:
+    role = _message_role(message)
+    if role == "custom":
+        return "session.custom_message.persisted"
+    if role == "toolResult":
+        return "session.tool_result.persisted"
+    return "session.message.persisted"
+
+
+def _message_role(message: object) -> str | None:
+    if not isinstance(message, dict):
+        return None
+    role = message.get("role")
+    if isinstance(role, str):
+        return role
+    return None
+
+
+def _normalize_event_payload(payload: dict[str, object]) -> dict[str, object]:
+    normalized = dict(payload)
+    normalized.pop("type", None)
+    return normalized
+
+
 def _require_object(payload: object, key: str) -> dict[str, object]:
     if not isinstance(payload, dict):
         raise RuntimeError("Expected JSON object payload from Pi runner.")
@@ -651,6 +1078,17 @@ def _require_string(payload: dict[str, object], key: str) -> str:
     value = payload.get(key)
     if not isinstance(value, str):
         raise RuntimeError(f"Expected Pi runner field {key!r} to be a string.")
+    return value
+
+
+def _maybe_require_string(payload: dict[str, object], key: str) -> str | None:
+    value = payload.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise RuntimeError(
+            f"Expected Pi runner field {key!r} to be a string when present."
+        )
     return value
 
 

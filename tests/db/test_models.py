@@ -15,6 +15,7 @@ from agent_host.db import (
     OrganizationMembership,
     PreparedRuntimeRef,
     Session,
+    SessionRuntimeState,
     SourceSnapshot,
     User,
     Version,
@@ -42,6 +43,7 @@ def test_models_are_registered_with_metadata() -> None:
     )
     assert PreparedRuntimeRef.__table__ is metadata.tables["prepared_runtime_refs"]
     assert Session.__table__ is metadata.tables["sessions"]
+    assert SessionRuntimeState.__table__ is metadata.tables["session_runtime_states"]
     assert SourceSnapshot.__table__ is metadata.tables["source_snapshots"]
     assert User.__table__ is metadata.tables["users"]
     assert Version.__table__ is metadata.tables["versions"]
@@ -213,6 +215,30 @@ def test_message_model_uses_metadata_column_name_and_status_checks() -> None:
         for constraint in table.constraints
         if getattr(constraint, "name", None)
     } >= {"uq_messages_session_id_sequence_number"}
+
+
+def test_session_runtime_state_model_tracks_object_store_refs() -> None:
+    table = SessionRuntimeState.__table__
+
+    assert set(table.c.keys()) == {
+        "session_id",
+        "runtime_kind",
+        "session_file_bucket",
+        "session_file_object_key",
+        "updated_at",
+    }
+    assert {index.name for index in table.indexes} == set()
+
+    constraints = {
+        constraint.name: str(constraint.sqltext)
+        for constraint in table.constraints
+        if isinstance(constraint, CheckConstraint)
+    }
+
+    assert (
+        "runtime_kind <> ''"
+        in constraints["ck_session_runtime_states_runtime_kind_non_empty"]
+    )
 
 
 def test_file_model_tracks_uploaded_file_metadata() -> None:

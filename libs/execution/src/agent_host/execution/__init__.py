@@ -31,7 +31,6 @@ from .execution_backends import (
     ExecutionBackendSandboxProviderFactory,
     ResolvedExecutionBackend,
 )
-from .message_processor import VersionedMessageProcessor
 from .managed_runtime import (
     DEFAULT_MANAGED_BUILTIN_TOOLS,
     ManagedResourceFile,
@@ -41,7 +40,6 @@ from .managed_runtime import (
     parse_managed_runtime_config,
 )
 from .runtime_environment import (
-    ExecutionContext,
     GoogleKmsCredentialCipher,
     InsecureTestCredentialCipher,
     SessionRuntimeEnvironmentResolver,
@@ -68,12 +66,10 @@ from .prepared_runtimes import (
 )
 from .pi_session_runner import PiSessionRunner
 from .temporal import connect_temporal_client
-from .adapters.openai_agents_sdk import OpenAIAgentsAdapter
 
 __all__ = [
     "BuiltSourceSnapshot",
     "E2BRuntimeSandboxProvider",
-    "ExecutionContext",
     "ExecutionBackendResolver",
     "ExecutionBackendSandboxProviderFactory",
     "GcsObjectStore",
@@ -89,7 +85,6 @@ __all__ = [
     "ManagedResourceFile",
     "ManagedRuntimeConfig",
     "ManagedToolProfile",
-    "OpenAIAgentsAdapter",
     "ObjectStore",
     "PiSessionRunner",
     "ResolvedExecutionBackend",
@@ -105,7 +100,6 @@ __all__ = [
     "SignedUpload",
     "SourceSnapshotObjectStore",
     "StoredObjectMetadata",
-    "VersionedMessageProcessor",
     "CloudBuildRuntimeImageBuilder",
     "E2BPreparedRuntimeBuilder",
     "InMemoryPreparedRuntimeBuilder",

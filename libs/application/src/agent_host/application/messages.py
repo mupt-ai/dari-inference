@@ -234,34 +234,6 @@ class MessageService:
             ),
         )
 
-    async def list_message_events(
-        self,
-        session: AsyncSession,
-        *,
-        session_id: str,
-        message_id: str,
-        principal_id: str,
-        after_sequence: int = 0,
-    ) -> list[MessageEventRecord]:
-        """Return persisted events for one accessible durable message."""
-        record = await self._get_message_record(
-            session,
-            session_id=session_id,
-            message_id=message_id,
-            principal_id=principal_id,
-        )
-        result = await session.execute(
-            select(SessionEvent)
-            .where(
-                SessionEvent.session_id == session_id,
-                SessionEvent.message_id == record.id,
-                SessionEvent.event_type != "user.message",
-                SessionEvent.sequence_number > after_sequence,
-            )
-            .order_by(SessionEvent.sequence_number.asc())
-        )
-        return [self._build_message_event_record(event) for event in result.scalars()]
-
     async def get_message_event_snapshot(
         self,
         session: AsyncSession,
@@ -422,26 +394,48 @@ class MessageService:
         await session.commit()
         return self._build_response(message)
 
-    async def terminate_session(
+    async def append_processing_events(
         self,
         session: AsyncSession,
         *,
         session_id: str,
-        reason: str,
-    ) -> None:
-        """Mark a session as terminated and persist the terminal session event."""
-        session_record = await self._require_session_by_id(
+        message_id: str,
+        events: tuple[MessageEventSpec, ...],
+        commit: bool = True,
+    ) -> list[MessageEventRecord]:
+        """Append non-terminal processing events for one claimed message."""
+        if not events:
+            return []
+
+        await self._require_session_by_id(
             session,
             session_id=session_id,
             lock_for_update=True,
         )
-        await self._set_session_status(
+        message = await get_message(
             session,
-            session_record=session_record,
-            status=SessionStatus.TERMINATED,
-            reason=reason,
+            session_id=session_id,
+            message_id=message_id,
+            lock_for_update=True,
         )
-        await session.commit()
+        if message is None:
+            raise MessageNotFoundError(
+                f"Unknown message {message_id!r} for session {session_id!r}."
+            )
+
+        persisted: list[MessageEventRecord] = []
+        for event in events:
+            record = await self._append_session_event(
+                session,
+                session_id=session_id,
+                message_id=message.id,
+                event_type=event.event_type,
+                data=event.data,
+            )
+            persisted.append(self._build_message_event_record(record))
+        if commit:
+            await session.commit()
+        return persisted
 
     async def _create_message_record(
         self,

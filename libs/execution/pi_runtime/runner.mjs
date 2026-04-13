@@ -1,12 +1,15 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import process from "node:process";
 import { createInterface } from "node:readline";
+import { dirname, join } from "node:path";
 
 import {
 	initializeSessionLoopState,
 	stepSessionLoop,
 } from "@mupt-ai/pi-coding-agent";
 import { createAgentHostSessionStepRuntime } from "./agent_host_runtime.ts";
+
+const SESSION_FILE_RELATIVE_PATH = ".dari/pi-session.jsonl";
 
 async function readRequest() {
 	const lines = createInterface({
@@ -51,11 +54,29 @@ async function createRuntime(request) {
 	if (typeof request.agentDir !== "string" || request.agentDir.length === 0) {
 		throw new Error("Runner request agentDir must be a non-empty string.");
 	}
+	const sessionFilePath = join(request.cwd, SESSION_FILE_RELATIVE_PATH);
 	await mkdir(request.agentDir, { recursive: true });
+	await mkdir(dirname(sessionFilePath), { recursive: true });
+	if ("sessionFileText" in request && request.sessionFileText != null) {
+		if (typeof request.sessionFileText !== "string") {
+			throw new Error("Runner request sessionFileText must be a string when provided.");
+		}
+		await writeFile(sessionFilePath, request.sessionFileText, "utf-8");
+	}
 	return createAgentHostSessionStepRuntime({
 		cwd: request.cwd,
 		agentDir: request.agentDir,
+		sessionFilePath,
 	});
+}
+
+function serializeSessionFileText(runtime) {
+	const header = runtime.session.sessionManager.getHeader();
+	if (!header) {
+		return "";
+	}
+	const entries = runtime.session.sessionManager.getEntries();
+	return [header, ...entries].map((entry) => JSON.stringify(entry)).join("\n");
 }
 
 function buildToolErrorResult(error) {
@@ -72,6 +93,7 @@ async function initializeSessionLoop(request) {
 	return {
 		ok: true,
 		state,
+		sessionFileText: serializeSessionFileText(runtime),
 		modelFallbackMessage: runtime.modelFallbackMessage ?? null,
 	};
 }
@@ -82,6 +104,7 @@ async function stepSession(request) {
 	return {
 		ok: true,
 		result,
+		sessionFileText: serializeSessionFileText(runtime),
 		modelFallbackMessage: runtime.modelFallbackMessage ?? null,
 	};
 }
@@ -110,12 +133,14 @@ async function executeToolCall(request) {
 			ok: true,
 			result,
 			isError: false,
+			sessionFileText: serializeSessionFileText(runtime),
 		};
 	} catch (error) {
 		return {
 			ok: true,
 			result: buildToolErrorResult(error),
 			isError: true,
+			sessionFileText: serializeSessionFileText(runtime),
 		};
 	}
 }
