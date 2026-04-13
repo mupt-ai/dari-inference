@@ -30,7 +30,11 @@ from agent_host.db import (
     build_async_session_factory,
     metadata,
 )
-from agent_host.domain import MessageStatus, SessionStatus, build_session_runtime_object_key
+from agent_host.domain import (
+    MessageStatus,
+    SessionStatus,
+    build_session_runtime_object_key,
+)
 from agent_host.execution import InMemoryObjectStore
 from app.activities import SessionWorkflowActivities
 
@@ -78,7 +82,8 @@ class FakePiSessionRunner:
                     output={"parts": [{"type": "text", "text": "done"}]},
                 ),
             ),
-            session_file_text=_SESSION_FILE_TEXT + '\n{"type":"message","id":"entry_1"}',
+            session_file_text=_SESSION_FILE_TEXT
+            + '\n{"type":"message","id":"entry_1"}',
             events=(
                 SessionTurnEvent(
                     event_type="assistant.turn.start",
@@ -92,8 +97,8 @@ class FakePiSessionRunner:
         )
 
     async def execute_tool_call(  # noqa: ANN001
-        self, state: PiSessionExecutionState
-        ,
+        self,
+        state: PiSessionExecutionState,
         session_file_text=None,
     ):
         self.tool_calls.append((state, session_file_text))
@@ -107,7 +112,8 @@ class FakePiSessionRunner:
                     "isError": False,
                 },
             ),
-            session_file_text=_SESSION_FILE_TEXT + '\n{"type":"message","id":"entry_tool"}',
+            session_file_text=_SESSION_FILE_TEXT
+            + '\n{"type":"message","id":"entry_tool"}',
         )
 
     async def close_execution(self, sandbox_session: PiSandboxSession) -> None:
@@ -331,7 +337,9 @@ async def test_prepare_session_execution_returns_pinned_version_refs(
     assert prepared.manifest_json == {"harness": "pi", "sdk": "pi"}
     assert prepared.message_parts == [{"type": "text", "text": "message 1"}]
     assert prepared.message_metadata == {"message_index": 1}
-    assert prepared.version_runtime_metadata_json == {"prepared_ref": "e2b-template-123"}
+    assert prepared.version_runtime_metadata_json == {
+        "prepared_ref": "e2b-template-123"
+    }
     assert prepared.execution_backend_id == "execb_123"
 
 
@@ -374,15 +382,12 @@ async def test_initialize_pi_session_execution_delegates_to_runner(
         seeded["session_id"],
         "pi",
     )
-    assert (
-        object_store._objects[
-            (
-                "runtime-state-test",
-                build_session_runtime_object_key(seeded["session_id"], "pi"),
-            )
-        ]
-        == _SESSION_FILE_TEXT.encode("utf-8")
-    )
+    assert object_store._objects[
+        (
+            "runtime-state-test",
+            build_session_runtime_object_key(seeded["session_id"], "pi"),
+        )
+    ] == _SESSION_FILE_TEXT.encode("utf-8")
 
 
 @pytest.mark.asyncio
@@ -460,15 +465,12 @@ async def test_run_pi_step_delegates_to_runner(
     assert runtime_state is not None
     assert runtime_state.session_file_bucket == "runtime-state-test"
     assert event_types == ["assistant.turn.start", "tool.call.prepared"]
-    assert (
-        object_store._objects[
-            (
-                "runtime-state-test",
-                build_session_runtime_object_key("sess_123", "pi"),
-            )
-        ]
-        == (_SESSION_FILE_TEXT + '\n{"type":"message","id":"entry_1"}').encode("utf-8")
-    )
+    assert object_store._objects[
+        (
+            "runtime-state-test",
+            build_session_runtime_object_key("sess_123", "pi"),
+        )
+    ] == (_SESSION_FILE_TEXT + '\n{"type":"message","id":"entry_1"}').encode("utf-8")
 
 
 @pytest.mark.asyncio
@@ -550,17 +552,12 @@ async def test_run_pi_tool_call_delegates_to_runner(
         "isError": False,
     }
 
-    assert (
-        object_store._objects[
-            (
-                "runtime-state-test",
-                build_session_runtime_object_key("sess_123", "pi"),
-            )
-        ]
-        == (_SESSION_FILE_TEXT + '\n{"type":"message","id":"entry_tool"}').encode(
-            "utf-8"
+    assert object_store._objects[
+        (
+            "runtime-state-test",
+            build_session_runtime_object_key("sess_123", "pi"),
         )
-    )
+    ] == (_SESSION_FILE_TEXT + '\n{"type":"message","id":"entry_tool"}').encode("utf-8")
 
 
 @pytest.mark.asyncio

@@ -14,6 +14,7 @@ def test_metadata_export_matches_declarative_base() -> None:
         "organization_invitations",
         "organization_memberships",
         "organizations",
+        "prepared_runtime_refs",
         "sessions",
         "session_events",
         "session_runtime_states",

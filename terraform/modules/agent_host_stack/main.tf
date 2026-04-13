@@ -30,6 +30,7 @@ locals {
   artifact_registry_repo_id        = "agent-host"
   runtime_service_account_id       = "agent-host-runtime"
   image_builder_service_account_id = "agent-host-image-builder"
+  image_puller_service_account_id  = "agent-host-image-puller"
   cloud_sql_instance_name          = "agent-host-postgres"
   cloud_sql_database_name          = "agent_host"
   cloud_sql_app_user_name          = "agent_host_app"
@@ -203,6 +204,15 @@ resource "google_service_account" "image_builder" {
   depends_on = [google_project_service.required]
 }
 
+resource "google_service_account" "image_puller" {
+  account_id   = local.image_puller_service_account_id
+  display_name = "Agent Host image puller (${var.environment})"
+  description  = "Registry reader identity used by prepared runtime providers."
+  project      = var.project_id
+
+  depends_on = [google_project_service.required]
+}
+
 resource "google_storage_bucket_iam_member" "runtime_bucket_access" {
   bucket = google_storage_bucket.app_data.name
   role   = "roles/storage.objectAdmin"
@@ -231,6 +241,18 @@ resource "google_project_iam_member" "image_builder_artifact_registry_writer" {
   project = var.project_id
   role    = "roles/artifactregistry.writer"
   member  = "serviceAccount:${google_service_account.image_builder.email}"
+}
+
+resource "google_project_iam_member" "runtime_artifact_registry_reader" {
+  project = var.project_id
+  role    = "roles/artifactregistry.reader"
+  member  = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+resource "google_project_iam_member" "image_puller_artifact_registry_reader" {
+  project = var.project_id
+  role    = "roles/artifactregistry.reader"
+  member  = "serviceAccount:${google_service_account.image_puller.email}"
 }
 
 resource "google_project_iam_member" "image_builder_log_writer" {
@@ -362,6 +384,16 @@ resource "google_secret_manager_secret_version" "e2b_api_key" {
   secret_data = var.e2b_api_key
 }
 
+resource "google_service_account_key" "image_puller" {
+  service_account_id = google_service_account.image_puller.name
+}
+
+resource "google_secret_manager_secret_version" "prepared_runtime_registry_service_account_json" {
+  secret = google_secret_manager_secret.runtime["PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"].id
+
+  secret_data = base64decode(google_service_account_key.image_puller.private_key)
+}
+
 resource "google_cloud_run_v2_service" "api" {
   name     = local.api_service_name
   project  = var.project_id
@@ -409,6 +441,17 @@ resource "google_cloud_run_v2_service" "api" {
       env {
         name  = "RUNTIME_IMAGE_BUILD_SERVICE_ACCOUNT_EMAIL"
         value = google_service_account.image_builder.email
+      }
+
+      env {
+        name = "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"
+
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.runtime["PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"].secret_id
+            version = google_secret_manager_secret_version.prepared_runtime_registry_service_account_json.version
+          }
+        }
       }
 
       env {
@@ -555,7 +598,9 @@ resource "google_cloud_run_v2_service" "api" {
   depends_on = [
     google_artifact_registry_repository.main,
     google_project_iam_member.image_builder_artifact_registry_writer,
+    google_project_iam_member.image_puller_artifact_registry_reader,
     google_project_iam_member.image_builder_log_writer,
+    google_project_iam_member.runtime_artifact_registry_reader,
     google_project_iam_member.runtime_cloudbuild_editor,
     google_project_iam_member.runtime_cloudsql_client,
     google_service_account_iam_member.cloudbuild_service_agent_act_as_image_builder,
@@ -563,6 +608,7 @@ resource "google_cloud_run_v2_service" "api" {
     google_kms_crypto_key_iam_member.runtime_credentials_access,
     google_service_account_iam_member.runtime_act_as_image_builder,
     google_secret_manager_secret_version.e2b_api_key,
+    google_secret_manager_secret_version.prepared_runtime_registry_service_account_json,
     google_secret_manager_secret_version.temporal_api_key,
     google_secret_manager_secret_iam_member.runtime_database_password_access,
     google_secret_manager_secret_iam_member.runtime_secret_access,

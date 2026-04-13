@@ -81,6 +81,14 @@ class RuntimeImageBuildPlatformError(RuntimeError):
     """Raised when the platform cannot complete a runtime image build."""
 
 
+class PreparedRuntimeBuildError(RuntimeError):
+    """Raised when provider runtime preparation fails for user-actionable reasons."""
+
+
+class PreparedRuntimeBuildPlatformError(RuntimeError):
+    """Raised when the platform cannot complete prepared runtime creation."""
+
+
 class ManifestValidationError(ValueError):
     """Raised when an agent manifest fails publish-time validation."""
 

@@ -37,9 +37,9 @@ def test_pi_turn_resume_state_type_hints_resolve_in_workflow_module() -> None:
         globalns=workflow_module.__dict__,
     )
 
-    assert hints["pending_tool_execution_requests"] == tuple[
-        PiToolExecutionRequest, ...
-    ]
+    assert (
+        hints["pending_tool_execution_requests"] == tuple[PiToolExecutionRequest, ...]
+    )
 
 
 def _build_message(message_id: str) -> ClaimedQueuedMessage:

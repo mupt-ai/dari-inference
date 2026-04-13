@@ -46,7 +46,7 @@ module "agent_host_stack" {
   supabase_url                       = var.supabase_url
   secret_names = concat(
     ["OPENAI_API_KEY", "INTERNAL_API_TOKEN"],
-    ["E2B_API_KEY"],
+    ["E2B_API_KEY", "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"],
     var.temporal_namespace_api_key_auth ? ["TEMPORAL_API_KEY"] : [],
   )
   e2b_api_key      = var.e2b_api_key

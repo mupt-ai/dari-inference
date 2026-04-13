@@ -512,6 +512,10 @@ class ExecutionBackend(Base):
         back_populates="execution_backend",
         foreign_keys="Version.execution_backend_id",
     )
+    prepared_runtime_refs: Mapped[list["PreparedRuntimeRef"]] = relationship(
+        back_populates="execution_backend",
+        foreign_keys="PreparedRuntimeRef.execution_backend_id",
+    )
 
 
 class Agent(Base):
@@ -733,6 +737,74 @@ class Version(Base):
     sessions: Mapped[list["Session"]] = relationship(
         back_populates="version",
         foreign_keys="Session.version_id",
+    )
+    prepared_runtime_refs: Mapped[list["PreparedRuntimeRef"]] = relationship(
+        back_populates="version",
+        foreign_keys="PreparedRuntimeRef.version_id",
+    )
+
+
+class PreparedRuntimeRef(Base):
+    """One backend-pinned prepared runtime artifact for a published version."""
+
+    __tablename__ = "prepared_runtime_refs"
+    __table_args__ = (
+        UniqueConstraint(
+            "version_id",
+            "execution_backend_id",
+            "provider",
+            name="uq_prepared_runtime_refs_version_backend_provider",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    version_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "versions.id",
+            name="fk_prepared_runtime_refs_version_id_versions",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    execution_backend_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "execution_backends.id",
+            name="fk_prepared_runtime_refs_execution_backend_id_exec_backends",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    provider: Mapped[ExecutionBackendProvider] = mapped_column(
+        SQLEnum(
+            ExecutionBackendProvider,
+            name="execution_backend_provider",
+            native_enum=False,
+        ),
+        nullable=False,
+    )
+    runtime_image_ref: Mapped[str] = mapped_column(Text, nullable=False)
+    prepared_ref: Mapped[str] = mapped_column(Text, nullable=False)
+    metadata_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    version: Mapped["Version"] = relationship(
+        back_populates="prepared_runtime_refs",
+        foreign_keys=[version_id],
+    )
+    execution_backend: Mapped["ExecutionBackend"] = relationship(
+        back_populates="prepared_runtime_refs",
+        foreign_keys=[execution_backend_id],
     )
 
 

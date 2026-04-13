@@ -9,9 +9,23 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from agent_host.application import AgentPublishingService
-from agent_host.db import Agent, Session, SourceSnapshot, Version
-from agent_host.domain import SourceSnapshotOrigin, SourceSnapshotStatus
+from agent_host.db import (
+    Agent,
+    ExecutionBackend,
+    PreparedRuntimeRef,
+    Session,
+    SourceSnapshot,
+    Version,
+)
+from agent_host.domain import (
+    ExecutionBackendProvider,
+    ExecutionBackendStatus,
+    SourceSnapshotOrigin,
+    SourceSnapshotStatus,
+)
 from agent_host.execution import (
+    PreparedRuntimeBuildFailure,
+    PreparedRuntimeBuildPlatformError,
     InMemorySourceSnapshotObjectStore,
     RuntimeImageBuildFailure,
     RuntimeImageBuildPlatformError,
@@ -29,13 +43,23 @@ from tests.helpers import (
 
 async def _load_agent_state(
     app, agent_id: str
-) -> tuple[Agent | None, list[Version], list[SourceSnapshot]]:
+) -> tuple[Agent | None, list[Version], list[PreparedRuntimeRef], list[SourceSnapshot]]:
     async with app.state.db_session_factory() as session:
         agent = await session.get(Agent, agent_id)
         versions = list(
             (
                 await session.execute(
                     select(Version).order_by(Version.created_at.asc(), Version.id.asc())
+                )
+            ).scalars()
+        )
+        prepared_runtime_refs = list(
+            (
+                await session.execute(
+                    select(PreparedRuntimeRef).order_by(
+                        PreparedRuntimeRef.created_at.asc(),
+                        PreparedRuntimeRef.id.asc(),
+                    )
                 )
             ).scalars()
         )
@@ -49,7 +73,7 @@ async def _load_agent_state(
                 )
             ).scalars()
         )
-    return agent, versions, snapshots
+    return agent, versions, prepared_runtime_refs, snapshots
 
 
 async def _load_sessions(app) -> list[Session]:
@@ -62,6 +86,31 @@ async def _load_sessions(app) -> list[Session]:
             ).scalars()
         )
     return sessions
+
+
+async def _seed_execution_backend(
+    app,
+    *,
+    execution_backend_id: str = "execb_123",
+) -> None:
+    organization_id = f"org_test_{hashlib.sha256(b'test-api-key').hexdigest()[:12]}"
+    async with app.state.db_session_factory() as session:
+        session.add(
+            ExecutionBackend(
+                id=execution_backend_id,
+                organization_id=organization_id,
+                name="Primary E2B",
+                provider=ExecutionBackendProvider.E2B,
+                status=ExecutionBackendStatus.READY,
+                status_reason=None,
+                ciphertext="encrypted",
+                kms_key_name="test-kms://local",
+                config_fingerprint="fingerprint",
+                created_by_user_id="usr_owner",
+                updated_by_user_id="usr_owner",
+            )
+        )
+        await session.commit()
 
 
 def test_create_agent_persists_ready_source_snapshot_and_active_version() -> None:
@@ -98,11 +147,16 @@ def test_create_agent_persists_ready_source_snapshot_and_active_version() -> Non
         assert isinstance(store, InMemorySourceSnapshotObjectStore)
         assert list(store._objects.values()) == [archive_bytes]
 
-        agent, versions, snapshots = asyncio.run(_load_agent_state(app, payload["id"]))
+        agent, versions, prepared_runtime_refs, snapshots = asyncio.run(
+            _load_agent_state(app, payload["id"])
+        )
 
     assert agent is not None
     assert agent.active_version_id == payload["version_id"]
     assert len(versions) == 1
+    assert len(prepared_runtime_refs) == 1
+    assert prepared_runtime_refs[0].version_id == payload["version_id"]
+    assert prepared_runtime_refs[0].runtime_image_ref == versions[0].runtime_image_ref
     assert len(snapshots) == 1
     assert versions[0].source_snapshot_id == snapshots[0].id
     assert versions[0].source_bundle_key == snapshots[0].object_key
@@ -195,18 +249,25 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
         assert isinstance(store, InMemorySourceSnapshotObjectStore)
         assert list(store._objects.values()) == [initial_archive, next_archive]
 
-        agent, versions, snapshots = asyncio.run(
+        agent, versions, prepared_runtime_refs, snapshots = asyncio.run(
             _load_agent_state(app, created_payload["id"])
         )
 
     assert agent is not None
     assert agent.active_version_id == published_payload["version_id"]
     assert len(versions) == 2
+    assert len(prepared_runtime_refs) == 2
+    latest_prepared_runtime = next(
+        ref
+        for ref in prepared_runtime_refs
+        if ref.version_id == published_payload["version_id"]
+    )
     assert len(snapshots) == 2
     assert all(snapshot.status is SourceSnapshotStatus.READY for snapshot in snapshots)
     latest_version = next(
         version for version in versions if version.id == published_payload["version_id"]
     )
+    assert latest_prepared_runtime.runtime_image_ref == latest_version.runtime_image_ref
     assert latest_version.runtime_metadata_json == {"language": "typescript"}
     assert latest_version.manifest_json == build_manifest_payload()
     assert latest_version.runtime_image_ref is not None
@@ -367,6 +428,119 @@ def test_create_pi_agent_requires_execution_backend_id() -> None:
     assert response.json()["detail"] == "execution_backend_id is required for sdk 'pi'."
 
 
+def test_create_pi_agent_persists_prepared_runtime_ref() -> None:
+    app = build_test_app()
+    archive_bytes = build_archive_bytes(harness="pi")
+
+    with TestClient(app) as client:
+        asyncio.run(_seed_execution_backend(app))
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        response = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": build_manifest_payload(harness="pi"),
+                "source_snapshot_id": source_snapshot_id,
+                "execution_backend_id": "execb_123",
+            },
+        )
+
+        assert response.status_code == 201
+        payload = response.json()
+        _, versions, prepared_runtime_refs, _ = asyncio.run(
+            _load_agent_state(app, payload["id"])
+        )
+
+    assert len(versions) == 1
+    assert versions[0].execution_backend_id == "execb_123"
+    assert len(prepared_runtime_refs) == 1
+    assert prepared_runtime_refs[0].version_id == payload["version_id"]
+    assert prepared_runtime_refs[0].execution_backend_id == "execb_123"
+    assert prepared_runtime_refs[0].runtime_image_ref == versions[0].runtime_image_ref
+
+
+def test_create_pi_agent_returns_422_when_prepared_runtime_build_fails() -> None:
+    class FailingPreparedRuntimeBuilder:
+        async def build_prepared_runtime(self, request) -> None:  # noqa: ANN001
+            del request
+            raise PreparedRuntimeBuildFailure("E2B template build failed.")
+
+        async def delete_prepared_runtime(self, request) -> None:  # noqa: ANN001
+            del request
+
+    app = build_test_app()
+    archive_bytes = build_archive_bytes(harness="pi")
+
+    with TestClient(app) as client:
+        asyncio.run(_seed_execution_backend(app))
+        app.state.agent_publishing_service = AgentPublishingService(
+            object_store=app.state.source_snapshot_object_store,
+            runtime_image_builder=app.state.runtime_image_builder,
+            prepared_runtime_builder=FailingPreparedRuntimeBuilder(),
+        )
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        response = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": build_manifest_payload(harness="pi"),
+                "source_snapshot_id": source_snapshot_id,
+                "execution_backend_id": "execb_123",
+            },
+        )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "E2B template build failed."
+
+
+def test_create_pi_agent_returns_503_when_prepared_runtime_builder_is_unavailable() -> (
+    None
+):
+    class FailingPreparedRuntimeBuilder:
+        async def build_prepared_runtime(self, request) -> None:  # noqa: ANN001
+            del request
+            raise PreparedRuntimeBuildPlatformError("E2B is unavailable.")
+
+        async def delete_prepared_runtime(self, request) -> None:  # noqa: ANN001
+            del request
+
+    app = build_test_app()
+    archive_bytes = build_archive_bytes(harness="pi")
+
+    with TestClient(app) as client:
+        asyncio.run(_seed_execution_backend(app))
+        app.state.agent_publishing_service = AgentPublishingService(
+            object_store=app.state.source_snapshot_object_store,
+            runtime_image_builder=app.state.runtime_image_builder,
+            prepared_runtime_builder=FailingPreparedRuntimeBuilder(),
+        )
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        response = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": build_manifest_payload(harness="pi"),
+                "source_snapshot_id": source_snapshot_id,
+                "execution_backend_id": "execb_123",
+            },
+        )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "E2B is unavailable."
+
+
 def test_create_agent_rejects_non_pi_manifest() -> None:
     app = build_test_app()
     archive_bytes = build_archive_bytes(harness="other-sdk")
@@ -411,10 +585,13 @@ def test_publish_unknown_agent_does_not_create_version() -> None:
 
         assert response.status_code == 404
 
-        agent, versions, snapshots = asyncio.run(_load_agent_state(app, "agt_missing"))
+        agent, versions, prepared_runtime_refs, snapshots = asyncio.run(
+            _load_agent_state(app, "agt_missing")
+        )
 
     assert agent is None
     assert versions == []
+    assert prepared_runtime_refs == []
     assert len(snapshots) == 1
     assert snapshots[0].id == source_snapshot_id
 

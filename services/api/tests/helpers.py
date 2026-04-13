@@ -61,6 +61,9 @@ def build_settings(**overrides: Any) -> Settings:
             "us-central1-docker.pkg.dev/test-project/agent-host"
         ),
         "runtime_image_build_service_account_email": "test-builder@test-project.iam.gserviceaccount.com",
+        "prepared_runtime_registry_service_account_json": (
+            '{"type":"service_account","client_email":"test-puller@test-project.iam.gserviceaccount.com","private_key":"placeholder"}'
+        ),
         "runtime_image_build_timeout_seconds": 1800,
         "file_bucket": "test-files",
         "file_upload_max_size_bytes": 50 * 1024 * 1024,

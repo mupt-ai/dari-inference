@@ -19,6 +19,7 @@ from agent_host.contracts import (
 from agent_host.db import (
     Agent,
     ExecutionBackend,
+    PreparedRuntimeRef,
     SourceSnapshot,
     Version,
     get_version,
@@ -34,6 +35,14 @@ from agent_host.execution.runtime_images import (
     RuntimeImageBuildResult,
     RuntimeImageBuilder,
 )
+from agent_host.execution.prepared_runtimes import (
+    PreparedRuntimeBuildFailure as ExecutionPreparedRuntimeBuildFailure,
+    PreparedRuntimeBuildPlatformError as ExecutionPreparedRuntimeBuildPlatformError,
+    PreparedRuntimeBuildRequest,
+    PreparedRuntimeBuildResult,
+    PreparedRuntimeBuilder,
+    PreparedRuntimeCleanupRequest,
+)
 
 from .bundle_inspection import load_bundle_from_archive_bytes
 from .errors import (
@@ -43,6 +52,8 @@ from .errors import (
     ExecutionBackendNotFoundError,
     ExecutionBackendValidationError,
     ManifestValidationError,
+    PreparedRuntimeBuildError,
+    PreparedRuntimeBuildPlatformError,
     RuntimeImageBuildError,
     RuntimeImageBuildPlatformError,
     SourceSnapshotAccessError,
@@ -62,10 +73,12 @@ class AgentPublishingService:
         object_store: SourceSnapshotObjectStore | None = None,
         execution_backend_control_plane: ExecutionBackendControlPlane | None = None,
         runtime_image_builder: RuntimeImageBuilder | None = None,
+        prepared_runtime_builder: PreparedRuntimeBuilder | None = None,
     ) -> None:
         self._object_store = object_store
         self._execution_backend_control_plane = execution_backend_control_plane
         self._runtime_image_builder = runtime_image_builder
+        self._prepared_runtime_builder = prepared_runtime_builder
 
     async def create_agent(
         self,
@@ -103,6 +116,11 @@ class AgentPublishingService:
         )
         await session.rollback()
         runtime_image = await self._build_runtime_image(runtime_image_request)
+        prepared_runtime = await self._maybe_build_prepared_runtime(
+            runtime_image=runtime_image,
+            version_id=version_id,
+            execution_backend_id=execution_backend_id,
+        )
 
         agent = Agent(
             id=agent_id,
@@ -122,13 +140,26 @@ class AgentPublishingService:
             execution_backend_id=execution_backend_id,
             created_by_api_key_id=api_key_id,
         )
+        prepared_runtime_record = self._build_prepared_runtime_record(
+            version_id=version_id,
+            execution_backend_id=execution_backend_id,
+            runtime_image_ref=runtime_image.runtime_image_ref,
+            prepared_runtime=prepared_runtime,
+        )
         try:
             session.add_all([agent, version])
+            if prepared_runtime_record is not None:
+                session.add(prepared_runtime_record)
             await session.flush()
             agent.active_version_id = version.id
             await session.commit()
         except Exception:
             await session.rollback()
+            await self._cleanup_failed_prepared_runtime(
+                version_id=version_id,
+                execution_backend_id=execution_backend_id,
+                prepared_runtime=prepared_runtime,
+            )
             logger.warning(
                 "publish.runtime_image_orphaned",
                 extra={
@@ -192,6 +223,11 @@ class AgentPublishingService:
         )
         await session.rollback()
         runtime_image = await self._build_runtime_image(runtime_image_request)
+        prepared_runtime = await self._maybe_build_prepared_runtime(
+            runtime_image=runtime_image,
+            version_id=version_id,
+            execution_backend_id=execution_backend_id,
+        )
         persisted_agent = await session.get(Agent, agent_id)
         if persisted_agent is None:
             raise RuntimeError(f"Agent {agent_id!r} disappeared before publish commit.")
@@ -208,13 +244,26 @@ class AgentPublishingService:
             execution_backend_id=execution_backend_id,
             created_by_api_key_id=api_key_id,
         )
+        prepared_runtime_record = self._build_prepared_runtime_record(
+            version_id=version_id,
+            execution_backend_id=execution_backend_id,
+            runtime_image_ref=runtime_image.runtime_image_ref,
+            prepared_runtime=prepared_runtime,
+        )
         try:
             session.add(version)
+            if prepared_runtime_record is not None:
+                session.add(prepared_runtime_record)
             await session.flush()
             persisted_agent.active_version_id = version.id
             await session.commit()
         except Exception:
             await session.rollback()
+            await self._cleanup_failed_prepared_runtime(
+                version_id=version_id,
+                execution_backend_id=execution_backend_id,
+                prepared_runtime=prepared_runtime,
+            )
             logger.warning(
                 "publish.runtime_image_orphaned",
                 extra={
@@ -361,6 +410,91 @@ class AgentPublishingService:
         except ExecutionRuntimeImageBuildPlatformError as exc:
             raise RuntimeImageBuildPlatformError(str(exc)) from exc
 
+    async def _maybe_build_prepared_runtime(
+        self,
+        *,
+        runtime_image: RuntimeImageBuildResult,
+        version_id: str,
+        execution_backend_id: str | None,
+    ) -> PreparedRuntimeBuildResult | None:
+        if execution_backend_id is None:
+            return None
+
+        try:
+            return await self._build_prepared_runtime(
+                PreparedRuntimeBuildRequest(
+                    version_id=version_id,
+                    execution_backend_id=execution_backend_id,
+                    runtime_image_ref=runtime_image.runtime_image_ref,
+                )
+            )
+        except Exception:
+            logger.warning(
+                "publish.runtime_image_orphaned",
+                extra={
+                    "version_id": version_id,
+                    "runtime_image_ref": runtime_image.runtime_image_ref,
+                },
+            )
+            raise
+
+    async def _build_prepared_runtime(
+        self,
+        request: PreparedRuntimeBuildRequest,
+    ) -> PreparedRuntimeBuildResult:
+        if self._prepared_runtime_builder is None:
+            raise PreparedRuntimeBuildPlatformError(
+                "Prepared runtime builder is not configured."
+            )
+        try:
+            return await self._prepared_runtime_builder.build_prepared_runtime(request)
+        except ExecutionPreparedRuntimeBuildFailure as exc:
+            raise PreparedRuntimeBuildError(str(exc)) from exc
+        except ExecutionPreparedRuntimeBuildPlatformError as exc:
+            raise PreparedRuntimeBuildPlatformError(str(exc)) from exc
+
+    async def _delete_prepared_runtime(
+        self,
+        *,
+        execution_backend_id: str,
+        prepared_runtime: PreparedRuntimeBuildResult,
+    ) -> None:
+        if self._prepared_runtime_builder is None:
+            return
+        await self._prepared_runtime_builder.delete_prepared_runtime(
+            PreparedRuntimeCleanupRequest(
+                execution_backend_id=execution_backend_id,
+                provider=prepared_runtime.provider,
+                prepared_ref=prepared_runtime.prepared_ref,
+                metadata_json=prepared_runtime.metadata_json,
+            )
+        )
+
+    async def _cleanup_failed_prepared_runtime(
+        self,
+        *,
+        version_id: str,
+        execution_backend_id: str | None,
+        prepared_runtime: PreparedRuntimeBuildResult | None,
+    ) -> None:
+        if execution_backend_id is None or prepared_runtime is None:
+            return
+        try:
+            await self._delete_prepared_runtime(
+                execution_backend_id=execution_backend_id,
+                prepared_runtime=prepared_runtime,
+            )
+        except Exception:
+            logger.warning(
+                "publish.prepared_runtime_cleanup_failed",
+                extra={
+                    "version_id": version_id,
+                    "execution_backend_id": execution_backend_id,
+                    "prepared_ref": prepared_runtime.prepared_ref,
+                },
+                exc_info=True,
+            )
+
     @staticmethod
     async def _require_publishable_execution_backend(
         session: AsyncSession,
@@ -430,6 +564,26 @@ class AgentPublishingService:
             "ci_run_url": snapshot.ci_run_url,
             "metadata": snapshot.metadata_json,
         }
+
+    @staticmethod
+    def _build_prepared_runtime_record(
+        *,
+        version_id: str,
+        execution_backend_id: str | None,
+        runtime_image_ref: str,
+        prepared_runtime: PreparedRuntimeBuildResult | None,
+    ) -> PreparedRuntimeRef | None:
+        if execution_backend_id is None or prepared_runtime is None:
+            return None
+        return PreparedRuntimeRef(
+            id=generate_prefixed_id("prr"),
+            version_id=version_id,
+            execution_backend_id=execution_backend_id,
+            provider=prepared_runtime.provider,
+            runtime_image_ref=runtime_image_ref,
+            prepared_ref=prepared_runtime.prepared_ref,
+            metadata_json=prepared_runtime.metadata_json,
+        )
 
 
 def _get_explicit_managed_execution_backend(

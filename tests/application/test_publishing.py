@@ -20,6 +20,8 @@ from agent_host.application import (
     AgentNotFoundError,
     ExecutionBackendValidationError,
     InlineAgentPublishingService,
+    PreparedRuntimeBuildError,
+    PreparedRuntimeBuildPlatformError as ApplicationPreparedRuntimeBuildPlatformError,
     RuntimeImageBuildError,
     RuntimeImageBuildPlatformError as ApplicationRuntimeImageBuildPlatformError,
     SessionAccessError,
@@ -43,6 +45,7 @@ from agent_host.contracts import (
 from agent_host.db import (
     Agent,
     ExecutionBackend,
+    PreparedRuntimeRef,
     Session,
     SourceSnapshot,
     Version,
@@ -58,7 +61,11 @@ from agent_host.domain import (
 )
 from agent_host.execution import InMemorySourceSnapshotObjectStore
 from agent_host.execution import (
+    InMemoryPreparedRuntimeBuilder,
     InMemoryRuntimeImageBuilder,
+    PreparedRuntimeBuildFailure,
+    PreparedRuntimeBuildPlatformError,
+    PreparedRuntimeBuilder,
     RuntimeImageBuildFailure,
     RuntimeImageBuildPlatformError,
     RuntimeImageBuilder,
@@ -223,16 +230,31 @@ class FailingRuntimeImageBuilder:
         raise self._exc
 
 
+class FailingPreparedRuntimeBuilder:
+    def __init__(self, exc: Exception) -> None:
+        self._exc = exc
+
+    async def build_prepared_runtime(self, request) -> None:  # noqa: ANN001
+        del request
+        raise self._exc
+
+    async def delete_prepared_runtime(self, request) -> None:  # noqa: ANN001
+        del request
+
+
 def build_publishing_service(
     *,
     store: InMemorySourceSnapshotObjectStore,
     execution_backend_control_plane: FakeExecutionBackendControlPlane | None = None,
     runtime_image_builder: RuntimeImageBuilder | None = None,
+    prepared_runtime_builder: PreparedRuntimeBuilder | None = None,
 ) -> AgentPublishingService:
     return AgentPublishingService(
         object_store=store,
         execution_backend_control_plane=execution_backend_control_plane,
         runtime_image_builder=runtime_image_builder or InMemoryRuntimeImageBuilder(),
+        prepared_runtime_builder=prepared_runtime_builder
+        or InMemoryPreparedRuntimeBuilder(),
     )
 
 
@@ -628,6 +650,100 @@ async def test_create_agent_surfaces_runtime_image_build_platform_failure() -> N
 
 
 @pytest.mark.asyncio
+async def test_create_pi_agent_surfaces_prepared_runtime_build_failure() -> None:
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket",
+        object_store=store,
+    )
+    await seed_execution_backend(session, organization_id="principal_123")
+    archive_bytes = build_bundle_archive_bytes(harness="pi")
+    ready_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=archive_bytes,
+    )
+    publishing_service = build_publishing_service(
+        store=store,
+        execution_backend_control_plane=FakeExecutionBackendControlPlane(),
+        prepared_runtime_builder=FailingPreparedRuntimeBuilder(
+            PreparedRuntimeBuildFailure("E2B template build failed.")
+        ),
+    )
+
+    with pytest.raises(
+        PreparedRuntimeBuildError,
+        match="E2B template build failed.",
+    ):
+        await publishing_service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=ready_snapshot.source_snapshot_id,
+                manifest=build_manifest(harness="pi"),
+                execution_backend_id="execb_123",
+            ),
+            principal_id="principal_123",
+        )
+
+    assert list((await session.execute(select(PreparedRuntimeRef))).scalars()) == []
+    assert list((await session.execute(select(Version))).scalars()) == []
+    assert list((await session.execute(select(Agent))).scalars()) == []
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_pi_agent_surfaces_prepared_runtime_build_platform_failure() -> (
+    None
+):
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket",
+        object_store=store,
+    )
+    await seed_execution_backend(session, organization_id="principal_123")
+    archive_bytes = build_bundle_archive_bytes(harness="pi")
+    ready_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=archive_bytes,
+    )
+    publishing_service = build_publishing_service(
+        store=store,
+        execution_backend_control_plane=FakeExecutionBackendControlPlane(),
+        prepared_runtime_builder=FailingPreparedRuntimeBuilder(
+            PreparedRuntimeBuildPlatformError("E2B is unavailable.")
+        ),
+    )
+
+    with pytest.raises(
+        ApplicationPreparedRuntimeBuildPlatformError,
+        match="E2B is unavailable.",
+    ):
+        await publishing_service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=ready_snapshot.source_snapshot_id,
+                manifest=build_manifest(harness="pi"),
+                execution_backend_id="execb_123",
+            ),
+            principal_id="principal_123",
+        )
+
+    assert list((await session.execute(select(PreparedRuntimeRef))).scalars()) == []
+    assert list((await session.execute(select(Version))).scalars()) == []
+    assert list((await session.execute(select(Agent))).scalars()) == []
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_publish_rejects_pending_snapshot() -> None:
     session, engine, store = await build_session()
     source_snapshot_service = SourceSnapshotService(
@@ -720,9 +836,11 @@ async def test_create_pi_agent_pins_selected_execution_backend() -> None:
         bucket="dev-bucket",
         object_store=store,
     )
+    prepared_runtime_builder = InMemoryPreparedRuntimeBuilder()
     publishing_service = build_publishing_service(
         store=store,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
+        prepared_runtime_builder=prepared_runtime_builder,
     )
     initial_archive = build_bundle_archive_bytes(harness="pi")
     initial = await create_ready_bundle_snapshot(
@@ -743,9 +861,23 @@ async def test_create_pi_agent_pins_selected_execution_backend() -> None:
         principal_id="principal_123",
     )
     version = await session.get(Version, created.version_id)
+    prepared_runtime_refs = list(
+        (await session.execute(select(PreparedRuntimeRef))).scalars()
+    )
 
     assert version is not None
     assert version.execution_backend_id == DEFAULT_EXECUTION_BACKEND_ID
+    assert len(prepared_runtime_refs) == 1
+    assert prepared_runtime_refs[0].version_id == created.version_id
+    assert prepared_runtime_refs[0].execution_backend_id == DEFAULT_EXECUTION_BACKEND_ID
+    assert prepared_runtime_refs[0].runtime_image_ref == version.runtime_image_ref
+    assert (
+        prepared_runtime_refs[0].prepared_ref
+        == prepared_runtime_builder.get_result(
+            version_id=created.version_id,
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
+        ).prepared_ref
+    )
 
     await session.close()
     await engine.dispose()
@@ -801,6 +933,150 @@ async def test_publish_pi_version_requires_explicit_execution_backend_id() -> No
             ),
             principal_id="principal_123",
         )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_publish_pi_version_persists_prepared_runtime_ref() -> None:
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket",
+        object_store=store,
+    )
+    prepared_runtime_builder = InMemoryPreparedRuntimeBuilder()
+    publishing_service = build_publishing_service(
+        store=store,
+        execution_backend_control_plane=FakeExecutionBackendControlPlane(),
+        prepared_runtime_builder=prepared_runtime_builder,
+    )
+    await seed_execution_backend(session, organization_id="principal_123")
+
+    initial_archive = build_bundle_archive_bytes(harness="pi")
+    initial_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=initial_archive,
+    )
+    created = await publishing_service.create_agent(
+        session,
+        CreateAgentRequest(
+            name="support-agent",
+            source_snapshot_id=initial_snapshot.source_snapshot_id,
+            manifest=build_manifest(harness="pi"),
+            execution_backend_id="execb_123",
+        ),
+        principal_id="principal_123",
+    )
+
+    next_archive = build_bundle_archive_bytes(harness="pi", suffix=b"// v2\n")
+    next_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=next_archive,
+    )
+    published = await publishing_service.publish_agent_version(
+        session,
+        PublishAgentVersionRequest(
+            agent_id=created.agent_id,
+            source_snapshot_id=next_snapshot.source_snapshot_id,
+            manifest=build_manifest(harness="pi"),
+            execution_backend_id="execb_123",
+        ),
+        principal_id="principal_123",
+    )
+
+    prepared_runtime_refs = list(
+        (
+            await session.execute(
+                select(PreparedRuntimeRef).order_by(PreparedRuntimeRef.created_at.asc())
+            )
+        ).scalars()
+    )
+    latest_version = await session.get(Version, published.version_id)
+
+    assert latest_version is not None
+    assert latest_version.execution_backend_id == DEFAULT_EXECUTION_BACKEND_ID
+    assert len(prepared_runtime_refs) == 2
+    assert prepared_runtime_refs[-1].version_id == published.version_id
+    assert (
+        prepared_runtime_refs[-1].runtime_image_ref == latest_version.runtime_image_ref
+    )
+    assert (
+        prepared_runtime_refs[-1].prepared_ref
+        == prepared_runtime_builder.get_result(
+            version_id=published.version_id,
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
+        ).prepared_ref
+    )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_pi_agent_cleans_up_prepared_runtime_when_commit_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket",
+        object_store=store,
+    )
+
+    class TrackingPreparedRuntimeBuilder(InMemoryPreparedRuntimeBuilder):
+        def __init__(self) -> None:
+            super().__init__()
+            self.last_result = None
+
+        async def build_prepared_runtime(self, request):  # noqa: ANN001
+            result = await super().build_prepared_runtime(request)
+            self.last_result = result
+            return result
+
+    prepared_runtime_builder = TrackingPreparedRuntimeBuilder()
+    publishing_service = build_publishing_service(
+        store=store,
+        execution_backend_control_plane=FakeExecutionBackendControlPlane(),
+        prepared_runtime_builder=prepared_runtime_builder,
+    )
+    await seed_execution_backend(session, organization_id="principal_123")
+    archive_bytes = build_bundle_archive_bytes(harness="pi")
+    ready_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=archive_bytes,
+    )
+
+    async def failing_commit() -> None:
+        raise RuntimeError("commit exploded")
+
+    monkeypatch.setattr(session, "commit", failing_commit)
+
+    with pytest.raises(RuntimeError, match="commit exploded"):
+        await publishing_service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=ready_snapshot.source_snapshot_id,
+                manifest=build_manifest(harness="pi"),
+                execution_backend_id="execb_123",
+            ),
+            principal_id="principal_123",
+        )
+
+    assert prepared_runtime_builder.last_result is not None
+    assert prepared_runtime_builder.was_deleted(
+        execution_backend_id="execb_123",
+        prepared_ref=prepared_runtime_builder.last_result.prepared_ref,
+    )
+    assert list((await session.execute(select(PreparedRuntimeRef))).scalars()) == []
+    assert list((await session.execute(select(Version))).scalars()) == []
+    assert list((await session.execute(select(Agent))).scalars()) == []
 
     await session.close()
     await engine.dispose()
