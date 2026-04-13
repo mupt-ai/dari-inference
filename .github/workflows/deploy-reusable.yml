@@ -273,6 +273,9 @@ jobs:
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
       - name: Set API image name
         id: api-image
         run: |
@@ -289,12 +292,15 @@ jobs:
           echo "worker_image=${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-worker:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Build and push worker image
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          docker build \
-            --build-arg NODE_AUTH_TOKEN="${{ github.token }}" \
+          docker buildx build \
+            --secret id=github_token,env=GITHUB_TOKEN \
             -f services/worker/Dockerfile \
-            -t "${{ steps.worker-image.outputs.worker_image }}" .
-          docker push "${{ steps.worker-image.outputs.worker_image }}"
+            -t "${{ steps.worker-image.outputs.worker_image }}" \
+            --push \
+            .
 
       - name: Ensure API service exists
         run: |
