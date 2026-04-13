@@ -10,6 +10,8 @@ import app.workflow as workflow_module
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     PiHostRuntimeState,
+    PiNormalizedAssistantEvent,
+    PiPreparedProviderRequest,
     PiSandboxSession,
     PiSessionExecutionState,
     PiTurnResumeState,
@@ -26,6 +28,7 @@ from app.activity_names import (
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
     INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+    RUN_PI_LLM_CALL_ACTIVITY_NAME,
     RUN_PI_STEP_ACTIVITY_NAME,
     RUN_PI_TOOL_CALL_ACTIVITY_NAME,
 )
@@ -37,9 +40,13 @@ def test_pi_turn_resume_state_type_hints_resolve_in_workflow_module() -> None:
         globalns=workflow_module.__dict__,
     )
 
-    assert (
-        hints["pending_tool_execution_requests"] == tuple[PiToolExecutionRequest, ...]
-    )
+    assert hints["pending_tool_execution_requests"] == tuple[
+        PiToolExecutionRequest, ...
+    ]
+    assert hints["pending_provider_request"] == PiPreparedProviderRequest | None
+    assert hints["pending_provider_response_events"] == tuple[
+        PiNormalizedAssistantEvent, ...
+    ]
 
 
 def _build_message(message_id: str) -> ClaimedQueuedMessage:
@@ -68,6 +75,8 @@ def _build_state(
     next_command_type: str,
     pi_next_command_json: dict[str, object] | None = None,
     pending_tool_execution_requests: tuple[PiToolExecutionRequest, ...] = (),
+    pending_provider_request: PiPreparedProviderRequest | None = None,
+    pending_provider_response_events: tuple[PiNormalizedAssistantEvent, ...] = (),
     terminal_turn_result: SessionTurnResult | None = None,
 ) -> PiSessionExecutionState:
     return PiSessionExecutionState(
@@ -86,6 +95,8 @@ def _build_state(
             },
             pi_next_command_json=pi_next_command_json or {"type": next_command_type},
             pending_tool_execution_requests=pending_tool_execution_requests,
+            pending_provider_request=pending_provider_request,
+            pending_provider_response_events=pending_provider_response_events,
         ),
         terminal_turn_result=terminal_turn_result,
     )
@@ -390,6 +401,149 @@ async def test_session_workflow_runs_tool_activity_when_pi_requests_tool_result(
         INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
         RUN_PI_STEP_ACTIVITY_NAME,
         RUN_PI_TOOL_CALL_ACTIVITY_NAME,
+        RUN_PI_STEP_ACTIVITY_NAME,
+        COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+        CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+        CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_runs_llm_activity_when_pi_requests_provider_response() -> (
+    None
+):
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message("msg_1")
+    prepared = _build_prepared(message.message_id)
+    initialized = _build_state(next_command_type="prepare_prompt")
+    after_prepare = _build_state(
+        next_command_type="complete_provider_response",
+        pending_provider_request=PiPreparedProviderRequest(
+            model_json={
+                "id": "gpt-4.1-mini",
+                "api": "openai-responses",
+                "provider": "openai",
+                "baseUrl": "https://api.openai.com/v1",
+            },
+            context_json={"systemPrompt": "You are helpful.", "messages": []},
+            options_json={"reasoning": "low"},
+        ),
+    )
+    after_llm = _build_state(
+        next_command_type="complete_provider_response",
+        pending_provider_response_events=(
+            PiNormalizedAssistantEvent(event_json={"type": "start"}),
+            PiNormalizedAssistantEvent(
+                event_json={"type": "text_start", "contentIndex": 0}
+            ),
+            PiNormalizedAssistantEvent(
+                event_json={
+                    "type": "text_delta",
+                    "contentIndex": 0,
+                    "delta": "hello",
+                }
+            ),
+            PiNormalizedAssistantEvent(
+                event_json={"type": "text_end", "contentIndex": 0}
+            ),
+            PiNormalizedAssistantEvent(
+                event_json={
+                    "type": "done",
+                    "reason": "stop",
+                    "usage": {
+                        "input": 1,
+                        "output": 1,
+                        "cacheRead": 0,
+                        "cacheWrite": 0,
+                        "totalTokens": 2,
+                        "cost": {
+                            "input": 0,
+                            "output": 0,
+                            "cacheRead": 0,
+                            "cacheWrite": 0,
+                            "total": 0,
+                        },
+                    },
+                }
+            ),
+        ),
+    )
+    completed = _build_state(
+        next_command_type="completed",
+        terminal_turn_result=SessionTurnResult(
+            status="completed",
+            output={"parts": [{"type": "text", "text": "hello"}]},
+        ),
+    )
+    claim_results = [message, None]
+    step_calls = 0
+    activity_names: list[str] = []
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal step_calls
+        activity_names.append(name)
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return prepared
+        if name == INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
+            assert kwargs["args"] == [prepared, None]
+            return initialized
+        if name == RUN_PI_STEP_ACTIVITY_NAME:
+            step_calls += 1
+            if step_calls == 1:
+                assert args == (initialized,)
+                return after_prepare
+            assert args == (after_llm,)
+            return completed
+        if name == RUN_PI_LLM_CALL_ACTIVITY_NAME:
+            assert args == (after_prepare,)
+            return after_llm
+        if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
+            assert args == (
+                PiSandboxSession(
+                    sandbox_id="sandbox_123",
+                    backend_name="local",
+                    execution_backend_id="execb_123",
+                ),
+            )
+            return None
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            assert kwargs["args"][2] == completed.terminal_turn_result
+            return message
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    wait_condition = AsyncMock(side_effect=wait_condition_side_effect)
+
+    with (
+        patch.object(workflow_module.workflow, "wait_condition", wait_condition),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+    ):
+        result = await workflow_instance.run(
+            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+        )
+
+    assert result == "idle_timeout"
+    assert activity_names == [
+        CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+        PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+        INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
+        RUN_PI_STEP_ACTIVITY_NAME,
+        RUN_PI_LLM_CALL_ACTIVITY_NAME,
         RUN_PI_STEP_ACTIVITY_NAME,
         COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,

@@ -67,6 +67,7 @@ from .prepared_runtimes import (
     build_prepared_runtime_ref,
 )
 from .pi_session_runner import PiSessionRunner
+from .pi_openai_responses_executor import PiOpenAIResponsesExecutor
 from .temporal import connect_temporal_client
 
 __all__ = [
@@ -89,6 +90,7 @@ __all__ = [
     "ManagedToolProfile",
     "ObjectStore",
     "PiSessionRunner",
+    "PiOpenAIResponsesExecutor",
     "ResolvedExecutionBackend",
     "RuntimeImageBuildFailure",
     "RuntimeImageBuildPlatformError",

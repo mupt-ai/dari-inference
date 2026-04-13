@@ -17,6 +17,7 @@ from agent_host.execution import (
     GoogleKmsCredentialCipher,
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
+    PiOpenAIResponsesExecutor,
     PiSessionRunner,
     SessionRuntimeEnvironmentResolver,
     connect_temporal_client,
@@ -77,8 +78,13 @@ async def main(settings: Settings | None = None) -> None:
         sandbox_timeout_seconds=resolved_settings.sandbox_timeout_seconds,
         runner_timeout_seconds=resolved_settings.pi_runner_timeout_seconds,
     )
+    pi_openai_responses_executor = PiOpenAIResponsesExecutor(
+        runtime_environment_resolver=runtime_environment_resolver,
+        timeout_seconds=resolved_settings.pi_runner_timeout_seconds,
+    )
     activities = SessionWorkflowActivities(
         execution_service=execution_service,
+        pi_openai_responses_executor=pi_openai_responses_executor,
         pi_session_runner=pi_session_runner,
     )
     client = await connect_temporal_client(
@@ -94,6 +100,7 @@ async def main(settings: Settings | None = None) -> None:
             activities.prepare_session_execution,
             activities.initialize_pi_session_execution,
             activities.run_pi_step,
+            activities.run_pi_llm_call,
             activities.run_pi_tool_call,
             activities.close_pi_session_execution,
             activities.complete_processed_message,
