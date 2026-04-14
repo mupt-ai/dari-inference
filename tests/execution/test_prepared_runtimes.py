@@ -13,6 +13,7 @@ from agent_host.execution.prepared_runtimes import (
     PreparedRuntimeBuildRequest,
     PreparedRuntimeCleanupRequest,
     build_prepared_runtime_ref,
+    resolve_prepared_runtime_launch_ref,
 )
 from agent_host.execution.execution_backends import ResolvedExecutionBackend
 from e2b.api.client.models.template_alias_response import TemplateAliasResponse
@@ -41,6 +42,30 @@ def test_build_prepared_runtime_ref_is_deterministic_and_normalized() -> None:
             execution_backend_id="execb_DEF456",
         )
         == "dari-abc123-def456"
+    )
+
+
+def test_resolve_prepared_runtime_launch_ref_uses_build_id_for_e2b() -> None:
+    assert (
+        resolve_prepared_runtime_launch_ref(
+            provider=ExecutionBackendProvider.E2B,
+            prepared_ref="dari-123-456",
+            metadata_json={"template_id": "tpl_123", "build_id": "bld_123"},
+        )
+        == "dari-123-456:bld_123"
+    )
+
+
+def test_resolve_prepared_runtime_launch_ref_returns_prepared_ref_for_other_providers() -> (
+    None
+):
+    assert (
+        resolve_prepared_runtime_launch_ref(
+            provider=ExecutionBackendProvider.MODAL,
+            prepared_ref="image_123",
+            metadata_json={"build_id": "unused"},
+        )
+        == "image_123"
     )
 
 
@@ -187,6 +212,49 @@ async def test_e2b_prepared_runtime_builder_waits_for_template_alias_resolution(
         "build_id": "bld_123",
         "template_name": "dari-123-456",
     }
+
+
+@pytest.mark.asyncio
+async def test_e2b_prepared_runtime_builder_fails_when_build_id_is_missing() -> None:
+    resolver = FakeExecutionBackendResolver()
+
+    async def build_template(
+        _api_key: str,
+        _runtime_image_ref: str,
+        _registry_service_account_json: dict[str, object],
+        prepared_ref: str,
+    ) -> SimpleNamespace:
+        return SimpleNamespace(
+            template_id="tpl_build",
+            build_id=None,
+            name=prepared_ref,
+        )
+
+    builder = E2BPreparedRuntimeBuilder(
+        backend_resolver=resolver,
+        registry_service_account_json={
+            "type": "service_account",
+            "client_email": "builder@test-project.iam.gserviceaccount.com",
+            "private_key": "not-a-real-key",
+        },
+        build_template=build_template,
+        lookup_template_id=lambda _api_key, _alias: "tpl_ready",
+    )
+
+    with pytest.raises(
+        PreparedRuntimeBuildPlatformError,
+        match="did not report a build_id",
+    ):
+        await builder.build_prepared_runtime(
+            PreparedRuntimeBuildRequest(
+                version_id="ver_123",
+                execution_backend_id="execb_456",
+                runtime_image_ref=(
+                    "us-central1-docker.pkg.dev/test-project/agent-host/ver_123"
+                    "@sha256:deadbeef"
+                ),
+            )
+        )
 
 
 @pytest.mark.asyncio

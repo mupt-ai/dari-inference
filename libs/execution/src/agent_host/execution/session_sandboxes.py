@@ -26,6 +26,7 @@ from agent_host.domain import (
 
 from .execution_backends import ExecutionBackendResolver, ResolvedExecutionBackend
 from .object_store import ObjectStore
+from .prepared_runtimes import resolve_prepared_runtime_launch_ref
 from .sandboxes import (
     E2BRuntimeSandboxProvider,
     LocalRuntimeSandboxProvider,
@@ -150,7 +151,7 @@ class E2BSessionSandboxBackend:
                 "Resolved execution backend config did not match provider 'e2b'."
             )
 
-        template = _resolve_e2b_template(
+        template = _resolve_e2b_launch_ref(
             prepared_runtime=request.prepared_runtime,
             fallback_template=self._fallback_template,
         )
@@ -454,11 +455,12 @@ class SessionSandboxManager:
             )
         )
         try:
-            await self._materialize_source_bundle(
-                sandbox=sandbox,
-                source_bundle_bucket=source_bundle_bucket,
-                source_bundle_key=version.source_bundle_key,
-            )
+            if prepared_runtime is None:
+                await self._materialize_source_bundle(
+                    sandbox=sandbox,
+                    source_bundle_bucket=source_bundle_bucket,
+                    source_bundle_key=version.source_bundle_key,
+                )
         except Exception:
             await sandbox.close()
             raise
@@ -777,16 +779,17 @@ class _LoadedSessionSandboxContext:
     source_bundle_bucket: str
 
 
-def _resolve_e2b_template(
+def _resolve_e2b_launch_ref(
     *,
     prepared_runtime: PreparedRuntimeDescriptor | None,
     fallback_template: str | None,
 ) -> str | None:
     if prepared_runtime is not None:
-        # `prepared_ref` is the canonical execution-time handle for E2B prepared
-        # runtimes. `metadata_json.template_id` is retained only for diagnostics
-        # and provider-native cleanup.
-        return prepared_runtime.prepared_ref
+        return resolve_prepared_runtime_launch_ref(
+            provider=prepared_runtime.provider,
+            prepared_ref=prepared_runtime.prepared_ref,
+            metadata_json=prepared_runtime.metadata_json,
+        )
     return fallback_template
 
 

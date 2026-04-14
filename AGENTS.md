@@ -62,10 +62,13 @@ This repository is the planning and implementation home for Agent Host.
 - When a branch picks up a newer Alembic head from the target branch, repoint the new migration's `down_revision` to that current head to keep the migration graph linear. Do not add Alembic merge revisions unless the task explicitly requires one.
 - When adding a durable resource that will later be referenced by public ID, persist ownership metadata on the resource at creation time so later read/materialization flows can enforce principal boundaries.
 - Keep user-visible filenames and paths separate from internal storage keys. Normalize user-supplied names at ingress, and store provider-specific object locations as internal metadata rather than exposing them through the public API.
-- For E2B prepared runtimes, `prepared_ref` and `metadata_json.template_id` are different:
-  - `prepared_ref` is Agent Host's deterministic internal prepared-runtime handle and is the canonical identifier to use for later runtime lookup and launch.
-  - `metadata_json.template_id` is an opaque E2B-assigned artifact ID returned by template build and should be treated as metadata for diagnostics or provider-native cleanup.
-  - When build-time and run-time need one stable prepared-runtime identifier, prefer `prepared_ref`. Do not treat `template_id` as the authoritative execution-time handle unless the task explicitly requires a provider-native artifact ID.
+- For provider-prepared runtimes, `prepared_ref` is the durable Agent Host handle stored in the database, but it is not guaranteed to be the exact provider launch reference.
+  - For E2B prepared runtimes:
+    - `prepared_ref` is the durable Agent Host alias.
+    - `metadata_json.build_id` identifies the exact prepared build.
+    - the execution-time launch reference is `prepared_ref:build_id`.
+    - `metadata_json.template_id` is an opaque E2B artifact ID for diagnostics or provider-native cleanup only.
+  - Do not let generic call sites choose between `prepared_ref`, `build_id`, and `template_id` ad hoc. Provider adapters should derive the exact launch reference explicitly.
 - Keep session behavior aligned with the current plan:
   - session state lives in the platform database
   - at most one active execution handles a session while it is in use

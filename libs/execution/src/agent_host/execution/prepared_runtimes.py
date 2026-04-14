@@ -195,6 +195,10 @@ class E2BPreparedRuntimeBuilder:
             raise PreparedRuntimeBuildPlatformError(
                 "Prepared runtime build succeeded but did not report a template_id."
             )
+        if not isinstance(build_id, str) or not build_id.strip():
+            raise PreparedRuntimeBuildPlatformError(
+                "Prepared runtime build succeeded but did not report a build_id."
+            )
         try:
             template_id = await self._await_template_alias_resolution(
                 api_key=backend.config.api_key,
@@ -423,6 +427,32 @@ def build_prepared_runtime_ref(*, version_id: str, execution_backend_id: str) ->
         ]
     ).lower()
     return _PREPARED_REF_SANITIZER.sub("-", raw).strip("-")
+
+
+def resolve_prepared_runtime_launch_ref(
+    *,
+    provider: ExecutionBackendProvider,
+    prepared_ref: str,
+    metadata_json: dict[str, Any] | None,
+) -> str:
+    """Return the provider-native launch reference for one prepared runtime."""
+    if provider is ExecutionBackendProvider.E2B:
+        build_id = _extract_build_id(metadata_json)
+        if build_id is None:
+            raise RuntimeError(
+                "E2B prepared runtime metadata did not contain build_id."
+            )
+        return f"{prepared_ref}:{build_id}"
+    return prepared_ref
+
+
+def _extract_build_id(metadata_json: dict[str, Any] | None) -> str | None:
+    if not isinstance(metadata_json, dict):
+        return None
+    raw_build_id = metadata_json.get("build_id")
+    if not isinstance(raw_build_id, str) or not raw_build_id.strip():
+        return None
+    return raw_build_id
 
 
 def _extract_template_id(metadata_json: dict[str, Any] | None) -> str | None:
