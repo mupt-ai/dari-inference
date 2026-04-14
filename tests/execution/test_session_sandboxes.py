@@ -222,7 +222,6 @@ def _build_prepared_execution() -> PreparedSessionExecution:
         version_id="ver_123",
         manifest_json={"harness": "pi", "sdk": "pi"},
         message_parts=[{"type": "text", "text": "hello"}],
-        message_metadata=None,
         version_runtime_metadata_json={"agent_host": {"execution_backend": "sandbox"}},
         execution_backend_id="execb_123",
         session_sandbox_id=None,

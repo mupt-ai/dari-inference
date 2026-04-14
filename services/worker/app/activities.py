@@ -66,7 +66,6 @@ class SessionWorkflowActivities:
     async def initialize_pi_session_execution(
         self,
         prepared: PreparedSessionExecution,
-        sandbox_session: PiSandboxSession | None = None,
     ) -> PiSessionExecutionState:
         """Initialize one Pi managed session execution."""
         runtime_state = await self._execution_service.load_pi_runtime_state(
@@ -74,7 +73,6 @@ class SessionWorkflowActivities:
         )
         boundary = await self._pi_session_runner.initialize_execution(
             prepared,
-            sandbox_session=sandbox_session,
             session_file_text=runtime_state.session_file_text,
         )
         await self._execution_service.persist_pi_boundary(

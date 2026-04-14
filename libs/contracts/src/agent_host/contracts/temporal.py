@@ -52,7 +52,6 @@ class PreparedSessionExecution:
     version_id: str
     manifest_json: dict
     message_parts: list[dict]
-    message_metadata: dict | None
     # Agent Host-managed runtime config copied from the pinned version.
     # This is used to construct or reconstruct the runtime environment and is not
     # PI session state.

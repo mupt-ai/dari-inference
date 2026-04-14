@@ -164,7 +164,7 @@ class SessionWorkflow:
             )
             state = await workflow.execute_activity(
                 INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
-                args=[prepared, self._pi_sandbox_session],
+                args=[prepared],
                 result_type=PiSessionExecutionState,
                 start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
             )
