@@ -1,12 +1,13 @@
-FROM python:3.12-slim
+# syntax=docker/dockerfile:1.7
 
-ARG NODE_AUTH_TOKEN
+FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     APP_ENV=dev \
     PYTHONPATH=/app/services/worker \
-    PI_RUNTIME_ROOT=/opt/pi_runtime
+    PI_RUNTIME_ROOT=/opt/pi_runtime \
+    PI_MONO_ROOT=/opt/pi_mono
 
 WORKDIR /app
 
@@ -27,10 +28,47 @@ COPY libs ./libs
 COPY services/worker/pyproject.toml ./services/worker/pyproject.toml
 COPY services/worker/uv.lock ./services/worker/uv.lock
 COPY libs/execution/pi_runtime /opt/pi_runtime
+RUN mkdir -p "${PI_MONO_ROOT}/packages"
+COPY --from=pi_mono package.json package-lock.json tsconfig.base.json "${PI_MONO_ROOT}/"
+COPY --from=pi_mono packages/ai "${PI_MONO_ROOT}/packages/ai"
+COPY --from=pi_mono packages/tui "${PI_MONO_ROOT}/packages/tui"
+COPY --from=pi_mono packages/agent "${PI_MONO_ROOT}/packages/agent"
+COPY --from=pi_mono packages/coding-agent "${PI_MONO_ROOT}/packages/coding-agent"
 
-RUN if [ -z "${NODE_AUTH_TOKEN}" ]; then echo "NODE_AUTH_TOKEN is required to install @mupt-ai/pi-coding-agent" >&2; exit 1; fi \
-    && cd /opt/pi_runtime \
-    && NODE_AUTH_TOKEN="${NODE_AUTH_TOKEN}" npm install --ignore-scripts --no-fund --no-audit --loglevel=error
+RUN --mount=type=secret,id=github_token \
+    set -eu \
+    && if [ -f "${PI_MONO_ROOT}/packages/coding-agent/package.json" ]; then \
+        cd "${PI_MONO_ROOT}" \
+        && npm install --ignore-scripts --no-fund --no-audit --loglevel=error \
+        && npm run build --workspace packages/ai \
+        && npm run build --workspace packages/tui \
+        && npm run build --workspace packages/agent \
+        && npm run build --workspace packages/coding-agent \
+        && pack_dir="$(mktemp -d)" \
+        && npm pack --pack-destination "${pack_dir}" "${PI_MONO_ROOT}/packages/ai" >/dev/null \
+        && npm pack --pack-destination "${pack_dir}" "${PI_MONO_ROOT}/packages/tui" >/dev/null \
+        && npm pack --pack-destination "${pack_dir}" "${PI_MONO_ROOT}/packages/agent" >/dev/null \
+        && npm pack --pack-destination "${pack_dir}" "${PI_MONO_ROOT}/packages/coding-agent" >/dev/null \
+        && cd /opt/pi_runtime \
+        && npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
+            --cpu=x64 --os=linux --libc=glibc \
+            "${pack_dir}"/*.tgz \
+        && rm -rf "${pack_dir}"; \
+      else \
+        if [ ! -s /run/secrets/github_token ]; then \
+          echo "GITHUB_TOKEN is required when PI_MONO_PATH is not set" >&2; \
+          exit 1; \
+        fi; \
+        token="$(cat /run/secrets/github_token)"; \
+        cd /opt/pi_runtime; \
+        printf '%s\n' \
+          '@mupt-ai:registry=https://npm.pkg.github.com' \
+          "//npm.pkg.github.com/:_authToken=${token}" \
+          'always-auth=true' > .npmrc; \
+        npm install --ignore-scripts --no-fund --no-audit --loglevel=error \
+          --cpu=x64 --os=linux --libc=glibc; \
+        rm -f .npmrc; \
+      fi
 
 WORKDIR /app/services/worker
 

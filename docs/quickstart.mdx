@@ -1,13 +1,13 @@
 ---
 title: "Quickstart"
-description: "Deploy a managed Python or TypeScript bundle, create a session, and send a message through Dari."
+description: "Deploy an agent project, create a session, and send a message through Dari."
 icon: "rocket"
 ---
 
 This quickstart walks through the core Dari flow:
 
 1. Log in and pick an org
-2. Define the managed bundle
+2. Define the agent project
 3. Publish with `dari`
 4. Create an org API key for direct API calls
 5. Create a session
@@ -20,7 +20,7 @@ This quickstart walks through the core Dari flow:
 The examples below assume:
 
 - `dari` is installed
-- you have a TypeScript bundle ready to publish
+- you have an agent project ready to publish
 
 ## 1. Log in and pick an org
 
@@ -72,9 +72,13 @@ env:
 ```
 
 <Note>
-The root manifest declares the bundle contract. Executable custom tools live
-under `tools/<name>/tool.yml`, and the repo root must also contain `Dockerfile`.
+The root manifest declares the agent project contract. Executable custom tools
+live under `tools/<name>/tool.yml`, and the repo root must also contain
+`Dockerfile`.
 </Note>
+
+Set `harness: pi` in `dari.yml`. Each custom tool can then declare
+`runtime: typescript` or `runtime: python` in its own `tool.yml`.
 
 Example custom tool manifest:
 
@@ -99,7 +103,7 @@ The CLI:
 - Reads and validates `dari.yml`
 - Discovers custom tools under `tools/*`
 - Packages the current checkout for upload
-- Uploads your bundle to Dari
+- Uploads a source snapshot to Dari
 - Creates the agent or publishes a new version
 
 `dari deploy` uses the cached managed key for your current org unless you

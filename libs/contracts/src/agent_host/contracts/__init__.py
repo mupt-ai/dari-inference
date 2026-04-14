@@ -97,6 +97,8 @@ from .session_events_api import (
 from .temporal import (
     ClaimedQueuedMessage,
     PiHostRuntimeState,
+    PiNormalizedAssistantEvent,
+    PiPreparedProviderRequest,
     PiSandboxSession,
     PiSessionExecutionState,
     PiTurnResumeState,
@@ -196,6 +198,8 @@ __all__ = [
     "PublishInlineAgentVersionRequest",
     "ClaimedQueuedMessage",
     "PiHostRuntimeState",
+    "PiNormalizedAssistantEvent",
+    "PiPreparedProviderRequest",
     "PiSandboxSession",
     "PiSessionExecutionState",
     "PiTurnResumeState",

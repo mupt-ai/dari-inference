@@ -13,13 +13,14 @@ from agent_host.contracts import (
     PreparedSessionExecution,
     SessionTurnResult,
 )
-from agent_host.execution import PiSessionRunner
+from agent_host.execution import PiOpenAIResponsesExecutor, PiSessionRunner
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
     CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
     INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+    RUN_PI_LLM_CALL_ACTIVITY_NAME,
     RUN_PI_STEP_ACTIVITY_NAME,
     RUN_PI_TOOL_CALL_ACTIVITY_NAME,
 )
@@ -32,9 +33,11 @@ class SessionWorkflowActivities:
         self,
         *,
         execution_service: SessionExecutionService,
+        pi_openai_responses_executor: PiOpenAIResponsesExecutor,
         pi_session_runner: PiSessionRunner,
     ) -> None:
         self._execution_service = execution_service
+        self._pi_openai_responses_executor = pi_openai_responses_executor
         self._pi_session_runner = pi_session_runner
 
     @activity.defn(name=CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME)
@@ -102,6 +105,16 @@ class SessionWorkflowActivities:
             events=boundary.events,
         )
         return boundary.state
+
+    @activity.defn(name=RUN_PI_LLM_CALL_ACTIVITY_NAME)
+    async def run_pi_llm_call(
+        self,
+        state: PiSessionExecutionState,
+    ) -> PiSessionExecutionState:
+        """Execute one prepared PI provider request outside the Node runtime."""
+        return await self._pi_openai_responses_executor.complete_provider_response(
+            state
+        )
 
     @activity.defn(name=RUN_PI_TOOL_CALL_ACTIVITY_NAME)
     async def run_pi_tool_call(

@@ -11,6 +11,7 @@ override.tf.json
 .codex/
 .dari/
 .mcp.json
+.env
 node_modules/
 .venv/
 .pytest_cache/

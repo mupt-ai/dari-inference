@@ -22,6 +22,8 @@ with workflow.unsafe.imports_passed_through():
     from agent_host.contracts import (
         ClaimedQueuedMessage,
         PiHostRuntimeState,
+        PiNormalizedAssistantEvent,
+        PiPreparedProviderRequest,
         PiSandboxSession,
         PiSessionExecutionState,
         PiTurnResumeState,
@@ -38,12 +40,15 @@ with workflow.unsafe.imports_passed_through():
         COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
         INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
         PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+        RUN_PI_LLM_CALL_ACTIVITY_NAME,
         RUN_PI_STEP_ACTIVITY_NAME,
         RUN_PI_TOOL_CALL_ACTIVITY_NAME,
     )
 
 _TEMPORAL_TYPE_HINT_IMPORTS = (
     PiHostRuntimeState,
+    PiNormalizedAssistantEvent,
+    PiPreparedProviderRequest,
     PiToolExecutionRequest,
     PiTurnResumeState,
 )
@@ -168,6 +173,23 @@ class SessionWorkflow:
             while state.terminal_turn_result is None:
                 pi_turn_state = state.pi_turn_state
                 command_type = pi_turn_state.pi_next_command_json.get("type")
+                if (
+                    command_type == "complete_provider_response"
+                    and not pi_turn_state.pending_provider_response_events
+                ):
+                    if pi_turn_state.pending_provider_request is None:
+                        raise RuntimeError(
+                            "Pi session is awaiting a provider response with no pending request."
+                        )
+                    state = await workflow.execute_activity(
+                        RUN_PI_LLM_CALL_ACTIVITY_NAME,
+                        state,
+                        result_type=PiSessionExecutionState,
+                        start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                    )
+                    self._remember_pi_sandbox_session(state)
+                    continue
+
                 if (
                     command_type == "complete_tool_call"
                     and "result" not in pi_turn_state.pi_next_command_json

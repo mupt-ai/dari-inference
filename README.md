@@ -1,27 +1,27 @@
 # Dari
 
-Dari is a hosted durable execution platform for long-running agent bundles.
+Dari is a hosted durable execution platform for long-running agents.
 
-You point the `dari` CLI at a managed Python or TypeScript bundle, publish it
-once, and get:
+You point the `dari` CLI at an agent project, publish it once, and get:
 
 - A stable agent URL for creating and resuming sessions
 - Durable session state for long-running conversations and tasks
 - Managed secrets, logs, filesystem access, and retries
 
-Dari currently supports TypeScript bundles that target the Pi harness.
+Agent projects currently use `harness: pi`. Custom tools can declare
+`runtime: typescript` or `runtime: python` in `tools/<name>/tool.yml`.
 
 Full docs live at `https://docs.dari.dev`.
 The public CLI source lives in [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli).
 
 Minimal checked-in example repos live in [`examples/`](examples/) and cover the
-current supported Pi flow.
+current supported publish flow.
 
 ## How Dari works
 
 1. Add `dari.yml` at the repo root.
 2. Run `dari deploy` from a local checkout or CI workspace.
-3. The CLI uploads your bundle and normalized manifest payload.
+3. The CLI uploads a source snapshot and normalized manifest payload.
 4. The platform publishes a new agent version.
 5. Clients create a session from the agent's stable URL.
 6. Clients send text, file, and image inputs into that session.

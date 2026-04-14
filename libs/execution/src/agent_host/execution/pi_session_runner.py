@@ -14,6 +14,7 @@ from typing import Any, Protocol
 
 from agent_host.contracts import (
     PiHostRuntimeState,
+    PiPreparedProviderRequest,
     PiSandboxSession,
     PiSessionExecutionState,
     PiTurnResumeState,
@@ -229,6 +230,9 @@ class PiSessionRunner:
         result = _require_object(payload, "result")
         pi_loop_state_json = _require_object(result, "state")
         next_action = _require_string(result, "nextAction")
+        prepared_provider_request = _maybe_build_provider_request(
+            result.get("preparedProviderRequest")
+        )
         tool_requests = tuple(
             _build_tool_request(item)
             for item in _require_list(result.get("toolExecutionRequests"))
@@ -238,10 +242,20 @@ class PiSessionRunner:
         pi_turn_state = state.pi_turn_state
         host_runtime_state = state.host_runtime_state
         pending_tool_execution_requests = pi_turn_state.pending_tool_execution_requests
+        pending_provider_request = pi_turn_state.pending_provider_request
+        pending_provider_response_events = (
+            pi_turn_state.pending_provider_response_events
+        )
         if tool_requests:
             pending_tool_execution_requests = tool_requests
         elif next_action != "complete_tool_call":
             pending_tool_execution_requests = ()
+        if prepared_provider_request is not None:
+            pending_provider_request = prepared_provider_request
+            pending_provider_response_events = ()
+        else:
+            pending_provider_request = None
+            pending_provider_response_events = ()
 
         return PiSessionBoundaryResult(
             state=PiSessionExecutionState(
@@ -258,6 +272,8 @@ class PiSessionRunner:
                     pi_loop_state_json=pi_loop_state_json,
                     pi_next_command_json={"type": next_action},
                     pending_tool_execution_requests=pending_tool_execution_requests,
+                    pending_provider_request=pending_provider_request,
+                    pending_provider_response_events=(pending_provider_response_events),
                 ),
                 terminal_turn_result=terminal_turn_result,
             ),
@@ -428,18 +444,7 @@ class PiSessionRunner:
         payload = await self._invoke_runner(
             sandbox,
             _with_session_file_text(
-                cast_payload(
-                    {
-                        "command": "step_session_loop",
-                        "cwd": sandbox.workspace_root,
-                        "agentDir": _sandbox_path(
-                            sandbox.workspace_root,
-                            _PI_AGENT_DIR,
-                        ),
-                        "state": state.pi_turn_state.pi_loop_state_json,
-                        "stepCommand": state.pi_turn_state.pi_next_command_json,
-                    }
-                ),
+                _build_step_payload(sandbox.workspace_root, state),
                 session_file_text=session_file_text,
             ),
             runtime_environment=runtime_environment,
@@ -628,6 +633,13 @@ def _step_cache_key(
             "attempt": state.attempt,
             "pi_loop_state_json": state.pi_turn_state.pi_loop_state_json,
             "pi_next_command_json": state.pi_turn_state.pi_next_command_json,
+            "pending_provider_request": _provider_request_cache_payload(
+                state.pi_turn_state.pending_provider_request
+            ),
+            "pending_provider_response_events": [
+                event.event_json
+                for event in state.pi_turn_state.pending_provider_response_events
+            ],
             "session_file_sha256": _text_sha256(session_file_text),
         }
     ).encode("utf-8")
@@ -688,6 +700,49 @@ def _json_dumps(payload: object) -> str:
 
 def cast_payload(payload: dict[str, Any]) -> dict[str, object]:
     return payload
+
+
+def _build_step_payload(
+    workspace_root: str,
+    state: PiSessionExecutionState,
+) -> dict[str, object]:
+    step_command = state.pi_turn_state.pi_next_command_json
+    if (
+        step_command.get("type") == "complete_provider_response"
+        and state.pi_turn_state.pending_provider_response_events
+    ):
+        step_command = {
+            "type": "complete_provider_response",
+            "events": [
+                event.event_json
+                for event in state.pi_turn_state.pending_provider_response_events
+            ],
+        }
+
+    return cast_payload(
+        {
+            "command": "step_session_loop",
+            "cwd": workspace_root,
+            "agentDir": _sandbox_path(
+                workspace_root,
+                _PI_AGENT_DIR,
+            ),
+            "state": state.pi_turn_state.pi_loop_state_json,
+            "stepCommand": step_command,
+        }
+    )
+
+
+def _provider_request_cache_payload(
+    provider_request: PiPreparedProviderRequest | None,
+) -> dict[str, object] | None:
+    if provider_request is None:
+        return None
+    return {
+        "model_json": provider_request.model_json,
+        "context_json": provider_request.context_json,
+        "options_json": provider_request.options_json,
+    }
 
 
 def _with_session_file_text(
@@ -783,6 +838,18 @@ def _build_tool_request(payload: object) -> PiToolExecutionRequest:
         tool_name=_require_string(payload, "toolName"),
         raw_arguments=payload.get("rawArguments"),
         args=payload.get("args"),
+    )
+
+
+def _maybe_build_provider_request(payload: object) -> PiPreparedProviderRequest | None:
+    if payload is None:
+        return None
+    if not isinstance(payload, dict):
+        raise RuntimeError("Pi prepared provider request must be an object.")
+    return PiPreparedProviderRequest(
+        model_json=_require_object(payload, "model"),
+        context_json=_require_object(payload, "context"),
+        options_json=_require_object(payload, "options"),
     )
 
 

@@ -88,6 +88,7 @@ export async function createAgentHostSessionStepRuntime(
 		agentDir,
 		authStorage,
 		modelRegistry,
+		providerExecutionMode: "external",
 		settingsManager,
 		sessionManager,
 		resourceLoader,

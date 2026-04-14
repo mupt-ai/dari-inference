@@ -116,6 +116,25 @@ class PiToolExecutionRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class PiPreparedProviderRequest:
+    """One external PI provider request prepared for host-side execution."""
+
+    # Serialized PI model descriptor.
+    model_json: dict
+    # Serialized PI context payload containing system prompt, transcript, and tools.
+    context_json: dict
+    # Serialized PI stream options with auth/signal stripped.
+    options_json: dict
+
+
+@dataclass(frozen=True, slots=True)
+class PiNormalizedAssistantEvent:
+    """One normalized assistant event to feed back into PI completion."""
+
+    event_json: dict
+
+
+@dataclass(frozen=True, slots=True)
 class PiTurnResumeState:
     """PI-owned in-flight turn state needed to resume one current turn.
 
@@ -131,6 +150,10 @@ class PiTurnResumeState:
     pi_next_command_json: dict
     # Tool calls prepared by the most recent PI step and not yet executed.
     pending_tool_execution_requests: tuple[PiToolExecutionRequest, ...] = ()
+    # Host-executed provider request prepared by the most recent PI step.
+    pending_provider_request: PiPreparedProviderRequest | None = None
+    # Normalized provider response events prepared for `complete_provider_response`.
+    pending_provider_response_events: tuple[PiNormalizedAssistantEvent, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
