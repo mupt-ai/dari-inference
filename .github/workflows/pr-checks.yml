@@ -183,7 +183,7 @@ jobs:
       - name: Terraform init
         if: steps.backend.outputs.exists == 'true'
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform init
+        run: bash "${GITHUB_WORKSPACE}/scripts/terraform_init_with_retry.sh"
 
       - name: Terraform validate
         if: steps.backend.outputs.exists == 'true'
