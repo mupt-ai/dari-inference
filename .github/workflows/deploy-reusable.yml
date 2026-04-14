@@ -246,6 +246,7 @@ jobs:
     outputs:
       api_image: ${{ steps.api-image.outputs.api_image }}
       worker_image: ${{ steps.worker-image.outputs.worker_image }}
+      pi_worker_image: ${{ steps.pi-worker-image.outputs.pi_worker_image }}
 
     env:
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
@@ -253,6 +254,7 @@ jobs:
       GCP_REGION: ${{ vars.GCP_REGION }}
       CLOUD_RUN_SERVICE_NAME: agent-host-api
       CLOUD_RUN_WORKER_POOL_NAME: agent-host-worker
+      CLOUD_RUN_PI_WORKER_POOL_NAME: agent-host-pi-worker
 
     steps:
       - name: Check out repository
@@ -302,6 +304,22 @@ jobs:
             --push \
             .
 
+      - name: Set PI worker image name
+        id: pi-worker-image
+        run: |
+          echo "pi_worker_image=${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-pi-worker:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push PI worker image
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          docker buildx build \
+            --secret id=github_token,env=GITHUB_TOKEN \
+            -f services/pi-worker/Dockerfile \
+            -t "${{ steps.pi-worker-image.outputs.pi_worker_image }}" \
+            --push \
+            .
+
       - name: Ensure API service exists
         run: |
           gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
@@ -333,6 +351,22 @@ jobs:
             --project "${GCP_PROJECT_ID}" \
             --quiet
 
+      - name: Ensure PI worker pool exists
+        run: |
+          gcloud beta run worker-pools describe "${CLOUD_RUN_PI_WORKER_POOL_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet \
+            >/dev/null
+
+      - name: Deploy PI worker image
+        run: |
+          gcloud beta run worker-pools update "${CLOUD_RUN_PI_WORKER_POOL_NAME}" \
+            --image "${{ steps.pi-worker-image.outputs.pi_worker_image }}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet
+
   verify:
     name: verify
     needs:
@@ -355,6 +389,7 @@ jobs:
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
       EXPECTED_API_IMAGE: ${{ needs.deploy.outputs.api_image }}
       EXPECTED_WORKER_IMAGE: ${{ needs.deploy.outputs.worker_image }}
+      EXPECTED_PI_WORKER_IMAGE: ${{ needs.deploy.outputs.pi_worker_image }}
 
     steps:
       - name: Check out repository
@@ -412,6 +447,11 @@ jobs:
             --project "${GCP_PROJECT_ID}" \
             --format=json > worker-pool.json
 
+          gcloud beta run worker-pools describe agent-host-pi-worker \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format=json > pi-worker-pool.json
+
           python - <<'PY'
           import json
           import os
@@ -440,6 +480,8 @@ jobs:
               api_service = json.load(handle)
           with open("worker-pool.json", encoding="utf-8") as handle:
               worker_pool = json.load(handle)
+          with open("pi-worker-pool.json", encoding="utf-8") as handle:
+              pi_worker_pool = json.load(handle)
 
           latest_created = find_first(api_service, "latestCreatedRevisionName")
           latest_ready = find_first(api_service, "latestReadyRevisionName")
@@ -462,6 +504,14 @@ jobs:
           if worker_image != os.environ["EXPECTED_WORKER_IMAGE"]:
               print(
                   f"Cloud Run worker pool image mismatch: expected {os.environ['EXPECTED_WORKER_IMAGE']}, got {worker_image}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          pi_worker_image = find_image(pi_worker_pool)
+          if pi_worker_image != os.environ["EXPECTED_PI_WORKER_IMAGE"]:
+              print(
+                  f"Cloud Run PI worker pool image mismatch: expected {os.environ['EXPECTED_PI_WORKER_IMAGE']}, got {pi_worker_image}",
                   file=sys.stderr,
               )
               sys.exit(1)

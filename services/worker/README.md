@@ -1,11 +1,15 @@
 # Worker Build Modes
 
-`services/worker` runs the current control-plane harness implementation for
-Dari. Today, that means the Pi harness, which coordinates session and message
-work and uses sandboxes when execution is needed.
+`services/worker` runs the Python Temporal worker for Agent Host. It owns the
+session workflow orchestration and the host-side activities that touch platform
+state or external execution boundaries.
 
-This README covers the current worker build modes for that Pi-backed
-implementation.
+The deterministic Pi workflow kernel now runs in the separate
+`services/pi-worker` TypeScript worker. The Python worker keeps orchestration,
+message persistence, provider calls, compaction calls, and sandbox tool
+execution on its side of the boundary.
+
+This README covers the current build modes for the Python worker image.
 
 The default worker build path installs the published `@mupt-ai/pi-coding-agent`
 package from GitHub Packages. It now uses a BuildKit secret instead of a

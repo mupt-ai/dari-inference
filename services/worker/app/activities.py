@@ -2,27 +2,37 @@
 
 from __future__ import annotations
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 
 from agent_host.application import SessionExecutionService
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     MessageResponse,
-    PiSandboxSession,
-    PiSessionExecutionState,
+    PiCompactionResult,
+    PiCompletedToolCall,
+    PiNormalizedAssistantEvent,
+    PiPreparedCompactionRequest,
+    PiPreparedProviderRequest,
+    PiToolExecutionRequest,
+    PiWorkflowSnapshotRef,
     PreparedSessionExecution,
+    SessionTurnEvent,
     SessionTurnResult,
 )
-from agent_host.execution import PiOpenAIResponsesExecutor, PiSessionRunner
+from agent_host.db import SessionSandbox
+from agent_host.execution import PiOpenAIResponsesExecutor, PiToolSandboxExecutor
+from agent_host.execution.session_sandboxes import SessionSandboxManager
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
-    CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
-    INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
+    PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
-    RUN_PI_LLM_CALL_ACTIVITY_NAME,
-    RUN_PI_STEP_ACTIVITY_NAME,
+    RUN_PI_COMPACTION_ACTIVITY_NAME,
+    RUN_PI_PROVIDER_CALL_ACTIVITY_NAME,
     RUN_PI_TOOL_CALL_ACTIVITY_NAME,
+    SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
 )
 
 
@@ -32,13 +42,17 @@ class SessionWorkflowActivities:
     def __init__(
         self,
         *,
+        session_factory: async_sessionmaker[AsyncSession],
         execution_service: SessionExecutionService,
         pi_openai_responses_executor: PiOpenAIResponsesExecutor,
-        pi_session_runner: PiSessionRunner,
+        pi_tool_sandbox_executor: PiToolSandboxExecutor,
+        session_sandbox_manager: SessionSandboxManager,
     ) -> None:
+        self._session_factory = session_factory
         self._execution_service = execution_service
         self._pi_openai_responses_executor = pi_openai_responses_executor
-        self._pi_session_runner = pi_session_runner
+        self._pi_tool_sandbox_executor = pi_tool_sandbox_executor
+        self._session_sandbox_manager = session_sandbox_manager
 
     @activity.defn(name=CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME)
     async def claim_next_queued_message(
@@ -62,86 +76,73 @@ class SessionWorkflowActivities:
             message_id=message_id,
         )
 
-    @activity.defn(name=INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME)
-    async def initialize_pi_session_execution(
+    @activity.defn(name=PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME)
+    async def persist_pi_kernel_progress(
         self,
-        prepared: PreparedSessionExecution,
-    ) -> PiSessionExecutionState:
-        """Initialize one Pi managed session execution."""
-        runtime_state = await self._execution_service.load_pi_runtime_state(
-            prepared.session_id
+        session_id: str,
+        message_id: str,
+        snapshot_ref: PiWorkflowSnapshotRef,
+        events: tuple[SessionTurnEvent, ...] = (),
+    ) -> None:
+        """Persist the snapshot ref and any emitted turn events."""
+        await self._execution_service.persist_pi_kernel_progress(
+            session_id=session_id,
+            message_id=message_id,
+            snapshot_ref=snapshot_ref,
+            events=events,
         )
-        boundary = await self._pi_session_runner.initialize_execution(
-            prepared,
-            session_file_text=runtime_state.session_file_text,
-        )
-        await self._execution_service.persist_pi_boundary(
-            session_id=prepared.session_id,
-            message_id=prepared.message_id,
-            session_file_text=boundary.session_file_text,
-            events=boundary.events,
-        )
-        return boundary.state
 
-    @activity.defn(name=RUN_PI_STEP_ACTIVITY_NAME)
-    async def run_pi_step(
+    @activity.defn(name=RUN_PI_PROVIDER_CALL_ACTIVITY_NAME)
+    async def run_pi_provider_call(
         self,
-        state: PiSessionExecutionState,
-    ) -> PiSessionExecutionState:
-        """Advance one non-tool Pi boundary."""
-        runtime_state = await self._execution_service.load_pi_runtime_state(
-            state.session_id
+        session_id: str,
+        request: PiPreparedProviderRequest,
+    ) -> tuple[PiNormalizedAssistantEvent, ...]:
+        """Execute one prepared PI provider request."""
+        return await self._pi_openai_responses_executor.execute_prepared_provider_request(
+            session_id=session_id,
+            provider_request=request,
         )
-        boundary = await self._pi_session_runner.run_step(
-            state,
-            session_file_text=runtime_state.session_file_text,
-        )
-        await self._execution_service.persist_pi_boundary(
-            session_id=state.session_id,
-            message_id=state.message_id,
-            session_file_text=boundary.session_file_text,
-            events=boundary.events,
-        )
-        return boundary.state
 
-    @activity.defn(name=RUN_PI_LLM_CALL_ACTIVITY_NAME)
-    async def run_pi_llm_call(
+    @activity.defn(name=RUN_PI_COMPACTION_ACTIVITY_NAME)
+    async def run_pi_compaction(
         self,
-        state: PiSessionExecutionState,
-    ) -> PiSessionExecutionState:
-        """Execute one prepared PI provider request outside the Node runtime."""
-        return await self._pi_openai_responses_executor.complete_provider_response(
-            state
+        session_id: str,
+        request: PiPreparedCompactionRequest,
+    ) -> PiCompactionResult:
+        """Execute one prepared PI compaction request."""
+        return await self._pi_openai_responses_executor.execute_prepared_compaction_request(
+            session_id=session_id,
+            compaction_request=request,
         )
 
     @activity.defn(name=RUN_PI_TOOL_CALL_ACTIVITY_NAME)
     async def run_pi_tool_call(
         self,
-        state: PiSessionExecutionState,
-    ) -> PiSessionExecutionState:
-        """Execute one Pi tool call outside the Pi step loop."""
-        runtime_state = await self._execution_service.load_pi_runtime_state(
-            state.session_id
+        prepared: PreparedSessionExecution,
+        request: PiToolExecutionRequest,
+    ) -> PiCompletedToolCall:
+        """Execute one Pi tool call outside the deterministic step loop."""
+        return await self._pi_tool_sandbox_executor.execute_tool_call(
+            prepared=prepared,
+            request=request,
         )
-        boundary = await self._pi_session_runner.execute_tool_call(
-            state,
-            session_file_text=runtime_state.session_file_text,
-        )
-        await self._execution_service.persist_pi_boundary(
-            session_id=state.session_id,
-            message_id=state.message_id,
-            session_file_text=boundary.session_file_text,
-            events=boundary.events,
-        )
-        return boundary.state
 
-    @activity.defn(name=CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME)
-    async def close_pi_session_execution(
+    @activity.defn(name=SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME)
+    async def suspend_session_sandbox_if_present(
         self,
-        sandbox_session: PiSandboxSession,
+        session_id: str,
     ) -> None:
-        """Close one active Pi sandbox session."""
-        await self._pi_session_runner.close_execution(sandbox_session)
+        """Pause any existing session sandbox for the given session."""
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(SessionSandbox.id).where(SessionSandbox.session_id == session_id)
+            )
+            session_sandbox_id = result.scalar_one_or_none()
+
+        if session_sandbox_id is None:
+            return
+        await self._session_sandbox_manager.suspend_session_sandbox(session_sandbox_id)
 
     @activity.defn(name=COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME)
     async def complete_processed_message(

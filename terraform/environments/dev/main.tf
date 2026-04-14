@@ -29,6 +29,7 @@ module "agent_host_stack" {
   cloud_run_max_instances            = var.cloud_run_max_instances
   cloud_run_min_instances            = var.cloud_run_min_instances
   worker_pool_image                  = var.worker_pool_image
+  pi_worker_pool_image               = var.pi_worker_pool_image
   worker_pool_manual_instance_count  = var.worker_pool_manual_instance_count
   db_availability_type               = "ZONAL"
   db_backup_enabled                  = true
@@ -60,6 +61,7 @@ module "agent_host_stack" {
   temporal_namespace       = try(module.temporal_cloud_namespace[0].id, null)
   temporal_require_api_key = var.temporal_namespace_api_key_auth
   temporal_task_queue      = "dari-sessions-${var.environment}"
+  pi_kernel_temporal_task_queue = "dari-pi-kernel-${var.environment}"
   vpc_connector_cidr       = "10.11.0.0/28"
 }
 

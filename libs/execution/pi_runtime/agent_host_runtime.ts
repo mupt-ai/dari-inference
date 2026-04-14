@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { getModel } from "@mariozechner/pi-ai";
 import {
 	createBashTool,
 	createEditTool,
@@ -23,6 +24,8 @@ import {
 
 const DEFAULT_BUILTIN_TOOLS = ["read", "bash", "edit", "write"] as const;
 const RESOURCE_ROOT_RELATIVE_PATH = ".dari/agent-resources";
+const DEFAULT_MODEL_PROVIDER = "openai";
+const DEFAULT_MODEL_ID = "gpt-5.4";
 
 const AGENT_HOST_SYSTEM_PROMPT = `You are an expert AI agent running inside Agent Host, a managed agent runtime.
 
@@ -63,6 +66,12 @@ export async function createAgentHostSessionStepRuntime(
 	const runtimeConfig = loadManagedRuntimeConfig(resourceRoot);
 	const authStorage = AuthStorage.inMemory();
 	const modelRegistry = ModelRegistry.inMemory(authStorage);
+	const model = getModel(DEFAULT_MODEL_PROVIDER, DEFAULT_MODEL_ID);
+	if (!model) {
+		throw new Error(
+			`Built-in model ${DEFAULT_MODEL_PROVIDER}/${DEFAULT_MODEL_ID} is not available.`,
+		);
+	}
 	const settingsManager = SettingsManager.inMemory();
 	const sessionManager = SessionManager.open(sessionFilePath, undefined, cwd);
 
@@ -87,6 +96,7 @@ export async function createAgentHostSessionStepRuntime(
 		cwd,
 		agentDir,
 		authStorage,
+		model,
 		modelRegistry,
 		providerExecutionMode: "external",
 		settingsManager,

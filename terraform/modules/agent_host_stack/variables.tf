@@ -58,6 +58,11 @@ variable "worker_pool_image" {
   type        = string
 }
 
+variable "pi_worker_pool_image" {
+  description = "Container image for the Cloud Run PI kernel worker pool."
+  type        = string
+}
+
 variable "db_migration_image" {
   description = "Container image for the Cloud Run database migration job."
   type        = string
@@ -104,6 +109,12 @@ variable "temporal_namespace" {
 
 variable "temporal_task_queue" {
   description = "Temporal task queue name used by session execution."
+  type        = string
+  default     = null
+}
+
+variable "pi_kernel_temporal_task_queue" {
+  description = "Temporal task queue name used by the PI kernel activity worker."
   type        = string
   default     = null
 }

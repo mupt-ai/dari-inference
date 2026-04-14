@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from datetime import timedelta
 
 from temporalio.worker import Worker
@@ -20,7 +19,7 @@ from agent_host.execution import (
     InsecureTestCredentialCipher,
     LocalSessionSandboxBackend,
     PiOpenAIResponsesExecutor,
-    PiSessionRunner,
+    PiToolSandboxExecutor,
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
     SessionRuntimeEnvironmentResolver,
@@ -46,6 +45,9 @@ async def main(settings: Settings | None = None) -> None:
             "temporal_address": resolved_settings.temporal_address,
             "temporal_namespace": resolved_settings.temporal_namespace,
             "temporal_task_queue": resolved_settings.temporal_task_queue,
+            "pi_kernel_temporal_task_queue": (
+                resolved_settings.pi_kernel_temporal_task_queue
+            ),
             "session_idle_timeout_seconds": (
                 resolved_settings.session_idle_timeout_seconds
             ),
@@ -63,8 +65,6 @@ async def main(settings: Settings | None = None) -> None:
     execution_service = SessionExecutionService(
         session_factory,
         message_service=MessageService(),
-        object_store=object_store,
-        runtime_state_bucket=resolved_settings.source_snapshot_bucket,
     )
     backend_resolver = ExecutionBackendResolver(
         session_factory,
@@ -88,23 +88,21 @@ async def main(settings: Settings | None = None) -> None:
         ),
         sandbox_timeout_seconds=resolved_settings.sandbox_timeout_seconds,
     )
-    assert resolved_settings.pi_runtime_root is not None
-    pi_session_runner = PiSessionRunner(
-        runtime_root=Path(resolved_settings.pi_runtime_root),
-        node_executable=resolved_settings.node_executable,
-        session_sandbox_manager=session_sandbox_manager,
-        runtime_environment_resolver=runtime_environment_resolver,
-        sandbox_timeout_seconds=resolved_settings.sandbox_timeout_seconds,
-        runner_timeout_seconds=resolved_settings.pi_runner_timeout_seconds,
-    )
     pi_openai_responses_executor = PiOpenAIResponsesExecutor(
         runtime_environment_resolver=runtime_environment_resolver,
         timeout_seconds=resolved_settings.pi_runner_timeout_seconds,
     )
+    pi_tool_sandbox_executor = PiToolSandboxExecutor(
+        session_sandbox_manager=session_sandbox_manager,
+        runtime_environment_resolver=runtime_environment_resolver,
+        command_timeout_seconds=resolved_settings.sandbox_timeout_seconds,
+    )
     activities = SessionWorkflowActivities(
+        session_factory=session_factory,
         execution_service=execution_service,
         pi_openai_responses_executor=pi_openai_responses_executor,
-        pi_session_runner=pi_session_runner,
+        pi_tool_sandbox_executor=pi_tool_sandbox_executor,
+        session_sandbox_manager=session_sandbox_manager,
     )
     client = await connect_temporal_client(
         address=resolved_settings.temporal_address,
@@ -117,11 +115,11 @@ async def main(settings: Settings | None = None) -> None:
         activities=[
             activities.claim_next_queued_message,
             activities.prepare_session_execution,
-            activities.initialize_pi_session_execution,
-            activities.run_pi_step,
-            activities.run_pi_llm_call,
+            activities.persist_pi_kernel_progress,
+            activities.run_pi_provider_call,
             activities.run_pi_tool_call,
-            activities.close_pi_session_execution,
+            activities.run_pi_compaction,
+            activities.suspend_session_sandbox_if_present,
             activities.complete_processed_message,
         ],
         workflows=[SessionWorkflow],

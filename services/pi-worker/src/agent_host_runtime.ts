@@ -1,0 +1,160 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { getModel } from "@mariozechner/pi-ai";
+import {
+	createBashTool,
+	createEditTool,
+	createFindTool,
+	createGrepTool,
+	createLsTool,
+	createReadTool,
+	createSessionStepRuntime,
+	createWriteTool,
+	type SessionStepRuntime,
+	type Tool,
+} from "@mupt-ai/pi-coding-agent";
+import {
+	AuthStorage,
+	DefaultResourceLoader,
+	ModelRegistry,
+	SessionManager,
+	SettingsManager,
+} from "@mupt-ai/pi-coding-agent";
+
+const DEFAULT_BUILTIN_TOOLS = ["read", "bash", "edit", "write"] as const;
+const RESOURCE_ROOT_RELATIVE_PATH = ".dari/agent-resources";
+const DEFAULT_MODEL_PROVIDER = "openai";
+const DEFAULT_MODEL_ID = "gpt-5.4";
+
+const AGENT_HOST_SYSTEM_PROMPT = `You are an expert AI agent running inside Agent Host, a managed agent runtime.
+
+Use the available tools when they are the most reliable way to inspect files, run commands, or make changes.
+Do not assume repository-local configuration files exist unless they are provided in the managed resource bundle.
+Treat managed resource files as immutable version-owned inputs and use the workspace for mutable task state.
+Be concise in your responses and show file paths clearly when working with files.`;
+
+const builtinToolFactories = {
+	read: createReadTool,
+	bash: createBashTool,
+	edit: createEditTool,
+	write: createWriteTool,
+	grep: createGrepTool,
+	find: createFindTool,
+	ls: createLsTool,
+} as const;
+
+type BuiltinToolName = keyof typeof builtinToolFactories;
+
+interface ManagedRuntimeConfig {
+	toolProfile?: {
+		builtinTools?: string[];
+	};
+}
+
+export interface CreateAgentHostSessionStepRuntimeOptions {
+	cwd: string;
+	agentDir: string;
+	sessionManager?: unknown;
+}
+
+export async function createAgentHostSessionStepRuntime(
+	options: CreateAgentHostSessionStepRuntimeOptions,
+): Promise<SessionStepRuntime> {
+	const { cwd, agentDir } = options;
+	const resourceRoot = join(cwd, RESOURCE_ROOT_RELATIVE_PATH);
+	const runtimeConfig = loadManagedRuntimeConfig(resourceRoot);
+	const authStorage = AuthStorage.inMemory();
+	const modelRegistry = ModelRegistry.inMemory(authStorage);
+	const model = getModel(DEFAULT_MODEL_PROVIDER, DEFAULT_MODEL_ID);
+	if (!model) {
+		throw new Error(
+			`Built-in model ${DEFAULT_MODEL_PROVIDER}/${DEFAULT_MODEL_ID} is not available.`,
+		);
+	}
+	const settingsManager = SettingsManager.inMemory();
+	const sessionManager =
+		options.sessionManager ?? SessionManager.inMemory();
+
+	const skillPaths = resolveResourcePaths(resourceRoot, "skills");
+	const promptPaths = resolveResourcePaths(resourceRoot, "prompts");
+	const resourceLoader = new DefaultResourceLoader({
+		cwd,
+		agentDir,
+		settingsManager,
+		noExtensions: true,
+		noSkills: true,
+		noPromptTemplates: true,
+		noThemes: true,
+		additionalSkillPaths: skillPaths,
+		additionalPromptTemplatePaths: promptPaths,
+		agentsFilesOverride: () => ({ agentsFiles: loadManagedAgentsFiles(resourceRoot) }),
+		systemPrompt: AGENT_HOST_SYSTEM_PROMPT,
+	});
+	await resourceLoader.reload();
+
+	return createSessionStepRuntime({
+		cwd,
+		agentDir,
+		authStorage,
+		model,
+		modelRegistry,
+		providerExecutionMode: "external",
+		settingsManager,
+		sessionManager,
+		resourceLoader,
+		tools: createManagedTools(cwd, runtimeConfig.toolProfile?.builtinTools),
+	});
+}
+
+function loadManagedRuntimeConfig(resourceRoot: string): ManagedRuntimeConfig {
+	const configPath = join(resourceRoot, "runtime-config.json");
+	if (!existsSync(configPath)) {
+		return {};
+	}
+
+	const raw = readFileSync(configPath, "utf-8");
+	const parsed = JSON.parse(raw);
+	if (!parsed || typeof parsed !== "object") {
+		throw new Error("Agent Host runtime config must be a JSON object.");
+	}
+	return parsed as ManagedRuntimeConfig;
+}
+
+function createManagedTools(cwd: string, configuredNames?: string[]): Tool[] {
+	const requestedNames =
+		configuredNames && configuredNames.length > 0
+			? configuredNames
+			: [...DEFAULT_BUILTIN_TOOLS];
+	const selectedNames: BuiltinToolName[] = [];
+	for (const name of requestedNames) {
+		if (!(name in builtinToolFactories)) {
+			throw new Error(`Unsupported managed builtin tool: ${name}`);
+		}
+		if (!selectedNames.includes(name as BuiltinToolName)) {
+			selectedNames.push(name as BuiltinToolName);
+		}
+	}
+
+	return selectedNames.map((name) => builtinToolFactories[name](cwd));
+}
+
+function resolveResourcePaths(resourceRoot: string, child: string): string[] {
+	const path = join(resourceRoot, child);
+	return existsSync(path) ? [path] : [];
+}
+
+function loadManagedAgentsFiles(
+	resourceRoot: string,
+): Array<{ path: string; content: string }> {
+	const agentsPath = join(resourceRoot, "AGENTS.md");
+	if (!existsSync(agentsPath)) {
+		return [];
+	}
+	return [
+		{
+			path: agentsPath,
+			content: readFileSync(agentsPath, "utf-8"),
+		},
+	];
+}

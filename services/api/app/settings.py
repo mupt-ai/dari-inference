@@ -150,6 +150,10 @@ class Settings(BaseSettings):
             "DARI_TEMPORAL_TASK_QUEUE",
         ),
     )
+    pi_kernel_temporal_task_queue: str | None = Field(
+        default=None,
+        validation_alias="PI_KERNEL_TEMPORAL_TASK_QUEUE",
+    )
     credentials_kms_key_name: str | None = Field(
         default=None,
         validation_alias="CREDENTIALS_KMS_KEY_NAME",
@@ -281,6 +285,8 @@ class Settings(BaseSettings):
             raise ValueError("RUNTIME_IMAGE_BUILD_TIMEOUT_SECONDS must be positive")
         if self.temporal_task_queue is None:
             self.temporal_task_queue = f"dari-sessions-{self.app_env}"
+        if self.pi_kernel_temporal_task_queue is None:
+            self.pi_kernel_temporal_task_queue = f"dari-pi-kernel-{self.app_env}"
         if self.sandbox_timeout_seconds <= 0:
             raise ValueError("SANDBOX_TIMEOUT_SECONDS must be positive")
         if self.app_env != "test":

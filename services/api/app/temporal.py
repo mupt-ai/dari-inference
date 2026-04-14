@@ -141,7 +141,10 @@ async def start_or_signal_session_workflow(
     try:
         await client.start_workflow(
             SESSION_WORKFLOW_NAME,
-            SessionWorkflowInput(session_id=session_id),
+            SessionWorkflowInput(
+                session_id=session_id,
+                pi_kernel_task_queue=settings.pi_kernel_temporal_task_queue,
+            ),
             id=workflow_id,
             task_queue=settings.temporal_task_queue,
         )

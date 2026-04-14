@@ -34,6 +34,12 @@ variable "worker_pool_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/worker-pool"
 }
 
+variable "pi_worker_pool_image" {
+  description = "Cloud Run PI kernel worker pool image for prod."
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/worker-pool"
+}
+
 variable "db_migration_image" {
   description = "Database migration image for prod."
   type        = string

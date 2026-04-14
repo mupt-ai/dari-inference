@@ -9,6 +9,7 @@ from .sessions import (
     SessionSandboxStatus,
     SessionStatus,
     build_session_runtime_object_key,
+    build_session_runtime_snapshot_object_key,
 )
 from .source_snapshots import (
     ArchiveFormat,
@@ -25,6 +26,7 @@ __all__ = [
     "ExecutionBackendStatus",
     "build_file_storage_key",
     "build_session_runtime_object_key",
+    "build_session_runtime_snapshot_object_key",
     "normalize_uploaded_filename",
     "MessageStatus",
     "OrganizationApiKeyKind",
