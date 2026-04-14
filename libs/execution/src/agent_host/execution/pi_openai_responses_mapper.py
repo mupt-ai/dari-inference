@@ -461,7 +461,9 @@ def _sanitize_replayed_reasoning_item(
     if encrypted_content is not None:
         sanitized["encrypted_content"] = encrypted_content
 
-    summary = [
+    # OpenAI requires the reasoning item to include `summary`, even when it is
+    # an empty list for pure tool-use turns.
+    sanitized["summary"] = [
         summary_item
         for summary_item in (
             _coerce_str_dict(summary)
@@ -469,8 +471,6 @@ def _sanitize_replayed_reasoning_item(
         )
         if summary_item
     ]
-    if summary:
-        sanitized["summary"] = summary
 
     return sanitized if len(sanitized) > 1 else None
 
