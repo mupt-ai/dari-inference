@@ -1,0 +1,17 @@
+{
+  "name": "dari-pi-kernel-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/worker.ts",
+    "test": "tsx --test src/**/*.test.ts"
+  },
+  "dependencies": {
+    "@google-cloud/storage": "^7.17.2",
+    "@mupt-ai/pi-coding-agent": "0.67.1",
+    "@temporalio/activity": "^1.11.8",
+    "@temporalio/client": "^1.11.8",
+    "@temporalio/worker": "^1.11.8",
+    "tsx": "^4.20.6"
+  }
+}

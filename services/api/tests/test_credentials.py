@@ -222,7 +222,6 @@ def test_sync_message_fails_when_manifest_declares_missing_credential() -> None:
 
 def test_sync_message_uses_stored_credentials_and_updates_last_used_at() -> None:
     archive_bytes = build_archive_bytes(
-        env={"APP_ENV": "test"},
         secrets=["OPENAI_API_KEY"],
     )
 
@@ -265,7 +264,6 @@ def test_sync_message_uses_stored_credentials_and_updates_last_used_at() -> None
             json={
                 "name": "support-agent",
                 "manifest": build_manifest_payload(
-                    env={"APP_ENV": "test"},
                     secrets=["OPENAI_API_KEY"],
                 ),
                 "source_snapshot_id": source_snapshot_id,

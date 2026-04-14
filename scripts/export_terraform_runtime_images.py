@@ -11,7 +11,8 @@ from typing import Any
 
 RESOURCE_ENV_MAP = {
     "module.agent_host_stack.google_cloud_run_v2_service.api": "TF_VAR_cloud_run_image",
-    "module.agent_host_stack.google_cloud_run_v2_worker_pool.worker": "TF_VAR_worker_pool_image",
+    "module.agent_host_stack.google_cloud_run_v2_worker_pool.worker": "TF_VAR_session_worker_pool_image",
+    "module.agent_host_stack.google_cloud_run_v2_worker_pool.pi_worker": "TF_VAR_pi_kernel_worker_pool_image",
     "module.agent_host_stack.google_cloud_run_v2_job.db_migrate": "TF_VAR_db_migration_image",
 }
 

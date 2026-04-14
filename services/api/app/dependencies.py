@@ -167,7 +167,7 @@ async def get_api_key_auth_context(
         )
         if (
             resolved is None
-            and get_app_settings(request).app_env == "test"
+            and get_app_settings(request).allow_test_api_keys
             and not _looks_like_jwt(token)
         ):
             resolved = await organization_service.ensure_test_api_key(

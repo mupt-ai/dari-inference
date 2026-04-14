@@ -194,9 +194,9 @@ used for both environments if that key has the required permissions.
 - `Deploy Prod` runs when a non-draft, non-prerelease GitHub release is
   published for a tag on a commit already on `main`, and runs the same full
   sequence against `prod`.
-- Terraform continues to own the API service, worker pool, and migration job
+- Terraform continues to own the API service, worker pools, and migration job
   infrastructure, while runtime image rollouts for the API service and worker
-  pool use `gcloud` deploy/update commands because Terraform intentionally
+  pools use `gcloud` deploy/update commands because Terraform intentionally
   ignores those image fields.
 - Application rollouts must not assume a new schema is present until the
   matching Alembic migration has been applied in that environment.

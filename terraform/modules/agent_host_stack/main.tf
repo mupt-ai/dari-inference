@@ -24,7 +24,8 @@ data "google_project" "current" {
 
 locals {
   api_service_name                 = "agent-host-api"
-  worker_pool_name                 = "agent-host-worker"
+  session_worker_pool_name         = "agent-host-session-worker"
+  pi_kernel_worker_pool_name       = "agent-host-pi-kernel-worker"
   worker_health_port               = 8080
   db_migration_job_name            = "agent-host-db-migrate"
   artifact_registry_repo_id        = "agent-host"
@@ -56,6 +57,7 @@ locals {
   public_api_base_url              = var.api_hostname == null ? null : "https://${var.api_hostname}"
   supabase_configured              = var.supabase_url != null && var.supabase_publishable_key != null
   temporal_task_queue              = coalesce(var.temporal_task_queue, "dari-sessions-${var.environment}")
+  pi_kernel_temporal_task_queue    = coalesce(var.pi_kernel_temporal_task_queue, "dari-pi-kernel-${var.environment}")
   temporal_runtime_configured = (
     var.temporal_address != null
     && var.temporal_namespace != null
@@ -189,7 +191,7 @@ resource "random_password" "database_password" {
 resource "google_service_account" "runtime" {
   account_id   = local.runtime_service_account_id
   display_name = "Agent Host runtime (${var.environment})"
-  description  = "Runtime identity used by the Cloud Run API service and worker pool."
+  description  = "Runtime identity used by the Cloud Run API service and worker pools."
   project      = var.project_id
 
   depends_on = [google_project_service.required]
@@ -426,13 +428,23 @@ resource "google_cloud_run_v2_service" "api" {
       image = var.cloud_run_image
 
       env {
-        name  = "APP_ENV"
-        value = var.environment
+        name  = "DATABASE_BACKEND"
+        value = "postgres"
+      }
+
+      env {
+        name  = "SOURCE_SNAPSHOT_STORE_BACKEND"
+        value = "gcs"
       }
 
       env {
         name  = "SOURCE_SNAPSHOT_BUCKET"
         value = google_storage_bucket.app_data.name
+      }
+
+      env {
+        name  = "RUNTIME_IMAGE_BUILDER_BACKEND"
+        value = "cloud_build"
       }
 
       env {
@@ -459,6 +471,11 @@ resource "google_cloud_run_v2_service" "api" {
       env {
         name  = "RUNTIME_IMAGE_BUILD_TIMEOUT_SECONDS"
         value = tostring(var.runtime_image_build_timeout_seconds)
+      }
+
+      env {
+        name  = "PREPARED_RUNTIME_BUILDER_BACKEND"
+        value = "e2b"
       }
 
       env {
@@ -523,8 +540,18 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       env {
+        name  = "CREDENTIALS_CIPHER_BACKEND"
+        value = "kms"
+      }
+
+      env {
         name  = "CREDENTIALS_KMS_KEY_NAME"
         value = google_kms_crypto_key.credentials.id
+      }
+
+      env {
+        name  = "TEMPORAL_CLIENT_BACKEND"
+        value = local.temporal_runtime_configured ? "temporal" : "disabled"
       }
 
       env {
@@ -561,6 +588,15 @@ resource "google_cloud_run_v2_service" "api" {
 
         content {
           name  = "TEMPORAL_TASK_QUEUE"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_configured ? [local.pi_kernel_temporal_task_queue] : []
+
+        content {
+          name  = "PI_KERNEL_TEMPORAL_TASK_QUEUE"
           value = env.value
         }
       }
@@ -620,8 +656,8 @@ resource "google_cloud_run_v2_service" "api" {
   ]
 }
 
-resource "google_cloud_run_v2_worker_pool" "worker" {
-  name                = local.worker_pool_name
+resource "google_cloud_run_v2_worker_pool" "pi_worker" {
+  name                = local.pi_kernel_worker_pool_name
   project             = var.project_id
   location            = var.region
   launch_stage        = "BETA"
@@ -651,12 +687,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
     }
 
     containers {
-      image = var.worker_pool_image
-
-      env {
-        name  = "APP_ENV"
-        value = var.environment
-      }
+      image = var.pi_kernel_worker_pool_image
 
       env {
         name  = "HEALTH_PORT"
@@ -664,8 +695,118 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       }
 
       env {
+        name  = "PI_WORKFLOW_SNAPSHOT_STORE_BACKEND"
+        value = "gcs"
+      }
+
+      env {
+        name  = "PI_WORKFLOW_SNAPSHOT_BUCKET"
+        value = google_storage_bucket.app_data.name
+      }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_configured ? [var.temporal_address] : []
+
+        content {
+          name  = "TEMPORAL_ADDRESS"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_configured ? [var.temporal_namespace] : []
+
+        content {
+          name  = "TEMPORAL_NAMESPACE"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_configured ? [local.pi_kernel_temporal_task_queue] : []
+
+        content {
+          name  = "PI_KERNEL_TEMPORAL_TASK_QUEUE"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.temporal_runtime_uses_api_key ? [google_secret_manager_secret_version.temporal_api_key[0]] : []
+
+        content {
+          name = "TEMPORAL_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].secret_id
+              version = env.value.version
+            }
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    google_artifact_registry_repository.main,
+    google_secret_manager_secret_version.temporal_api_key,
+    google_secret_manager_secret_iam_member.runtime_secret_access,
+    google_storage_bucket_iam_member.runtime_bucket_access,
+  ]
+}
+
+resource "google_cloud_run_v2_worker_pool" "worker" {
+  name                = local.session_worker_pool_name
+  project             = var.project_id
+  location            = var.region
+  launch_stage        = "BETA"
+  deletion_protection = false
+
+  scaling {
+    scaling_mode          = "MANUAL"
+    manual_instance_count = var.worker_pool_manual_instance_count
+  }
+
+  lifecycle {
+    ignore_changes = [
+      template[0].containers[0].image,
+    ]
+  }
+
+  template {
+    service_account = google_service_account.runtime.email
+
+    vpc_access {
+      egress = "PRIVATE_RANGES_ONLY"
+
+      network_interfaces {
+        network    = google_compute_network.main.name
+        subnetwork = google_compute_subnetwork.main.name
+      }
+    }
+
+    containers {
+      image = var.session_worker_pool_image
+
+      env {
+        name  = "HEALTH_PORT"
+        value = tostring(local.worker_health_port)
+      }
+
+      env {
+        name  = "SOURCE_SNAPSHOT_STORE_BACKEND"
+        value = "gcs"
+      }
+
+      env {
         name  = "SOURCE_SNAPSHOT_BUCKET"
         value = google_storage_bucket.app_data.name
+      }
+
+      env {
+        name  = "SESSION_SANDBOX_BACKEND"
+        value = "e2b"
       }
 
       env {
@@ -700,6 +841,11 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       env {
         name  = "DATABASE_PORT"
         value = "5432"
+      }
+
+      env {
+        name  = "CREDENTIALS_CIPHER_BACKEND"
+        value = "kms"
       }
 
       env {
@@ -811,11 +957,6 @@ resource "google_cloud_run_v2_job" "db_migrate" {
         image   = var.db_migration_image
         command = ["alembic"]
         args    = ["-c", "libs/db/alembic.ini", "upgrade", "head"]
-
-        env {
-          name  = "APP_ENV"
-          value = var.environment
-        }
 
         env {
           name  = "DATABASE_HOST"

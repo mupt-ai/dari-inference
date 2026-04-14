@@ -10,46 +10,28 @@ from app.settings import Settings
 from tests.helpers import build_settings, build_test_client
 
 
-def _set_runtime_image_env(monkeypatch) -> None:
-    monkeypatch.setenv(
-        "RUNTIME_IMAGE_REPOSITORY_URL",
-        "us-central1-docker.pkg.dev/test-project/agent-host",
-    )
-    monkeypatch.setenv(
-        "RUNTIME_IMAGE_BUILD_SERVICE_ACCOUNT_EMAIL",
-        "test-builder@test-project.iam.gserviceaccount.com",
-    )
-    monkeypatch.setenv(
-        "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON",
-        '{"type":"service_account","client_email":"test-puller@test-project.iam.gserviceaccount.com","private_key":"placeholder"}',
-    )
+def _set_minimal_runtime_env(monkeypatch) -> None:
+    monkeypatch.setenv("RUNTIME_IMAGE_BUILDER_BACKEND", "memory")
+    monkeypatch.setenv("PREPARED_RUNTIME_BUILDER_BACKEND", "memory")
+    monkeypatch.setenv("CREDENTIALS_CIPHER_BACKEND", "insecure")
 
 
-def test_settings_default_to_prod_safe_values() -> None:
+def test_settings_default_to_safe_values() -> None:
     settings = build_settings(
-        app_env="prod",
         docs_enabled=None,
         openapi_enabled=None,
     )
 
-    assert settings.app_env == "prod"
     assert settings.docs_enabled is False
     assert settings.openapi_enabled is False
 
 
-def test_dev_environment_opt_in_enables_docs_and_openapi_by_default() -> None:
-    settings = build_settings(
-        app_env="dev",
-        docs_enabled=None,
-        openapi_enabled=None,
-    )
-
-    assert settings.docs_enabled is True
-    assert settings.openapi_enabled is True
+def test_settings_default_reload_is_disabled() -> None:
+    assert build_settings().reload is False
 
 
 def test_settings_support_comma_separated_cors_env(monkeypatch) -> None:
-    _set_runtime_image_env(monkeypatch)
+    _set_minimal_runtime_env(monkeypatch)
     monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
     monkeypatch.setenv(
@@ -66,7 +48,7 @@ def test_settings_support_comma_separated_cors_env(monkeypatch) -> None:
 
 
 def test_settings_support_json_array_cors_env(monkeypatch) -> None:
-    _set_runtime_image_env(monkeypatch)
+    _set_minimal_runtime_env(monkeypatch)
     monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
     monkeypatch.setenv(
@@ -84,12 +66,10 @@ def test_settings_support_json_array_cors_env(monkeypatch) -> None:
 
 def test_settings_normalize_log_level() -> None:
     settings = Settings(
-        app_env="test",
-        docs_enabled=False,
-        openapi_enabled=False,
         log_level="debug",
-        temporal_address="temporal.example:7233",
-        temporal_namespace="agents",
+        runtime_image_builder_backend="memory",
+        prepared_runtime_builder_backend="memory",
+        credentials_cipher_backend="insecure",
     )
 
     assert settings.log_level == "DEBUG"
@@ -97,11 +77,9 @@ def test_settings_normalize_log_level() -> None:
 
 def test_settings_normalize_public_api_base_url() -> None:
     settings = Settings(
-        app_env="test",
-        docs_enabled=False,
-        openapi_enabled=False,
-        temporal_address="temporal.example:7233",
-        temporal_namespace="agents",
+        runtime_image_builder_backend="memory",
+        prepared_runtime_builder_backend="memory",
+        credentials_cipher_backend="insecure",
         public_api_base_url="https://api.example.com/",
     )
 
@@ -110,9 +88,9 @@ def test_settings_normalize_public_api_base_url() -> None:
 
 def test_settings_normalize_supabase_url() -> None:
     settings = Settings(
-        app_env="test",
-        docs_enabled=False,
-        openapi_enabled=False,
+        runtime_image_builder_backend="memory",
+        prepared_runtime_builder_backend="memory",
+        credentials_cipher_backend="insecure",
         supabase_url="https://project.supabase.co/",
         supabase_publishable_key="sb_publishable_test",
     )
@@ -124,23 +102,19 @@ def test_settings_normalize_supabase_url() -> None:
 def test_settings_reject_unsupported_log_level() -> None:
     with pytest.raises(ValidationError):
         Settings(
-            app_env="test",
-            docs_enabled=False,
-            openapi_enabled=False,
             log_level="TRACE",
-            temporal_address="temporal.example:7233",
-            temporal_namespace="agents",
+            runtime_image_builder_backend="memory",
+            prepared_runtime_builder_backend="memory",
+            credentials_cipher_backend="insecure",
         )
 
 
 def test_settings_reject_public_api_base_url_with_path() -> None:
     with pytest.raises(ValidationError):
         Settings(
-            app_env="test",
-            docs_enabled=False,
-            openapi_enabled=False,
-            temporal_address="temporal.example:7233",
-            temporal_namespace="agents",
+            runtime_image_builder_backend="memory",
+            prepared_runtime_builder_backend="memory",
+            credentials_cipher_backend="insecure",
             public_api_base_url="https://api.example.com/v1",
         )
 
@@ -148,15 +122,15 @@ def test_settings_reject_public_api_base_url_with_path() -> None:
 def test_settings_reject_partial_supabase_configuration() -> None:
     with pytest.raises(ValidationError):
         Settings(
-            app_env="test",
-            docs_enabled=False,
-            openapi_enabled=False,
+            runtime_image_builder_backend="memory",
+            prepared_runtime_builder_backend="memory",
+            credentials_cipher_backend="insecure",
             supabase_url="https://project.supabase.co",
         )
 
 
 def test_settings_allow_empty_supabase_env_values(monkeypatch) -> None:
-    _set_runtime_image_env(monkeypatch)
+    _set_minimal_runtime_env(monkeypatch)
     monkeypatch.setenv("SUPABASE_URL", "")
     monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", " ")
     monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
@@ -187,53 +161,54 @@ def test_build_settings_is_hermetic_against_ambient_environment(monkeypatch) -> 
     assert settings.cors_allow_origins == []
 
 
-def test_settings_default_temporal_task_queue_tracks_environment() -> None:
-    settings = build_settings(app_env="test")
+def test_settings_default_temporal_task_queue_is_generic() -> None:
+    settings = Settings(
+        runtime_image_builder_backend="memory",
+        prepared_runtime_builder_backend="memory",
+        credentials_cipher_backend="insecure",
+    )
 
-    assert settings.temporal_task_queue == "dari-sessions-test"
+    assert settings.temporal_task_queue == "dari-sessions"
+    assert settings.pi_kernel_temporal_task_queue == "dari-pi-kernel"
 
 
 def test_settings_allow_temporal_to_be_unconfigured() -> None:
     settings = Settings(
-        app_env="prod",
-        docs_enabled=False,
-        openapi_enabled=False,
-        runtime_image_repository_url="us-central1-docker.pkg.dev/test-project/agent-host",
-        runtime_image_build_service_account_email="test-builder@test-project.iam.gserviceaccount.com",
-        prepared_runtime_registry_service_account_json='{"type":"service_account","client_email":"test-puller@test-project.iam.gserviceaccount.com","private_key":"placeholder"}',
+        runtime_image_builder_backend="memory",
+        prepared_runtime_builder_backend="memory",
+        credentials_cipher_backend="insecure",
     )
 
     assert settings.temporal_configured is False
+    assert settings.temporal_client_backend == "disabled"
     assert settings.temporal_address is None
     assert settings.temporal_namespace is None
 
 
-def test_settings_require_prepared_runtime_registry_credentials_outside_test() -> None:
+def test_settings_require_prepared_runtime_registry_credentials_for_e2b() -> None:
     with pytest.raises(
         ValidationError,
         match="PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON is required.",
     ):
         Settings(
-            app_env="prod",
-            docs_enabled=False,
-            openapi_enabled=False,
-            runtime_image_repository_url="us-central1-docker.pkg.dev/test-project/agent-host",
-            runtime_image_build_service_account_email="test-builder@test-project.iam.gserviceaccount.com",
+            runtime_image_builder_backend="memory",
+            prepared_runtime_builder_backend="e2b",
+            credentials_cipher_backend="insecure",
         )
 
 
 def test_settings_reject_partial_temporal_configuration() -> None:
     with pytest.raises(ValidationError):
         Settings(
-            app_env="test",
-            docs_enabled=False,
-            openapi_enabled=False,
+            runtime_image_builder_backend="memory",
+            prepared_runtime_builder_backend="memory",
+            credentials_cipher_backend="insecure",
             temporal_address="temporal.example:7233",
         )
 
 
 def test_settings_support_legacy_gcs_bucket_env(monkeypatch) -> None:
-    _set_runtime_image_env(monkeypatch)
+    _set_minimal_runtime_env(monkeypatch)
     monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
     monkeypatch.setenv("GCS_BUCKET", "legacy-source-bucket")
@@ -244,7 +219,7 @@ def test_settings_support_legacy_gcs_bucket_env(monkeypatch) -> None:
 
 
 def test_settings_use_canonical_file_env_names_only(monkeypatch) -> None:
-    _set_runtime_image_env(monkeypatch)
+    _set_minimal_runtime_env(monkeypatch)
     monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
     monkeypatch.setenv("FILE_BUCKET", "canonical-file-bucket")
@@ -257,7 +232,7 @@ def test_settings_use_canonical_file_env_names_only(monkeypatch) -> None:
 
 
 def test_settings_ignore_undocumented_legacy_file_env_aliases(monkeypatch) -> None:
-    _set_runtime_image_env(monkeypatch)
+    _set_minimal_runtime_env(monkeypatch)
     monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
     monkeypatch.setenv("DARI_FILE_BUCKET", "legacy-file-bucket")

@@ -225,6 +225,8 @@ def test_session_runtime_state_model_tracks_object_store_refs() -> None:
         "runtime_kind",
         "session_file_bucket",
         "session_file_object_key",
+        "snapshot_bucket",
+        "snapshot_object_key",
         "updated_at",
     }
     assert {index.name for index in table.indexes} == set()

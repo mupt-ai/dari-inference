@@ -79,6 +79,7 @@ from .prepared_runtimes import (
 )
 from .pi_session_runner import PiSessionRunner
 from .pi_openai_responses_executor import PiOpenAIResponsesExecutor
+from .pi_tool_sandbox_executor import PiToolSandboxExecutor
 from .temporal import connect_temporal_client
 
 __all__ = [
@@ -104,6 +105,7 @@ __all__ = [
     "ManagedToolProfile",
     "ObjectStore",
     "PiSessionRunner",
+    "PiToolSandboxExecutor",
     "PreparedRuntimeDescriptor",
     "PiOpenAIResponsesExecutor",
     "ResolvedExecutionBackend",

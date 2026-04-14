@@ -6,8 +6,12 @@ output "cloud_run_service_url" {
   value = module.agent_host_stack.cloud_run_service_url
 }
 
-output "worker_pool_name" {
-  value = module.agent_host_stack.worker_pool_name
+output "session_worker_pool_name" {
+  value = module.agent_host_stack.session_worker_pool_name
+}
+
+output "pi_kernel_worker_pool_name" {
+  value = module.agent_host_stack.pi_kernel_worker_pool_name
 }
 
 output "api_base_url" {

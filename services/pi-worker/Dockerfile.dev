@@ -1,0 +1,51 @@
+# syntax=docker/dockerfile:1.7
+
+FROM node:20-slim
+
+ENV NODE_ENV=development \
+    PI_MONO_ROOT=/opt/pi_mono
+
+WORKDIR /app
+
+COPY services/pi-worker/package.json ./package.json
+COPY services/pi-worker/tsconfig.json ./tsconfig.json
+RUN mkdir -p "${PI_MONO_ROOT}/packages"
+COPY --from=pi_mono package.json package-lock.json tsconfig.base.json "${PI_MONO_ROOT}/"
+COPY --from=pi_mono packages/ai "${PI_MONO_ROOT}/packages/ai"
+COPY --from=pi_mono packages/tui "${PI_MONO_ROOT}/packages/tui"
+COPY --from=pi_mono packages/agent "${PI_MONO_ROOT}/packages/agent"
+COPY --from=pi_mono packages/coding-agent "${PI_MONO_ROOT}/packages/coding-agent"
+
+RUN --mount=type=secret,id=github_token \
+    set -eu \
+    && if [ -f "${PI_MONO_ROOT}/packages/coding-agent/package.json" ]; then \
+        cd "${PI_MONO_ROOT}" \
+        && npm install --ignore-scripts --no-fund --no-audit --loglevel=error \
+        && npm run build --workspace packages/ai \
+        && npm run build --workspace packages/tui \
+        && npm run build --workspace packages/agent \
+        && npm run build --workspace packages/coding-agent \
+        && pack_dir="$(mktemp -d)" \
+        && npm pack --pack-destination "${pack_dir}" "${PI_MONO_ROOT}/packages/ai" >/dev/null \
+        && npm pack --pack-destination "${pack_dir}" "${PI_MONO_ROOT}/packages/tui" >/dev/null \
+        && npm pack --pack-destination "${pack_dir}" "${PI_MONO_ROOT}/packages/agent" >/dev/null \
+        && npm pack --pack-destination "${pack_dir}" "${PI_MONO_ROOT}/packages/coding-agent" >/dev/null \
+        && cd /app \
+        && npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
+            "${pack_dir}"/*.tgz \
+        && rm -rf "${pack_dir}"; \
+      else \
+        token="$(cat /run/secrets/github_token)" \
+        && printf '%s\n' \
+            '@mupt-ai:registry=https://npm.pkg.github.com' \
+            "//npm.pkg.github.com/:_authToken=${token}" \
+            'always-auth=true' > .npmrc \
+        && npm install --ignore-scripts --no-fund --no-audit --loglevel=error \
+        && rm -f .npmrc; \
+      fi
+
+COPY services/pi-worker/src ./src
+
+EXPOSE 8080
+
+CMD ["npm", "run", "start"]

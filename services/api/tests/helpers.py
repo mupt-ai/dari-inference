@@ -43,32 +43,36 @@ class TestSettings(Settings):
 def build_settings(**overrides: Any) -> Settings:
     """Build service settings for tests with sensible defaults."""
     defaults = {
-        "app_env": "test",
         "host": "0.0.0.0",
         "port": 8080,
         "log_level": "INFO",
+        "reload": False,
         "api_title": "Dari API",
         "api_version": "0.1.0",
         "docs_enabled": False,
         "openapi_enabled": False,
         "cors_allow_origins": [],
         "request_id_header": "X-Request-Id",
+        "database_backend": "sqlite_memory",
+        "temporal_client_backend": "in_memory",
+        "allow_test_api_keys": True,
         "supabase_url": "https://supabase.test",
         "supabase_publishable_key": "sb_publishable_test",
         "source_snapshot_store_backend": "memory",
         "source_snapshot_bucket": "test-source-snapshots",
+        "credentials_cipher_backend": "insecure",
+        "runtime_image_builder_backend": "memory",
+        "prepared_runtime_builder_backend": "memory",
         "runtime_image_repository_url": (
             "us-central1-docker.pkg.dev/test-project/agent-host"
-        ),
-        "runtime_image_build_service_account_email": "test-builder@test-project.iam.gserviceaccount.com",
-        "prepared_runtime_registry_service_account_json": (
-            '{"type":"service_account","client_email":"test-puller@test-project.iam.gserviceaccount.com","private_key":"placeholder"}'
         ),
         "runtime_image_build_timeout_seconds": 1800,
         "file_bucket": "test-files",
         "file_upload_max_size_bytes": 50 * 1024 * 1024,
         "temporal_address": "temporal.example:7233",
         "temporal_namespace": "test",
+        "temporal_task_queue": "dari-sessions-test",
+        "pi_kernel_temporal_task_queue": "dari-pi-kernel-test",
         "e2b_template": "test-e2b-template",
     }
     defaults.update(overrides)

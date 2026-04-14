@@ -105,12 +105,16 @@ async def create_temporal_client(
     | None = None,
 ) -> TemporalClientLike:
     """Create a Temporal client for the configured environment."""
-    if settings.app_env == "test":
+    if settings.temporal_client_backend == "in_memory":
         client = InMemoryTemporalClient()
         client.set_signal_handler(in_memory_signal_handler)
         return client
-    if not settings.temporal_configured:
+    if settings.temporal_client_backend == "disabled":
         return DisabledTemporalClient()
+    if not settings.temporal_configured:
+        raise RuntimeError(
+            "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE are not configured."
+        )
     assert settings.temporal_address is not None
     assert settings.temporal_namespace is not None
 
@@ -141,7 +145,10 @@ async def start_or_signal_session_workflow(
     try:
         await client.start_workflow(
             SESSION_WORKFLOW_NAME,
-            SessionWorkflowInput(session_id=session_id),
+            SessionWorkflowInput(
+                session_id=session_id,
+                pi_kernel_task_queue=settings.pi_kernel_temporal_task_queue,
+            ),
             id=workflow_id,
             task_queue=settings.temporal_task_queue,
         )

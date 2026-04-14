@@ -28,8 +28,14 @@ variable "cloud_run_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
 
-variable "worker_pool_image" {
-  description = "Cloud Run worker pool image for dev."
+variable "session_worker_pool_image" {
+  description = "Cloud Run session worker pool image for dev."
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/worker-pool"
+}
+
+variable "pi_kernel_worker_pool_image" {
+  description = "Cloud Run PI kernel worker pool image for dev."
   type        = string
   default     = "us-docker.pkg.dev/cloudrun/container/worker-pool"
 }

@@ -10,7 +10,10 @@ from typing import Protocol
 from openai import APIStatusError, AsyncOpenAI
 
 from agent_host.contracts import (
+    PiCompactionResult,
     PiNormalizedAssistantEvent,
+    PiPreparedCompactionRequest,
+    PiPreparedProviderRequest,
     PiSessionExecutionState,
 )
 
@@ -52,26 +55,17 @@ class PiOpenAIResponsesExecutor:
         self,
         state: PiSessionExecutionState,
     ) -> PiSessionExecutionState:
-        """Run one prepared provider request and queue PI-normalized events."""
+        """Backward-compatible wrapper for the legacy Python step runner."""
         provider_request = state.pi_turn_state.pending_provider_request
         if provider_request is None:
             raise RuntimeError(
                 "No pending PI provider request is available to execute."
             )
 
-        try:
-            runtime_environment = (
-                await self._runtime_environment_resolver.build_for_session(
-                    state.session_id
-                )
-            )
-            events = await self._execute_request(
-                state,
-                runtime_environment=runtime_environment,
-            )
-        except Exception as exc:
-            events = build_error_events(_format_openai_error(exc))
-
+        events = await self.execute_prepared_provider_request(
+            session_id=state.session_id,
+            provider_request=provider_request,
+        )
         return replace(
             state,
             pi_turn_state=replace(
@@ -82,18 +76,58 @@ class PiOpenAIResponsesExecutor:
             ),
         )
 
+    async def execute_prepared_provider_request(
+        self,
+        *,
+        session_id: str,
+        provider_request: PiPreparedProviderRequest,
+    ) -> tuple[PiNormalizedAssistantEvent, ...]:
+        """Run one prepared provider request and return normalized assistant events."""
+        try:
+            runtime_environment = (
+                await self._runtime_environment_resolver.build_for_session(session_id)
+            )
+            return await self._execute_request(
+                provider_request,
+                runtime_environment=runtime_environment,
+            )
+        except Exception as exc:
+            return build_error_events(_format_openai_error(exc))
+
+    async def execute_prepared_compaction_request(
+        self,
+        *,
+        session_id: str,
+        compaction_request: PiPreparedCompactionRequest,
+    ) -> PiCompactionResult:
+        """Run one prepared compaction request and return the opaque result."""
+        runtime_environment = (
+            await self._runtime_environment_resolver.build_for_session(session_id)
+        )
+        response_json = await self._execute_raw_response_request(
+            compaction_request,
+            runtime_environment=runtime_environment,
+        )
+        return PiCompactionResult(result_json=response_json)
+
     async def _execute_request(
         self,
-        state: PiSessionExecutionState,
+        provider_request: PiPreparedProviderRequest,
         *,
         runtime_environment: dict[str, str],
     ) -> tuple[PiNormalizedAssistantEvent, ...]:
-        provider_request = state.pi_turn_state.pending_provider_request
-        if provider_request is None:
-            raise RuntimeError(
-                "No pending PI provider request is available to execute."
-            )
+        response_json = await self._execute_raw_response_request(
+            provider_request,
+            runtime_environment=runtime_environment,
+        )
+        return build_normalized_events(response_json)
 
+    async def _execute_raw_response_request(
+        self,
+        provider_request: PiPreparedProviderRequest | PiPreparedCompactionRequest,
+        *,
+        runtime_environment: dict[str, str],
+    ) -> dict[str, object]:
         model_json = provider_request.model_json
         api = model_json.get("api")
         if api != "openai-responses":
@@ -119,8 +153,7 @@ class PiOpenAIResponsesExecutor:
         finally:
             await _close_client(client)
 
-        response_json = _coerce_response_json(response)
-        return build_normalized_events(response_json)
+        return _coerce_response_json(response)
 
     def _build_client(
         self,

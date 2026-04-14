@@ -9,6 +9,7 @@ class SessionWorkflowInput:
 
     session_id: str
     idle_timeout_seconds: int | None = None
+    pi_kernel_task_queue: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +39,15 @@ class ClaimedQueuedMessage:
 
 
 @dataclass(frozen=True, slots=True)
+class PiWorkflowSnapshotRef:
+    """Durable ref for one persisted PI workflow snapshot bundle."""
+
+    object_key: str
+    bucket: str | None = None
+    schema_version: int = 1
+
+
+@dataclass(frozen=True, slots=True)
 class PreparedSessionExecution:
     """Version-pinned execution refs prepared for one claimed message.
 
@@ -58,6 +68,7 @@ class PreparedSessionExecution:
     version_runtime_metadata_json: dict | None
     execution_backend_id: str | None
     session_sandbox_id: str | None = None
+    snapshot_ref: PiWorkflowSnapshotRef | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +138,15 @@ class PiPreparedProviderRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class PiPreparedCompactionRequest:
+    """One external PI compaction request prepared for host-side execution."""
+
+    model_json: dict
+    context_json: dict
+    options_json: dict
+
+
+@dataclass(frozen=True, slots=True)
 class PiNormalizedAssistantEvent:
     """One normalized assistant event to feed back into PI completion."""
 
@@ -134,65 +154,86 @@ class PiNormalizedAssistantEvent:
 
 
 @dataclass(frozen=True, slots=True)
+class PiCompactionResult:
+    """Opaque result returned by the external compaction activity."""
+
+    result_json: dict | list | str | int | float | bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class PiCompletedToolCall:
+    """Completed external tool execution result."""
+
+    tool_call_id: str
+    result: dict | list | str | int | float | bool | None
+    is_error: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PiWorkflowKernelState:
+    """Minimal Temporal-owned handle for one in-flight PI turn."""
+
+    session_id: str
+    message_id: str
+    attempt: int
+    snapshot_ref: PiWorkflowSnapshotRef
+
+
+@dataclass(frozen=True, slots=True)
+class PiWorkflowKernelInitializeResult:
+    """Result returned after bootstrapping one PI workflow turn."""
+
+    state: PiWorkflowKernelState
+    next_command_json: dict
+
+
+@dataclass(frozen=True, slots=True)
+class PiWorkflowKernelStepRequest:
+    """Input for one deterministic PI workflow step."""
+
+    state: PiWorkflowKernelState
+    command_json: dict
+
+
+@dataclass(frozen=True, slots=True)
+class PiWorkflowKernelStepResult:
+    """One stepped PI workflow result with external effects extracted."""
+
+    state: PiWorkflowKernelState
+    next_action: str
+    events: tuple[SessionTurnEvent, ...] = ()
+    tool_execution_requests: tuple[PiToolExecutionRequest, ...] = ()
+    prepared_provider_request: PiPreparedProviderRequest | None = None
+    prepared_compaction_request: PiPreparedCompactionRequest | None = None
+    terminal_turn_result: SessionTurnResult | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class PiTurnResumeState:
-    """PI-owned in-flight turn state needed to resume one current turn.
+    """Legacy PI in-flight turn state kept for backward-compatible imports."""
 
-    This is the actual state returned by PI's step/session API that the worker
-    must feed back into the next step boundary. It is separate from Agent Host's
-    sandbox/runtime recovery metadata and separate from PI's durable `.jsonl`
-    session transcript.
-    """
-
-    # Serialized PI `SessionLoopState` for the current in-flight turn.
     pi_loop_state_json: dict
-    # Serialized PI `SessionStepCommand` to feed back into the next step boundary.
     pi_next_command_json: dict
-    # Tool calls prepared by the most recent PI step and not yet executed.
     pending_tool_execution_requests: tuple[PiToolExecutionRequest, ...] = ()
-    # Host-executed provider request prepared by the most recent PI step.
     pending_provider_request: PiPreparedProviderRequest | None = None
-    # Normalized provider response events prepared for `complete_provider_response`.
     pending_provider_response_events: tuple[PiNormalizedAssistantEvent, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class PiHostRuntimeState:
-    """Agent Host-owned runtime recovery state for one in-flight PI turn.
+    """Legacy Agent Host runtime recovery state kept for older code paths."""
 
-    None of this is PI-owned state. It exists so the worker can reconnect to an
-    existing sandbox or rebuild a replacement sandbox if the old one disappears.
-    """
-
-    # Durable Agent Host-owned session sandbox identity. The execution layer
-    # resolves this to provider-native handles when reconnecting or reprovisioning
-    # the runtime.
     session_sandbox_id: str | None = None
-    # Agent Host runtime metadata copied from the pinned version so the worker can
-    # rebuild a sandbox mid-turn if necessary. This is not PI-owned state.
     version_runtime_metadata_json: dict | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class PiSessionExecutionState:
-    """Temporal-owned envelope for one in-flight PI turn.
-
-    This separates:
-
-    - PI turn resume state: `pi_turn_state`
-    - Agent Host runtime/sandbox recovery state: `host_runtime_state`
-
-    It still does not contain PI's durable `.jsonl` session transcript or any
-    boundary outputs like `coreEvents`, `sessionEvents`, `sessionOps`, or
-    `providerRequestPayload`.
-    """
+    """Legacy envelope retained for older non-kernel execution helpers."""
 
     session_id: str
     message_id: str
     attempt: int
-    # Agent Host-owned runtime/sandbox recovery metadata.
     host_runtime_state: PiHostRuntimeState
-    # PI-owned in-flight turn resume state.
     pi_turn_state: PiTurnResumeState
-    # Normalized terminal result once the turn has completed. This is present only
-    # at the end of the turn and is then persisted into the platform message model.
     terminal_turn_result: SessionTurnResult | None = None

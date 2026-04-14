@@ -53,8 +53,13 @@ variable "cloud_run_image" {
   type        = string
 }
 
-variable "worker_pool_image" {
-  description = "Container image for the Cloud Run worker pool."
+variable "session_worker_pool_image" {
+  description = "Container image for the Cloud Run session worker pool."
+  type        = string
+}
+
+variable "pi_kernel_worker_pool_image" {
+  description = "Container image for the Cloud Run PI kernel worker pool."
   type        = string
 }
 
@@ -86,7 +91,7 @@ variable "supabase_publishable_key" {
 }
 
 variable "worker_pool_manual_instance_count" {
-  description = "Manual instance count for the Cloud Run worker pool."
+  description = "Manual instance count shared by the Cloud Run session worker and PI kernel worker pools."
   type        = number
 }
 
@@ -104,6 +109,12 @@ variable "temporal_namespace" {
 
 variable "temporal_task_queue" {
   description = "Temporal task queue name used by session execution."
+  type        = string
+  default     = null
+}
+
+variable "pi_kernel_temporal_task_queue" {
+  description = "Temporal task queue name used by the PI kernel activity worker."
   type        = string
   default     = null
 }

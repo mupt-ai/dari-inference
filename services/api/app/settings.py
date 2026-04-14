@@ -22,10 +22,6 @@ class Settings(BaseSettings):
         populate_by_name=True,
     )
 
-    app_env: Literal["dev", "prod", "test"] = Field(
-        default="prod",
-        validation_alias=AliasChoices("APP_ENV", "DARI_APP_ENV"),
-    )
     host: str = Field(
         default="0.0.0.0",
         validation_alias=AliasChoices("HOST", "DARI_HOST"),
@@ -37,6 +33,10 @@ class Settings(BaseSettings):
     log_level: str = Field(
         default="INFO",
         validation_alias=AliasChoices("LOG_LEVEL", "DARI_LOG_LEVEL"),
+    )
+    reload: bool = Field(
+        default=False,
+        validation_alias="RELOAD",
     )
     api_title: str = "Dari API"
     api_version: str = "0.1.0"
@@ -122,6 +122,14 @@ class Settings(BaseSettings):
         default=1800,
         validation_alias="RUNTIME_IMAGE_BUILD_TIMEOUT_SECONDS",
     )
+    runtime_image_builder_backend: Literal["cloud_build", "memory"] = Field(
+        default="cloud_build",
+        validation_alias="RUNTIME_IMAGE_BUILDER_BACKEND",
+    )
+    prepared_runtime_builder_backend: Literal["e2b", "memory"] = Field(
+        default="e2b",
+        validation_alias="PREPARED_RUNTIME_BUILDER_BACKEND",
+    )
     temporal_address: str | None = Field(
         default=None,
         validation_alias=AliasChoices(
@@ -149,6 +157,28 @@ class Settings(BaseSettings):
             "TEMPORAL_TASK_QUEUE",
             "DARI_TEMPORAL_TASK_QUEUE",
         ),
+    )
+    pi_kernel_temporal_task_queue: str | None = Field(
+        default=None,
+        validation_alias="PI_KERNEL_TEMPORAL_TASK_QUEUE",
+    )
+    temporal_client_backend: Literal["temporal", "in_memory", "disabled"] | None = (
+        Field(
+            default=None,
+            validation_alias="TEMPORAL_CLIENT_BACKEND",
+        )
+    )
+    database_backend: Literal["postgres", "sqlite_memory"] = Field(
+        default="postgres",
+        validation_alias="DATABASE_BACKEND",
+    )
+    allow_test_api_keys: bool = Field(
+        default=False,
+        validation_alias="ALLOW_TEST_API_KEYS",
+    )
+    credentials_cipher_backend: Literal["kms", "insecure"] = Field(
+        default="kms",
+        validation_alias="CREDENTIALS_CIPHER_BACKEND",
     )
     credentials_kms_key_name: str | None = Field(
         default=None,
@@ -261,18 +291,23 @@ class Settings(BaseSettings):
         return normalized or None
 
     @model_validator(mode="after")
-    def apply_environment_defaults(self) -> "Settings":
-        """Use prod-safe defaults unless callers explicitly opt into dev mode."""
+    def apply_defaults_and_validate(self) -> "Settings":
+        """Apply explicit defaults and validate backend-specific requirements."""
         if self.docs_enabled is None:
-            self.docs_enabled = self.app_env == "dev"
+            self.docs_enabled = False
         if self.openapi_enabled is None:
-            self.openapi_enabled = self.app_env == "dev"
+            self.openapi_enabled = False
         if self.source_snapshot_store_backend is None:
             self.source_snapshot_store_backend = (
                 "gcs" if self.source_snapshot_bucket else "memory"
             )
+        if (
+            self.source_snapshot_store_backend == "gcs"
+            and self.source_snapshot_bucket is None
+        ):
+            raise ValueError("SOURCE_SNAPSHOT_BUCKET is required for gcs storage.")
         if self.source_snapshot_bucket is None:
-            self.source_snapshot_bucket = f"dari-source-snapshots-{self.app_env}"
+            self.source_snapshot_bucket = None
         if self.file_bucket is None:
             self.file_bucket = self.source_snapshot_bucket
         if self.file_upload_max_size_bytes <= 0:
@@ -280,16 +315,23 @@ class Settings(BaseSettings):
         if self.runtime_image_build_timeout_seconds <= 0:
             raise ValueError("RUNTIME_IMAGE_BUILD_TIMEOUT_SECONDS must be positive")
         if self.temporal_task_queue is None:
-            self.temporal_task_queue = f"dari-sessions-{self.app_env}"
+            self.temporal_task_queue = "dari-sessions"
+        if self.pi_kernel_temporal_task_queue is None:
+            self.pi_kernel_temporal_task_queue = "dari-pi-kernel"
+        if self.temporal_client_backend is None:
+            self.temporal_client_backend = (
+                "temporal" if self.temporal_configured else "disabled"
+            )
         if self.sandbox_timeout_seconds <= 0:
             raise ValueError("SANDBOX_TIMEOUT_SECONDS must be positive")
-        if self.app_env != "test":
+        if self.runtime_image_builder_backend == "cloud_build":
             if self.runtime_image_repository_url is None:
                 raise ValueError("RUNTIME_IMAGE_REPOSITORY_URL is required.")
             if self.runtime_image_build_service_account_email is None:
                 raise ValueError(
                     "RUNTIME_IMAGE_BUILD_SERVICE_ACCOUNT_EMAIL is required."
                 )
+        if self.prepared_runtime_builder_backend == "e2b":
             if self.prepared_runtime_registry_service_account_json is None:
                 raise ValueError(
                     "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON is required."
@@ -297,9 +339,18 @@ class Settings(BaseSettings):
         if (self.temporal_address is None) != (self.temporal_namespace is None):
             msg = "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE must be set together"
             raise ValueError(msg)
+        if self.temporal_client_backend == "temporal" and not self.temporal_configured:
+            raise ValueError(
+                "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE are required for TEMPORAL_CLIENT_BACKEND=temporal."
+            )
         if (self.supabase_url is None) != (self.supabase_publishable_key is None):
             msg = "SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY must be set together"
             raise ValueError(msg)
+        if (
+            self.credentials_cipher_backend == "kms"
+            and self.credentials_kms_key_name is None
+        ):
+            raise ValueError("CREDENTIALS_KMS_KEY_NAME is required.")
         return self
 
     @property
@@ -329,7 +380,7 @@ class Settings(BaseSettings):
     @property
     def credential_encryption_configured(self) -> bool:
         """Return whether Cloud KMS credential encryption is configured."""
-        return self.credentials_kms_key_name is not None
+        return self.credentials_cipher_backend == "kms"
 
 
 @lru_cache(maxsize=1)

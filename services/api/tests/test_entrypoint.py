@@ -6,7 +6,7 @@ from tests.helpers import build_settings
 
 
 def test_main_uses_structured_logging_for_uvicorn(monkeypatch) -> None:
-    settings = build_settings(app_env="prod")
+    settings = build_settings(reload=False)
     captured: dict[str, object] = {}
 
     def fake_run(*args, **kwargs) -> None:
@@ -25,8 +25,8 @@ def test_main_uses_structured_logging_for_uvicorn(monkeypatch) -> None:
     assert captured["kwargs"]["reload"] is False
 
 
-def test_main_enables_reload_in_dev(monkeypatch) -> None:
-    settings = build_settings(app_env="dev")
+def test_main_enables_reload_when_configured(monkeypatch) -> None:
+    settings = build_settings(reload=True)
     captured: dict[str, object] = {}
 
     def fake_run(*args, **kwargs) -> None:
