@@ -30,6 +30,7 @@ from agent_host.domain import (
     MessageStatus,
     OrganizationApiKeyKind,
     OrganizationRole,
+    SessionSandboxStatus,
     SessionStatus,
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
@@ -43,6 +44,16 @@ MESSAGE_STATUS_VALUES = tuple(status.value for status in MessageStatus)
 MESSAGE_STATUS_SQL = ", ".join(f"'{status}'" for status in MESSAGE_STATUS_VALUES)
 SESSION_STATUS_VALUES = tuple(status.value for status in SessionStatus)
 SESSION_STATUS_SQL = ", ".join(f"'{status}'" for status in SESSION_STATUS_VALUES)
+SESSION_SANDBOX_STATUS_VALUES = tuple(status.value for status in SessionSandboxStatus)
+SESSION_SANDBOX_STATUS_SQL = ", ".join(
+    f"'{status}'" for status in SESSION_SANDBOX_STATUS_VALUES
+)
+SESSION_SANDBOX_STATUS_ENUM = SQLEnum(
+    SessionSandboxStatus,
+    name="session_sandbox_status",
+    native_enum=False,
+    values_callable=lambda statuses: [status.value for status in statuses],
+)
 
 
 class User(Base):
@@ -516,6 +527,10 @@ class ExecutionBackend(Base):
         back_populates="execution_backend",
         foreign_keys="PreparedRuntimeRef.execution_backend_id",
     )
+    session_sandboxes: Mapped[list["SessionSandbox"]] = relationship(
+        back_populates="execution_backend",
+        foreign_keys="SessionSandbox.execution_backend_id",
+    )
 
 
 class Agent(Base):
@@ -742,6 +757,10 @@ class Version(Base):
         back_populates="version",
         foreign_keys="PreparedRuntimeRef.version_id",
     )
+    session_sandboxes: Mapped[list["SessionSandbox"]] = relationship(
+        back_populates="version",
+        foreign_keys="SessionSandbox.version_id",
+    )
 
 
 class PreparedRuntimeRef(Base):
@@ -805,6 +824,10 @@ class PreparedRuntimeRef(Base):
     execution_backend: Mapped["ExecutionBackend"] = relationship(
         back_populates="prepared_runtime_refs",
         foreign_keys=[execution_backend_id],
+    )
+    session_sandboxes: Mapped[list["SessionSandbox"]] = relationship(
+        back_populates="prepared_runtime_ref",
+        foreign_keys="SessionSandbox.prepared_runtime_ref_id",
     )
 
 
@@ -900,9 +923,120 @@ class Session(Base):
         foreign_keys="SessionRuntimeState.session_id",
         uselist=False,
     )
+    session_sandbox: Mapped["SessionSandbox | None"] = relationship(
+        back_populates="session",
+        foreign_keys="SessionSandbox.session_id",
+        uselist=False,
+    )
     last_message: Mapped["Message | None"] = relationship(
         foreign_keys=[last_message_id],
         post_update=True,
+    )
+
+
+class SessionSandbox(Base):
+    """Durable provider-neutral sandbox lifecycle record for one session."""
+
+    __tablename__ = "session_sandboxes"
+    __table_args__ = (
+        CheckConstraint(
+            f"status IN ({SESSION_SANDBOX_STATUS_SQL})",
+            name="ck_session_sandboxes_status_valid",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    session_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "sessions.id",
+            name="fk_session_sandboxes_session_id_sessions",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    version_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "versions.id",
+            name="fk_session_sandboxes_version_id_versions",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    execution_backend_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "execution_backends.id",
+            name="fk_session_sandboxes_execution_backend_id_exec_backends",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
+    prepared_runtime_ref_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "prepared_runtime_refs.id",
+            name="fk_session_sandboxes_prepared_runtime_ref_id_prepared_runtimes",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
+    provider: Mapped[ExecutionBackendProvider] = mapped_column(
+        SQLEnum(
+            ExecutionBackendProvider,
+            name="execution_backend_provider",
+            native_enum=False,
+        ),
+        nullable=False,
+    )
+    status: Mapped[SessionSandboxStatus] = mapped_column(
+        SESSION_SANDBOX_STATUS_ENUM,
+        nullable=False,
+    )
+    provider_handle_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
+    )
+    metadata_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    session: Mapped["Session"] = relationship(
+        back_populates="session_sandbox",
+        foreign_keys=[session_id],
+    )
+    version: Mapped["Version"] = relationship(
+        back_populates="session_sandboxes",
+        foreign_keys=[version_id],
+    )
+    execution_backend: Mapped["ExecutionBackend | None"] = relationship(
+        back_populates="session_sandboxes",
+        foreign_keys=[execution_backend_id],
+    )
+    prepared_runtime_ref: Mapped["PreparedRuntimeRef | None"] = relationship(
+        back_populates="session_sandboxes",
+        foreign_keys=[prepared_runtime_ref_id],
     )
 
 

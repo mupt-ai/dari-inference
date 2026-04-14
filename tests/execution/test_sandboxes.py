@@ -17,7 +17,10 @@ from agent_host.execution import (
     ExecutionBackendSandboxProviderFactory,
     ResolvedExecutionBackend,
 )
-from agent_host.execution.sandboxes import E2BRuntimeSandbox
+from agent_host.execution.sandboxes import (
+    E2BRuntimeSandbox,
+    build_default_e2b_lifecycle,
+)
 
 
 @pytest.mark.asyncio
@@ -170,13 +173,14 @@ async def test_e2b_runtime_sandbox_provider_passes_expected_create_args(
     )
 
     assert created_runtime.workspace_root == "/workspace"
-    assert created.files.make_dir_calls == ["/workspace"]
+    assert created.files.make_dir_calls == ["/bundle", "/workspace"]
     assert create_calls == [
         (
             (),
             {
                 "template": "python-3-12",
                 "timeout": 300,
+                "lifecycle": build_default_e2b_lifecycle(),
                 "metadata": {
                     "version_id": "ver_123",
                     "session_id": "sess_123",

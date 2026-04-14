@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.contracts import (
@@ -15,7 +16,7 @@ from agent_host.contracts import (
     SessionTurnEvent,
     SessionTurnResult,
 )
-from agent_host.db import Message, Session, SessionRuntimeState, Version
+from agent_host.db import Message, Session, SessionRuntimeState, SessionSandbox, Version
 from agent_host.domain import build_session_runtime_object_key
 from agent_host.execution import ObjectStore
 
@@ -89,6 +90,10 @@ class SessionExecutionService:
                 raise RuntimeError(
                     f"Unknown message {message_id!r} for session {session_id!r}."
                 )
+            session_sandbox_result = await session.execute(
+                select(SessionSandbox).where(SessionSandbox.session_id == session_id)
+            )
+            session_sandbox = session_sandbox_result.scalar_one_or_none()
 
             return PreparedSessionExecution(
                 session_id=session_id,
@@ -100,6 +105,9 @@ class SessionExecutionService:
                 message_metadata=deepcopy(message.message_metadata),
                 version_runtime_metadata_json=deepcopy(version.runtime_metadata_json),
                 execution_backend_id=version.execution_backend_id,
+                session_sandbox_id=(
+                    None if session_sandbox is None else session_sandbox.id
+                ),
             )
 
     async def complete_processed_message(

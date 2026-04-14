@@ -18,12 +18,23 @@ from .source_snapshots import (
     extract_source_snapshot_archive,
 )
 from .sandboxes import (
+    BUNDLE_ROOT,
     E2BRuntimeSandboxProvider,
     LocalRuntimeSandbox,
     LocalRuntimeSandboxProvider,
     RuntimeSandbox,
     RuntimeSandboxProvider,
     SandboxCommandResult,
+)
+from .session_sandboxes import (
+    E2BSessionSandboxBackend,
+    LocalSessionSandboxBackend,
+    PreparedRuntimeDescriptor,
+    SessionSandboxAcquireResult,
+    SessionSandboxBackend,
+    SessionSandboxBackendRegistry,
+    SessionSandboxManager,
+    SessionSandboxProvisionRequest,
 )
 from .execution_backends import (
     DefaultExecutionBackendControlPlane,
@@ -72,7 +83,9 @@ from .temporal import connect_temporal_client
 
 __all__ = [
     "BuiltSourceSnapshot",
+    "BUNDLE_ROOT",
     "E2BRuntimeSandboxProvider",
+    "E2BSessionSandboxBackend",
     "ExecutionBackendResolver",
     "ExecutionBackendSandboxProviderFactory",
     "GcsObjectStore",
@@ -83,6 +96,7 @@ __all__ = [
     "InsecureTestCredentialCipher",
     "LocalRuntimeSandbox",
     "LocalRuntimeSandboxProvider",
+    "LocalSessionSandboxBackend",
     "DEFAULT_MANAGED_BUILTIN_TOOLS",
     "DefaultExecutionBackendControlPlane",
     "ManagedResourceFile",
@@ -90,6 +104,7 @@ __all__ = [
     "ManagedToolProfile",
     "ObjectStore",
     "PiSessionRunner",
+    "PreparedRuntimeDescriptor",
     "PiOpenAIResponsesExecutor",
     "ResolvedExecutionBackend",
     "RuntimeImageBuildFailure",
@@ -102,6 +117,11 @@ __all__ = [
     "RuntimeSandbox",
     "RuntimeSandboxProvider",
     "SandboxCommandResult",
+    "SessionSandboxAcquireResult",
+    "SessionSandboxBackend",
+    "SessionSandboxBackendRegistry",
+    "SessionSandboxManager",
+    "SessionSandboxProvisionRequest",
     "SessionRuntimeEnvironmentResolver",
     "SignedUpload",
     "SourceSnapshotObjectStore",

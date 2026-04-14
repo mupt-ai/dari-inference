@@ -16,7 +16,11 @@ from agent_host.contracts import (
     SessionTurnEvent,
     SessionTurnResult,
 )
-from agent_host.execution import PiSessionRunner, SandboxCommandResult
+from agent_host.execution import (
+    PiSessionRunner,
+    SandboxCommandResult,
+    SessionSandboxAcquireResult,
+)
 
 _SESSION_FILE_TEXT = """{"type":"session","id":"pi_sess_123","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/workspace"}"""
 
@@ -91,48 +95,73 @@ class CreateSandboxCall:
     timeout_seconds: int
 
 
-class FakeSandboxProvider:
+class FakeSessionSandboxManager:
     def __init__(self, sandbox: FakeSandbox | None = None) -> None:
         self.sandbox = sandbox or FakeSandbox()
         self.create_calls: list[CreateSandboxCall] = []
-        self.connect_calls: list[tuple[str, int]] = []
+        self.connect_calls: list[str] = []
         self.provider_calls: list[str] = []
+        self.suspended_ids: list[str] = []
+        self.terminated_ids: list[str] = []
+        self.session_sandbox_id = "ssbx_123"
 
-    async def get_provider(self, execution_backend_id: str) -> "FakeSandboxProvider":
-        self.provider_calls.append(execution_backend_id)
-        return self
+    async def acquire_for_prepared_execution(
+        self,
+        prepared: PreparedSessionExecution,
+        *,
+        runtime_environment: dict[str, str],
+    ) -> SessionSandboxAcquireResult:
+        if prepared.execution_backend_id is not None:
+            self.provider_calls.append(prepared.execution_backend_id)
+        if prepared.session_sandbox_id is None:
+            self.create_calls.append(
+                CreateSandboxCall(
+                    session_id=prepared.session_id,
+                    message_id=prepared.message_id,
+                    attempt=prepared.attempt,
+                    envs=dict(runtime_environment),
+                    metadata={"version_id": prepared.version_id},
+                    timeout_seconds=45,
+                )
+            )
+            return SessionSandboxAcquireResult(
+                session_sandbox_id=self.session_sandbox_id,
+                sandbox=self.sandbox,
+                provisioned=True,
+            )
 
-    async def create_sandbox(
+        resolved_session_sandbox_id = (
+            prepared.session_sandbox_id or self.session_sandbox_id
+        )
+        self.connect_calls.append(resolved_session_sandbox_id)
+        return SessionSandboxAcquireResult(
+            session_sandbox_id=resolved_session_sandbox_id,
+            sandbox=self.sandbox,
+            provisioned=False,
+        )
+
+    async def acquire_existing_session_sandbox(
         self,
         *,
+        session_sandbox_id: str,
         session_id: str,
         message_id: str,
         attempt: int,
-        envs: dict[str, str],
-        metadata: dict[str, str],
-        timeout_seconds: int,
-    ) -> FakeSandbox:
-        self.create_calls.append(
-            CreateSandboxCall(
-                session_id=session_id,
-                message_id=message_id,
-                attempt=attempt,
-                envs=dict(envs),
-                metadata=dict(metadata),
-                timeout_seconds=timeout_seconds,
-            )
+        runtime_environment: dict[str, str],
+    ) -> SessionSandboxAcquireResult:
+        del session_id, message_id, attempt, runtime_environment
+        self.connect_calls.append(session_sandbox_id)
+        return SessionSandboxAcquireResult(
+            session_sandbox_id=session_sandbox_id,
+            sandbox=self.sandbox,
+            provisioned=False,
         )
-        return self.sandbox
 
-    async def connect_sandbox(
-        self,
-        *,
-        sandbox_id: str,
-        timeout_seconds: int,
-    ) -> FakeSandbox:
-        self.connect_calls.append((sandbox_id, timeout_seconds))
-        assert sandbox_id == self.sandbox.sandbox_id
-        return self.sandbox
+    async def suspend_session_sandbox(self, session_sandbox_id: str) -> None:
+        self.suspended_ids.append(session_sandbox_id)
+
+    async def terminate_session_sandbox(self, session_sandbox_id: str) -> None:
+        self.terminated_ids.append(session_sandbox_id)
 
 
 class FakePiSessionRunner(PiSessionRunner):
@@ -177,9 +206,7 @@ def _build_state(pi_next_command_json: dict[str, object]) -> PiSessionExecutionS
         message_id="msg_123",
         attempt=1,
         host_runtime_state=PiHostRuntimeState(
-            sandbox_id="sandbox_123",
-            sandbox_backend_name="local",
-            execution_backend_id="execb_123",
+            session_sandbox_id="ssbx_123",
         ),
         pi_turn_state=PiTurnResumeState(
             pi_loop_state_json={
@@ -197,7 +224,7 @@ def _sandbox_path(*parts: str) -> str:
 
 @pytest.mark.asyncio
 async def test_pi_session_runner_stages_runtime_in_fresh_sandbox() -> None:
-    sandbox_provider = FakeSandboxProvider()
+    sandbox_provider = FakeSessionSandboxManager()
     runner = FakePiSessionRunner(
         responses=[
             {
@@ -211,7 +238,7 @@ async def test_pi_session_runner_stages_runtime_in_fresh_sandbox() -> None:
         ],
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
-        sandbox_provider_factory=sandbox_provider,
+        session_sandbox_manager=sandbox_provider,
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -240,8 +267,7 @@ async def test_pi_session_runner_stages_runtime_in_fresh_sandbox() -> None:
     assert len(sandbox_provider.sandbox.command_calls) == 1
     assert sandbox_provider.sandbox.command_calls[0][0][:2] == ("sh", "-c")
     assert "npm ci" not in sandbox_provider.sandbox.command_calls[0][0][2]
-    assert state.host_runtime_state.sandbox_id == "sandbox_123"
-    assert state.host_runtime_state.sandbox_backend_name == "local"
+    assert state.host_runtime_state.session_sandbox_id == "ssbx_123"
     assert state.pi_turn_state.pi_next_command_json == {"type": "prepare_prompt"}
     assert state.pi_turn_state.pi_loop_state_json == {
         "phase": "preparing_prompt",
@@ -264,7 +290,7 @@ async def test_pi_session_runner_stages_runtime_in_fresh_sandbox() -> None:
 
 @pytest.mark.asyncio
 async def test_pi_session_runner_caches_step_and_tool_results_by_input() -> None:
-    sandbox_provider = FakeSandboxProvider()
+    sandbox_provider = FakeSessionSandboxManager()
     runner = FakePiSessionRunner(
         responses=[
             {
@@ -346,7 +372,7 @@ async def test_pi_session_runner_caches_step_and_tool_results_by_input() -> None
         ],
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
-        sandbox_provider_factory=sandbox_provider,
+        session_sandbox_manager=sandbox_provider,
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -440,7 +466,7 @@ async def test_pi_session_runner_caches_step_and_tool_results_by_input() -> None
 
 @pytest.mark.asyncio
 async def test_pi_session_runner_does_not_reuse_tool_cache_across_messages() -> None:
-    sandbox_provider = FakeSandboxProvider()
+    sandbox_provider = FakeSessionSandboxManager()
     runner = FakePiSessionRunner(
         responses=[
             {
@@ -466,7 +492,7 @@ async def test_pi_session_runner_does_not_reuse_tool_cache_across_messages() -> 
         ],
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
-        sandbox_provider_factory=sandbox_provider,
+        session_sandbox_manager=sandbox_provider,
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -477,9 +503,7 @@ async def test_pi_session_runner_does_not_reuse_tool_cache_across_messages() -> 
         message_id="msg_123",
         attempt=1,
         host_runtime_state=PiHostRuntimeState(
-            sandbox_id="sandbox_123",
-            sandbox_backend_name="local",
-            execution_backend_id="execb_123",
+            session_sandbox_id="ssbx_123",
         ),
         pi_turn_state=PiTurnResumeState(
             pi_loop_state_json={
@@ -502,9 +526,7 @@ async def test_pi_session_runner_does_not_reuse_tool_cache_across_messages() -> 
         message_id="msg_456",
         attempt=1,
         host_runtime_state=PiHostRuntimeState(
-            sandbox_id="sandbox_123",
-            sandbox_backend_name="local",
-            execution_backend_id="execb_123",
+            session_sandbox_id="ssbx_123",
         ),
         pi_turn_state=PiTurnResumeState(
             pi_loop_state_json={
@@ -587,7 +609,7 @@ async def test_pi_session_runner_emits_terminal_delta_for_each_text_block() -> N
         ],
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
-        sandbox_provider_factory=FakeSandboxProvider(),
+        session_sandbox_manager=FakeSessionSandboxManager(),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -599,12 +621,12 @@ async def test_pi_session_runner_emits_terminal_delta_for_each_text_block() -> N
 @pytest.mark.asyncio
 async def test_pi_session_runner_can_close_existing_sandbox() -> None:
     sandbox = FakeSandbox()
-    sandbox_provider = FakeSandboxProvider(sandbox=sandbox)
+    sandbox_provider = FakeSessionSandboxManager(sandbox=sandbox)
     runner = FakePiSessionRunner(
         responses=[],
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
-        sandbox_provider_factory=sandbox_provider,
+        session_sandbox_manager=sandbox_provider,
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -612,14 +634,11 @@ async def test_pi_session_runner_can_close_existing_sandbox() -> None:
 
     await runner.close_execution(
         PiSandboxSession(
-            sandbox_id="sandbox_123",
-            backend_name="local",
-            execution_backend_id="execb_123",
+            session_sandbox_id="ssbx_123",
         )
     )
 
-    assert sandbox_provider.connect_calls == [("sandbox_123", 45)]
-    assert sandbox.closed is True
+    assert sandbox_provider.suspended_ids == ["ssbx_123"]
 
 
 @pytest.mark.asyncio
@@ -634,7 +653,7 @@ async def test_pi_session_runner_invokes_node_with_stdin_request_payload() -> No
     runner = PiSessionRunner(
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
-        sandbox_provider_factory=FakeSandboxProvider(sandbox=sandbox),
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox=sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -665,7 +684,7 @@ async def test_pi_session_runner_invokes_node_with_stdin_request_payload() -> No
 
 @pytest.mark.asyncio
 async def test_pi_session_runner_materializes_managed_resources() -> None:
-    sandbox_provider = FakeSandboxProvider()
+    sandbox_provider = FakeSessionSandboxManager()
     runner = FakePiSessionRunner(
         responses=[
             {
@@ -678,7 +697,7 @@ async def test_pi_session_runner_materializes_managed_resources() -> None:
         ],
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
-        sandbox_provider_factory=sandbox_provider,
+        session_sandbox_manager=sandbox_provider,
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,
@@ -743,7 +762,7 @@ async def test_pi_session_runner_rejects_worker_only_execution_backend() -> None
         responses=[],
         runtime_root=Path("/tmp/runtime"),
         node_executable="node",
-        sandbox_provider_factory=FakeSandboxProvider(),
+        session_sandbox_manager=FakeSessionSandboxManager(),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(),
         sandbox_timeout_seconds=45,
         runner_timeout_seconds=30,

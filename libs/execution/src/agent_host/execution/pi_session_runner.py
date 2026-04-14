@@ -30,7 +30,8 @@ from .managed_runtime import (
     parse_managed_runtime_config,
 )
 from .runtime_environment import SessionRuntimeEnvironmentResolver
-from .sandboxes import RuntimeSandbox, RuntimeSandboxProvider
+from .sandboxes import RuntimeSandbox
+from .session_sandboxes import SessionSandboxAcquireResult
 
 _DARI_DIR = PurePosixPath(".dari")
 _PI_RESOURCE_DIR = _DARI_DIR / "agent-resources"
@@ -44,11 +45,33 @@ _PI_RUNTIME_CONFIG = _PI_RESOURCE_DIR / "runtime-config.json"
 _PI_SESSION_FILE = _DARI_DIR / "pi-session.jsonl"
 
 
-class SandboxProviderFactory(Protocol):
-    """Resolve a runtime sandbox provider for one pinned execution backend."""
+class SessionSandboxManagerProtocol(Protocol):
+    """Provider-neutral lifecycle manager for one session-owned sandbox."""
 
-    async def get_provider(self, execution_backend_id: str) -> RuntimeSandboxProvider:
-        """Return a runtime sandbox provider for one execution backend."""
+    async def acquire_for_prepared_execution(
+        self,
+        prepared: PreparedSessionExecution,
+        *,
+        runtime_environment: dict[str, str],
+    ) -> SessionSandboxAcquireResult:
+        """Reconnect or provision the sandbox for one prepared execution."""
+
+    async def acquire_existing_session_sandbox(
+        self,
+        *,
+        session_sandbox_id: str,
+        session_id: str,
+        message_id: str,
+        attempt: int,
+        runtime_environment: dict[str, str],
+    ) -> SessionSandboxAcquireResult:
+        """Reconnect or reprovision one existing session sandbox."""
+
+    async def suspend_session_sandbox(self, session_sandbox_id: str) -> None:
+        """Pause one active session sandbox for later resume."""
+
+    async def terminate_session_sandbox(self, session_sandbox_id: str) -> None:
+        """Terminate one session sandbox and clear its active handle."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,14 +92,14 @@ class PiSessionRunner:
         *,
         runtime_root: Path,
         node_executable: str,
-        sandbox_provider_factory: SandboxProviderFactory,
+        session_sandbox_manager: SessionSandboxManagerProtocol,
         runtime_environment_resolver: SessionRuntimeEnvironmentResolver,
         sandbox_timeout_seconds: int = 1800,
         runner_timeout_seconds: int = 1800,
     ) -> None:
         self._runtime_root = runtime_root
         self._node_executable = node_executable
-        self._sandbox_provider_factory = sandbox_provider_factory
+        self._session_sandbox_manager = session_sandbox_manager
         self._runtime_environment_resolver = runtime_environment_resolver
         self._sandbox_timeout_seconds = sandbox_timeout_seconds
         self._runner_timeout_seconds = runner_timeout_seconds
@@ -89,6 +112,7 @@ class PiSessionRunner:
         session_file_text: str | None = None,
     ) -> PiSessionBoundaryResult:
         """Create or resume one sandbox and seed the Pi loop state."""
+        del sandbox_session
         manifest_sdk = prepared.manifest_json.get(
             "harness"
         ) or prepared.manifest_json.get("sdk")
@@ -102,12 +126,24 @@ class PiSessionRunner:
                 prepared.session_id
             )
         )
-        sandbox = await self._create_or_resume_sandbox(
+        managed_runtime = parse_managed_runtime_config(
+            prepared.version_runtime_metadata_json
+        )
+        if managed_runtime.execution_backend != "sandbox":
+            raise RuntimeError(
+                "Managed Pi runtime currently requires runtime_metadata.agent_host.execution_backend to be 'sandbox'."
+            )
+        sandbox_acquisition = await self._create_or_resume_sandbox(
             prepared,
             runtime_environment=runtime_environment,
-            sandbox_session=sandbox_session,
         )
+        sandbox = sandbox_acquisition.sandbox
         try:
+            if sandbox_acquisition.provisioned:
+                await self._prepare_new_sandbox(
+                    sandbox,
+                    managed_runtime=managed_runtime,
+                )
             prompt = _render_prompt(prepared.message_parts)
             payload = await self._invoke_runner(
                 sandbox,
@@ -127,7 +163,9 @@ class PiSessionRunner:
             )
         except Exception:
             with suppress(Exception):
-                await sandbox.close()
+                await self._session_sandbox_manager.terminate_session_sandbox(
+                    sandbox_acquisition.session_sandbox_id
+                )
             raise
         state_json = _require_object(payload, "state")
         return PiSessionBoundaryResult(
@@ -136,9 +174,7 @@ class PiSessionRunner:
                 message_id=prepared.message_id,
                 attempt=prepared.attempt,
                 host_runtime_state=PiHostRuntimeState(
-                    sandbox_id=sandbox.sandbox_id,
-                    sandbox_backend_name=sandbox.backend_name,
-                    execution_backend_id=prepared.execution_backend_id,
+                    session_sandbox_id=sandbox_acquisition.session_sandbox_id,
                     version_runtime_metadata_json=(
                         prepared.version_runtime_metadata_json
                     ),
@@ -160,11 +196,31 @@ class PiSessionRunner:
         runtime_environment = (
             await self._runtime_environment_resolver.build_for_session(state.session_id)
         )
-        sandbox = await self._connect_or_recreate_sandbox(
+        sandbox_acquisition = await self._connect_or_recreate_sandbox(
             state,
             runtime_environment=runtime_environment,
             session_file_text=session_file_text,
         )
+        sandbox = sandbox_acquisition.sandbox
+        if sandbox_acquisition.provisioned:
+            managed_runtime = parse_managed_runtime_config(
+                state.host_runtime_state.version_runtime_metadata_json
+            )
+            if managed_runtime.execution_backend != "sandbox":
+                raise RuntimeError(
+                    "Managed Pi runtime currently requires runtime_metadata.agent_host.execution_backend to be 'sandbox'."
+                )
+            try:
+                await self._prepare_new_sandbox(
+                    sandbox,
+                    managed_runtime=managed_runtime,
+                )
+            except Exception:
+                with suppress(Exception):
+                    await self._session_sandbox_manager.terminate_session_sandbox(
+                        sandbox_acquisition.session_sandbox_id
+                    )
+                raise
         payload = await self._load_or_run_step(
             sandbox,
             state=state,
@@ -207,9 +263,7 @@ class PiSessionRunner:
                 message_id=state.message_id,
                 attempt=state.attempt,
                 host_runtime_state=PiHostRuntimeState(
-                    sandbox_id=sandbox.sandbox_id,
-                    sandbox_backend_name=sandbox.backend_name,
-                    execution_backend_id=host_runtime_state.execution_backend_id,
+                    session_sandbox_id=sandbox_acquisition.session_sandbox_id,
                     version_runtime_metadata_json=(
                         host_runtime_state.version_runtime_metadata_json
                     ),
@@ -244,11 +298,31 @@ class PiSessionRunner:
         runtime_environment = (
             await self._runtime_environment_resolver.build_for_session(state.session_id)
         )
-        sandbox = await self._connect_or_recreate_sandbox(
+        sandbox_acquisition = await self._connect_or_recreate_sandbox(
             state,
             runtime_environment=runtime_environment,
             session_file_text=session_file_text,
         )
+        sandbox = sandbox_acquisition.sandbox
+        if sandbox_acquisition.provisioned:
+            managed_runtime = parse_managed_runtime_config(
+                state.host_runtime_state.version_runtime_metadata_json
+            )
+            if managed_runtime.execution_backend != "sandbox":
+                raise RuntimeError(
+                    "Managed Pi runtime currently requires runtime_metadata.agent_host.execution_backend to be 'sandbox'."
+                )
+            try:
+                await self._prepare_new_sandbox(
+                    sandbox,
+                    managed_runtime=managed_runtime,
+                )
+            except Exception:
+                with suppress(Exception):
+                    await self._session_sandbox_manager.terminate_session_sandbox(
+                        sandbox_acquisition.session_sandbox_id
+                    )
+                raise
         tool_request = state.pi_turn_state.pending_tool_execution_requests[0]
         payload = await self._load_or_run_tool_call(
             sandbox,
@@ -264,8 +338,7 @@ class PiSessionRunner:
                 state,
                 host_runtime_state=replace(
                     state.host_runtime_state,
-                    sandbox_id=sandbox.sandbox_id,
-                    sandbox_backend_name=sandbox.backend_name,
+                    session_sandbox_id=sandbox_acquisition.session_sandbox_id,
                 ),
                 pi_turn_state=replace(
                     state.pi_turn_state,
@@ -286,52 +359,21 @@ class PiSessionRunner:
     async def close_execution(self, sandbox_session: PiSandboxSession) -> None:
         """Close one active Pi sandbox, ignoring already-closed runtimes."""
         with suppress(Exception):
-            sandbox = await self._connect_sandbox(
-                sandbox_session.sandbox_id,
-                execution_backend_id=sandbox_session.execution_backend_id,
-            )
-            await sandbox.close()
+            if sandbox_session.session_sandbox_id is not None:
+                await self._session_sandbox_manager.suspend_session_sandbox(
+                    sandbox_session.session_sandbox_id
+                )
 
     async def _create_or_resume_sandbox(
         self,
         prepared: PreparedSessionExecution,
         *,
         runtime_environment: dict[str, str],
-        sandbox_session: PiSandboxSession | None,
-    ) -> RuntimeSandbox:
-        managed_runtime = parse_managed_runtime_config(
-            prepared.version_runtime_metadata_json
+    ) -> SessionSandboxAcquireResult:
+        return await self._session_sandbox_manager.acquire_for_prepared_execution(
+            prepared,
+            runtime_environment=runtime_environment,
         )
-        if managed_runtime.execution_backend != "sandbox":
-            raise RuntimeError(
-                "Managed Pi runtime currently requires runtime_metadata.agent_host.execution_backend to be 'sandbox'."
-            )
-        provider = await self._get_sandbox_provider(prepared.execution_backend_id)
-        if sandbox_session is not None:
-            with suppress(Exception):
-                return await provider.connect_sandbox(
-                    sandbox_id=sandbox_session.sandbox_id,
-                    timeout_seconds=self._sandbox_timeout_seconds,
-                )
-
-        sandbox = await provider.create_sandbox(
-            session_id=prepared.session_id,
-            message_id=prepared.message_id,
-            attempt=prepared.attempt,
-            envs=runtime_environment,
-            metadata={"version_id": prepared.version_id},
-            timeout_seconds=self._sandbox_timeout_seconds,
-        )
-        try:
-            await self._prepare_new_sandbox(
-                sandbox,
-                managed_runtime=managed_runtime,
-            )
-        except Exception:
-            with suppress(Exception):
-                await sandbox.close()
-            raise
-        return sandbox
 
     async def _prepare_new_sandbox(
         self,
@@ -460,67 +502,19 @@ class PiSessionRunner:
         *,
         runtime_environment: dict[str, str],
         session_file_text: str | None,
-    ) -> RuntimeSandbox:
-        try:
-            return await self._connect_sandbox(
-                state.host_runtime_state.sandbox_id,
-                execution_backend_id=state.host_runtime_state.execution_backend_id,
-            )
-        except Exception:
-            if session_file_text is None:
-                raise
-
-        managed_runtime = parse_managed_runtime_config(
-            state.host_runtime_state.version_runtime_metadata_json
-        )
-        if managed_runtime.execution_backend != "sandbox":
+    ) -> SessionSandboxAcquireResult:
+        del session_file_text
+        if state.host_runtime_state.session_sandbox_id is None:
             raise RuntimeError(
-                "Managed Pi runtime currently requires runtime_metadata.agent_host.execution_backend to be 'sandbox'."
+                "Pi host runtime state did not contain session_sandbox_id."
             )
-
-        provider = await self._get_sandbox_provider(
-            state.host_runtime_state.execution_backend_id
-        )
-        sandbox = await provider.create_sandbox(
+        return await self._session_sandbox_manager.acquire_existing_session_sandbox(
+            session_sandbox_id=state.host_runtime_state.session_sandbox_id,
             session_id=state.session_id,
             message_id=state.message_id,
             attempt=state.attempt,
-            envs=runtime_environment,
-            metadata={"restored_from_sandbox_id": state.host_runtime_state.sandbox_id},
-            timeout_seconds=self._sandbox_timeout_seconds,
+            runtime_environment=runtime_environment,
         )
-        try:
-            await self._prepare_new_sandbox(
-                sandbox,
-                managed_runtime=managed_runtime,
-            )
-        except Exception:
-            with suppress(Exception):
-                await sandbox.close()
-            raise
-        return sandbox
-
-    async def _connect_sandbox(
-        self,
-        sandbox_id: str,
-        *,
-        execution_backend_id: str | None,
-    ) -> RuntimeSandbox:
-        provider = await self._get_sandbox_provider(execution_backend_id)
-        return await provider.connect_sandbox(
-            sandbox_id=sandbox_id,
-            timeout_seconds=self._sandbox_timeout_seconds,
-        )
-
-    async def _get_sandbox_provider(
-        self,
-        execution_backend_id: str | None,
-    ) -> RuntimeSandboxProvider:
-        if execution_backend_id is None:
-            raise RuntimeError(
-                "Managed Pi runtime requires execution_backend_id to be pinned on the version."
-            )
-        return await self._sandbox_provider_factory.get_provider(execution_backend_id)
 
     async def _invoke_runner(
         self,
