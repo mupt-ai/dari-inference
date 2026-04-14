@@ -142,6 +142,8 @@ class E2BPreparedRuntimeBuilder:
         ) = None,
         lookup_template_id: Callable[[str, str], str | None] | None = None,
         delete_template: Callable[[str, str], None] | None = None,
+        template_alias_lookup_timeout_seconds: float = 30.0,
+        template_alias_lookup_poll_interval_seconds: float = 1.0,
     ) -> None:
         self._backend_resolver = backend_resolver
         self._registry_service_account_json = _parse_registry_service_account_json(
@@ -150,6 +152,12 @@ class E2BPreparedRuntimeBuilder:
         self._build_template_fn = build_template
         self._lookup_template_id_fn = lookup_template_id
         self._delete_template_fn = delete_template
+        self._template_alias_lookup_timeout_seconds = (
+            template_alias_lookup_timeout_seconds
+        )
+        self._template_alias_lookup_poll_interval_seconds = (
+            template_alias_lookup_poll_interval_seconds
+        )
 
     async def build_prepared_runtime(
         self,
@@ -187,6 +195,17 @@ class E2BPreparedRuntimeBuilder:
             raise PreparedRuntimeBuildPlatformError(
                 "Prepared runtime build succeeded but did not report a template_id."
             )
+        try:
+            template_id = await self._await_template_alias_resolution(
+                api_key=backend.config.api_key,
+                prepared_ref=prepared_ref,
+            )
+        except Exception:
+            await self._best_effort_delete_template(
+                api_key=backend.config.api_key,
+                template_id=template_id,
+            )
+            raise
         metadata = {
             "template_id": template_id,
             "build_id": build_id,
@@ -260,6 +279,29 @@ class E2BPreparedRuntimeBuilder:
             api_key=api_key,
         )
 
+    async def _await_template_alias_resolution(
+        self,
+        *,
+        api_key: str,
+        prepared_ref: str,
+    ) -> str:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._template_alias_lookup_timeout_seconds
+
+        while True:
+            template_id = await asyncio.to_thread(
+                self._lookup_template_id,
+                api_key,
+                prepared_ref,
+            )
+            if template_id is not None:
+                return template_id
+            if loop.time() >= deadline:
+                raise PreparedRuntimeBuildPlatformError(
+                    "Prepared runtime build succeeded but the template alias did not become resolvable."
+                )
+            await asyncio.sleep(self._template_alias_lookup_poll_interval_seconds)
+
     def _require_registry_service_account_json(self) -> dict[str, Any]:
         if self._registry_service_account_json is None:
             raise PreparedRuntimeBuildPlatformError(
@@ -321,6 +363,21 @@ class E2BPreparedRuntimeBuilder:
         raise PreparedRuntimeBuildPlatformError(
             "Prepared runtime template cleanup failed."
         )
+
+    async def _best_effort_delete_template(
+        self,
+        *,
+        api_key: str,
+        template_id: str,
+    ) -> None:
+        try:
+            await asyncio.to_thread(
+                self._delete_template,
+                api_key,
+                template_id,
+            )
+        except Exception:
+            return
 
     @staticmethod
     def _normalize_build_exception(exc: Exception) -> Exception:
