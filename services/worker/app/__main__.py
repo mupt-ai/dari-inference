@@ -1,4 +1,4 @@
-"""Convenience entrypoint for running the worker as a Python module."""
+"""Convenience entrypoint for running the session worker as a Python module."""
 
 from __future__ import annotations
 

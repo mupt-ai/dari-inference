@@ -127,8 +127,8 @@ service.
 Important behavior:
 
 - defaults are production-safe
-- `APP_ENV=dev` opts into local-dev behavior
-- docs and OpenAPI are off by default and only auto-enable in `dev`
+- runtime behavior is driven by explicit settings like `RELOAD`, `DATABASE_BACKEND`, and `TEMPORAL_CLIENT_BACKEND`
+- docs and OpenAPI stay off unless `DOCS_ENABLED=true` and `OPENAPI_ENABLED=true`
 - `PORT`, `HOST`, `LOG_LEVEL`, `CORS_ALLOW_ORIGINS`, and `REQUEST_ID_HEADER` are all configurable
 - settings are cached process-wide via `get_settings()`
 
@@ -142,12 +142,6 @@ CORS notes:
   - use an explicit origin allowlist
   - never use `"*"` with credentialed browser access
 - if the dashboard and API share the same origin, CORS is not needed
-
-Current environment modes:
-
-- `prod`
-- `dev`
-- `test`
 
 ## Routing
 
@@ -289,7 +283,7 @@ From `services/api/`:
 
 ```bash
 uv sync --group dev --frozen
-APP_ENV=dev uv run python -m app
+RELOAD=true DOCS_ENABLED=true OPENAPI_ENABLED=true uv run python -m app
 ```
 
 Useful commands:
@@ -321,8 +315,8 @@ export API_HOST_PORT=8081
 docker compose up --build api
 ```
 
-This uses [`Dockerfile.dev`](./Dockerfile.dev), sets `APP_ENV=dev`, and mounts
-`services/api/app` into the container so local code changes trigger reload.
+This uses [`Dockerfile.dev`](./Dockerfile.dev) and mounts `services/api/app`
+into the container so local code changes trigger reload.
 
 `compose.yml` is local-only. It is not part of the Cloud Run deploy path.
 
@@ -340,7 +334,7 @@ If API work needs the local database container, see
 - [`Dockerfile.dev`](./Dockerfile.dev)
   - local development image
   - installs dev dependencies
-  - runs with `APP_ENV=dev`
+  - expects explicit local-dev settings from `compose.yml`
 
 The production deploy path should use `Dockerfile`, not `Dockerfile.dev`.
 
@@ -361,7 +355,8 @@ Current coverage includes:
 Use [`tests/helpers.py`](./tests/helpers.py) for app construction in tests. It
 defaults to:
 
-- `app_env="test"`
+- `DATABASE_BACKEND="sqlite_memory"`
+- `TEMPORAL_CLIENT_BACKEND="in_memory"`
 - docs disabled
 - OpenAPI disabled
 

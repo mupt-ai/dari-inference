@@ -71,7 +71,7 @@ def create_lifespan(settings: Settings):
             e2b_template=settings.e2b_template
         )
 
-        if settings.app_env == "test":
+        if settings.database_backend == "sqlite_memory":
             async with engine.begin() as connection:
                 await connection.run_sync(metadata.create_all)
 
@@ -91,7 +91,7 @@ def create_lifespan(settings: Settings):
         if isinstance(temporal_client, DisabledTemporalClient):
             logger.warning(
                 "service.temporal_disabled",
-                extra={"app_env": settings.app_env},
+                extra={"temporal_client_backend": settings.temporal_client_backend},
             )
 
         app.state.settings = settings
@@ -133,33 +133,51 @@ def create_lifespan(settings: Settings):
         logger.info(
             "service.startup",
             extra={
-                "app_env": settings.app_env,
                 "api_prefix": PUBLIC_API_PREFIX,
                 "credential_encryption_configured": (
                     settings.credential_encryption_configured
                 ),
+                "credentials_cipher_backend": settings.credentials_cipher_backend,
+                "database_backend": settings.database_backend,
                 "file_bucket": settings.file_bucket,
                 "file_upload_max_size_bytes": settings.file_upload_max_size_bytes,
+                "prepared_runtime_builder_backend": (
+                    settings.prepared_runtime_builder_backend
+                ),
+                "reload": settings.reload,
+                "runtime_image_builder_backend": (
+                    settings.runtime_image_builder_backend
+                ),
                 "sandbox_timeout_seconds": settings.sandbox_timeout_seconds,
                 "runtime_image_repository_url": settings.runtime_image_repository_url,
                 "source_snapshot_store_backend": settings.source_snapshot_store_backend,
                 "source_snapshot_bucket": settings.source_snapshot_bucket,
                 "supabase_configured": settings.supabase_configured,
+                "temporal_client_backend": settings.temporal_client_backend,
                 "temporal_configured": settings.temporal_configured,
                 "temporal_task_queue": settings.temporal_task_queue,
             },
         )
         yield
         await engine.dispose()
-        if settings.app_env == "test":
+        if (
+            settings.database_backend == "sqlite_memory"
+            or settings.temporal_client_backend == "in_memory"
+        ):
             await asyncio.sleep(0)
-        logger.info("service.shutdown", extra={"app_env": settings.app_env})
+        logger.info(
+            "service.shutdown",
+            extra={
+                "database_backend": settings.database_backend,
+                "temporal_client_backend": settings.temporal_client_backend,
+            },
+        )
 
     return lifespan
 
 
 def _build_engine(settings: Settings) -> AsyncEngine:
-    if settings.app_env == "test":
+    if settings.database_backend == "sqlite_memory":
         return create_async_engine(
             "sqlite+aiosqlite:///:memory:",
             poolclass=StaticPool,
@@ -181,12 +199,10 @@ def _build_object_store(settings: Settings):
 
 
 def _build_credential_cipher(settings: Settings):
-    if settings.app_env == "test":
+    if settings.credentials_cipher_backend == "insecure":
         return InsecureTestCredentialCipher()
     if settings.credentials_kms_key_name is None:
         raise RuntimeError("CREDENTIALS_KMS_KEY_NAME is not configured.")
-    if settings.credentials_kms_key_name.startswith("test-kms://"):
-        return InsecureTestCredentialCipher(settings.credentials_kms_key_name)
     from google.cloud import kms
 
     return GoogleKmsCredentialCipher(
@@ -196,7 +212,7 @@ def _build_credential_cipher(settings: Settings):
 
 
 def _build_runtime_image_builder(settings: Settings):
-    if settings.app_env == "test":
+    if settings.runtime_image_builder_backend == "memory":
         repository_url = settings.runtime_image_repository_url or (
             "us-central1-docker.pkg.dev/test-project/agent-host"
         )
@@ -219,7 +235,7 @@ def _build_prepared_runtime_builder(
     *,
     backend_resolver: ExecutionBackendResolver,
 ):
-    if settings.app_env == "test":
+    if settings.prepared_runtime_builder_backend == "memory":
         return InMemoryPreparedRuntimeBuilder()
     if settings.prepared_runtime_registry_service_account_json is None:
         raise RuntimeError(

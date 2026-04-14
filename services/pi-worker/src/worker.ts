@@ -19,7 +19,7 @@ async function main() {
 		connection,
 		taskQueue: settings.piKernelTemporalTaskQueue,
 		activities: buildActivities(settings),
-		identity: `dari-pi-worker-${process.pid}`,
+		identity: `dari-pi-kernel-worker-${process.pid}`,
 	});
 	await worker.run();
 }

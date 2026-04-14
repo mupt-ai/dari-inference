@@ -1,4 +1,4 @@
-"""Settings for the Temporal worker service."""
+"""Settings for the Temporal session worker service."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Typed worker settings loaded from environment variables."""
+    """Typed session worker settings loaded from environment variables."""
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -21,10 +21,6 @@ class Settings(BaseSettings):
         populate_by_name=True,
     )
 
-    app_env: Literal["dev", "prod", "test"] = Field(
-        default="prod",
-        validation_alias="APP_ENV",
-    )
     log_level: str = Field(
         default="INFO",
         validation_alias="LOG_LEVEL",
@@ -58,6 +54,14 @@ class Settings(BaseSettings):
     source_snapshot_bucket: str | None = Field(
         default=None,
         validation_alias="SOURCE_SNAPSHOT_BUCKET",
+    )
+    session_sandbox_backend: Literal["e2b", "local"] = Field(
+        default="e2b",
+        validation_alias="SESSION_SANDBOX_BACKEND",
+    )
+    credentials_cipher_backend: Literal["kms", "insecure"] = Field(
+        default="kms",
+        validation_alias="CREDENTIALS_CIPHER_BACKEND",
     )
     credentials_kms_key_name: str | None = Field(
         default=None,
@@ -124,18 +128,26 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def apply_environment_defaults(self) -> "Settings":
-        """Apply defaults derived from the selected environment."""
+    def apply_defaults_and_validate(self) -> "Settings":
+        """Apply defaults and validate backend-specific requirements."""
         if self.temporal_task_queue is None:
-            self.temporal_task_queue = f"dari-sessions-{self.app_env}"
+            self.temporal_task_queue = "dari-sessions"
         if self.pi_kernel_temporal_task_queue is None:
-            self.pi_kernel_temporal_task_queue = f"dari-pi-kernel-{self.app_env}"
-        if self.source_snapshot_bucket is None:
-            self.source_snapshot_bucket = f"dari-source-snapshots-{self.app_env}"
+            self.pi_kernel_temporal_task_queue = "dari-pi-kernel"
         if self.source_snapshot_store_backend is None:
             self.source_snapshot_store_backend = (
-                "memory" if self.app_env == "test" else "gcs"
+                "gcs" if self.source_snapshot_bucket else "memory"
             )
+        if (
+            self.source_snapshot_store_backend == "gcs"
+            and self.source_snapshot_bucket is None
+        ):
+            raise ValueError("SOURCE_SNAPSHOT_BUCKET is required for gcs storage.")
+        if (
+            self.credentials_cipher_backend == "kms"
+            and self.credentials_kms_key_name is None
+        ):
+            raise ValueError("CREDENTIALS_KMS_KEY_NAME is required.")
         if self.pi_runtime_root is None:
             repo_root = Path(__file__).resolve().parents[3]
             self.pi_runtime_root = str(repo_root / "libs" / "execution" / "pi_runtime")
@@ -144,5 +156,5 @@ class Settings(BaseSettings):
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    """Return a cached worker settings object."""
+    """Return a cached session worker settings object."""
     return Settings()

@@ -17,7 +17,7 @@ def main() -> None:
         factory=True,
         host=settings.host,
         port=settings.port,
-        reload=settings.app_env == "dev",
+        reload=settings.reload,
         access_log=False,
         log_config=None,
     )

@@ -36,6 +36,7 @@ def test_api_startup_connects_temporal_client_when_configured(monkeypatch) -> No
     )
 
     with build_test_client(
+        temporal_client_backend="temporal",
         temporal_address="temporal.example:7233",
         temporal_namespace="agents",
     ) as client:
@@ -54,6 +55,7 @@ def test_api_startup_fails_when_temporal_connection_fails(monkeypatch) -> None:
 
     with pytest.raises(RuntimeError, match="temporal unavailable"):
         with build_test_client(
+            temporal_client_backend="temporal",
             temporal_address="temporal.example:7233",
             temporal_namespace="agents",
         ):
@@ -64,7 +66,7 @@ def test_api_startup_fails_when_temporal_connection_fails(monkeypatch) -> None:
 async def test_create_temporal_client_returns_disabled_client_without_config() -> None:
     client = await create_temporal_client(
         build_settings(
-            app_env="prod",
+            temporal_client_backend="disabled",
             temporal_address=None,
             temporal_namespace=None,
         )
@@ -124,7 +126,7 @@ async def test_start_or_signal_session_workflow_rejects_disabled_temporal() -> N
         await start_or_signal_session_workflow(
             DisabledTemporalClient(),
             settings=build_settings(
-                app_env="prod",
+                temporal_client_backend="disabled",
                 temporal_address=None,
                 temporal_namespace=None,
             ),

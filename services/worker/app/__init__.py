@@ -1,1 +1,1 @@
-"""Dari Temporal worker service."""
+"""Dari Temporal session worker service."""

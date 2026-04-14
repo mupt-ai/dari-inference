@@ -3,7 +3,6 @@
 FROM node:20-slim
 
 ENV NODE_ENV=development \
-    APP_ENV=dev \
     PI_MONO_ROOT=/opt/pi_mono
 
 WORKDIR /app

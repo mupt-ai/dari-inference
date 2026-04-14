@@ -12,7 +12,7 @@ import {
 import { createAgentHostSessionStepRuntime } from "./agent_host_runtime.ts";
 
 test("createAgentHostSessionStepRuntime bootstraps a concrete OpenAI model", async () => {
-	const tempRoot = await mkdtemp(join(tmpdir(), "dari-pi-worker-runtime-"));
+	const tempRoot = await mkdtemp(join(tmpdir(), "dari-pi-kernel-worker-runtime-"));
 	try {
 		const agentDir = join(tempRoot, ".dari", "pi-agent-host");
 		await mkdir(join(tempRoot, ".dari", "agent-resources"), { recursive: true });

@@ -1,5 +1,5 @@
 {
-  "name": "dari-pi-worker",
+  "name": "dari-pi-kernel-worker",
   "private": true,
   "type": "module",
   "scripts": {

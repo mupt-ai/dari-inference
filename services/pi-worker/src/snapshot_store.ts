@@ -1,6 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-
+import { randomUUID } from "node:crypto";
 import { Storage } from "@google-cloud/storage";
 
 import type { Settings } from "./settings.ts";
@@ -29,32 +27,43 @@ export interface SnapshotStore {
 }
 
 export function buildSnapshotStore(settings: Settings): SnapshotStore {
-	if (settings.sourceSnapshotStoreBackend === "gcs") {
-		if (!settings.sourceSnapshotBucket) {
-			throw new Error("SOURCE_SNAPSHOT_BUCKET is required for gcs snapshot storage.");
+	if (settings.piWorkflowSnapshotStoreBackend === "gcs") {
+		if (!settings.piWorkflowSnapshotBucket) {
+			throw new Error(
+				"PI_WORKFLOW_SNAPSHOT_BUCKET is required for gcs snapshot storage.",
+			);
 		}
-		return new GcsSnapshotStore(settings.sourceSnapshotBucket);
+		return new GcsSnapshotStore(settings.piWorkflowSnapshotBucket);
 	}
-	return new FileSnapshotStore(settings.piWorkflowSnapshotDir);
+	return new MemorySnapshotStore();
 }
 
-export function buildSnapshotObjectKey(sessionId: string): string {
-	const normalized = sessionId.trim();
-	if (!normalized) {
+export function buildSnapshotObjectKey(
+	sessionId: string,
+	snapshotId: string = randomUUID(),
+): string {
+	const normalizedSessionId = sessionId.trim();
+	if (!normalizedSessionId) {
 		throw new Error("session_id must be non-empty.");
 	}
-	return `session-runtimes/pi/${normalized}/workflow-snapshot.json`;
+	const normalizedSnapshotId = snapshotId.trim();
+	if (!normalizedSnapshotId) {
+		throw new Error("snapshot_id must be non-empty.");
+	}
+	return `session-runtimes/pi/${normalizedSessionId}/snapshots/${normalizedSnapshotId}.json`;
 }
 
-class FileSnapshotStore implements SnapshotStore {
-	constructor(private readonly rootDir: string) {}
+class MemorySnapshotStore implements SnapshotStore {
+	private readonly snapshots = new Map<string, PiWorkflowSnapshotBundle>();
 
 	async readSnapshot(
 		ref: PiWorkflowSnapshotRef,
 	): Promise<PiWorkflowSnapshotBundle> {
-		const path = join(this.rootDir, ref.object_key);
-		const payload = await readFile(path, "utf-8");
-		return decodeSnapshotBundle(payload);
+		const snapshot = this.snapshots.get(ref.object_key);
+		if (!snapshot) {
+			throw new Error(`Unknown PI workflow snapshot ${ref.object_key}.`);
+		}
+		return decodeSnapshotBundle(JSON.stringify(snapshot));
 	}
 
 	async writeSnapshot(
@@ -62,9 +71,7 @@ class FileSnapshotStore implements SnapshotStore {
 		bundle: PiWorkflowSnapshotBundle,
 	): Promise<PiWorkflowSnapshotRef> {
 		const objectKey = buildSnapshotObjectKey(sessionId);
-		const path = join(this.rootDir, objectKey);
-		await mkdir(dirname(path), { recursive: true });
-		await writeFile(path, JSON.stringify(bundle), "utf-8");
+		this.snapshots.set(objectKey, decodeSnapshotBundle(JSON.stringify(bundle)));
 		return {
 			bucket: null,
 			object_key: objectKey,

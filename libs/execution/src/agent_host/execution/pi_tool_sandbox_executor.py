@@ -53,6 +53,7 @@ class PiToolSandboxExecutor:
             result = await self._run_tool(
                 sandbox=sandbox,
                 request=request,
+                runtime_environment=runtime_environment,
             )
             return PiCompletedToolCall(
                 tool_call_id=request.tool_call_id,
@@ -71,6 +72,7 @@ class PiToolSandboxExecutor:
         *,
         sandbox,
         request: PiToolExecutionRequest,
+        runtime_environment: dict[str, str],
     ):
         args = request.args
         if not isinstance(args, dict):
@@ -84,13 +86,29 @@ class PiToolSandboxExecutor:
             case "edit":
                 return await self._run_edit_tool(sandbox=sandbox, args=args)
             case "bash":
-                return await self._run_bash_tool(sandbox=sandbox, args=args)
+                return await self._run_bash_tool(
+                    sandbox=sandbox,
+                    args=args,
+                    runtime_environment=runtime_environment,
+                )
             case "grep":
-                return await self._run_grep_tool(sandbox=sandbox, args=args)
+                return await self._run_grep_tool(
+                    sandbox=sandbox,
+                    args=args,
+                    runtime_environment=runtime_environment,
+                )
             case "find":
-                return await self._run_find_tool(sandbox=sandbox, args=args)
+                return await self._run_find_tool(
+                    sandbox=sandbox,
+                    args=args,
+                    runtime_environment=runtime_environment,
+                )
             case "ls":
-                return await self._run_ls_tool(sandbox=sandbox, args=args)
+                return await self._run_ls_tool(
+                    sandbox=sandbox,
+                    args=args,
+                    runtime_environment=runtime_environment,
+                )
             case _:
                 raise RuntimeError(
                     f"Unsupported managed PI tool {request.tool_name!r}."
@@ -142,7 +160,13 @@ class PiToolSandboxExecutor:
             "details": {"filePath": file_path, "replaceAll": replace_all},
         }
 
-    async def _run_bash_tool(self, *, sandbox, args: dict[str, object]) -> dict:
+    async def _run_bash_tool(
+        self,
+        *,
+        sandbox,
+        args: dict[str, object],
+        runtime_environment: dict[str, str],
+    ) -> dict:
         command = _require_string(args, "command")
         timeout_seconds = _coerce_timeout(
             args.get("timeoutSeconds"),
@@ -150,7 +174,7 @@ class PiToolSandboxExecutor:
         )
         result = await sandbox.run_command(
             command=("sh", "-lc", command),
-            envs={},
+            envs=runtime_environment,
             timeout_seconds=timeout_seconds,
         )
         if result.exit_code != 0:
@@ -170,7 +194,13 @@ class PiToolSandboxExecutor:
             },
         }
 
-    async def _run_grep_tool(self, *, sandbox, args: dict[str, object]) -> dict:
+    async def _run_grep_tool(
+        self,
+        *,
+        sandbox,
+        args: dict[str, object],
+        runtime_environment: dict[str, str],
+    ) -> dict:
         pattern = _require_string(args, "pattern")
         path = _optional_string(args, "path") or "."
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, path)
@@ -183,7 +213,7 @@ class PiToolSandboxExecutor:
         )
         result = await sandbox.run_command(
             command=("sh", "-lc", command),
-            envs={},
+            envs=runtime_environment,
             timeout_seconds=self._command_timeout_seconds,
         )
         if result.exit_code not in {0, 1}:
@@ -196,13 +226,19 @@ class PiToolSandboxExecutor:
             "details": {"pattern": pattern, "path": path},
         }
 
-    async def _run_find_tool(self, *, sandbox, args: dict[str, object]) -> dict:
+    async def _run_find_tool(
+        self,
+        *,
+        sandbox,
+        args: dict[str, object],
+        runtime_environment: dict[str, str],
+    ) -> dict:
         pattern = _require_string(args, "pattern")
         path = _optional_string(args, "path") or "."
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, path)
         result = await sandbox.run_command(
             command=("find", resolved_path, "-name", pattern),
-            envs={},
+            envs=runtime_environment,
             timeout_seconds=self._command_timeout_seconds,
         )
         if result.exit_code != 0:
@@ -213,12 +249,18 @@ class PiToolSandboxExecutor:
             "details": {"pattern": pattern, "path": path},
         }
 
-    async def _run_ls_tool(self, *, sandbox, args: dict[str, object]) -> dict:
+    async def _run_ls_tool(
+        self,
+        *,
+        sandbox,
+        args: dict[str, object],
+        runtime_environment: dict[str, str],
+    ) -> dict:
         path = _optional_string(args, "path") or "."
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, path)
         result = await sandbox.run_command(
             command=("ls", "-la", resolved_path),
-            envs={},
+            envs=runtime_environment,
             timeout_seconds=self._command_timeout_seconds,
         )
         if result.exit_code != 0:

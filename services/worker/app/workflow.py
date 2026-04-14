@@ -12,7 +12,9 @@ CLAIM_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PREPARE_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PI_ACTIVITY_TIMEOUT = timedelta(minutes=30)
 PERSIST_ACTIVITY_TIMEOUT = timedelta(seconds=30)
+CLOSE_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PI_INITIALIZE_ACTIVITY_RETRY_POLICY = RetryPolicy(maximum_attempts=1)
+PI_KERNEL_EXTERNALIZED_PATCH = "session-workflow-pi-kernel-externalized-v1"
 
 with workflow.unsafe.imports_passed_through():
     from agent_host.application import (
@@ -25,10 +27,14 @@ with workflow.unsafe.imports_passed_through():
         ClaimedQueuedMessage,
         PiCompactionResult,
         PiCompletedToolCall,
+        PiHostRuntimeState,
         PiNormalizedAssistantEvent,
-        PiPreparedProviderRequest,
         PiPreparedCompactionRequest,
+        PiPreparedProviderRequest,
+        PiSandboxSession,
+        PiSessionExecutionState,
         PiToolExecutionRequest,
+        PiTurnResumeState,
         PiWorkflowKernelInitializeResult,
         PiWorkflowKernelStepRequest,
         PiWorkflowKernelStepResult,
@@ -40,12 +46,16 @@ with workflow.unsafe.imports_passed_through():
     )
     from app.activity_names import (
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+        CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
         COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+        INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
         INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME,
         PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
         PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
         RUN_PI_COMPACTION_ACTIVITY_NAME,
+        RUN_PI_LLM_CALL_ACTIVITY_NAME,
         RUN_PI_PROVIDER_CALL_ACTIVITY_NAME,
+        RUN_PI_STEP_ACTIVITY_NAME,
         RUN_PI_TOOL_CALL_ACTIVITY_NAME,
         STEP_PI_WORKFLOW_STATE_ACTIVITY_NAME,
         SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
@@ -54,10 +64,14 @@ with workflow.unsafe.imports_passed_through():
 _TEMPORAL_TYPE_HINT_IMPORTS = (
     PiCompactionResult,
     PiCompletedToolCall,
+    PiHostRuntimeState,
     PiNormalizedAssistantEvent,
     PiPreparedCompactionRequest,
     PiPreparedProviderRequest,
+    PiSandboxSession,
+    PiSessionExecutionState,
     PiToolExecutionRequest,
+    PiTurnResumeState,
     PiWorkflowKernelInitializeResult,
     PiWorkflowKernelStepRequest,
     PiWorkflowKernelStepResult,
@@ -71,10 +85,12 @@ class SessionWorkflow:
     def __init__(self) -> None:
         self._session_id: str | None = None
         self._pi_kernel_task_queue: str | None = None
+        self._use_externalized_pi_kernel: bool | None = None
         self._wake_count = 0
         self._shutdown_requested = False
         self._current_message_id: str | None = None
         self._processed_message_count = 0
+        self._pi_sandbox_session: PiSandboxSession | None = None
 
     @workflow.signal(name=SESSION_WORKFLOW_WAKE_SIGNAL)
     def wake(self, signal: SessionWorkflowWakeSignal) -> None:
@@ -105,6 +121,9 @@ class SessionWorkflow:
         self._pi_kernel_task_queue = (
             input.pi_kernel_task_queue or "dari-pi-kernel-default"
         )
+        self._use_externalized_pi_kernel = workflow.patched(
+            PI_KERNEL_EXTERNALIZED_PATCH
+        )
         idle_timeout = timedelta(
             seconds=input.idle_timeout_seconds or DEFAULT_IDLE_TIMEOUT_SECONDS
         )
@@ -114,7 +133,7 @@ class SessionWorkflow:
 
         while True:
             if self._shutdown_requested:
-                await self._suspend_session_sandbox_if_present()
+                await self._close_or_suspend_pi_runtime()
                 return "shutdown"
 
             if self._wake_count == observed_wake_count:
@@ -127,11 +146,11 @@ class SessionWorkflow:
                         timeout=idle_timeout,
                     )
                 except TimeoutError:
-                    await self._suspend_session_sandbox_if_present()
+                    await self._close_or_suspend_pi_runtime()
                     return "idle_timeout"
 
                 if self._shutdown_requested:
-                    await self._suspend_session_sandbox_if_present()
+                    await self._close_or_suspend_pi_runtime()
                     return "shutdown"
 
             observed_wake_count = self._wake_count
@@ -165,6 +184,19 @@ class SessionWorkflow:
         session_id: str,
         message_id: str,
     ) -> SessionTurnResult:
+        if self._using_externalized_pi_kernel():
+            return await self._run_externalized_kernel_turn(
+                session_id=session_id,
+                message_id=message_id,
+            )
+        return await self._run_legacy_turn(session_id=session_id, message_id=message_id)
+
+    async def _run_externalized_kernel_turn(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+    ) -> SessionTurnResult:
         assert self._pi_kernel_task_queue is not None
 
         try:
@@ -184,6 +216,7 @@ class SessionWorkflow:
             )
             kernel_state = initialized.state
             next_command = initialized.next_command_json
+            pending_tool_execution_requests: tuple[PiToolExecutionRequest, ...] = ()
             await self._persist_kernel_progress(
                 session_id=session_id,
                 message_id=message_id,
@@ -203,6 +236,12 @@ class SessionWorkflow:
                     start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
                 )
                 kernel_state = step_result.state
+                if step_result.tool_execution_requests:
+                    pending_tool_execution_requests = (
+                        step_result.tool_execution_requests
+                    )
+                elif step_result.next_action != "complete_tool_call":
+                    pending_tool_execution_requests = ()
                 await self._persist_kernel_progress(
                     session_id=session_id,
                     message_id=message_id,
@@ -229,9 +268,12 @@ class SessionWorkflow:
                             request=step_result.prepared_provider_request,
                         )
                     case "complete_tool_call":
-                        next_command = await self._complete_tool_call(
+                        (
+                            next_command,
+                            pending_tool_execution_requests,
+                        ) = await self._complete_tool_call(
                             prepared=prepared,
-                            requests=step_result.tool_execution_requests,
+                            requests=pending_tool_execution_requests,
                         )
                     case "complete_compaction":
                         next_command = await self._complete_compaction(
@@ -250,6 +292,83 @@ class SessionWorkflow:
                         )
         except Exception as exc:
             await self._suspend_session_sandbox_if_present()
+            return SessionTurnResult(
+                status="failed",
+                output={"error": {"message": str(exc)}},
+            )
+
+    async def _run_legacy_turn(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+    ) -> SessionTurnResult:
+        initialized_sandbox = False
+        try:
+            prepared = await workflow.execute_activity(
+                PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+                args=[session_id, message_id],
+                result_type=PreparedSessionExecution,
+                start_to_close_timeout=PREPARE_ACTIVITY_TIMEOUT,
+            )
+            state = await workflow.execute_activity(
+                INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
+                args=[prepared],
+                result_type=PiSessionExecutionState,
+                start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                retry_policy=PI_INITIALIZE_ACTIVITY_RETRY_POLICY,
+            )
+            self._remember_pi_sandbox_session(state)
+            initialized_sandbox = True
+            while state.terminal_turn_result is None:
+                pi_turn_state = state.pi_turn_state
+                command_type = pi_turn_state.pi_next_command_json.get("type")
+                if (
+                    command_type == "complete_provider_response"
+                    and not pi_turn_state.pending_provider_response_events
+                ):
+                    if pi_turn_state.pending_provider_request is None:
+                        raise RuntimeError(
+                            "Pi session is awaiting a provider response with no pending request."
+                        )
+                    state = await workflow.execute_activity(
+                        RUN_PI_LLM_CALL_ACTIVITY_NAME,
+                        state,
+                        result_type=PiSessionExecutionState,
+                        start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                    )
+                    self._remember_pi_sandbox_session(state)
+                    continue
+
+                if (
+                    command_type == "complete_tool_call"
+                    and "result" not in pi_turn_state.pi_next_command_json
+                ):
+                    if not pi_turn_state.pending_tool_execution_requests:
+                        raise RuntimeError(
+                            "Pi session is awaiting a tool result with no pending request."
+                        )
+                    state = await workflow.execute_activity(
+                        RUN_PI_TOOL_CALL_ACTIVITY_NAME,
+                        state,
+                        result_type=PiSessionExecutionState,
+                        start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                    )
+                    self._remember_pi_sandbox_session(state)
+                    continue
+
+                state = await workflow.execute_activity(
+                    RUN_PI_STEP_ACTIVITY_NAME,
+                    state,
+                    result_type=PiSessionExecutionState,
+                    start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                )
+                self._remember_pi_sandbox_session(state)
+
+            return state.terminal_turn_result
+        except Exception as exc:
+            if initialized_sandbox:
+                await self._close_pi_session_if_needed()
             return SessionTurnResult(
                 status="failed",
                 output={"error": {"message": str(exc)}},
@@ -295,7 +414,7 @@ class SessionWorkflow:
         *,
         prepared: PreparedSessionExecution,
         requests: tuple[PiToolExecutionRequest, ...],
-    ) -> dict[str, object]:
+    ) -> tuple[dict[str, object], tuple[PiToolExecutionRequest, ...]]:
         if not requests:
             raise RuntimeError(
                 "PI workflow is awaiting a tool result with no prepared request."
@@ -306,12 +425,15 @@ class SessionWorkflow:
             result_type=PiCompletedToolCall,
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
         )
-        return {
-            "type": "complete_tool_call",
-            "toolCallId": completed.tool_call_id,
-            "result": completed.result,
-            "isError": completed.is_error,
-        }
+        return (
+            {
+                "type": "complete_tool_call",
+                "toolCallId": completed.tool_call_id,
+                "result": completed.result,
+                "isError": completed.is_error,
+            },
+            requests[1:],
+        )
 
     async def _complete_compaction(
         self,
@@ -333,6 +455,38 @@ class SessionWorkflow:
             "type": "complete_compaction",
             "result": result.result_json,
         }
+
+    def _remember_pi_sandbox_session(self, state: PiSessionExecutionState) -> None:
+        host_runtime_state = state.host_runtime_state
+        self._pi_sandbox_session = PiSandboxSession(
+            session_sandbox_id=host_runtime_state.session_sandbox_id,
+        )
+
+    def _using_externalized_pi_kernel(self) -> bool:
+        if self._use_externalized_pi_kernel is None:
+            raise RuntimeError("PI workflow patch state was not initialized.")
+        return self._use_externalized_pi_kernel
+
+    async def _close_or_suspend_pi_runtime(self) -> None:
+        if self._using_externalized_pi_kernel():
+            await self._suspend_session_sandbox_if_present()
+            return
+        await self._close_pi_session_if_needed()
+
+    async def _close_pi_session_if_needed(self) -> None:
+        if self._pi_sandbox_session is None:
+            return
+
+        sandbox_session = self._pi_sandbox_session
+        self._pi_sandbox_session = None
+        try:
+            await workflow.execute_activity(
+                CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
+                sandbox_session,
+                start_to_close_timeout=CLOSE_ACTIVITY_TIMEOUT,
+            )
+        except Exception:
+            return
 
     async def _suspend_session_sandbox_if_present(self) -> None:
         if self._session_id is None:

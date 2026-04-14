@@ -4,7 +4,6 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    APP_ENV=dev \
     PYTHONPATH=/app/services/worker \
     PI_RUNTIME_ROOT=/opt/pi_runtime \
     PI_MONO_ROOT=/opt/pi_mono

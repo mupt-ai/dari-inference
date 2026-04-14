@@ -153,8 +153,10 @@ async def test_pi_tool_sandbox_executor_edits_and_runs_bash() -> None:
             request=PiToolExecutionRequest(
                 tool_call_id="tool_bash",
                 tool_name="bash",
-                raw_arguments={"command": "cat script.txt"},
-                args={"command": "cat script.txt"},
+                raw_arguments={
+                    "command": "printf '%s\\n' \"$TEST_ENV\" && cat script.txt"
+                },
+                args={"command": "printf '%s\\n' \"$TEST_ENV\" && cat script.txt"},
             ),
         )
     finally:
@@ -167,11 +169,11 @@ async def test_pi_tool_sandbox_executor_edits_and_runs_bash() -> None:
     }
     assert bash_result.is_error is False
     assert bash_result.result == {
-        "content": [{"type": "text", "text": "gamma beta"}],
+        "content": [{"type": "text", "text": "1\ngamma beta"}],
         "details": {
-            "command": "cat script.txt",
+            "command": "printf '%s\\n' \"$TEST_ENV\" && cat script.txt",
             "exitCode": 0,
-            "stdout": "gamma beta",
+            "stdout": "1\ngamma beta",
             "stderr": "",
         },
     }
