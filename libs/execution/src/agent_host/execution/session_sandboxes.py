@@ -783,10 +783,9 @@ def _resolve_e2b_template(
     fallback_template: str | None,
 ) -> str | None:
     if prepared_runtime is not None:
-        if prepared_runtime.metadata_json is not None:
-            template_id = prepared_runtime.metadata_json.get("template_id")
-            if isinstance(template_id, str) and template_id.strip():
-                return template_id
+        # `prepared_ref` is the canonical execution-time handle for E2B prepared
+        # runtimes. `metadata_json.template_id` is retained only for diagnostics
+        # and provider-native cleanup.
         return prepared_runtime.prepared_ref
     return fallback_template
 

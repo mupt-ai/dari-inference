@@ -100,6 +100,16 @@ def _build_state(
     )
 
 
+def _assert_initialize_activity_kwargs(
+    kwargs: dict[str, object],
+    prepared: PreparedSessionExecution,
+) -> None:
+    assert kwargs["args"] == [prepared]
+    assert kwargs["result_type"] is PiSessionExecutionState
+    retry_policy = kwargs["retry_policy"]
+    assert retry_policy == workflow_module.PI_INITIALIZE_ACTIVITY_RETRY_POLICY
+
+
 @pytest.mark.asyncio
 async def test_session_workflow_returns_idle_timeout_when_no_signal_arrives() -> None:
     workflow_instance = workflow_module.SessionWorkflow()
@@ -145,8 +155,7 @@ async def test_session_workflow_drains_messages_after_wake_signal() -> None:
             assert kwargs["result_type"] is PreparedSessionExecution
             return prepared
         if name == INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
-            assert kwargs["args"] == [prepared]
-            assert kwargs["result_type"] is PiSessionExecutionState
+            _assert_initialize_activity_kwargs(kwargs, prepared)
             return initialized
         if name == RUN_PI_STEP_ACTIVITY_NAME:
             assert args == (initialized,)
@@ -238,7 +247,7 @@ async def test_session_workflow_drains_messages_when_signal_arrives_before_run()
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
             return prepared
         if name == INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
-            assert kwargs["args"] == [prepared]
+            _assert_initialize_activity_kwargs(kwargs, prepared)
             return initialized
         if name == RUN_PI_STEP_ACTIVITY_NAME:
             assert args == (initialized,)
@@ -338,7 +347,7 @@ async def test_session_workflow_runs_tool_activity_when_pi_requests_tool_result(
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
             return prepared
         if name == INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
-            assert kwargs["args"] == [prepared]
+            _assert_initialize_activity_kwargs(kwargs, prepared)
             return initialized
         if name == RUN_PI_STEP_ACTIVITY_NAME:
             step_calls += 1
@@ -479,7 +488,7 @@ async def test_session_workflow_runs_llm_activity_when_pi_requests_provider_resp
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
             return prepared
         if name == INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
-            assert kwargs["args"] == [prepared]
+            _assert_initialize_activity_kwargs(kwargs, prepared)
             return initialized
         if name == RUN_PI_STEP_ACTIVITY_NAME:
             step_calls += 1
@@ -584,7 +593,7 @@ async def test_session_workflow_redrains_when_wake_arrives_during_drain() -> Non
                 if kwargs["args"][0].message_id == first_message.message_id
                 else second_prepared
             )
-            assert kwargs["args"] == [expected_prepared]
+            _assert_initialize_activity_kwargs(kwargs, expected_prepared)
             return initialized
         if name == RUN_PI_STEP_ACTIVITY_NAME:
             run_calls += 1
@@ -710,6 +719,72 @@ async def test_session_workflow_completes_claimed_message_after_prepare_failure(
         SessionTurnResult(
             status="failed",
             output={"error": {"message": "missing runtime refs"}},
+        )
+    ]
+    assert workflow_instance.get_state().processed_message_count == 1
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_completes_claimed_message_after_initialize_failure() -> (
+    None
+):
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message("msg_1")
+    prepared = _build_prepared(message.message_id)
+    claim_calls = 0
+    completed_results: list[SessionTurnResult] = []
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal claim_calls
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            claim_calls += 1
+            assert kwargs["result_type"] is ClaimedQueuedMessage
+            return message if claim_calls == 1 else None
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return prepared
+        if name == INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
+            _assert_initialize_activity_kwargs(kwargs, prepared)
+            raise RuntimeError("missing credentials")
+        if name in {
+            RUN_PI_STEP_ACTIVITY_NAME,
+            RUN_PI_TOOL_CALL_ACTIVITY_NAME,
+            RUN_PI_LLM_CALL_ACTIVITY_NAME,
+        }:
+            raise AssertionError("Pi runtime activities should not be called")
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            completed_results.append(kwargs["args"][2])
+            return message
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    wait_condition = AsyncMock(side_effect=wait_condition_side_effect)
+
+    with (
+        patch.object(workflow_module.workflow, "wait_condition", wait_condition),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+    ):
+        result = await workflow_instance.run(
+            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+        )
+
+    assert result == "idle_timeout"
+    assert completed_results == [
+        SessionTurnResult(
+            status="failed",
+            output={"error": {"message": "missing credentials"}},
         )
     ]
     assert workflow_instance.get_state().processed_message_count == 1

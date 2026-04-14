@@ -43,6 +43,10 @@ from agent_host.execution import (
     SessionSandboxManager,
 )
 from agent_host.execution.execution_backends import ResolvedExecutionBackend
+from agent_host.execution.session_sandboxes import (
+    PreparedRuntimeDescriptor,
+    _resolve_e2b_template,
+)
 
 
 class FakeExecutionBackendResolver:
@@ -225,6 +229,24 @@ def _build_prepared_execution() -> PreparedSessionExecution:
         version_runtime_metadata_json={"agent_host": {"execution_backend": "sandbox"}},
         execution_backend_id="execb_123",
         session_sandbox_id=None,
+    )
+
+
+def test_resolve_e2b_template_prefers_prepared_ref_over_template_id() -> None:
+    prepared_runtime = PreparedRuntimeDescriptor(
+        id="prrt_123",
+        execution_backend_id="execb_123",
+        provider=ExecutionBackendProvider.E2B,
+        prepared_ref="dari-123-456",
+        metadata_json={"template_id": "tpl_123"},
+    )
+
+    assert (
+        _resolve_e2b_template(
+            prepared_runtime=prepared_runtime,
+            fallback_template="fallback-template",
+        )
+        == "dari-123-456"
     )
 
 

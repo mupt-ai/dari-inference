@@ -5,12 +5,14 @@ from __future__ import annotations
 from datetime import timedelta
 
 from temporalio import workflow
+from temporalio.common import RetryPolicy
 
 DEFAULT_IDLE_TIMEOUT_SECONDS = 1800
 CLAIM_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PREPARE_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PI_ACTIVITY_TIMEOUT = timedelta(minutes=30)
 CLOSE_ACTIVITY_TIMEOUT = timedelta(seconds=30)
+PI_INITIALIZE_ACTIVITY_RETRY_POLICY = RetryPolicy(maximum_attempts=1)
 
 with workflow.unsafe.imports_passed_through():
     from agent_host.application import (
@@ -167,6 +169,7 @@ class SessionWorkflow:
                 args=[prepared],
                 result_type=PiSessionExecutionState,
                 start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                retry_policy=PI_INITIALIZE_ACTIVITY_RETRY_POLICY,
             )
             self._remember_pi_sandbox_session(state)
             initialized_sandbox = True

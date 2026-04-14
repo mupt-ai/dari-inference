@@ -9,6 +9,7 @@ from agent_host.contracts import E2BExecutionBackendConfig
 from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution.prepared_runtimes import (
     E2BPreparedRuntimeBuilder,
+    PreparedRuntimeBuildPlatformError,
     PreparedRuntimeBuildRequest,
     PreparedRuntimeCleanupRequest,
     build_prepared_runtime_ref,
@@ -85,6 +86,15 @@ async def test_e2b_prepared_runtime_builder_returns_prepared_ref_and_metadata() 
             "private_key": "not-a-real-key",
         },
         build_template=build_template,
+        lookup_template_id=lambda api_key, alias: (
+            observed.update(
+                {
+                    "lookup_api_key": api_key,
+                    "lookup_alias": alias,
+                }
+            )
+            or "tpl_123"
+        ),
     )
 
     result = await builder.build_prepared_runtime(
@@ -110,6 +120,8 @@ async def test_e2b_prepared_runtime_builder_returns_prepared_ref_and_metadata() 
             "private_key": "not-a-real-key",
         },
         "prepared_ref": "dari-123-456",
+        "lookup_api_key": "e2b_test_key",
+        "lookup_alias": "dari-123-456",
     }
     assert result.provider is ExecutionBackendProvider.E2B
     assert result.prepared_ref == "dari-123-456"
@@ -118,6 +130,114 @@ async def test_e2b_prepared_runtime_builder_returns_prepared_ref_and_metadata() 
         "build_id": "bld_123",
         "template_name": "dari-123-456",
     }
+
+
+@pytest.mark.asyncio
+async def test_e2b_prepared_runtime_builder_waits_for_template_alias_resolution() -> (
+    None
+):
+    resolver = FakeExecutionBackendResolver()
+    alias_lookups: list[tuple[str, str]] = []
+    lookup_results = iter([None, "tpl_ready"])
+
+    async def build_template(
+        _api_key: str,
+        _runtime_image_ref: str,
+        _registry_service_account_json: dict[str, object],
+        prepared_ref: str,
+    ) -> SimpleNamespace:
+        return SimpleNamespace(
+            template_id="tpl_build",
+            build_id="bld_123",
+            name=prepared_ref,
+        )
+
+    builder = E2BPreparedRuntimeBuilder(
+        backend_resolver=resolver,
+        registry_service_account_json={
+            "type": "service_account",
+            "client_email": "builder@test-project.iam.gserviceaccount.com",
+            "private_key": "not-a-real-key",
+        },
+        build_template=build_template,
+        lookup_template_id=lambda api_key, alias: (
+            alias_lookups.append((api_key, alias)) or next(lookup_results)
+        ),
+        template_alias_lookup_timeout_seconds=1,
+        template_alias_lookup_poll_interval_seconds=0,
+    )
+
+    result = await builder.build_prepared_runtime(
+        PreparedRuntimeBuildRequest(
+            version_id="ver_123",
+            execution_backend_id="execb_456",
+            runtime_image_ref=(
+                "us-central1-docker.pkg.dev/test-project/agent-host/ver_123"
+                "@sha256:deadbeef"
+            ),
+        )
+    )
+
+    assert alias_lookups == [
+        ("e2b_test_key", "dari-123-456"),
+        ("e2b_test_key", "dari-123-456"),
+    ]
+    assert result.metadata_json == {
+        "template_id": "tpl_ready",
+        "build_id": "bld_123",
+        "template_name": "dari-123-456",
+    }
+
+
+@pytest.mark.asyncio
+async def test_e2b_prepared_runtime_builder_fails_when_alias_never_resolves() -> None:
+    resolver = FakeExecutionBackendResolver()
+    deleted: list[tuple[str, str]] = []
+
+    async def build_template(
+        _api_key: str,
+        _runtime_image_ref: str,
+        _registry_service_account_json: dict[str, object],
+        prepared_ref: str,
+    ) -> SimpleNamespace:
+        return SimpleNamespace(
+            template_id="tpl_build",
+            build_id="bld_123",
+            name=prepared_ref,
+        )
+
+    builder = E2BPreparedRuntimeBuilder(
+        backend_resolver=resolver,
+        registry_service_account_json={
+            "type": "service_account",
+            "client_email": "builder@test-project.iam.gserviceaccount.com",
+            "private_key": "not-a-real-key",
+        },
+        build_template=build_template,
+        lookup_template_id=lambda _api_key, _alias: None,
+        delete_template=lambda api_key, template_id: deleted.append(
+            (api_key, template_id)
+        ),
+        template_alias_lookup_timeout_seconds=0,
+        template_alias_lookup_poll_interval_seconds=0,
+    )
+
+    with pytest.raises(
+        PreparedRuntimeBuildPlatformError,
+        match="template alias did not become resolvable",
+    ):
+        await builder.build_prepared_runtime(
+            PreparedRuntimeBuildRequest(
+                version_id="ver_123",
+                execution_backend_id="execb_456",
+                runtime_image_ref=(
+                    "us-central1-docker.pkg.dev/test-project/agent-host/ver_123"
+                    "@sha256:deadbeef"
+                ),
+            )
+        )
+
+    assert deleted == [("e2b_test_key", "tpl_build")]
 
 
 @pytest.mark.asyncio
