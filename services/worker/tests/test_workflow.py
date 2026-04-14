@@ -8,13 +8,9 @@ import app.workflow as workflow_module
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     PiCompletedToolCall,
-    PiHostRuntimeState,
     PiNormalizedAssistantEvent,
     PiPreparedProviderRequest,
-    PiSandboxSession,
-    PiSessionExecutionState,
     PiToolExecutionRequest,
-    PiTurnResumeState,
     PiWorkflowKernelInitializeResult,
     PiWorkflowKernelState,
     PiWorkflowKernelStepResult,
@@ -28,15 +24,11 @@ from agent_host.contracts import (
 )
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
-    CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
-    INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
     INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME,
     PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
-    RUN_PI_LLM_CALL_ACTIVITY_NAME,
     RUN_PI_PROVIDER_CALL_ACTIVITY_NAME,
-    RUN_PI_STEP_ACTIVITY_NAME,
     RUN_PI_TOOL_CALL_ACTIVITY_NAME,
     STEP_PI_WORKFLOW_STATE_ACTIVITY_NAME,
     SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
@@ -74,32 +66,6 @@ def _build_kernel_state() -> PiWorkflowKernelState:
         ),
     )
 
-
-def _build_legacy_state(
-    *,
-    next_command_type: str,
-    pi_next_command_json: dict[str, object] | None = None,
-    pending_tool_execution_requests: tuple[PiToolExecutionRequest, ...] = (),
-    pending_provider_request: PiPreparedProviderRequest | None = None,
-    pending_provider_response_events: tuple[PiNormalizedAssistantEvent, ...] = (),
-    terminal_turn_result: SessionTurnResult | None = None,
-) -> PiSessionExecutionState:
-    return PiSessionExecutionState(
-        session_id="sess_123",
-        message_id="msg_1",
-        attempt=1,
-        host_runtime_state=PiHostRuntimeState(session_sandbox_id="ssbx_123"),
-        pi_turn_state=PiTurnResumeState(
-            pi_loop_state_json={"phase": "awaiting_assistant"},
-            pi_next_command_json=pi_next_command_json or {"type": next_command_type},
-            pending_tool_execution_requests=pending_tool_execution_requests,
-            pending_provider_request=pending_provider_request,
-            pending_provider_response_events=pending_provider_response_events,
-        ),
-        terminal_turn_result=terminal_turn_result,
-    )
-
-
 @pytest.mark.asyncio
 async def test_session_workflow_returns_idle_timeout_when_no_signal_arrives() -> None:
     workflow_instance = workflow_module.SessionWorkflow()
@@ -111,7 +77,6 @@ async def test_session_workflow_returns_idle_timeout_when_no_signal_arrives() ->
         return None
 
     with (
-        patch.object(workflow_module.workflow, "patched", return_value=True),
         patch.object(
             workflow_module.workflow,
             "wait_condition",
@@ -207,7 +172,6 @@ async def test_session_workflow_runs_provider_branch_on_pi_kernel_queue() -> Non
         raise TimeoutError
 
     with (
-        patch.object(workflow_module.workflow, "patched", return_value=True),
         patch.object(
             workflow_module.workflow,
             "wait_condition",
@@ -341,7 +305,6 @@ async def test_session_workflow_retains_prepared_tool_calls_across_kernel_steps(
         raise TimeoutError
 
     with (
-        patch.object(workflow_module.workflow, "patched", return_value=True),
         patch.object(
             workflow_module.workflow,
             "wait_condition",
@@ -360,84 +323,6 @@ async def test_session_workflow_retains_prepared_tool_calls_across_kernel_steps(
     assert result == "idle_timeout"
     assert tool_calls == [first_request, second_request]
     assert RUN_PI_TOOL_CALL_ACTIVITY_NAME in activity_names
-
-
-@pytest.mark.asyncio
-async def test_session_workflow_preserves_legacy_activity_history_for_unpatched_runs() -> (
-    None
-):
-    workflow_instance = workflow_module.SessionWorkflow()
-    message = _build_message("msg_1")
-    prepared = _build_prepared(message.message_id)
-    initialized = _build_legacy_state(next_command_type="prepare_prompt")
-    completed = _build_legacy_state(
-        next_command_type="completed",
-        terminal_turn_result=SessionTurnResult(
-            status="completed",
-            output={"parts": [{"type": "text", "text": "done"}]},
-        ),
-    )
-    claim_results = [message, None]
-    activity_names: list[str] = []
-
-    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
-        activity_names.append(name)
-        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
-            return claim_results.pop(0)
-        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return prepared
-        if name == INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
-            return initialized
-        if name == RUN_PI_STEP_ACTIVITY_NAME:
-            assert args == (initialized,)
-            return completed
-        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
-            assert kwargs["args"][2] == completed.terminal_turn_result
-            return message
-        if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
-            assert args == (PiSandboxSession(session_sandbox_id="ssbx_123"),)
-            return None
-        raise AssertionError(f"Unexpected activity {name!r}")
-
-    wait_calls = 0
-
-    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
-        nonlocal wait_calls
-        wait_calls += 1
-        if wait_calls == 1:
-            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
-            return None
-        raise TimeoutError
-
-    with (
-        patch.object(workflow_module.workflow, "patched", return_value=False),
-        patch.object(
-            workflow_module.workflow,
-            "wait_condition",
-            AsyncMock(side_effect=wait_condition_side_effect),
-        ),
-        patch.object(
-            workflow_module.workflow,
-            "execute_activity",
-            AsyncMock(side_effect=execute_activity),
-        ),
-    ):
-        result = await workflow_instance.run(
-            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
-        )
-
-    assert result == "idle_timeout"
-    assert activity_names == [
-        CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
-        PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
-        INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
-        RUN_PI_STEP_ACTIVITY_NAME,
-        COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
-        CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
-        CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME,
-    ]
-
-
 @pytest.mark.asyncio
 async def test_session_workflow_shutdown_signal_suspends_sandbox() -> None:
     workflow_instance = workflow_module.SessionWorkflow()
@@ -451,7 +336,6 @@ async def test_session_workflow_shutdown_signal_suspends_sandbox() -> None:
         return None
 
     with (
-        patch.object(workflow_module.workflow, "patched", return_value=True),
         patch.object(workflow_module.workflow, "wait_condition", wait_condition),
         patch.object(
             workflow_module.workflow,
@@ -465,83 +349,3 @@ async def test_session_workflow_shutdown_signal_suspends_sandbox() -> None:
 
     assert result == "shutdown"
     assert activity_names == [SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME]
-
-
-@pytest.mark.asyncio
-async def test_session_workflow_legacy_provider_requests_use_llm_activity() -> None:
-    workflow_instance = workflow_module.SessionWorkflow()
-    message = _build_message("msg_1")
-    prepared = _build_prepared(message.message_id)
-    provider_request = PiPreparedProviderRequest(
-        model_json={"api": "openai-responses"},
-        context_json={"messages": []},
-        options_json={},
-    )
-    initialized = _build_legacy_state(next_command_type="prepare_prompt")
-    awaiting_provider = _build_legacy_state(
-        next_command_type="complete_provider_response",
-        pending_provider_request=provider_request,
-    )
-    completed = _build_legacy_state(
-        next_command_type="completed",
-        terminal_turn_result=SessionTurnResult(status="completed", output={"ok": True}),
-    )
-    claim_results = [message, None]
-    activity_names: list[str] = []
-    step_calls = 0
-
-    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
-        nonlocal step_calls
-        activity_names.append(name)
-        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
-            return claim_results.pop(0)
-        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return prepared
-        if name == INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
-            return initialized
-        if name == RUN_PI_STEP_ACTIVITY_NAME:
-            step_calls += 1
-            return awaiting_provider if step_calls == 1 else completed
-        if name == RUN_PI_LLM_CALL_ACTIVITY_NAME:
-            return _build_legacy_state(
-                next_command_type="complete_provider_response",
-                pi_next_command_json={"type": "complete_provider_response"},
-                pending_provider_response_events=(
-                    PiNormalizedAssistantEvent(event_json={"type": "start"}),
-                ),
-            )
-        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
-            return message
-        if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
-            return None
-        raise AssertionError(f"Unexpected activity {name!r}")
-
-    wait_calls = 0
-
-    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
-        nonlocal wait_calls
-        wait_calls += 1
-        if wait_calls == 1:
-            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
-            return None
-        raise TimeoutError
-
-    with (
-        patch.object(workflow_module.workflow, "patched", return_value=False),
-        patch.object(
-            workflow_module.workflow,
-            "wait_condition",
-            AsyncMock(side_effect=wait_condition_side_effect),
-        ),
-        patch.object(
-            workflow_module.workflow,
-            "execute_activity",
-            AsyncMock(side_effect=execute_activity),
-        ),
-    ):
-        result = await workflow_instance.run(
-            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
-        )
-
-    assert result == "idle_timeout"
-    assert RUN_PI_LLM_CALL_ACTIVITY_NAME in activity_names

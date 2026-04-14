@@ -21,10 +21,9 @@ snapshots to external storage. The Python session worker remains responsible for
 ## Local Compose
 
 The local `compose.yml` stack starts this service as `pi-kernel-worker` on the
-`PI_KERNEL_TEMPORAL_TASK_QUEUE` queue. By default it uses
-`PI_WORKFLOW_SNAPSHOT_STORE_BACKEND=memory`, so snapshots stay in the worker
-process and disappear if that process restarts. Production uses
-`PI_WORKFLOW_SNAPSHOT_STORE_BACKEND=gcs`.
+`PI_KERNEL_TEMPORAL_TASK_QUEUE` queue. Without `PI_WORKFLOW_SNAPSHOT_BUCKET`,
+snapshots stay in memory and disappear if that process restarts. Production
+sets `PI_WORKFLOW_SNAPSHOT_BUCKET`, which switches snapshot storage to GCS.
 
 For local Pi source mode, set `PI_MONO_PATH` to a `pi-mono` checkout before
 building Compose. The dev Dockerfile mirrors the Python session worker path and packs

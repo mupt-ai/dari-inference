@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from functools import lru_cache
 import logging
-from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
@@ -75,14 +74,6 @@ class Settings(BaseSettings):
         default=1800,
         validation_alias="SANDBOX_TIMEOUT_SECONDS",
     )
-    node_executable: str = Field(
-        default="node",
-        validation_alias="NODE_EXECUTABLE",
-    )
-    pi_runtime_root: str | None = Field(
-        default=None,
-        validation_alias="PI_RUNTIME_ROOT",
-    )
     pi_runner_timeout_seconds: int = Field(
         default=1800,
         validation_alias="PI_RUNNER_TIMEOUT_SECONDS",
@@ -148,9 +139,6 @@ class Settings(BaseSettings):
             and self.credentials_kms_key_name is None
         ):
             raise ValueError("CREDENTIALS_KMS_KEY_NAME is required.")
-        if self.pi_runtime_root is None:
-            repo_root = Path(__file__).resolve().parents[3]
-            self.pi_runtime_root = str(repo_root / "libs" / "execution" / "pi_runtime")
         return self
 
 

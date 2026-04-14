@@ -66,23 +66,18 @@ services:
       RELOAD: "true"
       DOCS_ENABLED: "true"
       OPENAPI_ENABLED: "true"
-      DATABASE_BACKEND: postgres
       DATABASE_HOST: postgres
       DATABASE_PORT: 5432
       DATABASE_NAME: agent_host
       DATABASE_USER: agent_host_app
       DATABASE_PASSWORD: agent_host_dev
-      TEMPORAL_CLIENT_BACKEND: temporal
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: dari-sessions
       PI_KERNEL_TEMPORAL_TASK_QUEUE: dari-pi-kernel
       ALLOW_TEST_API_KEYS: "true"
-      SOURCE_SNAPSHOT_STORE_BACKEND: memory
       RUNTIME_IMAGE_BUILDER_BACKEND: memory
-      PREPARED_RUNTIME_BUILDER_BACKEND: memory
       CREDENTIALS_CIPHER_BACKEND: insecure
-      RUNTIME_IMAGE_BUILD_TIMEOUT_SECONDS: 1800
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
       WATCHFILES_FORCE_POLLING: "true"
@@ -97,11 +92,6 @@ services:
     build:
       context: .
       dockerfile: services/worker/Dockerfile.dev
-      additional_contexts:
-        pi_mono: ${PI_MONO_PATH:-./services/worker/pi-mono-empty}
-      secrets:
-        - source: github_token
-          target: github_token
     depends_on:
       db-migrate:
         condition: service_completed_successfully
@@ -120,7 +110,6 @@ services:
       PI_KERNEL_TEMPORAL_TASK_QUEUE: dari-pi-kernel
       SESSION_IDLE_TIMEOUT_SECONDS: 1800
       SESSION_SANDBOX_BACKEND: local
-      SOURCE_SNAPSHOT_STORE_BACKEND: memory
       CREDENTIALS_CIPHER_BACKEND: insecure
     ports:
       - "127.0.0.1:${SESSION_WORKER_HEALTH_HOST_PORT:-8082}:8080"
@@ -146,7 +135,6 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       PI_KERNEL_TEMPORAL_TASK_QUEUE: dari-pi-kernel
-      PI_WORKFLOW_SNAPSHOT_STORE_BACKEND: memory
       WATCHFILES_FORCE_POLLING: "true"
     ports:
       - "127.0.0.1:${PI_KERNEL_WORKER_HEALTH_HOST_PORT:-8083}:8080"

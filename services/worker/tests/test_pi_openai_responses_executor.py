@@ -4,12 +4,7 @@ import httpx
 import pytest
 from openai import APIStatusError
 
-from agent_host.contracts import (
-    PiHostRuntimeState,
-    PiPreparedProviderRequest,
-    PiSessionExecutionState,
-    PiTurnResumeState,
-)
+from agent_host.contracts import PiPreparedProviderRequest
 from agent_host.execution import PiOpenAIResponsesExecutor
 
 
@@ -97,30 +92,8 @@ class FakeOpenAIClientFactory:
         )
         return self.client
 
-
-def _build_state(
-    provider_request: PiPreparedProviderRequest,
-) -> PiSessionExecutionState:
-    return PiSessionExecutionState(
-        session_id="sess_123",
-        message_id="msg_123",
-        attempt=1,
-        host_runtime_state=PiHostRuntimeState(
-            session_sandbox_id="ssbx_123",
-        ),
-        pi_turn_state=PiTurnResumeState(
-            pi_loop_state_json={
-                "phase": "awaiting_provider_response",
-                "terminalStatus": "running",
-            },
-            pi_next_command_json={"type": "complete_provider_response"},
-            pending_provider_request=provider_request,
-        ),
-    )
-
-
 @pytest.mark.asyncio
-async def test_complete_provider_response_builds_text_events_from_openai_response() -> (
+async def test_execute_prepared_provider_request_builds_text_events_from_openai_response() -> (
     None
 ):
     provider_request = PiPreparedProviderRequest(
@@ -176,7 +149,10 @@ async def test_complete_provider_response_builds_text_events_from_openai_respons
         client_factory=factory,
     )
 
-    updated = await executor.complete_provider_response(_build_state(provider_request))
+    events = await executor.execute_prepared_provider_request(
+        session_id="sess_123",
+        provider_request=provider_request,
+    )
 
     assert resolver.calls == ["sess_123"]
     assert factory.calls == [
@@ -208,21 +184,14 @@ async def test_complete_provider_response_builds_text_events_from_openai_respons
             "timeout": 1800,
         }
     ]
-    assert updated.pi_turn_state.pi_next_command_json == {
-        "type": "complete_provider_response"
-    }
-    assert updated.pi_turn_state.pending_provider_request is None
-    assert [
-        event.event_json["type"]
-        for event in updated.pi_turn_state.pending_provider_response_events
-    ] == [
+    assert [event.event_json["type"] for event in events] == [
         "start",
         "text_start",
         "text_delta",
         "text_end",
         "done",
     ]
-    assert updated.pi_turn_state.pending_provider_response_events[-1].event_json == {
+    assert events[-1].event_json == {
         "type": "done",
         "reason": "stop",
         "usage": {
@@ -243,7 +212,7 @@ async def test_complete_provider_response_builds_text_events_from_openai_respons
 
 
 @pytest.mark.asyncio
-async def test_complete_provider_response_builds_tool_use_events() -> None:
+async def test_execute_prepared_provider_request_builds_tool_use_events() -> None:
     provider_request = PiPreparedProviderRequest(
         model_json={
             "id": "gpt-4.1-mini",
@@ -294,26 +263,23 @@ async def test_complete_provider_response_builds_tool_use_events() -> None:
         ),
     )
 
-    updated = await executor.complete_provider_response(_build_state(provider_request))
+    events = await executor.execute_prepared_provider_request(
+        session_id="sess_123",
+        provider_request=provider_request,
+    )
 
-    assert [
-        event.event_json["type"]
-        for event in updated.pi_turn_state.pending_provider_response_events
-    ] == [
+    assert [event.event_json["type"] for event in events] == [
         "start",
         "toolcall_start",
         "toolcall_delta",
         "toolcall_end",
         "done",
     ]
-    assert (
-        updated.pi_turn_state.pending_provider_response_events[-1].event_json["reason"]
-        == "toolUse"
-    )
+    assert events[-1].event_json["reason"] == "toolUse"
 
 
 @pytest.mark.asyncio
-async def test_complete_provider_response_replays_reasoning_without_status_field() -> (
+async def test_execute_prepared_provider_request_replays_reasoning_without_status_field() -> (
     None
 ):
     provider_request = PiPreparedProviderRequest(
@@ -402,7 +368,10 @@ async def test_complete_provider_response_replays_reasoning_without_status_field
         client_factory=factory,
     )
 
-    await executor.complete_provider_response(_build_state(provider_request))
+    await executor.execute_prepared_provider_request(
+        session_id="sess_123",
+        provider_request=provider_request,
+    )
 
     assert factory.client.responses.calls == [
         {
@@ -458,7 +427,7 @@ async def test_complete_provider_response_replays_reasoning_without_status_field
 
 
 @pytest.mark.asyncio
-async def test_complete_provider_response_replays_empty_reasoning_summary() -> None:
+async def test_execute_prepared_provider_request_replays_empty_reasoning_summary() -> None:
     provider_request = PiPreparedProviderRequest(
         model_json={
             "id": "gpt-5.4",
@@ -544,7 +513,10 @@ async def test_complete_provider_response_replays_empty_reasoning_summary() -> N
         client_factory=factory,
     )
 
-    await executor.complete_provider_response(_build_state(provider_request))
+    await executor.execute_prepared_provider_request(
+        session_id="sess_123",
+        provider_request=provider_request,
+    )
 
     assert factory.client.responses.calls[0]["input"][2] == {
         "type": "reasoning",
@@ -555,7 +527,7 @@ async def test_complete_provider_response_replays_empty_reasoning_summary() -> N
 
 
 @pytest.mark.asyncio
-async def test_complete_provider_response_returns_error_event_when_provider_fails() -> (
+async def test_execute_prepared_provider_request_returns_error_event_when_provider_fails() -> (
     None
 ):
     provider_request = PiPreparedProviderRequest(
@@ -590,11 +562,13 @@ async def test_complete_provider_response_returns_error_event_when_provider_fail
         ),
     )
 
-    updated = await executor.complete_provider_response(_build_state(provider_request))
+    events = await executor.execute_prepared_provider_request(
+        session_id="sess_123",
+        provider_request=provider_request,
+    )
 
-    assert updated.pi_turn_state.pending_provider_request is None
-    assert len(updated.pi_turn_state.pending_provider_response_events) == 1
-    assert updated.pi_turn_state.pending_provider_response_events[0].event_json == {
+    assert len(events) == 1
+    assert events[0].event_json == {
         "type": "error",
         "reason": "error",
         "errorMessage": ("OpenAI Responses request failed with 401: invalid api key"),
