@@ -412,7 +412,7 @@ resource "google_cloud_run_v2_service" "api" {
 
   template {
     service_account = google_service_account.runtime.email
-    timeout         = format("%ss", var.runtime_image_build_timeout_seconds)
+    timeout         = "1800s"
 
     scaling {
       min_instance_count = var.cloud_run_min_instances
@@ -428,23 +428,8 @@ resource "google_cloud_run_v2_service" "api" {
       image = var.cloud_run_image
 
       env {
-        name  = "DATABASE_BACKEND"
-        value = "postgres"
-      }
-
-      env {
-        name  = "SOURCE_SNAPSHOT_STORE_BACKEND"
-        value = "gcs"
-      }
-
-      env {
         name  = "SOURCE_SNAPSHOT_BUCKET"
         value = google_storage_bucket.app_data.name
-      }
-
-      env {
-        name  = "RUNTIME_IMAGE_BUILDER_BACKEND"
-        value = "cloud_build"
       }
 
       env {
@@ -465,30 +450,6 @@ resource "google_cloud_run_v2_service" "api" {
             secret  = google_secret_manager_secret.runtime["PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"].secret_id
             version = google_secret_manager_secret_version.prepared_runtime_registry_service_account_json.version
           }
-        }
-      }
-
-      env {
-        name  = "RUNTIME_IMAGE_BUILD_TIMEOUT_SECONDS"
-        value = tostring(var.runtime_image_build_timeout_seconds)
-      }
-
-      env {
-        name  = "PREPARED_RUNTIME_BUILDER_BACKEND"
-        value = "e2b"
-      }
-
-      env {
-        name  = "SANDBOX_TIMEOUT_SECONDS"
-        value = tostring(var.sandbox_timeout_seconds)
-      }
-
-      dynamic "env" {
-        for_each = var.e2b_template == null ? [] : [var.e2b_template]
-
-        content {
-          name  = "E2B_TEMPLATE"
-          value = env.value
         }
       }
 
@@ -540,18 +501,8 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       env {
-        name  = "CREDENTIALS_CIPHER_BACKEND"
-        value = "kms"
-      }
-
-      env {
         name  = "CREDENTIALS_KMS_KEY_NAME"
         value = google_kms_crypto_key.credentials.id
-      }
-
-      env {
-        name  = "TEMPORAL_CLIENT_BACKEND"
-        value = local.temporal_runtime_configured ? "temporal" : "disabled"
       }
 
       env {
@@ -695,11 +646,6 @@ resource "google_cloud_run_v2_worker_pool" "pi_worker" {
       }
 
       env {
-        name  = "PI_WORKFLOW_SNAPSHOT_STORE_BACKEND"
-        value = "gcs"
-      }
-
-      env {
         name  = "PI_WORKFLOW_SNAPSHOT_BUCKET"
         value = google_storage_bucket.app_data.name
       }
@@ -795,32 +741,8 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       }
 
       env {
-        name  = "SOURCE_SNAPSHOT_STORE_BACKEND"
-        value = "gcs"
-      }
-
-      env {
         name  = "SOURCE_SNAPSHOT_BUCKET"
         value = google_storage_bucket.app_data.name
-      }
-
-      env {
-        name  = "SESSION_SANDBOX_BACKEND"
-        value = "e2b"
-      }
-
-      env {
-        name  = "SANDBOX_TIMEOUT_SECONDS"
-        value = tostring(var.sandbox_timeout_seconds)
-      }
-
-      dynamic "env" {
-        for_each = var.e2b_template == null ? [] : [var.e2b_template]
-
-        content {
-          name  = "E2B_TEMPLATE"
-          value = env.value
-        }
       }
 
       env {
@@ -841,11 +763,6 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       env {
         name  = "DATABASE_PORT"
         value = "5432"
-      }
-
-      env {
-        name  = "CREDENTIALS_CIPHER_BACKEND"
-        value = "kms"
       }
 
       env {

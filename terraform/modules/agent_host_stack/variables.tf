@@ -164,21 +164,3 @@ variable "secret_names" {
   description = "Secret Manager secret container names to create."
   type        = list(string)
 }
-
-variable "sandbox_timeout_seconds" {
-  description = "Default sandbox timeout in seconds."
-  type        = number
-  default     = 1800
-}
-
-variable "runtime_image_build_timeout_seconds" {
-  description = "Synchronous runtime image build timeout in seconds."
-  type        = number
-  default     = 1800
-}
-
-variable "e2b_template" {
-  description = "Optional E2B template name for runtime sandboxes."
-  type        = string
-  default     = null
-}

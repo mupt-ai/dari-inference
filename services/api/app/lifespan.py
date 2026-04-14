@@ -141,9 +141,6 @@ def create_lifespan(settings: Settings):
                 "database_backend": settings.database_backend,
                 "file_bucket": settings.file_bucket,
                 "file_upload_max_size_bytes": settings.file_upload_max_size_bytes,
-                "prepared_runtime_builder_backend": (
-                    settings.prepared_runtime_builder_backend
-                ),
                 "reload": settings.reload,
                 "runtime_image_builder_backend": (
                     settings.runtime_image_builder_backend
@@ -235,7 +232,7 @@ def _build_prepared_runtime_builder(
     *,
     backend_resolver: ExecutionBackendResolver,
 ):
-    if settings.prepared_runtime_builder_backend == "memory":
+    if settings.runtime_image_builder_backend == "memory":
         return InMemoryPreparedRuntimeBuilder()
     if settings.prepared_runtime_registry_service_account_json is None:
         raise RuntimeError(

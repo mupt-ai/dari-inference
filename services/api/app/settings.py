@@ -126,10 +126,6 @@ class Settings(BaseSettings):
         default="cloud_build",
         validation_alias="RUNTIME_IMAGE_BUILDER_BACKEND",
     )
-    prepared_runtime_builder_backend: Literal["e2b", "memory"] = Field(
-        default="e2b",
-        validation_alias="PREPARED_RUNTIME_BUILDER_BACKEND",
-    )
     temporal_address: str | None = Field(
         default=None,
         validation_alias=AliasChoices(
@@ -331,11 +327,13 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "RUNTIME_IMAGE_BUILD_SERVICE_ACCOUNT_EMAIL is required."
                 )
-        if self.prepared_runtime_builder_backend == "e2b":
-            if self.prepared_runtime_registry_service_account_json is None:
-                raise ValueError(
-                    "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON is required."
-                )
+        if (
+            self.runtime_image_builder_backend != "memory"
+            and self.prepared_runtime_registry_service_account_json is None
+        ):
+            raise ValueError(
+                "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON is required."
+            )
         if (self.temporal_address is None) != (self.temporal_namespace is None):
             msg = "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE must be set together"
             raise ValueError(msg)

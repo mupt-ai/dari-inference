@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
 from inspect import isawaitable
 from typing import Protocol
 
@@ -14,7 +13,6 @@ from agent_host.contracts import (
     PiNormalizedAssistantEvent,
     PiPreparedCompactionRequest,
     PiPreparedProviderRequest,
-    PiSessionExecutionState,
 )
 
 from .pi_openai_responses_mapper import (
@@ -50,31 +48,6 @@ class PiOpenAIResponsesExecutor:
         self._runtime_environment_resolver = runtime_environment_resolver
         self._client_factory = client_factory
         self._timeout_seconds = timeout_seconds
-
-    async def complete_provider_response(
-        self,
-        state: PiSessionExecutionState,
-    ) -> PiSessionExecutionState:
-        """Backward-compatible wrapper for the legacy Python step runner."""
-        provider_request = state.pi_turn_state.pending_provider_request
-        if provider_request is None:
-            raise RuntimeError(
-                "No pending PI provider request is available to execute."
-            )
-
-        events = await self.execute_prepared_provider_request(
-            session_id=state.session_id,
-            provider_request=provider_request,
-        )
-        return replace(
-            state,
-            pi_turn_state=replace(
-                state.pi_turn_state,
-                pi_next_command_json={"type": "complete_provider_response"},
-                pending_provider_request=None,
-                pending_provider_response_events=events,
-            ),
-        )
 
     async def execute_prepared_provider_request(
         self,

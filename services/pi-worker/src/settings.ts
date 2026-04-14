@@ -14,10 +14,9 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
 		env.TEMPORAL_NAMESPACE,
 		"TEMPORAL_NAMESPACE",
 	);
-	const piWorkflowSnapshotStoreBackend = normalizeStoreBackend(
-		env.PI_WORKFLOW_SNAPSHOT_STORE_BACKEND,
-	);
 	const piWorkflowSnapshotBucket = optionalEnv(env.PI_WORKFLOW_SNAPSHOT_BUCKET);
+	const piWorkflowSnapshotStoreBackend =
+		piWorkflowSnapshotBucket === undefined ? "memory" : "gcs";
 	if (
 		piWorkflowSnapshotStoreBackend === "gcs" &&
 		piWorkflowSnapshotBucket === undefined
@@ -37,13 +36,6 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
 		piWorkflowSnapshotStoreBackend,
 		piWorkflowSnapshotBucket,
 	};
-}
-
-function normalizeStoreBackend(value: string | undefined): "memory" | "gcs" {
-	if (value === "gcs") {
-		return "gcs";
-	}
-	return "memory";
 }
 
 function parsePositiveInt(value: string | undefined, fallback: number): number {

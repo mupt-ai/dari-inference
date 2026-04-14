@@ -12,7 +12,6 @@ from tests.helpers import build_settings, build_test_client
 
 def _set_minimal_runtime_env(monkeypatch) -> None:
     monkeypatch.setenv("RUNTIME_IMAGE_BUILDER_BACKEND", "memory")
-    monkeypatch.setenv("PREPARED_RUNTIME_BUILDER_BACKEND", "memory")
     monkeypatch.setenv("CREDENTIALS_CIPHER_BACKEND", "insecure")
 
 
@@ -68,7 +67,6 @@ def test_settings_normalize_log_level() -> None:
     settings = Settings(
         log_level="debug",
         runtime_image_builder_backend="memory",
-        prepared_runtime_builder_backend="memory",
         credentials_cipher_backend="insecure",
     )
 
@@ -78,7 +76,6 @@ def test_settings_normalize_log_level() -> None:
 def test_settings_normalize_public_api_base_url() -> None:
     settings = Settings(
         runtime_image_builder_backend="memory",
-        prepared_runtime_builder_backend="memory",
         credentials_cipher_backend="insecure",
         public_api_base_url="https://api.example.com/",
     )
@@ -89,7 +86,6 @@ def test_settings_normalize_public_api_base_url() -> None:
 def test_settings_normalize_supabase_url() -> None:
     settings = Settings(
         runtime_image_builder_backend="memory",
-        prepared_runtime_builder_backend="memory",
         credentials_cipher_backend="insecure",
         supabase_url="https://project.supabase.co/",
         supabase_publishable_key="sb_publishable_test",
@@ -104,7 +100,6 @@ def test_settings_reject_unsupported_log_level() -> None:
         Settings(
             log_level="TRACE",
             runtime_image_builder_backend="memory",
-            prepared_runtime_builder_backend="memory",
             credentials_cipher_backend="insecure",
         )
 
@@ -113,7 +108,6 @@ def test_settings_reject_public_api_base_url_with_path() -> None:
     with pytest.raises(ValidationError):
         Settings(
             runtime_image_builder_backend="memory",
-            prepared_runtime_builder_backend="memory",
             credentials_cipher_backend="insecure",
             public_api_base_url="https://api.example.com/v1",
         )
@@ -123,7 +117,6 @@ def test_settings_reject_partial_supabase_configuration() -> None:
     with pytest.raises(ValidationError):
         Settings(
             runtime_image_builder_backend="memory",
-            prepared_runtime_builder_backend="memory",
             credentials_cipher_backend="insecure",
             supabase_url="https://project.supabase.co",
         )
@@ -164,7 +157,6 @@ def test_build_settings_is_hermetic_against_ambient_environment(monkeypatch) -> 
 def test_settings_default_temporal_task_queue_is_generic() -> None:
     settings = Settings(
         runtime_image_builder_backend="memory",
-        prepared_runtime_builder_backend="memory",
         credentials_cipher_backend="insecure",
     )
 
@@ -175,7 +167,6 @@ def test_settings_default_temporal_task_queue_is_generic() -> None:
 def test_settings_allow_temporal_to_be_unconfigured() -> None:
     settings = Settings(
         runtime_image_builder_backend="memory",
-        prepared_runtime_builder_backend="memory",
         credentials_cipher_backend="insecure",
     )
 
@@ -185,15 +176,18 @@ def test_settings_allow_temporal_to_be_unconfigured() -> None:
     assert settings.temporal_namespace is None
 
 
-def test_settings_require_prepared_runtime_registry_credentials_for_e2b() -> None:
+def test_settings_require_prepared_runtime_registry_credentials_for_cloud_build() -> (
+    None
+):
     with pytest.raises(
         ValidationError,
         match="PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON is required.",
     ):
         Settings(
-            runtime_image_builder_backend="memory",
-            prepared_runtime_builder_backend="e2b",
+            runtime_image_builder_backend="cloud_build",
             credentials_cipher_backend="insecure",
+            runtime_image_repository_url="us-central1-docker.pkg.dev/test-project/agent-host",
+            runtime_image_build_service_account_email="image-builder@example.test",
         )
 
 
@@ -201,7 +195,6 @@ def test_settings_reject_partial_temporal_configuration() -> None:
     with pytest.raises(ValidationError):
         Settings(
             runtime_image_builder_backend="memory",
-            prepared_runtime_builder_backend="memory",
             credentials_cipher_backend="insecure",
             temporal_address="temporal.example:7233",
         )

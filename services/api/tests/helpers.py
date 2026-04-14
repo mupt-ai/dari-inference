@@ -62,7 +62,6 @@ def build_settings(**overrides: Any) -> Settings:
         "source_snapshot_bucket": "test-source-snapshots",
         "credentials_cipher_backend": "insecure",
         "runtime_image_builder_backend": "memory",
-        "prepared_runtime_builder_backend": "memory",
         "runtime_image_repository_url": (
             "us-central1-docker.pkg.dev/test-project/agent-host"
         ),

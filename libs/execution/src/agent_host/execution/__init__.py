@@ -77,7 +77,6 @@ from .prepared_runtimes import (
     PreparedRuntimeCleanupRequest,
     build_prepared_runtime_ref,
 )
-from .pi_session_runner import PiSessionRunner
 from .pi_openai_responses_executor import PiOpenAIResponsesExecutor
 from .pi_tool_sandbox_executor import PiToolSandboxExecutor
 from .temporal import connect_temporal_client
@@ -104,7 +103,6 @@ __all__ = [
     "ManagedRuntimeConfig",
     "ManagedToolProfile",
     "ObjectStore",
-    "PiSessionRunner",
     "PiToolSandboxExecutor",
     "PreparedRuntimeDescriptor",
     "PiOpenAIResponsesExecutor",
