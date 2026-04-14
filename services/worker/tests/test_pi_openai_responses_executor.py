@@ -314,6 +314,151 @@ async def test_complete_provider_response_builds_tool_use_events() -> None:
 
 
 @pytest.mark.asyncio
+async def test_complete_provider_response_replays_reasoning_without_status_field() -> (
+    None
+):
+    provider_request = PiPreparedProviderRequest(
+        model_json={
+            "id": "gpt-5.4",
+            "api": "openai-responses",
+            "provider": "openai",
+            "baseUrl": "https://api.openai.com/v1",
+            "reasoning": True,
+            "input": ["text"],
+        },
+        context_json={
+            "systemPrompt": "You are helpful.",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": "create the file",
+                },
+                {
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "type": "thinking",
+                            "thinkingSignature": (
+                                '{"content":null,"encrypted_content":"enc_123",'
+                                '"id":"rs_123","status":null,'
+                                '"summary":[{"text":"Need to create the file.",'
+                                '"type":"summary_text"}],"type":"reasoning"}'
+                            ),
+                        },
+                        {
+                            "type": "toolCall",
+                            "id": "call_123|fc_123",
+                            "name": "bash",
+                            "arguments": {
+                                "command": "cd /workspace && printf hi > hello.py"
+                            },
+                        },
+                    ],
+                },
+                {
+                    "role": "toolResult",
+                    "toolCallId": "call_123|fc_123",
+                    "content": [{"type": "text", "text": "(no output)"}],
+                },
+            ],
+            "tools": [
+                {
+                    "name": "bash",
+                    "description": "Run one shell command",
+                    "parameters": {"type": "object"},
+                }
+            ],
+        },
+        options_json={"reasoning": "medium"},
+    )
+
+    factory = FakeOpenAIClientFactory(
+        response={
+            "id": "resp_789",
+            "status": "completed",
+            "usage": {
+                "input_tokens": 10,
+                "output_tokens": 4,
+                "total_tokens": 14,
+                "input_tokens_details": {"cached_tokens": 0},
+            },
+            "output": [
+                {
+                    "type": "message",
+                    "id": "msg_followup",
+                    "content": [
+                        {
+                            "type": "output_text",
+                            "text": "Created hello.py.",
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    executor = PiOpenAIResponsesExecutor(
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(
+            {"OPENAI_API_KEY": "test-key"}
+        ),
+        client_factory=factory,
+    )
+
+    await executor.complete_provider_response(_build_state(provider_request))
+
+    assert factory.client.responses.calls == [
+        {
+            "model": "gpt-5.4",
+            "input": [
+                {"role": "developer", "content": "You are helpful."},
+                {
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": "create the file"}],
+                },
+                {
+                    "type": "reasoning",
+                    "id": "rs_123",
+                    "encrypted_content": "enc_123",
+                    "summary": [
+                        {"text": "Need to create the file.", "type": "summary_text"}
+                    ],
+                },
+                {
+                    "type": "function_call",
+                    "call_id": "call_123",
+                    "name": "bash",
+                    "arguments": (
+                        '{"command":"cd /workspace && printf hi > hello.py"}'
+                    ),
+                    "id": "fc_123",
+                },
+                {
+                    "type": "function_call_output",
+                    "call_id": "call_123",
+                    "output": "(no output)",
+                },
+            ],
+            "store": False,
+            "tools": [
+                {
+                    "type": "function",
+                    "name": "bash",
+                    "description": "Run one shell command",
+                    "parameters": {"type": "object"},
+                    "strict": False,
+                }
+            ],
+            "reasoning": {
+                "effort": "medium",
+                "summary": "auto",
+            },
+            "include": ["reasoning.encrypted_content"],
+            "extra_headers": None,
+            "timeout": 1800,
+        }
+    ]
+
+
+@pytest.mark.asyncio
 async def test_complete_provider_response_returns_error_event_when_provider_fails() -> (
     None
 ):

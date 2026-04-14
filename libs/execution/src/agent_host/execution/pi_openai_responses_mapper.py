@@ -327,7 +327,9 @@ def _convert_assistant_message(
                 except json.JSONDecodeError:
                     parsed = None
                 if isinstance(parsed, dict):
-                    output.append(parsed)
+                    sanitized = _sanitize_replayed_reasoning_item(parsed)
+                    if sanitized is not None:
+                        output.append(sanitized)
             continue
 
         if block_type == "text":
@@ -441,6 +443,36 @@ def _convert_openai_responses_tools(context_json: dict) -> list[dict[str, object
             }
         )
     return tools
+
+
+def _sanitize_replayed_reasoning_item(
+    item: dict[str, object],
+) -> dict[str, object] | None:
+    """Drop response-only fields before replaying one reasoning item."""
+    if _string_or_none(item.get("type")) != "reasoning":
+        return None
+
+    sanitized: dict[str, object] = {"type": "reasoning"}
+    item_id = _string_or_none(item.get("id"))
+    if item_id is not None:
+        sanitized["id"] = item_id
+
+    encrypted_content = _string_or_none(item.get("encrypted_content"))
+    if encrypted_content is not None:
+        sanitized["encrypted_content"] = encrypted_content
+
+    summary = [
+        summary_item
+        for summary_item in (
+            _coerce_str_dict(summary)
+            for summary in _coerce_dict_list(item.get("summary"))
+        )
+        if summary_item
+    ]
+    if summary:
+        sanitized["summary"] = summary
+
+    return sanitized if len(sanitized) > 1 else None
 
 
 def _render_reasoning_summary(item: dict[str, object]) -> str:
