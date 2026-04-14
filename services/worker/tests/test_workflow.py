@@ -40,13 +40,14 @@ def test_pi_turn_resume_state_type_hints_resolve_in_workflow_module() -> None:
         globalns=workflow_module.__dict__,
     )
 
-    assert hints["pending_tool_execution_requests"] == tuple[
-        PiToolExecutionRequest, ...
-    ]
+    assert (
+        hints["pending_tool_execution_requests"] == tuple[PiToolExecutionRequest, ...]
+    )
     assert hints["pending_provider_request"] == PiPreparedProviderRequest | None
-    assert hints["pending_provider_response_events"] == tuple[
-        PiNormalizedAssistantEvent, ...
-    ]
+    assert (
+        hints["pending_provider_response_events"]
+        == tuple[PiNormalizedAssistantEvent, ...]
+    )
 
 
 def _build_message(message_id: str) -> ClaimedQueuedMessage:
@@ -494,9 +495,7 @@ async def test_session_workflow_runs_llm_activity_when_pi_requests_provider_resp
         if name == CLOSE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
             assert args == (
                 PiSandboxSession(
-                    sandbox_id="sandbox_123",
-                    backend_name="local",
-                    execution_backend_id="execb_123",
+                    session_sandbox_id="ssbx_123",
                 ),
             )
             return None

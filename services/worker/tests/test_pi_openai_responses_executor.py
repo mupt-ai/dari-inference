@@ -48,7 +48,9 @@ class FakeResponsesClient:
         if self._error is not None:
             raise self._error
         if self._response is None:
-            raise AssertionError("FakeResponsesClient was not configured with a response.")
+            raise AssertionError(
+                "FakeResponsesClient was not configured with a response."
+            )
         return self._response
 
 
@@ -60,9 +62,7 @@ class FakeOpenAIClient:
         error: Exception | None = None,
     ) -> None:
         self.responses = FakeResponsesClient(
-            response=(
-                None if response is None else FakeOpenAIResponse(response)
-            ),
+            response=(None if response is None else FakeOpenAIResponse(response)),
             error=error,
         )
         self.close_calls = 0
@@ -106,9 +106,7 @@ def _build_state(
         message_id="msg_123",
         attempt=1,
         host_runtime_state=PiHostRuntimeState(
-            sandbox_id="sandbox_123",
-            sandbox_backend_name="e2b",
-            execution_backend_id="execb_123",
+            session_sandbox_id="ssbx_123",
         ),
         pi_turn_state=PiTurnResumeState(
             pi_loop_state_json={
@@ -308,9 +306,10 @@ async def test_complete_provider_response_builds_tool_use_events() -> None:
         "toolcall_end",
         "done",
     ]
-    assert updated.pi_turn_state.pending_provider_response_events[-1].event_json[
-        "reason"
-    ] == "toolUse"
+    assert (
+        updated.pi_turn_state.pending_provider_response_events[-1].event_json["reason"]
+        == "toolUse"
+    )
 
 
 @pytest.mark.asyncio
@@ -356,9 +355,7 @@ async def test_complete_provider_response_returns_error_event_when_provider_fail
     assert updated.pi_turn_state.pending_provider_response_events[0].event_json == {
         "type": "error",
         "reason": "error",
-        "errorMessage": (
-            "OpenAI Responses request failed with 401: invalid api key"
-        ),
+        "errorMessage": ("OpenAI Responses request failed with 401: invalid api key"),
         "usage": {
             "input": 0,
             "output": 0,
