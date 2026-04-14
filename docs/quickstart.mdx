@@ -1,8 +1,13 @@
 ---
 title: "Quickstart"
-description: "Deploy an agent project, create a session, and send a message through Dari."
+description: "Publish a Pi agent project, create a session, and send a message through Dari."
 icon: "rocket"
 ---
+
+This quickstart covers today's managed deployment path for the Pi harness. You
+publish an agent project with `dari`, then use the control-plane API for
+sessions and messages. The Pi harness runs behind that API and uses sandboxes
+when execution is needed.
 
 This quickstart walks through the core Dari flow:
 
@@ -204,12 +209,12 @@ Example response:
 }
 ```
 
-## 8. Inspect the session filesystem
+## 8. Inspect session state
 
-List a directory:
+Fetch the current session record:
 
 ```bash
-curl "https://api.dari.dev/v1/sessions/sess_123/files?path=/output" \
+curl https://api.dari.dev/v1/sessions/sess_123 \
   -H "Authorization: Bearer $DARI_API_KEY"
 ```
 
@@ -217,19 +222,23 @@ Example response:
 
 ```json
 {
-  "path": "/output",
-  "entries": [
-    {
-      "path": "/output/reply.md",
-      "type": "file",
-      "size_bytes": 3274
-    }
-  ]
+  "id": "sess_123",
+  "agent_id": "agt_123",
+  "version_id": "ver_9",
+  "status": "running",
+  "last_message_id": "msg_123",
+  "last_message_status": "running",
+  "created_at": "2026-03-31T18:40:00Z"
 }
 ```
 
+Use `GET /v1/sessions/{session_id}/messages` and
+`GET /v1/sessions/{session_id}/messages/{message_id}` when you want the
+per-message read model.
+
 ## Next steps
 
+- Read [Deployment Models](/concepts/deployment-models) for the broader control-plane and sandbox model
 - Read [Authentication](/authentication) for the browser-login and org API key model
 - Read [Core Concepts](/concepts/architecture) for the agent, session, and message model
 - Read [Manifest Reference](/manifest) for the full `dari.yml` contract

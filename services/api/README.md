@@ -10,10 +10,15 @@ It owns:
 - API error responses
 - request/response logging
 - request ID propagation
-- future SSE streaming endpoints
+- SSE streaming endpoints
 
 It does **not** own shared business logic, database models, or execution/runtime
 integration. Per [`AGENTS.md`](../../AGENTS.md), those belong in `libs/`.
+
+The harness belongs to the control-plane side of the product model. This
+service should accept requests, validate and persist intent, then start or
+signal background harness work. It should not perform long-running execution or
+sandbox work inline.
 
 ## Scope and boundaries
 
@@ -30,16 +35,24 @@ or signal background work, not perform it inline.
 
 ## Current status
 
-This service now has the first real control-plane publish path wired through the
-shared application layer.
+This service now owns the current public control-plane surface.
 
 - `GET /healthz` is implemented
 - `POST /v1/agents` creates an agent and its initial active version
 - `POST /v1/agents/{agent_id}/versions` publishes a new version
+- `POST /v1/agents/{agent_id}/sessions` creates a session from the active version
+- `GET /v1/sessions/{session_id}` returns the canonical session record
+- `POST /v1/sessions/{session_id}/events` appends session events and wakes background execution
+- `GET /v1/sessions/{session_id}/events` lists persisted session events
+- `GET /v1/sessions/{session_id}/stream` streams session events over SSE
+- `GET /v1/sessions/{session_id}/messages` lists durable messages for a session
+- `GET /v1/sessions/{session_id}/messages/{message_id}` fetches one durable message
+- `GET /v1/sessions/{session_id}/messages/{message_id}/events` streams message events over SSE
 - `POST /v1/files` uploads reusable message assets
 - source bundles posted by the CLI are persisted as source snapshots before
   publish
-- route groups for `sessions` and `messages` still exist as placeholders
+- auth, organization, credential, and execution-backend routes are also mounted
+  under `/v1`
 
 The important boundary has not changed: HTTP handlers stay thin and call shared
 code from `libs/` for persistence and publish behavior.
@@ -160,7 +173,6 @@ Route-group ownership should follow the public URL structure:
 
 - `agents/views.py`
   - `POST /v1/agents`
-  - `GET /v1/agents/{agent_id}`
   - `POST /v1/agents/{agent_id}/versions`
   - `POST /v1/agents/{agent_id}/sessions`
 - `sessions/views.py`
@@ -254,20 +266,20 @@ Do not leak stack traces or raw internal exception data to clients.
 
 ## Auth shape
 
-[`app/dependencies.py`](./app/dependencies.py) currently only scaffolds the
-public auth transport shape:
+[`app/dependencies.py`](./app/dependencies.py) wires the public auth transport
+shape and resolves it into shared auth contexts:
 
 ```http
 Authorization: Bearer <api-key>
 ```
 
-Current helper behavior:
+Current behavior:
 
 - `get_bearer_token()` extracts the bearer token if present
-- `require_bearer_token()` returns `401` if it is missing
-
-This is not the full auth system yet. Real API-key verification and resource
-authorization should be added as higher-level dependencies later.
+- public resource routes resolve organization API keys through shared
+  organization services
+- user-management routes resolve browser-backed user sessions separately
+- missing or invalid credentials return stable `401` responses
 
 ## Local development
 

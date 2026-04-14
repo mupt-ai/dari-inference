@@ -6,6 +6,9 @@ description: "Create a session for an agent"
 
 Creates a durable session for an agent. The session uses the agent version that is active when the session is created.
 
+The harness runs behind the control plane when messages are later appended to
+this session.
+
 ## Path Parameters
 
 <ParamField path="agent_id" type="string" required>
@@ -34,6 +37,10 @@ Creates a durable session for an agent. The session uses the agent version that 
 
 <ResponseField name="version_id" type="string">
   Agent version used by this session.
+</ResponseField>
+
+<ResponseField name="status" type="string">
+  Current session lifecycle state, such as `idle` or `running`.
 </ResponseField>
 
 <ResponseField name="last_message_id" type="string">

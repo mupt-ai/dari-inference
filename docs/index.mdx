@@ -1,44 +1,47 @@
 ---
 title: "Introduction"
-description: "Publish an agent project to Dari and operate it through durable sessions."
+description: "Use Dari's control-plane API to publish and operate agents through durable sessions."
 icon: "flag-checkered"
 ---
 
-Dari is a hosted durable execution platform for long-running agents. Use the
-`dari` CLI to publish an agent project, then interact with it through a stable
-API for sessions, messages, and files.
+Dari is a control plane for durable agent APIs. Today, you use the `dari` CLI
+to publish a Pi agent project, then interact with it through a stable API for
+sessions, messages, and files.
+
+The Pi harness is part of the control plane. When it needs actual runtime
+execution, Dari uses a sandbox behind the scenes.
 
 ## What Dari gives you
 
 <CardGroup cols={2}>
   <Card title="Published agents">
-    Each publish creates a new agent version behind the same stable agent URL.
+    Each publish creates a new agent version behind the same stable control-plane agent URL.
   </Card>
   <Card title="Durable sessions">
     Sessions outlive individual requests and remain addressable by the same `session_id`.
   </Card>
-  <Card title="Managed execution">
-    Dari runs your published agent and tracks message progress, outputs, and retries.
+  <Card title="Control-plane harness">
+    The current Pi harness drives session and message behavior behind the public API.
   </Card>
-  <Card title="Managed runtime concerns">
-    Secrets, logs, retries, and session filesystem access are handled by the platform.
+  <Card title="Sandbox-backed execution">
+    When the harness needs execution, Dari uses a sandbox as the runtime environment.
   </Card>
 </CardGroup>
 
-## Runtime support
+## Harness support
 
 Dari agent projects currently set `harness: pi`. Custom tools can use
 `runtime: typescript` or `runtime: python` in `tools/<name>/tool.yml`.
 
-The public API is provider-neutral. You publish an agent project, create
-sessions, and send typed message parts without switching to provider-specific
-public endpoints.
+The public API is exposed by the control plane and is intended to stay stable
+as Dari adds more harnesses and deployment models. Read
+[Deployment Models](/concepts/deployment-models) for the broader product view.
 
 ## Core resources
 
 <CardGroup cols={2}>
   <Card title="Agents">
-    Hosted agents with one stable URL and multiple published versions.
+    Control-plane agents with one stable URL and multiple published versions.
   </Card>
   <Card title="Sessions">
     Durable conversations or tasks created from an agent version.
@@ -47,7 +50,7 @@ public endpoints.
     Multimodal user inputs appended to a session and executed durably.
   </Card>
   <Card title="Files">
-    Uploaded assets and session workspace files that can be referenced and browsed by path.
+    Uploaded assets and related file state carried through session execution.
   </Card>
 </CardGroup>
 
@@ -59,7 +62,8 @@ public endpoints.
 4. The platform publishes a new agent version.
 5. Create a session from the agent's stable URL.
 6. Send text, file, and image inputs into that session.
-7. For async work, poll the message record or attach to its event stream, then inspect logs and browse session files.
+7. For async work, the control-plane harness coordinates the run and uses a sandbox when execution is needed.
+8. Poll the message record or attach to the event stream to inspect status, logs, and outputs.
 
 ## Choose a path
 
@@ -68,7 +72,10 @@ public endpoints.
     Publish your first agent, create a session, and send a message.
   </Card>
   <Card title="Core Concepts" icon="building" href="/concepts/architecture">
-    Learn how agents, sessions, messages, and files fit together.
+    Learn how the control plane, harness, sessions, messages, and files fit together.
+  </Card>
+  <Card title="Deployment Models" icon="boxes-stacked" href="/concepts/deployment-models">
+    See how managed deployment and sandbox-backed execution fit behind one API.
   </Card>
   <Card title="Authentication" icon="key" href="/authentication">
     Learn how to authenticate requests to `api.dari.dev`.

@@ -1,12 +1,17 @@
 # Dari
 
-Dari is a hosted durable execution platform for long-running agents.
+Dari is a control plane for durable agent APIs.
 
-You point the `dari` CLI at an agent project, publish it once, and get:
+Today, the primary shipped path is a managed deployment flow for long-running
+Pi agents: you point the `dari` CLI at an agent project, publish it once, and
+get:
 
-- A stable agent URL for creating and resuming sessions
+- A stable control-plane agent URL for creating and resuming sessions
 - Durable session state for long-running conversations and tasks
-- Managed secrets, logs, filesystem access, and retries
+- Managed publishing, auth, logs, and retries around harness-driven execution
+
+The Pi harness is part of the control plane. When the harness needs actual
+runtime execution, it uses a sandbox behind the scenes.
 
 Agent projects currently use `harness: pi`. Custom tools can declare
 `runtime: typescript` or `runtime: python` in `tools/<name>/tool.yml`.
@@ -22,20 +27,20 @@ current supported publish flow.
 1. Add `dari.yml` at the repo root.
 2. Run `dari deploy` from a local checkout or CI workspace.
 3. The CLI uploads a source snapshot and normalized manifest payload.
-4. The platform publishes a new agent version.
+4. The control plane publishes a new agent version.
 5. Clients create a session from the agent's stable URL.
 6. Clients send text, file, and image inputs into that session.
-7. Dari processes the request and tracks its status.
-8. Outputs and logs are attached to the session and its messages.
+7. The control-plane harness coordinates the run and uses a sandbox when execution is needed.
+8. Outputs, logs, and status are attached to the session and its messages.
 
 ## Core resources
 
 Dari exposes four main public resources:
 
-- `Agent`: a hosted agent with a stable URL and versioned releases
+- `Agent`: a control-plane agent with a stable URL and versioned releases
 - `Session`: a durable conversation or task instance created from an agent
 - `Message`: one multimodal input appended to a session
-- `File`: an uploaded asset or session workspace file
+- `File`: an uploaded asset used by session and message flows
 
 Sessions use the agent version that was active when the session was created. Publishing a new version affects future sessions, not the ones already in progress.
 
@@ -206,10 +211,9 @@ Dari manages runtime concerns that normally require extra infrastructure:
 
 - Secrets are stored in the platform and injected at execution time
 - Logs are attached to session activity for inspection and debugging
-- Clients can browse the session filesystem by path
-- Files written by the runtime remain available in the session workspace over time
+- The harness executes against a session workspace in the sandbox environment
+- Files written by the runtime can remain attached to the session lifecycle over time
 - Optional bucket-backed workspace mounts can expose a customer-approved GCS or S3 session prefix inside the session workspace
-- The session workspace is the canonical place to inspect generated files
 - Custom tool retry policy is declared in `tools/<name>/tool.yml` and applied by the platform
 
 Declare secret names in `dari.yml` and upload their values separately through
@@ -218,8 +222,9 @@ the CLI or management API. The manifest never carries secret values.
 ## Repository
 
 This repository is the planning and implementation home for the Dari platform.
-It contains the service code (`services/api` and `services/worker`), shared
-libraries under `libs/`, and the Terraform configuration under
+It contains the control-plane and worker service code (`services/api` and
+`services/worker`), shared libraries under `libs/`, and the Terraform
+configuration under
 [`terraform/`](terraform/). The public `dari` CLI is maintained separately in
 [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli). Planning and
 implementation tracking live in Linear.

@@ -1,6 +1,6 @@
 ---
 title: "Filesystem"
-description: "How the session workspace, uploads, and path browsing work in Dari."
+description: "How the session workspace and uploads fit into Dari's execution model."
 icon: "folder"
 ---
 
@@ -11,15 +11,16 @@ Think of the session workspace as the durable file surface for a conversation or
 Clients can:
 
 - Upload reusable assets before sending a message
-- Browse files by path
-- Inspect the files the runtime created over time
+- Let execution read and write session-scoped files over time
+- Inspect file-related results through the surrounding session and message lifecycle
 
 ## Why the model is session-first
 
-The platform keeps the file contract simple by exposing:
+The platform keeps the file contract simple by tying file state to the session:
 
-- Session filesystem paths
-- File metadata
+- uploaded file references
+- session-scoped workspace behavior
+- file metadata when relevant
 
 instead of a separate artifact system.
 
@@ -28,7 +29,7 @@ instead of a separate artifact system.
 1. Upload a file with `POST /v1/files`
 2. Reference it from a message part by `file_id`
 3. Let the runtime read or create workspace files
-4. Browse the resulting workspace with `GET /v1/sessions/{session_id}/files`
+4. Follow the surrounding session or message state as execution completes
 
 ## Bucket-backed workspaces
 
@@ -38,4 +39,6 @@ Read [Storage Overview](/connect-storage) for the production access model and cl
 
 ## File changes
 
-File writes are reflected in the session workspace directly. Clients should treat the session filesystem as the source of truth and inspect paths in the workspace rather than relying on per-message file diffs.
+File writes are reflected in the session workspace over the lifetime of the
+session. Clients should treat the surrounding session and message state as the
+public control-plane view rather than relying on per-message file diffs.
