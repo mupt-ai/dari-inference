@@ -108,11 +108,9 @@ class PiSessionRunner:
     async def initialize_execution(
         self,
         prepared: PreparedSessionExecution,
-        sandbox_session: PiSandboxSession | None = None,
         session_file_text: str | None = None,
     ) -> PiSessionBoundaryResult:
         """Create or resume one sandbox and seed the Pi loop state."""
-        del sandbox_session
         manifest_sdk = prepared.manifest_json.get(
             "harness"
         ) or prepared.manifest_json.get("sdk")
@@ -199,7 +197,6 @@ class PiSessionRunner:
         sandbox_acquisition = await self._connect_or_recreate_sandbox(
             state,
             runtime_environment=runtime_environment,
-            session_file_text=session_file_text,
         )
         sandbox = sandbox_acquisition.sandbox
         if sandbox_acquisition.provisioned:
@@ -301,7 +298,6 @@ class PiSessionRunner:
         sandbox_acquisition = await self._connect_or_recreate_sandbox(
             state,
             runtime_environment=runtime_environment,
-            session_file_text=session_file_text,
         )
         sandbox = sandbox_acquisition.sandbox
         if sandbox_acquisition.provisioned:
@@ -501,9 +497,7 @@ class PiSessionRunner:
         state: PiSessionExecutionState,
         *,
         runtime_environment: dict[str, str],
-        session_file_text: str | None,
     ) -> SessionSandboxAcquireResult:
-        del session_file_text
         if state.host_runtime_state.session_sandbox_id is None:
             raise RuntimeError(
                 "Pi host runtime state did not contain session_sandbox_id."

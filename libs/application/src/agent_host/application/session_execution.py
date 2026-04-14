@@ -102,7 +102,6 @@ class SessionExecutionService:
                 version_id=version.id,
                 manifest_json=deepcopy(version.manifest_json),
                 message_parts=deepcopy(message.parts),
-                message_metadata=deepcopy(message.message_metadata),
                 version_runtime_metadata_json=deepcopy(version.runtime_metadata_json),
                 execution_backend_id=version.execution_backend_id,
                 session_sandbox_id=(

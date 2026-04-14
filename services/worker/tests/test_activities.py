@@ -64,10 +64,9 @@ class FakePiSessionRunner:
     async def initialize_execution(  # noqa: ANN001
         self,
         prepared,
-        sandbox_session=None,
         session_file_text=None,
     ):
-        self.initialize_calls.append((prepared, sandbox_session, session_file_text))
+        self.initialize_calls.append((prepared, session_file_text))
         return FakeBoundaryResult(
             state=_build_state(next_command_type="prepare_prompt"),
             session_file_text=_SESSION_FILE_TEXT,
@@ -397,7 +396,6 @@ async def test_prepare_session_execution_returns_pinned_version_refs(
     assert prepared.version_id == seeded["version_id"]
     assert prepared.manifest_json == {"harness": "pi", "sdk": "pi"}
     assert prepared.message_parts == [{"type": "text", "text": "message 1"}]
-    assert prepared.message_metadata == {"message_index": 1}
     assert prepared.version_runtime_metadata_json == {
         "prepared_ref": "e2b-template-123"
     }
@@ -462,7 +460,7 @@ async def test_initialize_pi_session_execution_delegates_to_runner(
 
     state = await activities.initialize_pi_session_execution(prepared)
 
-    assert fake_runner.initialize_calls == [(prepared, None, None)]
+    assert fake_runner.initialize_calls == [(prepared, None)]
     assert state.pi_turn_state.pi_next_command_json == {"type": "prepare_prompt"}
 
     async with session_factory() as session:
@@ -517,7 +515,7 @@ async def test_initialize_pi_session_execution_restores_existing_runtime_state(
 
     await activities.initialize_pi_session_execution(prepared)
 
-    assert fake_runner.initialize_calls == [(prepared, None, _SESSION_FILE_TEXT)]
+    assert fake_runner.initialize_calls == [(prepared, _SESSION_FILE_TEXT)]
 
 
 @pytest.mark.asyncio

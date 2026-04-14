@@ -65,7 +65,6 @@ def _build_prepared(message_id: str) -> PreparedSessionExecution:
         version_id="ver_123",
         manifest_json={"harness": "pi", "sdk": "pi"},
         message_parts=[{"type": "text", "text": "Hello"}],
-        message_metadata={"ticket_id": "T-1"},
         version_runtime_metadata_json={"image": "gcr.io/dari/agent@sha256:123"},
         execution_backend_id="execb_123",
     )
@@ -146,7 +145,7 @@ async def test_session_workflow_drains_messages_after_wake_signal() -> None:
             assert kwargs["result_type"] is PreparedSessionExecution
             return prepared
         if name == INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
-            assert kwargs["args"] == [prepared, None]
+            assert kwargs["args"] == [prepared]
             assert kwargs["result_type"] is PiSessionExecutionState
             return initialized
         if name == RUN_PI_STEP_ACTIVITY_NAME:
@@ -239,7 +238,7 @@ async def test_session_workflow_drains_messages_when_signal_arrives_before_run()
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
             return prepared
         if name == INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
-            assert kwargs["args"] == [prepared, None]
+            assert kwargs["args"] == [prepared]
             return initialized
         if name == RUN_PI_STEP_ACTIVITY_NAME:
             assert args == (initialized,)
@@ -339,7 +338,7 @@ async def test_session_workflow_runs_tool_activity_when_pi_requests_tool_result(
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
             return prepared
         if name == INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
-            assert kwargs["args"] == [prepared, None]
+            assert kwargs["args"] == [prepared]
             return initialized
         if name == RUN_PI_STEP_ACTIVITY_NAME:
             step_calls += 1
@@ -480,7 +479,7 @@ async def test_session_workflow_runs_llm_activity_when_pi_requests_provider_resp
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
             return prepared
         if name == INITIALIZE_PI_SESSION_EXECUTION_ACTIVITY_NAME:
-            assert kwargs["args"] == [prepared, None]
+            assert kwargs["args"] == [prepared]
             return initialized
         if name == RUN_PI_STEP_ACTIVITY_NAME:
             step_calls += 1
@@ -585,14 +584,7 @@ async def test_session_workflow_redrains_when_wake_arrives_during_drain() -> Non
                 if kwargs["args"][0].message_id == first_message.message_id
                 else second_prepared
             )
-            expected_sandbox = (
-                None
-                if expected_prepared is first_prepared
-                else PiSandboxSession(
-                    session_sandbox_id="ssbx_123",
-                )
-            )
-            assert kwargs["args"] == [expected_prepared, expected_sandbox]
+            assert kwargs["args"] == [expected_prepared]
             return initialized
         if name == RUN_PI_STEP_ACTIVITY_NAME:
             run_calls += 1

@@ -194,7 +194,6 @@ def _build_prepared() -> PreparedSessionExecution:
         version_id="ver_123",
         manifest_json={"sdk": "pi", "entrypoint": "src/agent.ts:agent"},
         message_parts=[{"type": "text", "text": "Hello from Dari"}],
-        message_metadata={"ticket_id": "T-1042"},
         version_runtime_metadata_json=None,
         execution_backend_id="execb_123",
     )
@@ -711,7 +710,6 @@ async def test_pi_session_runner_materializes_managed_resources() -> None:
         version_id=prepared.version_id,
         manifest_json=prepared.manifest_json,
         message_parts=prepared.message_parts,
-        message_metadata=prepared.message_metadata,
         version_runtime_metadata_json={
             "agent_host": {
                 "execution_backend": "sandbox",
@@ -775,7 +773,6 @@ async def test_pi_session_runner_rejects_worker_only_execution_backend() -> None
         version_id=prepared.version_id,
         manifest_json=prepared.manifest_json,
         message_parts=prepared.message_parts,
-        message_metadata=prepared.message_metadata,
         version_runtime_metadata_json={
             "agent_host": {
                 "execution_backend": "worker",
