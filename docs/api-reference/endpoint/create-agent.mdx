@@ -1,11 +1,13 @@
 ---
 title: "Create Agent"
 api: "POST https://api.dari.dev/v1/agents"
-description: "Create an agent from an uploaded source snapshot"
+description: "Create an agent and its initial active version from an uploaded source snapshot"
 ---
 
 Creates an agent from your uploaded source snapshot and normalized manifest, and
 makes it available through a stable agent URL.
+
+Today, this is the first control-plane step in the managed Pi deployment path.
 
 ## Headers
 
@@ -39,23 +41,23 @@ makes it available through a stable agent URL.
 ## Response Fields
 
 <ResponseField name="id" type="string">
-  Agent ID. This value is returned as `id`.
+  Agent ID.
 </ResponseField>
 
-<ResponseField name="name" type="string">
-  Agent name.
+<ResponseField name="agent_id" type="string">
+  Agent ID, repeated for compatibility with agent-scoped response shapes.
 </ResponseField>
 
 <ResponseField name="agent_url" type="string">
   Stable URL for this agent.
 </ResponseField>
 
-<ResponseField name="active_version_id" type="string">
-  Currently active agent version.
+<ResponseField name="version_id" type="string">
+  Initial agent version ID created by this publish.
 </ResponseField>
 
-<ResponseField name="created_at" type="string">
-  ISO 8601 creation timestamp.
+<ResponseField name="active_version_id" type="string">
+  Currently active agent version.
 </ResponseField>
 
 <RequestExample>
@@ -103,10 +105,10 @@ curl -X POST https://api.dari.dev/v1/agents \
 ```json 201 Created
 {
   "id": "agt_123",
-  "name": "support-agent",
+  "agent_id": "agt_123",
+  "version_id": "ver_9",
   "agent_url": "https://api.dari.dev/v1/agents/agt_123",
-  "active_version_id": "ver_9",
-  "created_at": "2026-03-31T18:20:00Z"
+  "active_version_id": "ver_9"
 }
 ```
 </ResponseExample>

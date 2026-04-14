@@ -1,6 +1,6 @@
 ---
 title: "Authentication"
-description: "Use browser login in the CLI for org management and org API keys for public API calls."
+description: "Use browser login in the CLI for org management and org API keys for the Dari control-plane API."
 icon: "key"
 ---
 
@@ -49,6 +49,9 @@ dari api-keys create --name github-actions
 Store the returned `api_key` outside source control. Dari only returns the
 plaintext key once.
 
+The same org API key model applies regardless of which harness or sandbox
+configuration is operating behind the control plane.
+
 ## Header format
 
 Public `/v1` API routes expect an org API key in the `Authorization` header:
@@ -60,7 +63,7 @@ Authorization: Bearer $DARI_API_KEY
 Example request:
 
 ```bash
-curl https://api.dari.dev/v1/agents/agt_123 \
+curl https://api.dari.dev/v1/sessions/sess_123 \
   -H "Authorization: Bearer $DARI_API_KEY"
 ```
 

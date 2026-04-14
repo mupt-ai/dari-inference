@@ -29,13 +29,20 @@
             "group": "Core Concepts",
             "pages": [
               "concepts/architecture",
+              "concepts/agents",
               "concepts/sessions",
               "concepts/messages",
               "concepts/filesystem"
             ]
           },
           {
-            "group": "Deploying Agents",
+            "group": "Architecture",
+            "pages": [
+              "concepts/deployment-models"
+            ]
+          },
+          {
+            "group": "Managed Deployment",
             "pages": [
               "manifest",
               "agents",
@@ -65,7 +72,6 @@
             "group": "Agents",
             "pages": [
               "api-reference/endpoint/create-agent",
-              "api-reference/endpoint/get-agent",
               "api-reference/endpoint/publish-agent-version"
             ]
           },
@@ -90,8 +96,7 @@
           {
             "group": "Files",
             "pages": [
-              "api-reference/endpoint/upload-file",
-              "api-reference/endpoint/list-session-files"
+              "api-reference/endpoint/upload-file"
             ]
           }
         ]

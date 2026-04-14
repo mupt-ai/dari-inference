@@ -1,5 +1,12 @@
 # Worker Build Modes
 
+`services/worker` runs the current control-plane harness implementation for
+Dari. Today, that means the Pi harness, which coordinates session and message
+work and uses sandboxes when execution is needed.
+
+This README covers the current worker build modes for that Pi-backed
+implementation.
+
 The default worker build path installs the published `@mupt-ai/pi-coding-agent`
 package from GitHub Packages. It now uses a BuildKit secret instead of a
 `NODE_AUTH_TOKEN` build arg in both local Docker Compose and CI.

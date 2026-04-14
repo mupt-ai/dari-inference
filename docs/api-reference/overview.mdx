@@ -4,7 +4,11 @@ description: "How authentication, session events, message read models, and event
 icon: "brackets-curly"
 ---
 
-Use the Dari API to create agents, start durable sessions, submit session events, and inspect durable message state.
+Use the Dari API to create agents, start durable sessions, submit session
+events, and inspect durable state.
+
+This is the control-plane API. Harnesses implement behavior behind it, and
+sandboxes are only used when runtime execution is needed.
 
 ## Base URL
 
@@ -30,7 +34,7 @@ Auth. Read [Authentication](/authentication) for the full auth guide.
 
 <CardGroup cols={2}>
   <Card title="Agents" icon="box">
-    Hosted agent definitions with a stable URL and version history.
+    Control-plane agent definitions with a stable URL and version history.
   </Card>
   <Card title="Sessions" icon="play">
     Durable conversations or tasks pinned to the agent version active at creation time.
@@ -39,9 +43,20 @@ Auth. Read [Authentication](/authentication) for the full auth guide.
     Per-turn inputs and outputs for a session.
   </Card>
   <Card title="Files" icon="folder">
-    Uploaded assets and session workspace files.
+    Uploaded assets used by session and message flows.
   </Card>
 </CardGroup>
+
+## Control-plane contract
+
+The public API stays at the control-plane layer:
+
+- clients create agents, sessions, and messages through `/v1`
+- the harness drives session and message behavior behind that API
+- sandboxes are an execution detail, not a separate public API surface
+
+Today, the current public harness is `pi`. Read
+[Deployment Models](/concepts/deployment-models) for the broader product view.
 
 ## Submit work
 
@@ -63,12 +78,12 @@ After event submission, clients can observe execution in two standard ways:
 
 ## Common flow
 
-1. Create or publish an agent.
+1. Use today's managed deployment flow to create or publish an agent.
 2. Create a session from that agent.
 3. Upload any files you want to reference in a message.
 4. Submit a `user.message` event to the session.
 5. Follow the session event log or fetch the derived message resource.
-6. Inspect session files as needed.
+6. Inspect session and message state as work completes.
 
 ## Start with these endpoints
 
@@ -82,4 +97,3 @@ After event submission, clients can observe execution in two standard ways:
 - [Get Message](/api-reference/endpoint/get-message)
 - [Stream Message Events](/api-reference/endpoint/stream-message-events)
 - [Upload File](/api-reference/endpoint/upload-file)
-- [List Session Files](/api-reference/endpoint/list-session-files)

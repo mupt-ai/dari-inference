@@ -4,12 +4,15 @@ description: "Define a publishable agent project with `dari.yml`."
 icon: "file-code"
 ---
 
-Every publishable agent project declares its root contract in a repo-root
-manifest named `dari.yml`.
+Every publishable agent project in today's managed deployment path declares its
+root contract in a repo-root manifest named `dari.yml`.
 
-`harness` selects the runtime family for the agent project. The project root
-declares instructions, the Docker build recipe, and any execution-policy
+`harness` selects the control-plane harness for the agent project. The project
+root declares instructions, the Docker build recipe, and any execution-policy
 overrides for custom tools discovered under `tools/*`.
+
+Read [Deployment Models](/concepts/deployment-models) for the broader product
+model. This page stays focused on the current manifest contract.
 
 ## Example
 
@@ -49,7 +52,7 @@ The project root must also contain `Dockerfile`. Every immediate
 | Field | Description |
 | --- | --- |
 | `name` | Human-readable agent name |
-| `harness` | Harness selection. Supported value is `pi` |
+| `harness` | Harness selection. Current supported value is `pi` |
 | `instructions.system` | Repo-relative path to the system prompt file |
 | `runtime.dockerfile` | Must be exactly `Dockerfile` |
 
@@ -66,8 +69,12 @@ The project root must also contain `Dockerfile`. Every immediate
 
 ### `harness`
 
-`harness` selects the runtime family for the agent project. Dari currently
-supports only `pi` as the public harness value.
+`harness` selects the control-plane harness for the agent project. Dari
+currently supports only `pi` as the public harness value.
+
+In the current managed path, Pi is the harness that coordinates session and
+message behavior. When it needs actual execution, it uses sandboxes behind the
+scenes.
 
 ### `tools`
 
@@ -99,8 +106,8 @@ timeout_seconds: 20
 ### `runtime`
 
 `runtime` currently contains only `dockerfile`, and it must be exactly
-`Dockerfile`. The Dockerfile defines the build-time environment for the agent
-project.
+`Dockerfile`. The Dockerfile defines the build-time environment for the current
+managed publish path.
 
 ### `secrets`
 
@@ -116,4 +123,5 @@ Use `env` for non-secret runtime configuration that should be available to the r
 - Put only agent-project-level configuration in the root manifest
 - Keep executable metadata in `tools/<name>/tool.yml`
 - Treat `secrets` as references to platform-managed values
+- Treat `harness` as the control-plane behavior selection
 - Publish a new version for source changes instead of mutating a running session

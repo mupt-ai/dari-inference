@@ -1,11 +1,15 @@
 ---
 title: "Agents and Versions"
-description: "How publishing, agent versions, stable URLs, and CI publishing work in Dari."
+description: "How managed publishing, agent versions, and stable URLs work in Dari."
 icon: "box"
 ---
 
-An agent is the hosted resource created from your agent project. This page
-explains how publishing, versioning, and stable agent URLs work in Dari.
+An agent is a control-plane resource created from your agent project. Today,
+the public agent flow is the managed deployment path: publish source, create a
+versioned agent, and then create durable sessions from that agent.
+
+Read [Deployment Models](/concepts/deployment-models) for the broader model
+beyond today's managed publish flow.
 
 Each agent has:
 
@@ -15,7 +19,7 @@ Each agent has:
 
 ## Publish flow
 
-Publishing is CLI-first:
+Publishing is CLI-first in the current managed deployment path:
 
 1. Run `dari deploy` from a local checkout or CI workspace
 2. The CLI uploads a source snapshot and normalized manifest payload
@@ -28,6 +32,7 @@ Each publish is driven by:
 
 - The uploaded source snapshot
 - The repo-root `dari.yml` manifest
+- The selected control-plane harness
 - Platform-managed auth and runtime configuration
 
 Read [Manifest Reference](/manifest) for the agent project contract.
@@ -68,11 +73,13 @@ Read [CI Publishing](/ci-publishing) for the GitHub Actions example.
 
 ## Related API endpoints
 
-The HTTP API exposes agent resources under `/agents`:
+The current public agent-scoped routes are:
 
 - `POST https://api.dari.dev/v1/agents`
-- `GET https://api.dari.dev/v1/agents/{agent_id}`
 - `POST https://api.dari.dev/v1/agents/{agent_id}/versions`
 - `POST https://api.dari.dev/v1/agents/{agent_id}/sessions`
 
-Read [Create Agent](/api-reference/endpoint/create-agent), [Get Agent](/api-reference/endpoint/get-agent), and [Publish New Version](/api-reference/endpoint/publish-agent-version) for the endpoint-level reference.
+Read [Create Agent](/api-reference/endpoint/create-agent),
+[Publish New Version](/api-reference/endpoint/publish-agent-version), and
+[Create Session](/api-reference/endpoint/create-session) for the endpoint-level
+reference.

@@ -62,7 +62,10 @@ Completed messages can expose:
 - Structured output in `output`
 - Start and completion timestamps
 
-Use the message record when you need per-turn execution details. Use the session record when you only need the latest session state. Treat the session filesystem as the canonical file surface.
+Use the message record when you need per-turn execution details. Use the
+session record when you only need the latest session state. Treat file state as
+part of the broader session lifecycle rather than as a separate per-message
+artifact system.
 
 ## Related endpoints
 
