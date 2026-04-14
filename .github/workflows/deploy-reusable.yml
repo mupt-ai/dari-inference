@@ -146,7 +146,7 @@ jobs:
 
       - name: Terraform init
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform init
+        run: bash "${GITHUB_WORKSPACE}/scripts/terraform_init_with_retry.sh"
 
       - name: Preserve current runtime images
         working-directory: ${{ env.TF_WORKING_DIR }}
@@ -219,7 +219,7 @@ jobs:
 
       - name: Terraform init
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform init
+        run: bash "${GITHUB_WORKSPACE}/scripts/terraform_init_with_retry.sh"
 
       - name: Preserve current runtime images
         working-directory: ${{ env.TF_WORKING_DIR }}
@@ -377,7 +377,7 @@ jobs:
 
       - name: Terraform init
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform init
+        run: bash "${GITHUB_WORKSPACE}/scripts/terraform_init_with_retry.sh"
 
       - name: Resolve API base URL
         working-directory: ${{ env.TF_WORKING_DIR }}

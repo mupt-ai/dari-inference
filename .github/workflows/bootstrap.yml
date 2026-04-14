@@ -53,7 +53,7 @@ jobs:
 
       - name: Terraform init
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform init
+        run: bash "${GITHUB_WORKSPACE}/scripts/terraform_init_with_retry.sh"
 
       - name: Terraform validate
         working-directory: ${{ env.TF_WORKING_DIR }}
