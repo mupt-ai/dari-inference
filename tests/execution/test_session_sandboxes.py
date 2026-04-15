@@ -358,7 +358,7 @@ async def test_acquire_for_prepared_execution_uses_manifest_sandbox_when_backend
         ResolvedExecutionBackend(
             id="execb_unused",
             provider=ExecutionBackendProvider.E2B,
-            config=E2BExecutionBackendConfig(api_key="test-key"),
+            config=ResolvedE2BExecutionBackendConfig(api_key="test-key"),
         )
     )
     manager = _build_manager(
