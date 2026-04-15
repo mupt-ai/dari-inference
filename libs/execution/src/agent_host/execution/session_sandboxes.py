@@ -11,7 +11,11 @@ from typing import Any, Protocol
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from agent_host.contracts import E2BExecutionBackendConfig, PiToolExecutionContext
+from agent_host.contracts import (
+    E2BExecutionBackendConfig,
+    PiToolExecutionContext,
+    PreparedSessionExecution,
+)
 from agent_host.db import (
     PreparedRuntimeRef,
     SessionSandbox,
@@ -313,6 +317,18 @@ class SessionSandboxManager:
             session_sandbox_id=session_sandbox_id,
             sandbox=sandbox,
             provisioned=True,
+        )
+
+    async def acquire_for_prepared_execution(
+        self,
+        prepared: PreparedSessionExecution,
+        *,
+        runtime_environment: dict[str, str],
+    ) -> SessionSandboxAcquireResult:
+        """Backward-compatible wrapper for older prepared-execution callers."""
+        return await self.acquire_for_tool_execution(
+            prepared.as_tool_execution_context(),
+            runtime_environment=runtime_environment,
         )
 
     async def acquire_existing_session_sandbox(
