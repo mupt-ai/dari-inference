@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import dataclass
 import logging
 from typing import Any
 
@@ -44,6 +45,8 @@ from agent_host.execution.prepared_runtimes import (
     PreparedRuntimeBuildResult,
     PreparedRuntimeBuilder,
     PreparedRuntimeCleanupRequest,
+    clear_manifest_sandbox_prepared_runtime_metadata,
+    merge_manifest_sandbox_prepared_runtime_metadata,
 )
 
 from .bundle_inspection import LoadedBundle, load_bundle_details_from_archive_bytes
@@ -64,6 +67,12 @@ from .errors import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class _ValidatedSnapshotBundle:
+    bundle: LoadedBundle
+    archive_bytes: bytes
 
 
 class AgentPublishingService:
@@ -94,9 +103,10 @@ class AgentPublishingService:
         snapshot = await self._require_ready_snapshot(
             session, request.source_snapshot_id, principal_id=principal_id
         )
-        bundle = await self._validate_manifest_against_snapshot(
+        validated_bundle = await self._validate_manifest_against_snapshot(
             snapshot, request.manifest
         )
+        bundle = validated_bundle.bundle
         execution_backend_id = await self._validate_execution_backend_selection(
             session,
             principal_id=principal_id,
@@ -104,32 +114,49 @@ class AgentPublishingService:
             runtime_metadata=request.runtime_metadata,
             execution_backend_id=request.execution_backend_id,
         )
-        runtime_metadata = _merge_manifest_system_prompt(
-            request.runtime_metadata,
-            system_prompt=bundle.system_prompt,
-        )
         agent_id = generate_prefixed_id("agt")
         version_id = generate_prefixed_id("ver")
         snapshot_id = snapshot.id
+        snapshot_bucket = snapshot.bucket
         snapshot_object_key = snapshot.object_key
+        snapshot_archive_sha256 = snapshot.archive_sha256
         source_metadata = self._build_source_metadata(snapshot)
         manifest_json = request.manifest.to_dict()
-        runtime_image_request = RuntimeImageBuildRequest(
-            version_id=version_id,
-            source_snapshot_id=snapshot.id,
-            source_bucket=snapshot.bucket,
-            source_object_key=snapshot.object_key,
-            source_archive_sha256=snapshot.archive_sha256,
-            dockerfile_path=request.manifest.runtime.dockerfile,
-        )
         await session.rollback()
-        runtime_image = await self._build_runtime_image(runtime_image_request)
+        runtime_image: RuntimeImageBuildResult | None = None
         prepared_runtime: PreparedRuntimeBuildResult | None = None
         try:
-            prepared_runtime = await self._maybe_build_prepared_runtime(
-                runtime_image=runtime_image,
-                version_id=version_id,
-                execution_backend_id=execution_backend_id,
+            if request.manifest.sandbox is not None:
+                prepared_runtime = await self._build_prepared_runtime(
+                    PreparedRuntimeBuildRequest(
+                        version_id=version_id,
+                        source_archive_bytes=validated_bundle.archive_bytes,
+                        dockerfile_path=request.manifest.runtime.dockerfile,
+                        provider=request.manifest.sandbox.provider,
+                        provider_api_key=request.manifest.sandbox.provider_api_key,
+                    )
+                )
+            else:
+                runtime_image = await self._build_runtime_image(
+                    RuntimeImageBuildRequest(
+                        version_id=version_id,
+                        source_snapshot_id=snapshot_id,
+                        source_bucket=snapshot_bucket,
+                        source_object_key=snapshot_object_key,
+                        source_archive_sha256=snapshot_archive_sha256,
+                        dockerfile_path=request.manifest.runtime.dockerfile,
+                    )
+                )
+                prepared_runtime = await self._maybe_build_prepared_runtime(
+                    runtime_image=runtime_image,
+                    version_id=version_id,
+                    execution_backend_id=execution_backend_id,
+                )
+            runtime_metadata = _finalize_runtime_metadata(
+                request.runtime_metadata,
+                manifest=request.manifest,
+                system_prompt=bundle.system_prompt,
+                prepared_runtime=prepared_runtime,
             )
 
             agent = Agent(
@@ -145,15 +172,23 @@ class AgentPublishingService:
                 source_bundle_key=snapshot_object_key,
                 source_metadata=source_metadata,
                 runtime_metadata_json=runtime_metadata,
-                runtime_image_ref=runtime_image.runtime_image_ref,
-                runtime_image_digest=runtime_image.runtime_image_digest,
+                runtime_image_ref=(
+                    None if runtime_image is None else runtime_image.runtime_image_ref
+                ),
+                runtime_image_digest=(
+                    None
+                    if runtime_image is None
+                    else runtime_image.runtime_image_digest
+                ),
                 execution_backend_id=execution_backend_id,
                 created_by_api_key_id=api_key_id,
             )
             prepared_runtime_record = self._build_prepared_runtime_record(
                 version_id=version_id,
                 execution_backend_id=execution_backend_id,
-                runtime_image_ref=runtime_image.runtime_image_ref,
+                runtime_image_ref=(
+                    None if runtime_image is None else runtime_image.runtime_image_ref
+                ),
                 prepared_runtime=prepared_runtime,
             )
             session.add_all([agent, version])
@@ -167,11 +202,14 @@ class AgentPublishingService:
             await self._cleanup_failed_prepared_runtime(
                 version_id=version_id,
                 execution_backend_id=execution_backend_id,
+                manifest=request.manifest,
                 prepared_runtime=prepared_runtime,
             )
             await self._cleanup_failed_runtime_image(
                 version_id=version_id,
-                runtime_image_ref=runtime_image.runtime_image_ref,
+                runtime_image_ref=(
+                    None if runtime_image is None else runtime_image.runtime_image_ref
+                ),
             )
             raise
 
@@ -199,9 +237,10 @@ class AgentPublishingService:
         snapshot = await self._require_ready_snapshot(
             session, request.source_snapshot_id, principal_id=principal_id
         )
-        bundle = await self._validate_manifest_against_snapshot(
+        validated_bundle = await self._validate_manifest_against_snapshot(
             snapshot, request.manifest
         )
+        bundle = validated_bundle.bundle
         _, prior_runtime_metadata = await self._get_active_version_data(session, agent)
         requested_runtime_metadata = (
             request.runtime_metadata
@@ -215,32 +254,49 @@ class AgentPublishingService:
             runtime_metadata=requested_runtime_metadata,
             execution_backend_id=request.execution_backend_id,
         )
-        runtime_metadata = _merge_manifest_system_prompt(
-            requested_runtime_metadata,
-            system_prompt=bundle.system_prompt,
-        )
         version_id = generate_prefixed_id("ver")
         agent_id = agent.id
         snapshot_id = snapshot.id
+        snapshot_bucket = snapshot.bucket
         snapshot_object_key = snapshot.object_key
+        snapshot_archive_sha256 = snapshot.archive_sha256
         source_metadata = self._build_source_metadata(snapshot)
         manifest_json = request.manifest.to_dict()
-        runtime_image_request = RuntimeImageBuildRequest(
-            version_id=version_id,
-            source_snapshot_id=snapshot.id,
-            source_bucket=snapshot.bucket,
-            source_object_key=snapshot.object_key,
-            source_archive_sha256=snapshot.archive_sha256,
-            dockerfile_path=request.manifest.runtime.dockerfile,
-        )
         await session.rollback()
-        runtime_image = await self._build_runtime_image(runtime_image_request)
+        runtime_image: RuntimeImageBuildResult | None = None
         prepared_runtime: PreparedRuntimeBuildResult | None = None
         try:
-            prepared_runtime = await self._maybe_build_prepared_runtime(
-                runtime_image=runtime_image,
-                version_id=version_id,
-                execution_backend_id=execution_backend_id,
+            if request.manifest.sandbox is not None:
+                prepared_runtime = await self._build_prepared_runtime(
+                    PreparedRuntimeBuildRequest(
+                        version_id=version_id,
+                        source_archive_bytes=validated_bundle.archive_bytes,
+                        dockerfile_path=request.manifest.runtime.dockerfile,
+                        provider=request.manifest.sandbox.provider,
+                        provider_api_key=request.manifest.sandbox.provider_api_key,
+                    )
+                )
+            else:
+                runtime_image = await self._build_runtime_image(
+                    RuntimeImageBuildRequest(
+                        version_id=version_id,
+                        source_snapshot_id=snapshot_id,
+                        source_bucket=snapshot_bucket,
+                        source_object_key=snapshot_object_key,
+                        source_archive_sha256=snapshot_archive_sha256,
+                        dockerfile_path=request.manifest.runtime.dockerfile,
+                    )
+                )
+                prepared_runtime = await self._maybe_build_prepared_runtime(
+                    runtime_image=runtime_image,
+                    version_id=version_id,
+                    execution_backend_id=execution_backend_id,
+                )
+            runtime_metadata = _finalize_runtime_metadata(
+                requested_runtime_metadata,
+                manifest=request.manifest,
+                system_prompt=bundle.system_prompt,
+                prepared_runtime=prepared_runtime,
             )
             persisted_agent = await session.get(Agent, agent_id)
             if persisted_agent is None:
@@ -255,15 +311,23 @@ class AgentPublishingService:
                 source_bundle_key=snapshot_object_key,
                 source_metadata=source_metadata,
                 runtime_metadata_json=runtime_metadata,
-                runtime_image_ref=runtime_image.runtime_image_ref,
-                runtime_image_digest=runtime_image.runtime_image_digest,
+                runtime_image_ref=(
+                    None if runtime_image is None else runtime_image.runtime_image_ref
+                ),
+                runtime_image_digest=(
+                    None
+                    if runtime_image is None
+                    else runtime_image.runtime_image_digest
+                ),
                 execution_backend_id=execution_backend_id,
                 created_by_api_key_id=api_key_id,
             )
             prepared_runtime_record = self._build_prepared_runtime_record(
                 version_id=version_id,
                 execution_backend_id=execution_backend_id,
-                runtime_image_ref=runtime_image.runtime_image_ref,
+                runtime_image_ref=(
+                    None if runtime_image is None else runtime_image.runtime_image_ref
+                ),
                 prepared_runtime=prepared_runtime,
             )
             session.add(version)
@@ -277,11 +341,14 @@ class AgentPublishingService:
             await self._cleanup_failed_prepared_runtime(
                 version_id=version_id,
                 execution_backend_id=execution_backend_id,
+                manifest=request.manifest,
                 prepared_runtime=prepared_runtime,
             )
             await self._cleanup_failed_runtime_image(
                 version_id=version_id,
-                runtime_image_ref=runtime_image.runtime_image_ref,
+                runtime_image_ref=(
+                    None if runtime_image is None else runtime_image.runtime_image_ref
+                ),
             )
             raise
 
@@ -398,7 +465,7 @@ class AgentPublishingService:
         self,
         snapshot: SourceSnapshot,
         manifest: AgentManifest,
-    ) -> LoadedBundle:
+    ) -> _ValidatedSnapshotBundle:
         if self._object_store is None:
             raise RuntimeError("Source snapshot object store is not configured.")
 
@@ -409,14 +476,18 @@ class AgentPublishingService:
         ):
             archive_bytes.extend(chunk)
 
-        bundle = load_bundle_details_from_archive_bytes(bytes(archive_bytes))
+        archive_bytes_value = bytes(archive_bytes)
+        bundle = load_bundle_details_from_archive_bytes(archive_bytes_value)
         request_payload = manifest.to_dict()
         archive_payload = bundle.manifest.to_dict()
         if archive_payload != request_payload:
             raise ManifestValidationError(
                 "Uploaded source snapshot bundle did not match the publish request manifest."
             )
-        return bundle
+        return _ValidatedSnapshotBundle(
+            bundle=bundle,
+            archive_bytes=archive_bytes_value,
+        )
 
     async def _build_runtime_image(
         self,
@@ -445,8 +516,8 @@ class AgentPublishingService:
         return await self._build_prepared_runtime(
             PreparedRuntimeBuildRequest(
                 version_id=version_id,
-                execution_backend_id=execution_backend_id,
                 runtime_image_ref=runtime_image.runtime_image_ref,
+                execution_backend_id=execution_backend_id,
             )
         )
 
@@ -468,7 +539,8 @@ class AgentPublishingService:
     async def _delete_prepared_runtime(
         self,
         *,
-        execution_backend_id: str,
+        execution_backend_id: str | None,
+        manifest: AgentManifest,
         prepared_runtime: PreparedRuntimeBuildResult,
     ) -> None:
         if self._prepared_runtime_builder is None:
@@ -478,6 +550,11 @@ class AgentPublishingService:
                 execution_backend_id=execution_backend_id,
                 provider=prepared_runtime.provider,
                 prepared_ref=prepared_runtime.prepared_ref,
+                provider_api_key=(
+                    None
+                    if manifest.sandbox is None
+                    else manifest.sandbox.provider_api_key
+                ),
                 metadata_json=prepared_runtime.metadata_json,
             )
         )
@@ -498,13 +575,15 @@ class AgentPublishingService:
         *,
         version_id: str,
         execution_backend_id: str | None,
+        manifest: AgentManifest,
         prepared_runtime: PreparedRuntimeBuildResult | None,
     ) -> None:
-        if execution_backend_id is None or prepared_runtime is None:
+        if prepared_runtime is None:
             return
         try:
             await self._delete_prepared_runtime(
                 execution_backend_id=execution_backend_id,
+                manifest=manifest,
                 prepared_runtime=prepared_runtime,
             )
         except Exception:
@@ -522,8 +601,10 @@ class AgentPublishingService:
         self,
         *,
         version_id: str,
-        runtime_image_ref: str,
+        runtime_image_ref: str | None,
     ) -> None:
+        if runtime_image_ref is None:
+            return
         try:
             await self._delete_runtime_image(runtime_image_ref=runtime_image_ref)
         except Exception:
@@ -618,11 +699,15 @@ class AgentPublishingService:
         *,
         version_id: str,
         execution_backend_id: str | None,
-        runtime_image_ref: str,
+        runtime_image_ref: str | None,
         prepared_runtime: PreparedRuntimeBuildResult | None,
     ) -> PreparedRuntimeRef | None:
         if execution_backend_id is None or prepared_runtime is None:
             return None
+        if runtime_image_ref is None:
+            raise RuntimeError(
+                "Prepared runtime records require runtime_image_ref for managed backends."
+            )
         return PreparedRuntimeRef(
             id=generate_prefixed_id("prr"),
             version_id=version_id,
@@ -683,3 +768,26 @@ def _merge_manifest_system_prompt(
 
     managed_resources["system_prompt"] = system_prompt
     return merged
+
+
+def _finalize_runtime_metadata(
+    runtime_metadata: dict[str, Any] | None,
+    *,
+    manifest: AgentManifest,
+    system_prompt: str,
+    prepared_runtime: PreparedRuntimeBuildResult | None,
+) -> dict[str, Any]:
+    merged = _merge_manifest_system_prompt(
+        runtime_metadata,
+        system_prompt=system_prompt,
+    )
+    if manifest.sandbox is None:
+        return clear_manifest_sandbox_prepared_runtime_metadata(merged)
+    if prepared_runtime is None:
+        raise RuntimeError(
+            "Manifest sandbox publish requires a prepared runtime build result."
+        )
+    return merge_manifest_sandbox_prepared_runtime_metadata(
+        merged,
+        prepared_runtime=prepared_runtime,
+    )

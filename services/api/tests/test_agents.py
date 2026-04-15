@@ -10,7 +10,10 @@ from sqlalchemy import select
 
 from agent_host.application import AgentPublishingService
 from agent_host.db import Agent, PreparedRuntimeRef, Session, SourceSnapshot, Version
-from agent_host.domain import SourceSnapshotOrigin, SourceSnapshotStatus
+from agent_host.domain import (
+    SourceSnapshotOrigin,
+    SourceSnapshotStatus,
+)
 from agent_host.execution import (
     PreparedRuntimeBuildFailure,
     PreparedRuntimeBuildPlatformError,
@@ -570,9 +573,22 @@ def test_create_pi_agent_allows_manifest_sandbox_without_execution_backend_id() 
 
     assert len(versions) == 1
     assert versions[0].execution_backend_id is None
+    assert versions[0].runtime_image_ref is None
+    assert versions[0].runtime_image_digest is None
     assert versions[0].manifest_json["sandbox"] == {
         "provider": "e2b",
         "provider_api_key": "e2b_test_key",
+    }
+    assert versions[0].runtime_metadata_json == {
+        "agent_host": {
+            "managed_resources": {
+                "system_prompt": "You are a managed API test bundle.\n"
+            },
+            "manifest_sandbox_prepared_runtime": {
+                "provider": "e2b",
+                "template_id": f"tpl_{payload['version_id']}_manifest-e2b",
+            },
+        }
     }
     assert prepared_runtime_refs == []
 

@@ -1136,9 +1136,11 @@ async def test_create_pi_agent_allows_manifest_sandbox_without_execution_backend
         bucket="dev-bucket",
         object_store=store,
     )
+    prepared_runtime_builder = InMemoryPreparedRuntimeBuilder()
     publishing_service = build_publishing_service(
         store=store,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
+        prepared_runtime_builder=prepared_runtime_builder,
     )
     initial_archive = build_bundle_archive_bytes(
         harness="pi",
@@ -1173,12 +1175,31 @@ async def test_create_pi_agent_allows_manifest_sandbox_without_execution_backend
     prepared_runtime_refs = list(
         (await session.execute(select(PreparedRuntimeRef))).scalars()
     )
+    manifest_prepared_runtime = prepared_runtime_builder.get_result(
+        version_id=created.version_id,
+        execution_backend_id=None,
+        provider=ExecutionBackendProvider.E2B,
+    )
 
     assert version is not None
+    assert manifest_prepared_runtime is not None
     assert version.execution_backend_id is None
+    assert version.runtime_image_ref is None
+    assert version.runtime_image_digest is None
     assert version.manifest_json["sandbox"] == {
         "provider": "e2b",
         "provider_api_key": "e2b_test_key",
+    }
+    assert version.runtime_metadata_json == {
+        "agent_host": {
+            "managed_resources": {
+                "system_prompt": "You are a managed application test bundle.\n"
+            },
+            "manifest_sandbox_prepared_runtime": {
+                "provider": "e2b",
+                "template_id": manifest_prepared_runtime.metadata_json["template_id"],
+            },
+        }
     }
     assert prepared_runtime_refs == []
 
@@ -1306,9 +1327,11 @@ async def test_publish_pi_version_allows_manifest_sandbox_without_execution_back
         bucket="dev-bucket",
         object_store=store,
     )
+    prepared_runtime_builder = InMemoryPreparedRuntimeBuilder()
     publishing_service = build_publishing_service(
         store=store,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
+        prepared_runtime_builder=prepared_runtime_builder,
     )
     initial_archive = build_bundle_archive_bytes(harness="pi")
     initial = await create_ready_bundle_snapshot(
@@ -1359,13 +1382,41 @@ async def test_publish_pi_version_allows_manifest_sandbox_without_execution_back
         principal_id="principal_123",
     )
     version = await session.get(Version, published.version_id)
+    prepared_runtime_refs = list(
+        (
+            await session.execute(
+                select(PreparedRuntimeRef).order_by(PreparedRuntimeRef.created_at.asc())
+            )
+        ).scalars()
+    )
+    manifest_prepared_runtime = prepared_runtime_builder.get_result(
+        version_id=published.version_id,
+        execution_backend_id=None,
+        provider=ExecutionBackendProvider.E2B,
+    )
 
     assert version is not None
+    assert manifest_prepared_runtime is not None
     assert version.execution_backend_id is None
+    assert version.runtime_image_ref is None
+    assert version.runtime_image_digest is None
     assert version.manifest_json["sandbox"] == {
         "provider": "e2b",
         "provider_api_key": "e2b_publish_key",
     }
+    assert version.runtime_metadata_json == {
+        "agent_host": {
+            "managed_resources": {
+                "system_prompt": "You are a managed application test bundle.\n"
+            },
+            "manifest_sandbox_prepared_runtime": {
+                "provider": "e2b",
+                "template_id": manifest_prepared_runtime.metadata_json["template_id"],
+            },
+        }
+    }
+    assert len(prepared_runtime_refs) == 1
+    assert prepared_runtime_refs[0].version_id == created.version_id
 
     await session.close()
     await engine.dispose()
@@ -1506,6 +1557,81 @@ async def test_create_pi_agent_cleans_up_prepared_runtime_when_commit_fails(
     assert prepared_runtime_builder.was_deleted(
         execution_backend_id="execb_123",
         prepared_ref=prepared_runtime_builder.last_result.prepared_ref,
+    )
+    assert list((await session.execute(select(PreparedRuntimeRef))).scalars()) == []
+    assert list((await session.execute(select(Version))).scalars()) == []
+    assert list((await session.execute(select(Agent))).scalars()) == []
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_pi_agent_cleans_up_manifest_prepared_runtime_when_commit_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket",
+        object_store=store,
+    )
+
+    class TrackingPreparedRuntimeBuilder(InMemoryPreparedRuntimeBuilder):
+        def __init__(self) -> None:
+            super().__init__()
+            self.last_result = None
+
+        async def build_prepared_runtime(self, request):  # noqa: ANN001
+            result = await super().build_prepared_runtime(request)
+            self.last_result = result
+            return result
+
+    prepared_runtime_builder = TrackingPreparedRuntimeBuilder()
+    publishing_service = build_publishing_service(
+        store=store,
+        execution_backend_control_plane=FakeExecutionBackendControlPlane(),
+        prepared_runtime_builder=prepared_runtime_builder,
+    )
+    archive_bytes = build_bundle_archive_bytes(
+        harness="pi",
+        sandbox={
+            "provider": "e2b",
+            "provider_api_key": "e2b_manifest_key",
+        },
+    )
+    ready_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=archive_bytes,
+    )
+
+    async def failing_commit() -> None:
+        raise RuntimeError("commit exploded")
+
+    monkeypatch.setattr(session, "commit", failing_commit)
+
+    with pytest.raises(RuntimeError, match="commit exploded"):
+        await publishing_service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=ready_snapshot.source_snapshot_id,
+                manifest=build_manifest(
+                    harness="pi",
+                    sandbox={
+                        "provider": "e2b",
+                        "provider_api_key": "e2b_manifest_key",
+                    },
+                ),
+            ),
+            principal_id="principal_123",
+        )
+
+    assert prepared_runtime_builder.last_result is not None
+    assert prepared_runtime_builder.was_deleted(
+        prepared_ref=prepared_runtime_builder.last_result.prepared_ref,
+        provider=ExecutionBackendProvider.E2B,
     )
     assert list((await session.execute(select(PreparedRuntimeRef))).scalars()) == []
     assert list((await session.execute(select(Version))).scalars()) == []

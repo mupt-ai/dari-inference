@@ -121,6 +121,21 @@ async def _seed_context(
         content_type="application/gzip",
         payload=archive_bytes,
     )
+    runtime_metadata_json: dict[str, object] = {
+        "agent_host": {"execution_backend": "sandbox"}
+    }
+    if (
+        include_prepared_runtime
+        and execution_backend_id is None
+        and manifest_sandbox is not None
+    ):
+        runtime_metadata_json["agent_host"] = {
+            "execution_backend": "sandbox",
+            "manifest_sandbox_prepared_runtime": {
+                "provider": "e2b",
+                "template_id": "tpl_manifest",
+            },
+        }
 
     async with session_factory() as session:
         user = User(
@@ -165,7 +180,7 @@ async def _seed_context(
             manifest_json=_build_stored_manifest_json(sandbox=manifest_sandbox),
             source_bundle_key=source_bundle_key,
             source_metadata=None,
-            runtime_metadata_json={"agent_host": {"execution_backend": "sandbox"}},
+            runtime_metadata_json=runtime_metadata_json,
             runtime_image_ref="us-central1-docker.pkg.dev/test-project/agent-host/ver_123@sha256:abc",
             runtime_image_digest="sha256:abc",
             execution_backend_id=execution_backend_id,
@@ -274,6 +289,7 @@ def test_resolve_e2b_launch_ref_uses_build_qualified_prepared_ref() -> None:
         execution_backend_id="execb_123",
         provider=ExecutionBackendProvider.E2B,
         prepared_ref="dari-123-456",
+        template_id=None,
         metadata_json={"template_id": "tpl_123", "build_id": "bld_123"},
     )
 
@@ -283,6 +299,25 @@ def test_resolve_e2b_launch_ref_uses_build_qualified_prepared_ref() -> None:
             fallback_template="fallback-template",
         )
         == "dari-123-456:bld_123"
+    )
+
+
+def test_resolve_e2b_launch_ref_uses_manifest_template_id() -> None:
+    prepared_runtime = PreparedRuntimeDescriptor(
+        id=None,
+        execution_backend_id=None,
+        provider=ExecutionBackendProvider.E2B,
+        prepared_ref=None,
+        template_id="tpl_manifest",
+        metadata_json={"template_id": "tpl_manifest"},
+    )
+
+    assert (
+        _resolve_e2b_launch_ref(
+            prepared_runtime=prepared_runtime,
+            fallback_template="fallback-template",
+        )
+        == "tpl_manifest"
     )
 
 
@@ -384,6 +419,60 @@ async def test_acquire_for_prepared_execution_uses_manifest_sandbox_when_backend
 
 
 @pytest.mark.asyncio
+async def test_acquire_for_prepared_execution_uses_manifest_prepared_runtime_metadata(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    await _seed_context(
+        session_factory,
+        object_store=object_store,
+        include_prepared_runtime=True,
+        execution_backend_id=None,
+        manifest_sandbox={
+            "provider": "e2b",
+            "provider_api_key": "manifest-e2b-key",
+        },
+    )
+    manager = _build_manager(
+        session_factory,
+        object_store=object_store,
+        backend_resolver=FakeExecutionBackendResolver(
+            ResolvedExecutionBackend(
+                id="execb_unused",
+                provider=ExecutionBackendProvider.E2B,
+                config=ResolvedE2BExecutionBackendConfig(api_key="test-key"),
+            )
+        ),
+    )
+    materialize_calls: list[tuple[str, str]] = []
+
+    async def track_materialization(
+        *,
+        sandbox,  # noqa: ANN001
+        source_bundle_bucket: str,
+        source_bundle_key: str,
+    ) -> None:
+        materialize_calls.append((source_bundle_bucket, source_bundle_key))
+
+    manager._materialize_source_bundle = track_materialization  # type: ignore[method-assign]
+
+    acquired = await manager.acquire_for_prepared_execution(
+        _build_prepared_execution(execution_backend_id=None),
+        runtime_environment={},
+    )
+
+    assert acquired.provisioned is True
+    assert materialize_calls == []
+
+    async with session_factory() as session:
+        record = await session.get(SessionSandbox, acquired.session_sandbox_id)
+
+    assert record is not None
+    assert record.execution_backend_id is None
+    assert record.prepared_runtime_ref_id is None
+
+
+@pytest.mark.asyncio
 async def test_acquire_for_prepared_execution_skips_bundle_materialization_when_prepared_runtime_present(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -460,6 +549,55 @@ async def test_acquire_existing_session_sandbox_reuses_active_handle(
     assert reopened.session_sandbox_id == first.session_sandbox_id
     assert reopened.provisioned is False
     assert reopened.sandbox.sandbox_id == first.sandbox.sandbox_id
+
+
+@pytest.mark.asyncio
+async def test_acquire_existing_manifest_session_sandbox_keeps_null_execution_backend_id(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    await _seed_context(
+        session_factory,
+        object_store=object_store,
+        include_prepared_runtime=True,
+        execution_backend_id=None,
+        manifest_sandbox={
+            "provider": "e2b",
+            "provider_api_key": "manifest-e2b-key",
+        },
+    )
+    manager = _build_manager(
+        session_factory,
+        object_store=object_store,
+        backend_resolver=FakeExecutionBackendResolver(
+            ResolvedExecutionBackend(
+                id="execb_unused",
+                provider=ExecutionBackendProvider.E2B,
+                config=ResolvedE2BExecutionBackendConfig(api_key="test-key"),
+            )
+        ),
+    )
+    first = await manager.acquire_for_prepared_execution(
+        _build_prepared_execution(execution_backend_id=None),
+        runtime_environment={},
+    )
+
+    reopened = await manager.acquire_existing_session_sandbox(
+        session_sandbox_id=first.session_sandbox_id,
+        session_id="sess_123",
+        message_id="msg_456",
+        attempt=2,
+        runtime_environment={},
+    )
+
+    assert reopened.session_sandbox_id == first.session_sandbox_id
+
+    async with session_factory() as session:
+        record = await session.get(SessionSandbox, first.session_sandbox_id)
+
+    assert record is not None
+    assert record.execution_backend_id is None
+    assert record.prepared_runtime_ref_id is None
 
 
 @pytest.mark.asyncio
@@ -587,6 +725,7 @@ async def test_e2b_session_sandbox_backend_uses_build_qualified_launch_ref(
                 execution_backend_id="execb_123",
                 provider=ExecutionBackendProvider.E2B,
                 prepared_ref="dari-123-456",
+                template_id=None,
                 metadata_json={
                     "template_id": "tpl_123",
                     "build_id": "bld_123",

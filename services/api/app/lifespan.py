@@ -241,10 +241,6 @@ def _build_prepared_runtime_builder(
 ):
     if settings.runtime_image_builder_backend == "memory":
         return InMemoryPreparedRuntimeBuilder()
-    if settings.prepared_runtime_registry_service_account_json is None:
-        raise RuntimeError(
-            "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON is not configured."
-        )
     return E2BPreparedRuntimeBuilder(
         backend_resolver=backend_resolver,
         registry_service_account_json=(

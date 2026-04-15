@@ -63,22 +63,27 @@ from agent_host.contracts import (
 from agent_host.db import (
     Organization,
     SessionSandbox,
+    Version,
     build_async_session_factory,
     metadata,
 )
 from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import (
+    E2BPreparedRuntimeBuilder,
     E2BSessionSandboxBackend,
     ExecutionBackendResolver,
     InMemoryObjectStore,
-    InMemoryRuntimeImageBuilder,
     InsecureTestCredentialCipher,
     OrganizationCredentialResolver,
     PiOpenAIResponsesExecutor,
+    PreparedRuntimeCleanupRequest,
     PiToolSandboxExecutor,
     SessionRuntimeEnvironmentResolver,
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
+)
+from agent_host.execution.prepared_runtimes import (
+    build_prepared_runtime_ref,
 )
 
 SESSION_TASK_QUEUE = f"dari-sessions-e2e-{uuid4().hex[:8]}"
@@ -220,10 +225,20 @@ class FakePiKernelActivities:
                         tool_call_id="tool_prime",
                         tool_name="bash",
                         raw_arguments={
-                            "command": "printf 'sticky-state' > remember.txt && cat /bundle/prompts/system.md"
+                            "command": (
+                                "test -x /usr/local/bin/manifest-image-sentinel"
+                                " || { echo manifest-image-missing >&2; exit 1; };"
+                                " printf 'sticky-state' > remember.txt"
+                                " && cat /bundle/prompts/system.md"
+                            )
                         },
                         args={
-                            "command": "printf 'sticky-state' > remember.txt && cat /bundle/prompts/system.md"
+                            "command": (
+                                "test -x /usr/local/bin/manifest-image-sentinel"
+                                " || { echo manifest-image-missing >&2; exit 1; };"
+                                " printf 'sticky-state' > remember.txt"
+                                " && cat /bundle/prompts/system.md"
+                            )
                         },
                     ),
                 ),
@@ -326,12 +341,6 @@ async def main() -> int:
     )
     message_service = MessageService()
     session_service = SessionService()
-    publishing_service = AgentPublishingService(
-        object_store=object_store,
-        runtime_image_builder=InMemoryRuntimeImageBuilder(
-            repository_url="us-central1-docker.pkg.dev/test-project/agent-host"
-        ),
-    )
 
     async with engine.begin() as connection:
         await connection.run_sync(metadata.create_all)
@@ -355,6 +364,26 @@ async def main() -> int:
             user_id=principal_user_id,
         )
 
+    organization_credential_resolver = OrganizationCredentialResolver(
+        session_factory,
+        cipher=credential_cipher,
+    )
+    runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
+        session_factory,
+        credential_resolver=organization_credential_resolver,
+    )
+    execution_backend_resolver = ExecutionBackendResolver(
+        session_factory,
+        cipher=credential_cipher,
+        credential_resolver=organization_credential_resolver,
+    )
+    publishing_service = AgentPublishingService(
+        object_store=object_store,
+        prepared_runtime_builder=E2BPreparedRuntimeBuilder(
+            backend_resolver=execution_backend_resolver
+        ),
+    )
+
     async with session_factory() as session:
         snapshot = await source_snapshot_service.ingest_source_snapshot(
             session,
@@ -370,39 +399,32 @@ async def main() -> int:
     print(f"source snapshot ready: {snapshot.source_snapshot_id}")
 
     async with session_factory() as session:
-        created = await publishing_service.create_agent(
+        created_agent = await publishing_service.create_agent(
             session,
             CreateAgentRequest(
-                name="hello-pi",
-                manifest=manifest,
+                name=manifest.name,
                 source_snapshot_id=snapshot.source_snapshot_id,
+                manifest=manifest,
             ),
             principal_id=principal_id,
             api_key_id=api_key_id,
         )
-    print(f"agent created: {created.agent_id} version={created.version_id}")
+        version = await session.get(Version, created_agent.version_id)
+    if version is None:
+        raise RuntimeError("Published version disappeared before the smoke test ran.")
+
+    agent_id = created_agent.agent_id
+    version_id = created_agent.version_id
+    manifest_template_id = _extract_manifest_template_id(version.runtime_metadata_json)
+    print(f"agent created: {agent_id} version={version_id}")
 
     async with session_factory() as session:
         created_session = await session_service.create_session(
             session,
-            created.agent_id,
+            agent_id,
             principal_id=principal_id,
         )
     print(f"session created: {created_session.id}")
-
-    organization_credential_resolver = OrganizationCredentialResolver(
-        session_factory,
-        cipher=credential_cipher,
-    )
-    runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
-        session_factory,
-        credential_resolver=organization_credential_resolver,
-    )
-    execution_backend_resolver = ExecutionBackendResolver(
-        session_factory,
-        cipher=credential_cipher,
-        credential_resolver=organization_credential_resolver,
-    )
     session_sandbox_manager = SessionSandboxManager(
         session_factory,
         object_store=object_store,
@@ -468,6 +490,9 @@ async def main() -> int:
     pi_kernel_worker_task = asyncio.create_task(pi_kernel_worker.run())
 
     active_sandbox_id: str | None = None
+    prepared_runtime_cleanup = E2BPreparedRuntimeBuilder(
+        backend_resolver=execution_backend_resolver,
+    )
     try:
         first_message_id = await _enqueue_message_and_wake_workflow(
             client=environment.client,
@@ -564,6 +589,19 @@ async def main() -> int:
                     await session_sandbox_manager.terminate_session_sandbox(
                         session_sandbox.id
                     )
+            if manifest_template_id is not None:
+                await prepared_runtime_cleanup.delete_prepared_runtime(
+                    PreparedRuntimeCleanupRequest(
+                        provider=ExecutionBackendProvider.E2B,
+                        prepared_ref=build_prepared_runtime_ref(
+                            version_id=version_id,
+                            execution_backend_id=None,
+                            provider=ExecutionBackendProvider.E2B,
+                        ),
+                        provider_api_key=e2b_api_key,
+                        metadata_json={"template_id": manifest_template_id},
+                    )
+                )
         finally:
             await session_worker.shutdown()
             await pi_kernel_worker.shutdown()
@@ -677,6 +715,23 @@ async def _get_session_sandbox(
         return result.scalar_one_or_none()
 
 
+def _extract_manifest_template_id(
+    runtime_metadata_json: dict[str, Any] | None,
+) -> str | None:
+    if not isinstance(runtime_metadata_json, dict):
+        return None
+    agent_host = runtime_metadata_json.get("agent_host")
+    if not isinstance(agent_host, dict):
+        return None
+    manifest_runtime = agent_host.get("manifest_sandbox_prepared_runtime")
+    if not isinstance(manifest_runtime, dict):
+        return None
+    template_id = manifest_runtime.get("template_id")
+    if not isinstance(template_id, str) or not template_id.strip():
+        return None
+    return template_id
+
+
 def _build_example_bundle(
     *,
     e2b_api_key: str,
@@ -768,6 +823,15 @@ def _build_example_bundle(
             relative_path = path.relative_to(example_root).as_posix()
             if relative_path == "dari.yml":
                 payload = archive_manifest_text.encode("utf-8")
+            elif relative_path == "Dockerfile":
+                payload = (
+                    "FROM node:20-bookworm\n"
+                    "RUN printf '#!/bin/sh\\necho manifest-image-ok\\n' "
+                    "> /usr/local/bin/manifest-image-sentinel "
+                    "&& chmod +x /usr/local/bin/manifest-image-sentinel\n"
+                    "WORKDIR /bundle\n"
+                    "COPY . /bundle\n"
+                ).encode("utf-8")
             else:
                 payload = path.read_bytes()
             member = tarfile.TarInfo(relative_path)
