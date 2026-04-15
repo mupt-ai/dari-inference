@@ -88,6 +88,7 @@ async def main(settings: Settings | None = None) -> None:
         object_store=object_store,
         source_snapshot_bucket=resolved_settings.source_snapshot_bucket,
         backend_resolver=backend_resolver,
+        credential_resolver=organization_credential_resolver,
         backend_registry=SessionSandboxBackendRegistry(
             {
                 ExecutionBackendProvider.E2B: (

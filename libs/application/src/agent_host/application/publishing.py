@@ -5,7 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass
 import logging
-from typing import Any
+from typing import Any, Protocol
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,10 +53,12 @@ from .bundle_inspection import LoadedBundle, load_bundle_details_from_archive_by
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
+    ExecutionBackendPlatformError,
     ExecutionBackendAccessError,
     ExecutionBackendNotFoundError,
     ExecutionBackendValidationError,
     ManifestValidationError,
+    OrganizationCredentialNotFoundError,
     PreparedRuntimeBuildError,
     PreparedRuntimeBuildPlatformError,
     RuntimeImageBuildError,
@@ -75,6 +77,16 @@ class _ValidatedSnapshotBundle:
     archive_bytes: bytes
 
 
+class _OrganizationCredentialResolver(Protocol):
+    async def resolve_one(
+        self,
+        organization_id: str,
+        name: str,
+        *,
+        touch_last_used: bool = True,
+    ) -> Any: ...
+
+
 class AgentPublishingService:
     """Create agents and publish immutable versions from ready snapshots."""
 
@@ -83,11 +95,13 @@ class AgentPublishingService:
         *,
         object_store: SourceSnapshotObjectStore | None = None,
         execution_backend_control_plane: ExecutionBackendControlPlane | None = None,
+        organization_credential_resolver: _OrganizationCredentialResolver | None = None,
         runtime_image_builder: RuntimeImageBuilder | None = None,
         prepared_runtime_builder: PreparedRuntimeBuilder | None = None,
     ) -> None:
         self._object_store = object_store
         self._execution_backend_control_plane = execution_backend_control_plane
+        self._organization_credential_resolver = organization_credential_resolver
         self._runtime_image_builder = runtime_image_builder
         self._prepared_runtime_builder = prepared_runtime_builder
 
@@ -127,13 +141,18 @@ class AgentPublishingService:
         prepared_runtime: PreparedRuntimeBuildResult | None = None
         try:
             if request.manifest.sandbox is not None:
+                provider_api_key = await self._resolve_manifest_sandbox_api_key(
+                    principal_id=principal_id,
+                    manifest=request.manifest,
+                    touch_last_used=True,
+                )
                 prepared_runtime = await self._build_prepared_runtime(
                     PreparedRuntimeBuildRequest(
                         version_id=version_id,
                         source_archive_bytes=validated_bundle.archive_bytes,
                         dockerfile_path=request.manifest.runtime.dockerfile,
                         provider=request.manifest.sandbox.provider,
-                        provider_api_key=request.manifest.sandbox.provider_api_key,
+                        provider_api_key=provider_api_key,
                     )
                 )
             else:
@@ -200,6 +219,7 @@ class AgentPublishingService:
         except Exception:
             await session.rollback()
             await self._cleanup_failed_prepared_runtime(
+                principal_id=principal_id,
                 version_id=version_id,
                 execution_backend_id=execution_backend_id,
                 manifest=request.manifest,
@@ -267,13 +287,18 @@ class AgentPublishingService:
         prepared_runtime: PreparedRuntimeBuildResult | None = None
         try:
             if request.manifest.sandbox is not None:
+                provider_api_key = await self._resolve_manifest_sandbox_api_key(
+                    principal_id=principal_id,
+                    manifest=request.manifest,
+                    touch_last_used=True,
+                )
                 prepared_runtime = await self._build_prepared_runtime(
                     PreparedRuntimeBuildRequest(
                         version_id=version_id,
                         source_archive_bytes=validated_bundle.archive_bytes,
                         dockerfile_path=request.manifest.runtime.dockerfile,
                         provider=request.manifest.sandbox.provider,
-                        provider_api_key=request.manifest.sandbox.provider_api_key,
+                        provider_api_key=provider_api_key,
                     )
                 )
             else:
@@ -339,6 +364,7 @@ class AgentPublishingService:
         except Exception:
             await session.rollback()
             await self._cleanup_failed_prepared_runtime(
+                principal_id=principal_id,
                 version_id=version_id,
                 execution_backend_id=execution_backend_id,
                 manifest=request.manifest,
@@ -427,6 +453,10 @@ class AgentPublishingService:
                 self._execution_backend_control_plane.validate_publish_selection(
                     provider=manifest.sandbox.provider
                 )
+            await self._validate_manifest_sandbox_credential(
+                principal_id=principal_id,
+                manifest=manifest,
+            )
             return None
         if execution_backend_id is None:
             raise ExecutionBackendValidationError(
@@ -539,22 +569,28 @@ class AgentPublishingService:
     async def _delete_prepared_runtime(
         self,
         *,
+        principal_id: str,
         execution_backend_id: str | None,
         manifest: AgentManifest,
         prepared_runtime: PreparedRuntimeBuildResult,
     ) -> None:
         if self._prepared_runtime_builder is None:
             return
+        provider_api_key = (
+            None
+            if manifest.sandbox is None
+            else await self._resolve_manifest_sandbox_api_key(
+                principal_id=principal_id,
+                manifest=manifest,
+                touch_last_used=False,
+            )
+        )
         await self._prepared_runtime_builder.delete_prepared_runtime(
             PreparedRuntimeCleanupRequest(
                 execution_backend_id=execution_backend_id,
                 provider=prepared_runtime.provider,
                 prepared_ref=prepared_runtime.prepared_ref,
-                provider_api_key=(
-                    None
-                    if manifest.sandbox is None
-                    else manifest.sandbox.provider_api_key
-                ),
+                provider_api_key=provider_api_key,
                 metadata_json=prepared_runtime.metadata_json,
             )
         )
@@ -573,6 +609,7 @@ class AgentPublishingService:
     async def _cleanup_failed_prepared_runtime(
         self,
         *,
+        principal_id: str,
         version_id: str,
         execution_backend_id: str | None,
         manifest: AgentManifest,
@@ -582,6 +619,7 @@ class AgentPublishingService:
             return
         try:
             await self._delete_prepared_runtime(
+                principal_id=principal_id,
                 execution_backend_id=execution_backend_id,
                 manifest=manifest,
                 prepared_runtime=prepared_runtime,
@@ -596,6 +634,65 @@ class AgentPublishingService:
                 },
                 exc_info=True,
             )
+
+    async def _validate_manifest_sandbox_credential(
+        self,
+        *,
+        principal_id: str,
+        manifest: AgentManifest,
+    ) -> None:
+        if manifest.sandbox is None:
+            return
+        if self._organization_credential_resolver is None:
+            raise ExecutionBackendPlatformError(
+                "Organization credential resolver is not configured."
+            )
+        try:
+            await self._organization_credential_resolver.resolve_one(
+                principal_id,
+                manifest.sandbox.provider_api_key_secret,
+                touch_last_used=False,
+            )
+        except (OrganizationCredentialNotFoundError, ValueError) as exc:
+            raise ExecutionBackendValidationError(str(exc)) from exc
+        except Exception as exc:
+            raise ExecutionBackendPlatformError(
+                "Failed to resolve the referenced sandbox provider credential."
+            ) from exc
+
+    async def _resolve_manifest_sandbox_api_key(
+        self,
+        *,
+        principal_id: str,
+        manifest: AgentManifest,
+        touch_last_used: bool,
+    ) -> str:
+        if manifest.sandbox is None:
+            raise PreparedRuntimeBuildPlatformError(
+                "Manifest sandbox configuration is required to resolve the provider API key."
+            )
+        if self._organization_credential_resolver is None:
+            raise PreparedRuntimeBuildPlatformError(
+                "Organization credential resolver is not configured."
+            )
+        try:
+            credential = await self._organization_credential_resolver.resolve_one(
+                principal_id,
+                manifest.sandbox.provider_api_key_secret,
+                touch_last_used=touch_last_used,
+            )
+        except (OrganizationCredentialNotFoundError, ValueError) as exc:
+            raise PreparedRuntimeBuildError(str(exc)) from exc
+        except Exception as exc:
+            raise PreparedRuntimeBuildPlatformError(
+                "Failed to resolve the referenced sandbox provider credential."
+            ) from exc
+        value = getattr(credential, "value", None)
+        if not isinstance(value, str) or not value.strip():
+            raise PreparedRuntimeBuildPlatformError(
+                "Resolved sandbox provider credential did not contain a usable value."
+            )
+        return value
 
     async def _cleanup_failed_runtime_image(
         self,

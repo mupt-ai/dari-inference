@@ -39,7 +39,7 @@ TOP_LEVEL_FIELDS = {
 }
 INSTRUCTIONS_FIELDS = {"system"}
 RUNTIME_FIELDS = {"dockerfile"}
-SANDBOX_FIELDS = {"provider", "provider_api_key"}
+SANDBOX_FIELDS = {"provider", "provider_api_key_secret"}
 LLM_FIELDS = {"model", "base_url", "api_key_secret"}
 ROOT_TOOL_FIELDS = {"name", "path", "kind"}
 TOOL_FIELDS = {
@@ -139,6 +139,7 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
     secrets = _parse_secrets(data.get("secrets"), issues)
     _report_secret_env_overlap(secrets, env, issues)
     _report_llm_overlap(llm, secrets, env, issues)
+    _report_sandbox_overlap(sandbox, secrets, issues)
     root_tools = _parse_root_tools(data.get("tools"), issues)
     discovered = _discover_tools(repo_root, issues)
     built_in_tools, custom_tools = _build_effective_tools(
@@ -346,21 +347,21 @@ def _parse_sandbox(value: object, issues: list[str]) -> ManifestSandbox | None:
         issues.append(
             f"sandbox.provider: provider {provider.value!r} is not supported yet"
         )
-    provider_api_key = _coerce_non_empty_string(
-        value.get("provider_api_key"),
-        "sandbox.provider_api_key",
+    provider_api_key_secret = _coerce_env_name(
+        value.get("provider_api_key_secret"),
+        "sandbox.provider_api_key_secret",
         issues,
     )
     if issues and (
         provider is None
         or provider is not ExecutionBackendProvider.E2B
-        or not provider_api_key
+        or not provider_api_key_secret
     ):
         return None
     assert provider is ExecutionBackendProvider.E2B
     return ManifestSandbox(
         provider=provider,
-        provider_api_key=provider_api_key,
+        provider_api_key_secret=provider_api_key_secret,
     )
 
 
@@ -771,6 +772,19 @@ def _report_llm_overlap(
         issues.append("secrets: must not include OPENAI_API_KEY when llm is configured")
     if env and OPENAI_API_KEY_ENV_NAME in env:
         issues.append("env.OPENAI_API_KEY: must not be set when llm is configured")
+
+
+def _report_sandbox_overlap(
+    sandbox: ManifestSandbox | None,
+    secrets: list[str],
+    issues: list[str],
+) -> None:
+    if sandbox is None:
+        return
+    if sandbox.provider_api_key_secret in secrets:
+        issues.append(
+            "sandbox.provider_api_key_secret: must not also appear in secrets"
+        )
 
 
 def _report_secret_env_overlap(

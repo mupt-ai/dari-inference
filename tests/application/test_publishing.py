@@ -67,6 +67,7 @@ from agent_host.execution import (
     InsecureTestCredentialCipher,
     InMemoryPreparedRuntimeBuilder,
     InMemoryRuntimeImageBuilder,
+    OrganizationCredentialResolver,
     PreparedRuntimeBuildFailure,
     PreparedRuntimeBuildPlatformError,
     PreparedRuntimeBuilder,
@@ -94,6 +95,30 @@ async def build_session() -> tuple[
         session,
         organization_id="principal_123",
         execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
+    )
+    await seed_organization_credential(
+        session,
+        organization_id="principal_123",
+        name="E2B_API_KEY",
+        value="e2b_test_key",
+    )
+    await seed_organization_credential(
+        session,
+        organization_id="principal_123",
+        name="E2B_TEST_API_KEY",
+        value="e2b_test_key",
+    )
+    await seed_organization_credential(
+        session,
+        organization_id="principal_123",
+        name="E2B_PUBLISH_KEY",
+        value="e2b_publish_key",
+    )
+    await seed_organization_credential(
+        session,
+        organization_id="principal_123",
+        name="E2B_MANIFEST_KEY",
+        value="e2b_manifest_key",
     )
     store = InMemorySourceSnapshotObjectStore()
     return session, engine, store
@@ -153,7 +178,8 @@ def build_bundle_archive_bytes(
                             else [
                                 "sandbox:",
                                 f"  provider: {sandbox['provider']}",
-                                f"  provider_api_key: {sandbox['provider_api_key']}",
+                                "  provider_api_key_secret: "
+                                f"{sandbox['provider_api_key_secret']}",
                             ]
                         ),
                         *(
@@ -243,7 +269,7 @@ def test_build_manifest_round_trips_sandbox_configuration() -> None:
     manifest = build_manifest(
         sandbox={
             "provider": "e2b",
-            "provider_api_key": "e2b_test_key",
+            "provider_api_key_secret": "E2B_TEST_API_KEY",
         }
     )
 
@@ -251,7 +277,7 @@ def test_build_manifest_round_trips_sandbox_configuration() -> None:
     assert manifest.sandbox.provider is ExecutionBackendProvider.E2B
     assert manifest.to_dict()["sandbox"] == {
         "provider": "e2b",
-        "provider_api_key": "e2b_test_key",
+        "provider_api_key_secret": "E2B_TEST_API_KEY",
     }
 
 
@@ -263,7 +289,7 @@ def test_build_manifest_rejects_non_e2b_sandbox_provider() -> None:
         build_manifest(
             sandbox={
                 "provider": "daytona",
-                "provider_api_key": "daytona_test_key",
+                "provider_api_key_secret": "DAYTONA_TEST_API_KEY",
             }
         )
 
@@ -350,13 +376,23 @@ class FailingPreparedRuntimeBuilder:
 def build_publishing_service(
     *,
     store: InMemorySourceSnapshotObjectStore,
+    session: AsyncSession,
     execution_backend_control_plane: FakeExecutionBackendControlPlane | None = None,
     runtime_image_builder: RuntimeImageBuilder | None = None,
     prepared_runtime_builder: PreparedRuntimeBuilder | None = None,
 ) -> AgentPublishingService:
+    session_factory = async_sessionmaker(
+        session.bind,
+        expire_on_commit=False,
+    )
+    credential_resolver = OrganizationCredentialResolver(
+        session_factory,
+        cipher=InsecureTestCredentialCipher(),
+    )
     return AgentPublishingService(
         object_store=store,
         execution_backend_control_plane=execution_backend_control_plane,
+        organization_credential_resolver=credential_resolver,
         runtime_image_builder=runtime_image_builder or InMemoryRuntimeImageBuilder(),
         prepared_runtime_builder=prepared_runtime_builder
         or InMemoryPreparedRuntimeBuilder(),
@@ -406,6 +442,39 @@ async def seed_execution_backend(
         ciphertext=await cipher.encrypt(config_plaintext),
         kms_key_name=cipher.key_name,
         config_fingerprint=hashlib.sha256(config_plaintext.encode("utf-8")).hexdigest(),
+        created_by_user_id="usr_owner",
+        updated_by_user_id="usr_owner",
+    )
+    session.add(record)
+    await session.commit()
+    return record
+
+
+async def seed_organization_credential(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    name: str,
+    value: str,
+) -> OrganizationCredential:
+    existing = await session.execute(
+        select(OrganizationCredential).where(
+            OrganizationCredential.organization_id == organization_id,
+            OrganizationCredential.name == name,
+        )
+    )
+    record = existing.scalar_one_or_none()
+    if record is not None:
+        return record
+
+    cipher = InsecureTestCredentialCipher()
+    record = OrganizationCredential(
+        id=f"cred_{name.lower()}",
+        organization_id=organization_id,
+        name=name,
+        ciphertext=await cipher.encrypt(value),
+        kms_key_name=cipher.key_name,
+        value_fingerprint=hashlib.sha256(value.encode("utf-8")).hexdigest(),
         created_by_user_id="usr_owner",
         updated_by_user_id="usr_owner",
     )
@@ -613,7 +682,7 @@ async def test_delete_source_snapshot_rejects_referenced_snapshot() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = build_publishing_service(store=store)
+    publishing_service = build_publishing_service(store=store, session=session)
     archive_bytes = build_bundle_archive_bytes()
     ready_snapshot = await create_ready_bundle_snapshot(
         session=session,
@@ -658,7 +727,7 @@ async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> No
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = build_publishing_service(store=store)
+    publishing_service = build_publishing_service(store=store, session=session)
 
     initial_archive = build_bundle_archive_bytes()
     initial = await create_ready_bundle_snapshot(
@@ -733,7 +802,7 @@ async def test_create_agent_persists_manifest_system_prompt_in_runtime_metadata(
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = build_publishing_service(store=store)
+    publishing_service = build_publishing_service(store=store, session=session)
     archive_bytes = build_bundle_archive_bytes(
         system_prompt="You are the bundle-defined system prompt.\n"
     )
@@ -773,7 +842,7 @@ async def test_publish_version_overwrites_system_prompt_and_preserves_managed_re
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = build_publishing_service(store=store)
+    publishing_service = build_publishing_service(store=store, session=session)
 
     initial_archive = build_bundle_archive_bytes(
         system_prompt="You are the first system prompt.\n"
@@ -858,6 +927,7 @@ async def test_create_agent_surfaces_runtime_image_build_failure() -> None:
     )
     publishing_service = build_publishing_service(
         store=store,
+        session=session,
         runtime_image_builder=FailingRuntimeImageBuilder(
             RuntimeImageBuildFailure("Docker build failed.")
         ),
@@ -899,6 +969,7 @@ async def test_create_agent_surfaces_runtime_image_build_platform_failure() -> N
     )
     publishing_service = build_publishing_service(
         store=store,
+        session=session,
         runtime_image_builder=FailingRuntimeImageBuilder(
             RuntimeImageBuildPlatformError("Cloud Build is unavailable.")
         ),
@@ -957,6 +1028,7 @@ async def test_create_pi_agent_surfaces_prepared_runtime_build_failure() -> None
     )
     publishing_service = build_publishing_service(
         store=store,
+        session=session,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
         runtime_image_builder=runtime_image_builder,
         prepared_runtime_builder=FailingPreparedRuntimeBuilder(
@@ -1010,6 +1082,7 @@ async def test_create_pi_agent_surfaces_prepared_runtime_build_platform_failure(
     )
     publishing_service = build_publishing_service(
         store=store,
+        session=session,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
         prepared_runtime_builder=FailingPreparedRuntimeBuilder(
             PreparedRuntimeBuildPlatformError("E2B is unavailable.")
@@ -1045,7 +1118,7 @@ async def test_publish_rejects_pending_snapshot() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = build_publishing_service(store=store)
+    publishing_service = build_publishing_service(store=store, session=session)
 
     archive_bytes = build_bundle_archive_bytes()
     ready_snapshot = await create_ready_bundle_snapshot(
@@ -1099,6 +1172,7 @@ async def test_create_pi_agent_requires_execution_backend_id_without_manifest_sa
     )
     publishing_service = build_publishing_service(
         store=store,
+        session=session,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
     )
     initial_archive = build_bundle_archive_bytes(harness="pi")
@@ -1139,6 +1213,7 @@ async def test_create_pi_agent_allows_manifest_sandbox_without_execution_backend
     prepared_runtime_builder = InMemoryPreparedRuntimeBuilder()
     publishing_service = build_publishing_service(
         store=store,
+        session=session,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
         prepared_runtime_builder=prepared_runtime_builder,
     )
@@ -1146,7 +1221,7 @@ async def test_create_pi_agent_allows_manifest_sandbox_without_execution_backend
         harness="pi",
         sandbox={
             "provider": "e2b",
-            "provider_api_key": "e2b_test_key",
+            "provider_api_key_secret": "E2B_TEST_API_KEY",
         },
     )
     initial = await create_ready_bundle_snapshot(
@@ -1165,7 +1240,7 @@ async def test_create_pi_agent_allows_manifest_sandbox_without_execution_backend
                 harness="pi",
                 sandbox={
                     "provider": "e2b",
-                    "provider_api_key": "e2b_test_key",
+                    "provider_api_key_secret": "E2B_TEST_API_KEY",
                 },
             ),
         ),
@@ -1188,7 +1263,7 @@ async def test_create_pi_agent_allows_manifest_sandbox_without_execution_backend
     assert version.runtime_image_digest is None
     assert version.manifest_json["sandbox"] == {
         "provider": "e2b",
-        "provider_api_key": "e2b_test_key",
+        "provider_api_key_secret": "E2B_TEST_API_KEY",
     }
     assert version.runtime_metadata_json == {
         "agent_host": {
@@ -1217,6 +1292,7 @@ async def test_create_pi_agent_pins_selected_execution_backend() -> None:
     prepared_runtime_builder = InMemoryPreparedRuntimeBuilder()
     publishing_service = build_publishing_service(
         store=store,
+        session=session,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
         prepared_runtime_builder=prepared_runtime_builder,
     )
@@ -1272,6 +1348,7 @@ async def test_publish_pi_version_requires_explicit_execution_backend_id_without
     )
     publishing_service = build_publishing_service(
         store=store,
+        session=session,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
     )
     initial_archive = build_bundle_archive_bytes(harness="pi")
@@ -1330,6 +1407,7 @@ async def test_publish_pi_version_allows_manifest_sandbox_without_execution_back
     prepared_runtime_builder = InMemoryPreparedRuntimeBuilder()
     publishing_service = build_publishing_service(
         store=store,
+        session=session,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
         prepared_runtime_builder=prepared_runtime_builder,
     )
@@ -1355,7 +1433,7 @@ async def test_publish_pi_version_allows_manifest_sandbox_without_execution_back
         harness="pi",
         sandbox={
             "provider": "e2b",
-            "provider_api_key": "e2b_publish_key",
+            "provider_api_key_secret": "E2B_PUBLISH_KEY",
         },
         suffix=b"// v2\n",
     )
@@ -1375,7 +1453,7 @@ async def test_publish_pi_version_allows_manifest_sandbox_without_execution_back
                 harness="pi",
                 sandbox={
                     "provider": "e2b",
-                    "provider_api_key": "e2b_publish_key",
+                    "provider_api_key_secret": "E2B_PUBLISH_KEY",
                 },
             ),
         ),
@@ -1402,7 +1480,7 @@ async def test_publish_pi_version_allows_manifest_sandbox_without_execution_back
     assert version.runtime_image_digest is None
     assert version.manifest_json["sandbox"] == {
         "provider": "e2b",
-        "provider_api_key": "e2b_publish_key",
+        "provider_api_key_secret": "E2B_PUBLISH_KEY",
     }
     assert version.runtime_metadata_json == {
         "agent_host": {
@@ -1432,6 +1510,7 @@ async def test_publish_pi_version_persists_prepared_runtime_ref() -> None:
     prepared_runtime_builder = InMemoryPreparedRuntimeBuilder()
     publishing_service = build_publishing_service(
         store=store,
+        session=session,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
         prepared_runtime_builder=prepared_runtime_builder,
     )
@@ -1524,6 +1603,7 @@ async def test_create_pi_agent_cleans_up_prepared_runtime_when_commit_fails(
     prepared_runtime_builder = TrackingPreparedRuntimeBuilder()
     publishing_service = build_publishing_service(
         store=store,
+        session=session,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
         prepared_runtime_builder=prepared_runtime_builder,
     )
@@ -1589,6 +1669,7 @@ async def test_create_pi_agent_cleans_up_manifest_prepared_runtime_when_commit_f
     prepared_runtime_builder = TrackingPreparedRuntimeBuilder()
     publishing_service = build_publishing_service(
         store=store,
+        session=session,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
         prepared_runtime_builder=prepared_runtime_builder,
     )
@@ -1596,7 +1677,7 @@ async def test_create_pi_agent_cleans_up_manifest_prepared_runtime_when_commit_f
         harness="pi",
         sandbox={
             "provider": "e2b",
-            "provider_api_key": "e2b_manifest_key",
+            "provider_api_key_secret": "E2B_MANIFEST_KEY",
         },
     )
     ready_snapshot = await create_ready_bundle_snapshot(
@@ -1621,7 +1702,7 @@ async def test_create_pi_agent_cleans_up_manifest_prepared_runtime_when_commit_f
                     harness="pi",
                     sandbox={
                         "provider": "e2b",
-                        "provider_api_key": "e2b_manifest_key",
+                        "provider_api_key_secret": "E2B_MANIFEST_KEY",
                     },
                 ),
             ),
@@ -1664,6 +1745,7 @@ async def test_create_pi_agent_cleans_up_runtime_image_when_commit_fails(
     runtime_image_builder = TrackingRuntimeImageBuilder()
     publishing_service = build_publishing_service(
         store=store,
+        session=session,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
         runtime_image_builder=runtime_image_builder,
     )
@@ -1722,6 +1804,7 @@ async def test_create_pi_agent_logs_orphaned_runtime_image_when_cleanup_fails(
     runtime_image_builder = FailingCleanupRuntimeImageBuilder()
     publishing_service = build_publishing_service(
         store=store,
+        session=session,
         execution_backend_control_plane=FakeExecutionBackendControlPlane(),
         runtime_image_builder=runtime_image_builder,
     )
@@ -1764,7 +1847,7 @@ async def test_create_session_pins_current_active_version() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = build_publishing_service(store=store)
+    publishing_service = build_publishing_service(store=store, session=session)
     session_service = SessionService()
 
     initial_archive = build_bundle_archive_bytes()
@@ -1836,7 +1919,7 @@ async def test_create_session_rejects_inaccessible_agent() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = build_publishing_service(store=store)
+    publishing_service = build_publishing_service(store=store, session=session)
     session_service = SessionService()
 
     archive_bytes = build_bundle_archive_bytes()
@@ -1874,7 +1957,7 @@ async def test_get_session_returns_the_stored_record() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = build_publishing_service(store=store)
+    publishing_service = build_publishing_service(store=store, session=session)
     session_service = SessionService()
 
     archive_bytes = build_bundle_archive_bytes()
@@ -1918,7 +2001,7 @@ async def test_get_session_rejects_unknown_or_inaccessible_session() -> None:
     source_snapshot_service = SourceSnapshotService(
         bucket="dev-bucket", object_store=store
     )
-    publishing_service = build_publishing_service(store=store)
+    publishing_service = build_publishing_service(store=store, session=session)
     session_service = SessionService()
 
     archive_bytes = build_bundle_archive_bytes()
@@ -1971,7 +2054,7 @@ async def test_inline_publishing_creates_agent_and_persists_ready_snapshot() -> 
             bucket="dev-bucket",
             object_store=store,
         ),
-        publishing_service=build_publishing_service(store=store),
+        publishing_service=build_publishing_service(store=store, session=session),
     )
 
     archive_bytes = build_bundle_archive_bytes()
@@ -2027,7 +2110,7 @@ async def test_inline_publishing_raises_when_snapshot_verification_fails() -> No
             bucket="dev-bucket",
             object_store=store,
         ),
-        publishing_service=build_publishing_service(store=store),
+        publishing_service=build_publishing_service(store=store, session=session),
     )
 
     ready_archive = build_bundle_archive_bytes()
@@ -2041,7 +2124,10 @@ async def test_inline_publishing_raises_when_snapshot_verification_fails() -> No
         store=store,
         archive_bytes=ready_archive,
     )
-    created = await build_publishing_service(store=store).create_agent(
+    created = await build_publishing_service(
+        store=store,
+        session=session,
+    ).create_agent(
         session,
         CreateAgentRequest(
             name="support-agent",
@@ -2081,7 +2167,7 @@ async def test_inline_publishing_preflights_agent_before_ingesting_snapshot() ->
             bucket="dev-bucket",
             object_store=store,
         ),
-        publishing_service=build_publishing_service(store=store),
+        publishing_service=build_publishing_service(store=store, session=session),
     )
 
     archive_bytes = build_bundle_archive_bytes()

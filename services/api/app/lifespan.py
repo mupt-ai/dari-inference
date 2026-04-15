@@ -124,6 +124,7 @@ def create_lifespan(settings: Settings):
         app.state.agent_publishing_service = AgentPublishingService(
             object_store=object_store,
             execution_backend_control_plane=execution_backend_control_plane,
+            organization_credential_resolver=organization_credential_resolver,
             runtime_image_builder=runtime_image_builder,
             prepared_runtime_builder=prepared_runtime_builder,
         )

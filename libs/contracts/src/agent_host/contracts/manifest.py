@@ -29,7 +29,7 @@ ROOT_FIELDS = {
 }
 INSTRUCTIONS_FIELDS = {"system"}
 RUNTIME_FIELDS = {"dockerfile"}
-SANDBOX_FIELDS = {"provider", "provider_api_key"}
+SANDBOX_FIELDS = {"provider", "provider_api_key_secret"}
 LLM_FIELDS = {"model", "base_url", "api_key_secret"}
 BUILT_IN_TOOL_FIELDS = {"name", "execution_mode"}
 CUSTOM_TOOL_FIELDS = {
@@ -178,7 +178,7 @@ class ManifestSandbox:
     """Sandbox provider settings for one managed bundle."""
 
     provider: ExecutionBackendProvider
-    provider_api_key: str
+    provider_api_key_secret: str
 
     @classmethod
     def from_object(cls, value: object) -> "ManifestSandbox | None":
@@ -205,16 +205,16 @@ class ManifestSandbox:
             )
         return cls(
             provider=provider,
-            provider_api_key=_require_non_empty_string(
-                value.get("provider_api_key"),
-                label="sandbox.provider_api_key",
+            provider_api_key_secret=_require_environment_variable_name(
+                value.get("provider_api_key_secret"),
+                label="sandbox.provider_api_key_secret",
             ),
         )
 
     def to_dict(self) -> dict[str, str]:
         return {
             "provider": self.provider.value,
-            "provider_api_key": self.provider_api_key,
+            "provider_api_key_secret": self.provider_api_key_secret,
         }
 
 
@@ -487,6 +487,7 @@ class AgentManifest:
                 "Manifest secret names must not overlap env keys: " + ", ".join(overlap)
             )
         _validate_llm_references(llm=llm, secrets=secrets, env=env)
+        _validate_sandbox_references(sandbox=sandbox, secrets=secrets)
 
         return cls(
             name=name,
@@ -741,6 +742,19 @@ def _validate_llm_references(
     if OPENAI_API_KEY_ENV_NAME in env:
         raise ValueError(
             "Manifest env must not set 'OPENAI_API_KEY' when llm is configured."
+        )
+
+
+def _validate_sandbox_references(
+    *,
+    sandbox: ManifestSandbox | None,
+    secrets: Sequence[str],
+) -> None:
+    if sandbox is None:
+        return
+    if sandbox.provider_api_key_secret in secrets:
+        raise ValueError(
+            "Manifest sandbox.provider_api_key_secret must not also appear in secrets."
         )
 
 

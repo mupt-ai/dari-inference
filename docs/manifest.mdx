@@ -28,7 +28,7 @@ runtime:
 
 sandbox:
   provider: e2b
-  provider_api_key: e2b_api_key
+  provider_api_key_secret: E2B_API_KEY
 
 llm:
   model: gpt-5.4
@@ -103,12 +103,15 @@ session workflow starts.
 ```yaml
 sandbox:
   provider: e2b
-  provider_api_key: e2b_api_key
+  provider_api_key_secret: E2B_API_KEY
 ```
 
 - `provider` currently accepts `e2b`, `daytona`, or `modal` at the schema
   level, but the current implementation fails validation unless it is `e2b`
-- `provider_api_key` is the provider credential used for sandbox provisioning
+- `provider_api_key_secret` names the stored org credential used for sandbox provisioning
+
+`provider_api_key_secret` is a credential reference only. The raw sandbox API
+key never belongs in `dari.yml`.
 
 When `sandbox` is present, Agent Host provisions or reconnects the
 session-owned sandbox before PI kernel work begins, and subsequent tool calls
