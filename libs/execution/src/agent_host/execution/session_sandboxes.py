@@ -18,6 +18,7 @@ from agent_host.contracts import (
 )
 from agent_host.db import (
     PreparedRuntimeRef,
+    Session,
     SessionSandbox,
     SourceSnapshot,
     Version,
@@ -34,6 +35,7 @@ from .execution_backends import (
     ResolvedExecutionBackend,
 )
 from .object_store import ObjectStore
+from .organization_credentials import OrganizationCredentialResolver
 from .prepared_runtimes import (
     extract_manifest_sandbox_prepared_runtime_metadata,
     resolve_prepared_runtime_launch_ref,
@@ -246,6 +248,7 @@ class SessionSandboxManager:
         object_store: ObjectStore,
         source_snapshot_bucket: str,
         backend_resolver: ExecutionBackendResolver,
+        credential_resolver: OrganizationCredentialResolver,
         backend_registry: SessionSandboxBackendRegistry,
         sandbox_timeout_seconds: int = 1800,
     ) -> None:
@@ -253,6 +256,7 @@ class SessionSandboxManager:
         self._object_store = object_store
         self._source_snapshot_bucket = source_snapshot_bucket
         self._backend_resolver = backend_resolver
+        self._credential_resolver = credential_resolver
         self._backend_registry = backend_registry
         self._sandbox_timeout_seconds = sandbox_timeout_seconds
 
@@ -586,6 +590,9 @@ class SessionSandboxManager:
             version = await session.get(Version, tool_context.version_id)
             if version is None:
                 raise RuntimeError(f"Unknown version {tool_context.version_id!r}.")
+            session_record = await session.get(Session, tool_context.session_id)
+            if session_record is None:
+                raise RuntimeError(f"Unknown session {tool_context.session_id!r}.")
 
             session_sandbox = await self._load_session_sandbox_record(
                 session,
@@ -598,6 +605,7 @@ class SessionSandboxManager:
             execution_backend = await self._resolve_execution_backend(
                 execution_backend_id=tool_context.execution_backend_id,
                 manifest_json=version.manifest_json,
+                organization_id=session_record.organization_id,
             )
             prepared_runtime = await _load_prepared_runtime_descriptor(
                 session,
@@ -645,9 +653,15 @@ class SessionSandboxManager:
                 raise RuntimeError(
                     f"Session sandbox {session_sandbox_id!r} is pinned to a missing version."
                 )
+            session_record = await session.get(Session, session_sandbox.session_id)
+            if session_record is None:
+                raise RuntimeError(
+                    f"Session sandbox {session_sandbox_id!r} belongs to a missing session."
+                )
             execution_backend = await self._resolve_execution_backend(
                 execution_backend_id=session_sandbox.execution_backend_id,
                 manifest_json=version.manifest_json,
+                organization_id=session_record.organization_id,
             )
             prepared_runtime = await _load_prepared_runtime_descriptor_by_id(
                 session,
@@ -682,6 +696,7 @@ class SessionSandboxManager:
         *,
         execution_backend_id: str | None,
         manifest_json: object,
+        organization_id: str,
     ) -> ResolvedExecutionBackend:
         manifest = AgentManifest.from_stored_object(manifest_json)
         if manifest.sandbox is not None:
@@ -693,7 +708,12 @@ class SessionSandboxManager:
                 id="manifest-sandbox",
                 provider=manifest.sandbox.provider,
                 config=ResolvedE2BExecutionBackendConfig(
-                    api_key=manifest.sandbox.provider_api_key
+                    api_key=(
+                        await self._credential_resolver.resolve_one(
+                            organization_id,
+                            manifest.sandbox.provider_api_key_secret,
+                        )
+                    ).value
                 ),
             )
         if execution_backend_id is None:

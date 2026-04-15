@@ -30,6 +30,7 @@ from tests.helpers import (
     build_test_app,
     create_ready_source_snapshot,
     ensure_test_execution_backend,
+    ensure_test_organization_credential,
 )
 
 
@@ -536,15 +537,21 @@ def test_create_pi_agent_persists_prepared_runtime_ref() -> None:
 
 def test_create_pi_agent_allows_manifest_sandbox_without_execution_backend_id() -> None:
     app = build_test_app()
+    sandbox_credential_name = "E2B_TEST_API_KEY"
     archive_bytes = build_archive_bytes(
         harness="pi",
         sandbox={
             "provider": "e2b",
-            "provider_api_key": "e2b_test_key",
+            "provider_api_key_secret": sandbox_credential_name,
         },
     )
 
     with TestClient(app) as client:
+        ensure_test_organization_credential(
+            client.app,
+            name=sandbox_credential_name,
+            value="e2b_test_key",
+        )
         source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=archive_bytes,
@@ -558,7 +565,7 @@ def test_create_pi_agent_allows_manifest_sandbox_without_execution_backend_id() 
                     harness="pi",
                     sandbox={
                         "provider": "e2b",
-                        "provider_api_key": "e2b_test_key",
+                        "provider_api_key_secret": sandbox_credential_name,
                     },
                 ),
                 "source_snapshot_id": source_snapshot_id,
@@ -577,7 +584,7 @@ def test_create_pi_agent_allows_manifest_sandbox_without_execution_backend_id() 
     assert versions[0].runtime_image_digest is None
     assert versions[0].manifest_json["sandbox"] == {
         "provider": "e2b",
-        "provider_api_key": "e2b_test_key",
+        "provider_api_key_secret": sandbox_credential_name,
     }
     assert versions[0].runtime_metadata_json == {
         "agent_host": {

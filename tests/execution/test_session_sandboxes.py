@@ -67,6 +67,22 @@ class FakeExecutionBackendResolver:
         return self._backend
 
 
+class FakeOrganizationCredentialResolver:
+    def __init__(self, values: dict[str, str] | None = None) -> None:
+        self._values = {} if values is None else dict(values)
+        self.calls: list[tuple[str, str, bool]] = []
+
+    async def resolve_one(
+        self,
+        organization_id: str,
+        name: str,
+        *,
+        touch_last_used: bool = True,
+    ) -> SimpleNamespace:
+        self.calls.append((organization_id, name, touch_last_used))
+        return SimpleNamespace(value=self._values[name])
+
+
 def _build_stored_manifest_json(
     *,
     sandbox: dict[str, str] | None = None,
@@ -254,12 +270,18 @@ def _build_manager(
     *,
     object_store: InMemoryObjectStore,
     backend_resolver: FakeExecutionBackendResolver,
+    credential_resolver: FakeOrganizationCredentialResolver | None = None,
 ) -> SessionSandboxManager:
     return SessionSandboxManager(
         session_factory,
         object_store=object_store,
         source_snapshot_bucket="source-bucket",
         backend_resolver=backend_resolver,
+        credential_resolver=(
+            FakeOrganizationCredentialResolver({"E2B_API_KEY": "manifest-e2b-key"})
+            if credential_resolver is None
+            else credential_resolver
+        ),
         backend_registry=SessionSandboxBackendRegistry(
             {ExecutionBackendProvider.E2B: LocalSessionSandboxBackend()}
         ),
@@ -386,7 +408,7 @@ async def test_acquire_for_prepared_execution_uses_manifest_sandbox_when_backend
         execution_backend_id=None,
         manifest_sandbox={
             "provider": "e2b",
-            "provider_api_key": "manifest-e2b-key",
+            "provider_api_key_secret": "E2B_API_KEY",
         },
     )
     backend_resolver = FakeExecutionBackendResolver(
@@ -430,7 +452,7 @@ async def test_acquire_for_prepared_execution_uses_manifest_prepared_runtime_met
         execution_backend_id=None,
         manifest_sandbox={
             "provider": "e2b",
-            "provider_api_key": "manifest-e2b-key",
+            "provider_api_key_secret": "E2B_API_KEY",
         },
     )
     manager = _build_manager(
@@ -563,7 +585,7 @@ async def test_acquire_existing_manifest_session_sandbox_keeps_null_execution_ba
         execution_backend_id=None,
         manifest_sandbox={
             "provider": "e2b",
-            "provider_api_key": "manifest-e2b-key",
+            "provider_api_key_secret": "E2B_API_KEY",
         },
     )
     manager = _build_manager(

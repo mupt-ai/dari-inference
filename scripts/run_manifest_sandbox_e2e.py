@@ -363,6 +363,15 @@ async def main() -> int:
             ),
             user_id=principal_user_id,
         )
+        await credential_service.upsert_credential(
+            session,
+            principal_id,
+            UpsertOrganizationCredentialRequest(
+                name="E2B_API_KEY",
+                value=e2b_api_key,
+            ),
+            user_id=principal_user_id,
+        )
 
     organization_credential_resolver = OrganizationCredentialResolver(
         session_factory,
@@ -379,6 +388,7 @@ async def main() -> int:
     )
     publishing_service = AgentPublishingService(
         object_store=object_store,
+        organization_credential_resolver=organization_credential_resolver,
         prepared_runtime_builder=E2BPreparedRuntimeBuilder(
             backend_resolver=execution_backend_resolver
         ),
@@ -430,6 +440,7 @@ async def main() -> int:
         object_store=object_store,
         source_snapshot_bucket=SOURCE_SNAPSHOT_BUCKET,
         backend_resolver=execution_backend_resolver,
+        credential_resolver=organization_credential_resolver,
         backend_registry=SessionSandboxBackendRegistry(
             {
                 ExecutionBackendProvider.E2B: E2BSessionSandboxBackend(),
@@ -758,7 +769,7 @@ def _build_example_bundle(
             "",
             "sandbox:",
             "  provider: e2b",
-            f"  provider_api_key: {e2b_api_key}",
+            "  provider_api_key_secret: E2B_API_KEY",
             "",
             "tools:",
             "  - name: repo_search",
@@ -780,7 +791,7 @@ def _build_example_bundle(
             "runtime": {"dockerfile": "Dockerfile"},
             "sandbox": {
                 "provider": "e2b",
-                "provider_api_key": e2b_api_key,
+                "provider_api_key_secret": "E2B_API_KEY",
             },
             "llm": {
                 "model": openai_model,
