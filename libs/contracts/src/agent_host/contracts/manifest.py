@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any, Literal
 
+from agent_host.domain import ExecutionBackendProvider
+
 from .environment_variables import (
     normalize_environment_variable_name as _normalize_environment_variable_name,
 )
@@ -18,6 +20,7 @@ ROOT_FIELDS = {
     "harness",
     "instructions",
     "runtime",
+    "sandbox",
     "llm",
     "built_in_tools",
     "custom_tools",
@@ -26,6 +29,7 @@ ROOT_FIELDS = {
 }
 INSTRUCTIONS_FIELDS = {"system"}
 RUNTIME_FIELDS = {"dockerfile"}
+SANDBOX_FIELDS = {"provider", "provider_api_key"}
 LLM_FIELDS = {"model", "base_url", "api_key_secret"}
 BUILT_IN_TOOL_FIELDS = {"name", "execution_mode"}
 CUSTOM_TOOL_FIELDS = {
@@ -166,6 +170,51 @@ class ManifestLlm:
             "model": self.model,
             "base_url": self.base_url,
             "api_key_secret": self.api_key_secret,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestSandbox:
+    """Sandbox provider settings for one managed bundle."""
+
+    provider: ExecutionBackendProvider
+    provider_api_key: str
+
+    @classmethod
+    def from_object(cls, value: object) -> "ManifestSandbox | None":
+        if value is None:
+            return None
+        if not isinstance(value, Mapping):
+            raise ValueError("Manifest sandbox must be a mapping.")
+        _reject_unknown_keys(value, SANDBOX_FIELDS, context="sandbox")
+        provider_raw = _require_non_empty_string(
+            value.get("provider"),
+            label="sandbox.provider",
+        )
+        try:
+            provider = ExecutionBackendProvider(provider_raw)
+        except ValueError as exc:
+            raise ValueError(
+                "Manifest sandbox.provider must be one of "
+                + ", ".join(repr(item.value) for item in ExecutionBackendProvider)
+                + "."
+            ) from exc
+        if provider is not ExecutionBackendProvider.E2B:
+            raise ValueError(
+                f"Manifest sandbox.provider {provider.value!r} is not supported yet."
+            )
+        return cls(
+            provider=provider,
+            provider_api_key=_require_non_empty_string(
+                value.get("provider_api_key"),
+                label="sandbox.provider_api_key",
+            ),
+        )
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "provider": self.provider.value,
+            "provider_api_key": self.provider_api_key,
         }
 
 
@@ -367,6 +416,7 @@ class AgentManifest:
     harness: str | None = None
     instructions: BundleInstructions | None = None
     runtime: ManifestRuntime | None = None
+    sandbox: ManifestSandbox | None = None
     llm: ManifestLlm | None = None
     built_in_tools: tuple[BuiltInTool, ...] = ()
     custom_tools: tuple[CustomTool, ...] = ()
@@ -419,6 +469,7 @@ class AgentManifest:
             )
         instructions = BundleInstructions.from_object(value.get("instructions"))
         runtime = ManifestRuntime.from_object(value.get("runtime"))
+        sandbox = ManifestSandbox.from_object(value.get("sandbox"))
         llm = ManifestLlm.from_object(value.get("llm"))
         if runtime is None or runtime.dockerfile is None:
             raise ValueError("Manifest runtime.dockerfile must be present.")
@@ -442,6 +493,7 @@ class AgentManifest:
             harness=harness,
             instructions=instructions,
             runtime=runtime,
+            sandbox=sandbox,
             llm=llm,
             built_in_tools=built_in_tools,
             custom_tools=custom_tools,
@@ -501,6 +553,8 @@ class AgentManifest:
                 "built_in_tools": [tool.to_dict() for tool in self.built_in_tools],
                 "custom_tools": [tool.to_dict() for tool in self.custom_tools],
             }
+            if self.sandbox is not None:
+                payload["sandbox"] = self.sandbox.to_dict()
             if self.llm is not None:
                 payload["llm"] = self.llm.to_dict()
             if self.secrets:

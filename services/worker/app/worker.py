@@ -128,6 +128,7 @@ async def main(settings: Settings | None = None) -> None:
         activities=[
             activities.claim_next_queued_message,
             activities.prepare_session_execution,
+            activities.provision_session_sandbox,
             activities.persist_pi_kernel_progress,
             activities.run_pi_provider_call,
             activities.run_pi_tool_call,

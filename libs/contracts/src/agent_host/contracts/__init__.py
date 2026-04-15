@@ -57,6 +57,7 @@ from .manifest import (
     CustomTool,
     ManifestLlm,
     ManifestRuntime,
+    ManifestSandbox,
     RetryPolicy,
 )
 from .organizations import (
@@ -179,6 +180,7 @@ __all__ = [
     "CustomTool",
     "ManifestLlm",
     "ManifestRuntime",
+    "ManifestSandbox",
     "SendSessionEventsPayload",
     "SessionEventRecord",
     "SessionEventResponseBody",

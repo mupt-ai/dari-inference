@@ -33,6 +33,7 @@ from app.activity_names import (
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
     PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+    PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
     RUN_PI_COMPACTION_ACTIVITY_NAME,
     RUN_PI_PROVIDER_CALL_ACTIVITY_NAME,
     RUN_PI_TOOL_CALL_ACTIVITY_NAME,
@@ -80,6 +81,17 @@ class SessionWorkflowActivities:
             message_id=message_id,
         )
 
+    @activity.defn(name=PROVISION_SESSION_SANDBOX_ACTIVITY_NAME)
+    async def provision_session_sandbox(
+        self,
+        prepared: PreparedSessionExecution,
+    ) -> PreparedSessionExecution:
+        """Provision or reconnect the sandbox for one prepared session turn."""
+        acquisition = await self._pi_tool_sandbox_executor.acquire_session_sandbox(
+            prepared=prepared
+        )
+        return prepared.with_session_sandbox_id(acquisition.session_sandbox_id)
+
     @activity.defn(name=PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME)
     async def persist_pi_kernel_progress(
         self,
@@ -125,7 +137,7 @@ class SessionWorkflowActivities:
     @activity.defn(name=RUN_PI_TOOL_CALL_ACTIVITY_NAME)
     async def run_pi_tool_call(
         self,
-        tool_context: object,
+        tool_context: PiToolExecutionContext,
         request: PiToolExecutionRequest,
     ) -> PiCompletedToolCall:
         """Execute one prepared PI tool call against the session sandbox."""

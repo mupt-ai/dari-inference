@@ -17,7 +17,9 @@ from agent_host.contracts import (
     CustomTool,
     ManifestLlm,
     ManifestRuntime,
+    ManifestSandbox,
 )
+from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import extract_source_snapshot_archive
 
 from .errors import ManifestValidationError
@@ -29,6 +31,7 @@ TOP_LEVEL_FIELDS = {
     "harness",
     "instructions",
     "runtime",
+    "sandbox",
     "llm",
     "tools",
     "secrets",
@@ -36,6 +39,7 @@ TOP_LEVEL_FIELDS = {
 }
 INSTRUCTIONS_FIELDS = {"system"}
 RUNTIME_FIELDS = {"dockerfile"}
+SANDBOX_FIELDS = {"provider", "provider_api_key"}
 LLM_FIELDS = {"model", "base_url", "api_key_secret"}
 ROOT_TOOL_FIELDS = {"name", "path", "kind"}
 TOOL_FIELDS = {
@@ -129,6 +133,7 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
     harness = _require_harness(data, issues)
     instructions = _parse_instructions(data.get("instructions"), repo_root, issues)
     runtime = _parse_runtime(data.get("runtime"), repo_root, issues)
+    sandbox = _parse_sandbox(data.get("sandbox"), issues)
     llm = _parse_llm(data.get("llm"), issues)
     env = _parse_env(data.get("env"), issues)
     secrets = _parse_secrets(data.get("secrets"), issues)
@@ -159,6 +164,7 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
             harness=harness,
             instructions=instructions,
             runtime=runtime,
+            sandbox=sandbox,
             llm=llm,
             built_in_tools=tuple(built_in_tools),
             custom_tools=tuple(custom_tools),
@@ -314,6 +320,47 @@ def _parse_llm(value: object, issues: list[str]) -> ManifestLlm | None:
         model=model,
         base_url=base_url,
         api_key_secret=api_key_secret,
+    )
+
+
+def _parse_sandbox(value: object, issues: list[str]) -> ManifestSandbox | None:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        issues.append("sandbox: expected a mapping")
+        return None
+    _report_unknown_keys(value, SANDBOX_FIELDS, issues, prefix="sandbox")
+    provider_raw = _coerce_non_empty_string(
+        value.get("provider"), "sandbox.provider", issues
+    )
+    provider: ExecutionBackendProvider | None = None
+    if provider_raw:
+        try:
+            provider = ExecutionBackendProvider(provider_raw)
+        except ValueError:
+            issues.append(
+                "sandbox.provider: expected one of "
+                + ", ".join(repr(item.value) for item in ExecutionBackendProvider)
+            )
+    if provider is not None and provider is not ExecutionBackendProvider.E2B:
+        issues.append(
+            f"sandbox.provider: provider {provider.value!r} is not supported yet"
+        )
+    provider_api_key = _coerce_non_empty_string(
+        value.get("provider_api_key"),
+        "sandbox.provider_api_key",
+        issues,
+    )
+    if issues and (
+        provider is None
+        or provider is not ExecutionBackendProvider.E2B
+        or not provider_api_key
+    ):
+        return None
+    assert provider is ExecutionBackendProvider.E2B
+    return ManifestSandbox(
+        provider=provider,
+        provider_api_key=provider_api_key,
     )
 
 

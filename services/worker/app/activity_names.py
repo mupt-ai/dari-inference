@@ -4,6 +4,7 @@ from __future__ import annotations
 
 CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME = "claim_next_queued_message"
 PREPARE_SESSION_EXECUTION_ACTIVITY_NAME = "prepare_session_execution"
+PROVISION_SESSION_SANDBOX_ACTIVITY_NAME = "provision_session_sandbox"
 RUN_PI_TOOL_CALL_ACTIVITY_NAME = "run_pi_tool_call"
 INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME = "pi_initialize_workflow_state"
 STEP_PI_WORKFLOW_STATE_ACTIVITY_NAME = "pi_step_workflow_state"

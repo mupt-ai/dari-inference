@@ -101,6 +101,7 @@ def build_test_client(
 def build_archive_bytes(
     *,
     harness: str = "pi",
+    sandbox: dict[str, str] | None = None,
     env: dict[str, str] | None = None,
     secrets: list[str] | None = None,
     llm: dict[str, str] | None = None,
@@ -116,6 +117,14 @@ def build_archive_bytes(
         "runtime:",
         "  dockerfile: Dockerfile",
     ]
+    if sandbox:
+        manifest_lines.extend(
+            [
+                "sandbox:",
+                f"  provider: {sandbox['provider']}",
+                f"  provider_api_key: {sandbox['provider_api_key']}",
+            ]
+        )
     if llm:
         manifest_lines.extend(
             [

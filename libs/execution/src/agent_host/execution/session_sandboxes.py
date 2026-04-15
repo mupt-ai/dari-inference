@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.contracts import (
+    AgentManifest,
     PiToolExecutionContext,
     PreparedSessionExecution,
 )
@@ -33,7 +34,10 @@ from .execution_backends import (
     ResolvedExecutionBackend,
 )
 from .object_store import ObjectStore
-from .prepared_runtimes import resolve_prepared_runtime_launch_ref
+from .prepared_runtimes import (
+    extract_manifest_sandbox_prepared_runtime_metadata,
+    resolve_prepared_runtime_launch_ref,
+)
 from .sandboxes import (
     E2BRuntimeSandboxProvider,
     LocalRuntimeSandboxProvider,
@@ -47,10 +51,11 @@ _SESSION_BUNDLE_ARCHIVE = PurePosixPath(".dari") / "source-bundle.tar.gz"
 class PreparedRuntimeDescriptor:
     """Internal prepared-runtime descriptor used for sandbox provisioning."""
 
-    id: str
-    execution_backend_id: str
+    id: str | None
+    execution_backend_id: str | None
     provider: ExecutionBackendProvider
-    prepared_ref: str
+    prepared_ref: str | None
+    template_id: str | None
     metadata_json: dict[str, Any] | None
 
 
@@ -362,7 +367,7 @@ class SessionSandboxManager:
                     session_sandbox_id=session_sandbox_id,
                     session_id=session_id,
                     version_id=context.version.id,
-                    execution_backend_id=context.execution_backend.id,
+                    execution_backend_id=context.session_sandbox.execution_backend_id,
                     prepared_runtime=context.prepared_runtime,
                     provider=context.provider,
                     provider_handle_json=context.provider_handle_json,
@@ -392,7 +397,7 @@ class SessionSandboxManager:
             session_sandbox_id=context.session_sandbox.id,
             session_id=session_id,
             version_id=context.version.id,
-            execution_backend_id=context.execution_backend.id,
+            execution_backend_id=context.session_sandbox.execution_backend_id,
             prepared_runtime=context.prepared_runtime,
             provider=context.provider,
             provider_handle_json=self._backend_registry.get_backend(
@@ -591,12 +596,14 @@ class SessionSandboxManager:
                 session, version.source_snapshot_id
             )
             execution_backend = await self._resolve_execution_backend(
-                tool_context.execution_backend_id
+                execution_backend_id=tool_context.execution_backend_id,
+                manifest_json=version.manifest_json,
             )
             prepared_runtime = await _load_prepared_runtime_descriptor(
                 session,
                 version_id=version.id,
                 execution_backend_id=tool_context.execution_backend_id,
+                version_runtime_metadata_json=version.runtime_metadata_json,
             )
             provider = (
                 prepared_runtime.provider
@@ -639,12 +646,17 @@ class SessionSandboxManager:
                     f"Session sandbox {session_sandbox_id!r} is pinned to a missing version."
                 )
             execution_backend = await self._resolve_execution_backend(
-                session_sandbox.execution_backend_id
+                execution_backend_id=session_sandbox.execution_backend_id,
+                manifest_json=version.manifest_json,
             )
             prepared_runtime = await _load_prepared_runtime_descriptor_by_id(
                 session,
                 session_sandbox.prepared_runtime_ref_id,
             )
+            if prepared_runtime is None:
+                prepared_runtime = _load_manifest_prepared_runtime_descriptor(
+                    version.runtime_metadata_json
+                )
             source_snapshot = await _load_source_snapshot(
                 session, version.source_snapshot_id
             )
@@ -667,11 +679,26 @@ class SessionSandboxManager:
 
     async def _resolve_execution_backend(
         self,
+        *,
         execution_backend_id: str | None,
+        manifest_json: object,
     ) -> ResolvedExecutionBackend:
+        manifest = AgentManifest.from_stored_object(manifest_json)
+        if manifest.sandbox is not None:
+            if manifest.sandbox.provider is not ExecutionBackendProvider.E2B:
+                raise RuntimeError(
+                    f"Manifest sandbox provider {manifest.sandbox.provider.value!r} is not supported yet."
+                )
+            return ResolvedExecutionBackend(
+                id="manifest-sandbox",
+                provider=manifest.sandbox.provider,
+                config=ResolvedE2BExecutionBackendConfig(
+                    api_key=manifest.sandbox.provider_api_key
+                ),
+            )
         if execution_backend_id is None:
             raise RuntimeError(
-                "Managed Pi runtime requires execution_backend_id to be pinned on the version."
+                "Managed Pi runtime requires either manifest.sandbox or execution_backend_id to be pinned on the version."
             )
         return await self._backend_resolver.resolve_backend(execution_backend_id)
 
@@ -810,6 +837,16 @@ def _resolve_e2b_launch_ref(
     fallback_template: str | None,
 ) -> str | None:
     if prepared_runtime is not None:
+        if prepared_runtime.execution_backend_id is None:
+            if prepared_runtime.template_id is None:
+                raise RuntimeError(
+                    "Manifest sandbox prepared runtime metadata did not contain template_id."
+                )
+            return prepared_runtime.template_id
+        if prepared_runtime.prepared_ref is None:
+            raise RuntimeError(
+                "Prepared runtime descriptor did not contain prepared_ref."
+            )
         return resolve_prepared_runtime_launch_ref(
             provider=prepared_runtime.provider,
             prepared_ref=prepared_runtime.prepared_ref,
@@ -856,25 +893,27 @@ async def _load_prepared_runtime_descriptor(
     *,
     version_id: str,
     execution_backend_id: str | None,
+    version_runtime_metadata_json: dict[str, Any] | None,
 ) -> PreparedRuntimeDescriptor | None:
-    if execution_backend_id is None:
-        return None
-    result = await session.execute(
-        select(PreparedRuntimeRef).where(
-            PreparedRuntimeRef.version_id == version_id,
-            PreparedRuntimeRef.execution_backend_id == execution_backend_id,
+    if execution_backend_id is not None:
+        result = await session.execute(
+            select(PreparedRuntimeRef).where(
+                PreparedRuntimeRef.version_id == version_id,
+                PreparedRuntimeRef.execution_backend_id == execution_backend_id,
+            )
         )
-    )
-    record = result.scalar_one_or_none()
-    if record is None:
-        return None
-    return PreparedRuntimeDescriptor(
-        id=record.id,
-        execution_backend_id=record.execution_backend_id,
-        provider=record.provider,
-        prepared_ref=record.prepared_ref,
-        metadata_json=record.metadata_json,
-    )
+        record = result.scalar_one_or_none()
+        if record is None:
+            return None
+        return PreparedRuntimeDescriptor(
+            id=record.id,
+            execution_backend_id=record.execution_backend_id,
+            provider=record.provider,
+            prepared_ref=record.prepared_ref,
+            template_id=None,
+            metadata_json=record.metadata_json,
+        )
+    return _load_manifest_prepared_runtime_descriptor(version_runtime_metadata_json)
 
 
 async def _load_prepared_runtime_descriptor_by_id(
@@ -891,9 +930,28 @@ async def _load_prepared_runtime_descriptor_by_id(
         execution_backend_id=record.execution_backend_id,
         provider=record.provider,
         prepared_ref=record.prepared_ref,
+        template_id=None,
         metadata_json=record.metadata_json,
     )
 
 
 def _sandbox_path(root: str, relative_path: PurePosixPath) -> str:
     return str(PurePosixPath(root).joinpath(relative_path))
+
+
+def _load_manifest_prepared_runtime_descriptor(
+    version_runtime_metadata_json: dict[str, Any] | None,
+) -> PreparedRuntimeDescriptor | None:
+    prepared_runtime = extract_manifest_sandbox_prepared_runtime_metadata(
+        version_runtime_metadata_json
+    )
+    if prepared_runtime is None:
+        return None
+    return PreparedRuntimeDescriptor(
+        id=None,
+        execution_backend_id=None,
+        provider=prepared_runtime.provider,
+        prepared_ref=None,
+        template_id=prepared_runtime.template_id,
+        metadata_json={"template_id": prepared_runtime.template_id},
+    )

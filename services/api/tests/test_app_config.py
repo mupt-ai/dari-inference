@@ -176,19 +176,15 @@ def test_settings_allow_temporal_to_be_unconfigured() -> None:
     assert settings.temporal_namespace is None
 
 
-def test_settings_require_prepared_runtime_registry_credentials_for_cloud_build() -> (
-    None
-):
-    with pytest.raises(
-        ValidationError,
-        match="PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON is required.",
-    ):
-        Settings(
-            runtime_image_builder_backend="cloud_build",
-            credentials_cipher_backend="insecure",
-            runtime_image_repository_url="us-central1-docker.pkg.dev/test-project/agent-host",
-            runtime_image_build_service_account_email="image-builder@example.test",
-        )
+def test_settings_allow_missing_prepared_runtime_registry_credentials() -> None:
+    settings = Settings(
+        runtime_image_builder_backend="cloud_build",
+        credentials_cipher_backend="insecure",
+        runtime_image_repository_url="us-central1-docker.pkg.dev/test-project/agent-host",
+        runtime_image_build_service_account_email="image-builder@example.test",
+    )
+
+    assert settings.prepared_runtime_registry_service_account_json is None
 
 
 def test_settings_reject_partial_temporal_configuration() -> None:
