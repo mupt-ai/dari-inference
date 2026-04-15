@@ -220,8 +220,6 @@ async def test_prepare_session_execution_includes_snapshot_ref(
             SessionRuntimeState(
                 session_id=seeded["session_id"],
                 runtime_kind="pi",
-                session_file_bucket=None,
-                session_file_object_key=None,
                 snapshot_bucket="runtime-state-test",
                 snapshot_object_key="session-runtimes/pi/sess_123/workflow-snapshot.json",
             )

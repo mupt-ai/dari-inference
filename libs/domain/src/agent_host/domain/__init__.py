@@ -5,12 +5,7 @@ from .files import build_file_storage_key, normalize_uploaded_filename
 from .ids import generate_prefixed_id
 from .messages import MessageStatus
 from .organizations import OrganizationApiKeyKind, OrganizationRole, slugify_name
-from .sessions import (
-    SessionSandboxStatus,
-    SessionStatus,
-    build_session_runtime_object_key,
-    build_session_runtime_snapshot_object_key,
-)
+from .sessions import SessionSandboxStatus, SessionStatus
 from .source_snapshots import (
     ArchiveFormat,
     SourceSnapshotAuditMetadata,
@@ -25,8 +20,6 @@ __all__ = [
     "ExecutionBackendProvider",
     "ExecutionBackendStatus",
     "build_file_storage_key",
-    "build_session_runtime_object_key",
-    "build_session_runtime_snapshot_object_key",
     "normalize_uploaded_filename",
     "MessageStatus",
     "OrganizationApiKeyKind",
