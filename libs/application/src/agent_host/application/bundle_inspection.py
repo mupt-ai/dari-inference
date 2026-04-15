@@ -76,19 +76,37 @@ class DiscoveredTool:
     timeout_seconds: int | None = None
 
 
+@dataclass(frozen=True)
+class LoadedBundle:
+    """Normalized bundle data plus resolved instruction content."""
+
+    manifest: AgentManifest
+    system_prompt: str
+
+
 def load_bundle_from_archive_bytes(archive_bytes: bytes) -> AgentManifest:
     """Load and normalize one uploaded managed bundle archive."""
+    return load_bundle_details_from_archive_bytes(archive_bytes).manifest
+
+
+def load_bundle_details_from_archive_bytes(archive_bytes: bytes) -> LoadedBundle:
+    """Load one uploaded managed bundle archive plus resolved prompt content."""
     with TemporaryDirectory(prefix="agent-host-bundle-") as temp_dir:
         temp_root = Path(temp_dir)
         archive_path = temp_root / "bundle.tar.gz"
         archive_path.write_bytes(archive_bytes)
         bundle_root = temp_root / "bundle"
         extract_source_snapshot_archive(archive_path, bundle_root)
-        return load_bundle_from_directory(bundle_root)
+        return load_bundle_details_from_directory(bundle_root)
 
 
 def load_bundle_from_directory(repo_root: Path) -> AgentManifest:
     """Load and normalize one managed bundle checkout on disk."""
+    return load_bundle_details_from_directory(repo_root).manifest
+
+
+def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
+    """Load one managed bundle checkout plus resolved prompt content."""
     manifest_path = repo_root / "dari.yml"
     try:
         raw_text = manifest_path.read_text(encoding="utf-8")
@@ -123,6 +141,9 @@ def load_bundle_from_directory(repo_root: Path) -> AgentManifest:
         discovered_tools=discovered,
         issues=issues,
     )
+    system_prompt = _load_instruction_text(
+        instructions, repo_root=repo_root, issues=issues
+    )
 
     if issues:
         raise ManifestValidationError(
@@ -131,16 +152,20 @@ def load_bundle_from_directory(repo_root: Path) -> AgentManifest:
 
     assert instructions is not None
     assert runtime is not None
-    return AgentManifest(
-        name=name,
-        harness=harness,
-        instructions=instructions,
-        runtime=runtime,
-        llm=llm,
-        built_in_tools=tuple(built_in_tools),
-        custom_tools=tuple(custom_tools),
-        secrets=tuple(secrets),
-        env=env or {},
+    assert system_prompt is not None
+    return LoadedBundle(
+        manifest=AgentManifest(
+            name=name,
+            harness=harness,
+            instructions=instructions,
+            runtime=runtime,
+            llm=llm,
+            built_in_tools=tuple(built_in_tools),
+            custom_tools=tuple(custom_tools),
+            secrets=tuple(secrets),
+            env=env or {},
+        ),
+        system_prompt=system_prompt,
     )
 
 
@@ -290,6 +315,26 @@ def _parse_llm(value: object, issues: list[str]) -> ManifestLlm | None:
         base_url=base_url,
         api_key_secret=api_key_secret,
     )
+
+
+def _load_instruction_text(
+    instructions: BundleInstructions | None,
+    *,
+    repo_root: Path,
+    issues: list[str],
+) -> str | None:
+    if instructions is None:
+        return None
+
+    prompt_path = repo_root / instructions.system
+    try:
+        return prompt_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        issues.append("instructions.system: file does not exist")
+        return None
+    except UnicodeDecodeError:
+        issues.append("instructions.system: file must be valid UTF-8 text")
+        return None
 
 
 def _parse_root_tools(value: object, issues: list[str]) -> tuple[RootToolOverride, ...]:

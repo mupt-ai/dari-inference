@@ -5,5 +5,5 @@ Minimal managed deployment bundles live in this directory.
 - `hello-pi`: Pi-flavored TypeScript bundle
 
 Each example includes a repo-root `dari.yml`, a repo-root `Dockerfile`, a
-prompt file referenced from `instructions.system`, and a discovered custom tool
-under `tools/repo_search/`.
+system prompt file referenced from `instructions.system`, and a discovered
+custom tool under `tools/repo_search/`.

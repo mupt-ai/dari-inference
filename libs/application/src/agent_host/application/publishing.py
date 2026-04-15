@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 import logging
 from typing import Any
 
@@ -45,7 +46,7 @@ from agent_host.execution.prepared_runtimes import (
     PreparedRuntimeCleanupRequest,
 )
 
-from .bundle_inspection import load_bundle_from_archive_bytes
+from .bundle_inspection import LoadedBundle, load_bundle_details_from_archive_bytes
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
@@ -93,13 +94,19 @@ class AgentPublishingService:
         snapshot = await self._require_ready_snapshot(
             session, request.source_snapshot_id, principal_id=principal_id
         )
-        await self._validate_manifest_against_snapshot(snapshot, request.manifest)
+        bundle = await self._validate_manifest_against_snapshot(
+            snapshot, request.manifest
+        )
         execution_backend_id = await self._validate_execution_backend_selection(
             session,
             principal_id=principal_id,
             manifest=request.manifest,
             runtime_metadata=request.runtime_metadata,
             execution_backend_id=request.execution_backend_id,
+        )
+        runtime_metadata = _merge_manifest_system_prompt(
+            request.runtime_metadata,
+            system_prompt=bundle.system_prompt,
         )
         agent_id = generate_prefixed_id("agt")
         version_id = generate_prefixed_id("ver")
@@ -137,7 +144,7 @@ class AgentPublishingService:
                 manifest_json=manifest_json,
                 source_bundle_key=snapshot_object_key,
                 source_metadata=source_metadata,
-                runtime_metadata_json=request.runtime_metadata,
+                runtime_metadata_json=runtime_metadata,
                 runtime_image_ref=runtime_image.runtime_image_ref,
                 runtime_image_digest=runtime_image.runtime_image_digest,
                 execution_backend_id=execution_backend_id,
@@ -192,9 +199,11 @@ class AgentPublishingService:
         snapshot = await self._require_ready_snapshot(
             session, request.source_snapshot_id, principal_id=principal_id
         )
-        await self._validate_manifest_against_snapshot(snapshot, request.manifest)
+        bundle = await self._validate_manifest_against_snapshot(
+            snapshot, request.manifest
+        )
         _, prior_runtime_metadata = await self._get_active_version_data(session, agent)
-        runtime_metadata = (
+        requested_runtime_metadata = (
             request.runtime_metadata
             if request.runtime_metadata is not None
             else prior_runtime_metadata
@@ -203,8 +212,12 @@ class AgentPublishingService:
             session,
             principal_id=principal_id,
             manifest=request.manifest,
-            runtime_metadata=runtime_metadata,
+            runtime_metadata=requested_runtime_metadata,
             execution_backend_id=request.execution_backend_id,
+        )
+        runtime_metadata = _merge_manifest_system_prompt(
+            requested_runtime_metadata,
+            system_prompt=bundle.system_prompt,
         )
         version_id = generate_prefixed_id("ver")
         agent_id = agent.id
@@ -375,7 +388,7 @@ class AgentPublishingService:
         self,
         snapshot: SourceSnapshot,
         manifest: AgentManifest,
-    ) -> None:
+    ) -> LoadedBundle:
         if self._object_store is None:
             raise RuntimeError("Source snapshot object store is not configured.")
 
@@ -386,13 +399,14 @@ class AgentPublishingService:
         ):
             archive_bytes.extend(chunk)
 
-        archive_manifest = load_bundle_from_archive_bytes(bytes(archive_bytes))
+        bundle = load_bundle_details_from_archive_bytes(bytes(archive_bytes))
         request_payload = manifest.to_dict()
-        archive_payload = archive_manifest.to_dict()
+        archive_payload = bundle.manifest.to_dict()
         if archive_payload != request_payload:
             raise ManifestValidationError(
                 "Uploaded source snapshot bundle did not match the publish request manifest."
             )
+        return bundle
 
     async def _build_runtime_image(
         self,
@@ -634,3 +648,28 @@ def _get_explicit_managed_execution_backend(
             "runtime_metadata.agent_host.execution_backend must be 'sandbox' or 'worker'."
         )
     return raw_execution_backend
+
+
+def _merge_manifest_system_prompt(
+    runtime_metadata: dict[str, Any] | None,
+    *,
+    system_prompt: str,
+) -> dict[str, Any]:
+    merged = {} if runtime_metadata is None else deepcopy(runtime_metadata)
+
+    raw_agent_host = merged.get("agent_host")
+    if isinstance(raw_agent_host, dict):
+        agent_host = raw_agent_host
+    else:
+        agent_host = {}
+        merged["agent_host"] = agent_host
+
+    raw_managed_resources = agent_host.get("managed_resources")
+    if isinstance(raw_managed_resources, dict):
+        managed_resources = raw_managed_resources
+    else:
+        managed_resources = {}
+        agent_host["managed_resources"] = managed_resources
+
+    managed_resources["system_prompt"] = system_prompt
+    return merged

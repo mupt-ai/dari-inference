@@ -35,6 +35,7 @@ class ManagedRuntimeConfig:
     execution_backend: Literal["sandbox", "worker"] = "sandbox"
     resource_files: tuple[ManagedResourceFile, ...] = ()
     tool_profile: ManagedToolProfile = ManagedToolProfile()
+    system_prompt: str | None = None
 
 
 def parse_managed_runtime_config(
@@ -63,10 +64,12 @@ def parse_managed_runtime_config(
 
     resource_files = _parse_resource_files(raw_resources.get("files"))
     tool_profile = _parse_tool_profile(raw_resources.get("tool_profile"))
+    system_prompt = _parse_system_prompt(raw_resources.get("system_prompt"))
     return ManagedRuntimeConfig(
         execution_backend=execution_backend,
         resource_files=resource_files,
         tool_profile=tool_profile,
+        system_prompt=system_prompt,
     )
 
 
@@ -74,12 +77,15 @@ def build_managed_runtime_manifest(
     config: ManagedRuntimeConfig,
 ) -> dict[str, object]:
     """Serialize the runtime config written into the sandbox resource root."""
-    return {
+    manifest: dict[str, object] = {
         "executionBackend": config.execution_backend,
         "toolProfile": {
             "builtinTools": list(config.tool_profile.builtin_tools),
         },
     }
+    if config.system_prompt is not None:
+        manifest["systemPrompt"] = config.system_prompt
+    return manifest
 
 
 def _parse_execution_backend(value: object) -> Literal["sandbox", "worker"]:
@@ -179,6 +185,16 @@ def _parse_tool_profile(value: object) -> ManagedToolProfile:
             "runtime_metadata.agent_host.managed_resources.tool_profile.builtin_tools must not be empty."
         )
     return ManagedToolProfile(builtin_tools=tuple(parsed_tools))
+
+
+def _parse_system_prompt(value: object) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise RuntimeError(
+            "runtime_metadata.agent_host.managed_resources.system_prompt must be a string."
+        )
+    return value
 
 
 def _normalize_relative_path(raw_path: str) -> str:

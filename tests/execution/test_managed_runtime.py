@@ -31,6 +31,7 @@ def test_parse_managed_runtime_config_loads_files_and_tool_profile() -> None:
                     "tool_profile": {
                         "builtin_tools": ["read", "bash", "read"],
                     },
+                    "system_prompt": "You are the managed runtime prompt.",
                 },
             }
         }
@@ -42,6 +43,7 @@ def test_parse_managed_runtime_config_loads_files_and_tool_profile() -> None:
         "skills/review/SKILL.md",
     ]
     assert parsed.tool_profile == ManagedToolProfile(builtin_tools=("read", "bash"))
+    assert parsed.system_prompt == "You are the managed runtime prompt."
 
 
 @pytest.mark.parametrize(
@@ -66,6 +68,16 @@ def test_parse_managed_runtime_config_loads_files_and_tool_profile() -> None:
             "unsupported tool",
         ),
         (
+            {
+                "agent_host": {
+                    "managed_resources": {
+                        "system_prompt": {"text": "bad"},
+                    }
+                }
+            },
+            "system_prompt must be a string",
+        ),
+        (
             {"agent_host": {"execution_backend": "sidecar"}},
             "must be 'sandbox' or 'worker'",
         ),
@@ -84,10 +96,12 @@ def test_build_managed_runtime_manifest_serializes_tool_profile() -> None:
         ManagedRuntimeConfig(
             execution_backend="sandbox",
             tool_profile=ManagedToolProfile(builtin_tools=("read", "bash")),
+            system_prompt="You are the managed runtime prompt.",
         )
     )
 
     assert manifest == {
         "executionBackend": "sandbox",
         "toolProfile": {"builtinTools": ["read", "bash"]},
+        "systemPrompt": "You are the managed runtime prompt.",
     }

@@ -22,17 +22,15 @@ import {
 	SettingsManager,
 } from "@mupt-ai/pi-coding-agent";
 
+import {
+	buildAgentHostSystemPrompt,
+	type ManagedRuntimeConfigPayload,
+} from "./managed_runtime_config.ts";
+
 const DEFAULT_BUILTIN_TOOLS = ["read", "bash", "edit", "write"] as const;
 const RESOURCE_ROOT_RELATIVE_PATH = ".dari/agent-resources";
 const DEFAULT_MODEL_PROVIDER = "openai";
 const DEFAULT_MODEL_ID = "gpt-5.4";
-
-const AGENT_HOST_SYSTEM_PROMPT = `You are an expert AI agent running inside Agent Host, a managed agent runtime.
-
-Use the available tools when they are the most reliable way to inspect files, run commands, or make changes.
-Do not assume repository-local configuration files exist unless they are provided in the managed resource bundle.
-Treat managed resource files as immutable version-owned inputs and use the workspace for mutable task state.
-Be concise in your responses and show file paths clearly when working with files.`;
 
 const builtinToolFactories = {
 	read: createReadTool,
@@ -46,11 +44,10 @@ const builtinToolFactories = {
 
 type BuiltinToolName = keyof typeof builtinToolFactories;
 
-interface ManagedRuntimeConfig {
-	toolProfile?: {
-		builtinTools?: string[];
-	};
-}
+type ManagedRuntimeConfig = Pick<
+	ManagedRuntimeConfigPayload,
+	"toolProfile" | "systemPrompt"
+>;
 
 export interface CreateAgentHostSessionStepRuntimeOptions {
 	cwd: string;
@@ -89,7 +86,7 @@ export async function createAgentHostSessionStepRuntime(
 		additionalSkillPaths: skillPaths,
 		additionalPromptTemplatePaths: promptPaths,
 		agentsFilesOverride: () => ({ agentsFiles: loadManagedAgentsFiles(resourceRoot) }),
-		systemPrompt: AGENT_HOST_SYSTEM_PROMPT,
+		systemPrompt: buildAgentHostSystemPrompt(runtimeConfig.systemPrompt),
 	});
 	await resourceLoader.reload();
 

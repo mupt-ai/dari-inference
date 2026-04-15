@@ -77,6 +77,11 @@ env:
   APP_ENV: production
 ```
 
+Use `instructions.system` for the agent-project system prompt. The manifest does
+not support a top-level `prompt` field. On publish, Dari reads the referenced
+file, freezes its contents into the version, and appends that content after the
+platform's built-in Agent Host prompt at runtime.
+
 Add a repo-root `Dockerfile` and at least one custom tool under `tools/<name>/`:
 
 ```yaml
