@@ -279,6 +279,48 @@ def test_load_bundle_from_directory_rejects_skill_name_mismatch(
         load_bundle_from_directory(tmp_path)
 
 
+def test_load_bundle_from_directory_rejects_skill_name_that_mismatches_directory(
+    tmp_path: Path,
+) -> None:
+    _write_bundle(
+        tmp_path,
+        manifest_text=(
+            "\n".join(
+                [
+                    "name: support-agent",
+                    "harness: pi",
+                    "instructions:",
+                    "  system: prompts/system.md",
+                    "runtime:",
+                    "  dockerfile: Dockerfile",
+                    "skills:",
+                    "  - name: reviewer",
+                    "    path: skills/review",
+                ]
+            )
+            + "\n"
+        ),
+        skill_text=(
+            "\n".join(
+                [
+                    "---",
+                    "name: reviewer",
+                    "description: Review code changes.",
+                    "---",
+                    "",
+                    "Review the current code changes.",
+                ]
+            )
+            + "\n"
+        ),
+    )
+
+    with pytest.raises(
+        ManifestValidationError, match="must match parent directory name"
+    ):
+        load_bundle_from_directory(tmp_path)
+
+
 def test_load_bundle_from_directory_requires_skill_description(
     tmp_path: Path,
 ) -> None:
@@ -304,4 +346,90 @@ def test_load_bundle_from_directory_requires_skill_description(
     )
 
     with pytest.raises(ManifestValidationError, match="description is required"):
+        load_bundle_from_directory(tmp_path)
+
+
+def test_load_bundle_from_directory_rejects_invalid_skill_name(
+    tmp_path: Path,
+) -> None:
+    _write_bundle(
+        tmp_path,
+        manifest_text=(
+            "\n".join(
+                [
+                    "name: support-agent",
+                    "harness: pi",
+                    "instructions:",
+                    "  system: prompts/system.md",
+                    "runtime:",
+                    "  dockerfile: Dockerfile",
+                    "skills:",
+                    "  - name: review--bad",
+                    "    path: skills/review--bad",
+                ]
+            )
+            + "\n"
+        ),
+        skill_text=(
+            "\n".join(
+                [
+                    "---",
+                    "description: Review code changes.",
+                    "---",
+                    "",
+                    "Review the current code changes.",
+                ]
+            )
+            + "\n"
+        ),
+        skill_path="skills/review--bad",
+    )
+
+    with pytest.raises(
+        ManifestValidationError,
+        match="skill name must contain only lowercase letters, numbers, and single hyphens",
+    ):
+        load_bundle_from_directory(tmp_path)
+
+
+def test_load_bundle_from_directory_rejects_overlong_skill_description(
+    tmp_path: Path,
+) -> None:
+    _write_bundle(
+        tmp_path,
+        manifest_text=(
+            "\n".join(
+                [
+                    "name: support-agent",
+                    "harness: pi",
+                    "instructions:",
+                    "  system: prompts/system.md",
+                    "runtime:",
+                    "  dockerfile: Dockerfile",
+                    "skills:",
+                    "  - name: review",
+                    "    path: skills/review",
+                ]
+            )
+            + "\n"
+        ),
+        skill_text=(
+            "\n".join(
+                [
+                    "---",
+                    "name: review",
+                    f"description: {'a' * 1025}",
+                    "---",
+                    "",
+                    "Review the current code changes.",
+                ]
+            )
+            + "\n"
+        ),
+    )
+
+    with pytest.raises(
+        ManifestValidationError,
+        match="description must be at most 1024 characters",
+    ):
         load_bundle_from_directory(tmp_path)
