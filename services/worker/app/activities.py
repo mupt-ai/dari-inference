@@ -137,7 +137,7 @@ class SessionWorkflowActivities:
     @activity.defn(name=RUN_PI_TOOL_CALL_ACTIVITY_NAME)
     async def run_pi_tool_call(
         self,
-        tool_context: object,
+        tool_context: PiToolExecutionContext,
         request: PiToolExecutionRequest,
     ) -> PiCompletedToolCall:
         """Execute one prepared PI tool call against the session sandbox."""
