@@ -96,6 +96,13 @@ class ResolvedExecutionBackend:
     config: ResolvedExecutionBackendConfig
 
 
+@dataclass(frozen=True, slots=True)
+class _LegacyInlineE2BExecutionBackendConfig:
+    """Backward-compatible shape for older stored execution backend rows."""
+
+    api_key: str
+
+
 class ExecutionBackendResolver:
     """Resolve encrypted execution backends into provider config."""
 
@@ -201,8 +208,11 @@ class ExecutionBackendSandboxProviderFactory:
 def _load_execution_backend_config(
     provider: ExecutionBackendProvider,
     value: dict[str, object],
-) -> E2BExecutionBackendConfig:
+) -> E2BExecutionBackendConfig | _LegacyInlineE2BExecutionBackendConfig:
     if provider is ExecutionBackendProvider.E2B:
+        legacy_api_key = value.get("api_key")
+        if isinstance(legacy_api_key, str) and legacy_api_key.strip():
+            return _LegacyInlineE2BExecutionBackendConfig(api_key=legacy_api_key)
         return E2BExecutionBackendConfig.from_stored_object(value)
     raise RuntimeError(
         f"Execution backend provider {provider.value!r} is not supported yet."
@@ -213,10 +223,12 @@ async def _resolve_runtime_execution_backend_config(
     *,
     organization_id: str,
     provider: ExecutionBackendProvider,
-    config: E2BExecutionBackendConfig,
+    config: E2BExecutionBackendConfig | _LegacyInlineE2BExecutionBackendConfig,
     credential_resolver: OrganizationCredentialResolver,
 ) -> ResolvedExecutionBackendConfig:
     if provider is ExecutionBackendProvider.E2B:
+        if isinstance(config, _LegacyInlineE2BExecutionBackendConfig):
+            return ResolvedE2BExecutionBackendConfig(api_key=config.api_key)
         credential = await credential_resolver.resolve_one(
             organization_id,
             config.api_key_credential_name,

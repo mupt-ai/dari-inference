@@ -233,6 +233,15 @@ async def test_default_execution_backend_control_plane_maps_provider_auth_failur
         await _seed_org(session)
         await _seed_credential(session, name="E2B_DEV_API_KEY", value="bad-key")
 
+    class FakeAuthenticationException(Exception):
+        pass
+
+    class FakeRateLimitException(Exception):
+        pass
+
+    class FakeTimeoutException(Exception):
+        pass
+
     class FakeSandbox:
         @classmethod
         def list(cls, *args, **kwargs):  # noqa: ANN002, ANN003
@@ -245,6 +254,15 @@ async def test_default_execution_backend_control_plane_maps_provider_auth_failur
             return FakePaginator()
 
     monkeypatch.setitem(sys.modules, "e2b", SimpleNamespace(Sandbox=FakeSandbox))
+    monkeypatch.setitem(
+        sys.modules,
+        "e2b.exceptions",
+        SimpleNamespace(
+            AuthenticationException=FakeAuthenticationException,
+            RateLimitException=FakeRateLimitException,
+            TimeoutException=FakeTimeoutException,
+        ),
+    )
 
     control_plane = DefaultExecutionBackendControlPlane(
         credential_resolver=OrganizationCredentialResolver(
@@ -342,7 +360,7 @@ async def test_execution_backend_resolver_uses_rotated_credential_without_rewrit
 
 
 @pytest.mark.asyncio
-async def test_execution_backend_resolver_rejects_legacy_inline_backend_config() -> (
+async def test_execution_backend_resolver_supports_legacy_inline_backend_config() -> (
     None
 ):
     session_factory, engine = await _build_session_factory()
@@ -362,10 +380,13 @@ async def test_execution_backend_resolver_rejects_legacy_inline_backend_config()
         ),
     )
 
-    with pytest.raises(
-        RuntimeError,
-        match="Execution backend config contains unsupported fields: 'api_key'",
-    ):
-        await resolver.resolve_backend("execb_123")
+    resolved = await resolver.resolve_backend("execb_123")
 
+    async with session_factory() as session:
+        stored_backend = await session.get(ExecutionBackend, "execb_123")
+
+    assert isinstance(resolved.config, ResolvedE2BExecutionBackendConfig)
+    assert resolved.config.api_key == "legacy-inline-key"
+    assert stored_backend is not None
+    assert stored_backend.last_used_at is not None
     await engine.dispose()
