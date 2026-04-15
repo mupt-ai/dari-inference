@@ -11,7 +11,7 @@ from typing import Any, Protocol
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from agent_host.contracts import E2BExecutionBackendConfig, PreparedSessionExecution
+from agent_host.contracts import E2BExecutionBackendConfig, PiToolExecutionContext
 from agent_host.db import (
     PreparedRuntimeRef,
     SessionSandbox,
@@ -238,15 +238,15 @@ class SessionSandboxManager:
         self._backend_registry = backend_registry
         self._sandbox_timeout_seconds = sandbox_timeout_seconds
 
-    async def acquire_for_prepared_execution(
+    async def acquire_for_tool_execution(
         self,
-        prepared: PreparedSessionExecution,
+        tool_context: PiToolExecutionContext,
         *,
         runtime_environment: dict[str, str],
     ) -> SessionSandboxAcquireResult:
         context = await self._load_prepare_context(
-            prepared=prepared,
-            session_sandbox_id=prepared.session_sandbox_id,
+            tool_context=tool_context,
+            session_sandbox_id=tool_context.session_sandbox_id,
         )
         if context.provider_handle_json is not None:
             connected = await self._try_connect_provider_handle(
@@ -261,9 +261,9 @@ class SessionSandboxManager:
                         if context.session_sandbox is None
                         else context.session_sandbox.id
                     ),
-                    session_id=prepared.session_id,
+                    session_id=tool_context.session_id,
                     version_id=context.version.id,
-                    execution_backend_id=prepared.execution_backend_id,
+                    execution_backend_id=tool_context.execution_backend_id,
                     prepared_runtime=context.prepared_runtime,
                     provider=context.provider,
                     provider_handle_json=context.provider_handle_json,
@@ -280,9 +280,9 @@ class SessionSandboxManager:
                 )
 
         sandbox = await self._provision_new_sandbox(
-            session_id=prepared.session_id,
-            message_id=prepared.message_id,
-            attempt=prepared.attempt,
+            session_id=tool_context.session_id,
+            message_id=tool_context.message_id,
+            attempt=tool_context.attempt,
             version=context.version,
             source_bundle_bucket=context.source_bundle_bucket,
             execution_backend=context.execution_backend,
@@ -295,9 +295,9 @@ class SessionSandboxManager:
                 if context.session_sandbox is not None
                 else None
             ),
-            session_id=prepared.session_id,
+            session_id=tool_context.session_id,
             version_id=context.version.id,
-            execution_backend_id=prepared.execution_backend_id,
+            execution_backend_id=tool_context.execution_backend_id,
             prepared_runtime=context.prepared_runtime,
             provider=context.provider,
             provider_handle_json=self._backend_registry.get_backend(
@@ -549,29 +549,29 @@ class SessionSandboxManager:
     async def _load_prepare_context(
         self,
         *,
-        prepared: PreparedSessionExecution,
+        tool_context: PiToolExecutionContext,
         session_sandbox_id: str | None,
     ) -> "_LoadedSessionSandboxContext":
         async with self._session_factory() as session:
-            version = await session.get(Version, prepared.version_id)
+            version = await session.get(Version, tool_context.version_id)
             if version is None:
-                raise RuntimeError(f"Unknown version {prepared.version_id!r}.")
+                raise RuntimeError(f"Unknown version {tool_context.version_id!r}.")
 
             session_sandbox = await self._load_session_sandbox_record(
                 session,
-                session_id=prepared.session_id,
+                session_id=tool_context.session_id,
                 session_sandbox_id=session_sandbox_id,
             )
             source_snapshot = await _load_source_snapshot(
                 session, version.source_snapshot_id
             )
             execution_backend = await self._resolve_execution_backend(
-                prepared.execution_backend_id
+                tool_context.execution_backend_id
             )
             prepared_runtime = await _load_prepared_runtime_descriptor(
                 session,
                 version_id=version.id,
-                execution_backend_id=prepared.execution_backend_id,
+                execution_backend_id=tool_context.execution_backend_id,
             )
             provider = (
                 prepared_runtime.provider

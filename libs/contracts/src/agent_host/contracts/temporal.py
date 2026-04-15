@@ -49,18 +49,16 @@ class PiWorkflowSnapshotRef:
 
 @dataclass(frozen=True, slots=True)
 class PreparedSessionExecution:
-    """Version-pinned execution refs prepared for one claimed message.
+    """Workflow-local session execution refs prepared for one claimed message.
 
-    This is the worker's immutable input for starting one turn attempt. It includes
-    the published version metadata needed to build or rebuild the runtime, but it
-    does not include PI's durable session transcript file.
+    This is the worker's immutable turn bootstrap bundle. Downstream activities
+    should usually receive only a narrower request derived from this object.
     """
 
     session_id: str
     message_id: str
     attempt: int
     version_id: str
-    manifest_json: dict
     message_parts: list[dict]
     # Agent Host-managed runtime config copied from the pinned version.
     # This is used to construct or reconstruct the runtime environment and is not
@@ -69,6 +67,30 @@ class PreparedSessionExecution:
     execution_backend_id: str | None
     session_sandbox_id: str | None = None
     snapshot_ref: PiWorkflowSnapshotRef | None = None
+    # Legacy unused manifest copy retained for backward-compatible payload decoding.
+    manifest_json: dict | None = None
+
+    def as_kernel_initialize_request(self) -> "PiWorkflowKernelInitializeRequest":
+        """Return only the fields required to bootstrap the PI kernel state."""
+        return PiWorkflowKernelInitializeRequest(
+            session_id=self.session_id,
+            message_id=self.message_id,
+            attempt=self.attempt,
+            message_parts=self.message_parts,
+            version_runtime_metadata_json=self.version_runtime_metadata_json,
+            snapshot_ref=self.snapshot_ref,
+        )
+
+    def as_tool_execution_context(self) -> "PiToolExecutionContext":
+        """Return only the fields required to acquire and use a session sandbox."""
+        return PiToolExecutionContext(
+            session_id=self.session_id,
+            message_id=self.message_id,
+            attempt=self.attempt,
+            version_id=self.version_id,
+            execution_backend_id=self.execution_backend_id,
+            session_sandbox_id=self.session_sandbox_id,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +132,18 @@ class PiToolExecutionRequest:
     raw_arguments: dict | list | str | int | float | bool | None
     # Arguments the worker should pass back into the tool execution boundary.
     args: dict | list | str | int | float | bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class PiToolExecutionContext:
+    """Minimal sandbox acquisition context for one PI tool execution."""
+
+    session_id: str
+    message_id: str
+    attempt: int
+    version_id: str
+    execution_backend_id: str | None
+    session_sandbox_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +206,18 @@ class PiWorkflowKernelInitializeResult:
 
     state: PiWorkflowKernelState
     next_command_json: dict
+
+
+@dataclass(frozen=True, slots=True)
+class PiWorkflowKernelInitializeRequest:
+    """Minimal payload required to bootstrap one PI workflow turn."""
+
+    session_id: str
+    message_id: str
+    attempt: int
+    message_parts: list[dict]
+    version_runtime_metadata_json: dict | None
+    snapshot_ref: PiWorkflowSnapshotRef | None = None
 
 
 @dataclass(frozen=True, slots=True)

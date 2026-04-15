@@ -7,8 +7,8 @@ from pathlib import PurePosixPath
 
 from agent_host.contracts import (
     PiCompletedToolCall,
+    PiToolExecutionContext,
     PiToolExecutionRequest,
-    PreparedSessionExecution,
 )
 
 from .runtime_environment import SessionRuntimeEnvironmentResolver
@@ -32,20 +32,18 @@ class PiToolSandboxExecutor:
     async def execute_tool_call(
         self,
         *,
-        prepared: PreparedSessionExecution,
+        tool_context: PiToolExecutionContext,
         request: PiToolExecutionRequest,
     ) -> PiCompletedToolCall:
         """Execute one prepared tool call and normalize the result."""
         runtime_environment = (
             await self._runtime_environment_resolver.build_for_session(
-                prepared.session_id
+                tool_context.session_id
             )
         )
-        acquisition = (
-            await self._session_sandbox_manager.acquire_for_prepared_execution(
-                prepared,
-                runtime_environment=runtime_environment,
-            )
+        acquisition = await self._session_sandbox_manager.acquire_for_tool_execution(
+            tool_context,
+            runtime_environment=runtime_environment,
         )
         sandbox = acquisition.sandbox
 

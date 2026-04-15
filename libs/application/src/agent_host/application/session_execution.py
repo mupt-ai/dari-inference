@@ -96,7 +96,6 @@ class SessionExecutionService:
                 message_id=message_id,
                 attempt=message.attempt,
                 version_id=version.id,
-                manifest_json=deepcopy(version.manifest_json),
                 message_parts=deepcopy(message.parts),
                 version_runtime_metadata_json=deepcopy(version.runtime_metadata_json),
                 execution_backend_id=version.execution_backend_id,
