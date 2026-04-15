@@ -29,8 +29,7 @@ from agent_host.db import (
     lookup_source_snapshot_for_principal,
 )
 from agent_host.domain import SourceSnapshotStatus, generate_prefixed_id
-from agent_host.execution.object_store import SourceSnapshotObjectStore
-from agent_host.execution.runtime_images import (
+from agent_host.execution.runtime.images import (
     RuntimeImageBuildFailure as ExecutionRuntimeImageBuildFailure,
     RuntimeImageBuildPlatformError as ExecutionRuntimeImageBuildPlatformError,
     RuntimeImageBuildRequest,
@@ -38,7 +37,7 @@ from agent_host.execution.runtime_images import (
     RuntimeImageBuilder,
     RuntimeImageCleanupRequest,
 )
-from agent_host.execution.prepared_runtimes import (
+from agent_host.execution.runtime.prepared import (
     PreparedRuntimeBuildFailure as ExecutionPreparedRuntimeBuildFailure,
     PreparedRuntimeBuildPlatformError as ExecutionPreparedRuntimeBuildPlatformError,
     PreparedRuntimeBuildRequest,
@@ -47,6 +46,9 @@ from agent_host.execution.prepared_runtimes import (
     PreparedRuntimeCleanupRequest,
     clear_manifest_sandbox_prepared_runtime_metadata,
     merge_manifest_sandbox_prepared_runtime_metadata,
+)
+from agent_host.execution.storage.object_store import (
+    SourceSnapshotObjectStore,
 )
 
 from .bundle_inspection import LoadedBundle, load_bundle_details_from_archive_bytes

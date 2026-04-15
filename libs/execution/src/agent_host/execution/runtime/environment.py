@@ -15,7 +15,7 @@ from agent_host.application import (
 from agent_host.contracts import AgentManifest
 from agent_host.db import Session, Version
 
-from .organization_credentials import OrganizationCredentialResolver
+from ..organization_credentials import OrganizationCredentialResolver
 
 _OPENAI_API_KEY_NAME = "OPENAI_API_KEY"
 

@@ -43,12 +43,12 @@ from agent_host.execution import (
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
 )
-from agent_host.execution.execution_backends import (
+from agent_host.execution.backends import ResolvedExecutionBackend
+from agent_host.execution.execution_backend_runtime_configs import (
     ResolvedE2BExecutionBackendConfig,
-    ResolvedExecutionBackend,
 )
-import agent_host.execution.session_sandboxes as session_sandboxes_module
-from agent_host.execution.session_sandboxes import (
+import agent_host.execution.sandboxes.sessions as session_sandboxes_module
+from agent_host.execution.sandboxes.sessions import (
     E2BSessionSandboxBackend,
     PreparedRuntimeDescriptor,
     _resolve_e2b_launch_ref,

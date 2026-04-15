@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from google.cloud.devtools import cloudbuild_v1
 import pytest
 
-from agent_host.execution.runtime_images import (
+from agent_host.execution.runtime import (
     CloudBuildRuntimeImageBuilder,
     RuntimeImageBuildRequest,
     RuntimeImageCleanupError,

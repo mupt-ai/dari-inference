@@ -9,7 +9,11 @@ from types import SimpleNamespace
 import pytest
 
 from agent_host.domain import ExecutionBackendProvider
-from agent_host.execution.prepared_runtimes import (
+from agent_host.execution.backends import ResolvedExecutionBackend
+from agent_host.execution.execution_backend_runtime_configs import (
+    ResolvedE2BExecutionBackendConfig,
+)
+from agent_host.execution.runtime import (
     E2BPreparedRuntimeBuilder,
     PreparedRuntimeBuildPlatformError,
     PreparedRuntimeBuildRequest,
@@ -20,10 +24,6 @@ from agent_host.execution.prepared_runtimes import (
     extract_manifest_sandbox_prepared_runtime_metadata,
     merge_manifest_sandbox_prepared_runtime_metadata,
     resolve_prepared_runtime_launch_ref,
-)
-from agent_host.execution.execution_backends import (
-    ResolvedE2BExecutionBackendConfig,
-    ResolvedExecutionBackend,
 )
 from e2b.api.client.models.template_alias_response import TemplateAliasResponse
 from e2b.api.client.types import Response

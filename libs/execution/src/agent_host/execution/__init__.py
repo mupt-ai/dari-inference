@@ -1,6 +1,7 @@
 """Execution-layer helpers."""
 
-from .object_store import (
+from .storage import (
+    BuiltSourceSnapshot,
     GcsObjectStore,
     GcsSourceSnapshotObjectStore,
     InMemoryObjectStore,
@@ -9,24 +10,21 @@ from .object_store import (
     SignedUpload,
     SourceSnapshotObjectStore,
     StoredObjectMetadata,
-)
-from .source_snapshots import (
-    BuiltSourceSnapshot,
     build_source_snapshot_archive,
     collect_source_snapshot_audit_metadata,
     detect_source_snapshot_origin,
     extract_source_snapshot_archive,
 )
-from .sandboxes import (
+from .sandboxes.e2b import E2BRuntimeSandboxProvider
+from .sandboxes.runtime import (
     BUNDLE_ROOT,
-    E2BRuntimeSandboxProvider,
     LocalRuntimeSandbox,
     LocalRuntimeSandboxProvider,
     RuntimeSandbox,
     RuntimeSandboxProvider,
     SandboxCommandResult,
 )
-from .session_sandboxes import (
+from .sandboxes.sessions import (
     E2BSessionSandboxBackend,
     LocalSessionSandboxBackend,
     PreparedRuntimeDescriptor,
@@ -36,7 +34,7 @@ from .session_sandboxes import (
     SessionSandboxManager,
     SessionSandboxProvisionRequest,
 )
-from .execution_backends import (
+from .backends.control_plane import (
     DefaultExecutionBackendControlPlane,
     ExecutionBackendResolver,
     ExecutionBackendSandboxProviderFactory,
@@ -44,43 +42,41 @@ from .execution_backends import (
 )
 from .execution_backend_runtime_configs import ResolvedE2BExecutionBackendConfig
 from .organization_credentials import OrganizationCredentialResolver
-from .managed_runtime import (
+from .runtime import (
+    CloudBuildRuntimeImageBuilder,
     DEFAULT_MANAGED_BUILTIN_TOOLS,
+    E2BPreparedRuntimeBuilder,
+    GoogleKmsCredentialCipher,
+    InMemoryPreparedRuntimeBuilder,
+    InMemoryRuntimeImageBuilder,
+    InsecureTestCredentialCipher,
     ManagedResourceFile,
     ManagedRuntimeConfig,
     ManagedToolProfile,
-    build_managed_runtime_manifest,
-    parse_managed_runtime_config,
-)
-from .runtime_environment import (
-    GoogleKmsCredentialCipher,
-    InsecureTestCredentialCipher,
-    SessionRuntimeEnvironmentResolver,
-)
-from .runtime_images import (
-    CloudBuildRuntimeImageBuilder,
-    InMemoryRuntimeImageBuilder,
-    RuntimeImageBuildFailure,
-    RuntimeImageBuilder,
-    RuntimeImageBuildPlatformError,
-    RuntimeImageBuildRequest,
-    RuntimeImageBuildResult,
-    RuntimeImageCleanupError,
-    RuntimeImageCleanupRequest,
-)
-from .prepared_runtimes import (
-    E2BPreparedRuntimeBuilder,
-    InMemoryPreparedRuntimeBuilder,
     PreparedRuntimeBuildFailure,
-    PreparedRuntimeBuilder,
     PreparedRuntimeBuildPlatformError,
     PreparedRuntimeBuildRequest,
     PreparedRuntimeBuildResult,
+    PreparedRuntimeBuilder,
     PreparedRuntimeCleanupRequest,
+    RuntimeImageBuildFailure,
+    RuntimeImageBuildPlatformError,
+    RuntimeImageBuildRequest,
+    RuntimeImageBuildResult,
+    RuntimeImageBuilder,
+    RuntimeImageCleanupError,
+    RuntimeImageCleanupRequest,
+    SUPPORTED_MANAGED_BUILTIN_TOOLS,
+    SessionRuntimeEnvironmentResolver,
+    build_managed_runtime_manifest,
     build_prepared_runtime_ref,
+    clear_manifest_sandbox_prepared_runtime_metadata,
+    extract_manifest_sandbox_prepared_runtime_metadata,
+    merge_manifest_sandbox_prepared_runtime_metadata,
+    parse_managed_runtime_config,
+    resolve_prepared_runtime_launch_ref,
 )
-from .pi_openai_responses_executor import PiOpenAIResponsesExecutor
-from .pi_tool_sandbox_executor import PiToolSandboxExecutor
+from .pi import PiOpenAIResponsesExecutor, PiToolSandboxExecutor
 from .temporal import connect_temporal_client
 
 __all__ = [
@@ -140,12 +136,17 @@ __all__ = [
     "PreparedRuntimeBuildResult",
     "PreparedRuntimeBuilder",
     "PreparedRuntimeCleanupRequest",
+    "SUPPORTED_MANAGED_BUILTIN_TOOLS",
     "build_managed_runtime_manifest",
     "build_prepared_runtime_ref",
+    "clear_manifest_sandbox_prepared_runtime_metadata",
     "build_source_snapshot_archive",
     "collect_source_snapshot_audit_metadata",
     "connect_temporal_client",
     "detect_source_snapshot_origin",
+    "extract_manifest_sandbox_prepared_runtime_metadata",
     "extract_source_snapshot_archive",
+    "merge_manifest_sandbox_prepared_runtime_metadata",
     "parse_managed_runtime_config",
+    "resolve_prepared_runtime_launch_ref",
 ]
