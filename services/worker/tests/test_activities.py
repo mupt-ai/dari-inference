@@ -41,6 +41,7 @@ from agent_host.domain import (
     SessionSandboxStatus,
     SessionStatus,
 )
+from agent_host.execution import SessionSandboxAcquireResult
 from app.activities import SessionWorkflowActivities
 
 
@@ -71,6 +72,19 @@ class FakePiOpenAIResponsesExecutor:
 class FakePiToolSandboxExecutor:
     def __init__(self) -> None:
         self.calls: list[tuple[PiToolExecutionContext, PiToolExecutionRequest]] = []
+        self.acquire_calls: list[PreparedSessionExecution] = []
+
+    async def acquire_session_sandbox(
+        self,
+        *,
+        prepared: PreparedSessionExecution,
+    ) -> SessionSandboxAcquireResult:
+        self.acquire_calls.append(prepared)
+        return SessionSandboxAcquireResult(
+            session_sandbox_id="ssbx_123",
+            sandbox=object(),
+            provisioned=True,
+        )
 
     async def execute_tool_call(
         self,
@@ -241,6 +255,31 @@ async def test_prepare_session_execution_includes_snapshot_ref(
         object_key="session-runtimes/pi/sess_123/workflow-snapshot.json",
     )
     assert prepared.manifest_json is None
+
+
+@pytest.mark.asyncio
+async def test_provision_session_sandbox_returns_updated_prepared_payload(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    fake_executor = FakePiToolSandboxExecutor()
+    activities = _build_activities(
+        session_factory,
+        pi_tool_sandbox_executor=fake_executor,
+    )
+    prepared = PreparedSessionExecution(
+        session_id="sess_123",
+        message_id="msg_1",
+        attempt=1,
+        version_id="ver_123",
+        message_parts=[{"type": "text", "text": "hello"}],
+        version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
+        execution_backend_id="execb_123",
+    )
+
+    updated = await activities.provision_session_sandbox(prepared)
+
+    assert fake_executor.acquire_calls == [prepared]
+    assert updated == prepared.with_session_sandbox_id("ssbx_123")
 
 
 @pytest.mark.asyncio

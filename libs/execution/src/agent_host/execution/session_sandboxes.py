@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.contracts import (
+    AgentManifest,
     PiToolExecutionContext,
     PreparedSessionExecution,
 )
@@ -591,7 +592,8 @@ class SessionSandboxManager:
                 session, version.source_snapshot_id
             )
             execution_backend = await self._resolve_execution_backend(
-                tool_context.execution_backend_id
+                execution_backend_id=tool_context.execution_backend_id,
+                manifest_json=version.manifest_json,
             )
             prepared_runtime = await _load_prepared_runtime_descriptor(
                 session,
@@ -639,7 +641,8 @@ class SessionSandboxManager:
                     f"Session sandbox {session_sandbox_id!r} is pinned to a missing version."
                 )
             execution_backend = await self._resolve_execution_backend(
-                session_sandbox.execution_backend_id
+                execution_backend_id=session_sandbox.execution_backend_id,
+                manifest_json=version.manifest_json,
             )
             prepared_runtime = await _load_prepared_runtime_descriptor_by_id(
                 session,
@@ -667,11 +670,26 @@ class SessionSandboxManager:
 
     async def _resolve_execution_backend(
         self,
+        *,
         execution_backend_id: str | None,
+        manifest_json: object,
     ) -> ResolvedExecutionBackend:
+        manifest = AgentManifest.from_stored_object(manifest_json)
+        if manifest.sandbox is not None:
+            if manifest.sandbox.provider is not ExecutionBackendProvider.E2B:
+                raise RuntimeError(
+                    f"Manifest sandbox provider {manifest.sandbox.provider.value!r} is not supported yet."
+                )
+            return ResolvedExecutionBackend(
+                id="manifest-sandbox",
+                provider=manifest.sandbox.provider,
+                config=ResolvedE2BExecutionBackendConfig(
+                    api_key=manifest.sandbox.provider_api_key
+                ),
+            )
         if execution_backend_id is None:
             raise RuntimeError(
-                "Managed Pi runtime requires execution_backend_id to be pinned on the version."
+                "Managed Pi runtime requires either manifest.sandbox or execution_backend_id to be pinned on the version."
             )
         return await self._backend_resolver.resolve_backend(execution_backend_id)
 

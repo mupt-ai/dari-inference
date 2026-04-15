@@ -471,7 +471,9 @@ def test_create_agent_returns_503_when_runtime_image_builder_is_unavailable() ->
     assert response.json()["detail"] == "Cloud Build is unavailable."
 
 
-def test_create_pi_agent_requires_execution_backend_id() -> None:
+def test_create_pi_agent_requires_execution_backend_id_without_manifest_sandbox() -> (
+    None
+):
     app = build_test_app()
     archive_bytes = build_archive_bytes(harness="pi")
 
@@ -527,6 +529,52 @@ def test_create_pi_agent_persists_prepared_runtime_ref() -> None:
     assert prepared_runtime_refs[0].version_id == payload["version_id"]
     assert prepared_runtime_refs[0].execution_backend_id == "execb_123"
     assert prepared_runtime_refs[0].runtime_image_ref == versions[0].runtime_image_ref
+
+
+def test_create_pi_agent_allows_manifest_sandbox_without_execution_backend_id() -> None:
+    app = build_test_app()
+    archive_bytes = build_archive_bytes(
+        harness="pi",
+        sandbox={
+            "provider": "e2b",
+            "provider_api_key": "e2b_test_key",
+        },
+    )
+
+    with TestClient(app) as client:
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        response = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": build_manifest_payload(
+                    harness="pi",
+                    sandbox={
+                        "provider": "e2b",
+                        "provider_api_key": "e2b_test_key",
+                    },
+                ),
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+
+        assert response.status_code == 201
+        payload = response.json()
+        _, versions, prepared_runtime_refs, _ = asyncio.run(
+            _load_agent_state(app, payload["id"])
+        )
+
+    assert len(versions) == 1
+    assert versions[0].execution_backend_id is None
+    assert versions[0].manifest_json["sandbox"] == {
+        "provider": "e2b",
+        "provider_api_key": "e2b_test_key",
+    }
+    assert prepared_runtime_refs == []
 
 
 def test_create_pi_agent_returns_422_when_prepared_runtime_build_fails() -> None:

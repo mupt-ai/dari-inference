@@ -351,6 +351,16 @@ class AgentPublishingService:
             raise ExecutionBackendValidationError(
                 "Managed Pi runtime currently requires runtime_metadata.agent_host.execution_backend to be omitted or 'sandbox'."
             )
+        if manifest.sandbox is not None:
+            if execution_backend_id is not None:
+                raise ExecutionBackendValidationError(
+                    "execution_backend_id must be omitted when manifest.sandbox is configured."
+                )
+            if self._execution_backend_control_plane is not None:
+                self._execution_backend_control_plane.validate_publish_selection(
+                    provider=manifest.sandbox.provider
+                )
+            return None
         if execution_backend_id is None:
             raise ExecutionBackendValidationError(
                 "execution_backend_id is required for sdk 'pi'."

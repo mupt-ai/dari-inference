@@ -46,6 +46,7 @@ with workflow.unsafe.imports_passed_through():
         INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME,
         PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
         PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+        PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
         RUN_PI_COMPACTION_ACTIVITY_NAME,
         RUN_PI_PROVIDER_CALL_ACTIVITY_NAME,
         RUN_PI_TOOL_CALL_ACTIVITY_NAME,
@@ -181,6 +182,12 @@ class SessionWorkflow:
                 args=[session_id, message_id],
                 result_type=PreparedSessionExecution,
                 start_to_close_timeout=PREPARE_ACTIVITY_TIMEOUT,
+            )
+            prepared = await workflow.execute_activity(
+                PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
+                args=[prepared],
+                result_type=PreparedSessionExecution,
+                start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
             )
             initialized = await workflow.execute_activity(
                 INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME,

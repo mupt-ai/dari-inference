@@ -1,6 +1,6 @@
 """Temporal workflow contracts."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +94,12 @@ class PreparedSessionExecution:
             execution_backend_id=self.execution_backend_id,
             session_sandbox_id=self.session_sandbox_id,
         )
+
+    def with_session_sandbox_id(
+        self, session_sandbox_id: str
+    ) -> "PreparedSessionExecution":
+        """Return a copy pinned to one provisioned session sandbox."""
+        return replace(self, session_sandbox_id=session_sandbox_id)
 
 
 @dataclass(frozen=True, slots=True)

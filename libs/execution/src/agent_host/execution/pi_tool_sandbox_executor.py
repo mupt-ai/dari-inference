@@ -13,7 +13,7 @@ from agent_host.contracts import (
 )
 
 from .runtime_environment import SessionRuntimeEnvironmentResolver
-from .session_sandboxes import SessionSandboxManager
+from .session_sandboxes import SessionSandboxAcquireResult, SessionSandboxManager
 
 
 class PiToolSandboxExecutor:
@@ -71,6 +71,28 @@ class PiToolSandboxExecutor:
                 result=_build_tool_error_result(str(exc)),
                 is_error=True,
             )
+
+    async def acquire_session_sandbox(
+        self,
+        *,
+        tool_context: PiToolExecutionContext | None = None,
+        prepared: PreparedSessionExecution | None = None,
+    ) -> SessionSandboxAcquireResult:
+        """Provision or reconnect the sandbox required for one tool-execution context."""
+        resolved_tool_context, prepared_execution = _resolve_tool_context(
+            tool_context=tool_context,
+            prepared=prepared,
+        )
+        runtime_environment = (
+            await self._runtime_environment_resolver.build_for_session(
+                resolved_tool_context.session_id
+            )
+        )
+        return await self._acquire_session_sandbox(
+            tool_context=resolved_tool_context,
+            prepared=prepared_execution,
+            runtime_environment=runtime_environment,
+        )
 
     async def _acquire_session_sandbox(
         self,

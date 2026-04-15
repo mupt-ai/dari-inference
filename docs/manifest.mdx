@@ -26,6 +26,10 @@ instructions:
 runtime:
   dockerfile: Dockerfile
 
+sandbox:
+  provider: e2b
+  provider_api_key: e2b_api_key
+
 llm:
   model: gpt-5.4
   base_url: https://api.openai.com/v1
@@ -64,6 +68,7 @@ The project root must also contain `Dockerfile`. Every immediate
 
 | Section | Description |
 | --- | --- |
+| `sandbox` | Sandbox provider configuration for Temporal session startup |
 | `llm` | Model and endpoint selection for the current OpenAI-compatible provider path |
 | `runtime` | Docker build recipe reference for the agent project |
 | `tools` | Built-in tool declarations and execution-policy overrides for discovered custom tools |
@@ -89,6 +94,25 @@ currently supports only `pi` as the public harness value.
 In the current managed path, Pi is the harness that coordinates session and
 message behavior. When it needs actual execution, it uses sandboxes behind the
 scenes.
+
+### `sandbox`
+
+Use `sandbox` to tell the worker which sandbox provider to provision when a
+session workflow starts.
+
+```yaml
+sandbox:
+  provider: e2b
+  provider_api_key: e2b_api_key
+```
+
+- `provider` currently accepts `e2b`, `daytona`, or `modal` at the schema
+  level, but the current implementation fails validation unless it is `e2b`
+- `provider_api_key` is the provider credential used for sandbox provisioning
+
+When `sandbox` is present, Agent Host provisions or reconnects the
+session-owned sandbox before PI kernel work begins, and subsequent tool calls
+reuse that sandbox handle.
 
 ### `tools`
 

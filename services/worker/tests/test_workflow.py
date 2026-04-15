@@ -28,6 +28,7 @@ from app.activity_names import (
     INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME,
     PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+    PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
     RUN_PI_PROVIDER_CALL_ACTIVITY_NAME,
     RUN_PI_TOOL_CALL_ACTIVITY_NAME,
     STEP_PI_WORKFLOW_STATE_ACTIVITY_NAME,
@@ -101,6 +102,7 @@ async def test_session_workflow_runs_provider_branch_on_pi_kernel_queue() -> Non
     workflow_instance = workflow_module.SessionWorkflow()
     message = _build_message("msg_1")
     prepared = _build_prepared(message.message_id)
+    provisioned = prepared.with_session_sandbox_id("ssbx_123")
     initialized = PiWorkflowKernelInitializeResult(
         state=_build_kernel_state(),
         next_command_json={"type": "prepare_prompt"},
@@ -138,9 +140,12 @@ async def test_session_workflow_runs_provider_branch_on_pi_kernel_queue() -> Non
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
             return prepared
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            assert kwargs["args"] == [prepared]
+            return provisioned
         if name == INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME:
             assert kwargs["task_queue"] == "dari-pi-kernel-test"
-            assert kwargs["args"] == [prepared.as_kernel_initialize_request()]
+            assert kwargs["args"] == [provisioned.as_kernel_initialize_request()]
             return initialized
         if name == PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME:
             return None
@@ -196,6 +201,7 @@ async def test_session_workflow_runs_provider_branch_on_pi_kernel_queue() -> Non
     assert activity_names == [
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
         PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+        PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
         INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME,
         PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
         STEP_PI_WORKFLOW_STATE_ACTIVITY_NAME,
@@ -223,6 +229,7 @@ async def test_session_workflow_retains_prepared_tool_calls_across_kernel_steps(
     workflow_instance = workflow_module.SessionWorkflow()
     message = _build_message("msg_1")
     prepared = _build_prepared(message.message_id)
+    provisioned = prepared.with_session_sandbox_id("ssbx_123")
     initialized = PiWorkflowKernelInitializeResult(
         state=_build_kernel_state(),
         next_command_json={"type": "prepare_prompt"},
@@ -268,8 +275,11 @@ async def test_session_workflow_retains_prepared_tool_calls_across_kernel_steps(
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
             return prepared
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            assert kwargs["args"] == [prepared]
+            return provisioned
         if name == INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME:
-            assert kwargs["args"] == [prepared.as_kernel_initialize_request()]
+            assert kwargs["args"] == [provisioned.as_kernel_initialize_request()]
             return initialized
         if name == PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME:
             return None
@@ -281,7 +291,7 @@ async def test_session_workflow_retains_prepared_tool_calls_across_kernel_steps(
                 return after_first_tool
             return completed
         if name == RUN_PI_TOOL_CALL_ACTIVITY_NAME:
-            assert kwargs["args"][0] == prepared.as_tool_execution_context()
+            assert kwargs["args"][0] == provisioned.as_tool_execution_context()
             tool_request = kwargs["args"][1]
             tool_calls.append(tool_request)
             return PiCompletedToolCall(
