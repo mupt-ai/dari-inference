@@ -26,10 +26,13 @@ snapshots stay in memory and disappear if that process restarts. Production
 sets `PI_WORKFLOW_SNAPSHOT_BUCKET`, which switches snapshot storage to GCS.
 
 For local Pi source mode, set `PI_MONO_PATH` to a `pi-mono` checkout before
-building Compose. The dev Dockerfile mirrors the Python session worker path and packs
-the local `packages/ai`, `packages/tui`, `packages/agent`, and
-`packages/coding-agent` workspaces into the image instead of installing from
-GitHub Packages.
+building Compose. The dev Dockerfile packs the local `packages/ai`,
+`packages/tui`, `packages/agent`, and `packages/coding-agent` workspaces into
+the image instead of installing from GitHub Packages.
+
+Without `PI_MONO_PATH`, the dev image falls back to the published
+`@mupt-ai/pi-coding-agent` package, so local Compose builds require
+`GITHUB_TOKEN` for GitHub Packages access.
 
 ## Production
 
