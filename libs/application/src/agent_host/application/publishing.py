@@ -850,21 +850,17 @@ def _merge_manifest_system_prompt(
     system_prompt: str,
 ) -> dict[str, Any]:
     merged = {} if runtime_metadata is None else deepcopy(runtime_metadata)
-
-    raw_agent_host = merged.get("agent_host")
-    if isinstance(raw_agent_host, dict):
-        agent_host = raw_agent_host
-    else:
-        agent_host = {}
-        merged["agent_host"] = agent_host
-
+    agent_host = merged.setdefault("agent_host", {})
+    if not isinstance(agent_host, dict):
+        raise ManifestValidationError(
+            "runtime_metadata.agent_host must be an object when provided."
+        )
     raw_managed_resources = agent_host.get("managed_resources")
     if isinstance(raw_managed_resources, dict):
         managed_resources = raw_managed_resources
     else:
         managed_resources = {}
         agent_host["managed_resources"] = managed_resources
-
     managed_resources["system_prompt"] = system_prompt
     return merged
 

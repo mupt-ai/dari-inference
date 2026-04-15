@@ -141,6 +141,11 @@ class SessionWorkflowActivities:
         request: PiToolExecutionRequest,
     ) -> PiCompletedToolCall:
         """Execute one prepared PI tool call against the session sandbox."""
+        if isinstance(tool_context, PreparedSessionExecution):
+            return await self._pi_tool_sandbox_executor.execute_tool_call(
+                prepared=tool_context,
+                request=request,
+            )
         resolved_tool_context = _coerce_tool_execution_context(tool_context)
         return await self._pi_tool_sandbox_executor.execute_tool_call(
             tool_context=resolved_tool_context,

@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import fnmatch
 import shlex
-from pathlib import PurePosixPath
+import shutil
+import subprocess
+from pathlib import Path, PurePosixPath
 
 from agent_host.contracts import (
     PiCompletedToolCall,
@@ -12,6 +17,7 @@ from agent_host.contracts import (
     PreparedSessionExecution,
 )
 
+from ..projected_skills import materialize_projected_skills_archive
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..sandboxes.sessions import SessionSandboxAcquireResult, SessionSandboxManager
 
@@ -38,23 +44,32 @@ class PiToolSandboxExecutor:
         prepared: PreparedSessionExecution | None = None,
     ) -> PiCompletedToolCall:
         """Execute one prepared tool call and normalize the result."""
-        resolved_tool_context, prepared_execution = _resolve_tool_context(
-            tool_context=tool_context,
-            prepared=prepared,
-        )
-        runtime_environment = (
-            await self._runtime_environment_resolver.build_for_session(
-                resolved_tool_context.session_id
-            )
-        )
-        acquisition = await self._acquire_session_sandbox(
-            tool_context=resolved_tool_context,
-            prepared=prepared_execution,
-            runtime_environment=runtime_environment,
-        )
-        sandbox = acquisition.sandbox
-
         try:
+            resolved_tool_context, prepared_execution = _resolve_tool_context(
+                tool_context=tool_context,
+                prepared=prepared,
+            )
+            projected_result = await self._maybe_run_projected_skill_tool(
+                request=request,
+                prepared=prepared_execution,
+            )
+            if projected_result is not None:
+                return PiCompletedToolCall(
+                    tool_call_id=request.tool_call_id,
+                    result=projected_result,
+                    is_error=False,
+                )
+            runtime_environment = (
+                await self._runtime_environment_resolver.build_for_session(
+                    resolved_tool_context.session_id
+                )
+            )
+            acquisition = await self._acquire_session_sandbox(
+                tool_context=resolved_tool_context,
+                prepared=prepared_execution,
+                runtime_environment=runtime_environment,
+            )
+            sandbox = acquisition.sandbox
             result = await self._run_tool(
                 sandbox=sandbox,
                 request=request,
@@ -71,6 +86,55 @@ class PiToolSandboxExecutor:
                 result=_build_tool_error_result(str(exc)),
                 is_error=True,
             )
+
+    async def _maybe_run_projected_skill_tool(
+        self,
+        *,
+        request: PiToolExecutionRequest,
+        prepared: PreparedSessionExecution | None,
+    ) -> dict | None:
+        if prepared is None or not isinstance(request.args, dict):
+            return None
+        projected_root = prepared.projected_skills_root
+        projected_archive = prepared.projected_skills_archive_base64
+        if not projected_root or not projected_archive:
+            return None
+
+        projected_path = _maybe_projected_path(
+            request=request,
+            projected_root=projected_root,
+        )
+        if projected_path is None:
+            return None
+
+        materialize_projected_skills_archive(
+            archive_bytes=base64.b64decode(projected_archive, validate=True),
+            target_root=Path(projected_root),
+        )
+        resolved_path = _require_projected_path(projected_root, str(projected_path))
+        match request.tool_name:
+            case "read":
+                return await self._run_projected_read_tool(
+                    file_path=_require_string(request.args, "filePath"),
+                    resolved_path=resolved_path,
+                )
+            case "grep":
+                return await self._run_projected_grep_tool(
+                    args=request.args,
+                    resolved_path=resolved_path,
+                )
+            case "find":
+                return await self._run_projected_find_tool(
+                    args=request.args,
+                    resolved_path=resolved_path,
+                )
+            case "ls":
+                return await self._run_projected_ls_tool(
+                    args=request.args,
+                    resolved_path=resolved_path,
+                )
+            case _:
+                return None
 
     async def acquire_session_sandbox(
         self,
@@ -318,6 +382,75 @@ class PiToolSandboxExecutor:
             "details": {"path": path},
         }
 
+    async def _run_projected_read_tool(
+        self,
+        *,
+        file_path: str,
+        resolved_path: Path,
+    ) -> dict:
+        if not resolved_path.is_file():
+            raise RuntimeError(f"Projected skill file {file_path} was not found.")
+        data = await asyncio.to_thread(resolved_path.read_bytes)
+        return {
+            "content": [{"type": "text", "text": data.decode("utf-8")}],
+            "details": {
+                "filePath": file_path,
+                "sizeBytes": len(data),
+            },
+        }
+
+    async def _run_projected_grep_tool(
+        self,
+        *,
+        args: dict[str, object],
+        resolved_path: Path,
+    ) -> dict:
+        pattern = _require_string(args, "pattern")
+        path = _optional_string(args, "path") or "."
+        text = await _run_local_grep(
+            pattern=pattern,
+            resolved_path=resolved_path,
+            timeout_seconds=self._command_timeout_seconds,
+        )
+        return {
+            "content": [{"type": "text", "text": text}],
+            "details": {"pattern": pattern, "path": path},
+        }
+
+    async def _run_projected_find_tool(
+        self,
+        *,
+        args: dict[str, object],
+        resolved_path: Path,
+    ) -> dict:
+        pattern = _require_string(args, "pattern")
+        path = _optional_string(args, "path") or "."
+        matches = await asyncio.to_thread(
+            _find_local_matches,
+            resolved_path,
+            pattern,
+        )
+        return {
+            "content": [{"type": "text", "text": matches}],
+            "details": {"pattern": pattern, "path": path},
+        }
+
+    async def _run_projected_ls_tool(
+        self,
+        *,
+        args: dict[str, object],
+        resolved_path: Path,
+    ) -> dict:
+        path = _optional_string(args, "path") or "."
+        text = await _run_local_ls(
+            resolved_path=resolved_path,
+            timeout_seconds=self._command_timeout_seconds,
+        )
+        return {
+            "content": [{"type": "text", "text": text}],
+            "details": {"path": path},
+        }
+
 
 def _resolve_workspace_path(workspace_root: str, candidate: str) -> str:
     relative = PurePosixPath(candidate)
@@ -326,6 +459,49 @@ def _resolve_workspace_path(workspace_root: str, candidate: str) -> str:
     if any(part in {"..", ""} for part in relative.parts):
         raise RuntimeError("Managed PI tool paths must stay within the workspace.")
     return str(PurePosixPath(workspace_root).joinpath(relative))
+
+
+def _maybe_projected_path(
+    *,
+    request: PiToolExecutionRequest,
+    projected_root: str,
+) -> Path | None:
+    args = request.args
+    assert isinstance(args, dict)
+    match request.tool_name:
+        case "read":
+            return _optional_projected_path(
+                projected_root=projected_root,
+                candidate=_require_string(args, "filePath"),
+            )
+        case "grep" | "find" | "ls":
+            candidate = _optional_string(args, "path")
+            if candidate is None:
+                return None
+            return _optional_projected_path(
+                projected_root=projected_root,
+                candidate=candidate,
+            )
+        case _:
+            return None
+
+
+def _optional_projected_path(*, projected_root: str, candidate: str) -> Path | None:
+    if not PurePosixPath(candidate).is_absolute():
+        return None
+    return _require_projected_path(projected_root, candidate)
+
+
+def _require_projected_path(projected_root: str, candidate: str) -> Path:
+    root = Path(projected_root).resolve()
+    resolved_candidate = Path(candidate).resolve()
+    try:
+        resolved_candidate.relative_to(root)
+    except ValueError as exc:
+        raise RuntimeError(
+            "Managed PI tool absolute paths must stay within the projected skill root."
+        ) from exc
+    return resolved_candidate
 
 
 def _resolve_tool_context(
@@ -377,3 +553,63 @@ def _build_tool_error_result(message: str) -> dict[str, object]:
         "content": [{"type": "text", "text": message}],
         "details": {"error": message},
     }
+
+
+def _find_local_matches(resolved_path: Path, pattern: str) -> str:
+    matches: list[str] = []
+    if resolved_path.is_file():
+        if fnmatch.fnmatch(resolved_path.name, pattern):
+            matches.append(str(resolved_path))
+    else:
+        for candidate in sorted(resolved_path.rglob("*")):
+            if candidate.is_file() and fnmatch.fnmatch(candidate.name, pattern):
+                matches.append(str(candidate))
+    return "\n".join(matches) if matches else "(no matches)"
+
+
+async def _run_local_grep(
+    *,
+    pattern: str,
+    resolved_path: Path,
+    timeout_seconds: int,
+) -> str:
+    rg_path = shutil.which("rg")
+    if rg_path is not None:
+        command = [rg_path, "-n", "--", pattern, str(resolved_path)]
+    else:
+        grep_path = shutil.which("grep")
+        if grep_path is None:
+            raise RuntimeError("Neither rg nor grep is available for projected grep.")
+        command = [grep_path, "-R", "-n", "--", pattern, str(resolved_path)]
+    completed = await asyncio.to_thread(
+        subprocess.run,
+        command,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=timeout_seconds,
+    )
+    if completed.returncode not in {0, 1}:
+        raise RuntimeError(completed.stderr.strip() or "Search failed.")
+    return completed.stdout.strip() or "(no matches)"
+
+
+async def _run_local_ls(
+    *,
+    resolved_path: Path,
+    timeout_seconds: int,
+) -> str:
+    ls_path = shutil.which("ls")
+    if ls_path is None:
+        raise RuntimeError("ls is not available for projected skill reads.")
+    completed = await asyncio.to_thread(
+        subprocess.run,
+        [ls_path, "-la", str(resolved_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=timeout_seconds,
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(completed.stderr.strip() or "ls failed.")
+    return completed.stdout.strip() or "(empty)"

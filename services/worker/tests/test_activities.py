@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+import io
+import tarfile
 
 import pytest
 from sqlalchemy import select
@@ -31,16 +34,21 @@ from agent_host.db import (
     SessionEvent,
     SessionRuntimeState,
     SessionSandbox,
+    SourceSnapshot,
     User,
     Version,
     build_async_session_factory,
     metadata,
 )
 from agent_host.domain import (
+    ArchiveFormat,
     ExecutionBackendProvider,
     MessageStatus,
     SessionSandboxStatus,
     SessionStatus,
+    SourceSnapshotOrigin,
+    SourceSnapshotStatus,
+    StorageProvider,
 )
 from agent_host.execution import InMemoryObjectStore, SessionSandboxAcquireResult
 from app.activities import SessionWorkflowActivities
@@ -72,7 +80,12 @@ class FakePiOpenAIResponsesExecutor:
 
 class FakePiToolSandboxExecutor:
     def __init__(self) -> None:
-        self.calls: list[tuple[PiToolExecutionContext, PiToolExecutionRequest]] = []
+        self.calls: list[
+            tuple[
+                PiToolExecutionContext | PreparedSessionExecution,
+                PiToolExecutionRequest,
+            ]
+        ] = []
         self.acquire_calls: list[PreparedSessionExecution] = []
 
     async def acquire_session_sandbox(
@@ -90,10 +103,11 @@ class FakePiToolSandboxExecutor:
     async def execute_tool_call(
         self,
         *,
-        tool_context: PiToolExecutionContext,
+        tool_context: PiToolExecutionContext | None = None,
+        prepared: PreparedSessionExecution | None = None,
         request: PiToolExecutionRequest,
     ):
-        self.calls.append((tool_context, request))
+        self.calls.append(((prepared or tool_context), request))
         return PiCompletedToolCall(
             tool_call_id=request.tool_call_id,
             result={"content": [{"type": "text", "text": "hello"}]},
@@ -156,7 +170,14 @@ async def _seed_session_context(
             id="ver_123",
             agent_id=agent.id,
             source_snapshot_id=None,
-            manifest_json={"harness": "pi", "sdk": "pi"},
+            manifest_json={
+                "name": "support-agent",
+                "harness": "pi",
+                "instructions": {"system": "prompts/system.md"},
+                "runtime": {"dockerfile": "Dockerfile"},
+                "built_in_tools": [],
+                "custom_tools": [],
+            },
             source_bundle_key="bundles/agent.tar.gz",
             source_metadata=None,
             runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
@@ -238,6 +259,54 @@ def _build_activities(
     )
 
 
+def _build_bundle_archive_with_skills() -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(
+        fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
+    ) as archive:
+        files = {
+            "dari.yml": (
+                "\n".join(
+                    [
+                        "name: support-agent",
+                        "harness: pi",
+                        "instructions:",
+                        "  system: prompts/system.md",
+                        "runtime:",
+                        "  dockerfile: Dockerfile",
+                        "skills:",
+                        "  - name: review",
+                        "    path: skills/review",
+                    ]
+                )
+                + "\n"
+            ).encode("utf-8"),
+            "Dockerfile": b"FROM node:20-bookworm\n",
+            "prompts/system.md": b"You are a managed worker test bundle.\n",
+            "skills/review/SKILL.md": (
+                "\n".join(
+                    [
+                        "---",
+                        "name: review",
+                        "description: Review code changes.",
+                        "---",
+                        "",
+                        "Review the current code changes.",
+                    ]
+                )
+                + "\n"
+            ).encode("utf-8"),
+            "skills/review/checklist.md": b"- Inspect changed files\n",
+        }
+        for relative_path, payload in files.items():
+            member = tarfile.TarInfo(relative_path)
+            member.size = len(payload)
+            member.mode = 0o644
+            member.mtime = 0
+            archive.addfile(member, io.BytesIO(payload))
+    return buffer.getvalue()
+
+
 @pytest.mark.asyncio
 async def test_prepare_session_execution_includes_snapshot_ref(
     session_factory: async_sessionmaker[AsyncSession],
@@ -262,7 +331,86 @@ async def test_prepare_session_execution_includes_snapshot_ref(
         bucket="runtime-state-test",
         object_key="session-runtimes/pi/sess_123/workflow-snapshot.json",
     )
-    assert prepared.manifest_json is None
+    assert prepared.manifest_json == {
+        "name": "support-agent",
+        "harness": "pi",
+        "instructions": {"system": "prompts/system.md"},
+        "runtime": {"dockerfile": "Dockerfile"},
+        "built_in_tools": [],
+        "custom_tools": [],
+    }
+    assert prepared.projected_skills_archive_base64 is None
+    assert prepared.projected_skills_root is None
+
+
+@pytest.mark.asyncio
+async def test_prepare_session_execution_builds_projected_skills_payload(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    object_store = InMemoryObjectStore()
+    await object_store.write_object(
+        bucket="test-source-snapshots",
+        object_key="bundles/agent.tar.gz",
+        content_type="application/gzip",
+        payload=_build_bundle_archive_with_skills(),
+    )
+    async with session_factory() as session:
+        version = await session.get(Version, seeded["version_id"])
+        assert version is not None
+        version.source_snapshot_id = "src_123"
+        version.manifest_json = {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "runtime": {"dockerfile": "Dockerfile"},
+            "built_in_tools": [],
+            "custom_tools": [],
+            "skills": [
+                {
+                    "name": "review",
+                    "source_path": "skills/review",
+                    "skill_file": "skills/review/SKILL.md",
+                    "description": "Review code changes.",
+                }
+            ],
+        }
+        session.add(
+            SourceSnapshot(
+                id="src_123",
+                organization_id="org_123",
+                status=SourceSnapshotStatus.READY,
+                storage_provider=StorageProvider.GCS,
+                bucket="test-source-snapshots",
+                object_key="bundles/agent.tar.gz",
+                archive_sha256="sha256",
+                size_bytes=123,
+                archive_format=ArchiveFormat.TAR_GZ,
+                failure_reason=None,
+                metadata_json=None,
+                origin=SourceSnapshotOrigin.LOCAL_CLI,
+                created_by_api_key_id=None,
+                uploaded_at=datetime.now(tz=UTC),
+                verified_at=datetime.now(tz=UTC),
+            )
+        )
+        await session.commit()
+
+    activities = _build_activities(
+        session_factory,
+        object_store=object_store,
+    )
+
+    prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
+
+    assert prepared.projected_skills_archive_base64 is not None
+    assert prepared.projected_skills_root == "/tmp/dari-projected-bundles/ver_123"
+    archive_bytes = base64.b64decode(prepared.projected_skills_archive_base64)
+    with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as archive:
+        assert sorted(member.name for member in archive.getmembers()) == [
+            "skills/review/SKILL.md",
+            "skills/review/checklist.md",
+        ]
 
 
 @pytest.mark.asyncio
@@ -569,14 +717,7 @@ async def test_run_pi_tool_call_delegates_to_tool_executor(
 
     assert fake_executor.calls == [
         (
-            PiToolExecutionContext(
-                session_id="sess_123",
-                message_id="msg_1",
-                attempt=1,
-                version_id="ver_123",
-                execution_backend_id="execb_123",
-                session_sandbox_id=None,
-            ),
+            prepared,
             request,
         )
     ]

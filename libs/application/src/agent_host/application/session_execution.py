@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
@@ -10,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.contracts import (
+    AgentManifest,
     ClaimedQueuedMessage,
     MessageResponse,
     PiWorkflowSnapshotRef,
@@ -23,11 +25,16 @@ from agent_host.db import (
     Session,
     SessionRuntimeState,
     SessionSandbox,
+    SourceSnapshot,
     Version,
     lookup_file_for_principal,
 )
 from agent_host.domain import normalize_uploaded_filename
-from agent_host.execution import ObjectStore
+from agent_host.execution import (
+    ObjectStore,
+    build_projected_skills_archive,
+    build_projected_skills_root,
+)
 
 from .messages import MessageEventSpec
 from .messages import MessageProcessingResult, MessageService
@@ -119,6 +126,16 @@ class SessionExecutionService:
                     object_key=runtime_state.snapshot_object_key,
                 )
 
+            manifest_json = deepcopy(version.manifest_json)
+            manifest = AgentManifest.from_stored_object(manifest_json)
+            (
+                projected_skills_archive_base64,
+                projected_skills_root,
+            ) = await self._build_projected_skills_payload(
+                session=session,
+                version=version,
+                manifest=manifest,
+            )
             return PreparedSessionExecution(
                 session_id=session_id,
                 message_id=message_id,
@@ -126,13 +143,53 @@ class SessionExecutionService:
                 version_id=version.id,
                 message_parts=prepared_message_parts,
                 version_runtime_metadata_json=deepcopy(version.runtime_metadata_json),
+                manifest_json=manifest_json,
                 llm_config_json=_extract_llm_config_json(version.manifest_json),
                 execution_backend_id=version.execution_backend_id,
                 session_sandbox_id=(
                     None if session_sandbox is None else session_sandbox.id
                 ),
                 snapshot_ref=snapshot_ref,
+                projected_skills_archive_base64=projected_skills_archive_base64,
+                projected_skills_root=projected_skills_root,
             )
+
+    async def _build_projected_skills_payload(
+        self,
+        *,
+        session: AsyncSession,
+        version: Version,
+        manifest: AgentManifest,
+    ) -> tuple[str | None, str | None]:
+        if not manifest.skills:
+            return None, None
+        if version.source_snapshot_id is None:
+            raise RuntimeError(
+                "Projected bundle skills require the version to pin a source snapshot."
+            )
+        source_snapshot = await session.get(SourceSnapshot, version.source_snapshot_id)
+        if source_snapshot is None:
+            raise RuntimeError(
+                f"Version {version.id!r} references missing source snapshot {version.source_snapshot_id!r}."
+            )
+
+        archive_bytes = bytearray()
+        async for chunk in self._object_store.read_object_chunks(
+            bucket=source_snapshot.bucket,
+            object_key=version.source_bundle_key,
+        ):
+            archive_bytes.extend(chunk)
+
+        projected_archive = build_projected_skills_archive(
+            source_archive_bytes=bytes(archive_bytes),
+            manifest=manifest,
+        )
+        if projected_archive is None:
+            return None, None
+        return (
+            base64.b64encode(projected_archive).decode("ascii"),
+            build_projected_skills_root(version.id),
+        )
 
     async def persist_pi_kernel_progress(
         self,

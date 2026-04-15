@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 import { getModel } from "@mariozechner/pi-ai";
 import {
@@ -22,15 +22,17 @@ import {
 	SettingsManager,
 } from "@mupt-ai/pi-coding-agent";
 
-import {
-	buildAgentHostSystemPrompt,
-	type ManagedRuntimeConfigPayload,
-} from "./managed_runtime_config.ts";
-
 const DEFAULT_BUILTIN_TOOLS = ["read", "bash", "edit", "write"] as const;
 const RESOURCE_ROOT_RELATIVE_PATH = ".dari/agent-resources";
 const DEFAULT_MODEL_PROVIDER = "openai";
 const DEFAULT_MODEL_ID = "gpt-5.4";
+
+const AGENT_HOST_SYSTEM_PROMPT = `You are an expert AI agent running inside Agent Host, a managed agent runtime.
+
+Use the available tools when they are the most reliable way to inspect files, run commands, or make changes.
+Do not assume repository-local configuration files exist unless they are provided in the managed resource bundle.
+Treat managed resource files as immutable version-owned inputs and use the workspace for mutable task state.
+Be concise in your responses and show file paths clearly when working with files.`;
 
 const builtinToolFactories = {
 	read: createReadTool,
@@ -44,10 +46,12 @@ const builtinToolFactories = {
 
 type BuiltinToolName = keyof typeof builtinToolFactories;
 
-type ManagedRuntimeConfig = Pick<
-	ManagedRuntimeConfigPayload,
-	"toolProfile" | "systemPrompt"
->;
+interface ManagedRuntimeConfig {
+	skillPaths?: string[];
+	toolProfile?: {
+		builtinTools?: string[];
+	};
+}
 
 export interface CreateAgentHostSessionStepRuntimeOptions {
 	cwd: string;
@@ -73,7 +77,7 @@ export async function createAgentHostSessionStepRuntime(
 	const sessionManager =
 		options.sessionManager ?? SessionManager.inMemory();
 
-	const skillPaths = resolveResourcePaths(resourceRoot, "skills");
+	const skillPaths = resolveManagedSkillPaths(resourceRoot, runtimeConfig);
 	const promptPaths = resolveResourcePaths(resourceRoot, "prompts");
 	const resourceLoader = new DefaultResourceLoader({
 		cwd,
@@ -86,7 +90,7 @@ export async function createAgentHostSessionStepRuntime(
 		additionalSkillPaths: skillPaths,
 		additionalPromptTemplatePaths: promptPaths,
 		agentsFilesOverride: () => ({ agentsFiles: loadManagedAgentsFiles(resourceRoot) }),
-		systemPrompt: buildAgentHostSystemPrompt(runtimeConfig.systemPrompt),
+		systemPrompt: AGENT_HOST_SYSTEM_PROMPT,
 	});
 	await resourceLoader.reload();
 
@@ -115,7 +119,15 @@ function loadManagedRuntimeConfig(resourceRoot: string): ManagedRuntimeConfig {
 	if (!parsed || typeof parsed !== "object") {
 		throw new Error("Agent Host runtime config must be a JSON object.");
 	}
-	return parsed as ManagedRuntimeConfig;
+	const config = parsed as ManagedRuntimeConfig;
+	if (
+		config.skillPaths !== undefined &&
+		(!Array.isArray(config.skillPaths) ||
+			config.skillPaths.some((value) => typeof value !== "string"))
+	) {
+		throw new Error("Agent Host runtime config skillPaths must be a string array.");
+	}
+	return config;
 }
 
 function createManagedTools(cwd: string, configuredNames?: string[]): Tool[] {
@@ -139,6 +151,31 @@ function createManagedTools(cwd: string, configuredNames?: string[]): Tool[] {
 function resolveResourcePaths(resourceRoot: string, child: string): string[] {
 	const path = join(resourceRoot, child);
 	return existsSync(path) ? [path] : [];
+}
+
+export function resolveManagedSkillPaths(
+	resourceRoot: string,
+	runtimeConfig: ManagedRuntimeConfig,
+): string[] {
+	const resolved: string[] = [];
+	for (const configuredPath of runtimeConfig.skillPaths ?? []) {
+		const normalized = configuredPath.trim();
+		if (!normalized) {
+			continue;
+		}
+		if (!isAbsolute(normalized)) {
+			throw new Error("Agent Host runtime config skillPaths entries must be absolute paths.");
+		}
+		if (!resolved.includes(normalized)) {
+			resolved.push(normalized);
+		}
+	}
+	for (const fallbackPath of resolveResourcePaths(resourceRoot, "skills")) {
+		if (!resolved.includes(fallbackPath)) {
+			resolved.push(fallbackPath);
+		}
+	}
+	return resolved;
 }
 
 function loadManagedAgentsFiles(

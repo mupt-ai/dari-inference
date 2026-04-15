@@ -1,15 +1,26 @@
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
+import io
+from pathlib import Path
+import shutil
 from types import SimpleNamespace
+import tarfile
 
 import pytest
 
-from agent_host.contracts import PiToolExecutionRequest, PreparedSessionExecution
+from agent_host.contracts import (
+    AgentManifest,
+    PiToolExecutionRequest,
+    PreparedSessionExecution,
+)
 from agent_host.execution import (
     LocalRuntimeSandboxProvider,
     PiToolSandboxExecutor,
     SessionSandboxAcquireResult,
+    build_projected_skills_archive,
+    build_projected_skills_root,
 )
 
 
@@ -72,6 +83,54 @@ def _build_prepared() -> PreparedSessionExecution:
         execution_backend_id="execb_123",
         session_sandbox_id="ssbx_123",
     )
+
+
+def _build_source_archive_with_skill() -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(
+        fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
+    ) as archive:
+        files = {
+            "dari.yml": (
+                "\n".join(
+                    [
+                        "name: support-agent",
+                        "harness: pi",
+                        "instructions:",
+                        "  system: prompts/system.md",
+                        "runtime:",
+                        "  dockerfile: Dockerfile",
+                        "skills:",
+                        "  - name: review",
+                        "    path: skills/review",
+                    ]
+                )
+                + "\n"
+            ).encode("utf-8"),
+            "Dockerfile": b"FROM node:20-bookworm\n",
+            "prompts/system.md": b"You are a managed runtime test bundle.\n",
+            "skills/review/SKILL.md": (
+                "\n".join(
+                    [
+                        "---",
+                        "name: review",
+                        "description: Review code changes.",
+                        "---",
+                        "",
+                        "Review the current code changes.",
+                    ]
+                )
+                + "\n"
+            ).encode("utf-8"),
+            "skills/review/checklist.md": b"- Inspect changed files\n",
+        }
+        for relative_path, payload in files.items():
+            member = tarfile.TarInfo(relative_path)
+            member.size = len(payload)
+            member.mode = 0o644
+            member.mtime = 0
+            archive.addfile(member, io.BytesIO(payload))
+    return buffer.getvalue()
 
 
 @pytest.mark.asyncio
@@ -334,3 +393,82 @@ async def test_pi_tool_sandbox_executor_rejects_workspace_escape_paths() -> None
             "error": "Managed PI tool paths must stay within the workspace.",
         },
     }
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_reads_projected_skill_files_without_sandbox() -> (
+    None
+):
+    projected_root = build_projected_skills_root("ver_123")
+    shutil.rmtree(projected_root, ignore_errors=True)
+    manifest_json = {
+        "name": "support-agent",
+        "harness": "pi",
+        "instructions": {"system": "prompts/system.md"},
+        "runtime": {"dockerfile": "Dockerfile"},
+        "built_in_tools": [],
+        "custom_tools": [],
+        "skills": [
+            {
+                "name": "review",
+                "source_path": "skills/review",
+                "skill_file": "skills/review/SKILL.md",
+                "description": "Review code changes.",
+            }
+        ],
+    }
+    projected_archive = build_projected_skills_archive(
+        source_archive_bytes=_build_source_archive_with_skill(),
+        manifest=AgentManifest.from_mapping(manifest_json),
+    )
+    assert projected_archive is not None
+    prepared = PreparedSessionExecution(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        version_id="ver_123",
+        manifest_json=manifest_json,
+        message_parts=[{"type": "text", "text": "hello"}],
+        version_runtime_metadata_json={"agent_host": {"execution_backend": "sandbox"}},
+        execution_backend_id="execb_123",
+        session_sandbox_id="ssbx_123",
+        projected_skills_archive_base64=base64.b64encode(projected_archive).decode(
+            "ascii"
+        ),
+        projected_skills_root=projected_root,
+    )
+    env_resolver = FakeRuntimeEnvironmentResolver(calls=[])
+    sandbox_manager = FakeSessionSandboxManager(object())
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=sandbox_manager,
+        runtime_environment_resolver=env_resolver,
+    )
+
+    try:
+        result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_projected_read",
+                tool_name="read",
+                raw_arguments={
+                    "filePath": f"{projected_root}/skills/review/SKILL.md",
+                },
+                args={"filePath": f"{projected_root}/skills/review/SKILL.md"},
+            ),
+        )
+        assert result.is_error is False
+        assert result.result["details"]["filePath"] == (
+            f"{projected_root}/skills/review/SKILL.md"
+        )
+        assert result.result["details"]["sizeBytes"] > 0
+        assert result.result["content"] == [
+            {
+                "type": "text",
+                "text": "---\nname: review\ndescription: Review code changes.\n---\n\nReview the current code changes.\n",
+            }
+        ]
+        assert Path(projected_root, "skills/review/checklist.md").is_file()
+        assert env_resolver.calls == []
+        assert sandbox_manager.calls == []
+    finally:
+        shutil.rmtree(projected_root, ignore_errors=True)

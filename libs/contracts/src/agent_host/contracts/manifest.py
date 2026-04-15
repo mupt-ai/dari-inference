@@ -24,6 +24,7 @@ ROOT_FIELDS = {
     "llm",
     "built_in_tools",
     "custom_tools",
+    "skills",
     "secrets",
     "env",
 }
@@ -44,6 +45,13 @@ CUSTOM_TOOL_FIELDS = {
     "retries",
     "timeout_seconds",
     "execution_mode",
+}
+SKILL_FIELDS = {
+    "name",
+    "source_path",
+    "skill_file",
+    "description",
+    "disable_model_invocation",
 }
 LEGACY_TOP_LEVEL_FIELDS = {
     "name",
@@ -409,6 +417,72 @@ class CustomTool:
 
 
 @dataclass(frozen=True, slots=True)
+class BundleSkill:
+    """One normalized bundle skill bundled with a managed version."""
+
+    name: str
+    source_path: str
+    skill_file: str
+    description: str
+    disable_model_invocation: bool | None = None
+
+    @classmethod
+    def from_object(cls, value: object, *, label: str) -> BundleSkill:
+        if not isinstance(value, Mapping):
+            raise ValueError(f"Manifest {label} must be an object.")
+        _reject_unknown_keys(value, SKILL_FIELDS, context=label)
+        name = _require_non_empty_string(value.get("name"), label=f"{label}.name")
+        source_path = _normalize_relative_path(
+            _require_non_empty_string(
+                value.get("source_path"),
+                label=f"{label}.source_path",
+            ),
+            label=f"{label}.source_path",
+        )
+        if not PurePosixPath(source_path).is_relative_to(PurePosixPath("skills")):
+            raise ValueError(f"Manifest {label}.source_path must point under skills/.")
+        skill_file = _normalize_relative_path(
+            _require_non_empty_string(
+                value.get("skill_file"),
+                label=f"{label}.skill_file",
+            ),
+            label=f"{label}.skill_file",
+        )
+        _ensure_descends_from_source_path(
+            skill_file,
+            source_path=source_path,
+            label=f"{label}.skill_file",
+        )
+        if PurePosixPath(skill_file).name != "SKILL.md":
+            raise ValueError(f"Manifest {label}.skill_file must point to SKILL.md.")
+        description = _require_non_empty_string(
+            value.get("description"),
+            label=f"{label}.description",
+        )
+        return cls(
+            name=name,
+            source_path=source_path,
+            skill_file=skill_file,
+            description=description,
+            disable_model_invocation=_optional_bool(
+                value.get("disable_model_invocation"),
+                label=f"{label}.disable_model_invocation",
+            ),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "name": self.name,
+            "source_path": self.source_path,
+            "skill_file": self.skill_file,
+            "description": self.description,
+        }
+        if self.disable_model_invocation is not None:
+            payload["disable_model_invocation"] = self.disable_model_invocation
+        return payload
+
+
+@dataclass(frozen=True, slots=True)
 class AgentManifest:
     """Typed manifest shape used after transport parsing."""
 
@@ -420,6 +494,7 @@ class AgentManifest:
     llm: ManifestLlm | None = None
     built_in_tools: tuple[BuiltInTool, ...] = ()
     custom_tools: tuple[CustomTool, ...] = ()
+    skills: tuple[BundleSkill, ...] = ()
     secrets: tuple[str, ...] = ()
     env: dict[str, str] = field(default_factory=dict)
     legacy_entrypoint: str | None = None
@@ -476,8 +551,11 @@ class AgentManifest:
 
         built_in_tools = _parse_built_in_tools(value.get("built_in_tools"))
         custom_tools = _parse_custom_tools(value.get("custom_tools"))
+        skills = _parse_skills(value.get("skills"))
         _reject_duplicate_tool_names(built_in_tools, custom_tools)
         _reject_duplicate_custom_tool_paths(custom_tools)
+        _reject_duplicate_skill_names(skills)
+        _reject_duplicate_skill_paths(skills)
 
         env = _parse_manifest_env(value.get("env"), preserve_legacy_env_keys=False)
         secrets = _parse_manifest_secrets(value.get("secrets"))
@@ -498,6 +576,7 @@ class AgentManifest:
             llm=llm,
             built_in_tools=built_in_tools,
             custom_tools=custom_tools,
+            skills=skills,
             secrets=secrets,
             env=env,
         )
@@ -543,6 +622,7 @@ class AgentManifest:
             or self.llm is not None
             or self.built_in_tools
             or self.custom_tools
+            or self.skills
         ):
             payload: dict[str, Any] = {
                 "name": self.name,
@@ -553,6 +633,7 @@ class AgentManifest:
                 "runtime": None if self.runtime is None else self.runtime.to_dict(),
                 "built_in_tools": [tool.to_dict() for tool in self.built_in_tools],
                 "custom_tools": [tool.to_dict() for tool in self.custom_tools],
+                "skills": [skill.to_dict() for skill in self.skills],
             }
             if self.sandbox is not None:
                 payload["sandbox"] = self.sandbox.to_dict()
@@ -589,7 +670,7 @@ class AgentManifest:
 def _looks_like_managed_bundle_manifest(value: Mapping[str, Any]) -> bool:
     return any(
         key in value
-        for key in ("harness", "instructions", "built_in_tools", "custom_tools")
+        for key in ("harness", "instructions", "built_in_tools", "custom_tools", "skills")
     )
 
 
@@ -615,6 +696,17 @@ def _parse_custom_tools(value: object) -> tuple[CustomTool, ...]:
     )
 
 
+def _parse_skills(value: object) -> tuple[BundleSkill, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
+        raise ValueError("Manifest skills must be a list.")
+    return tuple(
+        BundleSkill.from_object(item, label=f"skills[{index}]")
+        for index, item in enumerate(value)
+    )
+
+
 def _reject_duplicate_tool_names(
     built_in_tools: Sequence[BuiltInTool],
     custom_tools: Sequence[CustomTool],
@@ -634,6 +726,24 @@ def _reject_duplicate_custom_tool_paths(custom_tools: Sequence[CustomTool]) -> N
                 f"Manifest declares duplicate custom tool source_path {tool.source_path!r}."
             )
         seen.add(tool.source_path)
+
+
+def _reject_duplicate_skill_names(skills: Sequence[BundleSkill]) -> None:
+    seen: set[str] = set()
+    for skill in skills:
+        if skill.name in seen:
+            raise ValueError(f"Manifest declares duplicate skill name {skill.name!r}.")
+        seen.add(skill.name)
+
+
+def _reject_duplicate_skill_paths(skills: Sequence[BundleSkill]) -> None:
+    seen: set[str] = set()
+    for skill in skills:
+        if skill.source_path in seen:
+            raise ValueError(
+                f"Manifest declares duplicate skill source_path {skill.source_path!r}."
+            )
+        seen.add(skill.source_path)
 
 
 def _optional_manifest_string(value: object, *, label: str) -> str | None:
@@ -666,6 +776,14 @@ def _optional_positive_int(value: object, *, label: str) -> int | None:
         return None
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ValueError(f"Manifest {label} must be a positive integer.")
+    return value
+
+
+def _optional_bool(value: object, *, label: str) -> bool | None:
+    if value is None:
+        return None
+    if not isinstance(value, bool):
+        raise ValueError(f"Manifest {label} must be a boolean.")
     return value
 
 
