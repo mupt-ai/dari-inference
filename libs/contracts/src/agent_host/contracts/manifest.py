@@ -5,10 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
-import re
 from typing import Any, Literal
 
-ENVIRONMENT_VARIABLE_NAME_PATTERN = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+from .environment_variables import (
+    normalize_environment_variable_name as _normalize_environment_variable_name,
+)
+
 SUPPORTED_HARNESSES = ("pi",)
 SUPPORTED_TOOL_RUNTIMES = ("typescript", "python")
 ROOT_FIELDS = {
@@ -595,12 +597,13 @@ def _require_non_empty_string(value: object, *, label: str) -> str:
 
 
 def _require_environment_variable_name(value: object, *, label: str) -> str:
-    if not isinstance(value, str):
-        raise ValueError(f"Manifest {label} must be a string.")
-    normalized = value.strip()
-    if not normalized or not ENVIRONMENT_VARIABLE_NAME_PATTERN.fullmatch(normalized):
-        raise ValueError(f"Manifest {label} {value!r} must match ^[A-Z_][A-Z0-9_]*$.")
-    return normalized
+    return _normalize_environment_variable_name(
+        value,
+        non_string_error=f"Manifest {label} must be a string.",
+        invalid_error=lambda invalid_value: (
+            f"Manifest {label} {invalid_value!r} must match ^[A-Z_][A-Z0-9_]*$."
+        ),
+    )
 
 
 def _optional_positive_int(value: object, *, label: str) -> int | None:
@@ -628,7 +631,13 @@ def _parse_manifest_env(
         name = (
             raw_name
             if preserve_legacy_env_keys
-            else _normalize_environment_variable_name(raw_name, label="env key")
+            else _normalize_environment_variable_name(
+                raw_name,
+                non_string_error="Manifest env keys must be strings.",
+                invalid_error=lambda invalid_value: (
+                    f"Manifest env key {invalid_value!r} must match ^[A-Z_][A-Z0-9_]*$."
+                ),
+            )
         )
         if not isinstance(raw_value, str):
             raise ValueError(f"Manifest env value for {name!r} must be a string.")
@@ -647,21 +656,18 @@ def _parse_manifest_secrets(value: object) -> tuple[str, ...]:
     resolved: list[str] = []
     seen: set[str] = set()
     for raw_name in value:
-        name = _normalize_environment_variable_name(raw_name, label="secret name")
+        name = _normalize_environment_variable_name(
+            raw_name,
+            non_string_error="Manifest secret names must be strings.",
+            invalid_error=lambda invalid_value: (
+                f"Manifest secret name {invalid_value!r} must match ^[A-Z_][A-Z0-9_]*$."
+            ),
+        )
         if name in seen:
             raise ValueError(f"Manifest declares duplicate secret name {name!r}.")
         seen.add(name)
         resolved.append(name)
     return tuple(resolved)
-
-
-def _normalize_environment_variable_name(value: object, *, label: str) -> str:
-    if not isinstance(value, str):
-        raise ValueError(f"Manifest {label}s must be strings.")
-    normalized = value.strip()
-    if not normalized or not ENVIRONMENT_VARIABLE_NAME_PATTERN.fullmatch(normalized):
-        raise ValueError(f"Manifest {label} {value!r} must match ^[A-Z_][A-Z0-9_]*$.")
-    return normalized
 
 
 def _validate_llm_references(

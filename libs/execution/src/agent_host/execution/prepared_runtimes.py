@@ -10,11 +10,12 @@ import json
 import re
 from typing import TYPE_CHECKING, Any, Protocol
 
-from agent_host.contracts import E2BExecutionBackendConfig
 from agent_host.domain import ExecutionBackendProvider
 
 if TYPE_CHECKING:
     from .execution_backends import ExecutionBackendResolver
+
+from .execution_backend_runtime_configs import ResolvedE2BExecutionBackendConfig
 
 _PREPARED_REF_SANITIZER = re.compile(r"[^a-z0-9-]+")
 
@@ -170,7 +171,7 @@ class E2BPreparedRuntimeBuilder:
             raise PreparedRuntimeBuildFailure(
                 f"Prepared runtime provider {backend.provider.value!r} is not supported yet."
             )
-        if not isinstance(backend.config, E2BExecutionBackendConfig):
+        if not isinstance(backend.config, ResolvedE2BExecutionBackendConfig):
             raise PreparedRuntimeBuildPlatformError(
                 "Resolved execution backend config did not match provider 'e2b'."
             )
@@ -233,7 +234,7 @@ class E2BPreparedRuntimeBuilder:
         )
         if backend.provider is not ExecutionBackendProvider.E2B:
             return
-        if not isinstance(backend.config, E2BExecutionBackendConfig):
+        if not isinstance(backend.config, ResolvedE2BExecutionBackendConfig):
             return
 
         template_id = _extract_template_id(request.metadata_json)

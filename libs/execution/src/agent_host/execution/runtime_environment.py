@@ -4,18 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from datetime import UTC, datetime
 
 from google.cloud import kms
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.application import (
-    CredentialCipher,
+    OrganizationCredentialNotFoundError,
     RuntimeEnvironmentResolutionError,
 )
 from agent_host.contracts import AgentManifest
-from agent_host.db import OrganizationCredential, Session, Version
+from agent_host.db import Session, Version
+
+from .organization_credentials import OrganizationCredentialResolver
 
 _OPENAI_API_KEY_NAME = "OPENAI_API_KEY"
 
@@ -86,10 +86,10 @@ class SessionRuntimeEnvironmentResolver:
         self,
         session_factory: async_sessionmaker[AsyncSession],
         *,
-        cipher: CredentialCipher,
+        credential_resolver: OrganizationCredentialResolver,
     ) -> None:
         self._session_factory = session_factory
-        self._cipher = cipher
+        self._credential_resolver = credential_resolver
 
     async def build_for_session(self, session_id: str) -> dict[str, str]:
         """Resolve manifest env plus decrypted credentials for one session."""
@@ -113,45 +113,27 @@ class SessionRuntimeEnvironmentResolver:
             )
             if llm_api_key_secret is not None:
                 secret_names.append(llm_api_key_secret)
+            organization_id = session_record.organization_id
             if not secret_names:
                 return env_values
 
-            result = await session.execute(
-                select(OrganizationCredential).where(
-                    OrganizationCredential.organization_id
-                    == session_record.organization_id,
-                    OrganizationCredential.name.in_(secret_names),
-                    OrganizationCredential.deleted_at.is_(None),
-                )
+        try:
+            resolved_credentials = await self._credential_resolver.resolve_many(
+                organization_id,
+                secret_names,
+                touch_last_used=True,
             )
-            records = {record.name: record for record in result.scalars()}
-            missing = [name for name in secret_names if name not in records]
-            if missing:
-                raise RuntimeEnvironmentResolutionError(
-                    "Missing credentials for this organization: " + ", ".join(missing)
-                )
-
-            decrypted: dict[str, str] = {}
-            for name in manifest.secrets:
-                record = records[name]
-                decrypted[name] = await self._cipher.decrypt(
-                    record.ciphertext,
-                    key_name=record.kms_key_name,
-                )
-            if llm_api_key_secret is not None:
-                llm_record = records[llm_api_key_secret]
-                decrypted[_OPENAI_API_KEY_NAME] = await self._cipher.decrypt(
-                    llm_record.ciphertext,
-                    key_name=llm_record.kms_key_name,
-                )
-
-            now = datetime.now(tz=UTC)
-            for record in records.values():
-                record.last_used_at = now
-            await session.commit()
+        except (OrganizationCredentialNotFoundError, ValueError) as exc:
+            raise RuntimeEnvironmentResolutionError(str(exc)) from exc
 
         environment = dict(env_values)
-        environment.update(decrypted)
+        environment.update(
+            {name: resolved_credentials[name].value for name in manifest.secrets}
+        )
+        if llm_api_key_secret is not None:
+            environment[_OPENAI_API_KEY_NAME] = resolved_credentials[
+                llm_api_key_secret
+            ].value
         return environment
 
 

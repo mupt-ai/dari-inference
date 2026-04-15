@@ -12,7 +12,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.contracts import (
-    E2BExecutionBackendConfig,
     PiToolExecutionContext,
     PreparedSessionExecution,
 )
@@ -28,7 +27,11 @@ from agent_host.domain import (
     generate_prefixed_id,
 )
 
-from .execution_backends import ExecutionBackendResolver, ResolvedExecutionBackend
+from .execution_backend_runtime_configs import ResolvedE2BExecutionBackendConfig
+from .execution_backends import (
+    ExecutionBackendResolver,
+    ResolvedExecutionBackend,
+)
 from .object_store import ObjectStore
 from .prepared_runtimes import resolve_prepared_runtime_launch_ref
 from .sandboxes import (
@@ -150,7 +153,10 @@ class E2BSessionSandboxBackend:
             raise RuntimeError(
                 f"Unsupported execution backend provider {request.execution_backend.provider.value!r}."
             )
-        if not isinstance(request.execution_backend.config, E2BExecutionBackendConfig):
+        if not isinstance(
+            request.execution_backend.config,
+            ResolvedE2BExecutionBackendConfig,
+        ):
             raise RuntimeError(
                 "Resolved execution backend config did not match provider 'e2b'."
             )
@@ -183,7 +189,10 @@ class E2BSessionSandboxBackend:
             raise RuntimeError(
                 f"Unsupported execution backend provider {execution_backend.provider.value!r}."
             )
-        if not isinstance(execution_backend.config, E2BExecutionBackendConfig):
+        if not isinstance(
+            execution_backend.config,
+            ResolvedE2BExecutionBackendConfig,
+        ):
             raise RuntimeError(
                 "Resolved execution backend config did not match provider 'e2b'."
             )

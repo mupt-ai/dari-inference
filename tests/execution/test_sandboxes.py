@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from e2b.sandbox.commands.command_handle import CommandExitException
 
+from agent_host.application import StoredOrganizationCredential
 from agent_host.contracts import (
     CreateExecutionBackendRequest,
     E2BExecutionBackendConfig,
@@ -15,6 +16,7 @@ from agent_host.execution import (
     DefaultExecutionBackendControlPlane,
     E2BRuntimeSandboxProvider,
     ExecutionBackendSandboxProviderFactory,
+    ResolvedE2BExecutionBackendConfig,
     ResolvedExecutionBackend,
 )
 from agent_host.execution.sandboxes import (
@@ -200,26 +202,51 @@ async def test_default_execution_backend_control_plane_allows_missing_template(
     monkeypatch,
 ) -> None:
     list_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    next_items_calls = 0
 
     class FakeSandbox:
         @classmethod
         def list(cls, *args, **kwargs):  # noqa: ANN002, ANN003
             list_calls.append((args, kwargs))
-            return []
+
+            class FakePaginator:
+                def next_items(self_nonlocal):  # noqa: ANN001
+                    nonlocal next_items_calls
+                    next_items_calls += 1
+                    return []
+
+            return FakePaginator()
 
     monkeypatch.setitem(sys.modules, "e2b", SimpleNamespace(Sandbox=FakeSandbox))
 
-    control_plane = DefaultExecutionBackendControlPlane(e2b_template=None)
+    class FakeCredentialResolver:
+        async def resolve_one(
+            self,
+            organization_id: str,
+            name: str,
+            *,
+            touch_last_used: bool = True,
+        ) -> StoredOrganizationCredential:
+            assert organization_id == "org_123"
+            assert name == "E2B_DEV_API_KEY"
+            assert touch_last_used is False
+            return StoredOrganizationCredential(name=name, value="e2b_api_123")
+
+    control_plane = DefaultExecutionBackendControlPlane(
+        credential_resolver=FakeCredentialResolver(),
+        e2b_template=None,
+    )
     request = CreateExecutionBackendRequest(
         name="Primary E2B",
         provider=ExecutionBackendProvider.E2B,
-        config=E2BExecutionBackendConfig(api_key="e2b_api_123"),
+        config=E2BExecutionBackendConfig(api_key_credential_name="E2B_DEV_API_KEY"),
     )
 
-    await control_plane.validate_create_request(request)
+    await control_plane.validate_create_request("org_123", request)
     control_plane.validate_publish_selection(provider=ExecutionBackendProvider.E2B)
 
     assert list_calls == [((), {"limit": 1, "api_key": "e2b_api_123"})]
+    assert next_items_calls == 1
 
 
 @pytest.mark.asyncio
@@ -234,7 +261,7 @@ async def test_execution_backend_sandbox_provider_factory_allows_missing_templat
             return ResolvedExecutionBackend(
                 id=execution_backend_id,
                 provider=ExecutionBackendProvider.E2B,
-                config=E2BExecutionBackendConfig(api_key="e2b_api_123"),
+                config=ResolvedE2BExecutionBackendConfig(api_key="e2b_api_123"),
             )
 
     factory = ExecutionBackendSandboxProviderFactory(

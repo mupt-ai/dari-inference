@@ -20,6 +20,14 @@ class CreateExecutionBackendPayload(BaseModel):
     config: dict[str, Any]
 
 
+class E2BExecutionBackendConfigPayload(BaseModel):
+    """HTTP payload shape for E2B execution backend config."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    api_key_credential_name: str = Field(min_length=1)
+
+
 class ExecutionBackendResponseBody(BaseModel):
     """Execution backend response payload."""
 

@@ -42,6 +42,8 @@ from .execution_backends import (
     ExecutionBackendSandboxProviderFactory,
     ResolvedExecutionBackend,
 )
+from .execution_backend_runtime_configs import ResolvedE2BExecutionBackendConfig
+from .organization_credentials import OrganizationCredentialResolver
 from .managed_runtime import (
     DEFAULT_MANAGED_BUILTIN_TOOLS,
     ManagedResourceFile,
@@ -106,6 +108,8 @@ __all__ = [
     "PiToolSandboxExecutor",
     "PreparedRuntimeDescriptor",
     "PiOpenAIResponsesExecutor",
+    "OrganizationCredentialResolver",
+    "ResolvedE2BExecutionBackendConfig",
     "ResolvedExecutionBackend",
     "RuntimeImageBuildFailure",
     "RuntimeImageBuildPlatformError",

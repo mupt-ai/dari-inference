@@ -5,7 +5,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_host.contracts import E2BExecutionBackendConfig
 from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution.prepared_runtimes import (
     E2BPreparedRuntimeBuilder,
@@ -15,7 +14,10 @@ from agent_host.execution.prepared_runtimes import (
     build_prepared_runtime_ref,
     resolve_prepared_runtime_launch_ref,
 )
-from agent_host.execution.execution_backends import ResolvedExecutionBackend
+from agent_host.execution.execution_backends import (
+    ResolvedE2BExecutionBackendConfig,
+    ResolvedExecutionBackend,
+)
 from e2b.api.client.models.template_alias_response import TemplateAliasResponse
 from e2b.api.client.types import Response
 
@@ -31,7 +33,7 @@ class FakeExecutionBackendResolver:
         return ResolvedExecutionBackend(
             id=execution_backend_id,
             provider=ExecutionBackendProvider.E2B,
-            config=E2BExecutionBackendConfig(api_key="e2b_test_key"),
+            config=ResolvedE2BExecutionBackendConfig(api_key="e2b_test_key"),
         )
 
 

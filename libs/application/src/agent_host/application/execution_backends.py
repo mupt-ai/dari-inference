@@ -36,6 +36,7 @@ class ExecutionBackendControlPlane(Protocol):
 
     async def validate_create_request(
         self,
+        organization_id: str,
         request: CreateExecutionBackendRequest,
     ) -> None:
         """Validate a new execution backend before it is persisted."""
@@ -100,7 +101,7 @@ class ExecutionBackendService:
             organization_id=organization_id,
             user_id=user_id,
         )
-        await self._control_plane.validate_create_request(request)
+        await self._control_plane.validate_create_request(organization_id, request)
 
         now = datetime.now(tz=UTC)
         normalized_name = request.name.strip()
