@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
@@ -18,6 +19,7 @@ from agent_host.contracts import (
     CreateExecutionBackendPayload,
     CreateExecutionBackendRequest,
     E2BExecutionBackendConfig,
+    E2BExecutionBackendConfigPayload,
     ExecutionBackendResponseBody,
     ExecutionBackendsResponseBody,
 )
@@ -152,7 +154,23 @@ def _build_create_request(
     payload: CreateExecutionBackendPayload,
 ) -> CreateExecutionBackendRequest:
     if payload.provider is ExecutionBackendProvider.E2B:
-        config = E2BExecutionBackendConfig.from_stored_object(payload.config)
+        if "api_key" in payload.config:
+            raise ExecutionBackendValidationError(
+                "Execution backend inline config.api_key is no longer supported; "
+                "use config.api_key_credential_name."
+            )
+        try:
+            config_payload = E2BExecutionBackendConfigPayload.model_validate(
+                payload.config
+            )
+        except ValidationError as exc:
+            raise ExecutionBackendValidationError(
+                _format_config_payload_error(exc)
+            ) from exc
+
+        config = E2BExecutionBackendConfig.from_stored_object(
+            config_payload.model_dump()
+        )
         return CreateExecutionBackendRequest(
             name=payload.name,
             provider=payload.provider,
@@ -161,6 +179,30 @@ def _build_create_request(
     raise ExecutionBackendValidationError(
         f"Execution backend provider {payload.provider.value!r} is not supported yet."
     )
+
+
+def _format_config_payload_error(exc: ValidationError) -> str:
+    extra_fields = sorted(
+        repr(str(error["loc"][-1]))
+        for error in exc.errors()
+        if error.get("type") == "extra_forbidden" and error.get("loc")
+    )
+    if extra_fields:
+        return (
+            "Execution backend config contains unsupported fields: "
+            + ", ".join(extra_fields)
+            + "."
+        )
+
+    missing_api_key_credential_name = any(
+        error.get("type") == "missing"
+        and tuple(error.get("loc", ())) == ("api_key_credential_name",)
+        for error in exc.errors()
+    )
+    if missing_api_key_credential_name:
+        return "Execution backend config is missing string api_key_credential_name."
+
+    return str(exc)
 
 
 def _build_response(execution_backend) -> ExecutionBackendResponseBody:

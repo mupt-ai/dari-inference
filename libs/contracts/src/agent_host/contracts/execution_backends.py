@@ -8,20 +8,40 @@ from typing import Any, Mapping
 
 from agent_host.domain import ExecutionBackendProvider, ExecutionBackendStatus
 
+from .environment_variables import (
+    normalize_environment_variable_name as _normalize_environment_variable_name,
+)
+
 
 @dataclass(frozen=True, slots=True)
 class E2BExecutionBackendConfig:
     """Provider-specific config for E2B-backed sandbox execution."""
 
-    api_key: str
+    api_key_credential_name: str
 
     def __post_init__(self) -> None:
-        if not self.api_key.strip():
-            raise ValueError("Execution backend api_key must be non-empty.")
+        object.__setattr__(
+            self,
+            "api_key_credential_name",
+            _normalize_environment_variable_name(
+                self.api_key_credential_name,
+                non_string_error=(
+                    "Execution backend api_key_credential_name must match "
+                    "^[A-Z_][A-Z0-9_]*$."
+                ),
+                empty_error=(
+                    "Execution backend api_key_credential_name must be non-empty."
+                ),
+                invalid_error=(
+                    "Execution backend api_key_credential_name must match "
+                    "^[A-Z_][A-Z0-9_]*$."
+                ),
+            ),
+        )
 
     def to_stored_object(self) -> dict[str, str]:
         """Serialize the config for encrypted durable storage."""
-        return {"api_key": self.api_key}
+        return {"api_key_credential_name": self.api_key_credential_name}
 
     @classmethod
     def from_stored_object(
@@ -29,10 +49,27 @@ class E2BExecutionBackendConfig:
         value: Mapping[str, Any],
     ) -> "E2BExecutionBackendConfig":
         """Parse stored provider config after decryption."""
-        api_key = value.get("api_key")
-        if not isinstance(api_key, str):
-            raise ValueError("Execution backend config is missing string api_key.")
-        return cls(api_key=api_key)
+        if "api_key" in value:
+            raise ValueError(
+                "Execution backend inline config.api_key is no longer supported; "
+                "use config.api_key_credential_name."
+            )
+
+        unsupported = sorted(
+            key for key in value if key not in {"api_key_credential_name"}
+        )
+        if unsupported:
+            quoted = ", ".join(repr(key) for key in unsupported)
+            raise ValueError(
+                f"Execution backend config contains unsupported fields: {quoted}."
+            )
+
+        api_key_credential_name = value.get("api_key_credential_name")
+        if not isinstance(api_key_credential_name, str):
+            raise ValueError(
+                "Execution backend config is missing string api_key_credential_name."
+            )
+        return cls(api_key_credential_name=api_key_credential_name)
 
 
 ExecutionBackendConfig = E2BExecutionBackendConfig

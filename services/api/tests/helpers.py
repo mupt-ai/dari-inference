@@ -16,8 +16,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic_settings import PydanticBaseSettingsSource
 import jwt
+from sqlalchemy import select
 
-from agent_host.db import ExecutionBackend, Organization
+from agent_host.db import ExecutionBackend, Organization, OrganizationCredential
 from agent_host.domain import ExecutionBackendProvider, ExecutionBackendStatus
 from agent_host.execution import InMemorySourceSnapshotObjectStore
 from app.auth import VerifiedSupabaseUser
@@ -359,14 +360,49 @@ def ensure_test_execution_backend(
             if existing is not None:
                 return existing.id
 
+            credential_name = (
+                "E2B_API_KEY_"
+                + hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:12].upper()
+            )
+            plaintext_credential = f"e2b_api_for_{api_key}"
+            credential = (
+                await session.execute(
+                    select(OrganizationCredential).where(
+                        OrganizationCredential.organization_id == organization.id,
+                        OrganizationCredential.name == credential_name,
+                    )
+                )
+            ).scalar_one_or_none()
+            credential_ciphertext = await execution_backend_service._cipher.encrypt(
+                plaintext_credential
+            )
             plaintext_config = json.dumps(
-                {"api_key": f"e2b_api_for_{api_key}"},
+                {"api_key_credential_name": credential_name},
                 separators=(",", ":"),
             )
             ciphertext = await execution_backend_service._cipher.encrypt(
                 plaintext_config
             )
             now = datetime.now(tz=UTC)
+            if credential is None:
+                session.add(
+                    OrganizationCredential(
+                        id=f"cred_test_{api_key.replace('-', '_')}",
+                        organization_id=organization.id,
+                        name=credential_name,
+                        ciphertext=credential_ciphertext,
+                        kms_key_name=execution_backend_service._cipher.key_name,
+                        value_fingerprint=hashlib.sha256(
+                            plaintext_credential.encode("utf-8")
+                        ).hexdigest(),
+                        created_by_user_id=organization.created_by_user_id,
+                        updated_by_user_id=organization.created_by_user_id,
+                        created_at=now,
+                        updated_at=now,
+                        last_used_at=None,
+                        deleted_at=None,
+                    )
+                )
             session.add(
                 ExecutionBackend(
                     id=backend_id,

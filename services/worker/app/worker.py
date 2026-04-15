@@ -18,6 +18,7 @@ from agent_host.execution import (
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
     LocalSessionSandboxBackend,
+    OrganizationCredentialResolver,
     PiOpenAIResponsesExecutor,
     PiToolSandboxExecutor,
     SessionSandboxBackendRegistry,
@@ -64,9 +65,13 @@ async def main(settings: Settings | None = None) -> None:
     engine = build_async_engine()
     session_factory = build_async_session_factory(engine)
     credential_cipher = _build_credential_cipher(resolved_settings)
-    runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
+    organization_credential_resolver = OrganizationCredentialResolver(
         session_factory,
         cipher=credential_cipher,
+    )
+    runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
+        session_factory,
+        credential_resolver=organization_credential_resolver,
     )
     object_store = _build_object_store(resolved_settings)
     execution_service = SessionExecutionService(
@@ -76,6 +81,7 @@ async def main(settings: Settings | None = None) -> None:
     backend_resolver = ExecutionBackendResolver(
         session_factory,
         cipher=credential_cipher,
+        credential_resolver=organization_credential_resolver,
     )
     session_sandbox_manager = SessionSandboxManager(
         session_factory,

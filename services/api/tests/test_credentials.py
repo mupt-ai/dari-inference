@@ -287,9 +287,12 @@ def test_sync_message_uses_stored_credentials_and_updates_last_used_at() -> None
                     organization_id,
                     user_id=owner_user_id,
                 )
+                openai_credential = next(
+                    item for item in credentials if item.name == "OPENAI_API_KEY"
+                )
                 return (
-                    credentials[0].last_used_at.isoformat()
-                    if credentials[0].last_used_at
+                    openai_credential.last_used_at.isoformat()
+                    if openai_credential.last_used_at
                     else None
                 )
 

@@ -35,6 +35,7 @@ from agent_host.execution import (
     InMemoryRuntimeImageBuilder,
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
+    OrganizationCredentialResolver,
     SessionRuntimeEnvironmentResolver,
 )
 from app.auth import SupabaseJwtVerifier
@@ -59,16 +60,22 @@ def create_lifespan(settings: Settings):
         object_store = _build_object_store(settings)
         credential_cipher = _build_credential_cipher(settings)
         runtime_image_builder = _build_runtime_image_builder(settings)
+        organization_credential_resolver = OrganizationCredentialResolver(
+            session_factory,
+            cipher=credential_cipher,
+        )
         execution_backend_resolver = ExecutionBackendResolver(
             session_factory,
             cipher=credential_cipher,
+            credential_resolver=organization_credential_resolver,
         )
         prepared_runtime_builder = _build_prepared_runtime_builder(
             settings,
             backend_resolver=execution_backend_resolver,
         )
         execution_backend_control_plane = DefaultExecutionBackendControlPlane(
-            e2b_template=settings.e2b_template
+            credential_resolver=organization_credential_resolver,
+            e2b_template=settings.e2b_template,
         )
 
         if settings.database_backend == "sqlite_memory":
@@ -78,7 +85,7 @@ def create_lifespan(settings: Settings):
         message_service = MessageService()
         runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
             session_factory,
-            cipher=credential_cipher,
+            credential_resolver=organization_credential_resolver,
         )
         temporal_client = await create_temporal_client(
             settings,

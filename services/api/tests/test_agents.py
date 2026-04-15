@@ -9,20 +9,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from agent_host.application import AgentPublishingService
-from agent_host.db import (
-    Agent,
-    ExecutionBackend,
-    PreparedRuntimeRef,
-    Session,
-    SourceSnapshot,
-    Version,
-)
-from agent_host.domain import (
-    ExecutionBackendProvider,
-    ExecutionBackendStatus,
-    SourceSnapshotOrigin,
-    SourceSnapshotStatus,
-)
+from agent_host.db import Agent, PreparedRuntimeRef, Session, SourceSnapshot, Version
+from agent_host.domain import SourceSnapshotOrigin, SourceSnapshotStatus
 from agent_host.execution import (
     PreparedRuntimeBuildFailure,
     PreparedRuntimeBuildPlatformError,
@@ -89,29 +77,12 @@ async def _load_sessions(app) -> list[Session]:
     return sessions
 
 
-async def _seed_execution_backend(
+def _seed_execution_backend(
     app,
     *,
     execution_backend_id: str = "execb_123",
 ) -> None:
-    organization_id = f"org_test_{hashlib.sha256(b'test-api-key').hexdigest()[:12]}"
-    async with app.state.db_session_factory() as session:
-        session.add(
-            ExecutionBackend(
-                id=execution_backend_id,
-                organization_id=organization_id,
-                name="Primary E2B",
-                provider=ExecutionBackendProvider.E2B,
-                status=ExecutionBackendStatus.READY,
-                status_reason=None,
-                ciphertext="encrypted",
-                kms_key_name="test-kms://local",
-                config_fingerprint="fingerprint",
-                created_by_user_id="usr_owner",
-                updated_by_user_id="usr_owner",
-            )
-        )
-        await session.commit()
+    ensure_test_execution_backend(app, execution_backend_id=execution_backend_id)
 
 
 def test_create_agent_persists_ready_source_snapshot_and_active_version() -> None:
@@ -528,7 +499,7 @@ def test_create_pi_agent_persists_prepared_runtime_ref() -> None:
     archive_bytes = build_archive_bytes(harness="pi")
 
     with TestClient(app) as client:
-        asyncio.run(_seed_execution_backend(app))
+        _seed_execution_backend(app)
         source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=archive_bytes,
@@ -571,7 +542,7 @@ def test_create_pi_agent_returns_422_when_prepared_runtime_build_fails() -> None
     archive_bytes = build_archive_bytes(harness="pi")
 
     with TestClient(app) as client:
-        asyncio.run(_seed_execution_backend(app))
+        _seed_execution_backend(app)
         app.state.agent_publishing_service = AgentPublishingService(
             object_store=app.state.source_snapshot_object_store,
             runtime_image_builder=app.state.runtime_image_builder,
@@ -611,7 +582,7 @@ def test_create_pi_agent_returns_503_when_prepared_runtime_builder_is_unavailabl
     archive_bytes = build_archive_bytes(harness="pi")
 
     with TestClient(app) as client:
-        asyncio.run(_seed_execution_backend(app))
+        _seed_execution_backend(app)
         app.state.agent_publishing_service = AgentPublishingService(
             object_store=app.state.source_snapshot_object_store,
             runtime_image_builder=app.state.runtime_image_builder,

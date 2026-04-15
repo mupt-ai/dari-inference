@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import StaticPool
 
-from agent_host.contracts import E2BExecutionBackendConfig, PreparedSessionExecution
+from agent_host.contracts import PreparedSessionExecution
 from agent_host.db import (
     Agent,
     ExecutionBackend,
@@ -43,7 +43,10 @@ from agent_host.execution import (
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
 )
-from agent_host.execution.execution_backends import ResolvedExecutionBackend
+from agent_host.execution.execution_backends import (
+    ResolvedE2BExecutionBackendConfig,
+    ResolvedExecutionBackend,
+)
 import agent_host.execution.session_sandboxes as session_sandboxes_module
 from agent_host.execution.session_sandboxes import (
     E2BSessionSandboxBackend,
@@ -273,7 +276,7 @@ async def test_acquire_for_prepared_execution_provisions_session_sandbox(
         ResolvedExecutionBackend(
             id="execb_123",
             provider=ExecutionBackendProvider.E2B,
-            config=E2BExecutionBackendConfig(api_key="test-key"),
+            config=ResolvedE2BExecutionBackendConfig(api_key="test-key"),
         )
     )
     manager = _build_manager(
@@ -325,7 +328,7 @@ async def test_acquire_for_prepared_execution_skips_bundle_materialization_when_
             ResolvedExecutionBackend(
                 id="execb_123",
                 provider=ExecutionBackendProvider.E2B,
-                config=E2BExecutionBackendConfig(api_key="test-key"),
+                config=ResolvedE2BExecutionBackendConfig(api_key="test-key"),
             )
         ),
     )
@@ -369,7 +372,7 @@ async def test_acquire_existing_session_sandbox_reuses_active_handle(
             ResolvedExecutionBackend(
                 id="execb_123",
                 provider=ExecutionBackendProvider.E2B,
-                config=E2BExecutionBackendConfig(api_key="test-key"),
+                config=ResolvedE2BExecutionBackendConfig(api_key="test-key"),
             )
         ),
     )
@@ -408,7 +411,7 @@ async def test_acquire_existing_session_sandbox_reprovisions_when_reconnect_fail
             ResolvedExecutionBackend(
                 id="execb_123",
                 provider=ExecutionBackendProvider.E2B,
-                config=E2BExecutionBackendConfig(api_key="test-key"),
+                config=ResolvedE2BExecutionBackendConfig(api_key="test-key"),
             )
         ),
     )
@@ -509,7 +512,7 @@ async def test_e2b_session_sandbox_backend_uses_build_qualified_launch_ref(
             execution_backend=ResolvedExecutionBackend(
                 id="execb_123",
                 provider=ExecutionBackendProvider.E2B,
-                config=E2BExecutionBackendConfig(api_key="test-key"),
+                config=ResolvedE2BExecutionBackendConfig(api_key="test-key"),
             ),
             prepared_runtime=PreparedRuntimeDescriptor(
                 id="prrt_123",
@@ -557,7 +560,7 @@ async def test_suspend_and_terminate_update_session_sandbox_status(
             ResolvedExecutionBackend(
                 id="execb_123",
                 provider=ExecutionBackendProvider.E2B,
-                config=E2BExecutionBackendConfig(api_key="test-key"),
+                config=ResolvedE2BExecutionBackendConfig(api_key="test-key"),
             )
         ),
     )

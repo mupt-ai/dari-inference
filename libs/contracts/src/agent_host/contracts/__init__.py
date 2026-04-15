@@ -26,6 +26,7 @@ from .execution_backends import (
 )
 from .execution_backends_api import (
     CreateExecutionBackendPayload,
+    E2BExecutionBackendConfigPayload,
     ExecutionBackendResponseBody,
     ExecutionBackendsResponseBody,
 )
@@ -152,6 +153,7 @@ __all__ = [
     "CreateSourceSnapshotResponseBody",
     "ExecutionBackendConfig",
     "E2BExecutionBackendConfig",
+    "E2BExecutionBackendConfigPayload",
     "ExecutionBackendResponseBody",
     "ExecutionBackendSummary",
     "ExecutionBackendsResponseBody",

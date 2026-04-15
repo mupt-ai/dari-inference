@@ -3,6 +3,7 @@ from __future__ import annotations
 from copy import deepcopy
 import hashlib
 import io
+import json
 import tarfile
 
 import pytest
@@ -46,6 +47,7 @@ from agent_host.contracts import (
 from agent_host.db import (
     Agent,
     ExecutionBackend,
+    OrganizationCredential,
     PreparedRuntimeRef,
     Session,
     SourceSnapshot,
@@ -60,8 +62,9 @@ from agent_host.domain import (
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
 )
-from agent_host.execution import InMemorySourceSnapshotObjectStore
 from agent_host.execution import (
+    InMemorySourceSnapshotObjectStore,
+    InsecureTestCredentialCipher,
     InMemoryPreparedRuntimeBuilder,
     InMemoryRuntimeImageBuilder,
     PreparedRuntimeBuildFailure,
@@ -331,6 +334,29 @@ async def seed_execution_backend(
     if existing is not None:
         return existing
 
+    cipher = InsecureTestCredentialCipher()
+    credential_name = "E2B_TEST_API_KEY"
+    credential_value = "e2b_test_key"
+    credential_plaintext = credential_value
+    config_plaintext = json.dumps(
+        {"api_key_credential_name": credential_name},
+        separators=(",", ":"),
+    )
+
+    session.add(
+        OrganizationCredential(
+            id="cred_123",
+            organization_id=organization_id,
+            name=credential_name,
+            ciphertext=await cipher.encrypt(credential_plaintext),
+            kms_key_name=cipher.key_name,
+            value_fingerprint=hashlib.sha256(
+                credential_plaintext.encode("utf-8")
+            ).hexdigest(),
+            created_by_user_id="usr_owner",
+            updated_by_user_id="usr_owner",
+        )
+    )
     record = ExecutionBackend(
         id=execution_backend_id,
         organization_id=organization_id,
@@ -338,9 +364,9 @@ async def seed_execution_backend(
         provider=ExecutionBackendProvider.E2B,
         status=ExecutionBackendStatus.READY,
         status_reason=None,
-        ciphertext="encrypted",
-        kms_key_name="test-kms://local",
-        config_fingerprint="fingerprint",
+        ciphertext=await cipher.encrypt(config_plaintext),
+        kms_key_name=cipher.key_name,
+        config_fingerprint=hashlib.sha256(config_plaintext.encode("utf-8")).hexdigest(),
         created_by_user_id="usr_owner",
         updated_by_user_id="usr_owner",
     )

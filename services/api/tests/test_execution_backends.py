@@ -8,7 +8,8 @@ def _auth_headers(token: str) -> dict[str, str]:
 
 
 def _install_fake_execution_backend_validator(client) -> None:
-    async def fake_validate_create_request(request):  # noqa: ANN001
+    async def fake_validate_create_request(organization_id, request):  # noqa: ANN001
+        del organization_id
         del request
 
     client.app.state.execution_backend_service._control_plane.validate_create_request = fake_validate_create_request
@@ -33,7 +34,7 @@ def test_owner_can_create_list_get_and_delete_execution_backends() -> None:
             json={
                 "name": "Primary E2B",
                 "provider": "e2b",
-                "config": {"api_key": "e2b_api_123"},
+                "config": {"api_key_credential_name": "E2B_DEV_API_KEY"},
             },
         )
         listed = client.get(
@@ -107,7 +108,7 @@ def test_non_admin_members_cannot_manage_execution_backends() -> None:
             json={
                 "name": "Primary E2B",
                 "provider": "e2b",
-                "config": {"api_key": "e2b_api_123"},
+                "config": {"api_key_credential_name": "E2B_DEV_API_KEY"},
             },
         )
         listed = client.get(
@@ -137,9 +138,61 @@ def test_create_execution_backend_rejects_unsupported_provider() -> None:
             json={
                 "name": "Modal Sandbox",
                 "provider": "modal",
-                "config": {"api_key": "modal-key"},
+                "config": {"api_key_credential_name": "MODAL_API_KEY"},
             },
         )
 
     assert created.status_code == 400
     assert "not supported yet" in created.json()["detail"]
+
+
+def test_create_execution_backend_rejects_inline_api_key_config() -> None:
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.payload",
+            subject="sup_owner_123",
+            email="owner@example.test",
+            display_name="Owner",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+
+        created = client.post(
+            f"/v1/organizations/{organization_id}/execution-backends",
+            headers=_auth_headers(user_token),
+            json={
+                "name": "Primary E2B",
+                "provider": "e2b",
+                "config": {"api_key": "e2b_api_123"},
+            },
+        )
+
+    assert created.status_code == 400
+    assert "config.api_key" in created.json()["detail"]
+
+
+def test_create_execution_backend_rejects_missing_credential_reference() -> None:
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.payload",
+            subject="sup_owner_123",
+            email="owner@example.test",
+            display_name="Owner",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+
+        created = client.post(
+            f"/v1/organizations/{organization_id}/execution-backends",
+            headers=_auth_headers(user_token),
+            json={
+                "name": "Primary E2B",
+                "provider": "e2b",
+                "config": {"api_key_credential_name": "E2B_DEV_API_KEY"},
+            },
+        )
+
+    assert created.status_code == 400
+    assert "Missing credentials for this organization" in created.json()["detail"]

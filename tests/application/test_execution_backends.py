@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+import json
 
 import pytest
 from sqlalchemy.ext.asyncio import (
@@ -36,13 +37,14 @@ from agent_host.execution import InsecureTestCredentialCipher
 
 class FakeExecutionBackendControlPlane:
     def __init__(self) -> None:
-        self.created_requests: list[CreateExecutionBackendRequest] = []
+        self.created_requests: list[tuple[str, CreateExecutionBackendRequest]] = []
 
     async def validate_create_request(
         self,
+        organization_id: str,
         request: CreateExecutionBackendRequest,
     ) -> None:
-        self.created_requests.append(request)
+        self.created_requests.append((organization_id, request))
 
     def validate_publish_selection(self, *, provider) -> None:  # noqa: ANN001
         del provider
@@ -119,7 +121,7 @@ async def test_execution_backend_service_creates_lists_gets_and_soft_deletes_bac
         CreateExecutionBackendRequest(
             name="Primary E2B",
             provider=ExecutionBackendProvider.E2B,
-            config=E2BExecutionBackendConfig(api_key="e2b_api_123"),
+            config=E2BExecutionBackendConfig(api_key_credential_name="E2B_DEV_API_KEY"),
         ),
         user_id="usr_owner",
     )
@@ -148,12 +150,19 @@ async def test_execution_backend_service_creates_lists_gets_and_soft_deletes_bac
     )
 
     assert len(control_plane.created_requests) == 1
+    assert control_plane.created_requests[0][0] == "org_123"
     assert created.provider.value == "e2b"
     assert created.status is ExecutionBackendStatus.READY
     assert [item.id for item in listed] == [created.id]
     assert fetched.id == created.id
     assert stored is not None
-    assert stored.ciphertext != '{"api_key":"e2b_api_123"}'
+    plaintext_config = await InsecureTestCredentialCipher().decrypt(
+        stored.ciphertext,
+        key_name=stored.kms_key_name,
+    )
+    assert json.loads(plaintext_config) == {
+        "api_key_credential_name": "E2B_DEV_API_KEY"
+    }
     assert stored.config_fingerprint
     assert deleted.deleted_at is not None
     assert relisted == []
@@ -185,7 +194,9 @@ async def test_execution_backend_service_rejects_non_admin_members() -> None:
             CreateExecutionBackendRequest(
                 name="Primary E2B",
                 provider=ExecutionBackendProvider.E2B,
-                config=E2BExecutionBackendConfig(api_key="e2b_api_123"),
+                config=E2BExecutionBackendConfig(
+                    api_key_credential_name="E2B_DEV_API_KEY"
+                ),
             ),
             user_id="usr_member",
         )

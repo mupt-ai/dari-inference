@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import hashlib
-import re
 from typing import Protocol
 
 from sqlalchemy import select
@@ -15,6 +14,9 @@ from agent_host.contracts import (
     OrganizationCredentialSummary,
     UpsertOrganizationCredentialRequest,
     UpsertOrganizationCredentialResult,
+)
+from agent_host.contracts.environment_variables import (
+    normalize_environment_variable_name as _normalize_environment_variable_name,
 )
 from agent_host.db import (
     Organization,
@@ -29,8 +31,6 @@ from .errors import (
     OrganizationNotFoundError,
     OrganizationPermissionError,
 )
-
-ENVIRONMENT_VARIABLE_NAME_PATTERN = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 
 
 class CredentialCipher(Protocol):
@@ -236,12 +236,12 @@ class OrganizationCredentialService:
 
 def normalize_environment_variable_name(value: str) -> str:
     """Normalize and validate one env-var-safe identifier."""
-    normalized = value.strip()
-    if not normalized:
-        raise ValueError("Credential name must be non-empty.")
-    if not ENVIRONMENT_VARIABLE_NAME_PATTERN.fullmatch(normalized):
-        raise ValueError("Credential name must match ^[A-Z_][A-Z0-9_]*$.")
-    return normalized
+    return _normalize_environment_variable_name(
+        value,
+        non_string_error="Credential name must match ^[A-Z_][A-Z0-9_]*$.",
+        empty_error="Credential name must be non-empty.",
+        invalid_error="Credential name must match ^[A-Z_][A-Z0-9_]*$.",
+    )
 
 
 def _normalize_utc(value: datetime | None) -> datetime | None:
