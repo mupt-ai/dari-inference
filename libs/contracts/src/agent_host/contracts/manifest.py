@@ -668,6 +668,8 @@ def _parse_manifest_secrets(value: object) -> tuple[str, ...]:
         seen.add(name)
         resolved.append(name)
     return tuple(resolved)
+
+
 def _validate_llm_references(
     *,
     llm: ManifestLlm | None,
