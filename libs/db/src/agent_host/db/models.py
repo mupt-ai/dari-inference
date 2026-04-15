@@ -1206,8 +1206,6 @@ class SessionRuntimeState(Base):
         primary_key=True,
     )
     runtime_kind: Mapped[str] = mapped_column(Text, nullable=False)
-    session_file_bucket: Mapped[str | None] = mapped_column(Text, nullable=True)
-    session_file_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     snapshot_bucket: Mapped[str | None] = mapped_column(Text, nullable=True)
     snapshot_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(

@@ -97,19 +97,6 @@ class SessionTurnResult:
 
 
 @dataclass(frozen=True, slots=True)
-class PiSandboxSession:
-    """Durable reconnect handle for one sandbox currently hosting a PI turn.
-
-    This is only enough information to attempt reconnection or cleanup of the
-    sandbox. It is not PI-owned conversation state and it is not sufficient to
-    resume a turn by itself.
-    """
-
-    # Durable Agent Host-owned session sandbox identifier.
-    session_sandbox_id: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
 class PiToolExecutionRequest:
     """One external Pi tool execution request prepared by the Node runtime.
 
@@ -205,35 +192,4 @@ class PiWorkflowKernelStepResult:
     tool_execution_requests: tuple[PiToolExecutionRequest, ...] = ()
     prepared_provider_request: PiPreparedProviderRequest | None = None
     prepared_compaction_request: PiPreparedCompactionRequest | None = None
-    terminal_turn_result: SessionTurnResult | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class PiTurnResumeState:
-    """Legacy PI in-flight turn state kept for backward-compatible imports."""
-
-    pi_loop_state_json: dict
-    pi_next_command_json: dict
-    pending_tool_execution_requests: tuple[PiToolExecutionRequest, ...] = ()
-    pending_provider_request: PiPreparedProviderRequest | None = None
-    pending_provider_response_events: tuple[PiNormalizedAssistantEvent, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class PiHostRuntimeState:
-    """Legacy Agent Host runtime recovery state kept for older code paths."""
-
-    session_sandbox_id: str | None = None
-    version_runtime_metadata_json: dict | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class PiSessionExecutionState:
-    """Legacy envelope retained for older non-kernel execution helpers."""
-
-    session_id: str
-    message_id: str
-    attempt: int
-    host_runtime_state: PiHostRuntimeState
-    pi_turn_state: PiTurnResumeState
     terminal_turn_result: SessionTurnResult | None = None

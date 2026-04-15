@@ -31,7 +31,6 @@ from app.settings import Settings, get_settings
 from app.workflow import SessionWorkflow
 
 logger = logging.getLogger(__name__)
-DEFAULT_PI_RUNTIME_STATE_BUCKET = "pi-session-runtime-state"
 
 
 async def main(settings: Settings | None = None) -> None:
@@ -73,10 +72,6 @@ async def main(settings: Settings | None = None) -> None:
     execution_service = SessionExecutionService(
         session_factory,
         message_service=MessageService(),
-        object_store=object_store,
-        runtime_state_bucket=(
-            resolved_settings.source_snapshot_bucket or DEFAULT_PI_RUNTIME_STATE_BUCKET
-        ),
     )
     backend_resolver = ExecutionBackendResolver(
         session_factory,
