@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 import hashlib
 import io
 import tarfile
@@ -125,6 +126,7 @@ def build_bundle_archive_bytes(
     *,
     harness: str = "pi",
     llm: dict[str, str] | None = None,
+    system_prompt: str = "You are a managed application test bundle.\n",
     suffix: bytes = b"",
 ) -> bytes:
     buffer = io.BytesIO()
@@ -162,7 +164,7 @@ def build_bundle_archive_bytes(
                 + "\n"
             ).encode("utf-8"),
             "Dockerfile": b"FROM node:20-bookworm\nWORKDIR /bundle\nCOPY . /bundle\n",
-            "prompts/system.md": b"You are a managed application test bundle.\n",
+            "prompts/system.md": system_prompt.encode("utf-8"),
             "tools/repo_search/tool.yml": (
                 "\n".join(
                     [
@@ -222,6 +224,20 @@ def test_build_manifest_rejects_llm_secret_conflicts() -> None:
             },
             secrets=["COMPAT_API_KEY"],
         )
+
+
+def build_expected_runtime_metadata(
+    runtime_metadata: dict[str, object] | None = None,
+    *,
+    system_prompt: str = "You are a managed application test bundle.\n",
+) -> dict[str, object]:
+    expected = {} if runtime_metadata is None else deepcopy(runtime_metadata)
+    agent_host = expected.setdefault("agent_host", {})
+    assert isinstance(agent_host, dict)
+    managed_resources = agent_host.setdefault("managed_resources", {})
+    assert isinstance(managed_resources, dict)
+    managed_resources["system_prompt"] = system_prompt
+    return expected
 
 
 def build_snapshot_request(
@@ -331,6 +347,37 @@ async def seed_execution_backend(
     session.add(record)
     await session.commit()
     return record
+
+
+def test_manifest_rejects_unsupported_prompt_field() -> None:
+    with pytest.raises(
+        ValueError,
+        match="Manifest manifest contains unsupported fields: 'prompt'",
+    ):
+        AgentManifest.from_mapping(
+            {
+                "name": "support-agent",
+                "harness": "pi",
+                "prompt": "prompts/system.md",
+                "instructions": {"system": "prompts/system.md"},
+                "runtime": {"dockerfile": "Dockerfile"},
+                "built_in_tools": [
+                    {"name": "sandbox.exec", "execution_mode": "ephemeral"}
+                ],
+                "custom_tools": [
+                    {
+                        "name": "repo_search",
+                        "source_name": "repo_search",
+                        "source_path": "tools/repo_search",
+                        "description": "Search the repository for matching content.",
+                        "input_schema": "tools/repo_search/input.schema.json",
+                        "runtime": "typescript",
+                        "handler": "tools/repo_search/handler.ts:main",
+                        "execution_mode": "main",
+                    }
+                ],
+            }
+        )
 
 
 @pytest.mark.asyncio
@@ -598,7 +645,9 @@ async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> No
     assert version.source_snapshot_id == next_snapshot.source_snapshot_id
     assert version.source_bundle_key == next_snapshot.object_key
     assert version.manifest_json == build_manifest().to_dict()
-    assert version.runtime_metadata_json == {"language": "python"}
+    assert version.runtime_metadata_json == build_expected_runtime_metadata(
+        {"language": "python"}
+    )
     assert version.runtime_image_ref is not None
     assert version.runtime_image_ref.endswith(
         f"@sha256:{hashlib.sha256(next_archive).hexdigest()}"
@@ -606,6 +655,124 @@ async def test_create_agent_and_publish_new_version_from_ready_snapshots() -> No
     assert version.runtime_image_digest == (
         f"sha256:{hashlib.sha256(next_archive).hexdigest()}"
     )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_persists_manifest_system_prompt_in_runtime_metadata() -> (
+    None
+):
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket", object_store=store
+    )
+    publishing_service = build_publishing_service(store=store)
+    archive_bytes = build_bundle_archive_bytes(
+        system_prompt="You are the bundle-defined system prompt.\n"
+    )
+    ready_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=archive_bytes,
+    )
+
+    created = await publishing_service.create_agent(
+        session,
+        CreateAgentRequest(
+            name="support-agent",
+            source_snapshot_id=ready_snapshot.source_snapshot_id,
+            manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
+        ),
+        principal_id="principal_123",
+    )
+    version = await session.get(Version, created.version_id)
+
+    assert version is not None
+    assert version.runtime_metadata_json == build_expected_runtime_metadata(
+        system_prompt="You are the bundle-defined system prompt.\n"
+    )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_publish_version_overwrites_system_prompt_and_preserves_managed_resources() -> (
+    None
+):
+    session, engine, store = await build_session()
+    source_snapshot_service = SourceSnapshotService(
+        bucket="dev-bucket", object_store=store
+    )
+    publishing_service = build_publishing_service(store=store)
+
+    initial_archive = build_bundle_archive_bytes(
+        system_prompt="You are the first system prompt.\n"
+    )
+    initial = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=initial_archive,
+    )
+    created = await publishing_service.create_agent(
+        session,
+        CreateAgentRequest(
+            name="support-agent",
+            source_snapshot_id=initial.source_snapshot_id,
+            manifest=build_manifest(),
+            runtime_metadata={
+                "agent_host": {
+                    "execution_backend": "sandbox",
+                    "managed_resources": {
+                        "files": [{"path": "AGENTS.md", "content": "# Keep me\n"}],
+                        "tool_profile": {"builtin_tools": ["read", "bash"]},
+                        "system_prompt": "stale",
+                    },
+                }
+            },
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
+        ),
+        principal_id="principal_123",
+    )
+
+    next_archive = build_bundle_archive_bytes(
+        system_prompt="You are the updated system prompt.\n",
+        suffix=b"// v2\n",
+    )
+    next_snapshot = await create_ready_bundle_snapshot(
+        session=session,
+        service=source_snapshot_service,
+        store=store,
+        archive_bytes=next_archive,
+    )
+    published = await publishing_service.publish_agent_version(
+        session,
+        PublishAgentVersionRequest(
+            agent_id=created.agent_id,
+            source_snapshot_id=next_snapshot.source_snapshot_id,
+            manifest=build_manifest(),
+            execution_backend_id=DEFAULT_EXECUTION_BACKEND_ID,
+        ),
+        principal_id="principal_123",
+    )
+    version = await session.get(Version, published.version_id)
+
+    assert version is not None
+    assert version.runtime_metadata_json == {
+        "agent_host": {
+            "execution_backend": "sandbox",
+            "managed_resources": {
+                "files": [{"path": "AGENTS.md", "content": "# Keep me\n"}],
+                "tool_profile": {"builtin_tools": ["read", "bash"]},
+                "system_prompt": "You are the updated system prompt.\n",
+            },
+        }
+    }
 
     await session.close()
     await engine.dispose()

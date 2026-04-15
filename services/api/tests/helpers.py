@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from copy import deepcopy
 from datetime import UTC, datetime
 import json
 import hashlib
@@ -201,6 +202,20 @@ def build_manifest_payload(**overrides: Any) -> dict[str, object]:
     }
     payload.update(overrides)
     return payload
+
+
+def build_expected_runtime_metadata(
+    runtime_metadata: dict[str, object] | None = None,
+    *,
+    system_prompt: str = "You are a managed API test bundle.\n",
+) -> dict[str, object]:
+    expected = {} if runtime_metadata is None else deepcopy(runtime_metadata)
+    agent_host = expected.setdefault("agent_host", {})
+    assert isinstance(agent_host, dict)
+    managed_resources = agent_host.setdefault("managed_resources", {})
+    assert isinstance(managed_resources, dict)
+    managed_resources["system_prompt"] = system_prompt
+    return expected
 
 
 def build_upload_payload(archive_bytes: bytes) -> dict[str, object]:

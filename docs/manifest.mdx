@@ -72,6 +72,15 @@ The project root must also contain `Dockerfile`. Every immediate
 
 ## Field behavior
 
+### `instructions`
+
+Use `instructions.system` for the agent-project system prompt. The root manifest
+does not support a top-level `prompt` field.
+
+At publish time, Agent Host reads the referenced UTF-8 text file and freezes
+its contents into the published version. At runtime, the managed Pi harness
+appends that content after the platform's built-in Agent Host prompt.
+
 ### `harness`
 
 `harness` selects the control-plane harness for the agent project. Dari

@@ -33,6 +33,7 @@ from agent_host.execution import (
 from app.routes.v1.agents.translation import build_inline_source_bundle
 from tests.helpers import (
     build_archive_bytes,
+    build_expected_runtime_metadata,
     build_manifest_payload,
     build_reserve_payload,
     build_test_app,
@@ -268,7 +269,9 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
         version for version in versions if version.id == published_payload["version_id"]
     )
     assert latest_prepared_runtime.runtime_image_ref == latest_version.runtime_image_ref
-    assert latest_version.runtime_metadata_json == {"language": "typescript"}
+    assert latest_version.runtime_metadata_json == build_expected_runtime_metadata(
+        {"language": "typescript"}
+    )
     assert latest_version.manifest_json == build_manifest_payload()
     assert latest_version.runtime_image_ref is not None
     assert latest_version.runtime_image_ref.endswith(
@@ -334,6 +337,34 @@ def test_create_agent_rejects_invalid_manifest_env_key() -> None:
         assert response.status_code == 400
         assert response.json()["detail"] == (
             "Manifest env key 'app_env' must match ^[A-Z_][A-Z0-9_]*$."
+        )
+
+
+def test_create_agent_rejects_manifest_prompt_field() -> None:
+    app = build_test_app()
+    archive_bytes = build_archive_bytes()
+
+    with TestClient(app) as client:
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        response = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": {
+                    **build_manifest_payload(),
+                    "prompt": "prompts/system.md",
+                },
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+
+        assert response.status_code == 400
+        assert response.json()["detail"] == (
+            "Manifest manifest contains unsupported fields: 'prompt'."
         )
 
 

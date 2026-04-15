@@ -3,6 +3,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { createAgentHostSessionStepRuntime } from "./agent_host_runtime.ts";
+import {
+	buildManagedRuntimeConfigPayload,
+	getAgentHostMetadata,
+	getManagedResources,
+} from "./managed_runtime_config.ts";
 import type {
 	PiWorkflowSnapshotBundle,
 	PiWorkflowSnapshotRef,
@@ -158,23 +163,17 @@ async function materializeManagedRuntime(
 	cwd: string,
 	runtimeMetadata: unknown,
 ) {
-	const agentHost = getAgentHostMetadata(runtimeMetadata);
-	const managedResources = getManagedResources(agentHost);
 	const resourceRoot = join(cwd, ".dari", "agent-resources");
+	const runtimeConfig = buildManagedRuntimeConfigPayload(runtimeMetadata);
 	await mkdir(resourceRoot, { recursive: true });
 	await writeFile(
 		join(resourceRoot, "runtime-config.json"),
-		JSON.stringify({
-			executionBackend: agentHost?.execution_backend ?? "worker",
-			toolProfile: {
-				builtinTools:
-					managedResources?.tool_profile?.builtin_tools ??
-					["read", "bash", "edit", "write"],
-			},
-		}),
+		JSON.stringify(runtimeConfig),
 		"utf-8",
 	);
 
+	const agentHost = getAgentHostMetadata(runtimeMetadata);
+	const managedResources = getManagedResources(agentHost);
 	for (const resourceFile of managedResources?.files ?? []) {
 		const relativePath = String(resourceFile.path ?? "").trim();
 		if (!relativePath) {
@@ -184,29 +183,6 @@ async function materializeManagedRuntime(
 		await mkdir(dirname(fullPath), { recursive: true });
 		await writeFile(fullPath, String(resourceFile.content ?? ""), "utf-8");
 	}
-}
-
-function getAgentHostMetadata(
-	runtimeMetadata: unknown,
-): Record<string, any> | undefined {
-	if (!runtimeMetadata || typeof runtimeMetadata !== "object") {
-		return undefined;
-	}
-	const agentHost = (runtimeMetadata as Record<string, unknown>).agent_host;
-	if (!agentHost || typeof agentHost !== "object") {
-		return undefined;
-	}
-	return agentHost as Record<string, any>;
-}
-
-function getManagedResources(
-	agentHostMetadata: Record<string, any> | undefined,
-): Record<string, any> | undefined {
-	const managedResources = agentHostMetadata?.managed_resources;
-	if (!managedResources || typeof managedResources !== "object") {
-		return undefined;
-	}
-	return managedResources;
 }
 
 function renderPrompt(messageParts: unknown): string {
