@@ -101,6 +101,7 @@ def build_archive_bytes(
     harness: str = "pi",
     env: dict[str, str] | None = None,
     secrets: list[str] | None = None,
+    llm: dict[str, str] | None = None,
     suffix: bytes = b"",
 ) -> bytes:
     """Create a small deterministic managed-bundle tar.gz source snapshot."""
@@ -112,13 +113,26 @@ def build_archive_bytes(
         "  system: prompts/system.md",
         "runtime:",
         "  dockerfile: Dockerfile",
-        "tools:",
-        "  - name: repo_search",
-        "    path: tools/repo_search",
-        "    kind: main",
-        "  - name: sandbox.exec",
-        "    kind: ephemeral",
     ]
+    if llm:
+        manifest_lines.extend(
+            [
+                "llm:",
+                f"  model: {llm['model']}",
+                f"  base_url: {llm['base_url']}",
+                f"  api_key_secret: {llm['api_key_secret']}",
+            ]
+        )
+    manifest_lines.extend(
+        [
+            "tools:",
+            "  - name: repo_search",
+            "    path: tools/repo_search",
+            "    kind: main",
+            "  - name: sandbox.exec",
+            "    kind: ephemeral",
+        ]
+    )
     if env:
         manifest_lines.append("env:")
         for key, value in env.items():

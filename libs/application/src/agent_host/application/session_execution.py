@@ -98,6 +98,7 @@ class SessionExecutionService:
                 version_id=version.id,
                 message_parts=deepcopy(message.parts),
                 version_runtime_metadata_json=deepcopy(version.runtime_metadata_json),
+                llm_config_json=_extract_llm_config_json(version.manifest_json),
                 execution_backend_id=version.execution_backend_id,
                 session_sandbox_id=(
                     None if session_sandbox is None else session_sandbox.id
@@ -188,3 +189,12 @@ class SessionExecutionService:
                 message_id=message_id,
                 result=processing_result,
             )
+
+
+def _extract_llm_config_json(manifest_json: object) -> dict | None:
+    if not isinstance(manifest_json, dict):
+        return None
+    llm_config = manifest_json.get("llm")
+    if not isinstance(llm_config, dict):
+        return None
+    return deepcopy(llm_config)

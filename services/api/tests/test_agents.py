@@ -337,6 +337,70 @@ def test_create_agent_rejects_invalid_manifest_env_key() -> None:
         )
 
 
+def test_create_agent_rejects_llm_api_key_secret_in_secrets() -> None:
+    app = build_test_app()
+    archive_bytes = build_archive_bytes()
+
+    with TestClient(app) as client:
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        response = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": build_manifest_payload(
+                    llm={
+                        "model": "gpt-4.1-mini",
+                        "base_url": "https://openai-compatible.example/v1",
+                        "api_key_secret": "COMPAT_API_KEY",
+                    },
+                    secrets=["COMPAT_API_KEY"],
+                ),
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+
+        assert response.status_code == 400
+        assert response.json()["detail"] == (
+            "Manifest llm.api_key_secret must not also appear in secrets."
+        )
+
+
+def test_create_agent_rejects_llm_when_env_sets_openai_api_key() -> None:
+    app = build_test_app()
+    archive_bytes = build_archive_bytes()
+
+    with TestClient(app) as client:
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        response = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "manifest": build_manifest_payload(
+                    llm={
+                        "model": "gpt-4.1-mini",
+                        "base_url": "https://openai-compatible.example/v1",
+                        "api_key_secret": "COMPAT_API_KEY",
+                    },
+                    env={"OPENAI_API_KEY": "inline-value"},
+                ),
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+
+        assert response.status_code == 400
+        assert response.json()["detail"] == (
+            "Manifest env must not set 'OPENAI_API_KEY' when llm is configured."
+        )
+
+
 def test_create_agent_returns_422_when_runtime_image_build_fails() -> None:
     class FailingBuilder:
         async def build_runtime_image(self, request) -> None:  # noqa: ANN001

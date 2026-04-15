@@ -54,6 +54,7 @@ from .manifest import (
     BundleInstructions,
     BuiltInTool,
     CustomTool,
+    ManifestLlm,
     ManifestRuntime,
     RetryPolicy,
 )
@@ -174,6 +175,7 @@ __all__ = [
     "BundleInstructions",
     "BuiltInTool",
     "CustomTool",
+    "ManifestLlm",
     "ManifestRuntime",
     "SendSessionEventsPayload",
     "SessionEventRecord",
