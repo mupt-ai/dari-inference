@@ -339,8 +339,43 @@ async def test_prepare_session_execution_includes_snapshot_ref(
         "built_in_tools": [],
         "custom_tools": [],
     }
+    assert prepared.llm_config_json is None
     assert prepared.projected_skills_archive_base64 is None
     assert prepared.projected_skills_root is None
+
+
+@pytest.mark.asyncio
+async def test_prepare_session_execution_includes_llm_config_json(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    async with session_factory() as session:
+        version = await session.get(Version, seeded["version_id"])
+        assert version is not None
+        version.manifest_json = {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "runtime": {"dockerfile": "Dockerfile"},
+            "llm": {
+                "model": "gpt-4.1-mini",
+                "base_url": "https://openai-compatible.example/v1",
+                "api_key_secret": "COMPAT_API_KEY",
+            },
+            "built_in_tools": [],
+            "custom_tools": [],
+        }
+        await session.commit()
+
+    activities = _build_activities(session_factory)
+
+    prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
+
+    assert prepared.llm_config_json == {
+        "model": "gpt-4.1-mini",
+        "base_url": "https://openai-compatible.example/v1",
+        "api_key_secret": "COMPAT_API_KEY",
+    }
 
 
 @pytest.mark.asyncio
