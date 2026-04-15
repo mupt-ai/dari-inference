@@ -10,6 +10,14 @@ import type {
 } from "./snapshot_store.ts";
 
 const SNAPSHOT_SCHEMA_VERSION = 1;
+const OPENAI_COMPATIBLE_PROVIDER = "openai";
+const OPENAI_COMPATIBLE_API = "openai-responses";
+
+interface ManifestLlmConfig {
+	model: string;
+	base_url: string;
+	api_key_secret: string;
+}
 
 type PiWorkflowKernelInitializeRequest = {
 	session_id: string;
@@ -17,6 +25,7 @@ type PiWorkflowKernelInitializeRequest = {
 	attempt: number;
 	message_parts: unknown;
 	version_runtime_metadata_json: unknown;
+	llm_config_json?: unknown;
 	snapshot_ref?: PiWorkflowSnapshotRef | null;
 };
 
@@ -134,6 +143,7 @@ async function bootstrapEnvironment(
 			pi.captureWorkflowEnvironmentSnapshot(runtime.session),
 			"environment",
 		);
+		applyManifestLlmConfig(environment, request.llm_config_json);
 		const sessionLog = requireObject(
 			pi.captureSessionLogSnapshot(runtime.session.sessionManager),
 			"sessionLog",
@@ -219,6 +229,45 @@ function renderPrompt(messageParts: unknown): string {
 		}
 	}
 	return chunks.join("\n\n");
+}
+
+function applyManifestLlmConfig(
+	environment: Record<string, unknown>,
+	llmConfigJson: unknown,
+) {
+	const llm = parseManifestLlmConfig(llmConfigJson);
+	if (!llm) {
+		return;
+	}
+	const currentModel =
+		environment.model &&
+		typeof environment.model === "object" &&
+		!Array.isArray(environment.model)
+			? (environment.model as Record<string, unknown>)
+			: {};
+	environment.model = {
+		...currentModel,
+		provider: OPENAI_COMPATIBLE_PROVIDER,
+		api: OPENAI_COMPATIBLE_API,
+		id: llm.model,
+		baseUrl: llm.base_url,
+	};
+}
+
+function parseManifestLlmConfig(llmConfigJson: unknown): ManifestLlmConfig | null {
+	if (
+		!llmConfigJson ||
+		typeof llmConfigJson !== "object" ||
+		Array.isArray(llmConfigJson)
+	) {
+		return null;
+	}
+	const llmConfig = llmConfigJson as Record<string, unknown>;
+	return {
+		model: requireString(llmConfig.model, "llm.model"),
+		base_url: requireString(llmConfig.base_url, "llm.base_url"),
+		api_key_secret: requireString(llmConfig.api_key_secret, "llm.api_key_secret"),
+	};
 }
 
 function buildKernelState(

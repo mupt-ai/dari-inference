@@ -15,6 +15,7 @@ from agent_host.contracts import (
     BundleInstructions,
     BuiltInTool,
     CustomTool,
+    ManifestLlm,
     ManifestRuntime,
 )
 from agent_host.execution import extract_source_snapshot_archive
@@ -28,12 +29,14 @@ TOP_LEVEL_FIELDS = {
     "harness",
     "instructions",
     "runtime",
+    "llm",
     "tools",
     "secrets",
     "env",
 }
 INSTRUCTIONS_FIELDS = {"system"}
 RUNTIME_FIELDS = {"dockerfile"}
+LLM_FIELDS = {"model", "base_url", "api_key_secret"}
 ROOT_TOOL_FIELDS = {"name", "path", "kind"}
 TOOL_FIELDS = {
     "name",
@@ -46,6 +49,7 @@ TOOL_FIELDS = {
     "timeout_seconds",
 }
 ROOT_TOOL_KINDS = ("main", "ephemeral")
+OPENAI_API_KEY_ENV_NAME = "OPENAI_API_KEY"
 
 
 @dataclass(frozen=True)
@@ -107,9 +111,11 @@ def load_bundle_from_directory(repo_root: Path) -> AgentManifest:
     harness = _require_harness(data, issues)
     instructions = _parse_instructions(data.get("instructions"), repo_root, issues)
     runtime = _parse_runtime(data.get("runtime"), repo_root, issues)
+    llm = _parse_llm(data.get("llm"), issues)
     env = _parse_env(data.get("env"), issues)
     secrets = _parse_secrets(data.get("secrets"), issues)
     _report_secret_env_overlap(secrets, env, issues)
+    _report_llm_overlap(llm, secrets, env, issues)
     root_tools = _parse_root_tools(data.get("tools"), issues)
     discovered = _discover_tools(repo_root, issues)
     built_in_tools, custom_tools = _build_effective_tools(
@@ -130,6 +136,7 @@ def load_bundle_from_directory(repo_root: Path) -> AgentManifest:
         harness=harness,
         instructions=instructions,
         runtime=runtime,
+        llm=llm,
         built_in_tools=tuple(built_in_tools),
         custom_tools=tuple(custom_tools),
         secrets=tuple(secrets),
@@ -260,6 +267,29 @@ def _parse_runtime(
         issues.append("runtime.dockerfile: file does not exist at repo root")
         return None
     return ManifestRuntime(dockerfile="Dockerfile")
+
+
+def _parse_llm(value: object, issues: list[str]) -> ManifestLlm | None:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        issues.append("llm: expected a mapping")
+        return None
+    _report_unknown_keys(value, LLM_FIELDS, issues, prefix="llm")
+    model = _coerce_non_empty_string(value.get("model"), "llm.model", issues)
+    base_url = _coerce_non_empty_string(value.get("base_url"), "llm.base_url", issues)
+    api_key_secret = _coerce_env_name(
+        value.get("api_key_secret"),
+        "llm.api_key_secret",
+        issues,
+    )
+    if not (model and base_url and api_key_secret):
+        return None
+    return ManifestLlm(
+        model=model,
+        base_url=base_url,
+        api_key_secret=api_key_secret,
+    )
 
 
 def _parse_root_tools(value: object, issues: list[str]) -> tuple[RootToolOverride, ...]:
@@ -635,6 +665,22 @@ def _parse_secrets(value: Any, issues: list[str]) -> list[str]:
     return secrets
 
 
+def _report_llm_overlap(
+    llm: ManifestLlm | None,
+    secrets: list[str],
+    env: Mapping[str, str] | None,
+    issues: list[str],
+) -> None:
+    if llm is None:
+        return
+    if llm.api_key_secret in secrets:
+        issues.append("llm.api_key_secret: must not also appear in secrets")
+    if OPENAI_API_KEY_ENV_NAME in secrets:
+        issues.append("secrets: must not include OPENAI_API_KEY when llm is configured")
+    if env and OPENAI_API_KEY_ENV_NAME in env:
+        issues.append("env.OPENAI_API_KEY: must not be set when llm is configured")
+
+
 def _report_secret_env_overlap(
     secrets: list[str],
     env: Mapping[str, str] | None,
@@ -647,3 +693,16 @@ def _report_secret_env_overlap(
         issues.append(
             "secrets: secret names must not overlap env keys: " + ", ".join(overlap)
         )
+
+
+def _coerce_env_name(value: object, field_name: str, issues: list[str]) -> str:
+    if not isinstance(value, str) or not value.strip():
+        issues.append(f"{field_name}: expected a non-empty string")
+        return ""
+    normalized = value.strip()
+    if not ENVIRONMENT_VARIABLE_NAME_PATTERN.fullmatch(normalized):
+        issues.append(
+            f"{field_name}: expected a secret name matching ^[A-Z_][A-Z0-9_]*$"
+        )
+        return ""
+    return normalized

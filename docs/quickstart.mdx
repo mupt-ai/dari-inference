@@ -61,6 +61,11 @@ instructions:
 runtime:
   dockerfile: Dockerfile
 
+llm:
+  model: gpt-5.4
+  base_url: https://api.openai.com/v1
+  api_key_secret: OPENAI_API_KEY
+
 tools:
   - name: repo_search
     path: tools/repo_search
@@ -69,7 +74,6 @@ tools:
     kind: ephemeral
 
 secrets:
-  - OPENAI_API_KEY
   - INTERNAL_API_TOKEN
 
 env:
@@ -84,6 +88,9 @@ live under `tools/<name>/tool.yml`, and the repo root must also contain
 
 Set `harness: pi` in `dari.yml`. Each custom tool can then declare
 `runtime: typescript` or `runtime: python` in its own `tool.yml`.
+
+Use `llm` for model selection and any OpenAI-compatible base URL. The named
+`api_key_secret` must match a stored org credential.
 
 Example custom tool manifest:
 
@@ -122,6 +129,13 @@ dari api-keys create --name quickstart
 
 Save the returned `api_key` as `DARI_API_KEY` before running the `curl`
 examples below. Use a separate manual key for CI.
+
+Before publishing against the example manifest above, store the credential named
+by `llm.api_key_secret`:
+
+```bash
+dari credentials add OPENAI_API_KEY
+```
 
 ## 5. Create a session
 

@@ -69,6 +69,8 @@ class PreparedSessionExecution:
     snapshot_ref: PiWorkflowSnapshotRef | None = None
     # Legacy unused manifest copy retained for backward-compatible payload decoding.
     manifest_json: dict | None = None
+    # Narrow LLM config extracted from the manifest for PI kernel bootstrap.
+    llm_config_json: dict | None = None
 
     def as_kernel_initialize_request(self) -> "PiWorkflowKernelInitializeRequest":
         """Return only the fields required to bootstrap the PI kernel state."""
@@ -78,6 +80,7 @@ class PreparedSessionExecution:
             attempt=self.attempt,
             message_parts=self.message_parts,
             version_runtime_metadata_json=self.version_runtime_metadata_json,
+            llm_config_json=self.llm_config_json,
             snapshot_ref=self.snapshot_ref,
         )
 
@@ -217,6 +220,7 @@ class PiWorkflowKernelInitializeRequest:
     attempt: int
     message_parts: list[dict]
     version_runtime_metadata_json: dict | None
+    llm_config_json: dict | None = None
     snapshot_ref: PiWorkflowSnapshotRef | None = None
 
 

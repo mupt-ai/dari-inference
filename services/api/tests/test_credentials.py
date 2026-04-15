@@ -299,3 +299,149 @@ def test_sync_message_uses_stored_credentials_and_updates_last_used_at() -> None
     assert message.status_code == 200
     assert message.json()["status"] == "completed"
     assert last_used_at is not None
+
+
+def test_sync_message_fails_when_manifest_declares_missing_llm_credential() -> None:
+    llm = {
+        "model": "gpt-4.1-mini",
+        "base_url": "https://openai-compatible.example/v1",
+        "api_key_secret": "COMPAT_API_KEY",
+    }
+    archive_bytes = build_archive_bytes(llm=llm)
+
+    with build_test_client() as client:
+        owner_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.payload",
+            subject="sup_owner_123",
+            email="owner@example.test",
+            display_name="Owner",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(owner_token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        managed_key = client.post(
+            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
+            headers=_auth_headers(owner_token),
+            json={"device_name": "test-machine"},
+        ).json()["api_key"]
+
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+            api_key=managed_key,
+        )
+        execution_backend_id = ensure_test_execution_backend(
+            client.app,
+            api_key=managed_key,
+        )
+        agent = client.post(
+            "/v1/agents",
+            headers=_auth_headers(managed_key),
+            json={
+                "name": "support-agent",
+                "manifest": build_manifest_payload(llm=llm),
+                "source_snapshot_id": source_snapshot_id,
+                "execution_backend_id": execution_backend_id,
+            },
+        ).json()
+        session = client.post(
+            f"/v1/agents/{agent['id']}/sessions",
+            headers=_auth_headers(managed_key),
+        ).json()
+
+        accepted, message = _send_user_message_event_and_get_message(
+            client,
+            session_id=session["id"],
+            api_key=managed_key,
+        )
+
+    assert accepted.status_code == 202
+    assert message.status_code == 200
+    assert message.json()["status"] == "failed"
+    assert message.json()["output"] == {
+        "error": {
+            "message": "Missing credentials for this organization: COMPAT_API_KEY"
+        }
+    }
+
+
+def test_sync_message_uses_stored_llm_credential_reference() -> None:
+    llm = {
+        "model": "gpt-4.1-mini",
+        "base_url": "https://openai-compatible.example/v1",
+        "api_key_secret": "COMPAT_API_KEY",
+    }
+    archive_bytes = build_archive_bytes(llm=llm)
+
+    with build_test_client() as client:
+        owner_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.payload",
+            subject="sup_owner_123",
+            email="owner@example.test",
+            display_name="Owner",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(owner_token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        owner_user_id = bootstrap.json()["user_id"]
+        managed_key = client.post(
+            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
+            headers=_auth_headers(owner_token),
+            json={"device_name": "test-machine"},
+        ).json()["api_key"]
+
+        stored = client.put(
+            f"/v1/organizations/{organization_id}/credentials/COMPAT_API_KEY",
+            headers=_auth_headers(owner_token),
+            json={"value": "sk-live"},
+        )
+        assert stored.status_code == 201
+
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+            api_key=managed_key,
+        )
+        execution_backend_id = ensure_test_execution_backend(
+            client.app,
+            api_key=managed_key,
+        )
+        agent = client.post(
+            "/v1/agents",
+            headers=_auth_headers(managed_key),
+            json={
+                "name": "support-agent",
+                "manifest": build_manifest_payload(llm=llm),
+                "source_snapshot_id": source_snapshot_id,
+                "execution_backend_id": execution_backend_id,
+            },
+        ).json()
+        session = client.post(
+            f"/v1/agents/{agent['id']}/sessions",
+            headers=_auth_headers(managed_key),
+        ).json()
+        accepted, message = _send_user_message_event_and_get_message(
+            client,
+            session_id=session["id"],
+            api_key=managed_key,
+        )
+
+        async def fetch_last_used_at() -> str | None:
+            async with client.app.state.db_session_factory() as db_session:
+                credentials = await client.app.state.organization_credential_service.list_credentials(
+                    db_session,
+                    organization_id,
+                    user_id=owner_user_id,
+                )
+                return (
+                    credentials[0].last_used_at.isoformat()
+                    if credentials[0].last_used_at
+                    else None
+                )
+
+        last_used_at = asyncio.run(fetch_last_used_at())
+
+    assert accepted.status_code == 202
+    assert message.status_code == 200
+    assert message.json()["status"] == "completed"
+    assert last_used_at is not None

@@ -58,6 +58,11 @@ instructions:
 runtime:
   dockerfile: Dockerfile
 
+llm:
+  model: gpt-5.4
+  base_url: https://api.openai.com/v1
+  api_key_secret: OPENAI_API_KEY
+
 tools:
   - name: repo_search
     path: tools/repo_search
@@ -66,7 +71,6 @@ tools:
     kind: ephemeral
 
 secrets:
-  - OPENAI_API_KEY
   - INTERNAL_API_TOKEN
 
 env:
@@ -105,6 +109,8 @@ Store runtime credentials for the current org:
 dari credentials add OPENAI_API_KEY
 dari credentials list
 ```
+
+The credential name should match `llm.api_key_secret` from `dari.yml`.
 
 Create or switch orgs from the CLI when you need a different ownership
 boundary:

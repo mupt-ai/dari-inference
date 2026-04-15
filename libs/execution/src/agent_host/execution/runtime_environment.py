@@ -17,6 +17,8 @@ from agent_host.application import (
 from agent_host.contracts import AgentManifest
 from agent_host.db import OrganizationCredential, Session, Version
 
+_OPENAI_API_KEY_NAME = "OPENAI_API_KEY"
+
 
 class InsecureTestCredentialCipher:
     """Deterministic non-KMS cipher used only in test environments."""
@@ -106,6 +108,11 @@ class SessionRuntimeEnvironmentResolver:
             manifest = _load_manifest(version)
             env_values = dict(manifest.env)
             secret_names = list(manifest.secrets)
+            llm_api_key_secret = (
+                None if manifest.llm is None else manifest.llm.api_key_secret
+            )
+            if llm_api_key_secret is not None:
+                secret_names.append(llm_api_key_secret)
             if not secret_names:
                 return env_values
 
@@ -125,11 +132,17 @@ class SessionRuntimeEnvironmentResolver:
                 )
 
             decrypted: dict[str, str] = {}
-            for name in secret_names:
+            for name in manifest.secrets:
                 record = records[name]
                 decrypted[name] = await self._cipher.decrypt(
                     record.ciphertext,
                     key_name=record.kms_key_name,
+                )
+            if llm_api_key_secret is not None:
+                llm_record = records[llm_api_key_secret]
+                decrypted[_OPENAI_API_KEY_NAME] = await self._cipher.decrypt(
+                    llm_record.ciphertext,
+                    key_name=llm_record.kms_key_name,
                 )
 
             now = datetime.now(tz=UTC)

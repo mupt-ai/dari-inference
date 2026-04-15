@@ -26,6 +26,11 @@ instructions:
 runtime:
   dockerfile: Dockerfile
 
+llm:
+  model: gpt-5.4
+  base_url: https://api.openai.com/v1
+  api_key_secret: OPENAI_API_KEY
+
 tools:
   - name: repo_search
     path: tools/repo_search
@@ -34,7 +39,6 @@ tools:
     kind: ephemeral
 
 secrets:
-  - OPENAI_API_KEY
   - INTERNAL_API_TOKEN
 
 env:
@@ -60,6 +64,7 @@ The project root must also contain `Dockerfile`. Every immediate
 
 | Section | Description |
 | --- | --- |
+| `llm` | Model and endpoint selection for the current OpenAI-compatible provider path |
 | `runtime` | Docker build recipe reference for the agent project |
 | `tools` | Built-in tool declarations and execution-policy overrides for discovered custom tools |
 | `secrets` | Platform-managed secret names to inject at runtime |
@@ -109,9 +114,31 @@ timeout_seconds: 20
 `Dockerfile`. The Dockerfile defines the build-time environment for the current
 managed publish path.
 
+### `llm`
+
+Use `llm` to select the model and base URL for the current OpenAI-compatible
+provider path.
+
+```yaml
+llm:
+  model: gpt-5.4
+  base_url: https://api.openai.com/v1
+  api_key_secret: OPENAI_API_KEY
+```
+
+- `model` is the model name sent on provider requests
+- `base_url` points at the OpenAI-compatible endpoint
+- `api_key_secret` names the stored org credential to resolve at runtime
+
+`api_key_secret` is a credential reference only. The API key value itself never
+belongs in `dari.yml`.
+
 ### `secrets`
 
 List secret names only. Secret values never belong in the manifest.
+
+Use `secrets` for other platform-managed runtime values. Do not also list the
+credential named by `llm.api_key_secret` in `secrets`.
 
 ### `env`
 

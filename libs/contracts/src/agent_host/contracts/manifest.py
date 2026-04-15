@@ -16,6 +16,7 @@ ROOT_FIELDS = {
     "harness",
     "instructions",
     "runtime",
+    "llm",
     "built_in_tools",
     "custom_tools",
     "secrets",
@@ -23,6 +24,7 @@ ROOT_FIELDS = {
 }
 INSTRUCTIONS_FIELDS = {"system"}
 RUNTIME_FIELDS = {"dockerfile"}
+LLM_FIELDS = {"model", "base_url", "api_key_secret"}
 BUILT_IN_TOOL_FIELDS = {"name", "execution_mode"}
 CUSTOM_TOOL_FIELDS = {
     "name",
@@ -49,6 +51,7 @@ LEGACY_TOP_LEVEL_FIELDS = {
 LEGACY_RUNTIME_FIELDS = {"language", "version", "timeout_seconds"}
 EXECUTION_MODES = ("client", "main", "ephemeral")
 BUILT_IN_EXECUTION_MODES = ("main", "ephemeral")
+OPENAI_API_KEY_ENV_NAME = "OPENAI_API_KEY"
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +131,40 @@ class ManifestRuntime:
         if self.timeout_seconds is not None:
             payload["timeout_seconds"] = self.timeout_seconds
         return payload
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestLlm:
+    """Provider-compatible LLM settings for one managed bundle."""
+
+    model: str
+    base_url: str
+    api_key_secret: str
+
+    @classmethod
+    def from_object(cls, value: object) -> ManifestLlm | None:
+        if value is None:
+            return None
+        if not isinstance(value, Mapping):
+            raise ValueError("Manifest llm must be a mapping.")
+        _reject_unknown_keys(value, LLM_FIELDS, context="llm")
+        return cls(
+            model=_require_non_empty_string(value.get("model"), label="llm.model"),
+            base_url=_require_non_empty_string(
+                value.get("base_url"), label="llm.base_url"
+            ),
+            api_key_secret=_require_environment_variable_name(
+                value.get("api_key_secret"),
+                label="llm.api_key_secret",
+            ),
+        )
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "model": self.model,
+            "base_url": self.base_url,
+            "api_key_secret": self.api_key_secret,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -328,6 +365,7 @@ class AgentManifest:
     harness: str | None = None
     instructions: BundleInstructions | None = None
     runtime: ManifestRuntime | None = None
+    llm: ManifestLlm | None = None
     built_in_tools: tuple[BuiltInTool, ...] = ()
     custom_tools: tuple[CustomTool, ...] = ()
     secrets: tuple[str, ...] = ()
@@ -379,6 +417,7 @@ class AgentManifest:
             )
         instructions = BundleInstructions.from_object(value.get("instructions"))
         runtime = ManifestRuntime.from_object(value.get("runtime"))
+        llm = ManifestLlm.from_object(value.get("llm"))
         if runtime is None or runtime.dockerfile is None:
             raise ValueError("Manifest runtime.dockerfile must be present.")
 
@@ -394,12 +433,14 @@ class AgentManifest:
             raise ValueError(
                 "Manifest secret names must not overlap env keys: " + ", ".join(overlap)
             )
+        _validate_llm_references(llm=llm, secrets=secrets, env=env)
 
         return cls(
             name=name,
             harness=harness,
             instructions=instructions,
             runtime=runtime,
+            llm=llm,
             built_in_tools=built_in_tools,
             custom_tools=custom_tools,
             secrets=secrets,
@@ -442,7 +483,12 @@ class AgentManifest:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        if self.instructions is not None or self.built_in_tools or self.custom_tools:
+        if (
+            self.instructions is not None
+            or self.llm is not None
+            or self.built_in_tools
+            or self.custom_tools
+        ):
             payload: dict[str, Any] = {
                 "name": self.name,
                 "harness": self.harness,
@@ -453,6 +499,8 @@ class AgentManifest:
                 "built_in_tools": [tool.to_dict() for tool in self.built_in_tools],
                 "custom_tools": [tool.to_dict() for tool in self.custom_tools],
             }
+            if self.llm is not None:
+                payload["llm"] = self.llm.to_dict()
             if self.secrets:
                 payload["secrets"] = list(self.secrets)
             if self.env:
@@ -546,6 +594,15 @@ def _require_non_empty_string(value: object, *, label: str) -> str:
     return value.strip()
 
 
+def _require_environment_variable_name(value: object, *, label: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"Manifest {label} must be a string.")
+    normalized = value.strip()
+    if not normalized or not ENVIRONMENT_VARIABLE_NAME_PATTERN.fullmatch(normalized):
+        raise ValueError(f"Manifest {label} {value!r} must match ^[A-Z_][A-Z0-9_]*$.")
+    return normalized
+
+
 def _optional_positive_int(value: object, *, label: str) -> int | None:
     if value is None:
         return None
@@ -605,6 +662,26 @@ def _normalize_environment_variable_name(value: object, *, label: str) -> str:
     if not normalized or not ENVIRONMENT_VARIABLE_NAME_PATTERN.fullmatch(normalized):
         raise ValueError(f"Manifest {label} {value!r} must match ^[A-Z_][A-Z0-9_]*$.")
     return normalized
+
+
+def _validate_llm_references(
+    *,
+    llm: ManifestLlm | None,
+    secrets: Sequence[str],
+    env: Mapping[str, str],
+) -> None:
+    if llm is None:
+        return
+    if llm.api_key_secret in secrets:
+        raise ValueError("Manifest llm.api_key_secret must not also appear in secrets.")
+    if OPENAI_API_KEY_ENV_NAME in secrets:
+        raise ValueError(
+            "Manifest secrets must not include 'OPENAI_API_KEY' when llm is configured."
+        )
+    if OPENAI_API_KEY_ENV_NAME in env:
+        raise ValueError(
+            "Manifest env must not set 'OPENAI_API_KEY' when llm is configured."
+        )
 
 
 def _reject_unknown_keys(

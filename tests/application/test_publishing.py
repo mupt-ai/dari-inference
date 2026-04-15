@@ -124,6 +124,7 @@ def build_manifest(**overrides: object) -> AgentManifest:
 def build_bundle_archive_bytes(
     *,
     harness: str = "pi",
+    llm: dict[str, str] | None = None,
     suffix: bytes = b"",
 ) -> bytes:
     buffer = io.BytesIO()
@@ -140,6 +141,16 @@ def build_bundle_archive_bytes(
                         "  system: prompts/system.md",
                         "runtime:",
                         "  dockerfile: Dockerfile",
+                        *(
+                            []
+                            if llm is None
+                            else [
+                                "llm:",
+                                f"  model: {llm['model']}",
+                                f"  base_url: {llm['base_url']}",
+                                f"  api_key_secret: {llm['api_key_secret']}",
+                            ]
+                        ),
                         "tools:",
                         "  - name: repo_search",
                         "    path: tools/repo_search",
@@ -178,6 +189,39 @@ def build_bundle_archive_bytes(
             member.mtime = 0
             archive.addfile(member, io.BytesIO(payload))
     return buffer.getvalue()
+
+
+def test_build_manifest_round_trips_llm_configuration() -> None:
+    manifest = build_manifest(
+        llm={
+            "model": "gpt-4.1-mini",
+            "base_url": "https://openai-compatible.example/v1",
+            "api_key_secret": "COMPAT_API_KEY",
+        }
+    )
+
+    assert manifest.llm is not None
+    assert manifest.llm.model == "gpt-4.1-mini"
+    assert manifest.to_dict()["llm"] == {
+        "model": "gpt-4.1-mini",
+        "base_url": "https://openai-compatible.example/v1",
+        "api_key_secret": "COMPAT_API_KEY",
+    }
+
+
+def test_build_manifest_rejects_llm_secret_conflicts() -> None:
+    with pytest.raises(
+        ValueError,
+        match="Manifest llm.api_key_secret must not also appear in secrets.",
+    ):
+        build_manifest(
+            llm={
+                "model": "gpt-4.1-mini",
+                "base_url": "https://openai-compatible.example/v1",
+                "api_key_secret": "COMPAT_API_KEY",
+            },
+            secrets=["COMPAT_API_KEY"],
+        )
 
 
 def build_snapshot_request(

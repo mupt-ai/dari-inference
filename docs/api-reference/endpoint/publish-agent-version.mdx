@@ -67,6 +67,11 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/versions \
       "runtime": {
         "dockerfile": "Dockerfile"
       },
+      "llm": {
+        "model": "gpt-5.4",
+        "base_url": "https://api.openai.com/v1",
+        "api_key_secret": "OPENAI_API_KEY"
+      },
       "built_in_tools": [
         {
           "name": "sandbox.exec",
