@@ -7,6 +7,7 @@ from pathlib import PurePosixPath
 
 from agent_host.contracts import (
     PiCompletedToolCall,
+    PiToolExecutionContext,
     PiToolExecutionRequest,
     PreparedSessionExecution,
 )
@@ -32,20 +33,24 @@ class PiToolSandboxExecutor:
     async def execute_tool_call(
         self,
         *,
-        prepared: PreparedSessionExecution,
         request: PiToolExecutionRequest,
+        tool_context: PiToolExecutionContext | None = None,
+        prepared: PreparedSessionExecution | None = None,
     ) -> PiCompletedToolCall:
         """Execute one prepared tool call and normalize the result."""
+        resolved_tool_context, prepared_execution = _resolve_tool_context(
+            tool_context=tool_context,
+            prepared=prepared,
+        )
         runtime_environment = (
             await self._runtime_environment_resolver.build_for_session(
-                prepared.session_id
+                resolved_tool_context.session_id
             )
         )
-        acquisition = (
-            await self._session_sandbox_manager.acquire_for_prepared_execution(
-                prepared,
-                runtime_environment=runtime_environment,
-            )
+        acquisition = await self._acquire_session_sandbox(
+            tool_context=resolved_tool_context,
+            prepared=prepared_execution,
+            runtime_environment=runtime_environment,
         )
         sandbox = acquisition.sandbox
 
@@ -66,6 +71,27 @@ class PiToolSandboxExecutor:
                 result=_build_tool_error_result(str(exc)),
                 is_error=True,
             )
+
+    async def _acquire_session_sandbox(
+        self,
+        *,
+        tool_context: PiToolExecutionContext,
+        prepared: PreparedSessionExecution | None,
+        runtime_environment: dict[str, str],
+    ):
+        if hasattr(self._session_sandbox_manager, "acquire_for_tool_execution"):
+            return await self._session_sandbox_manager.acquire_for_tool_execution(
+                tool_context,
+                runtime_environment=runtime_environment,
+            )
+        if prepared is not None and hasattr(
+            self._session_sandbox_manager, "acquire_for_prepared_execution"
+        ):
+            return await self._session_sandbox_manager.acquire_for_prepared_execution(
+                prepared,
+                runtime_environment=runtime_environment,
+            )
+        raise RuntimeError("Session sandbox manager does not support tool execution.")
 
     async def _run_tool(
         self,
@@ -278,6 +304,22 @@ def _resolve_workspace_path(workspace_root: str, candidate: str) -> str:
     if any(part in {"..", ""} for part in relative.parts):
         raise RuntimeError("Managed PI tool paths must stay within the workspace.")
     return str(PurePosixPath(workspace_root).joinpath(relative))
+
+
+def _resolve_tool_context(
+    *,
+    tool_context: PiToolExecutionContext | None,
+    prepared: PreparedSessionExecution | None,
+) -> tuple[PiToolExecutionContext, PreparedSessionExecution | None]:
+    if tool_context is not None and prepared is not None:
+        raise RuntimeError(
+            "Pass either tool_context or prepared to execute_tool_call, not both."
+        )
+    if tool_context is not None:
+        return tool_context, prepared
+    if prepared is not None:
+        return prepared.as_tool_execution_context(), prepared
+    raise RuntimeError("execute_tool_call requires tool_context or prepared.")
 
 
 def _require_string(payload: dict[str, object], key: str) -> str:

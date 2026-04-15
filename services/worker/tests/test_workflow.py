@@ -48,7 +48,6 @@ def _build_prepared(message_id: str) -> PreparedSessionExecution:
         message_id=message_id,
         attempt=1,
         version_id="ver_123",
-        manifest_json={"harness": "pi", "sdk": "pi"},
         message_parts=[{"type": "text", "text": "Hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
         execution_backend_id="execb_123",
@@ -65,6 +64,7 @@ def _build_kernel_state() -> PiWorkflowKernelState:
             object_key="session-runtimes/pi/sess_123/workflow-snapshot.json",
         ),
     )
+
 
 @pytest.mark.asyncio
 async def test_session_workflow_returns_idle_timeout_when_no_signal_arrives() -> None:
@@ -140,6 +140,7 @@ async def test_session_workflow_runs_provider_branch_on_pi_kernel_queue() -> Non
             return prepared
         if name == INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME:
             assert kwargs["task_queue"] == "dari-pi-kernel-test"
+            assert kwargs["args"] == [prepared.as_kernel_initialize_request()]
             return initialized
         if name == PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME:
             return None
@@ -268,6 +269,7 @@ async def test_session_workflow_retains_prepared_tool_calls_across_kernel_steps(
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
             return prepared
         if name == INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME:
+            assert kwargs["args"] == [prepared.as_kernel_initialize_request()]
             return initialized
         if name == PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME:
             return None
@@ -279,6 +281,7 @@ async def test_session_workflow_retains_prepared_tool_calls_across_kernel_steps(
                 return after_first_tool
             return completed
         if name == RUN_PI_TOOL_CALL_ACTIVITY_NAME:
+            assert kwargs["args"][0] == prepared.as_tool_execution_context()
             tool_request = kwargs["args"][1]
             tool_calls.append(tool_request)
             return PiCompletedToolCall(
@@ -323,6 +326,8 @@ async def test_session_workflow_retains_prepared_tool_calls_across_kernel_steps(
     assert result == "idle_timeout"
     assert tool_calls == [first_request, second_request]
     assert RUN_PI_TOOL_CALL_ACTIVITY_NAME in activity_names
+
+
 @pytest.mark.asyncio
 async def test_session_workflow_shutdown_signal_suspends_sandbox() -> None:
     workflow_instance = workflow_module.SessionWorkflow()

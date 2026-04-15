@@ -15,6 +15,7 @@ from agent_host.contracts import (
     PiNormalizedAssistantEvent,
     PiPreparedCompactionRequest,
     PiPreparedProviderRequest,
+    PiToolExecutionContext,
     PiToolExecutionRequest,
     PiWorkflowSnapshotRef,
     PreparedSessionExecution,
@@ -69,10 +70,15 @@ class FakePiOpenAIResponsesExecutor:
 
 class FakePiToolSandboxExecutor:
     def __init__(self) -> None:
-        self.calls: list[tuple[object, PiToolExecutionRequest]] = []
+        self.calls: list[tuple[PiToolExecutionContext, PiToolExecutionRequest]] = []
 
-    async def execute_tool_call(self, *, prepared, request: PiToolExecutionRequest):
-        self.calls.append((prepared, request))
+    async def execute_tool_call(
+        self,
+        *,
+        tool_context: PiToolExecutionContext,
+        request: PiToolExecutionRequest,
+    ):
+        self.calls.append((tool_context, request))
         return PiCompletedToolCall(
             tool_call_id=request.tool_call_id,
             result={"content": [{"type": "text", "text": "hello"}]},
@@ -234,6 +240,7 @@ async def test_prepare_session_execution_includes_snapshot_ref(
         bucket="runtime-state-test",
         object_key="session-runtimes/pi/sess_123/workflow-snapshot.json",
     )
+    assert prepared.manifest_json is None
 
 
 @pytest.mark.asyncio
@@ -314,7 +321,6 @@ async def test_run_pi_tool_call_delegates_to_tool_executor(
         message_id="msg_1",
         attempt=1,
         version_id="ver_123",
-        manifest_json={"harness": "pi", "sdk": "pi"},
         message_parts=[{"type": "text", "text": "hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
         execution_backend_id="execb_123",
@@ -328,9 +334,67 @@ async def test_run_pi_tool_call_delegates_to_tool_executor(
 
     result = await activities.run_pi_tool_call(prepared, request)
 
-    assert fake_executor.calls == [(prepared, request)]
+    assert fake_executor.calls == [
+        (
+            PiToolExecutionContext(
+                session_id="sess_123",
+                message_id="msg_1",
+                attempt=1,
+                version_id="ver_123",
+                execution_backend_id="execb_123",
+                session_sandbox_id=None,
+            ),
+            request,
+        )
+    ]
     assert result.tool_call_id == "tool_1"
     assert result.is_error is False
+
+
+@pytest.mark.asyncio
+async def test_run_pi_tool_call_accepts_legacy_serialized_prepared_payload(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    fake_executor = FakePiToolSandboxExecutor()
+    activities = _build_activities(
+        session_factory,
+        pi_tool_sandbox_executor=fake_executor,
+    )
+    legacy_payload = {
+        "session_id": "sess_123",
+        "message_id": "msg_1",
+        "attempt": 1,
+        "version_id": "ver_123",
+        "manifest_json": {"harness": "pi", "sdk": "pi"},
+        "message_parts": [{"type": "text", "text": "hello"}],
+        "version_runtime_metadata_json": {
+            "agent_host": {"execution_backend": "worker"}
+        },
+        "execution_backend_id": "execb_123",
+        "session_sandbox_id": "ssbx_123",
+    }
+    request = PiToolExecutionRequest(
+        tool_call_id="tool_1",
+        tool_name="read",
+        raw_arguments={"filePath": "README.md"},
+        args={"filePath": "README.md"},
+    )
+
+    await activities.run_pi_tool_call(legacy_payload, request)
+
+    assert fake_executor.calls == [
+        (
+            PiToolExecutionContext(
+                session_id="sess_123",
+                message_id="msg_1",
+                attempt=1,
+                version_id="ver_123",
+                execution_backend_id="execb_123",
+                session_sandbox_id="ssbx_123",
+            ),
+            request,
+        )
+    ]
 
 
 @pytest.mark.asyncio

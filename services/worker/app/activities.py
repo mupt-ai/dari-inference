@@ -15,6 +15,7 @@ from agent_host.contracts import (
     PiNormalizedAssistantEvent,
     PiPreparedCompactionRequest,
     PiPreparedProviderRequest,
+    PiToolExecutionContext,
     PiToolExecutionRequest,
     PiWorkflowSnapshotRef,
     PreparedSessionExecution,
@@ -124,12 +125,13 @@ class SessionWorkflowActivities:
     @activity.defn(name=RUN_PI_TOOL_CALL_ACTIVITY_NAME)
     async def run_pi_tool_call(
         self,
-        prepared: PreparedSessionExecution,
+        tool_context: object,
         request: PiToolExecutionRequest,
     ) -> PiCompletedToolCall:
         """Execute one prepared PI tool call against the session sandbox."""
+        resolved_tool_context = _coerce_tool_execution_context(tool_context)
         return await self._pi_tool_sandbox_executor.execute_tool_call(
-            prepared=prepared,
+            tool_context=resolved_tool_context,
             request=request,
         )
 
@@ -162,3 +164,45 @@ class SessionWorkflowActivities:
             message_id=message_id,
             result=result,
         )
+
+
+def _coerce_tool_execution_context(
+    payload: object,
+) -> PiToolExecutionContext:
+    if isinstance(payload, PiToolExecutionContext):
+        return payload
+    if isinstance(payload, PreparedSessionExecution):
+        return payload.as_tool_execution_context()
+    if isinstance(payload, dict):
+        return PiToolExecutionContext(
+            session_id=_require_string(payload, "session_id"),
+            message_id=_require_string(payload, "message_id"),
+            attempt=_require_int(payload, "attempt"),
+            version_id=_require_string(payload, "version_id"),
+            execution_backend_id=_optional_string(payload, "execution_backend_id"),
+            session_sandbox_id=_optional_string(payload, "session_sandbox_id"),
+        )
+    raise RuntimeError("Unexpected PI tool execution context payload.")
+
+
+def _require_string(payload: dict[str, object], key: str) -> str:
+    value = payload.get(key)
+    if isinstance(value, str) and value:
+        return value
+    raise RuntimeError(f"Expected string field {key!r} in PI tool execution context.")
+
+
+def _optional_string(payload: dict[str, object], key: str) -> str | None:
+    value = payload.get(key)
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    raise RuntimeError(f"Expected optional string field {key!r}.")
+
+
+def _require_int(payload: dict[str, object], key: str) -> int:
+    value = payload.get(key)
+    if isinstance(value, int):
+        return value
+    raise RuntimeError(f"Expected integer field {key!r} in PI tool execution context.")

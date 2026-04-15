@@ -28,7 +28,9 @@ with workflow.unsafe.imports_passed_through():
         PiNormalizedAssistantEvent,
         PiPreparedCompactionRequest,
         PiPreparedProviderRequest,
+        PiToolExecutionContext,
         PiToolExecutionRequest,
+        PiWorkflowKernelInitializeRequest,
         PiWorkflowKernelInitializeResult,
         PiWorkflowKernelStepRequest,
         PiWorkflowKernelStepResult,
@@ -57,7 +59,9 @@ _TEMPORAL_TYPE_HINT_IMPORTS = (
     PiNormalizedAssistantEvent,
     PiPreparedCompactionRequest,
     PiPreparedProviderRequest,
+    PiToolExecutionContext,
     PiToolExecutionRequest,
+    PiWorkflowKernelInitializeRequest,
     PiWorkflowKernelInitializeResult,
     PiWorkflowKernelStepRequest,
     PiWorkflowKernelStepResult,
@@ -180,7 +184,7 @@ class SessionWorkflow:
             )
             initialized = await workflow.execute_activity(
                 INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME,
-                args=[prepared],
+                args=[prepared.as_kernel_initialize_request()],
                 result_type=PiWorkflowKernelInitializeResult,
                 task_queue=self._pi_kernel_task_queue,
                 start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
@@ -316,7 +320,7 @@ class SessionWorkflow:
             )
         completed = await workflow.execute_activity(
             RUN_PI_TOOL_CALL_ACTIVITY_NAME,
-            args=[prepared, requests[0]],
+            args=[prepared.as_tool_execution_context(), requests[0]],
             result_type=PiCompletedToolCall,
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
         )

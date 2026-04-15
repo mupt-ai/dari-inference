@@ -11,44 +11,53 @@ import type {
 
 const SNAPSHOT_SCHEMA_VERSION = 1;
 
+type PiWorkflowKernelInitializeRequest = {
+	session_id: string;
+	message_id: string;
+	attempt: number;
+	message_parts: unknown;
+	version_runtime_metadata_json: unknown;
+	snapshot_ref?: PiWorkflowSnapshotRef | null;
+};
+
 export function createPiKernelActivities(snapshotStore: SnapshotStore) {
 	return {
-		pi_initialize_workflow_state: async (prepared: any) =>
-			initializeWorkflowStateActivity(prepared, snapshotStore),
+		pi_initialize_workflow_state: async (request: PiWorkflowKernelInitializeRequest) =>
+			initializeWorkflowStateActivity(request, snapshotStore),
 		pi_step_workflow_state: async (request: any) =>
 			stepWorkflowStateActivity(request, snapshotStore),
 	};
 }
 
 async function initializeWorkflowStateActivity(
-	prepared: any,
+	request: PiWorkflowKernelInitializeRequest,
 	snapshotStore: SnapshotStore,
 ) {
 	const pi = await loadPiModule();
 	let environment: Record<string, unknown> | undefined;
 	let sessionLog: Record<string, unknown> | undefined;
 
-	if (prepared.snapshot_ref) {
+	if (request.snapshot_ref) {
 		const existing = await snapshotStore.readSnapshot(
-			prepared.snapshot_ref as PiWorkflowSnapshotRef,
+			request.snapshot_ref,
 		);
 		environment = existing.environment;
 		sessionLog = existing.sessionLog;
 	}
 
 	if (!environment || !sessionLog) {
-		const bootstrapped = await bootstrapEnvironment(prepared, pi);
+		const bootstrapped = await bootstrapEnvironment(request, pi);
 		environment = bootstrapped.environment;
 		sessionLog = bootstrapped.sessionLog;
 	}
 
-	const prompt = renderPrompt(prepared.message_parts);
+	const prompt = renderPrompt(request.message_parts);
 	const workflowState = await pi.initializeWorkflowState(
 		prompt,
 		environment,
 		sessionLog,
 	);
-	const snapshotRef = await snapshotStore.writeSnapshot(prepared.session_id, {
+	const snapshotRef = await snapshotStore.writeSnapshot(request.session_id, {
 		environment,
 		sessionLog,
 		workflowState,
@@ -56,7 +65,7 @@ async function initializeWorkflowStateActivity(
 	});
 
 	return {
-		state: buildKernelState(prepared, snapshotRef),
+		state: buildKernelState(request, snapshotRef),
 		next_command_json: { type: "prepare_prompt" },
 	};
 }
@@ -105,13 +114,16 @@ async function stepWorkflowStateActivity(
 	};
 }
 
-async function bootstrapEnvironment(prepared: any, pi: any) {
+async function bootstrapEnvironment(
+	request: PiWorkflowKernelInitializeRequest,
+	pi: any,
+) {
 	const sessionManager = pi.SessionManager.inMemory();
 	const tempRoot = await mkdtemp(join(tmpdir(), "dari-pi-kernel-"));
 	try {
 		await materializeManagedRuntime(
 			tempRoot,
-			prepared.version_runtime_metadata_json,
+			request.version_runtime_metadata_json,
 		);
 		const runtime = await createAgentHostSessionStepRuntime({
 			cwd: tempRoot,
@@ -209,11 +221,14 @@ function renderPrompt(messageParts: unknown): string {
 	return chunks.join("\n\n");
 }
 
-function buildKernelState(prepared: any, snapshotRef: PiWorkflowSnapshotRef) {
+function buildKernelState(
+	request: PiWorkflowKernelInitializeRequest,
+	snapshotRef: PiWorkflowSnapshotRef,
+) {
 	return {
-		session_id: prepared.session_id,
-		message_id: prepared.message_id,
-		attempt: prepared.attempt,
+		session_id: request.session_id,
+		message_id: request.message_id,
+		attempt: request.attempt,
 		snapshot_ref: snapshotRef,
 	};
 }
