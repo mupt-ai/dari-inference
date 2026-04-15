@@ -123,7 +123,7 @@ services:
       context: .
       dockerfile: services/pi-worker/Dockerfile.dev
       additional_contexts:
-        pi_mono: ${PI_MONO_PATH:-./services/worker/pi-mono-empty}
+        pi_mono: ${PI_MONO_PATH:-.}
       secrets:
         - source: github_token
           target: github_token
