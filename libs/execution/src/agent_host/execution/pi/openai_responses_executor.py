@@ -15,12 +15,12 @@ from agent_host.contracts import (
     PiPreparedProviderRequest,
 )
 
-from .pi_openai_responses_mapper import (
+from .openai_responses_mapper import (
     build_error_events,
     build_normalized_events,
     build_openai_responses_request,
 )
-from .runtime_environment import SessionRuntimeEnvironmentResolver
+from ..runtime.environment import SessionRuntimeEnvironmentResolver
 
 _OPENAI_API_KEY_NAME = "OPENAI_API_KEY"
 

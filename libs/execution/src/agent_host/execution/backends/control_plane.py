@@ -23,12 +23,13 @@ from agent_host.contracts import (
 from agent_host.db import ExecutionBackend
 from agent_host.domain import ExecutionBackendProvider, ExecutionBackendStatus
 
-from .execution_backend_runtime_configs import (
+from ..execution_backend_runtime_configs import (
     ResolvedE2BExecutionBackendConfig,
     ResolvedExecutionBackendConfig,
 )
-from .organization_credentials import OrganizationCredentialResolver
-from .sandboxes import E2BRuntimeSandboxProvider, RuntimeSandboxProvider
+from ..organization_credentials import OrganizationCredentialResolver
+from ..sandboxes.e2b import E2BRuntimeSandboxProvider
+from ..sandboxes.runtime import RuntimeSandboxProvider
 
 
 class DefaultExecutionBackendControlPlane(ExecutionBackendControlPlane):

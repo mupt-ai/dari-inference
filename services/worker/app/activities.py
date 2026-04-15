@@ -26,8 +26,8 @@ from agent_host.db import SessionSandbox
 from agent_host.execution import (
     PiOpenAIResponsesExecutor,
     PiToolSandboxExecutor,
+    SessionSandboxManager,
 )
-from agent_host.execution.session_sandboxes import SessionSandboxManager
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,

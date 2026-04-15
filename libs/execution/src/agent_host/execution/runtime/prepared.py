@@ -16,10 +16,10 @@ from typing import TYPE_CHECKING, Any, Protocol
 from agent_host.domain import ExecutionBackendProvider
 
 if TYPE_CHECKING:
-    from .execution_backends import ExecutionBackendResolver
+    from ..backends.control_plane import ExecutionBackendResolver
 
-from .execution_backend_runtime_configs import ResolvedE2BExecutionBackendConfig
-from .source_snapshots import extract_source_snapshot_archive
+from ..execution_backend_runtime_configs import ResolvedE2BExecutionBackendConfig
+from ..storage.source_snapshots import extract_source_snapshot_archive
 
 _PREPARED_REF_SANITIZER = re.compile(r"[^a-z0-9-]+")
 _MANIFEST_SANDBOX_PREPARED_RUNTIME_KEY = "manifest_sandbox_prepared_runtime"

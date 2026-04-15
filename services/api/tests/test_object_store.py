@@ -6,7 +6,7 @@ import pytest
 from google.auth import credentials as google_auth_credentials
 
 from agent_host.execution import GcsSourceSnapshotObjectStore
-from agent_host.execution.object_store import SIGNED_URL_SIGNING_SCOPES
+from agent_host.execution.storage import SIGNED_URL_SIGNING_SCOPES
 
 
 class _FakeBlob:

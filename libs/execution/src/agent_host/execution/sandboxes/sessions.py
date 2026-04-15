@@ -29,22 +29,16 @@ from agent_host.domain import (
     generate_prefixed_id,
 )
 
-from .execution_backend_runtime_configs import ResolvedE2BExecutionBackendConfig
-from .execution_backends import (
-    ExecutionBackendResolver,
-    ResolvedExecutionBackend,
-)
-from .object_store import ObjectStore
-from .organization_credentials import OrganizationCredentialResolver
-from .prepared_runtimes import (
+from ..backends.control_plane import ExecutionBackendResolver, ResolvedExecutionBackend
+from ..execution_backend_runtime_configs import ResolvedE2BExecutionBackendConfig
+from ..organization_credentials import OrganizationCredentialResolver
+from ..runtime.prepared import (
     extract_manifest_sandbox_prepared_runtime_metadata,
     resolve_prepared_runtime_launch_ref,
 )
-from .sandboxes import (
-    E2BRuntimeSandboxProvider,
-    LocalRuntimeSandboxProvider,
-    RuntimeSandbox,
-)
+from ..storage.object_store import ObjectStore
+from .e2b import E2BRuntimeSandboxProvider
+from .runtime import LocalRuntimeSandboxProvider, RuntimeSandbox
 
 _SESSION_BUNDLE_ARCHIVE = PurePosixPath(".dari") / "source-bundle.tar.gz"
 

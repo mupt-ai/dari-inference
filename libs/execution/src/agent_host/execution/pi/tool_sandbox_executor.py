@@ -12,8 +12,8 @@ from agent_host.contracts import (
     PreparedSessionExecution,
 )
 
-from .runtime_environment import SessionRuntimeEnvironmentResolver
-from .session_sandboxes import SessionSandboxAcquireResult, SessionSandboxManager
+from ..runtime.environment import SessionRuntimeEnvironmentResolver
+from ..sandboxes.sessions import SessionSandboxAcquireResult, SessionSandboxManager
 
 
 class PiToolSandboxExecutor:
