@@ -49,12 +49,6 @@ class E2BExecutionBackendConfig:
         value: Mapping[str, Any],
     ) -> "E2BExecutionBackendConfig":
         """Parse stored provider config after decryption."""
-        if "api_key" in value:
-            raise ValueError(
-                "Execution backend inline config.api_key is no longer supported; "
-                "use config.api_key_credential_name."
-            )
-
         unsupported = sorted(
             key for key in value if key not in {"api_key_credential_name"}
         )

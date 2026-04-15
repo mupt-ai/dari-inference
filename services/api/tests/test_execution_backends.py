@@ -169,7 +169,9 @@ def test_create_execution_backend_rejects_inline_api_key_config() -> None:
         )
 
     assert created.status_code == 400
-    assert "config.api_key" in created.json()["detail"]
+    assert created.json()["detail"] == (
+        "Execution backend config contains unsupported fields: 'api_key'."
+    )
 
 
 def test_create_execution_backend_rejects_missing_credential_reference() -> None:

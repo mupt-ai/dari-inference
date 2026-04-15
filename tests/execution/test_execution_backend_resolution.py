@@ -364,7 +364,7 @@ async def test_execution_backend_resolver_rejects_legacy_inline_backend_config()
 
     with pytest.raises(
         RuntimeError,
-        match="inline config.api_key is no longer supported",
+        match="Execution backend config contains unsupported fields: 'api_key'",
     ):
         await resolver.resolve_backend("execb_123")
 

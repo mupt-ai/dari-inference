@@ -154,11 +154,6 @@ def _build_create_request(
     payload: CreateExecutionBackendPayload,
 ) -> CreateExecutionBackendRequest:
     if payload.provider is ExecutionBackendProvider.E2B:
-        if "api_key" in payload.config:
-            raise ExecutionBackendValidationError(
-                "Execution backend inline config.api_key is no longer supported; "
-                "use config.api_key_credential_name."
-            )
         try:
             config_payload = E2BExecutionBackendConfigPayload.model_validate(
                 payload.config
