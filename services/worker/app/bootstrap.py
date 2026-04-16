@@ -13,7 +13,6 @@ from agent_host.db import build_async_engine, build_async_session_factory
 from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import (
     E2BSessionSandboxBackend,
-    ExecutionBackendResolver,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
     InMemoryObjectStore,
@@ -54,16 +53,10 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
         message_service=MessageService(),
         object_store=object_store,
     )
-    backend_resolver = ExecutionBackendResolver(
-        session_factory,
-        cipher=credential_cipher,
-        credential_resolver=organization_credential_resolver,
-    )
     session_sandbox_manager = SessionSandboxManager(
         session_factory,
         object_store=object_store,
         source_snapshot_bucket=settings.source_snapshot_bucket,
-        backend_resolver=backend_resolver,
         credential_resolver=organization_credential_resolver,
         backend_registry=SessionSandboxBackendRegistry(
             {

@@ -473,6 +473,11 @@ class AgentManifest:
         llm = ManifestLlm.from_object(value.get("llm"))
         if runtime is None or runtime.dockerfile is None:
             raise ValueError("Manifest runtime.dockerfile must be present.")
+        if sandbox is None:
+            raise ValueError(
+                "Manifest sandbox block is required "
+                "(provider + provider_api_key_secret)."
+            )
 
         built_in_tools = _parse_built_in_tools(value.get("built_in_tools"))
         custom_tools = _parse_custom_tools(value.get("custom_tools"))

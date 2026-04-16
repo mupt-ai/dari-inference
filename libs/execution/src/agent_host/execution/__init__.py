@@ -15,26 +15,17 @@ from .storage import (
     detect_source_snapshot_origin,
     extract_source_snapshot_archive,
 )
-from .backends.control_plane import (
-    ExecutionBackendResolver,
-    ExecutionBackendSandboxProviderFactory,
-    ResolvedExecutionBackend,
-)
 from .e2b import (
-    DefaultExecutionBackendControlPlane,
     E2BPreparedRuntimeBuilder,
     E2BRuntimeSandboxProvider,
     E2BSessionSandboxBackend,
-    ResolvedE2BExecutionBackendConfig,
 )
 from .organization_credentials import OrganizationCredentialResolver
 from .pi import PiOpenAIResponsesExecutor, PiToolSandboxExecutor
 from .runtime import (
-    CloudBuildRuntimeImageBuilder,
     DEFAULT_MANAGED_BUILTIN_TOOLS,
     GoogleKmsCredentialCipher,
     InMemoryPreparedRuntimeBuilder,
-    InMemoryRuntimeImageBuilder,
     InsecureTestCredentialCipher,
     ManagedResourceFile,
     ManagedRuntimeConfig,
@@ -45,13 +36,6 @@ from .runtime import (
     PreparedRuntimeBuildResult,
     PreparedRuntimeBuilder,
     PreparedRuntimeCleanupRequest,
-    RuntimeImageBuildFailure,
-    RuntimeImageBuildPlatformError,
-    RuntimeImageBuildRequest,
-    RuntimeImageBuildResult,
-    RuntimeImageBuilder,
-    RuntimeImageCleanupError,
-    RuntimeImageCleanupRequest,
     SUPPORTED_MANAGED_BUILTIN_TOOLS,
     SessionRuntimeEnvironmentResolver,
     build_managed_runtime_manifest,
@@ -60,7 +44,6 @@ from .runtime import (
     extract_manifest_sandbox_prepared_runtime_metadata,
     merge_manifest_sandbox_prepared_runtime_metadata,
     parse_managed_runtime_config,
-    resolve_prepared_runtime_launch_ref,
 )
 from .sandboxes.runtime import (
     BUNDLE_ROOT,
@@ -73,6 +56,7 @@ from .sandboxes.runtime import (
 from .sandboxes.sessions import (
     LocalSessionSandboxBackend,
     PreparedRuntimeDescriptor,
+    ResolvedSandboxCredentials,
     SessionSandboxAcquireResult,
     SessionSandboxBackend,
     SessionSandboxBackendRegistry,
@@ -86,8 +70,6 @@ __all__ = [
     "BUNDLE_ROOT",
     "E2BRuntimeSandboxProvider",
     "E2BSessionSandboxBackend",
-    "ExecutionBackendResolver",
-    "ExecutionBackendSandboxProviderFactory",
     "GcsObjectStore",
     "GcsSourceSnapshotObjectStore",
     "GoogleKmsCredentialCipher",
@@ -98,7 +80,6 @@ __all__ = [
     "LocalRuntimeSandboxProvider",
     "LocalSessionSandboxBackend",
     "DEFAULT_MANAGED_BUILTIN_TOOLS",
-    "DefaultExecutionBackendControlPlane",
     "ManagedResourceFile",
     "ManagedRuntimeConfig",
     "ManagedToolProfile",
@@ -107,15 +88,7 @@ __all__ = [
     "PreparedRuntimeDescriptor",
     "PiOpenAIResponsesExecutor",
     "OrganizationCredentialResolver",
-    "ResolvedE2BExecutionBackendConfig",
-    "ResolvedExecutionBackend",
-    "RuntimeImageBuildFailure",
-    "RuntimeImageBuildPlatformError",
-    "RuntimeImageBuildRequest",
-    "RuntimeImageBuildResult",
-    "RuntimeImageCleanupError",
-    "RuntimeImageCleanupRequest",
-    "RuntimeImageBuilder",
+    "ResolvedSandboxCredentials",
     "RuntimeSandbox",
     "RuntimeSandboxProvider",
     "SandboxCommandResult",
@@ -128,10 +101,8 @@ __all__ = [
     "SignedUpload",
     "SourceSnapshotObjectStore",
     "StoredObjectMetadata",
-    "CloudBuildRuntimeImageBuilder",
     "E2BPreparedRuntimeBuilder",
     "InMemoryPreparedRuntimeBuilder",
-    "InMemoryRuntimeImageBuilder",
     "PreparedRuntimeBuildFailure",
     "PreparedRuntimeBuildPlatformError",
     "PreparedRuntimeBuildRequest",
@@ -150,5 +121,4 @@ __all__ = [
     "extract_source_snapshot_archive",
     "merge_manifest_sandbox_prepared_runtime_metadata",
     "parse_managed_runtime_config",
-    "resolve_prepared_runtime_launch_ref",
 ]

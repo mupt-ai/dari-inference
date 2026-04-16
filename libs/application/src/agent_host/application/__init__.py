@@ -3,10 +3,6 @@
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
-    ExecutionBackendAccessError,
-    ExecutionBackendNotFoundError,
-    ExecutionBackendPlatformError,
-    ExecutionBackendValidationError,
     FileAccessError,
     FileNotFoundError,
     FileTooLargeError,
@@ -21,8 +17,6 @@ from .errors import (
     PreparedRuntimeBuildError,
     PreparedRuntimeBuildPlatformError,
     RuntimeEnvironmentResolutionError,
-    RuntimeImageBuildError,
-    RuntimeImageBuildPlatformError,
     SessionAccessError,
     SessionNotFoundError,
     StorageBindingAccessError,
@@ -39,10 +33,6 @@ from .credentials import (
     OrganizationCredentialService,
     StoredOrganizationCredential,
     normalize_environment_variable_name,
-)
-from .execution_backends import (
-    ExecutionBackendControlPlane,
-    ExecutionBackendService,
 )
 from .files import FileService
 from .inline_publishing import InlineAgentPublishingService
@@ -67,12 +57,6 @@ __all__ = [
     "AgentAccessError",
     "AgentNotFoundError",
     "AgentPublishingService",
-    "ExecutionBackendAccessError",
-    "ExecutionBackendControlPlane",
-    "ExecutionBackendNotFoundError",
-    "ExecutionBackendPlatformError",
-    "ExecutionBackendService",
-    "ExecutionBackendValidationError",
     "FileAccessError",
     "FileService",
     "FileNotFoundError",
@@ -96,8 +80,6 @@ __all__ = [
     "PreparedRuntimeBuildPlatformError",
     "OrganizationService",
     "RuntimeEnvironmentResolutionError",
-    "RuntimeImageBuildError",
-    "RuntimeImageBuildPlatformError",
     "SessionAccessError",
     "SessionExecutionService",
     "SessionNotFoundError",

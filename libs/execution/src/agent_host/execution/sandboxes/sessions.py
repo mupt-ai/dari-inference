@@ -19,7 +19,6 @@ from agent_host.contracts import (
     PreparedSessionExecution,
 )
 from agent_host.db import (
-    PreparedRuntimeRef,
     Session,
     SessionSandbox,
     StorageBinding,
@@ -34,8 +33,6 @@ from agent_host.domain import (
     generate_prefixed_id,
 )
 
-from ..backends.control_plane import ExecutionBackendResolver, ResolvedExecutionBackend
-from ..e2b.runtime_config import ResolvedE2BExecutionBackendConfig
 from ..organization_credentials import OrganizationCredentialResolver
 from ..runtime.prepared import extract_manifest_sandbox_prepared_runtime_metadata
 from ..storage.object_store import ObjectStore
@@ -47,15 +44,19 @@ _GCSFUSE_CREDENTIALS_ROOT = PurePosixPath("/tmp/dari-gcsfuse")
 
 
 @dataclass(frozen=True, slots=True)
-class PreparedRuntimeDescriptor:
-    """Internal prepared-runtime descriptor used for sandbox provisioning."""
+class ResolvedSandboxCredentials:
+    """Runtime-only manifest-sandbox credentials resolved from an OrganizationCredential."""
 
-    id: str | None
-    execution_backend_id: str | None
     provider: ExecutionBackendProvider
-    prepared_ref: str | None
-    template_id: str | None
-    metadata_json: dict[str, Any] | None
+    api_key: str
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedRuntimeDescriptor:
+    """Manifest-backed prepared-runtime descriptor for sandbox provisioning."""
+
+    provider: ExecutionBackendProvider
+    template_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +76,7 @@ class SessionSandboxProvisionRequest:
     message_id: str
     attempt: int
     runtime_environment: dict[str, str]
-    execution_backend: ResolvedExecutionBackend
+    credentials: ResolvedSandboxCredentials
     prepared_runtime: PreparedRuntimeDescriptor | None
     timeout_seconds: int
     metadata: dict[str, str]
@@ -89,18 +90,21 @@ class SessionSandboxBackend(Protocol):
         request: SessionSandboxProvisionRequest,
     ) -> RuntimeSandbox:
         """Provision one new runtime sandbox."""
+        ...
 
     async def connect_sandbox(
         self,
         *,
-        execution_backend: ResolvedExecutionBackend,
+        credentials: ResolvedSandboxCredentials,
         provider_handle_json: dict[str, Any],
         timeout_seconds: int,
     ) -> RuntimeSandbox:
         """Reconnect one existing provider sandbox handle."""
+        ...
 
     def build_provider_handle(self, sandbox: RuntimeSandbox) -> dict[str, Any]:
         """Return the provider-native reconnect handle to persist."""
+        ...
 
 
 class LocalSessionSandboxBackend:
@@ -125,11 +129,11 @@ class LocalSessionSandboxBackend:
     async def connect_sandbox(
         self,
         *,
-        execution_backend: ResolvedExecutionBackend,
+        credentials: ResolvedSandboxCredentials,
         provider_handle_json: dict[str, Any],
         timeout_seconds: int,
     ) -> RuntimeSandbox:
-        del execution_backend
+        del credentials
         sandbox_id = _require_provider_handle_sandbox_id(provider_handle_json)
         return await self._provider.connect_sandbox(
             sandbox_id=sandbox_id,
@@ -170,7 +174,6 @@ class SessionSandboxManager:
         *,
         object_store: ObjectStore,
         source_snapshot_bucket: str,
-        backend_resolver: ExecutionBackendResolver,
         credential_resolver: OrganizationCredentialResolver,
         backend_registry: SessionSandboxBackendRegistry,
         sandbox_timeout_seconds: int = 1800,
@@ -178,7 +181,6 @@ class SessionSandboxManager:
         self._session_factory = session_factory
         self._object_store = object_store
         self._source_snapshot_bucket = source_snapshot_bucket
-        self._backend_resolver = backend_resolver
         self._credential_resolver = credential_resolver
         self._backend_registry = backend_registry
         self._sandbox_timeout_seconds = sandbox_timeout_seconds
@@ -195,8 +197,7 @@ class SessionSandboxManager:
         )
         if context.provider_handle_json is not None:
             connected = await self._try_connect_provider_handle(
-                provider=context.provider,
-                execution_backend=context.execution_backend,
+                credentials=context.credentials,
                 provider_handle_json=context.provider_handle_json,
             )
             if connected is not None:
@@ -219,9 +220,7 @@ class SessionSandboxManager:
                         ),
                         session_id=tool_context.session_id,
                         version_id=context.version.id,
-                        execution_backend_id=tool_context.execution_backend_id,
-                        prepared_runtime=context.prepared_runtime,
-                        provider=context.provider,
+                        provider=context.credentials.provider,
                         provider_handle_json=context.provider_handle_json,
                         metadata_json=_build_session_sandbox_metadata(
                             source_bundle_bucket=context.source_bundle_bucket,
@@ -241,7 +240,7 @@ class SessionSandboxManager:
             attempt=tool_context.attempt,
             version=context.version,
             source_bundle_bucket=context.source_bundle_bucket,
-            execution_backend=context.execution_backend,
+            credentials=context.credentials,
             prepared_runtime=context.prepared_runtime,
             runtime_environment=runtime_environment,
         )
@@ -263,11 +262,9 @@ class SessionSandboxManager:
             ),
             session_id=tool_context.session_id,
             version_id=context.version.id,
-            execution_backend_id=tool_context.execution_backend_id,
-            prepared_runtime=context.prepared_runtime,
-            provider=context.provider,
+            provider=context.credentials.provider,
             provider_handle_json=self._backend_registry.get_backend(
-                context.provider
+                context.credentials.provider
             ).build_provider_handle(sandbox),
             metadata_json=_build_session_sandbox_metadata(
                 source_bundle_bucket=context.source_bundle_bucket,
@@ -311,8 +308,7 @@ class SessionSandboxManager:
 
         if context.provider_handle_json is not None:
             connected = await self._try_connect_provider_handle(
-                provider=context.provider,
-                execution_backend=context.execution_backend,
+                credentials=context.credentials,
                 provider_handle_json=context.provider_handle_json,
             )
             if connected is not None:
@@ -331,9 +327,7 @@ class SessionSandboxManager:
                         session_sandbox_id=session_sandbox_id,
                         session_id=session_id,
                         version_id=context.version.id,
-                        execution_backend_id=context.session_sandbox.execution_backend_id,
-                        prepared_runtime=context.prepared_runtime,
-                        provider=context.provider,
+                        provider=context.credentials.provider,
                         provider_handle_json=context.provider_handle_json,
                         metadata_json=_build_session_sandbox_metadata(
                             source_bundle_bucket=context.source_bundle_bucket,
@@ -353,7 +347,7 @@ class SessionSandboxManager:
             attempt=attempt,
             version=context.version,
             source_bundle_bucket=context.source_bundle_bucket,
-            execution_backend=context.execution_backend,
+            credentials=context.credentials,
             prepared_runtime=context.prepared_runtime,
             runtime_environment=runtime_environment,
         )
@@ -367,15 +361,15 @@ class SessionSandboxManager:
         except Exception:
             await sandbox.close()
             raise
-        session_sandbox_id = await self._persist_active_handle(
-            session_sandbox_id=context.session_sandbox.id,
+        persisted_session_sandbox_id = await self._persist_active_handle(
+            session_sandbox_id=context.session_sandbox.id
+            if context.session_sandbox
+            else None,
             session_id=session_id,
             version_id=context.version.id,
-            execution_backend_id=context.session_sandbox.execution_backend_id,
-            prepared_runtime=context.prepared_runtime,
-            provider=context.provider,
+            provider=context.credentials.provider,
             provider_handle_json=self._backend_registry.get_backend(
-                context.provider
+                context.credentials.provider
             ).build_provider_handle(sandbox),
             metadata_json=_build_session_sandbox_metadata(
                 source_bundle_bucket=context.source_bundle_bucket,
@@ -384,7 +378,7 @@ class SessionSandboxManager:
             ),
         )
         return SessionSandboxAcquireResult(
-            session_sandbox_id=session_sandbox_id,
+            session_sandbox_id=persisted_session_sandbox_id,
             sandbox=sandbox,
             provisioned=True,
         )
@@ -414,7 +408,7 @@ class SessionSandboxManager:
                 session_sandbox_id,
                 status=SessionSandboxStatus.STOPPED,
                 provider_handle_json=self._backend_registry.get_backend(
-                    context.provider
+                    context.credentials.provider
                 ).build_provider_handle(sandbox),
             )
         finally:
@@ -436,23 +430,18 @@ class SessionSandboxManager:
         attempt: int,
         version: Version,
         source_bundle_bucket: str,
-        execution_backend: ResolvedExecutionBackend,
+        credentials: ResolvedSandboxCredentials,
         prepared_runtime: PreparedRuntimeDescriptor | None,
         runtime_environment: dict[str, str],
     ) -> RuntimeSandbox:
-        provider = (
-            prepared_runtime.provider
-            if prepared_runtime
-            else execution_backend.provider
-        )
-        backend = self._backend_registry.get_backend(provider)
+        backend = self._backend_registry.get_backend(credentials.provider)
         sandbox = await backend.provision_sandbox(
             SessionSandboxProvisionRequest(
                 session_id=session_id,
                 message_id=message_id,
                 attempt=attempt,
                 runtime_environment=runtime_environment,
-                execution_backend=execution_backend,
+                credentials=credentials,
                 prepared_runtime=prepared_runtime,
                 timeout_seconds=self._sandbox_timeout_seconds,
                 metadata={"version_id": version.id},
@@ -551,22 +540,20 @@ class SessionSandboxManager:
         if context.provider_handle_json is None:
             return None
         return await self._try_connect_provider_handle(
-            provider=context.provider,
-            execution_backend=context.execution_backend,
+            credentials=context.credentials,
             provider_handle_json=context.provider_handle_json,
         )
 
     async def _try_connect_provider_handle(
         self,
         *,
-        provider: ExecutionBackendProvider,
-        execution_backend: ResolvedExecutionBackend,
+        credentials: ResolvedSandboxCredentials,
         provider_handle_json: dict[str, Any],
     ) -> RuntimeSandbox | None:
-        backend = self._backend_registry.get_backend(provider)
+        backend = self._backend_registry.get_backend(credentials.provider)
         try:
             return await backend.connect_sandbox(
-                execution_backend=execution_backend,
+                credentials=credentials,
                 provider_handle_json=provider_handle_json,
                 timeout_seconds=self._sandbox_timeout_seconds,
             )
@@ -684,30 +671,20 @@ class SessionSandboxManager:
             source_snapshot = await _load_source_snapshot(
                 session, version.source_snapshot_id
             )
-            execution_backend = await self._resolve_execution_backend(
-                execution_backend_id=tool_context.execution_backend_id,
+            credentials = await self._resolve_sandbox_credentials(
                 manifest_json=version.manifest_json,
                 organization_id=session_record.organization_id,
             )
-            prepared_runtime = await _load_prepared_runtime_descriptor(
-                session,
-                version_id=version.id,
-                execution_backend_id=tool_context.execution_backend_id,
-                version_runtime_metadata_json=version.runtime_metadata_json,
-            )
-            provider = (
-                prepared_runtime.provider
-                if prepared_runtime is not None
-                else execution_backend.provider
+            prepared_runtime = _load_manifest_prepared_runtime_descriptor(
+                version.runtime_metadata_json
             )
             return _LoadedSessionSandboxContext(
                 organization_id=session_record.organization_id,
                 storage_binding=storage_binding,
                 session_sandbox=session_sandbox,
                 version=version,
-                execution_backend=execution_backend,
+                credentials=credentials,
                 prepared_runtime=prepared_runtime,
-                provider=provider,
                 provider_handle_json=(
                     None
                     if session_sandbox is None
@@ -746,19 +723,13 @@ class SessionSandboxManager:
                 session,
                 session_record.storage_binding_id,
             )
-            execution_backend = await self._resolve_execution_backend(
-                execution_backend_id=session_sandbox.execution_backend_id,
+            credentials = await self._resolve_sandbox_credentials(
                 manifest_json=version.manifest_json,
                 organization_id=session_record.organization_id,
             )
-            prepared_runtime = await _load_prepared_runtime_descriptor_by_id(
-                session,
-                session_sandbox.prepared_runtime_ref_id,
+            prepared_runtime = _load_manifest_prepared_runtime_descriptor(
+                version.runtime_metadata_json
             )
-            if prepared_runtime is None:
-                prepared_runtime = _load_manifest_prepared_runtime_descriptor(
-                    version.runtime_metadata_json
-                )
             source_snapshot = await _load_source_snapshot(
                 session, version.source_snapshot_id
             )
@@ -767,9 +738,8 @@ class SessionSandboxManager:
                 storage_binding=storage_binding,
                 session_sandbox=session_sandbox,
                 version=version,
-                execution_backend=execution_backend,
+                credentials=credentials,
                 prepared_runtime=prepared_runtime,
-                provider=session_sandbox.provider,
                 provider_handle_json=session_sandbox.provider_handle_json,
                 source_bundle_sha256=(
                     None if source_snapshot is None else source_snapshot.archive_sha256
@@ -781,36 +751,29 @@ class SessionSandboxManager:
                 ),
             )
 
-    async def _resolve_execution_backend(
+    async def _resolve_sandbox_credentials(
         self,
         *,
-        execution_backend_id: str | None,
         manifest_json: object,
         organization_id: str,
-    ) -> ResolvedExecutionBackend:
+    ) -> ResolvedSandboxCredentials:
         manifest = AgentManifest.from_stored_object(manifest_json)
-        if manifest.sandbox is not None:
-            if manifest.sandbox.provider is not ExecutionBackendProvider.E2B:
-                raise RuntimeError(
-                    f"Manifest sandbox provider {manifest.sandbox.provider.value!r} is not supported yet."
-                )
-            return ResolvedExecutionBackend(
-                id="manifest-sandbox",
-                provider=manifest.sandbox.provider,
-                config=ResolvedE2BExecutionBackendConfig(
-                    api_key=(
-                        await self._credential_resolver.resolve_one(
-                            organization_id,
-                            manifest.sandbox.provider_api_key_secret,
-                        )
-                    ).value
-                ),
-            )
-        if execution_backend_id is None:
+        if manifest.sandbox is None:
             raise RuntimeError(
-                "Managed Pi runtime requires either manifest.sandbox or execution_backend_id to be pinned on the version."
+                "Managed Pi runtime requires manifest.sandbox to be present."
             )
-        return await self._backend_resolver.resolve_backend(execution_backend_id)
+        if manifest.sandbox.provider is not ExecutionBackendProvider.E2B:
+            raise RuntimeError(
+                f"Manifest sandbox provider {manifest.sandbox.provider.value!r} is not supported yet."
+            )
+        credential = await self._credential_resolver.resolve_one(
+            organization_id,
+            manifest.sandbox.provider_api_key_secret,
+        )
+        return ResolvedSandboxCredentials(
+            provider=manifest.sandbox.provider,
+            api_key=credential.value,
+        )
 
     async def _load_session_sandbox_record(
         self,
@@ -840,8 +803,6 @@ class SessionSandboxManager:
         session_sandbox_id: str | None,
         session_id: str | None = None,
         version_id: str,
-        execution_backend_id: str | None,
-        prepared_runtime: PreparedRuntimeDescriptor | None,
         provider: ExecutionBackendProvider,
         provider_handle_json: dict[str, Any],
         metadata_json: dict[str, Any],
@@ -871,10 +832,6 @@ class SessionSandboxManager:
                     id=generate_prefixed_id("ssbx"),
                     session_id=session_id,
                     version_id=version_id,
-                    execution_backend_id=execution_backend_id,
-                    prepared_runtime_ref_id=(
-                        None if prepared_runtime is None else prepared_runtime.id
-                    ),
                     provider=provider,
                     status=SessionSandboxStatus.ACTIVE,
                     provider_handle_json=provider_handle_json,
@@ -886,10 +843,6 @@ class SessionSandboxManager:
                 session.add(record)
             else:
                 record.version_id = version_id
-                record.execution_backend_id = execution_backend_id
-                record.prepared_runtime_ref_id = (
-                    None if prepared_runtime is None else prepared_runtime.id
-                )
                 record.provider = provider
                 record.status = SessionSandboxStatus.ACTIVE
                 record.provider_handle_json = provider_handle_json
@@ -935,9 +888,8 @@ class _LoadedSessionSandboxContext:
     storage_binding: StorageBinding | None
     session_sandbox: SessionSandbox | None
     version: Version
-    execution_backend: ResolvedExecutionBackend
+    credentials: ResolvedSandboxCredentials
     prepared_runtime: PreparedRuntimeDescriptor | None
-    provider: ExecutionBackendProvider
     provider_handle_json: dict[str, Any] | None
     source_bundle_sha256: str | None
     source_bundle_bucket: str
@@ -986,53 +938,6 @@ async def _load_storage_binding(
     if record is None:
         raise RuntimeError(f"Unknown storage binding {storage_binding_id!r}.")
     return record
-
-
-async def _load_prepared_runtime_descriptor(
-    session: AsyncSession,
-    *,
-    version_id: str,
-    execution_backend_id: str | None,
-    version_runtime_metadata_json: dict[str, Any] | None,
-) -> PreparedRuntimeDescriptor | None:
-    if execution_backend_id is not None:
-        result = await session.execute(
-            select(PreparedRuntimeRef).where(
-                PreparedRuntimeRef.version_id == version_id,
-                PreparedRuntimeRef.execution_backend_id == execution_backend_id,
-            )
-        )
-        record = result.scalar_one_or_none()
-        if record is None:
-            return None
-        return PreparedRuntimeDescriptor(
-            id=record.id,
-            execution_backend_id=record.execution_backend_id,
-            provider=record.provider,
-            prepared_ref=record.prepared_ref,
-            template_id=None,
-            metadata_json=record.metadata_json,
-        )
-    return _load_manifest_prepared_runtime_descriptor(version_runtime_metadata_json)
-
-
-async def _load_prepared_runtime_descriptor_by_id(
-    session: AsyncSession,
-    prepared_runtime_ref_id: str | None,
-) -> PreparedRuntimeDescriptor | None:
-    if prepared_runtime_ref_id is None:
-        return None
-    record = await session.get(PreparedRuntimeRef, prepared_runtime_ref_id)
-    if record is None:
-        raise RuntimeError(f"Unknown prepared runtime ref {prepared_runtime_ref_id!r}.")
-    return PreparedRuntimeDescriptor(
-        id=record.id,
-        execution_backend_id=record.execution_backend_id,
-        provider=record.provider,
-        prepared_ref=record.prepared_ref,
-        template_id=None,
-        metadata_json=record.metadata_json,
-    )
 
 
 def _sandbox_path(root: str, relative_path: PurePosixPath) -> str:
@@ -1132,10 +1037,6 @@ def _load_manifest_prepared_runtime_descriptor(
     if prepared_runtime is None:
         return None
     return PreparedRuntimeDescriptor(
-        id=None,
-        execution_backend_id=None,
         provider=prepared_runtime.provider,
-        prepared_ref=None,
         template_id=prepared_runtime.template_id,
-        metadata_json={"template_id": prepared_runtime.template_id},
     )

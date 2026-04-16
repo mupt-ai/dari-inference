@@ -69,7 +69,6 @@ def _build_prepared() -> PreparedSessionExecution:
         manifest_json={"harness": "pi", "sdk": "pi"},
         message_parts=[{"type": "text", "text": "hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "sandbox"}},
-        execution_backend_id="execb_123",
         session_sandbox_id="ssbx_123",
     )
 

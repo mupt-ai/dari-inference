@@ -6,7 +6,6 @@ import asyncio
 import base64
 from copy import deepcopy
 from datetime import UTC, datetime
-import json
 import hashlib
 import io
 import tarfile
@@ -18,8 +17,7 @@ from pydantic_settings import PydanticBaseSettingsSource
 import jwt
 from sqlalchemy import select
 
-from agent_host.db import ExecutionBackend, Organization, OrganizationCredential
-from agent_host.domain import ExecutionBackendProvider, ExecutionBackendStatus
+from agent_host.db import Organization, OrganizationCredential
 from agent_host.execution import InMemorySourceSnapshotObjectStore
 from app.auth import VerifiedSupabaseUser
 from app.main import create_app
@@ -63,11 +61,7 @@ def build_settings(**overrides: Any) -> Settings:
         "source_snapshot_store_backend": "memory",
         "source_snapshot_bucket": "test-source-snapshots",
         "credentials_cipher_backend": "insecure",
-        "runtime_image_builder_backend": "memory",
-        "runtime_image_repository_url": (
-            "us-central1-docker.pkg.dev/test-project/agent-host"
-        ),
-        "runtime_image_build_timeout_seconds": 1800,
+        "prepared_runtime_builder_backend": "memory",
         "file_bucket": "test-files",
         "file_upload_max_size_bytes": 50 * 1024 * 1024,
         "temporal_address": "temporal.example:7233",
@@ -333,111 +327,19 @@ def install_test_supabase_user(
     return token
 
 
-def ensure_test_execution_backend(
+def ensure_test_manifest_sandbox_credential(
     app: FastAPI,
     *,
     api_key: str = "test-api-key",
-    execution_backend_id: str | None = None,
+    value: str = "e2b-manifest-key",
 ) -> str:
-    """Persist a ready execution backend for the synthetic test org API key."""
-
-    async def seed() -> str:
-        session_factory = app.state.db_session_factory
-        organization_service = app.state.organization_service
-        execution_backend_service = app.state.execution_backend_service
-
-        async with session_factory() as session:
-            auth_context = await organization_service.authenticate_api_key(
-                session,
-                plaintext_key=api_key,
-            )
-            if auth_context is None:
-                auth_context = await organization_service.ensure_test_api_key(
-                    session,
-                    plaintext_key=api_key,
-                )
-            organization = await session.get(Organization, auth_context.organization_id)
-            if organization is None:
-                raise RuntimeError(
-                    f"Unknown test organization {auth_context.organization_id!r}."
-                )
-
-            backend_id = (
-                execution_backend_id or f"execb_test_{api_key.replace('-', '_')}"
-            )
-            existing = await session.get(ExecutionBackend, backend_id)
-            if existing is not None:
-                return existing.id
-
-            credential_name = (
-                "E2B_API_KEY_"
-                + hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:12].upper()
-            )
-            plaintext_credential = f"e2b_api_for_{api_key}"
-            credential = (
-                await session.execute(
-                    select(OrganizationCredential).where(
-                        OrganizationCredential.organization_id == organization.id,
-                        OrganizationCredential.name == credential_name,
-                    )
-                )
-            ).scalar_one_or_none()
-            credential_ciphertext = await execution_backend_service._cipher.encrypt(
-                plaintext_credential
-            )
-            plaintext_config = json.dumps(
-                {"api_key_credential_name": credential_name},
-                separators=(",", ":"),
-            )
-            ciphertext = await execution_backend_service._cipher.encrypt(
-                plaintext_config
-            )
-            now = datetime.now(tz=UTC)
-            if credential is None:
-                session.add(
-                    OrganizationCredential(
-                        id=f"cred_test_{api_key.replace('-', '_')}",
-                        organization_id=organization.id,
-                        name=credential_name,
-                        ciphertext=credential_ciphertext,
-                        kms_key_name=execution_backend_service._cipher.key_name,
-                        value_fingerprint=hashlib.sha256(
-                            plaintext_credential.encode("utf-8")
-                        ).hexdigest(),
-                        created_by_user_id=organization.created_by_user_id,
-                        updated_by_user_id=organization.created_by_user_id,
-                        created_at=now,
-                        updated_at=now,
-                        last_used_at=None,
-                        deleted_at=None,
-                    )
-                )
-            session.add(
-                ExecutionBackend(
-                    id=backend_id,
-                    organization_id=organization.id,
-                    name="Test E2B Backend",
-                    provider=ExecutionBackendProvider.E2B,
-                    status=ExecutionBackendStatus.READY,
-                    status_reason=None,
-                    ciphertext=ciphertext,
-                    kms_key_name=execution_backend_service._cipher.key_name,
-                    config_fingerprint=hashlib.sha256(
-                        plaintext_config.encode("utf-8")
-                    ).hexdigest(),
-                    created_by_user_id=organization.created_by_user_id,
-                    updated_by_user_id=organization.created_by_user_id,
-                    created_at=now,
-                    updated_at=now,
-                    last_validated_at=now,
-                    last_used_at=None,
-                    deleted_at=None,
-                )
-            )
-            await session.commit()
-            return backend_id
-
-    return asyncio.run(seed())
+    """Persist an organization credential named E2B_API_KEY for the test API key."""
+    return ensure_test_organization_credential(
+        app,
+        api_key=api_key,
+        name="E2B_API_KEY",
+        value=value,
+    )
 
 
 def ensure_test_organization_credential(

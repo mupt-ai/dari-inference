@@ -3,7 +3,6 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from agent_host.db import (
     Agent,
-    ExecutionBackend,
     File,
     MESSAGE_STATUS_VALUES,
     Message,
@@ -13,7 +12,6 @@ from agent_host.db import (
     OrganizationCredential,
     OrganizationInvitation,
     OrganizationMembership,
-    PreparedRuntimeRef,
     Session,
     SessionRuntimeState,
     StorageBinding,
@@ -27,7 +25,6 @@ from agent_host.domain import MessageStatus
 
 def test_models_are_registered_with_metadata() -> None:
     assert Agent.__table__ is metadata.tables["agents"]
-    assert ExecutionBackend.__table__ is metadata.tables["execution_backends"]
     assert File.__table__ is metadata.tables["files"]
     assert Message.__table__ is metadata.tables["messages"]
     assert MessageEvent.__table__ is metadata.tables["message_events"]
@@ -42,7 +39,6 @@ def test_models_are_registered_with_metadata() -> None:
     assert (
         OrganizationMembership.__table__ is metadata.tables["organization_memberships"]
     )
-    assert PreparedRuntimeRef.__table__ is metadata.tables["prepared_runtime_refs"]
     assert Session.__table__ is metadata.tables["sessions"]
     assert SessionRuntimeState.__table__ is metadata.tables["session_runtime_states"]
     assert StorageBinding.__table__ is metadata.tables["storage_bindings"]
@@ -66,16 +62,12 @@ def test_version_model_tracks_snapshot_and_runtime_metadata() -> None:
         "source_bundle_key",
         "source_metadata",
         "runtime_metadata_json",
-        "runtime_image_ref",
-        "runtime_image_digest",
-        "execution_backend_id",
         "created_by_api_key_id",
         "created_at",
     } <= set(table.c.keys())
     assert {index.name for index in table.indexes} == {
         "ix_versions_agent_id",
         "ix_versions_created_by_api_key_id",
-        "ix_versions_execution_backend_id",
         "ix_versions_source_snapshot_id",
     }
     assert isinstance(table.c.manifest_json.type, JSONB)
@@ -90,7 +82,6 @@ def test_version_model_tracks_snapshot_and_runtime_metadata() -> None:
 
     assert foreign_key_targets == {
         "agents.id",
-        "execution_backends.id",
         "organization_api_keys.id",
         "source_snapshots.id",
     }
@@ -127,41 +118,6 @@ def test_source_snapshot_table_has_expected_indexes() -> None:
         "ix_source_snapshots_created_by_api_key_id",
         "ix_source_snapshots_organization_id",
         "ix_source_snapshots_status",
-    }
-
-
-def test_prepared_runtime_ref_model_tracks_backend_pinned_runtime_refs() -> None:
-    table = PreparedRuntimeRef.__table__
-
-    assert set(table.c.keys()) == {
-        "id",
-        "version_id",
-        "execution_backend_id",
-        "provider",
-        "runtime_image_ref",
-        "prepared_ref",
-        "metadata_json",
-        "created_at",
-    }
-    assert {index.name for index in table.indexes} == {
-        "ix_prepared_runtime_refs_execution_backend_id",
-        "ix_prepared_runtime_refs_version_id",
-    }
-    assert isinstance(table.c.metadata_json.type, JSONB)
-    assert {
-        constraint.name
-        for constraint in table.constraints
-        if getattr(constraint, "name", None)
-    } >= {"uq_prepared_runtime_refs_version_backend_provider"}
-
-    foreign_key_targets = {
-        element.target_fullname
-        for constraint in table.foreign_key_constraints
-        for element in constraint.elements
-    }
-    assert foreign_key_targets == {
-        "execution_backends.id",
-        "versions.id",
     }
 
 
