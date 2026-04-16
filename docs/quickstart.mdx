@@ -4,28 +4,7 @@ description: "Publish a Pi agent project, create a session, and send a message t
 icon: "rocket"
 ---
 
-This quickstart covers today's managed deployment path for the Pi harness. You
-publish an agent project with `dari`, then use the control-plane API for
-sessions and messages. The Pi harness runs behind that API and uses sandboxes
-when execution is needed.
-
-This quickstart walks through the core Dari flow:
-
-1. Log in and pick an org
-2. Define the agent project
-3. Publish with `dari`
-4. Create an org API key for direct API calls
-5. Create a session
-6. Upload files
-7. Send a message
-8. Inspect session state and file output
-
-## Before you begin
-
-The examples below assume:
-
-- `dari` is installed
-- you have an agent project ready to publish
+Publish an agent, create a session, send a message. Assumes `dari` is installed.
 
 ## 1. Log in and pick an org
 
@@ -33,14 +12,7 @@ The examples below assume:
 dari auth login
 ```
 
-The CLI opens a browser for sign-in, creates a personal org on first
-login, and caches a managed org API key for the current org.
-
-Prerequisite: Google login must already be enabled in Supabase, with the
-Supabase callback URL registered in Google Cloud and the local CLI callback
-URLs allowed in Supabase redirect settings.
-
-If you want a shared org instead of your personal one:
+Opens a browser for sign-in and caches an org API key locally. To use a shared org:
 
 ```bash
 dari org create team-blue
@@ -62,9 +34,9 @@ runtime:
   dockerfile: Dockerfile
 
 llm:
-  model: gpt-5.4
-  base_url: https://api.openai.com/v1
-  api_key_secret: OPENAI_API_KEY
+  model: anthropic/claude-sonnet-4.6
+  base_url: https://openrouter.ai/api/v1
+  api_key_secret: OPENROUTER_API_KEY
 
 tools:
   - name: repo_search
@@ -80,19 +52,7 @@ env:
   APP_ENV: production
 ```
 
-<Note>
-The root manifest declares the agent project contract. Executable custom tools
-live under `tools/<name>/tool.yml`, and the repo root must also contain
-`Dockerfile`.
-</Note>
-
-Set `harness: pi` in `dari.yml`. Each custom tool can then declare
-`runtime: typescript` or `runtime: python` in its own `tool.yml`.
-
-Use `llm` for model selection and any OpenAI-compatible base URL. The named
-`api_key_secret` must match a stored org credential.
-
-Example custom tool manifest:
+Custom tools live under `tools/<name>/tool.yml`. Example tool manifest:
 
 ```yaml
 name: repo_search
@@ -110,16 +70,7 @@ timeout_seconds: 20
 dari deploy .
 ```
 
-The CLI:
-
-- Reads and validates `dari.yml`
-- Discovers custom tools under `tools/*`
-- Packages the current checkout for upload
-- Uploads a source snapshot to Dari
-- Creates the agent or publishes a new version
-
-`dari deploy` uses the cached managed key for your current org unless you
-override it with `--api-key` or `DARI_API_KEY`.
+Uses the cached org key by default. Override with `--api-key` or `DARI_API_KEY`.
 
 ## 4. Create an org API key for direct API calls
 
@@ -127,14 +78,10 @@ override it with `--api-key` or `DARI_API_KEY`.
 dari api-keys create --name quickstart
 ```
 
-Save the returned `api_key` as `DARI_API_KEY` before running the `curl`
-examples below. Use a separate manual key for CI.
-
-Before publishing against the example manifest above, store the credential named
-by `llm.api_key_secret`:
+Save the returned `api_key` as `DARI_API_KEY`. Also store the credential referenced by `llm.api_key_secret`:
 
 ```bash
-dari credentials add OPENAI_API_KEY
+dari credentials add OPENROUTER_API_KEY
 ```
 
 ## 5. Create a session
@@ -167,7 +114,7 @@ curl -X POST https://api.dari.dev/v1/files \
   -F "file=@ticket.txt"
 ```
 
-Uploaded files can later be referenced from `user.message` content blocks by `file_id`.
+Reference uploaded files from `user.message` content blocks by `file_id`.
 
 ## 7. Send a multimodal user message
 
@@ -192,9 +139,7 @@ curl -X POST https://api.dari.dev/v1/sessions/sess_123/events \
 }'
 ```
 
-This returns the accepted `user.message` event and the derived `message_id`.
-Use the session event log for session-wide progress, then fetch the message read
-model when you want per-turn status or output.
+Returns the accepted event and a derived `message_id`.
 
 Example response:
 
@@ -246,16 +191,4 @@ Example response:
 }
 ```
 
-Use `GET /v1/sessions/{session_id}/messages` and
-`GET /v1/sessions/{session_id}/messages/{message_id}` when you want the
-per-message read model.
-
-## Next steps
-
-- Read [Deployment Models](/concepts/deployment-models) for the broader control-plane and sandbox model
-- Read [Authentication](/authentication) for the browser-login and org API key model
-- Read [Core Concepts](/concepts/architecture) for the agent, session, and message model
-- Read [Manifest Reference](/manifest) for the full `dari.yml` contract
-- Read [Agents and Versions](/agents) for publishing behavior
-- Read [API Overview](/api-reference/overview) for endpoint layout and delivery modes
-- Read [Storage Overview](/connect-storage) to mount a customer-approved GCS or S3 prefix into a session workspace
+For per-message state, use `GET /v1/sessions/{session_id}/messages/{message_id}`.

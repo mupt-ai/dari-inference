@@ -4,15 +4,7 @@ description: "Define a publishable agent project with `dari.yml`."
 icon: "file-code"
 ---
 
-Every publishable agent project in today's managed deployment path declares its
-root contract in a repo-root manifest named `dari.yml`.
-
-`harness` selects the control-plane harness for the agent project. The project
-root declares instructions, the Docker build recipe, and any execution-policy
-overrides for custom tools discovered under `tools/*`.
-
-Read [Deployment Models](/concepts/deployment-models) for the broader product
-model. This page stays focused on the current manifest contract.
+Every agent project declares its contract in a repo-root `dari.yml`.
 
 ## Example
 
@@ -31,9 +23,9 @@ sandbox:
   provider_api_key_secret: E2B_API_KEY
 
 llm:
-  model: gpt-5.4
-  base_url: https://api.openai.com/v1
-  api_key_secret: OPENAI_API_KEY
+  model: anthropic/claude-sonnet-4.6
+  base_url: https://openrouter.ai/api/v1
+  api_key_secret: OPENROUTER_API_KEY
 
 tools:
   - name: repo_search
@@ -50,9 +42,7 @@ env:
 ```
 
 <Note>
-The project root must also contain `Dockerfile`. Every immediate
-`tools/<name>/` directory is treated as a custom tool and must contain a valid
-`tool.yml`.
+The project root must also contain `Dockerfile`. Every `tools/<name>/` directory must contain a `tool.yml`.
 </Note>
 
 ## Required fields
@@ -60,7 +50,7 @@ The project root must also contain `Dockerfile`. Every immediate
 | Field | Description |
 | --- | --- |
 | `name` | Human-readable agent name |
-| `harness` | Harness selection. Current supported value is `pi` |
+| `harness` | Harness selection. Currently only `pi` |
 | `instructions.system` | Repo-relative path to the system prompt file |
 | `runtime.dockerfile` | Must be exactly `Dockerfile` |
 
@@ -68,71 +58,19 @@ The project root must also contain `Dockerfile`. Every immediate
 
 | Section | Description |
 | --- | --- |
-| `sandbox` | Sandbox provider configuration for Temporal session startup |
-| `llm` | Model and endpoint selection for the current OpenAI-compatible provider path |
-| `runtime` | Docker build recipe reference for the agent project |
-| `tools` | Built-in tool declarations and execution-policy overrides for discovered custom tools |
-| `secrets` | Platform-managed secret names to inject at runtime |
+| `sandbox` | Sandbox provider. `provider: e2b` is the only validated value today; `provider_api_key_secret` references a stored org credential |
+| `llm` | `model`, `base_url` (any OpenAI-compatible endpoint, e.g. OpenRouter), and `api_key_secret` referencing a stored org credential |
+| `tools` | Built-in tools (e.g. `sandbox.exec`) and execution-policy overrides (`kind: main` / `kind: ephemeral`) for custom tools discovered under `tools/*` |
+| `secrets` | Secret names to inject at runtime. Do not list the credential from `llm.api_key_secret` here |
 | `env` | Non-secret environment variables |
 
-## Field behavior
+<Warning>
+`api_key_secret` and `provider_api_key_secret` are credential *references*. Never put raw keys in `dari.yml`.
+</Warning>
 
-### `instructions`
+## Custom tool manifest
 
-Use `instructions.system` for the agent-project system prompt. The root manifest
-does not support a top-level `prompt` field.
-
-At publish time, Agent Host reads the referenced UTF-8 text file and freezes
-its contents into the published version. At runtime, the managed Pi harness
-appends that content after the platform's built-in Agent Host prompt.
-
-### `harness`
-
-`harness` selects the control-plane harness for the agent project. Dari
-currently supports only `pi` as the public harness value.
-
-In the current managed path, Pi is the harness that coordinates session and
-message behavior. When it needs actual execution, it uses sandboxes behind the
-scenes.
-
-### `sandbox`
-
-Use `sandbox` to tell the worker which sandbox provider to provision when a
-session workflow starts.
-
-```yaml
-sandbox:
-  provider: e2b
-  provider_api_key_secret: E2B_API_KEY
-```
-
-- `provider` currently accepts `e2b`, `daytona`, or `modal` at the schema
-  level, but the current implementation fails validation unless it is `e2b`
-- `provider_api_key_secret` names the stored org credential used for sandbox provisioning
-
-`provider_api_key_secret` is a credential reference only. The raw sandbox API
-key never belongs in `dari.yml`.
-
-When `sandbox` is present, Agent Host provisions or reconnects the
-session-owned sandbox before PI kernel work begins, and subsequent tool calls
-reuse that sandbox handle.
-
-### `tools`
-
-Custom tools are discovered from `tools/<name>/tool.yml`. Root `tools` entries
-serve two purposes:
-
-- declare built-in/default tools such as `sandbox.exec`
-- opt a discovered custom tool into platform-managed execution with `kind:
-  main` or `kind: ephemeral`
-
-Discovered custom tools that are not listed in the root manifest still exist and
-default to client-executed behavior.
-
-Each custom tool declares its own `runtime` in `tools/<name>/tool.yml`.
-Supported values are `typescript` and `python`.
-
-Example custom tool manifest:
+Each `tools/<name>/tool.yml` declares its own runtime (`typescript` or `python`):
 
 ```yaml
 name: repo_search
@@ -143,48 +81,3 @@ handler: handler.ts:main
 retries: 3
 timeout_seconds: 20
 ```
-
-### `runtime`
-
-`runtime` currently contains only `dockerfile`, and it must be exactly
-`Dockerfile`. The Dockerfile defines the build-time environment for the current
-managed publish path.
-
-### `llm`
-
-Use `llm` to select the model and base URL for the current OpenAI-compatible
-provider path.
-
-```yaml
-llm:
-  model: gpt-5.4
-  base_url: https://api.openai.com/v1
-  api_key_secret: OPENAI_API_KEY
-```
-
-- `model` is the model name sent on provider requests
-- `base_url` points at the OpenAI-compatible endpoint
-- `api_key_secret` names the stored org credential to resolve at runtime
-
-`api_key_secret` is a credential reference only. The API key value itself never
-belongs in `dari.yml`.
-
-### `secrets`
-
-List secret names only. Secret values never belong in the manifest.
-
-Use `secrets` for other platform-managed runtime values. Do not also list the
-credential named by `llm.api_key_secret` in `secrets`.
-
-### `env`
-
-Use `env` for non-secret runtime configuration that should be available to the running agent.
-
-## Recommendations
-
-- Keep the manifest minimal and explicit
-- Put only agent-project-level configuration in the root manifest
-- Keep executable metadata in `tools/<name>/tool.yml`
-- Treat `secrets` as references to platform-managed values
-- Treat `harness` as the control-plane behavior selection
-- Publish a new version for source changes instead of mutating a running session

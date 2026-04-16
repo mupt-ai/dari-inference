@@ -1,56 +1,123 @@
 ---
-title: "Storage Overview"
-description: "Choose how to grant Dari access to bucket-backed workspaces on GCP or S3."
+title: "Connect Storage"
+description: "Mount a customer-approved GCS or S3 prefix into each session's workspace."
 icon: "database"
 ---
 
-Dari can mount a customer-approved bucket prefix into `/workspace/customer` for each session.
+Dari mounts `<base_prefix>/sessions/<session_id>/` into `/workspace/customer` for each session.
 
-The agent still sees one session filesystem. Repo code, package installs, caches, and runtime internals stay on local disk. The mounted subtree is for customer data and generated files.
+Repo code, package installs, caches, and runtime internals stay on local disk. The mounted subtree is for customer data and generated files.
 
-## How access works
+## What you share with Dari
 
-1. Choose a bucket and a base prefix dedicated to Dari.
-2. Grant Dari's cloud identity access to that scope in your cloud account.
-3. Register the provider, bucket, and base prefix with Dari.
-4. Dari mounts `<base_prefix>/sessions/<session_id>/` into `/workspace/customer` for each session.
+- `provider`: `gcs` or `s3`
+- Bucket name
+- Base prefix, e.g. `dari/acme-prod`
+- Target environment: `dev` or `prod`
+- For S3: the role ARN
 
 Example remote layout:
 
 - GCS: `gs://customer-bucket/dari/acme-prod/sessions/sess_123/`
 - S3: `s3://customer-bucket/dari/acme-prod/sessions/sess_123/`
 
-## Choose your provider
+## Setup
 
-<CardGroup cols={2}>
-  <Card title="Connect Storage on GCP" icon="cloud" href="/connect-storage-gcp">
-    Grant Dari access to a Google Cloud Storage bucket or prefix with a Dari-managed service account.
-  </Card>
-  <Card title="Connect Storage on S3" icon="cloud" href="/connect-storage-s3">
-    Grant Dari access to an Amazon S3 bucket or prefix with a customer-created IAM role.
-  </Card>
-</CardGroup>
+<Tabs>
+  <Tab title="GCS">
+Dari uses an environment-specific Google service account provided by Dari, for example:
 
-## Shared recommendations
+```text
+dari-storage-prod@agent-host-prod.iam.gserviceaccount.com
+```
 
-- Use a dedicated bucket or a dedicated base prefix for Dari.
-- Keep `dev` and `prod` in separate prefixes.
-- Grant access to the smallest scope available in your cloud setup.
-- Do not hand over long-lived static credentials as the default production path.
+Grant it `roles/storage.objectUser` on the bucket or a managed folder:
 
-## What you share with Dari
+<CodeGroup>
+```bash Bucket
+gcloud storage buckets add-iam-policy-binding gs://BUCKET_NAME \
+  --member="serviceAccount:DARI_SERVICE_ACCOUNT_EMAIL" \
+  --role="roles/storage.objectUser"
+```
 
-- Cloud provider: `gcs` or `s3`
-- Bucket name
-- Base prefix, for example `dari/acme-prod`
-- Target environment: `dev` or `prod`
+```bash Managed Folder
+gcloud storage managed-folders add-iam-policy-binding gs://BUCKET_NAME/BASE_PREFIX/ \
+  --member="serviceAccount:DARI_SERVICE_ACCOUNT_EMAIL" \
+  --role="roles/storage.objectUser"
+```
+</CodeGroup>
 
-## Runtime limits
+For a read-only mount, use `roles/storage.objectViewer`. If the bucket uses CMEK, also grant access to the Cloud KMS key.
+  </Tab>
+  <Tab title="S3">
+Dari assumes a cross-account IAM role you create in your AWS account. Use the principal and external ID provided by Dari, for example:
 
-Bucket-backed workspaces expose object storage through a filesystem interface.
+```text
+Principal: arn:aws:iam::111122223333:role/dari-storage-prod
+External ID: acme-prod-8f2b3d1f
+```
 
-- Use them for customer inputs, outputs, artifacts, and large generated files.
-- Do not use them for repo checkouts, package installs, dependency caches, or other tooling that expects full POSIX filesystem behavior.
-- Keep your dedicated prefix stable so revocation and cleanup stay simple.
+Trust policy:
 
-Read [Connect Storage on GCP](/connect-storage-gcp) or [Connect Storage on S3](/connect-storage-s3) for provider-specific setup steps.
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::111122223333:role/dari-storage-prod"
+      },
+      "Action": "sts:AssumeRole",
+      "Condition": {
+        "StringEquals": {
+          "sts:ExternalId": "acme-prod-8f2b3d1f"
+        }
+      }
+    }
+  ]
+}
+```
+
+Permissions policy (read + write):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "BucketMetadata",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetBucketLocation",
+        "s3:ListBucket",
+        "s3:ListBucketMultipartUploads"
+      ],
+      "Resource": "arn:aws:s3:::BUCKET_NAME",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": ["BASE_PREFIX", "BASE_PREFIX/*"]
+        }
+      }
+    },
+    {
+      "Sid": "ObjectAccess",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts"
+      ],
+      "Resource": "arn:aws:s3:::BUCKET_NAME/BASE_PREFIX/*"
+    }
+  ]
+}
+```
+
+For a read-only mount, drop the write and delete actions. If the bucket uses SSE-KMS, also grant access to the KMS key.
+  </Tab>
+</Tabs>
+
+Share the values listed above with Dari and they will be registered for your org.

@@ -4,82 +4,26 @@ description: "How managed publishing, agent versions, and stable URLs work in Da
 icon: "box"
 ---
 
-An agent is a control-plane resource created from your agent project. Today,
-the public agent flow is the managed deployment path: publish source, create a
-versioned agent, and then create durable sessions from that agent.
+Each agent has one stable URL, many published versions, and a current active version for new sessions.
 
-Read [Deployment Models](/concepts/deployment-models) for the broader model
-beyond today's managed publish flow.
+## Publish
 
-Each agent has:
+```bash
+dari deploy .
+```
 
-- One stable agent URL
-- Many published versions
-- A current active version for new sessions
+The CLI uploads a source snapshot and manifest, then calls `POST /v1/agents` (first publish) or `POST /v1/agents/{agent_id}/versions` (subsequent publishes). See [Manifest Reference](/manifest) for the `dari.yml` contract.
 
-## Publish flow
+## Versioning
 
-Publishing is CLI-first in the current managed deployment path:
+Publishing a new version does not replace the agent. New sessions use the active version at creation time; existing sessions stay on the version they started on. The stable URL is constant across versions.
 
-1. Run `dari deploy` from a local checkout or CI workspace
-2. The CLI uploads a source snapshot and normalized manifest payload
-3. Dari calls `POST /v1/agents` for a first publish or `POST /v1/agents/{agent_id}/versions` for a later publish
-4. The stable agent URL continues pointing at the active version
+## CI
 
-## What controls an agent
+Use the same `dari deploy` command with a dedicated manual org API key injected as `DARI_API_KEY`. See [CI Publishing](/ci-publishing).
 
-Each publish is driven by:
+## Endpoints
 
-- The uploaded source snapshot
-- The repo-root `dari.yml` manifest
-- The selected control-plane harness
-- Platform-managed auth and runtime configuration
-
-Read [Manifest Reference](/manifest) for the agent project contract.
-
-## Publishing a new version
-
-Publishing a new version does not replace the agent itself. It creates a new agent version behind the same stable URL.
-
-That matters because:
-
-- New sessions use the active version at creation time
-- Existing sessions stay on the version they started on
-- The stable URL stays valid across published versions
-
-## Version and source model
-
-Dari creates agent versions from uploaded source snapshots, not mutable branch references.
-
-That gives you:
-
-- Reproducible deploy inputs
-- The same publish path locally and in CI
-- A consistent publishing model across environments
-
-## CI publishing
-
-Local publishing can use `dari auth login` plus the current org selection.
-CI uses the same publish path, but with a dedicated manual org API key injected
-as `DARI_API_KEY`.
-
-Read [CI Publishing](/ci-publishing) for the GitHub Actions example.
-
-## Agent behavior
-
-- You can publish from local development or CI
-- Version history is attached to the agent
-- Existing sessions keep their original agent version
-
-## Related API endpoints
-
-The current public agent-scoped routes are:
-
-- `POST https://api.dari.dev/v1/agents`
-- `POST https://api.dari.dev/v1/agents/{agent_id}/versions`
-- `POST https://api.dari.dev/v1/agents/{agent_id}/sessions`
-
-Read [Create Agent](/api-reference/endpoint/create-agent),
-[Publish New Version](/api-reference/endpoint/publish-agent-version), and
-[Create Session](/api-reference/endpoint/create-session) for the endpoint-level
-reference.
+- `POST /v1/agents` — [Create Agent](/api-reference/endpoint/create-agent)
+- `POST /v1/agents/{agent_id}/versions` — [Publish Version](/api-reference/endpoint/publish-agent-version)
+- `POST /v1/agents/{agent_id}/sessions` — [Create Session](/api-reference/endpoint/create-session)
