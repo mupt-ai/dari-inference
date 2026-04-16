@@ -27,6 +27,7 @@ from agent_host.db import (
 )
 from agent_host.domain import MessageStatus, SessionStatus, generate_prefixed_id
 
+from ._utils import _normalize_utc
 from .errors import (
     FileAccessError,
     FileNotFoundError,
@@ -671,9 +672,3 @@ class MessageService:
         session.add(event)
         await session.flush()
         return event
-
-
-def _normalize_utc(value: datetime | None) -> datetime | None:
-    if value is None or value.tzinfo is not None:
-        return value
-    return value.replace(tzinfo=UTC)

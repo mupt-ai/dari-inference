@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -111,7 +110,6 @@ def create_lifespan(settings: Settings):
         )
         app.state.runtime_image_builder = runtime_image_builder
         app.state.prepared_runtime_builder = prepared_runtime_builder
-        app.state.file_object_store = object_store
         app.state.source_snapshot_service = SourceSnapshotService(
             bucket=settings.source_snapshot_bucket,
             object_store=object_store,
@@ -165,11 +163,6 @@ def create_lifespan(settings: Settings):
         )
         yield
         await engine.dispose()
-        if (
-            settings.database_backend == "sqlite_memory"
-            or settings.temporal_client_backend == "in_memory"
-        ):
-            await asyncio.sleep(0)
         logger.info(
             "service.shutdown",
             extra={

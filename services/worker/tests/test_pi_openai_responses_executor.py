@@ -92,6 +92,7 @@ class FakeOpenAIClientFactory:
         )
         return self.client
 
+
 @pytest.mark.asyncio
 async def test_execute_prepared_provider_request_builds_text_events_from_openai_response() -> (
     None
@@ -427,7 +428,9 @@ async def test_execute_prepared_provider_request_replays_reasoning_without_statu
 
 
 @pytest.mark.asyncio
-async def test_execute_prepared_provider_request_replays_empty_reasoning_summary() -> None:
+async def test_execute_prepared_provider_request_replays_empty_reasoning_summary() -> (
+    None
+):
     provider_request = PiPreparedProviderRequest(
         model_json={
             "id": "gpt-5.4",

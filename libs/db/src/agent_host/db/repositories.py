@@ -244,7 +244,7 @@ async def lookup_source_snapshot_for_principal(
     return AccessLookup(exists=True, record=snapshot)
 
 
-async def get_first_version_id_for_source_snapshot(
+async def get_referencing_version_id_for_source_snapshot(
     session: AsyncSession,
     *,
     source_snapshot_id: str,
@@ -257,19 +257,7 @@ async def get_first_version_id_for_source_snapshot(
     )
 
 
-async def get_referencing_version_id_for_source_snapshot(
-    session: AsyncSession,
-    *,
-    source_snapshot_id: str,
-) -> str | None:
-    """Return one version ID that references the given source snapshot."""
-    return await get_first_version_id_for_source_snapshot(
-        session,
-        source_snapshot_id=source_snapshot_id,
-    )
-
-
-async def list_unreferenced_expired_source_snapshots(
+async def list_expired_unreferenced_source_snapshots(
     session: AsyncSession,
     *,
     older_than: datetime,
@@ -294,15 +282,3 @@ async def list_unreferenced_expired_source_snapshots(
     )
     result = await session.execute(statement)
     return list(result.scalars())
-
-
-async def list_expired_unreferenced_source_snapshots(
-    session: AsyncSession,
-    *,
-    older_than: datetime,
-) -> list[SourceSnapshot]:
-    """List unreferenced pending or failed snapshots older than a cutoff."""
-    return await list_unreferenced_expired_source_snapshots(
-        session,
-        older_than=older_than,
-    )

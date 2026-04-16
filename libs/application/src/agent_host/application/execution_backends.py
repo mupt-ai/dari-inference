@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-import hashlib
 import json
 from typing import Protocol
 
@@ -14,21 +13,17 @@ from agent_host.contracts import (
     CreateExecutionBackendRequest,
     ExecutionBackendSummary,
 )
-from agent_host.db import ExecutionBackend, Organization, OrganizationMembership
+from agent_host.db import ExecutionBackend
 from agent_host.domain import (
     ExecutionBackendProvider,
     ExecutionBackendStatus,
-    OrganizationRole,
     generate_prefixed_id,
 )
 
+from ._utils import _normalize_utc, _value_fingerprint
 from .credentials import CredentialCipher
-from .errors import (
-    ExecutionBackendNotFoundError,
-    OrganizationAccessError,
-    OrganizationNotFoundError,
-    OrganizationPermissionError,
-)
+from .errors import ExecutionBackendNotFoundError
+from .organizations import _require_admin_membership
 
 
 class ExecutionBackendControlPlane(Protocol):
@@ -69,7 +64,7 @@ class ExecutionBackendService:
         user_id: str,
     ) -> list[ExecutionBackendSummary]:
         """List non-deleted execution backends for one accessible organization."""
-        await self._require_admin_membership(
+        await _require_admin_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
@@ -96,7 +91,7 @@ class ExecutionBackendService:
         user_id: str,
     ) -> ExecutionBackendSummary:
         """Create one immutable encrypted execution backend."""
-        await self._require_admin_membership(
+        await _require_admin_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
@@ -137,7 +132,7 @@ class ExecutionBackendService:
         user_id: str,
     ) -> ExecutionBackendSummary:
         """Get one non-deleted execution backend for an accessible organization."""
-        await self._require_admin_membership(
+        await _require_admin_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
@@ -159,7 +154,7 @@ class ExecutionBackendService:
         user_id: str,
     ) -> ExecutionBackendSummary:
         """Soft-delete one execution backend while preserving pinned references."""
-        await self._require_admin_membership(
+        await _require_admin_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
@@ -177,33 +172,6 @@ class ExecutionBackendService:
             record.updated_by_user_id = user_id
             await session.commit()
         return self._build_summary(record)
-
-    @staticmethod
-    async def _require_admin_membership(
-        session: AsyncSession,
-        *,
-        organization_id: str,
-        user_id: str,
-    ) -> OrganizationMembership:
-        organization = await session.get(Organization, organization_id)
-        if organization is None:
-            raise OrganizationNotFoundError(
-                f"Unknown organization {organization_id!r}."
-            )
-
-        membership = await session.get(
-            OrganizationMembership,
-            {"organization_id": organization_id, "user_id": user_id},
-        )
-        if membership is None:
-            raise OrganizationAccessError(
-                f"User {user_id!r} cannot access organization {organization_id!r}."
-            )
-        if membership.role not in {OrganizationRole.OWNER, OrganizationRole.ADMIN}:
-            raise OrganizationPermissionError(
-                f"User {user_id!r} cannot manage organization {organization_id!r}."
-            )
-        return membership
 
     async def _get_execution_backend(
         self,
@@ -250,15 +218,3 @@ def _serialize_execution_backend_config(request: CreateExecutionBackendRequest) 
         sort_keys=True,
         separators=(",", ":"),
     )
-
-
-def _normalize_utc(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        return value.replace(tzinfo=UTC)
-    return value
-
-
-def _value_fingerprint(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()

@@ -115,7 +115,3 @@ class SessionAccessError(PermissionError):
 
 class MessageNotFoundError(LookupError):
     """Raised when a message does not exist for a session."""
-
-
-class MessageWaitTimeoutError(TimeoutError):
-    """Raised when sync execution does not reach a terminal message in time."""
