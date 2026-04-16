@@ -7,7 +7,6 @@ from .messages import MessageStatus
 from .organizations import OrganizationApiKeyKind, OrganizationRole, slugify_name
 from .sessions import SessionSandboxStatus, SessionStatus
 from .storage_bindings import (
-    DeploymentEnvironment,
     StorageBindingProvider,
     build_storage_binding_session_prefix,
     normalize_storage_base_prefix,
@@ -23,7 +22,6 @@ from .source_snapshots import (
 
 __all__ = [
     "ArchiveFormat",
-    "DeploymentEnvironment",
     "ExecutionBackendProvider",
     "ExecutionBackendStatus",
     "build_file_storage_key",

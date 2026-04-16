@@ -31,7 +31,6 @@ from agent_host.db import (
 )
 from agent_host.domain import (
     ArchiveFormat,
-    DeploymentEnvironment,
     ExecutionBackendProvider,
     ExecutionBackendStatus,
     SessionSandboxStatus,
@@ -55,6 +54,7 @@ import agent_host.execution.sandboxes.sessions as session_sandboxes_module
 from agent_host.execution.sandboxes.sessions import (
     E2BSessionSandboxBackend,
     PreparedRuntimeDescriptor,
+    _build_gcsfuse_mount_script,
     _resolve_e2b_launch_ref,
 )
 
@@ -268,7 +268,6 @@ async def _seed_context(
                     provider=StorageBindingProvider.GCS,
                     bucket="customer-bucket",
                     base_prefix="customers/acme",
-                    target_environment=DeploymentEnvironment.DEV,
                     service_account_key_credential_name="GCS_SA_JSON",
                     created_by_user_id=user.id,
                     updated_by_user_id=user.id,
@@ -789,7 +788,6 @@ async def test_mount_storage_binding_writes_key_and_runs_gcsfuse_command(
         provider=StorageBindingProvider.GCS,
         bucket="customer-bucket",
         base_prefix="customers/acme",
-        target_environment=DeploymentEnvironment.DEV,
         service_account_key_credential_name="GCS_SA_JSON",
         created_by_user_id="usr_123",
         updated_by_user_id="usr_123",
@@ -816,7 +814,9 @@ async def test_mount_storage_binding_writes_key_and_runs_gcsfuse_command(
     )
     assert sandbox.commands[0][0][0:2] == ("sh", "-c")
     mount_script = sandbox.commands[0][0][2]
-    assert "sudo -n gcsfuse" in mount_script
+    assert "run_as_root gcsfuse" in mount_script
+    assert 'if [ "$(id -u)" -eq 0 ]; then' in mount_script
+    assert 'sudo -n "$@"' in mount_script
     assert "--only-dir customers/acme/sessions/sess_123" in mount_script
     assert "customer-bucket" in mount_script
     assert "MOUNT_TARGET=/workspace/customer" in mount_script
@@ -825,6 +825,22 @@ async def test_mount_storage_binding_writes_key_and_runs_gcsfuse_command(
         "-c",
         "rm -f /tmp/dari-gcsfuse/stb_123/key.json",
     )
+
+
+def test_build_gcsfuse_mount_script_supports_root_without_sudo() -> None:
+    script = _build_gcsfuse_mount_script(
+        bucket="customer-bucket",
+        only_dir="customers/acme/sessions/sess_123",
+        key_directory="/tmp/dari-gcsfuse/stb_123",
+        key_path="/tmp/dari-gcsfuse/stb_123/key.json",
+        mount_target="/workspace/customer",
+    )
+
+    assert "sudo is required to mount gcsfuse inside the sandbox." not in script
+    assert 'if [ "$(id -u)" -eq 0 ]; then' in script
+    assert 'sudo -n "$@"' in script
+    assert 'run_as_root fusermount -u "$MOUNT_TARGET"' in script
+    assert "run_as_root gcsfuse \\" in script
 
 
 @pytest.mark.asyncio

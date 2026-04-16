@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,7 +17,6 @@ from agent_host.db import (
     lookup_storage_binding_for_principal,
 )
 from agent_host.domain import (
-    DeploymentEnvironment,
     MessageStatus,
     SessionStatus,
     StorageBindingProvider,
@@ -32,6 +32,17 @@ from .errors import (
     StorageBindingNotFoundError,
     StorageBindingValidationError,
 )
+from .storage_bindings import validate_storage_binding_service_account_key_credential
+
+
+class _OrganizationCredentialResolver(Protocol):
+    async def resolve_one(
+        self,
+        organization_id: str,
+        name: str,
+        *,
+        touch_last_used: bool = True,
+    ): ...
 
 
 class SessionService:
@@ -40,9 +51,9 @@ class SessionService:
     def __init__(
         self,
         *,
-        deploy_environment: DeploymentEnvironment | None = None,
+        credential_resolver: _OrganizationCredentialResolver | None = None,
     ) -> None:
-        self._deploy_environment = deploy_environment
+        self._credential_resolver = credential_resolver
 
     async def create_session(
         self,
@@ -146,14 +157,15 @@ class SessionService:
                 raise StorageBindingValidationError(
                     f"Storage binding provider {binding.provider.value!r} is not supported yet."
                 )
-            if self._deploy_environment is None:
+            if self._credential_resolver is None:
                 raise RuntimeError(
-                    "SessionService deploy_environment is not configured."
+                    "SessionService credential_resolver is not configured."
                 )
-            if binding.target_environment != self._deploy_environment:
-                raise StorageBindingValidationError(
-                    "Storage binding target_environment did not match the current deployment environment."
-                )
+            await validate_storage_binding_service_account_key_credential(
+                credential_resolver=self._credential_resolver,
+                organization_id=binding.organization_id,
+                credential_name=binding.service_account_key_credential_name,
+            )
             return binding
         if not lookup.exists:
             raise StorageBindingNotFoundError(

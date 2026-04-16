@@ -11,7 +11,6 @@ from tests.helpers import build_settings, build_test_client
 
 
 def _set_minimal_runtime_env(monkeypatch) -> None:
-    monkeypatch.setenv("DEPLOY_ENVIRONMENT", "dev")
     monkeypatch.setenv("RUNTIME_IMAGE_BUILDER_BACKEND", "memory")
     monkeypatch.setenv("CREDENTIALS_CIPHER_BACKEND", "insecure")
 
@@ -66,7 +65,6 @@ def test_settings_support_json_array_cors_env(monkeypatch) -> None:
 
 def test_settings_normalize_log_level() -> None:
     settings = Settings(
-        deploy_environment="dev",
         log_level="debug",
         runtime_image_builder_backend="memory",
         credentials_cipher_backend="insecure",
@@ -77,7 +75,6 @@ def test_settings_normalize_log_level() -> None:
 
 def test_settings_normalize_public_api_base_url() -> None:
     settings = Settings(
-        deploy_environment="dev",
         runtime_image_builder_backend="memory",
         credentials_cipher_backend="insecure",
         public_api_base_url="https://api.example.com/",
@@ -88,7 +85,6 @@ def test_settings_normalize_public_api_base_url() -> None:
 
 def test_settings_normalize_supabase_url() -> None:
     settings = Settings(
-        deploy_environment="dev",
         runtime_image_builder_backend="memory",
         credentials_cipher_backend="insecure",
         supabase_url="https://project.supabase.co/",
@@ -102,7 +98,6 @@ def test_settings_normalize_supabase_url() -> None:
 def test_settings_reject_unsupported_log_level() -> None:
     with pytest.raises(ValidationError):
         Settings(
-            deploy_environment="dev",
             log_level="TRACE",
             runtime_image_builder_backend="memory",
             credentials_cipher_backend="insecure",
@@ -112,7 +107,6 @@ def test_settings_reject_unsupported_log_level() -> None:
 def test_settings_reject_public_api_base_url_with_path() -> None:
     with pytest.raises(ValidationError):
         Settings(
-            deploy_environment="dev",
             runtime_image_builder_backend="memory",
             credentials_cipher_backend="insecure",
             public_api_base_url="https://api.example.com/v1",
@@ -122,7 +116,6 @@ def test_settings_reject_public_api_base_url_with_path() -> None:
 def test_settings_reject_partial_supabase_configuration() -> None:
     with pytest.raises(ValidationError):
         Settings(
-            deploy_environment="dev",
             runtime_image_builder_backend="memory",
             credentials_cipher_backend="insecure",
             supabase_url="https://project.supabase.co",
@@ -163,7 +156,6 @@ def test_build_settings_is_hermetic_against_ambient_environment(monkeypatch) -> 
 
 def test_settings_default_temporal_task_queue_is_generic() -> None:
     settings = Settings(
-        deploy_environment="dev",
         runtime_image_builder_backend="memory",
         credentials_cipher_backend="insecure",
     )
@@ -174,7 +166,6 @@ def test_settings_default_temporal_task_queue_is_generic() -> None:
 
 def test_settings_allow_temporal_to_be_unconfigured() -> None:
     settings = Settings(
-        deploy_environment="dev",
         runtime_image_builder_backend="memory",
         credentials_cipher_backend="insecure",
     )
@@ -187,7 +178,6 @@ def test_settings_allow_temporal_to_be_unconfigured() -> None:
 
 def test_settings_allow_missing_prepared_runtime_registry_credentials() -> None:
     settings = Settings(
-        deploy_environment="dev",
         runtime_image_builder_backend="cloud_build",
         credentials_cipher_backend="insecure",
         runtime_image_repository_url="us-central1-docker.pkg.dev/test-project/agent-host",
@@ -200,7 +190,6 @@ def test_settings_allow_missing_prepared_runtime_registry_credentials() -> None:
 def test_settings_reject_partial_temporal_configuration() -> None:
     with pytest.raises(ValidationError):
         Settings(
-            deploy_environment="dev",
             runtime_image_builder_backend="memory",
             credentials_cipher_backend="insecure",
             temporal_address="temporal.example:7233",

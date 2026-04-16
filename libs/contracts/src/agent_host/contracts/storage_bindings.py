@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from agent_host.domain import (
-    DeploymentEnvironment,
     StorageBindingProvider,
     normalize_storage_base_prefix,
 )
@@ -23,7 +22,6 @@ class CreateStorageBindingRequest:
     provider: StorageBindingProvider
     bucket: str
     base_prefix: str
-    target_environment: DeploymentEnvironment
     service_account_key_credential_name: str
 
     def __post_init__(self) -> None:
@@ -68,7 +66,6 @@ class StorageBindingSummary:
     provider: StorageBindingProvider
     bucket: str
     base_prefix: str
-    target_environment: DeploymentEnvironment
     service_account_key_credential_name: str
     created_by_user_id: str
     updated_by_user_id: str

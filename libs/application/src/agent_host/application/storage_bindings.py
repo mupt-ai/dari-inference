@@ -40,6 +40,46 @@ class _OrganizationCredentialResolver(Protocol):
     ): ...
 
 
+async def validate_storage_binding_service_account_key_credential(
+    *,
+    credential_resolver: _OrganizationCredentialResolver,
+    organization_id: str,
+    credential_name: str,
+) -> None:
+    """Validate one referenced storage-binding service-account key credential."""
+    try:
+        resolved = await credential_resolver.resolve_one(
+            organization_id,
+            credential_name,
+            touch_last_used=False,
+        )
+    except (OrganizationCredentialNotFoundError, ValueError) as exc:
+        raise StorageBindingValidationError(str(exc)) from exc
+
+    try:
+        parsed = json.loads(resolved.value)
+    except json.JSONDecodeError as exc:
+        raise StorageBindingValidationError(
+            "Storage binding service account key credential must contain valid JSON."
+        ) from exc
+    if not isinstance(parsed, dict):
+        raise StorageBindingValidationError(
+            "Storage binding service account key credential must contain a JSON object."
+        )
+    required_fields = ("client_email", "private_key", "type")
+    missing = [
+        field
+        for field in required_fields
+        if not isinstance(parsed.get(field), str) or not parsed[field].strip()
+    ]
+    if missing:
+        raise StorageBindingValidationError(
+            "Storage binding service account key credential is missing required fields: "
+            + ", ".join(missing)
+            + "."
+        )
+
+
 class StorageBindingService:
     """Store and manage org-scoped customer storage bindings."""
 
@@ -102,7 +142,6 @@ class StorageBindingService:
             provider=request.provider,
             bucket=request.bucket,
             base_prefix=request.base_prefix,
-            target_environment=request.target_environment,
             service_account_key_credential_name=(
                 request.service_account_key_credential_name
             ),
@@ -172,37 +211,11 @@ class StorageBindingService:
         organization_id: str,
         credential_name: str,
     ) -> None:
-        try:
-            resolved = await self._credential_resolver.resolve_one(
-                organization_id,
-                credential_name,
-                touch_last_used=False,
-            )
-        except (OrganizationCredentialNotFoundError, ValueError) as exc:
-            raise StorageBindingValidationError(str(exc)) from exc
-
-        try:
-            parsed = json.loads(resolved.value)
-        except json.JSONDecodeError as exc:
-            raise StorageBindingValidationError(
-                "Storage binding service account key credential must contain valid JSON."
-            ) from exc
-        if not isinstance(parsed, dict):
-            raise StorageBindingValidationError(
-                "Storage binding service account key credential must contain a JSON object."
-            )
-        required_fields = ("client_email", "private_key", "type")
-        missing = [
-            field
-            for field in required_fields
-            if not isinstance(parsed.get(field), str) or not parsed[field].strip()
-        ]
-        if missing:
-            raise StorageBindingValidationError(
-                "Storage binding service account key credential is missing required fields: "
-                + ", ".join(missing)
-                + "."
-            )
+        await validate_storage_binding_service_account_key_credential(
+            credential_resolver=self._credential_resolver,
+            organization_id=organization_id,
+            credential_name=credential_name,
+        )
 
     @staticmethod
     async def _require_admin_membership(
@@ -259,7 +272,6 @@ class StorageBindingService:
             provider=record.provider,
             bucket=record.bucket,
             base_prefix=record.base_prefix,
-            target_environment=record.target_environment,
             service_account_key_credential_name=(
                 record.service_account_key_credential_name
             ),

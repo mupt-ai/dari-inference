@@ -142,7 +142,7 @@ def create_lifespan(settings: Settings):
             credential_resolver=organization_credential_resolver,
         )
         app.state.session_service = SessionService(
-            deploy_environment=settings.deploy_environment,
+            credential_resolver=organization_credential_resolver,
         )
         logger.info(
             "service.startup",
@@ -153,7 +153,6 @@ def create_lifespan(settings: Settings):
                 ),
                 "credentials_cipher_backend": settings.credentials_cipher_backend,
                 "database_backend": settings.database_backend,
-                "deploy_environment": settings.deploy_environment.value,
                 "file_bucket": settings.file_bucket,
                 "file_upload_max_size_bytes": settings.file_upload_max_size_bytes,
                 "reload": settings.reload,

@@ -51,7 +51,6 @@ def test_owner_can_create_list_get_and_delete_storage_bindings() -> None:
                 "provider": "gcs",
                 "bucket": "customer-bucket",
                 "base_prefix": "customers/acme",
-                "target_environment": "dev",
                 "service_account_key_credential_name": "GCS_SA_JSON",
             },
         )
@@ -72,7 +71,6 @@ def test_owner_can_create_list_get_and_delete_storage_bindings() -> None:
     assert created.json()["provider"] == "gcs"
     assert created.json()["bucket"] == "customer-bucket"
     assert created.json()["base_prefix"] == "customers/acme"
-    assert created.json()["target_environment"] == "dev"
     assert created.json()["service_account_key_credential_name"] == "GCS_SA_JSON"
     assert created.json()["deleted_at"] is None
 
@@ -135,7 +133,6 @@ def test_non_admin_members_cannot_manage_storage_bindings() -> None:
                 "provider": "gcs",
                 "bucket": "customer-bucket",
                 "base_prefix": "customers/acme",
-                "target_environment": "dev",
                 "service_account_key_credential_name": "GCS_SA_JSON",
             },
         )
@@ -167,7 +164,6 @@ def test_create_storage_binding_rejects_missing_credential_reference() -> None:
                 "provider": "gcs",
                 "bucket": "customer-bucket",
                 "base_prefix": "customers/acme",
-                "target_environment": "dev",
                 "service_account_key_credential_name": "GCS_SA_JSON",
             },
         )

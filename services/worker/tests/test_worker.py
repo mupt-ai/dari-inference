@@ -21,7 +21,6 @@ def test_build_credential_cipher_creates_kms_client(monkeypatch) -> None:
     monkeypatch.setattr("app.worker.GoogleKmsCredentialCipher", FakeCipher)
 
     settings = Settings(
-        deploy_environment="dev",
         credentials_cipher_backend="kms",
         temporal_address="localhost:7233",
         temporal_namespace="default",

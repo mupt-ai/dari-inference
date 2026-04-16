@@ -23,11 +23,6 @@ def upgrade() -> None:
         ),
         sa.Column("bucket", sa.Text(), nullable=False),
         sa.Column("base_prefix", sa.Text(), nullable=False),
-        sa.Column(
-            "target_environment",
-            sa.Enum("DEV", "PROD", name="deployment_environment", native_enum=False),
-            nullable=False,
-        ),
         sa.Column("service_account_key_credential_name", sa.Text(), nullable=False),
         sa.Column("created_by_user_id", sa.Text(), nullable=False),
         sa.Column("updated_by_user_id", sa.Text(), nullable=False),

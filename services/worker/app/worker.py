@@ -43,7 +43,6 @@ async def main(settings: Settings | None = None) -> None:
     logger.info(
         "session_worker.startup",
         extra={
-            "deploy_environment": resolved_settings.deploy_environment.value,
             "temporal_address": resolved_settings.temporal_address,
             "temporal_namespace": resolved_settings.temporal_namespace,
             "temporal_task_queue": resolved_settings.temporal_task_queue,

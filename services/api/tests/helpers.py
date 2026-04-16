@@ -55,7 +55,6 @@ def build_settings(**overrides: Any) -> Settings:
         "openapi_enabled": False,
         "cors_allow_origins": [],
         "request_id_header": "X-Request-Id",
-        "deploy_environment": "dev",
         "database_backend": "sqlite_memory",
         "temporal_client_backend": "in_memory",
         "allow_test_api_keys": True,

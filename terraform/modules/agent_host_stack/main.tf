@@ -477,11 +477,6 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       env {
-        name  = "DEPLOY_ENVIRONMENT"
-        value = var.environment
-      }
-
-      env {
         name  = "RUNTIME_IMAGE_REPOSITORY_URL"
         value = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.main.repository_id}"
       }
@@ -792,11 +787,6 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       env {
         name  = "SOURCE_SNAPSHOT_BUCKET"
         value = google_storage_bucket.app_data.name
-      }
-
-      env {
-        name  = "DEPLOY_ENVIRONMENT"
-        value = var.environment
       }
 
       env {

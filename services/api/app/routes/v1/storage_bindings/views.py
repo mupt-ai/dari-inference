@@ -79,7 +79,6 @@ async def create_storage_binding(
                 provider=payload.provider,
                 bucket=payload.bucket,
                 base_prefix=payload.base_prefix,
-                target_environment=payload.target_environment,
                 service_account_key_credential_name=(
                     payload.service_account_key_credential_name
                 ),
@@ -159,7 +158,6 @@ def _build_response(storage_binding) -> StorageBindingResponseBody:
         provider=storage_binding.provider,
         bucket=storage_binding.bucket,
         base_prefix=storage_binding.base_prefix,
-        target_environment=storage_binding.target_environment,
         service_account_key_credential_name=(
             storage_binding.service_account_key_credential_name
         ),

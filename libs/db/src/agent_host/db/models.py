@@ -25,7 +25,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from agent_host.domain import (
     ArchiveFormat,
-    DeploymentEnvironment,
     ExecutionBackendProvider,
     ExecutionBackendStatus,
     MessageStatus,
@@ -476,14 +475,6 @@ class StorageBinding(Base):
     )
     bucket: Mapped[str] = mapped_column(Text, nullable=False)
     base_prefix: Mapped[str] = mapped_column(Text, nullable=False)
-    target_environment: Mapped[DeploymentEnvironment] = mapped_column(
-        SQLEnum(
-            DeploymentEnvironment,
-            name="deployment_environment",
-            native_enum=False,
-        ),
-        nullable=False,
-    )
     service_account_key_credential_name: Mapped[str] = mapped_column(
         Text,
         nullable=False,

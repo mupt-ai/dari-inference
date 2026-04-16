@@ -93,7 +93,6 @@ curl -X POST https://api.dari.dev/v1/organizations/org_123/storage-bindings \
     "provider": "gcs",
     "bucket": "customer-bucket",
     "base_prefix": "dari/acme-prod",
-    "target_environment": "prod",
     "service_account_key_credential_name": "GCS_SA_JSON"
   }'
 ```
@@ -118,7 +117,6 @@ For each bound session, Dari derives one session prefix under the base prefix an
 ## Notes
 
 - Keep `dev` and `prod` in separate prefixes and separate bindings.
-- The binding `target_environment` must match the current Dari environment.
 - Rotate the GCP service account key on your normal schedule and update the org credential when you rotate it.
 - This path is intentionally narrow: use a service account that can only access the specific bucket scope you want mounted.
 

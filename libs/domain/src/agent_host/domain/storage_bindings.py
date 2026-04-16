@@ -5,13 +5,6 @@ from __future__ import annotations
 from enum import StrEnum
 
 
-class DeploymentEnvironment(StrEnum):
-    """Deployment environments supported by the hosted platform."""
-
-    DEV = "dev"
-    PROD = "prod"
-
-
 class StorageBindingProvider(StrEnum):
     """Supported customer storage binding providers."""
 

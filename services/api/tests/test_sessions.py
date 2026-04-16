@@ -145,7 +145,6 @@ def test_create_session_accepts_storage_binding_id() -> None:
                 "provider": "gcs",
                 "bucket": "customer-bucket",
                 "base_prefix": "customers/acme",
-                "target_environment": "dev",
                 "service_account_key_credential_name": "GCS_SA_JSON",
             },
         )
@@ -193,12 +192,10 @@ def test_create_session_accepts_storage_binding_id() -> None:
     assert fetched.json()["storage_binding_id"] == binding.json()["id"]
 
 
-def test_create_session_rejects_storage_binding_for_different_deploy_environment() -> (
-    None
-):
+def test_create_session_rejects_storage_binding_with_invalidated_credential() -> None:
     archive_bytes = build_archive_bytes()
 
-    with build_test_client(deploy_environment="prod") as client:
+    with build_test_client() as client:
         user_token = install_test_supabase_user(
             client.app,
             token="header.owner.payload",
@@ -221,11 +218,16 @@ def test_create_session_rejects_storage_binding_for_different_deploy_environment
                 "provider": "gcs",
                 "bucket": "customer-bucket",
                 "base_prefix": "customers/acme",
-                "target_environment": "dev",
                 "service_account_key_credential_name": "GCS_SA_JSON",
             },
         )
         assert binding.status_code == 201
+        invalidated = client.put(
+            f"/v1/organizations/{organization_id}/credentials/GCS_SA_JSON",
+            headers=_auth_headers(user_token),
+            json={"value": "not-json"},
+        )
+        assert invalidated.status_code == 200
         managed_key = client.post(
             f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
             headers=_auth_headers(user_token),
@@ -260,4 +262,7 @@ def test_create_session_rejects_storage_binding_for_different_deploy_environment
         )
 
     assert session_created.status_code == 400
-    assert "target_environment did not match" in session_created.json()["detail"]
+    assert (
+        "Storage binding service account key credential must contain valid JSON."
+        in session_created.json()["detail"]
+    )
