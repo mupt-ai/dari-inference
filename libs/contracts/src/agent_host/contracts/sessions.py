@@ -15,6 +15,7 @@ class SessionResponse:
     id: str
     agent_id: str
     version_id: str
+    storage_binding_id: str | None
     status: SessionStatus
     last_message_id: str | None
     last_message_status: MessageStatus | None

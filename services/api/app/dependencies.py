@@ -19,6 +19,7 @@ from agent_host.application import (
     OrganizationCredentialService,
     OrganizationService,
     SessionService,
+    StorageBindingService,
     SourceSnapshotService,
 )
 from agent_host.execution import SourceSnapshotObjectStore
@@ -134,6 +135,14 @@ def get_execution_backend_service(request: Request) -> ExecutionBackendService:
     service = getattr(request.app.state, "execution_backend_service", None)
     if service is None:
         raise RuntimeError("Execution backend service is not configured.")
+    return service
+
+
+def get_storage_binding_service(request: Request) -> StorageBindingService:
+    """Return the shared storage binding application service."""
+    service = getattr(request.app.state, "storage_binding_service", None)
+    if service is None:
+        raise RuntimeError("Storage binding service is not configured.")
     return service
 
 
