@@ -9,14 +9,8 @@ from .runtime import (
     RuntimeSandboxProvider,
     SandboxCommandResult,
 )
-from .e2b import (
-    E2BRuntimeSandbox,
-    E2BRuntimeSandboxProvider,
-    build_default_e2b_lifecycle,
-)
 
 _SESSION_EXPORTS = {
-    "E2BSessionSandboxBackend",
     "LocalSessionSandboxBackend",
     "PreparedRuntimeDescriptor",
     "SessionSandboxAcquireResult",
@@ -26,12 +20,24 @@ _SESSION_EXPORTS = {
     "SessionSandboxProvisionRequest",
 }
 
+_E2B_EXPORTS = {
+    "E2BRuntimeSandbox": "sandbox",
+    "E2BRuntimeSandboxProvider": "sandbox",
+    "build_default_e2b_lifecycle": "sandbox",
+    "E2BSessionSandboxBackend": "session_backend",
+}
+
 
 def __getattr__(name: str):
     if name in _SESSION_EXPORTS:
         from . import sessions
 
         return getattr(sessions, name)
+    if name in _E2B_EXPORTS:
+        from importlib import import_module
+
+        module = import_module(f"..e2b.{_E2B_EXPORTS[name]}", __name__)
+        return getattr(module, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

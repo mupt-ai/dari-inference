@@ -18,12 +18,12 @@ from agent_host.execution import (
     ResolvedE2BExecutionBackendConfig,
     ResolvedExecutionBackend,
 )
-from agent_host.execution.backends import control_plane as control_plane_module
+from agent_host.execution.e2b import control_plane as e2b_control_plane_module
 from agent_host.execution.sandboxes import (
     E2BRuntimeSandbox,
     build_default_e2b_lifecycle,
 )
-from agent_host.execution.sandboxes import e2b as e2b_sandbox_module
+from agent_host.execution.e2b import sandbox as e2b_sandbox_module
 
 
 @pytest.mark.asyncio
@@ -218,7 +218,7 @@ async def test_default_execution_backend_control_plane_allows_missing_template(
 
             return FakePaginator()
 
-    monkeypatch.setattr(control_plane_module, "Sandbox", FakeSandbox)
+    monkeypatch.setattr(e2b_control_plane_module, "Sandbox", FakeSandbox)
 
     class FakeCredentialResolver:
         async def resolve_one(

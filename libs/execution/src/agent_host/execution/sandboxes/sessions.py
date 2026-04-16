@@ -35,14 +35,10 @@ from agent_host.domain import (
 )
 
 from ..backends.control_plane import ExecutionBackendResolver, ResolvedExecutionBackend
-from ..execution_backend_runtime_configs import ResolvedE2BExecutionBackendConfig
+from ..e2b.runtime_config import ResolvedE2BExecutionBackendConfig
 from ..organization_credentials import OrganizationCredentialResolver
-from ..runtime.prepared import (
-    extract_manifest_sandbox_prepared_runtime_metadata,
-    resolve_prepared_runtime_launch_ref,
-)
+from ..runtime.prepared import extract_manifest_sandbox_prepared_runtime_metadata
 from ..storage.object_store import ObjectStore
-from .e2b import E2BRuntimeSandboxProvider
 from .runtime import LocalRuntimeSandboxProvider, RuntimeSandbox
 
 _SESSION_BUNDLE_ARCHIVE = PurePosixPath(".dari") / "source-bundle.tar.gz"
@@ -136,80 +132,6 @@ class LocalSessionSandboxBackend:
         del execution_backend
         sandbox_id = _require_provider_handle_sandbox_id(provider_handle_json)
         return await self._provider.connect_sandbox(
-            sandbox_id=sandbox_id,
-            timeout_seconds=timeout_seconds,
-        )
-
-    def build_provider_handle(self, sandbox: RuntimeSandbox) -> dict[str, Any]:
-        return {
-            "sandbox_id": sandbox.sandbox_id,
-            "backend_name": sandbox.backend_name,
-        }
-
-
-class E2BSessionSandboxBackend:
-    """E2B-backed session sandbox backend using prepared templates when present."""
-
-    def __init__(self, *, fallback_template: str | None = None) -> None:
-        self._fallback_template = fallback_template
-
-    async def provision_sandbox(
-        self,
-        request: SessionSandboxProvisionRequest,
-    ) -> RuntimeSandbox:
-        if request.execution_backend.provider is not ExecutionBackendProvider.E2B:
-            raise RuntimeError(
-                f"Unsupported execution backend provider {request.execution_backend.provider.value!r}."
-            )
-        if not isinstance(
-            request.execution_backend.config,
-            ResolvedE2BExecutionBackendConfig,
-        ):
-            raise RuntimeError(
-                "Resolved execution backend config did not match provider 'e2b'."
-            )
-
-        template = _resolve_e2b_launch_ref(
-            prepared_runtime=request.prepared_runtime,
-            fallback_template=self._fallback_template,
-        )
-        provider = E2BRuntimeSandboxProvider(
-            template=template,
-            api_key=request.execution_backend.config.api_key,
-        )
-        return await provider.create_sandbox(
-            session_id=request.session_id,
-            message_id=request.message_id,
-            attempt=request.attempt,
-            envs=request.runtime_environment,
-            metadata=request.metadata,
-            timeout_seconds=request.timeout_seconds,
-        )
-
-    async def connect_sandbox(
-        self,
-        *,
-        execution_backend: ResolvedExecutionBackend,
-        provider_handle_json: dict[str, Any],
-        timeout_seconds: int,
-    ) -> RuntimeSandbox:
-        if execution_backend.provider is not ExecutionBackendProvider.E2B:
-            raise RuntimeError(
-                f"Unsupported execution backend provider {execution_backend.provider.value!r}."
-            )
-        if not isinstance(
-            execution_backend.config,
-            ResolvedE2BExecutionBackendConfig,
-        ):
-            raise RuntimeError(
-                "Resolved execution backend config did not match provider 'e2b'."
-            )
-
-        sandbox_id = _require_provider_handle_sandbox_id(provider_handle_json)
-        provider = E2BRuntimeSandboxProvider(
-            api_key=execution_backend.config.api_key,
-        )
-        return await provider.connect_sandbox(
             sandbox_id=sandbox_id,
             timeout_seconds=timeout_seconds,
         )
@@ -1019,30 +941,6 @@ class _LoadedSessionSandboxContext:
     provider_handle_json: dict[str, Any] | None
     source_bundle_sha256: str | None
     source_bundle_bucket: str
-
-
-def _resolve_e2b_launch_ref(
-    *,
-    prepared_runtime: PreparedRuntimeDescriptor | None,
-    fallback_template: str | None,
-) -> str | None:
-    if prepared_runtime is not None:
-        if prepared_runtime.execution_backend_id is None:
-            if prepared_runtime.template_id is None:
-                raise RuntimeError(
-                    "Manifest sandbox prepared runtime metadata did not contain template_id."
-                )
-            return prepared_runtime.template_id
-        if prepared_runtime.prepared_ref is None:
-            raise RuntimeError(
-                "Prepared runtime descriptor did not contain prepared_ref."
-            )
-        return resolve_prepared_runtime_launch_ref(
-            provider=prepared_runtime.provider,
-            prepared_ref=prepared_runtime.prepared_ref,
-            metadata_json=prepared_runtime.metadata_json,
-        )
-    return fallback_template
 
 
 def _require_provider_handle_sandbox_id(provider_handle_json: dict[str, Any]) -> str:

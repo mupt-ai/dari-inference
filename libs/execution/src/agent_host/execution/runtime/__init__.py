@@ -26,7 +26,6 @@ from .managed import (
     parse_managed_runtime_config,
 )
 from .prepared import (
-    E2BPreparedRuntimeBuilder,
     InMemoryPreparedRuntimeBuilder,
     PreparedRuntimeBuildFailure,
     PreparedRuntimeBuildPlatformError,
@@ -44,7 +43,6 @@ from .prepared import (
 __all__ = [
     "CloudBuildRuntimeImageBuilder",
     "DEFAULT_MANAGED_BUILTIN_TOOLS",
-    "E2BPreparedRuntimeBuilder",
     "GoogleKmsCredentialCipher",
     "InMemoryPreparedRuntimeBuilder",
     "InMemoryRuntimeImageBuilder",

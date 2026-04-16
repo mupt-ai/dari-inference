@@ -13,9 +13,9 @@ from agent_host.execution.backends import ResolvedExecutionBackend
 from agent_host.execution.execution_backend_runtime_configs import (
     ResolvedE2BExecutionBackendConfig,
 )
-from agent_host.execution.runtime import prepared as prepared_runtime_module
+from agent_host.execution.e2b import E2BPreparedRuntimeBuilder
+from agent_host.execution.e2b import prepared_runtime as prepared_runtime_module
 from agent_host.execution.runtime import (
-    E2BPreparedRuntimeBuilder,
     PreparedRuntimeBuildPlatformError,
     PreparedRuntimeBuildRequest,
     PreparedRuntimeBuildResult,

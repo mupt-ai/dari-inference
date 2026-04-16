@@ -10,7 +10,7 @@ from contextlib import suppress
 from e2b import Sandbox
 from e2b.sandbox.commands.command_handle import CommandExitException
 
-from .runtime import (
+from ..sandboxes.runtime import (
     BUNDLE_ROOT,
     WORKSPACE_ROOT,
     RuntimeSandbox,

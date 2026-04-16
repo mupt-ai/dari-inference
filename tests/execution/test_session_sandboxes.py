@@ -50,12 +50,15 @@ from agent_host.execution.backends import ResolvedExecutionBackend
 from agent_host.execution.execution_backend_runtime_configs import (
     ResolvedE2BExecutionBackendConfig,
 )
-import agent_host.execution.sandboxes.sessions as session_sandboxes_module
-from agent_host.execution.sandboxes.sessions import (
+import agent_host.execution.e2b.session_backend as e2b_session_backend_module
+from agent_host.execution.e2b.session_backend import (
     E2BSessionSandboxBackend,
-    PreparedRuntimeDescriptor,
-    _build_gcsfuse_mount_script,
     _resolve_e2b_launch_ref,
+)
+from agent_host.execution.sandboxes.sessions import (
+    PreparedRuntimeDescriptor,
+    SessionSandboxProvisionRequest,
+    _build_gcsfuse_mount_script,
 )
 
 
@@ -1112,14 +1115,14 @@ async def test_e2b_session_sandbox_backend_uses_build_qualified_launch_ref(
             )
 
     monkeypatch.setattr(
-        session_sandboxes_module,
+        e2b_session_backend_module,
         "E2BRuntimeSandboxProvider",
         FakeProvider,
     )
 
     backend = E2BSessionSandboxBackend(fallback_template="fallback-template")
     sandbox = await backend.provision_sandbox(
-        session_sandboxes_module.SessionSandboxProvisionRequest(
+        SessionSandboxProvisionRequest(
             session_id="sess_123",
             message_id="msg_123",
             attempt=1,

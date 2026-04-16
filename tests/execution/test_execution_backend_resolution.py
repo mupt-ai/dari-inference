@@ -37,7 +37,7 @@ from agent_host.execution import (
     OrganizationCredentialResolver,
     ResolvedE2BExecutionBackendConfig,
 )
-from agent_host.execution.backends import control_plane as control_plane_module
+from agent_host.execution.e2b import control_plane as e2b_control_plane_module
 
 
 async def _build_session_factory() -> tuple[
@@ -194,7 +194,7 @@ async def test_default_execution_backend_control_plane_validates_reference_witho
 
             return FakePaginator()
 
-    monkeypatch.setattr(control_plane_module, "Sandbox", FakeSandbox)
+    monkeypatch.setattr(e2b_control_plane_module, "Sandbox", FakeSandbox)
 
     credential_resolver = OrganizationCredentialResolver(
         session_factory,
@@ -242,7 +242,7 @@ async def test_default_execution_backend_control_plane_maps_provider_auth_failur
 
             return FakePaginator()
 
-    monkeypatch.setattr(control_plane_module, "Sandbox", FakeSandbox)
+    monkeypatch.setattr(e2b_control_plane_module, "Sandbox", FakeSandbox)
 
     control_plane = DefaultExecutionBackendControlPlane(
         credential_resolver=OrganizationCredentialResolver(

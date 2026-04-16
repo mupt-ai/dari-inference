@@ -2,20 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
-
-@dataclass(frozen=True, slots=True)
-class ResolvedE2BExecutionBackendConfig:
-    """Runtime-only E2B config with decrypted provider auth."""
-
-    api_key: str
-
-    def __post_init__(self) -> None:
-        if not self.api_key:
-            raise ValueError(
-                "Resolved E2B execution backend api_key must be non-empty."
-            )
-
+from .e2b.runtime_config import ResolvedE2BExecutionBackendConfig
 
 ResolvedExecutionBackendConfig = ResolvedE2BExecutionBackendConfig
+
+__all__ = [
+    "ResolvedE2BExecutionBackendConfig",
+    "ResolvedExecutionBackendConfig",
+]
