@@ -272,7 +272,7 @@ def create_ready_source_snapshot(
     assert reserve.status_code == 201
     reserved_payload = reserve.json()
 
-    store = client.app.state.source_snapshot_object_store
+    store = client.app.state.object_store
     assert isinstance(store, InMemorySourceSnapshotObjectStore)
     asyncio.run(store.upload_bytes(reserved_payload["upload_url"], archive_bytes))
 

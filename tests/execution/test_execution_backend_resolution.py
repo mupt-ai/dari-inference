@@ -3,10 +3,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 import hashlib
 import json
-import sys
-from types import SimpleNamespace
 
 import pytest
+from e2b import exceptions as e2b_exceptions
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -38,6 +37,7 @@ from agent_host.execution import (
     OrganizationCredentialResolver,
     ResolvedE2BExecutionBackendConfig,
 )
+from agent_host.execution.backends import control_plane as control_plane_module
 
 
 async def _build_session_factory() -> tuple[
@@ -194,7 +194,7 @@ async def test_default_execution_backend_control_plane_validates_reference_witho
 
             return FakePaginator()
 
-    monkeypatch.setitem(sys.modules, "e2b", SimpleNamespace(Sandbox=FakeSandbox))
+    monkeypatch.setattr(control_plane_module, "Sandbox", FakeSandbox)
 
     credential_resolver = OrganizationCredentialResolver(
         session_factory,
@@ -238,13 +238,11 @@ async def test_default_execution_backend_control_plane_maps_provider_auth_failur
         def list(cls, *args, **kwargs):  # noqa: ANN002, ANN003
             class FakePaginator:
                 def next_items(self_nonlocal):  # noqa: ANN001
-                    from e2b.exceptions import AuthenticationException
-
-                    raise AuthenticationException("401: Unauthorized")
+                    raise e2b_exceptions.AuthenticationException("401: Unauthorized")
 
             return FakePaginator()
 
-    monkeypatch.setitem(sys.modules, "e2b", SimpleNamespace(Sandbox=FakeSandbox))
+    monkeypatch.setattr(control_plane_module, "Sandbox", FakeSandbox)
 
     control_plane = DefaultExecutionBackendControlPlane(
         credential_resolver=OrganizationCredentialResolver(

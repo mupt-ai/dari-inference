@@ -38,7 +38,7 @@ def _create_ready_source_snapshot(
     assert created.status_code == 201
     created_payload = created.json()
 
-    store = app.state.source_snapshot_object_store
+    store = app.state.object_store
     assert isinstance(store, InMemorySourceSnapshotObjectStore)
     asyncio.run(store.upload_bytes(created_payload["upload_url"], archive_bytes))
 
@@ -88,7 +88,7 @@ def test_finalize_source_snapshot_marks_uploaded_bundle_ready() -> None:
         assert created.status_code == 201
         created_payload = created.json()
 
-        store = app.state.source_snapshot_object_store
+        store = app.state.object_store
         assert isinstance(store, InMemorySourceSnapshotObjectStore)
         asyncio.run(store.upload_bytes(created_payload["upload_url"], archive_bytes))
 
@@ -142,7 +142,7 @@ def test_finalize_source_snapshot_reports_checksum_mismatch() -> None:
         assert created.status_code == 201
         created_payload = created.json()
 
-        store = app.state.source_snapshot_object_store
+        store = app.state.object_store
         assert isinstance(store, InMemorySourceSnapshotObjectStore)
         asyncio.run(store.upload_bytes(created_payload["upload_url"], b"654321"))
 
@@ -175,7 +175,7 @@ def test_delete_source_snapshot_removes_unreferenced_ready_snapshot() -> None:
             headers={"Authorization": "Bearer test-api-key"},
         )
 
-        store = app.state.source_snapshot_object_store
+        store = app.state.object_store
         assert isinstance(store, InMemorySourceSnapshotObjectStore)
         snapshot = asyncio.run(
             _load_source_snapshot(app, created_payload["source_snapshot_id"])
@@ -215,7 +215,7 @@ def test_delete_source_snapshot_rejects_referenced_ready_snapshot() -> None:
             headers={"Authorization": "Bearer test-api-key"},
         )
 
-        store = app.state.source_snapshot_object_store
+        store = app.state.object_store
         assert isinstance(store, InMemorySourceSnapshotObjectStore)
         snapshot = asyncio.run(
             _load_source_snapshot(app, created_payload["source_snapshot_id"])

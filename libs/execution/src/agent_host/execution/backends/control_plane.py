@@ -7,6 +7,7 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from e2b import Sandbox, exceptions as e2b_exceptions
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.application import (
@@ -230,21 +231,21 @@ async def _resolve_runtime_execution_backend_config(
 
 def _classify_e2b_validation_exception(exc: Exception) -> Exception:
     status_code = _extract_status_code(exc)
-    try:
-        from e2b.exceptions import (
-            AuthenticationException,
-            RateLimitException,
-            TimeoutException,
-        )
-    except Exception:  # pragma: no cover - import failure is not expected in prod
-        AuthenticationException = RateLimitException = TimeoutException = ()  # type: ignore[assignment]
-
-    if isinstance(exc, AuthenticationException) or status_code in {401, 403}:
+    if isinstance(exc, e2b_exceptions.AuthenticationException) or status_code in {
+        401,
+        403,
+    }:
         return ExecutionBackendValidationError(
             "E2B rejected the referenced credential."
         )
     if (
-        isinstance(exc, (RateLimitException, TimeoutException))
+        isinstance(
+            exc,
+            (
+                e2b_exceptions.RateLimitException,
+                e2b_exceptions.TimeoutException,
+            ),
+        )
         or status_code == 429
         or (status_code is not None and status_code >= 500)
     ):
@@ -257,8 +258,6 @@ def _classify_e2b_validation_exception(exc: Exception) -> Exception:
 
 
 def _validate_e2b_api_key(api_key: str) -> None:
-    from e2b import Sandbox
-
     Sandbox.list(limit=1, api_key=api_key).next_items()
 
 

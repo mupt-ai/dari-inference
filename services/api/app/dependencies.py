@@ -87,9 +87,9 @@ async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
 
 def get_source_snapshot_object_store(request: Request) -> SourceSnapshotObjectStore:
     """Return the configured source snapshot object store."""
-    object_store = getattr(request.app.state, "source_snapshot_object_store", None)
+    object_store = getattr(request.app.state, "object_store", None)
     if object_store is None:
-        raise RuntimeError("Source snapshot object store is not configured.")
+        raise RuntimeError("Object store is not configured.")
     return object_store
 
 

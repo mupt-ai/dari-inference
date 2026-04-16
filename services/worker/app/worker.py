@@ -3,30 +3,13 @@
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
 
 from temporalio.worker import Worker
 
-from agent_host.application import MessageService, SessionExecutionService
-from agent_host.db import build_async_engine, build_async_session_factory
-from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import (
-    E2BSessionSandboxBackend,
-    ExecutionBackendResolver,
-    GcsObjectStore,
-    GoogleKmsCredentialCipher,
-    InMemoryObjectStore,
-    InsecureTestCredentialCipher,
-    LocalSessionSandboxBackend,
-    OrganizationCredentialResolver,
-    PiOpenAIResponsesExecutor,
-    PiToolSandboxExecutor,
-    SessionSandboxBackendRegistry,
-    SessionSandboxManager,
-    SessionRuntimeEnvironmentResolver,
     connect_temporal_client,
 )
-from app.activities import SessionWorkflowActivities
+from app.bootstrap import build_worker_dependencies
 from app.health import start_health_server
 from app.settings import Settings, get_settings
 from app.workflow import SessionWorkflow
@@ -62,64 +45,7 @@ async def main(settings: Settings | None = None) -> None:
         },
     )
 
-    engine = build_async_engine()
-    session_factory = build_async_session_factory(engine)
-    credential_cipher = _build_credential_cipher(resolved_settings)
-    organization_credential_resolver = OrganizationCredentialResolver(
-        session_factory,
-        cipher=credential_cipher,
-    )
-    runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
-        session_factory,
-        credential_resolver=organization_credential_resolver,
-    )
-    object_store = _build_object_store(resolved_settings)
-    execution_service = SessionExecutionService(
-        session_factory,
-        message_service=MessageService(),
-        object_store=object_store,
-    )
-    backend_resolver = ExecutionBackendResolver(
-        session_factory,
-        cipher=credential_cipher,
-        credential_resolver=organization_credential_resolver,
-    )
-    session_sandbox_manager = SessionSandboxManager(
-        session_factory,
-        object_store=object_store,
-        source_snapshot_bucket=resolved_settings.source_snapshot_bucket,
-        backend_resolver=backend_resolver,
-        credential_resolver=organization_credential_resolver,
-        backend_registry=SessionSandboxBackendRegistry(
-            {
-                ExecutionBackendProvider.E2B: (
-                    LocalSessionSandboxBackend()
-                    if resolved_settings.session_sandbox_backend == "local"
-                    else E2BSessionSandboxBackend(
-                        fallback_template=resolved_settings.e2b_template
-                    )
-                )
-            }
-        ),
-        sandbox_timeout_seconds=resolved_settings.sandbox_timeout_seconds,
-    )
-    pi_openai_responses_executor = PiOpenAIResponsesExecutor(
-        object_store=object_store,
-        runtime_environment_resolver=runtime_environment_resolver,
-        timeout_seconds=resolved_settings.pi_runner_timeout_seconds,
-    )
-    pi_tool_sandbox_executor = PiToolSandboxExecutor(
-        session_sandbox_manager=session_sandbox_manager,
-        runtime_environment_resolver=runtime_environment_resolver,
-        command_timeout_seconds=resolved_settings.sandbox_timeout_seconds,
-    )
-    activities = SessionWorkflowActivities(
-        session_factory=session_factory,
-        execution_service=execution_service,
-        pi_openai_responses_executor=pi_openai_responses_executor,
-        pi_tool_sandbox_executor=pi_tool_sandbox_executor,
-        session_sandbox_manager=session_sandbox_manager,
-    )
+    dependencies = build_worker_dependencies(resolved_settings)
     client = await connect_temporal_client(
         address=resolved_settings.temporal_address,
         namespace=resolved_settings.temporal_namespace,
@@ -129,43 +55,19 @@ async def main(settings: Settings | None = None) -> None:
         client,
         task_queue=resolved_settings.temporal_task_queue,
         activities=[
-            activities.claim_next_queued_message,
-            activities.prepare_session_execution,
-            activities.provision_session_sandbox,
-            activities.persist_pi_kernel_progress,
-            activities.run_pi_provider_call,
-            activities.run_pi_tool_call,
-            activities.run_pi_compaction,
-            activities.suspend_session_sandbox_if_present,
-            activities.complete_processed_message,
+            dependencies.activities.claim_next_queued_message,
+            dependencies.activities.prepare_session_execution,
+            dependencies.activities.provision_session_sandbox,
+            dependencies.activities.persist_pi_kernel_progress,
+            dependencies.activities.run_pi_provider_call,
+            dependencies.activities.run_pi_tool_call,
+            dependencies.activities.run_pi_compaction,
+            dependencies.activities.suspend_session_sandbox_if_present,
+            dependencies.activities.complete_processed_message,
         ],
         workflows=[SessionWorkflow],
     )
     try:
         await worker.run()
     finally:
-        await engine.dispose()
-
-
-def _build_credential_cipher(settings: Settings):
-    if settings.credentials_cipher_backend == "insecure":
-        return InsecureTestCredentialCipher()
-    if settings.credentials_kms_key_name is None:
-        raise RuntimeError("CREDENTIALS_KMS_KEY_NAME is not configured.")
-    from google.cloud import kms
-
-    return GoogleKmsCredentialCipher(
-        settings.credentials_kms_key_name,
-        client=kms.KeyManagementServiceClient(),
-    )
-
-
-def _build_object_store(settings: Settings):
-    if settings.source_snapshot_store_backend == "memory":
-        return InMemoryObjectStore()
-    from google.cloud import storage
-
-    return GcsObjectStore(
-        client=storage.Client(),
-        upload_url_ttl=timedelta(minutes=15),
-    )
+        await dependencies.engine.dispose()
