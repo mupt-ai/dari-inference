@@ -99,6 +99,8 @@ class PreparedSessionExecution:
             version_id=self.version_id,
             execution_backend_id=self.execution_backend_id,
             session_sandbox_id=self.session_sandbox_id,
+            projected_skills_archive_base64=self.projected_skills_archive_base64,
+            projected_skills_root=self.projected_skills_root,
         )
 
     def with_session_sandbox_id(
@@ -159,6 +161,8 @@ class PiToolExecutionContext:
     version_id: str
     execution_backend_id: str | None
     session_sandbox_id: str | None = None
+    projected_skills_archive_base64: str | None = None
+    projected_skills_root: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

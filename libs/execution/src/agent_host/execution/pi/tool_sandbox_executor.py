@@ -51,7 +51,7 @@ class PiToolSandboxExecutor:
             )
             projected_result = await self._maybe_run_projected_skill_tool(
                 request=request,
-                prepared=prepared_execution,
+                tool_context=resolved_tool_context,
             )
             if projected_result is not None:
                 return PiCompletedToolCall(
@@ -91,12 +91,12 @@ class PiToolSandboxExecutor:
         self,
         *,
         request: PiToolExecutionRequest,
-        prepared: PreparedSessionExecution | None,
+        tool_context: PiToolExecutionContext,
     ) -> dict | None:
-        if prepared is None or not isinstance(request.args, dict):
+        if not isinstance(request.args, dict):
             return None
-        projected_root = prepared.projected_skills_root
-        projected_archive = prepared.projected_skills_archive_base64
+        projected_root = tool_context.projected_skills_root
+        projected_archive = tool_context.projected_skills_archive_base64
         if not projected_root or not projected_archive:
             return None
 

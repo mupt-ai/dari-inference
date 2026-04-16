@@ -752,7 +752,7 @@ async def test_run_pi_tool_call_delegates_to_tool_executor(
 
     assert fake_executor.calls == [
         (
-            prepared,
+            prepared.as_tool_execution_context(),
             request,
         )
     ]
@@ -800,6 +800,8 @@ async def test_run_pi_tool_call_accepts_legacy_serialized_prepared_payload(
                 version_id="ver_123",
                 execution_backend_id="execb_123",
                 session_sandbox_id="ssbx_123",
+                projected_skills_archive_base64=None,
+                projected_skills_root=None,
             ),
             request,
         )

@@ -354,7 +354,7 @@ class SessionWorkflow:
             )
         completed = await workflow.execute_activity(
             RUN_PI_TOOL_CALL_ACTIVITY_NAME,
-            args=[prepared, requests[0]],
+            args=[prepared.as_tool_execution_context(), requests[0]],
             result_type=PiCompletedToolCall,
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
             retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,

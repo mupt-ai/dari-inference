@@ -35,6 +35,7 @@ TOP_LEVEL_FIELDS = {
     "sandbox",
     "llm",
     "tools",
+    "skills",
     "secrets",
     "env",
 }

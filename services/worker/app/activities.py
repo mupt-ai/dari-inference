@@ -141,11 +141,6 @@ class SessionWorkflowActivities:
         request: PiToolExecutionRequest,
     ) -> PiCompletedToolCall:
         """Execute one prepared PI tool call against the session sandbox."""
-        if isinstance(tool_context, PreparedSessionExecution):
-            return await self._pi_tool_sandbox_executor.execute_tool_call(
-                prepared=tool_context,
-                request=request,
-            )
         resolved_tool_context = _coerce_tool_execution_context(tool_context)
         return await self._pi_tool_sandbox_executor.execute_tool_call(
             tool_context=resolved_tool_context,
@@ -198,6 +193,10 @@ def _coerce_tool_execution_context(
             version_id=_require_string(payload, "version_id"),
             execution_backend_id=_optional_string(payload, "execution_backend_id"),
             session_sandbox_id=_optional_string(payload, "session_sandbox_id"),
+            projected_skills_archive_base64=_optional_string(
+                payload, "projected_skills_archive_base64"
+            ),
+            projected_skills_root=_optional_string(payload, "projected_skills_root"),
         )
     raise RuntimeError("Unexpected PI tool execution context payload.")
 

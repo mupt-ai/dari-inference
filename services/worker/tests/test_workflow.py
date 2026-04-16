@@ -370,7 +370,7 @@ async def test_session_workflow_retains_prepared_tool_calls_across_kernel_steps(
                 return after_first_tool
             return completed
         if name == RUN_PI_TOOL_CALL_ACTIVITY_NAME:
-            assert kwargs["args"][0] == provisioned
+            assert kwargs["args"][0] == provisioned.as_tool_execution_context()
             _assert_retry_policy(
                 kwargs["retry_policy"],
                 workflow_module.SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,

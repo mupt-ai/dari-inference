@@ -446,7 +446,7 @@ async def test_pi_tool_sandbox_executor_reads_projected_skill_files_without_sand
 
     try:
         result = await executor.execute_tool_call(
-            prepared=prepared,
+            tool_context=prepared.as_tool_execution_context(),
             request=PiToolExecutionRequest(
                 tool_call_id="tool_projected_read",
                 tool_name="read",
