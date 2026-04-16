@@ -45,8 +45,6 @@ from app.temporal import build_in_memory_session_signal_handler, create_temporal
 
 @dataclass(slots=True)
 class ApiDependencies:
-    """Resolved API dependencies attached to FastAPI app state."""
-
     engine: AsyncEngine
     session_factory: async_sessionmaker[AsyncSession]
     temporal_client: Any
@@ -66,7 +64,6 @@ class ApiDependencies:
 
 
 async def build_api_dependencies(settings: Settings) -> ApiDependencies:
-    """Construct long-lived API dependencies from application settings."""
     engine = build_engine(settings)
     session_factory = build_async_session_factory(engine)
     object_store = build_object_store(settings)
@@ -153,13 +150,11 @@ def apply_app_state(
     settings: Settings,
     dependencies: ApiDependencies,
 ) -> None:
-    """Attach resolved dependencies to FastAPI state."""
     app.state.settings = settings
     app.state.db_engine = dependencies.engine
     app.state.db_session_factory = dependencies.session_factory
     app.state.temporal_client = dependencies.temporal_client
-    app.state.source_snapshot_object_store = dependencies.object_store
-    app.state.file_object_store = dependencies.object_store
+    app.state.object_store = dependencies.object_store
     app.state.supabase_jwt_verifier = dependencies.supabase_jwt_verifier
     app.state.runtime_image_builder = dependencies.runtime_image_builder
     app.state.prepared_runtime_builder = dependencies.prepared_runtime_builder
@@ -177,7 +172,6 @@ def apply_app_state(
 
 
 def build_engine(settings: Settings) -> AsyncEngine:
-    """Construct the shared database engine for the API service."""
     if settings.database_backend == "sqlite_memory":
         return create_async_engine(
             "sqlite+aiosqlite:///:memory:",
@@ -191,7 +185,6 @@ async def initialize_database_if_needed(
     *,
     engine: AsyncEngine,
 ) -> None:
-    """Create tables for in-memory test databases."""
     if settings.database_backend != "sqlite_memory":
         return
     async with engine.begin() as connection:
@@ -199,7 +192,6 @@ async def initialize_database_if_needed(
 
 
 def build_object_store(settings: Settings) -> InMemoryObjectStore | GcsObjectStore:
-    """Construct the source snapshot and file object store."""
     if settings.source_snapshot_store_backend == "memory":
         return InMemoryObjectStore()
     return GcsObjectStore(
@@ -213,7 +205,6 @@ def build_object_store(settings: Settings) -> InMemoryObjectStore | GcsObjectSto
 def build_credential_cipher(
     settings: Settings,
 ) -> InsecureTestCredentialCipher | GoogleKmsCredentialCipher:
-    """Construct the credential cipher backend."""
     if settings.credentials_cipher_backend == "insecure":
         return InsecureTestCredentialCipher()
     if settings.credentials_kms_key_name is None:
@@ -227,7 +218,6 @@ def build_credential_cipher(
 def build_runtime_image_builder(
     settings: Settings,
 ) -> CloudBuildRuntimeImageBuilder | InMemoryRuntimeImageBuilder:
-    """Construct the runtime image builder."""
     if settings.runtime_image_builder_backend == "memory":
         repository_url = settings.runtime_image_repository_url or (
             "us-central1-docker.pkg.dev/test-project/agent-host"
@@ -251,7 +241,6 @@ def build_prepared_runtime_builder(
     *,
     backend_resolver: ExecutionBackendResolver,
 ) -> E2BPreparedRuntimeBuilder | InMemoryPreparedRuntimeBuilder:
-    """Construct the prepared runtime builder."""
     if settings.runtime_image_builder_backend == "memory":
         return InMemoryPreparedRuntimeBuilder()
     return E2BPreparedRuntimeBuilder(

@@ -9,10 +9,7 @@ from temporalio.worker import Worker
 from agent_host.execution import (
     connect_temporal_client,
 )
-from app.bootstrap import (
-    build_credential_cipher,
-    build_worker_dependencies,
-)
+from app.bootstrap import build_worker_dependencies
 from app.health import start_health_server
 from app.settings import Settings, get_settings
 from app.workflow import SessionWorkflow
@@ -74,7 +71,3 @@ async def main(settings: Settings | None = None) -> None:
         await worker.run()
     finally:
         await dependencies.engine.dispose()
-
-
-def _build_credential_cipher(settings: Settings):
-    return build_credential_cipher(settings)

@@ -3,8 +3,8 @@ from __future__ import annotations
 from google.cloud import kms
 
 from app import bootstrap
+from app.bootstrap import build_credential_cipher
 from app.settings import Settings
-from app.worker import _build_credential_cipher
 
 
 def test_build_credential_cipher_creates_kms_client(monkeypatch) -> None:
@@ -30,7 +30,7 @@ def test_build_credential_cipher_creates_kms_client(monkeypatch) -> None:
         ),
     )
 
-    _build_credential_cipher(settings)
+    build_credential_cipher(settings)
 
     assert captured["key_name"] == (
         "projects/test/locations/us-central1/keyRings/test/cryptoKeys/runtime"

@@ -32,14 +32,11 @@ from app.settings import Settings
 
 @dataclass(slots=True)
 class WorkerDependencies:
-    """Resolved worker dependencies used by the Temporal worker process."""
-
     engine: AsyncEngine
     activities: SessionWorkflowActivities
 
 
 def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
-    """Construct the long-lived session worker dependencies."""
     engine = build_async_engine()
     session_factory = build_async_session_factory(engine)
     credential_cipher = build_credential_cipher(settings)
@@ -104,7 +101,6 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
 def build_credential_cipher(
     settings: Settings,
 ) -> InsecureTestCredentialCipher | GoogleKmsCredentialCipher:
-    """Construct the credential cipher backend."""
     if settings.credentials_cipher_backend == "insecure":
         return InsecureTestCredentialCipher()
     if settings.credentials_kms_key_name is None:
@@ -116,7 +112,6 @@ def build_credential_cipher(
 
 
 def build_object_store(settings: Settings) -> InMemoryObjectStore | GcsObjectStore:
-    """Construct the object store used for source snapshots."""
     if settings.source_snapshot_store_backend == "memory":
         return InMemoryObjectStore()
     return GcsObjectStore(
