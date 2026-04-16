@@ -19,6 +19,7 @@ def test_metadata_export_matches_declarative_base() -> None:
         "session_sandboxes",
         "session_events",
         "session_runtime_states",
+        "storage_bindings",
         "source_snapshots",
         "users",
         "versions",
