@@ -670,7 +670,13 @@ class AgentManifest:
 def _looks_like_managed_bundle_manifest(value: Mapping[str, Any]) -> bool:
     return any(
         key in value
-        for key in ("harness", "instructions", "built_in_tools", "custom_tools", "skills")
+        for key in (
+            "harness",
+            "instructions",
+            "built_in_tools",
+            "custom_tools",
+            "skills",
+        )
     )
 
 
