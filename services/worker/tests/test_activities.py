@@ -160,7 +160,6 @@ async def _seed_session_context(
             source_bundle_key="bundles/agent.tar.gz",
             source_metadata=None,
             runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
-            execution_backend_id="execb_123",
             created_by_api_key_id=None,
         )
         session_record = Session(
@@ -467,7 +466,6 @@ async def test_provision_session_sandbox_returns_updated_prepared_payload(
         version_id="ver_123",
         message_parts=[{"type": "text", "text": "hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
-        execution_backend_id="execb_123",
     )
 
     updated = await activities.provision_session_sandbox(prepared)
@@ -556,7 +554,6 @@ async def test_run_pi_tool_call_delegates_to_tool_executor(
         version_id="ver_123",
         message_parts=[{"type": "text", "text": "hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
-        execution_backend_id="execb_123",
     )
     request = PiToolExecutionRequest(
         tool_call_id="tool_1",
@@ -574,7 +571,6 @@ async def test_run_pi_tool_call_delegates_to_tool_executor(
                 message_id="msg_1",
                 attempt=1,
                 version_id="ver_123",
-                execution_backend_id="execb_123",
                 session_sandbox_id=None,
             ),
             request,
@@ -603,7 +599,6 @@ async def test_run_pi_tool_call_accepts_legacy_serialized_prepared_payload(
         "version_runtime_metadata_json": {
             "agent_host": {"execution_backend": "worker"}
         },
-        "execution_backend_id": "execb_123",
         "session_sandbox_id": "ssbx_123",
     }
     request = PiToolExecutionRequest(
@@ -622,7 +617,6 @@ async def test_run_pi_tool_call_accepts_legacy_serialized_prepared_payload(
                 message_id="msg_1",
                 attempt=1,
                 version_id="ver_123",
-                execution_backend_id="execb_123",
                 session_sandbox_id="ssbx_123",
             ),
             request,
@@ -641,8 +635,6 @@ async def test_suspend_session_sandbox_if_present_delegates_to_manager(
                 id="ssbx_123",
                 session_id=seeded["session_id"],
                 version_id=seeded["version_id"],
-                execution_backend_id="execb_123",
-                prepared_runtime_ref_id=None,
                 provider=ExecutionBackendProvider.E2B,
                 status=SessionSandboxStatus.ACTIVE,
                 provider_handle_json={"sandbox_id": "sandbox_123"},

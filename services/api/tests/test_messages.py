@@ -10,8 +10,10 @@ from tests.helpers import (
     build_manifest_payload,
     build_test_client,
     create_ready_source_snapshot,
-    ensure_test_execution_backend,
+    ensure_test_manifest_sandbox_credential,
 )
+
+_MANIFEST_SANDBOX = {"provider": "e2b", "provider_api_key_secret": "E2B_API_KEY"}
 
 
 def _parse_sse_events(body: str) -> list[tuple[str, str, dict[str, object]]]:
@@ -39,10 +41,10 @@ def _create_session(
     api_key: str = "test-api-key",
     harness: str = "pi",
 ) -> dict[str, object]:
-    execution_backend_id = ensure_test_execution_backend(client.app, api_key=api_key)
+    ensure_test_manifest_sandbox_credential(client.app, api_key=api_key)
     source_snapshot_id = create_ready_source_snapshot(
         client=client,
-        archive_bytes=build_archive_bytes(harness=harness),
+        archive_bytes=build_archive_bytes(harness=harness, sandbox=_MANIFEST_SANDBOX),
         api_key=api_key,
     )
     created = client.post(
@@ -50,9 +52,10 @@ def _create_session(
         headers={"Authorization": f"Bearer {api_key}"},
         json={
             "name": "support-agent",
-            "manifest": build_manifest_payload(harness=harness),
+            "manifest": build_manifest_payload(
+                harness=harness, sandbox=_MANIFEST_SANDBOX
+            ),
             "source_snapshot_id": source_snapshot_id,
-            "execution_backend_id": execution_backend_id,
         },
     )
     assert created.status_code == 201

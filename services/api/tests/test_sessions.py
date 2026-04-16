@@ -7,16 +7,18 @@ from tests.helpers import (
     build_manifest_payload,
     build_test_client,
     create_ready_source_snapshot,
-    ensure_test_execution_backend,
+    ensure_test_manifest_sandbox_credential,
     install_test_supabase_user,
 )
 
+_MANIFEST_SANDBOX = {"provider": "e2b", "provider_api_key_secret": "E2B_API_KEY"}
+
 
 def test_get_session_returns_the_stored_session_record() -> None:
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
     with build_test_client() as client:
-        execution_backend_id = ensure_test_execution_backend(client.app)
+        ensure_test_manifest_sandbox_credential(client.app)
         source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=archive_bytes,
@@ -26,9 +28,8 @@ def test_get_session_returns_the_stored_session_record() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(),
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
-                "execution_backend_id": execution_backend_id,
             },
         )
         assert created.status_code == 201
@@ -51,13 +52,10 @@ def test_get_session_returns_the_stored_session_record() -> None:
 
 
 def test_get_session_returns_403_for_non_owner() -> None:
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
     with build_test_client() as client:
-        execution_backend_id = ensure_test_execution_backend(
-            client.app,
-            api_key="owner-key",
-        )
+        ensure_test_manifest_sandbox_credential(client.app, api_key="owner-key")
         source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=archive_bytes,
@@ -68,9 +66,8 @@ def test_get_session_returns_403_for_non_owner() -> None:
             headers={"Authorization": "Bearer owner-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(),
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
-                "execution_backend_id": execution_backend_id,
             },
         )
         assert created.status_code == 201
@@ -120,7 +117,7 @@ def _build_gcs_service_account_key_json() -> str:
 
 
 def test_create_session_accepts_storage_binding_id() -> None:
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
     with build_test_client() as client:
         user_token = install_test_supabase_user(
@@ -155,10 +152,7 @@ def test_create_session_accepts_storage_binding_id() -> None:
             json={"device_name": "test-machine"},
         ).json()["api_key"]
 
-        execution_backend_id = ensure_test_execution_backend(
-            client.app,
-            api_key=managed_key,
-        )
+        ensure_test_manifest_sandbox_credential(client.app, api_key=managed_key)
         source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=archive_bytes,
@@ -169,9 +163,8 @@ def test_create_session_accepts_storage_binding_id() -> None:
             headers=_auth_headers(managed_key),
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(),
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
-                "execution_backend_id": execution_backend_id,
             },
         )
         assert created.status_code == 201
@@ -193,7 +186,7 @@ def test_create_session_accepts_storage_binding_id() -> None:
 
 
 def test_create_session_rejects_storage_binding_with_invalidated_credential() -> None:
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
     with build_test_client() as client:
         user_token = install_test_supabase_user(
@@ -234,10 +227,7 @@ def test_create_session_rejects_storage_binding_with_invalidated_credential() ->
             json={"device_name": "test-machine"},
         ).json()["api_key"]
 
-        execution_backend_id = ensure_test_execution_backend(
-            client.app,
-            api_key=managed_key,
-        )
+        ensure_test_manifest_sandbox_credential(client.app, api_key=managed_key)
         source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=archive_bytes,
@@ -248,9 +238,8 @@ def test_create_session_rejects_storage_binding_with_invalidated_credential() ->
             headers=_auth_headers(managed_key),
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(),
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
-                "execution_backend_id": execution_backend_id,
             },
         )
         assert created.status_code == 201
