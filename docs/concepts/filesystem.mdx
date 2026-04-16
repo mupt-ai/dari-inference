@@ -33,7 +33,9 @@ instead of a separate artifact system.
 
 ## Bucket-backed workspaces
 
-When enabled, Dari can mount a customer-approved GCS or S3 session prefix into a scoped subtree of the session workspace.
+When enabled, Dari can mount a customer-approved GCS session prefix into a scoped subtree of the session workspace today. S3 is not implemented yet.
+
+For GCS on E2B, Dari writes a customer-managed GCP service account key into the sandbox just long enough to mount `/workspace/customer` with `gcsfuse`.
 
 Read [Storage Overview](/connect-storage) for the production access model and cloud setup steps.
 

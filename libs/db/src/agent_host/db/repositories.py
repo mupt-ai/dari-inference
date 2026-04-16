@@ -11,7 +11,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.domain import SourceSnapshotStatus
 
-from .models import Agent, File, Message, Session, SessionEvent, SourceSnapshot, Version
+from .models import (
+    Agent,
+    File,
+    Message,
+    Session,
+    SessionEvent,
+    SourceSnapshot,
+    StorageBinding,
+    Version,
+)
 
 RecordT = TypeVar("RecordT")
 
@@ -59,6 +68,23 @@ async def get_source_snapshot(
 ) -> SourceSnapshot | None:
     """Load one source snapshot by primary key."""
     return await get_source_snapshot_by_id(session, source_snapshot_id)
+
+
+async def get_storage_binding_by_id(
+    session: AsyncSession,
+    storage_binding_id: str,
+) -> StorageBinding | None:
+    """Load one storage binding by primary key."""
+    return await session.get(StorageBinding, storage_binding_id)
+
+
+async def get_storage_binding(
+    session: AsyncSession,
+    *,
+    storage_binding_id: str,
+) -> StorageBinding | None:
+    """Load one storage binding by primary key."""
+    return await get_storage_binding_by_id(session, storage_binding_id)
 
 
 async def get_session_with_agent_by_id(
@@ -244,7 +270,25 @@ async def lookup_source_snapshot_for_principal(
     return AccessLookup(exists=True, record=snapshot)
 
 
-async def get_first_version_id_for_source_snapshot(
+async def lookup_storage_binding_for_principal(
+    session: AsyncSession,
+    *,
+    storage_binding_id: str,
+    principal_id: str,
+) -> AccessLookup[StorageBinding]:
+    """Load a storage binding and report whether it exists but is inaccessible."""
+    record = await get_storage_binding(
+        session,
+        storage_binding_id=storage_binding_id,
+    )
+    if record is None:
+        return AccessLookup(exists=False, record=None)
+    if record.organization_id != principal_id:
+        return AccessLookup(exists=True, record=None)
+    return AccessLookup(exists=True, record=record)
+
+
+async def get_referencing_version_id_for_source_snapshot(
     session: AsyncSession,
     *,
     source_snapshot_id: str,
@@ -257,19 +301,7 @@ async def get_first_version_id_for_source_snapshot(
     )
 
 
-async def get_referencing_version_id_for_source_snapshot(
-    session: AsyncSession,
-    *,
-    source_snapshot_id: str,
-) -> str | None:
-    """Return one version ID that references the given source snapshot."""
-    return await get_first_version_id_for_source_snapshot(
-        session,
-        source_snapshot_id=source_snapshot_id,
-    )
-
-
-async def list_unreferenced_expired_source_snapshots(
+async def list_expired_unreferenced_source_snapshots(
     session: AsyncSession,
     *,
     older_than: datetime,
@@ -294,15 +326,3 @@ async def list_unreferenced_expired_source_snapshots(
     )
     result = await session.execute(statement)
     return list(result.scalars())
-
-
-async def list_expired_unreferenced_source_snapshots(
-    session: AsyncSession,
-    *,
-    older_than: datetime,
-) -> list[SourceSnapshot]:
-    """List unreferenced pending or failed snapshots older than a cutoff."""
-    return await list_unreferenced_expired_source_snapshots(
-        session,
-        older_than=older_than,
-    )

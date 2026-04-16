@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -20,7 +19,6 @@ from agent_host.application import (
 )
 from agent_host.contracts import (
     SendSessionEventsPayload,
-    SessionEventResponseBody,
     SessionEventsResponseBody,
     SessionResponseBody,
     UserMessageEventRequest,
@@ -35,6 +33,11 @@ from app.dependencies import (
     get_session_service,
     get_temporal_client,
 )
+from app.routes.v1._sse import (
+    STREAM_POLL_INTERVAL_SECONDS,
+    _format_sse_event,
+    _parse_last_event_id,
+)
 from app.routes.v1.sessions.translation import (
     build_session_event_response,
     build_session_events_response,
@@ -48,7 +51,6 @@ from app.temporal import (
 )
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
-STREAM_POLL_INTERVAL_SECONDS = 0.25
 logger = logging.getLogger("dari.api.sessions")
 
 
@@ -205,7 +207,12 @@ async def stream_session_events(
             saw_terminal = False
             for event in snapshot.events:
                 next_sequence = event.sequence_number
-                yield _format_sse_event(build_session_event_response(event))
+                response = build_session_event_response(event)
+                yield _format_sse_event(
+                    event_id=response.id,
+                    event_type=response.type,
+                    data=response.model_dump(mode="json"),
+                )
                 if event.event_type in {
                     "session.status_idle",
                     "session.status_terminated",
@@ -225,17 +232,3 @@ async def stream_session_events(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache"},
     )
-
-
-def _parse_last_event_id(last_event_id: str | None) -> int:
-    if not last_event_id or not last_event_id.startswith("evt_"):
-        return 0
-    try:
-        return int(last_event_id.removeprefix("evt_"))
-    except ValueError:
-        return 0
-
-
-def _format_sse_event(event: SessionEventResponseBody) -> str:
-    payload = json.dumps(event.model_dump(mode="json"), separators=(",", ":"))
-    return f"id: {event.id}\nevent: {event.type}\ndata: {payload}\n\n"

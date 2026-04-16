@@ -53,6 +53,18 @@ class OrganizationCredentialNotFoundError(LookupError):
     """Raised when an organization credential does not exist."""
 
 
+class StorageBindingNotFoundError(LookupError):
+    """Raised when an organization storage binding does not exist."""
+
+
+class StorageBindingAccessError(PermissionError):
+    """Raised when a principal cannot access a storage binding."""
+
+
+class StorageBindingValidationError(ValueError):
+    """Raised when storage binding input or compatibility checks fail."""
+
+
 class ExecutionBackendNotFoundError(LookupError):
     """Raised when an execution backend does not exist."""
 
@@ -115,7 +127,3 @@ class SessionAccessError(PermissionError):
 
 class MessageNotFoundError(LookupError):
     """Raised when a message does not exist for a session."""
-
-
-class MessageWaitTimeoutError(TimeoutError):
-    """Raised when sync execution does not reach a terminal message in time."""

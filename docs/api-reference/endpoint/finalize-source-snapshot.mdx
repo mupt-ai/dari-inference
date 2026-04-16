@@ -1,0 +1,55 @@
+---
+title: "Finalize Source Snapshot"
+api: "POST https://api.dari.dev/v1/source-snapshots/{source_snapshot_id}/finalize"
+description: "Verify an uploaded archive and mark the source snapshot ready or failed"
+---
+
+Finalizes a previously reserved source snapshot after the archive has been
+uploaded to the returned `upload_url`.
+
+During finalize, Dari verifies that the object exists, matches the reserved
+size, and matches the reserved checksum.
+
+## Path Parameters
+
+<ParamField path="source_snapshot_id" type="string" required>
+  Source snapshot ID returned by
+  [Reserve Source Snapshot Upload](/api-reference/endpoint/create-source-snapshot).
+</ParamField>
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token using your Dari API key.
+</ParamField>
+
+## Response Fields
+
+<ResponseField name="source_snapshot_id" type="string">
+  Source snapshot ID.
+</ResponseField>
+
+<ResponseField name="status" type="string">
+  Finalized snapshot status such as `ready` or `failed`.
+</ResponseField>
+
+<ResponseField name="failure_reason" type="string">
+  Failure detail when finalize could not verify the uploaded archive.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.dari.dev/v1/source-snapshots/src_456/finalize \
+  -H "Authorization: Bearer $DARI_API_KEY"
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 OK
+{
+  "source_snapshot_id": "src_456",
+  "status": "ready",
+  "failure_reason": null
+}
+```
+</ResponseExample>

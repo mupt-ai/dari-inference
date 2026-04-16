@@ -31,7 +31,7 @@ def test_api_startup_connects_temporal_client_when_configured(monkeypatch) -> No
         return connected_client
 
     monkeypatch.setattr(
-        "app.lifespan.create_temporal_client",
+        "app.bootstrap.create_temporal_client",
         fake_create_temporal_client,
     )
 
@@ -49,7 +49,7 @@ def test_api_startup_fails_when_temporal_connection_fails(monkeypatch) -> None:
         raise RuntimeError("temporal unavailable")
 
     monkeypatch.setattr(
-        "app.lifespan.create_temporal_client",
+        "app.bootstrap.create_temporal_client",
         fake_create_temporal_client,
     )
 

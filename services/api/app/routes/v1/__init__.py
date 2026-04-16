@@ -14,11 +14,13 @@ from app.routes.v1.messages import router as messages_router
 from app.routes.v1.organizations import router as organizations_router
 from app.routes.v1.sessions import router as sessions_router
 from app.routes.v1.source_snapshots import router as source_snapshots_router
+from app.routes.v1.storage_bindings import router as storage_bindings_router
 
 router = APIRouter(prefix=PUBLIC_API_PREFIX)
 router.include_router(auth_router)
 router.include_router(organizations_router)
 router.include_router(credentials_router)
+router.include_router(storage_bindings_router)
 router.include_router(execution_backends_router)
 router.include_router(agents_router)
 router.include_router(source_snapshots_router)

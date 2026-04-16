@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import shlex
-from contextlib import suppress
 from collections.abc import Sequence
+from contextlib import suppress
+
+from e2b import Sandbox
+from e2b.sandbox.commands.command_handle import CommandExitException
 
 from .runtime import (
     BUNDLE_ROOT,
@@ -42,8 +45,6 @@ class E2BRuntimeSandbox:
         timeout_seconds: float,
         stdin_text: str | None = None,
     ) -> SandboxCommandResult:
-        from e2b.sandbox.commands.command_handle import CommandExitException
-
         result = await asyncio.to_thread(
             self._run_command_sync,
             shlex.join(command),
@@ -92,8 +93,6 @@ class E2BRuntimeSandbox:
         timeout_seconds: float,
         stdin_text: str | None,
     ):  # noqa: ANN202
-        from e2b.sandbox.commands.command_handle import CommandExitException
-
         try:
             if stdin_text is None:
                 return self._sandbox.commands.run(
@@ -141,8 +140,6 @@ class E2BRuntimeSandboxProvider:
         metadata: dict[str, str],
         timeout_seconds: int,
     ) -> RuntimeSandbox:
-        from e2b import Sandbox
-
         sandbox = await asyncio.to_thread(
             Sandbox.create,
             template=self._template,
@@ -168,8 +165,6 @@ class E2BRuntimeSandboxProvider:
         sandbox_id: str,
         timeout_seconds: int,
     ) -> RuntimeSandbox:
-        from e2b import Sandbox
-
         sandbox = await asyncio.to_thread(
             Sandbox.connect,
             sandbox_id,

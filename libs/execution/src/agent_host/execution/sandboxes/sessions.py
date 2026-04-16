@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
+import json
 import shlex
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -20,12 +22,15 @@ from agent_host.db import (
     PreparedRuntimeRef,
     Session,
     SessionSandbox,
+    StorageBinding,
     SourceSnapshot,
     Version,
 )
 from agent_host.domain import (
     ExecutionBackendProvider,
     SessionSandboxStatus,
+    StorageBindingProvider,
+    build_storage_binding_session_prefix,
     generate_prefixed_id,
 )
 
@@ -41,6 +46,8 @@ from .e2b import E2BRuntimeSandboxProvider
 from .runtime import LocalRuntimeSandboxProvider, RuntimeSandbox
 
 _SESSION_BUNDLE_ARCHIVE = PurePosixPath(".dari") / "source-bundle.tar.gz"
+_CUSTOMER_WORKSPACE_PATH = PurePosixPath("customer")
+_GCSFUSE_CREDENTIALS_ROOT = PurePosixPath("/tmp/dari-gcsfuse")
 
 
 @dataclass(frozen=True, slots=True)
@@ -264,71 +271,13 @@ class SessionSandboxManager:
             tool_context=tool_context,
             session_sandbox_id=tool_context.session_sandbox_id,
         )
-        if context.provider_handle_json is not None:
-            connected = await self._try_connect_provider_handle(
-                provider=context.provider,
-                execution_backend=context.execution_backend,
-                provider_handle_json=context.provider_handle_json,
-            )
-            if connected is not None:
-                persisted_session_sandbox_id = await self._persist_active_handle(
-                    session_sandbox_id=(
-                        None
-                        if context.session_sandbox is None
-                        else context.session_sandbox.id
-                    ),
-                    session_id=tool_context.session_id,
-                    version_id=context.version.id,
-                    execution_backend_id=tool_context.execution_backend_id,
-                    prepared_runtime=context.prepared_runtime,
-                    provider=context.provider,
-                    provider_handle_json=context.provider_handle_json,
-                    metadata_json=_build_session_sandbox_metadata(
-                        source_bundle_bucket=context.source_bundle_bucket,
-                        source_bundle_key=context.version.source_bundle_key,
-                        source_bundle_sha256=context.source_bundle_sha256,
-                    ),
-                )
-                return SessionSandboxAcquireResult(
-                    session_sandbox_id=persisted_session_sandbox_id,
-                    sandbox=connected,
-                    provisioned=False,
-                )
-
-        sandbox = await self._provision_new_sandbox(
+        return await self._acquire(
+            context=context,
             session_id=tool_context.session_id,
             message_id=tool_context.message_id,
             attempt=tool_context.attempt,
-            version=context.version,
-            source_bundle_bucket=context.source_bundle_bucket,
-            execution_backend=context.execution_backend,
-            prepared_runtime=context.prepared_runtime,
-            runtime_environment=runtime_environment,
-        )
-        session_sandbox_id = await self._persist_active_handle(
-            session_sandbox_id=(
-                context.session_sandbox.id
-                if context.session_sandbox is not None
-                else None
-            ),
-            session_id=tool_context.session_id,
-            version_id=context.version.id,
             execution_backend_id=tool_context.execution_backend_id,
-            prepared_runtime=context.prepared_runtime,
-            provider=context.provider,
-            provider_handle_json=self._backend_registry.get_backend(
-                context.provider
-            ).build_provider_handle(sandbox),
-            metadata_json=_build_session_sandbox_metadata(
-                source_bundle_bucket=context.source_bundle_bucket,
-                source_bundle_key=context.version.source_bundle_key,
-                source_bundle_sha256=context.source_bundle_sha256,
-            ),
-        )
-        return SessionSandboxAcquireResult(
-            session_sandbox_id=session_sandbox_id,
-            sandbox=sandbox,
-            provisioned=True,
+            runtime_environment=runtime_environment,
         )
 
     async def acquire_for_prepared_execution(
@@ -337,11 +286,16 @@ class SessionSandboxManager:
         *,
         runtime_environment: dict[str, str],
     ) -> SessionSandboxAcquireResult:
-        """Backward-compatible wrapper for older prepared-execution callers."""
-        return await self.acquire_for_tool_execution(
+        """Acquire one session sandbox and materialize prepared attachments."""
+        acquisition = await self.acquire_for_tool_execution(
             prepared.as_tool_execution_context(),
             runtime_environment=runtime_environment,
         )
+        await self._materialize_prepared_message_attachments(
+            sandbox=acquisition.sandbox,
+            message_parts=prepared.message_parts,
+        )
+        return acquisition
 
     async def acquire_existing_session_sandbox(
         self,
@@ -353,6 +307,33 @@ class SessionSandboxManager:
         runtime_environment: dict[str, str],
     ) -> SessionSandboxAcquireResult:
         context = await self._load_existing_context(session_sandbox_id)
+        return await self._acquire(
+            context=context,
+            session_id=session_id,
+            message_id=message_id,
+            attempt=attempt,
+            execution_backend_id=context.session_sandbox.execution_backend_id,
+            runtime_environment=runtime_environment,
+        )
+
+    async def _acquire(
+        self,
+        *,
+        context: _LoadedSessionSandboxContext,
+        session_id: str,
+        message_id: str,
+        attempt: int,
+        execution_backend_id: str | None,
+        runtime_environment: dict[str, str],
+    ) -> SessionSandboxAcquireResult:
+        existing_session_sandbox_id = (
+            None if context.session_sandbox is None else context.session_sandbox.id
+        )
+        metadata_json = _build_session_sandbox_metadata(
+            source_bundle_bucket=context.source_bundle_bucket,
+            source_bundle_key=context.version.source_bundle_key,
+            source_bundle_sha256=context.source_bundle_sha256,
+        )
 
         if context.provider_handle_json is not None:
             connected = await self._try_connect_provider_handle(
@@ -361,25 +342,32 @@ class SessionSandboxManager:
                 provider_handle_json=context.provider_handle_json,
             )
             if connected is not None:
-                persisted_session_sandbox_id = await self._persist_active_handle(
-                    session_sandbox_id=session_sandbox_id,
-                    session_id=session_id,
-                    version_id=context.version.id,
-                    execution_backend_id=context.session_sandbox.execution_backend_id,
-                    prepared_runtime=context.prepared_runtime,
-                    provider=context.provider,
-                    provider_handle_json=context.provider_handle_json,
-                    metadata_json=_build_session_sandbox_metadata(
-                        source_bundle_bucket=context.source_bundle_bucket,
-                        source_bundle_key=context.version.source_bundle_key,
-                        source_bundle_sha256=context.source_bundle_sha256,
-                    ),
-                )
-                return SessionSandboxAcquireResult(
-                    session_sandbox_id=persisted_session_sandbox_id,
-                    sandbox=connected,
-                    provisioned=False,
-                )
+                try:
+                    await self._mount_storage_binding(
+                        sandbox=connected,
+                        organization_id=context.organization_id,
+                        session_id=session_id,
+                        storage_binding=context.storage_binding,
+                    )
+                except Exception:
+                    with suppress(Exception):
+                        await connected.close()
+                else:
+                    persisted_id = await self._persist_active_handle(
+                        session_sandbox_id=existing_session_sandbox_id,
+                        session_id=session_id,
+                        version_id=context.version.id,
+                        execution_backend_id=execution_backend_id,
+                        prepared_runtime=context.prepared_runtime,
+                        provider=context.provider,
+                        provider_handle_json=context.provider_handle_json,
+                        metadata_json=metadata_json,
+                    )
+                    return SessionSandboxAcquireResult(
+                        session_sandbox_id=persisted_id,
+                        sandbox=connected,
+                        provisioned=False,
+                    )
 
         sandbox = await self._provision_new_sandbox(
             session_id=session_id,
@@ -391,24 +379,30 @@ class SessionSandboxManager:
             prepared_runtime=context.prepared_runtime,
             runtime_environment=runtime_environment,
         )
-        session_sandbox_id = await self._persist_active_handle(
-            session_sandbox_id=context.session_sandbox.id,
+        try:
+            await self._mount_storage_binding(
+                sandbox=sandbox,
+                organization_id=context.organization_id,
+                session_id=session_id,
+                storage_binding=context.storage_binding,
+            )
+        except Exception:
+            await sandbox.close()
+            raise
+        persisted_id = await self._persist_active_handle(
+            session_sandbox_id=existing_session_sandbox_id,
             session_id=session_id,
             version_id=context.version.id,
-            execution_backend_id=context.session_sandbox.execution_backend_id,
+            execution_backend_id=execution_backend_id,
             prepared_runtime=context.prepared_runtime,
             provider=context.provider,
             provider_handle_json=self._backend_registry.get_backend(
                 context.provider
             ).build_provider_handle(sandbox),
-            metadata_json=_build_session_sandbox_metadata(
-                source_bundle_bucket=context.source_bundle_bucket,
-                source_bundle_key=context.version.source_bundle_key,
-                source_bundle_sha256=context.source_bundle_sha256,
-            ),
+            metadata_json=metadata_json,
         )
         return SessionSandboxAcquireResult(
-            session_sandbox_id=session_sandbox_id,
+            session_sandbox_id=persisted_id,
             sandbox=sandbox,
             provisioned=True,
         )
@@ -536,6 +530,29 @@ class SessionSandboxManager:
             + (f" error: {extraction.error}" if extraction.error else "")
         )
 
+    async def _materialize_prepared_message_attachments(
+        self,
+        *,
+        sandbox: RuntimeSandbox,
+        message_parts: list[dict[str, Any]],
+    ) -> None:
+        for part in message_parts:
+            if not isinstance(part, dict):
+                raise RuntimeError("Prepared session message parts must be objects.")
+            if part.get("type") not in {"file", "image"}:
+                continue
+            bucket = _require_non_empty_string(part.get("bucket"), "bucket")
+            storage_key = _require_non_empty_string(
+                part.get("storage_key"), "storage_key"
+            )
+            workspace_path = _require_relative_workspace_path(
+                part.get("workspace_path")
+            )
+            await sandbox.write_file(
+                _sandbox_path(sandbox.workspace_root, workspace_path),
+                await self._read_object_bytes(bucket=bucket, object_key=storage_key),
+            )
+
     async def _read_object_bytes(self, *, bucket: str, object_key: str) -> bytes:
         chunks: list[bytes] = []
         async for chunk in self._object_store.read_object_chunks(
@@ -574,6 +591,91 @@ class SessionSandboxManager:
         except Exception:
             return None
 
+    async def _mount_storage_binding(
+        self,
+        *,
+        sandbox: RuntimeSandbox,
+        organization_id: str,
+        session_id: str,
+        storage_binding: StorageBinding | None,
+    ) -> None:
+        if storage_binding is None:
+            return
+        if storage_binding.provider != StorageBindingProvider.GCS:
+            raise RuntimeError(
+                f"Storage binding provider {storage_binding.provider.value!r} is not supported yet."
+            )
+
+        credential = await self._credential_resolver.resolve_one(
+            organization_id,
+            storage_binding.service_account_key_credential_name,
+        )
+        try:
+            parsed_key = json.loads(credential.value)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(
+                "Storage binding service account key credential did not contain valid JSON."
+            ) from exc
+        if not isinstance(parsed_key, dict):
+            raise RuntimeError(
+                "Storage binding service account key credential did not contain a JSON object."
+            )
+
+        key_directory = str(_GCSFUSE_CREDENTIALS_ROOT / storage_binding.id)
+        key_path = str(_GCSFUSE_CREDENTIALS_ROOT / storage_binding.id / "key.json")
+        mount_target = _sandbox_path(sandbox.workspace_root, _CUSTOMER_WORKSPACE_PATH)
+        only_dir = build_storage_binding_session_prefix(
+            base_prefix=storage_binding.base_prefix,
+            session_id=session_id,
+        )
+
+        await sandbox.make_dir(key_directory)
+        await sandbox.make_dir(mount_target)
+        await sandbox.write_file(
+            key_path,
+            json.dumps(parsed_key, separators=(",", ":"), sort_keys=True),
+        )
+        mount_result = None
+        try:
+            mount_result = await sandbox.run_command(
+                command=(
+                    "sh",
+                    "-c",
+                    _build_gcsfuse_mount_script(
+                        bucket=storage_binding.bucket,
+                        only_dir=only_dir,
+                        key_directory=key_directory,
+                        key_path=key_path,
+                        mount_target=mount_target,
+                    ),
+                ),
+                envs={},
+                timeout_seconds=self._sandbox_timeout_seconds,
+            )
+        finally:
+            with suppress(Exception):
+                await sandbox.run_command(
+                    command=("sh", "-c", "rm -f " + shlex.quote(key_path)),
+                    envs={},
+                    timeout_seconds=min(self._sandbox_timeout_seconds, 30),
+                )
+
+        if mount_result is None:
+            raise RuntimeError(
+                "Failed to mount customer workspace via gcsfuse for an unknown reason."
+            )
+        if mount_result.exit_code == 0 and mount_result.error is None:
+            return
+
+        stderr_text = mount_result.stderr.strip()
+        stdout_text = mount_result.stdout.strip()
+        raise RuntimeError(
+            "Failed to mount customer workspace via gcsfuse."
+            + (f" stderr: {stderr_text}" if stderr_text else "")
+            + (f" stdout: {stdout_text}" if stdout_text else "")
+            + (f" error: {mount_result.error}" if mount_result.error else "")
+        )
+
     async def _load_prepare_context(
         self,
         *,
@@ -587,6 +689,10 @@ class SessionSandboxManager:
             session_record = await session.get(Session, tool_context.session_id)
             if session_record is None:
                 raise RuntimeError(f"Unknown session {tool_context.session_id!r}.")
+            storage_binding = await _load_storage_binding(
+                session,
+                session_record.storage_binding_id,
+            )
 
             session_sandbox = await self._load_session_sandbox_record(
                 session,
@@ -613,6 +719,8 @@ class SessionSandboxManager:
                 else execution_backend.provider
             )
             return _LoadedSessionSandboxContext(
+                organization_id=session_record.organization_id,
+                storage_binding=storage_binding,
                 session_sandbox=session_sandbox,
                 version=version,
                 execution_backend=execution_backend,
@@ -652,6 +760,10 @@ class SessionSandboxManager:
                 raise RuntimeError(
                     f"Session sandbox {session_sandbox_id!r} belongs to a missing session."
                 )
+            storage_binding = await _load_storage_binding(
+                session,
+                session_record.storage_binding_id,
+            )
             execution_backend = await self._resolve_execution_backend(
                 execution_backend_id=session_sandbox.execution_backend_id,
                 manifest_json=version.manifest_json,
@@ -669,6 +781,8 @@ class SessionSandboxManager:
                 session, version.source_snapshot_id
             )
             return _LoadedSessionSandboxContext(
+                organization_id=session_record.organization_id,
+                storage_binding=storage_binding,
                 session_sandbox=session_sandbox,
                 version=version,
                 execution_backend=execution_backend,
@@ -835,6 +949,8 @@ class SessionSandboxManager:
 
 @dataclass(frozen=True, slots=True)
 class _LoadedSessionSandboxContext:
+    organization_id: str
+    storage_binding: StorageBinding | None
     session_sandbox: SessionSandbox | None
     version: Version
     execution_backend: ResolvedExecutionBackend
@@ -902,6 +1018,18 @@ async def _load_source_snapshot(
     return await session.get(SourceSnapshot, source_snapshot_id)
 
 
+async def _load_storage_binding(
+    session: AsyncSession,
+    storage_binding_id: str | None,
+) -> StorageBinding | None:
+    if storage_binding_id is None:
+        return None
+    record = await session.get(StorageBinding, storage_binding_id)
+    if record is None:
+        raise RuntimeError(f"Unknown storage binding {storage_binding_id!r}.")
+    return record
+
+
 async def _load_prepared_runtime_descriptor(
     session: AsyncSession,
     *,
@@ -951,6 +1079,90 @@ async def _load_prepared_runtime_descriptor_by_id(
 
 def _sandbox_path(root: str, relative_path: PurePosixPath) -> str:
     return str(PurePosixPath(root).joinpath(relative_path))
+
+
+def _build_gcsfuse_mount_script(
+    *,
+    bucket: str,
+    only_dir: str,
+    key_directory: str,
+    key_path: str,
+    mount_target: str,
+) -> str:
+    quoted_bucket = shlex.quote(bucket)
+    quoted_only_dir = shlex.quote(only_dir)
+    quoted_key_directory = shlex.quote(key_directory)
+    quoted_key_path = shlex.quote(key_path)
+    quoted_mount_target = shlex.quote(mount_target)
+    return "\n".join(
+        [
+            "set -eu",
+            f"KEY_DIRECTORY={quoted_key_directory}",
+            f"KEY_FILE={quoted_key_path}",
+            f"MOUNT_TARGET={quoted_mount_target}",
+            'mkdir -p "$KEY_DIRECTORY" "$MOUNT_TARGET"',
+            'chmod 700 "$KEY_DIRECTORY"',
+            'chmod 755 "$MOUNT_TARGET"',
+            'chmod 600 "$KEY_FILE"',
+            "run_as_root() {",
+            '  if [ "$(id -u)" -eq 0 ]; then',
+            '    "$@"',
+            "    return",
+            "  fi",
+            "  if command -v sudo >/dev/null 2>&1; then",
+            '    sudo -n "$@"',
+            "    return",
+            "  fi",
+            "  echo 'Mounting gcsfuse inside the sandbox requires root or passwordless sudo.' >&2",
+            "  exit 127",
+            "}",
+            "if ! command -v gcsfuse >/dev/null 2>&1; then",
+            "  echo 'gcsfuse is not installed in the sandbox image.' >&2",
+            "  exit 127",
+            "fi",
+            'if grep -Fqs " $MOUNT_TARGET " /proc/mounts; then',
+            "  if command -v fusermount >/dev/null 2>&1; then",
+            '    run_as_root fusermount -u "$MOUNT_TARGET"',
+            "  elif command -v fusermount3 >/dev/null 2>&1; then",
+            '    run_as_root fusermount3 -u "$MOUNT_TARGET"',
+            "  else",
+            '    run_as_root umount "$MOUNT_TARGET"',
+            "  fi",
+            "fi",
+            'uid="$(id -u)"',
+            'gid="$(id -g)"',
+            "run_as_root gcsfuse \\",
+            "  --implicit-dirs \\",
+            '  --key-file "$KEY_FILE" \\',
+            '  --uid "$uid" \\',
+            '  --gid "$gid" \\',
+            "  -o allow_other \\",
+            "  --file-mode 0777 \\",
+            "  --dir-mode 0777 \\",
+            f"  --only-dir {quoted_only_dir} \\",
+            f"  {quoted_bucket} \\",
+            '  "$MOUNT_TARGET"',
+        ]
+    )
+
+
+def _require_non_empty_string(value: object, name: str) -> str:
+    if isinstance(value, str) and value.strip():
+        return value
+    raise RuntimeError(f"Prepared session attachment field {name!r} is required.")
+
+
+def _require_relative_workspace_path(value: object) -> PurePosixPath:
+    if not isinstance(value, str) or not value.strip():
+        raise RuntimeError(
+            "Prepared session attachment field 'workspace_path' is required."
+        )
+    path = PurePosixPath(value)
+    if path.is_absolute() or any(part in {"", ".."} for part in path.parts):
+        raise RuntimeError(
+            "Prepared session attachment workspace_path must stay within the workspace."
+        )
+    return path
 
 
 def _load_manifest_prepared_runtime_descriptor(

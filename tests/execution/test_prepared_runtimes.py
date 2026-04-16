@@ -13,6 +13,7 @@ from agent_host.execution.backends import ResolvedExecutionBackend
 from agent_host.execution.execution_backend_runtime_configs import (
     ResolvedE2BExecutionBackendConfig,
 )
+from agent_host.execution.runtime import prepared as prepared_runtime_module
 from agent_host.execution.runtime import (
     E2BPreparedRuntimeBuilder,
     PreparedRuntimeBuildPlatformError,
@@ -291,7 +292,7 @@ async def test_e2b_prepared_runtime_builder_resolves_manifest_dockerfile_path(
         dockerfile_entry.size = len(dockerfile_bytes)
         archive.addfile(dockerfile_entry, io.BytesIO(dockerfile_bytes))
 
-    monkeypatch.setattr("e2b.AsyncTemplate", FakeAsyncTemplate)
+    monkeypatch.setattr(prepared_runtime_module, "AsyncTemplate", FakeAsyncTemplate)
 
     builder = E2BPreparedRuntimeBuilder(
         backend_resolver=resolver,
@@ -545,9 +546,10 @@ async def test_e2b_prepared_runtime_builder_lookup_uses_api_key_client(
             parsed=TemplateAliasResponse(public=False, template_id="tpl_lookup"),
         )
 
-    monkeypatch.setattr("e2b.api.ApiClient", FakeApiClient)
+    monkeypatch.setattr(prepared_runtime_module, "ApiClient", FakeApiClient)
     monkeypatch.setattr(
-        "e2b.api.client.api.templates.get_templates_aliases_alias.sync_detailed",
+        prepared_runtime_module.get_templates_aliases_alias,
+        "sync_detailed",
         lookup_alias,
     )
 
@@ -619,9 +621,10 @@ async def test_e2b_prepared_runtime_builder_delete_uses_api_key_client(
             parsed=None,
         )
 
-    monkeypatch.setattr("e2b.api.ApiClient", FakeApiClient)
+    monkeypatch.setattr(prepared_runtime_module, "ApiClient", FakeApiClient)
     monkeypatch.setattr(
-        "e2b.api.client.api.templates.delete_templates_template_id.sync_detailed",
+        prepared_runtime_module.delete_templates_template_id,
+        "sync_detailed",
         delete_template,
     )
 

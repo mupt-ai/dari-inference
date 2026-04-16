@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sys
 from types import SimpleNamespace
 
 import pytest
@@ -19,10 +18,12 @@ from agent_host.execution import (
     ResolvedE2BExecutionBackendConfig,
     ResolvedExecutionBackend,
 )
+from agent_host.execution.backends import control_plane as control_plane_module
 from agent_host.execution.sandboxes import (
     E2BRuntimeSandbox,
     build_default_e2b_lifecycle,
 )
+from agent_host.execution.sandboxes import e2b as e2b_sandbox_module
 
 
 @pytest.mark.asyncio
@@ -159,7 +160,7 @@ async def test_e2b_runtime_sandbox_provider_passes_expected_create_args(
             create_calls.append((args, kwargs))
             return created
 
-    monkeypatch.setitem(sys.modules, "e2b", SimpleNamespace(Sandbox=FakeSandbox))
+    monkeypatch.setattr(e2b_sandbox_module, "Sandbox", FakeSandbox)
 
     provider = E2BRuntimeSandboxProvider(
         template="python-3-12",
@@ -217,7 +218,7 @@ async def test_default_execution_backend_control_plane_allows_missing_template(
 
             return FakePaginator()
 
-    monkeypatch.setitem(sys.modules, "e2b", SimpleNamespace(Sandbox=FakeSandbox))
+    monkeypatch.setattr(control_plane_module, "Sandbox", FakeSandbox)
 
     class FakeCredentialResolver:
         async def resolve_one(

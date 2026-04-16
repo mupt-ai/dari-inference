@@ -32,6 +32,7 @@ from agent_host.domain import (
     OrganizationRole,
     SessionSandboxStatus,
     SessionStatus,
+    StorageBindingProvider,
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
     StorageProvider,
@@ -147,6 +148,10 @@ class Organization(Base):
     execution_backends: Mapped[list["ExecutionBackend"]] = relationship(
         back_populates="organization",
         foreign_keys="ExecutionBackend.organization_id",
+    )
+    storage_bindings: Mapped[list["StorageBinding"]] = relationship(
+        back_populates="organization",
+        foreign_keys="StorageBinding.organization_id",
     )
     agents: Mapped[list["Agent"]] = relationship(
         back_populates="organization",
@@ -425,6 +430,97 @@ class OrganizationCredential(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
+    )
+
+
+class StorageBinding(Base):
+    """One org-scoped customer storage binding."""
+
+    __tablename__ = "storage_bindings"
+    __table_args__ = (
+        CheckConstraint("bucket <> ''", name="ck_storage_bindings_bucket_non_empty"),
+        CheckConstraint(
+            "base_prefix <> ''",
+            name="ck_storage_bindings_base_prefix_non_empty",
+        ),
+        CheckConstraint(
+            "service_account_key_credential_name <> ''",
+            name="ck_storage_bindings_sa_key_credential_non_empty",
+        ),
+        Index(
+            "ix_storage_bindings_organization_id_updated_at",
+            "organization_id",
+            "updated_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_storage_bindings_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    provider: Mapped[StorageBindingProvider] = mapped_column(
+        SQLEnum(
+            StorageBindingProvider,
+            name="storage_binding_provider",
+            native_enum=False,
+        ),
+        nullable=False,
+    )
+    bucket: Mapped[str] = mapped_column(Text, nullable=False)
+    base_prefix: Mapped[str] = mapped_column(Text, nullable=False)
+    service_account_key_credential_name: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+    created_by_user_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_storage_bindings_created_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    updated_by_user_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_storage_bindings_updated_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    organization: Mapped[Organization] = relationship(
+        back_populates="storage_bindings",
+        foreign_keys=[organization_id],
+    )
+    sessions: Mapped[list["Session"]] = relationship(
+        back_populates="storage_binding",
+        foreign_keys="Session.storage_binding_id",
     )
 
 
@@ -873,6 +969,16 @@ class Session(Base):
         nullable=False,
         index=True,
     )
+    storage_binding_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "storage_bindings.id",
+            name="fk_sessions_storage_binding_id_storage_bindings",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
     status: Mapped[str] = mapped_column(
         Text,
         nullable=False,
@@ -907,6 +1013,10 @@ class Session(Base):
     version: Mapped[Version] = relationship(
         back_populates="sessions",
         foreign_keys=[version_id],
+    )
+    storage_binding: Mapped["StorageBinding | None"] = relationship(
+        back_populates="sessions",
+        foreign_keys=[storage_binding_id],
     )
     messages: Mapped[list["Message"]] = relationship(
         back_populates="session",
