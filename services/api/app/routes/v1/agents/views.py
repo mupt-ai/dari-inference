@@ -45,7 +45,6 @@ from app.dependencies import (
     get_session_service,
 )
 from app.routes.v1.agents.translation import build_agent_manifest, resolve_agent_name
-from app.routes.v1.sessions.translation import build_session_response
 
 router = APIRouter(prefix="/agents", tags=["agents"])
 
@@ -210,7 +209,7 @@ async def create_session(
     except StorageBindingValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    return build_session_response(created)
+    return created
 
 
 def _build_agent_url(request: Request, agent_id: str) -> str:

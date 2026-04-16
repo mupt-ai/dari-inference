@@ -41,7 +41,6 @@ from app.routes.v1._sse import (
 from app.routes.v1.sessions.translation import (
     build_session_event_response,
     build_session_events_response,
-    build_session_response,
 )
 from app.settings import Settings
 from app.temporal import (
@@ -77,7 +76,7 @@ async def get_session(
     except SessionAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
-    return build_session_response(record)
+    return record
 
 
 @router.post(

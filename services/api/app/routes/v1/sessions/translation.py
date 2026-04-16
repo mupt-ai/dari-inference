@@ -6,23 +6,7 @@ from agent_host.contracts import (
     SessionEventRecord,
     SessionEventResponseBody,
     SessionEventsResponseBody,
-    SessionResponse,
-    SessionResponseBody,
 )
-
-
-def build_session_response(session: SessionResponse) -> SessionResponseBody:
-    """Translate an application-layer session resource into HTTP transport."""
-    return SessionResponseBody(
-        id=session.id,
-        agent_id=session.agent_id,
-        version_id=session.version_id,
-        storage_binding_id=session.storage_binding_id,
-        status=session.status,
-        last_message_id=session.last_message_id,
-        last_message_status=session.last_message_status,
-        created_at=session.created_at,
-    )
 
 
 def build_session_event_response(event: SessionEventRecord) -> SessionEventResponseBody:
