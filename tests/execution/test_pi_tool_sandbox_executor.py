@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import pytest
 
@@ -177,6 +178,69 @@ async def test_pi_tool_sandbox_executor_edits_and_runs_bash() -> None:
             "stderr": "",
         },
     }
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_uses_bash_for_shell_wrapped_tools() -> None:
+    class RecordingSandbox:
+        workspace_root = "/workspace"
+
+        def __init__(self) -> None:
+            self.commands: list[tuple[tuple[str, ...], dict[str, str], float]] = []
+
+        async def run_command(
+            self,
+            *,
+            command: tuple[str, ...],
+            envs: dict[str, str],
+            timeout_seconds: float,
+            stdin_text: str | None = None,
+        ) -> SimpleNamespace:
+            del stdin_text
+            self.commands.append((command, envs, timeout_seconds))
+            return SimpleNamespace(
+                exit_code=0,
+                stdout="ok",
+                stderr="",
+                error=None,
+            )
+
+    sandbox = RecordingSandbox()
+    prepared = _build_prepared()
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+
+    bash_result = await executor.execute_tool_call(
+        prepared=prepared,
+        request=PiToolExecutionRequest(
+            tool_call_id="tool_bash_shell",
+            tool_name="bash",
+            raw_arguments={"command": "printf ok"},
+            args={"command": "printf ok"},
+        ),
+    )
+    grep_result = await executor.execute_tool_call(
+        prepared=prepared,
+        request=PiToolExecutionRequest(
+            tool_call_id="tool_grep_shell",
+            tool_name="grep",
+            raw_arguments={"pattern": "needle", "path": "src"},
+            args={"pattern": "needle", "path": "src"},
+        ),
+    )
+
+    assert bash_result.is_error is False
+    assert grep_result.is_error is False
+    assert sandbox.commands[0][0] == ("bash", "-lc", "printf ok")
+    assert sandbox.commands[1][0] == (
+        "bash",
+        "-lc",
+        "command -v rg >/dev/null 2>&1 && rg -n -- needle /workspace/src || grep -R -n -- needle /workspace/src",
+    )
+    assert sandbox.commands[0][1] == {"TEST_ENV": "1"}
+    assert sandbox.commands[1][1] == {"TEST_ENV": "1"}
 
 
 @pytest.mark.asyncio

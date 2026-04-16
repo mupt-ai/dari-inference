@@ -11,6 +11,8 @@ from urllib.parse import urlsplit
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from agent_host.domain import DeploymentEnvironment
+
 
 class Settings(BaseSettings):
     """Typed application settings loaded from environment variables."""
@@ -64,6 +66,9 @@ class Settings(BaseSettings):
             "REQUEST_ID_HEADER",
             "DARI_REQUEST_ID_HEADER",
         ),
+    )
+    deploy_environment: DeploymentEnvironment = Field(
+        validation_alias="DEPLOY_ENVIRONMENT",
     )
     public_api_base_url: str | None = Field(
         default=None,

@@ -66,6 +66,7 @@ services:
       RELOAD: "true"
       DOCS_ENABLED: "true"
       OPENAPI_ENABLED: "true"
+      DEPLOY_ENVIRONMENT: dev
       DATABASE_HOST: postgres
       DATABASE_PORT: 5432
       DATABASE_NAME: agent_host
@@ -99,6 +100,7 @@ services:
         condition: service_healthy
     environment:
       HEALTH_PORT: 8080
+      DEPLOY_ENVIRONMENT: dev
       DATABASE_HOST: postgres
       DATABASE_PORT: 5432
       DATABASE_NAME: agent_host

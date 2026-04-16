@@ -221,7 +221,7 @@ class PiToolSandboxExecutor:
             default=self._command_timeout_seconds,
         )
         result = await sandbox.run_command(
-            command=("sh", "-lc", command),
+            command=("bash", "-lc", command),
             envs=runtime_environment,
             timeout_seconds=timeout_seconds,
         )
@@ -260,7 +260,7 @@ class PiToolSandboxExecutor:
             f"|| grep -R -n -- {escaped_pattern} {escaped_path}"
         )
         result = await sandbox.run_command(
-            command=("sh", "-lc", command),
+            command=("bash", "-lc", command),
             envs=runtime_environment,
             timeout_seconds=self._command_timeout_seconds,
         )

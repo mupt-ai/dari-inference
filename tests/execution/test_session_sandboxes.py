@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import tarfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,6 +23,7 @@ from agent_host.db import (
     PreparedRuntimeRef,
     Session,
     SessionSandbox,
+    StorageBinding,
     SourceSnapshot,
     User,
     Version,
@@ -29,12 +31,14 @@ from agent_host.db import (
 )
 from agent_host.domain import (
     ArchiveFormat,
+    DeploymentEnvironment,
     ExecutionBackendProvider,
     ExecutionBackendStatus,
     SessionSandboxStatus,
     SessionStatus,
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
+    StorageBindingProvider,
     StorageProvider,
 )
 from agent_host.execution import (
@@ -123,6 +127,7 @@ async def _seed_context(
     include_prepared_runtime: bool = True,
     execution_backend_id: str | None = "execb_123",
     manifest_sandbox: dict[str, str] | None = None,
+    session_storage_binding_id: str | None = None,
 ) -> dict[str, str]:
     source_bundle_key = "source-snapshots/src_123/source.tar.gz"
     archive_bytes = _build_bundle_archive_bytes(
@@ -207,6 +212,7 @@ async def _seed_context(
             organization_id=organization.id,
             agent_id=agent.id,
             version_id=version.id,
+            storage_binding_id=session_storage_binding_id,
             status=SessionStatus.IDLE.value,
             last_message_id=None,
             last_message_status=None,
@@ -251,6 +257,24 @@ async def _seed_context(
                         "template_id": "tpl_123",
                         "build_id": "bld_123",
                     },
+                )
+            )
+        if session_storage_binding_id is not None:
+            now = datetime.now(tz=UTC)
+            session.add(
+                StorageBinding(
+                    id=session_storage_binding_id,
+                    organization_id=organization.id,
+                    provider=StorageBindingProvider.GCS,
+                    bucket="customer-bucket",
+                    base_prefix="customers/acme",
+                    target_environment=DeploymentEnvironment.DEV,
+                    service_account_key_credential_name="GCS_SA_JSON",
+                    created_by_user_id=user.id,
+                    updated_by_user_id=user.id,
+                    created_at=now,
+                    updated_at=now,
+                    deleted_at=None,
                 )
             )
         await session.commit()
@@ -303,6 +327,67 @@ def _build_prepared_execution(
         execution_backend_id=execution_backend_id,
         session_sandbox_id=None,
     )
+
+
+def _build_gcs_service_account_key_json() -> str:
+    return json.dumps(
+        {
+            "type": "service_account",
+            "project_id": "customer-project",
+            "private_key_id": "key-id",
+            "private_key": "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n",
+            "client_email": "sandbox-mounter@customer-project.iam.gserviceaccount.com",
+            "client_id": "1234567890",
+            "token_uri": "https://oauth2.googleapis.com/token",
+        }
+    )
+
+
+class TrackingRuntimeSandbox:
+    sandbox_id = "sandbox_tracking_123"
+    backend_name = "tracking"
+    bundle_root = "/bundle"
+    workspace_root = "/workspace"
+
+    def __init__(self) -> None:
+        self.make_dir_calls: list[str] = []
+        self.write_file_calls: list[tuple[str, bytes | str]] = []
+        self.commands: list[
+            tuple[tuple[str, ...], dict[str, str], float, str | None]
+        ] = []
+
+    async def run_command(
+        self,
+        *,
+        command,
+        envs,
+        timeout_seconds,
+        stdin_text=None,
+    ):
+        normalized_command = tuple(command)
+        self.commands.append(
+            (normalized_command, dict(envs), timeout_seconds, stdin_text)
+        )
+        return SimpleNamespace(exit_code=0, stdout="", stderr="", error=None)
+
+    async def path_exists(self, path: str) -> bool:
+        return False
+
+    async def make_dir(self, path: str) -> bool:
+        self.make_dir_calls.append(path)
+        return True
+
+    async def read_file(self, path: str) -> bytes:
+        raise FileNotFoundError(path)
+
+    async def write_file(self, path: str, data: bytes | str) -> None:
+        self.write_file_calls.append((path, data))
+
+    async def pause(self) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
 
 
 def test_resolve_e2b_launch_ref_uses_build_qualified_prepared_ref() -> None:
@@ -675,6 +760,135 @@ async def test_acquire_existing_session_sandbox_reprovisions_when_reconnect_fail
         "sandbox_id": reprovisioned.sandbox.sandbox_id,
         "backend_name": "local",
     }
+
+
+@pytest.mark.asyncio
+async def test_mount_storage_binding_writes_key_and_runs_gcsfuse_command(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    credential_resolver = FakeOrganizationCredentialResolver(
+        {"GCS_SA_JSON": _build_gcs_service_account_key_json()}
+    )
+    manager = _build_manager(
+        session_factory,
+        object_store=object_store,
+        backend_resolver=FakeExecutionBackendResolver(
+            ResolvedExecutionBackend(
+                id="execb_123",
+                provider=ExecutionBackendProvider.E2B,
+                config=ResolvedE2BExecutionBackendConfig(api_key="test-key"),
+            )
+        ),
+        credential_resolver=credential_resolver,
+    )
+    sandbox = TrackingRuntimeSandbox()
+    binding = StorageBinding(
+        id="stb_123",
+        organization_id="org_123",
+        provider=StorageBindingProvider.GCS,
+        bucket="customer-bucket",
+        base_prefix="customers/acme",
+        target_environment=DeploymentEnvironment.DEV,
+        service_account_key_credential_name="GCS_SA_JSON",
+        created_by_user_id="usr_123",
+        updated_by_user_id="usr_123",
+        created_at=datetime.now(tz=UTC),
+        updated_at=datetime.now(tz=UTC),
+        deleted_at=None,
+    )
+
+    await manager._mount_storage_binding(
+        sandbox=sandbox,
+        organization_id="org_123",
+        session_id="sess_123",
+        storage_binding=binding,
+    )
+
+    assert credential_resolver.calls == [("org_123", "GCS_SA_JSON", True)]
+    assert sandbox.make_dir_calls == [
+        "/tmp/dari-gcsfuse/stb_123",
+        "/workspace/customer",
+    ]
+    assert sandbox.write_file_calls[0][0] == "/tmp/dari-gcsfuse/stb_123/key.json"
+    assert json.loads(str(sandbox.write_file_calls[0][1]))["client_email"] == (
+        "sandbox-mounter@customer-project.iam.gserviceaccount.com"
+    )
+    assert sandbox.commands[0][0][0:2] == ("sh", "-c")
+    mount_script = sandbox.commands[0][0][2]
+    assert "sudo -n gcsfuse" in mount_script
+    assert "--only-dir customers/acme/sessions/sess_123" in mount_script
+    assert "customer-bucket" in mount_script
+    assert "MOUNT_TARGET=/workspace/customer" in mount_script
+    assert sandbox.commands[1][0] == (
+        "sh",
+        "-c",
+        "rm -f /tmp/dari-gcsfuse/stb_123/key.json",
+    )
+
+
+@pytest.mark.asyncio
+async def test_acquire_session_sandbox_mounts_storage_binding_on_provision_and_reconnect(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    await _seed_context(
+        session_factory,
+        object_store=object_store,
+        session_storage_binding_id="stb_123",
+    )
+    manager = _build_manager(
+        session_factory,
+        object_store=object_store,
+        backend_resolver=FakeExecutionBackendResolver(
+            ResolvedExecutionBackend(
+                id="execb_123",
+                provider=ExecutionBackendProvider.E2B,
+                config=ResolvedE2BExecutionBackendConfig(api_key="test-key"),
+            )
+        ),
+        credential_resolver=FakeOrganizationCredentialResolver(
+            {"GCS_SA_JSON": _build_gcs_service_account_key_json()}
+        ),
+    )
+    mount_calls: list[tuple[str, str, str | None]] = []
+
+    async def track_mount(
+        *,
+        sandbox,  # noqa: ANN001
+        organization_id: str,
+        session_id: str,
+        storage_binding: StorageBinding | None,
+    ) -> None:
+        del sandbox
+        mount_calls.append(
+            (
+                organization_id,
+                session_id,
+                None if storage_binding is None else storage_binding.id,
+            )
+        )
+
+    manager._mount_storage_binding = track_mount  # type: ignore[method-assign]
+
+    first = await manager.acquire_for_prepared_execution(
+        _build_prepared_execution(),
+        runtime_environment={},
+    )
+    reopened = await manager.acquire_existing_session_sandbox(
+        session_sandbox_id=first.session_sandbox_id,
+        session_id="sess_123",
+        message_id="msg_456",
+        attempt=2,
+        runtime_environment={},
+    )
+
+    assert first.provisioned is True
+    assert reopened.provisioned is False
+    assert mount_calls == [
+        ("org_123", "sess_123", "stb_123"),
+        ("org_123", "sess_123", "stb_123"),
+    ]
 
 
 @pytest.mark.asyncio

@@ -21,6 +21,7 @@ from agent_host.application import (
     OrganizationCredentialService,
     OrganizationService,
     SessionService,
+    StorageBindingService,
     SourceSnapshotService,
 )
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
@@ -137,7 +138,12 @@ def create_lifespan(settings: Settings):
             control_plane=execution_backend_control_plane,
         )
         app.state.message_service = message_service
-        app.state.session_service = SessionService()
+        app.state.storage_binding_service = StorageBindingService(
+            credential_resolver=organization_credential_resolver,
+        )
+        app.state.session_service = SessionService(
+            deploy_environment=settings.deploy_environment,
+        )
         logger.info(
             "service.startup",
             extra={
@@ -147,6 +153,7 @@ def create_lifespan(settings: Settings):
                 ),
                 "credentials_cipher_backend": settings.credentials_cipher_backend,
                 "database_backend": settings.database_backend,
+                "deploy_environment": settings.deploy_environment.value,
                 "file_bucket": settings.file_bucket,
                 "file_upload_max_size_bytes": settings.file_upload_max_size_bytes,
                 "reload": settings.reload,

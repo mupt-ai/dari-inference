@@ -9,6 +9,8 @@ from typing import Literal
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from agent_host.domain import DeploymentEnvironment
+
 
 class Settings(BaseSettings):
     """Typed session worker settings loaded from environment variables."""
@@ -27,6 +29,9 @@ class Settings(BaseSettings):
     health_port: int = Field(
         default=8080,
         validation_alias="HEALTH_PORT",
+    )
+    deploy_environment: DeploymentEnvironment = Field(
+        validation_alias="DEPLOY_ENVIRONMENT",
     )
     temporal_address: str = Field(validation_alias="TEMPORAL_ADDRESS")
     temporal_namespace: str = Field(validation_alias="TEMPORAL_NAMESPACE")
