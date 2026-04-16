@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from base64 import b64encode
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -225,7 +224,6 @@ def _build_activities(
         execution_service=SessionExecutionService(
             session_factory,
             message_service=MessageService(),
-            object_store=object_store or InMemoryObjectStore(),
         ),
         pi_openai_responses_executor=(
             pi_openai_responses_executor or FakePiOpenAIResponsesExecutor()
@@ -364,7 +362,6 @@ async def test_prepare_session_execution_enriches_image_message_parts(
             "storage_key": "files/file_img",
             "workspace_path": ".dari/uploads/file_img/diagram.png",
             "mimeType": "image/png",
-            "data": b64encode(image_bytes).decode("ascii"),
         }
     ]
 

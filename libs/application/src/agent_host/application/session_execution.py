@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from base64 import b64encode
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
@@ -28,7 +27,6 @@ from agent_host.db import (
     lookup_file_for_principal,
 )
 from agent_host.domain import normalize_uploaded_filename
-from agent_host.execution import ObjectStore
 
 from .messages import MessageEventSpec
 from .messages import MessageProcessingResult, MessageService
@@ -54,11 +52,9 @@ class SessionExecutionService:
         session_factory: async_sessionmaker[AsyncSession],
         *,
         message_service: MessageService,
-        object_store: ObjectStore,
     ) -> None:
         self._session_factory = session_factory
         self._message_service = message_service
-        self._object_store = object_store
 
     async def claim_next_queued_message(
         self,
@@ -293,22 +289,7 @@ class SessionExecutionService:
                 + f"; got {file_record.content_type!r} for file {file_record.id!r}."
             )
         prepared_part["mimeType"] = mime_type
-        prepared_part["data"] = b64encode(
-            await self._read_object_bytes(
-                bucket=bucket,
-                object_key=file_record.storage_key,
-            )
-        ).decode("ascii")
         return prepared_part
-
-    async def _read_object_bytes(self, *, bucket: str, object_key: str) -> bytes:
-        chunks: list[bytes] = []
-        async for chunk in self._object_store.read_object_chunks(
-            bucket=bucket,
-            object_key=object_key,
-        ):
-            chunks.append(chunk)
-        return b"".join(chunks)
 
 
 def _extract_llm_config_json(manifest_json: object) -> dict | None:

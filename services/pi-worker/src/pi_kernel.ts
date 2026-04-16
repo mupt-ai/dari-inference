@@ -43,8 +43,10 @@ type PiWorkflowBootstrapContent =
 	  }
 	| {
 			type: "image";
-			data: string;
 			mimeType: string;
+			bucket: string;
+			storageKey: string;
+			fileId: string;
 	  };
 
 type PiWorkflowBootstrapMessage = {
@@ -238,8 +240,13 @@ export function buildInitialWorkflowInput(
 				});
 				content.push({
 					type: "image",
-					data: requireString(typedPart.data, "messagePart.data"),
 					mimeType: requireString(typedPart.mimeType, "messagePart.mimeType"),
+					bucket: requireString(typedPart.bucket, "messagePart.bucket"),
+					storageKey: requireString(
+						typedPart.storage_key,
+						"messagePart.storage_key",
+					),
+					fileId: requireString(typedPart.file_id, "messagePart.file_id"),
 				});
 				break;
 			default:
@@ -271,11 +278,9 @@ function applyManifestLlmConfig(
 	const resolvedModel = getModel(OPENAI_COMPATIBLE_PROVIDER, llm.model);
 	environment.model = {
 		...(resolvedModel ? { ...resolvedModel } : currentModel),
-		input:
-			resolvedModel?.input ??
-			(typeof currentModel.id === "string" && currentModel.id === llm.model
-				? currentModel.input
-				: ["text"]),
+		// Custom OpenAI-compatible deployment names are often not recognized by
+		// getModel(), so keep multimodal input enabled instead of downgrading them.
+		input: resolvedModel?.input ?? ["text", "image"],
 		provider: OPENAI_COMPATIBLE_PROVIDER,
 		api: OPENAI_COMPATIBLE_API,
 		id: llm.model,

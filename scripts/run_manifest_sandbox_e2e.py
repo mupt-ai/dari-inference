@@ -458,9 +458,9 @@ async def main() -> int:
         execution_service=SessionExecutionService(
             session_factory,
             message_service=message_service,
-            object_store=object_store,
         ),
         pi_openai_responses_executor=PiOpenAIResponsesExecutor(
+            object_store=object_store,
             runtime_environment_resolver=runtime_environment_resolver,
             timeout_seconds=120,
         ),
