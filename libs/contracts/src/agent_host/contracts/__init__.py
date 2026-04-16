@@ -88,7 +88,6 @@ from .organizations_api import (
     OrganizationResponseBody,
     OrganizationsResponseBody,
 )
-from .sessions import SessionResponse
 from .sessions_api import SessionResponseBody
 from .session_events import SessionEventRecord, UserMessageEventRequest
 from .session_events_api import (
@@ -224,7 +223,6 @@ __all__ = [
     "PiWorkflowSnapshotRef",
     "PreparedSessionExecution",
     "RetryPolicy",
-    "SessionResponse",
     "SessionResponseBody",
     "SessionTurnEvent",
     "SessionTurnResult",
