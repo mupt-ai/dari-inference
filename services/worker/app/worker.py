@@ -77,6 +77,7 @@ async def main(settings: Settings | None = None) -> None:
     execution_service = SessionExecutionService(
         session_factory,
         message_service=MessageService(),
+        object_store=object_store,
     )
     backend_resolver = ExecutionBackendResolver(
         session_factory,
@@ -103,6 +104,7 @@ async def main(settings: Settings | None = None) -> None:
         sandbox_timeout_seconds=resolved_settings.sandbox_timeout_seconds,
     )
     pi_openai_responses_executor = PiOpenAIResponsesExecutor(
+        object_store=object_store,
         runtime_environment_resolver=runtime_environment_resolver,
         timeout_seconds=resolved_settings.pi_runner_timeout_seconds,
     )

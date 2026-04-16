@@ -41,6 +41,25 @@ class FakeSessionSandboxManager:
         )
 
 
+class FakeDualPathSessionSandboxManager(FakeSessionSandboxManager):
+    def __init__(self, sandbox) -> None:
+        super().__init__(sandbox)
+        self.tool_execution_calls: list[tuple[object, dict[str, str]]] = []
+
+    async def acquire_for_tool_execution(
+        self,
+        tool_context,
+        *,
+        runtime_environment: dict[str, str],
+    ) -> SessionSandboxAcquireResult:
+        self.tool_execution_calls.append((tool_context, runtime_environment))
+        return SessionSandboxAcquireResult(
+            session_sandbox_id="ssbx_tool",
+            sandbox=self._sandbox,
+            provisioned=False,
+        )
+
+
 def _build_prepared() -> PreparedSessionExecution:
     return PreparedSessionExecution(
         session_id="sess_123",
@@ -111,6 +130,36 @@ async def test_pi_tool_sandbox_executor_reads_and_writes_workspace_files() -> No
         (prepared, {"TEST_ENV": "1"}),
         (prepared, {"TEST_ENV": "1"}),
     ]
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_prefers_prepared_acquisition_when_available() -> (
+    None
+):
+    provider = LocalRuntimeSandboxProvider()
+    sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+    prepared = _build_prepared()
+    env_resolver = FakeRuntimeEnvironmentResolver(calls=[])
+    sandbox_manager = FakeDualPathSessionSandboxManager(sandbox)
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=sandbox_manager,
+        runtime_environment_resolver=env_resolver,
+    )
+
+    try:
+        await executor.acquire_session_sandbox(prepared=prepared)
+    finally:
+        await sandbox.close()
+
+    assert sandbox_manager.calls == [(prepared, {"TEST_ENV": "1"})]
+    assert sandbox_manager.tool_execution_calls == []
 
 
 @pytest.mark.asyncio
