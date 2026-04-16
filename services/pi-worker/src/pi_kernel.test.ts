@@ -146,7 +146,7 @@ test("pi_initialize_workflow_state applies llm manifest config to the captured m
 	assert.deepEqual(model.input, ["text"]);
 });
 
-test("pi_initialize_workflow_state keeps image input enabled for unknown OpenAI-compatible model ids", async () => {
+test("pi_initialize_workflow_state defaults unknown OpenAI-compatible model ids to text-only input", async () => {
 	const snapshotStore = buildSnapshotStore(buildSettings());
 	const activities = createPiKernelActivities(snapshotStore);
 
@@ -159,24 +159,12 @@ test("pi_initialize_workflow_state keeps image input enabled for unknown OpenAI-
 			base_url: "https://openai-compatible.example/v1",
 			api_key_secret: "COMPAT_API_KEY",
 		},
-		message_parts: [
-			{
-				type: "image",
-				file_id: "file_img",
-				filename: "diagram.png",
-				content_type: "image/png",
-				size_bytes: 12,
-				bucket: "files-bucket",
-				storage_key: "files/file_img",
-				workspace_path: ".dari/uploads/file_img/diagram.png",
-				mimeType: "image/png",
-			},
-		],
+		message_parts: [{ type: "text", text: "hello" }],
 		version_runtime_metadata_json: null,
 	});
 	const snapshot = await snapshotStore.readSnapshot(initialized.state.snapshot_ref);
 	const model = snapshot.environment.model as Record<string, unknown>;
 
 	assert.equal(model.id, "custom-vision-deployment");
-	assert.deepEqual(model.input, ["text", "image"]);
+	assert.deepEqual(model.input, ["text"]);
 });

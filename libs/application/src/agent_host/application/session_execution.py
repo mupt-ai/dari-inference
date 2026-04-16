@@ -27,6 +27,7 @@ from agent_host.db import (
     lookup_file_for_principal,
 )
 from agent_host.domain import normalize_uploaded_filename
+from agent_host.execution import ObjectStore
 
 from .messages import MessageEventSpec
 from .messages import MessageProcessingResult, MessageService
@@ -52,9 +53,11 @@ class SessionExecutionService:
         session_factory: async_sessionmaker[AsyncSession],
         *,
         message_service: MessageService,
+        object_store: ObjectStore,
     ) -> None:
         self._session_factory = session_factory
         self._message_service = message_service
+        self._object_store = object_store
 
     async def claim_next_queued_message(
         self,
@@ -283,13 +286,36 @@ class SessionExecutionService:
 
         mime_type = _normalize_image_content_type(file_record.content_type)
         if mime_type is None:
+            mime_type = await self._sniff_image_content_type(
+                bucket=bucket,
+                object_key=file_record.storage_key,
+            )
+        if mime_type is None:
             raise RuntimeError(
                 "Managed PI runtime image attachments require one of "
                 + ", ".join(sorted(_SUPPORTED_IMAGE_CONTENT_TYPES))
                 + f"; got {file_record.content_type!r} for file {file_record.id!r}."
             )
+        prepared_part["content_type"] = mime_type
         prepared_part["mimeType"] = mime_type
         return prepared_part
+
+    async def _sniff_image_content_type(
+        self,
+        *,
+        bucket: str,
+        object_key: str,
+    ) -> str | None:
+        prefix = bytearray()
+        async for chunk in self._object_store.read_object_chunks(
+            bucket=bucket,
+            object_key=object_key,
+            chunk_size=64,
+        ):
+            prefix.extend(chunk)
+            if len(prefix) >= 64:
+                break
+        return _infer_image_content_type(bytes(prefix))
 
 
 def _extract_llm_config_json(manifest_json: object) -> dict | None:
@@ -315,4 +341,20 @@ def _normalize_image_content_type(content_type: str | None) -> str | None:
     normalized = content_type.split(";", maxsplit=1)[0].strip().lower()
     if normalized in _SUPPORTED_IMAGE_CONTENT_TYPES:
         return normalized
+    return None
+
+
+def _infer_image_content_type(payload_prefix: bytes) -> str | None:
+    if payload_prefix.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if payload_prefix.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if payload_prefix.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if (
+        len(payload_prefix) >= 12
+        and payload_prefix.startswith(b"RIFF")
+        and payload_prefix[8:12] == b"WEBP"
+    ):
+        return "image/webp"
     return None

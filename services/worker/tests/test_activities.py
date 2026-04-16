@@ -224,6 +224,7 @@ def _build_activities(
         execution_service=SessionExecutionService(
             session_factory,
             message_service=MessageService(),
+            object_store=object_store or InMemoryObjectStore(),
         ),
         pi_openai_responses_executor=(
             pi_openai_responses_executor or FakePiOpenAIResponsesExecutor()
@@ -399,6 +400,55 @@ async def test_prepare_session_execution_rejects_unsupported_image_content_type(
 
     with pytest.raises(RuntimeError, match="image attachments require one of"):
         await activities.prepare_session_execution(seeded["session_id"], "msg_1")
+
+
+@pytest.mark.asyncio
+async def test_prepare_session_execution_sniffs_image_content_type_when_metadata_is_generic(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    image_bytes = b"\x89PNG\r\n\x1a\nfake"
+    seeded = await _seed_session_context(
+        session_factory,
+        message_parts=(([{"type": "image", "file_id": "file_generic"}]),),
+    )
+    await object_store.write_object(
+        bucket="files-bucket",
+        object_key="files/file_generic",
+        content_type="application/octet-stream",
+        payload=image_bytes,
+    )
+    async with session_factory() as session:
+        session.add(
+            File(
+                id="file_generic",
+                filename="diagram.png",
+                size_bytes=len(image_bytes),
+                content_type="application/octet-stream",
+                bucket="files-bucket",
+                storage_key="files/file_generic",
+                created_by_principal_id="org_123",
+            )
+        )
+        await session.commit()
+
+    activities = _build_activities(session_factory, object_store=object_store)
+
+    prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
+
+    assert prepared.message_parts == [
+        {
+            "type": "image",
+            "file_id": "file_generic",
+            "filename": "diagram.png",
+            "content_type": "image/png",
+            "size_bytes": len(image_bytes),
+            "bucket": "files-bucket",
+            "storage_key": "files/file_generic",
+            "workspace_path": ".dari/uploads/file_generic/diagram.png",
+            "mimeType": "image/png",
+        }
+    ]
 
 
 @pytest.mark.asyncio

@@ -278,9 +278,13 @@ function applyManifestLlmConfig(
 	const resolvedModel = getModel(OPENAI_COMPATIBLE_PROVIDER, llm.model);
 	environment.model = {
 		...(resolvedModel ? { ...resolvedModel } : currentModel),
-		// Custom OpenAI-compatible deployment names are often not recognized by
-		// getModel(), so keep multimodal input enabled instead of downgrading them.
-		input: resolvedModel?.input ?? ["text", "image"],
+		input:
+			resolvedModel?.input ??
+			(typeof currentModel.id === "string" &&
+			currentModel.id === llm.model &&
+			Array.isArray(currentModel.input)
+				? currentModel.input
+				: ["text"]),
 		provider: OPENAI_COMPATIBLE_PROVIDER,
 		api: OPENAI_COMPATIBLE_API,
 		id: llm.model,
