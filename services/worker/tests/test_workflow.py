@@ -462,9 +462,7 @@ async def test_session_workflow_shutdown_signal_suspends_sandbox() -> None:
 
 
 @pytest.mark.asyncio
-async def test_session_workflow_complete_compaction_uses_single_attempt_retry() -> (
-    None
-):
+async def test_session_workflow_complete_compaction_uses_single_attempt_retry() -> None:
     workflow_instance = workflow_module.SessionWorkflow()
     request = PiPreparedCompactionRequest(
         model_json={

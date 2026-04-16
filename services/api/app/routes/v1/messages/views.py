@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -23,10 +22,14 @@ from app.dependencies import (
     get_message_service,
     get_principal_id,
 )
+from app.routes.v1._sse import (
+    STREAM_POLL_INTERVAL_SECONDS,
+    _format_sse_event,
+    _parse_last_event_id,
+)
 from app.routes.v1.messages.translation import build_message_response
 
 router = APIRouter(tags=["messages"])
-STREAM_POLL_INTERVAL_SECONDS = 0.25
 
 
 @router.get(
@@ -151,19 +154,3 @@ async def stream_message_events(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache"},
     )
-
-
-def _parse_last_event_id(last_event_id: str | None) -> int:
-    if not last_event_id or not last_event_id.startswith("evt_"):
-        return 0
-    try:
-        return int(last_event_id.removeprefix("evt_"))
-    except ValueError:
-        return 0
-
-
-def _format_sse_event(
-    *, event_id: str, event_type: str, data: dict[str, object]
-) -> str:
-    payload = json.dumps(data, separators=(",", ":"))
-    return f"id: {event_id}\nevent: {event_type}\ndata: {payload}\n\n"

@@ -7,7 +7,7 @@ from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.contracts import SessionResponse
+from agent_host.contracts import SessionResponseBody
 from agent_host.db import (
     Agent,
     Session,
@@ -62,7 +62,7 @@ class SessionService:
         *,
         principal_id: str,
         storage_binding_id: str | None = None,
-    ) -> SessionResponse:
+    ) -> SessionResponseBody:
         """Create a session pinned to the agent version active right now."""
         agent = await self.require_accessible_agent(
             session,
@@ -103,7 +103,7 @@ class SessionService:
         session_id: str,
         *,
         principal_id: str,
-    ) -> SessionResponse:
+    ) -> SessionResponseBody:
         """Return the canonical session record visible to the caller."""
         record = await self.require_accessible_session(
             session,
@@ -196,7 +196,7 @@ class SessionService:
         )
 
     @staticmethod
-    def _build_response(record: Session) -> SessionResponse:
+    def _build_response(record: Session) -> SessionResponseBody:
         created_at = record.created_at
         if created_at.tzinfo is None:
             created_at = created_at.replace(tzinfo=UTC)
@@ -205,7 +205,7 @@ class SessionService:
         if record.last_message_status is not None:
             last_message_status = MessageStatus(record.last_message_status)
 
-        return SessionResponse(
+        return SessionResponseBody(
             id=record.id,
             agent_id=record.agent_id,
             version_id=record.version_id,

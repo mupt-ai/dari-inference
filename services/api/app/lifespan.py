@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
@@ -63,11 +62,6 @@ def create_lifespan(settings: Settings):
         )
         yield
         await dependencies.engine.dispose()
-        if (
-            settings.database_backend == "sqlite_memory"
-            or settings.temporal_client_backend == "in_memory"
-        ):
-            await asyncio.sleep(0)
         logger.info(
             "service.shutdown",
             extra={
