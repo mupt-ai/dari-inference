@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import io
 from pathlib import Path
 import shutil
@@ -455,6 +455,75 @@ async def test_pi_tool_sandbox_executor_uses_bash_for_shell_wrapped_tools() -> N
     )
     assert sandbox.commands[0][1] == {"TEST_ENV": "1"}
     assert sandbox.commands[1][1] == {"TEST_ENV": "1"}
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_rejects_bash_targeting_projected_root() -> (
+    None
+):
+    class RecordingSandbox:
+        workspace_root = "/workspace"
+
+        def __init__(self) -> None:
+            self.commands: list[tuple[tuple[str, ...], dict[str, str], float]] = []
+
+        async def run_command(
+            self,
+            *,
+            command: tuple[str, ...],
+            envs: dict[str, str],
+            timeout_seconds: float,
+            stdin_text: str | None = None,
+        ) -> SimpleNamespace:
+            del envs, timeout_seconds, stdin_text
+            self.commands.append((command, {}, 0))
+            return SimpleNamespace(
+                exit_code=0,
+                stdout="ok",
+                stderr="",
+                error=None,
+            )
+
+    sandbox = RecordingSandbox()
+    projected_root = build_projected_skills_root("ver_999")
+    prepared = replace(
+        _build_prepared(),
+        projected_skills_root=projected_root,
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+
+    result = await executor.execute_tool_call(
+        prepared=prepared,
+        request=PiToolExecutionRequest(
+            tool_call_id="tool_bash_projected_root",
+            tool_name="bash",
+            raw_arguments={"command": f"cat {projected_root}/skills/review/SKILL.md"},
+            args={"command": f"cat {projected_root}/skills/review/SKILL.md"},
+        ),
+    )
+
+    assert result.is_error is True
+    assert result.result == {
+        "content": [
+            {
+                "type": "text",
+                "text": (
+                    "Managed PI bash commands must not reference the projected "
+                    "skill root."
+                ),
+            }
+        ],
+        "details": {
+            "error": (
+                "Managed PI bash commands must not reference the projected "
+                "skill root."
+            )
+        },
+    }
+    assert sandbox.commands == []
 
 
 @pytest.mark.asyncio

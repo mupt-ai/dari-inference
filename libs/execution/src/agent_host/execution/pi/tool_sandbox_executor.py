@@ -59,6 +59,10 @@ class PiToolSandboxExecutor:
                     result=projected_result,
                     is_error=False,
                 )
+            _reject_projected_skill_shell_access(
+                request=request,
+                projected_root=resolved_tool_context.projected_skills_root,
+            )
             runtime_environment = (
                 await self._runtime_environment_resolver.build_for_session(
                     resolved_tool_context.session_id
@@ -486,6 +490,29 @@ def _optional_projected_path(*, projected_root: str, candidate: str) -> Path | N
     if not PurePosixPath(candidate).is_absolute():
         return None
     return _require_projected_path(projected_root, candidate)
+
+
+def _reject_projected_skill_shell_access(
+    *,
+    request: PiToolExecutionRequest,
+    projected_root: str | None,
+) -> None:
+    if request.tool_name != "bash" or not projected_root:
+        return
+    args = request.args
+    if not isinstance(args, dict):
+        return
+    command = _optional_string(args, "command")
+    if not command:
+        return
+    candidate_roots = {
+        projected_root.rstrip("/"),
+        str(Path(projected_root).resolve()).rstrip("/"),
+    }
+    if any(root and root in command for root in candidate_roots):
+        raise RuntimeError(
+            "Managed PI bash commands must not reference the projected skill root."
+        )
 
 
 def _require_projected_path(projected_root: str, candidate: str) -> Path:
