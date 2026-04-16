@@ -562,9 +562,7 @@ def _require_path_arg(payload: dict[str, object]) -> str:
                 f"Managed PI tool argument {key!r} must be a non-empty string."
             )
         return value
-    raise RuntimeError(
-        "Managed PI tool argument 'path' must be a non-empty string."
-    )
+    raise RuntimeError("Managed PI tool argument 'path' must be a non-empty string.")
 
 
 def _optional_string(payload: dict[str, object], key: str) -> str | None:
@@ -596,9 +594,7 @@ def _coerce_edit_replacements(
     edits: list[tuple[str, str]] = []
     for index, raw_edit in enumerate(raw_edits):
         if not isinstance(raw_edit, dict):
-            raise RuntimeError(
-                f"Managed PI tool edit {index} must be an object."
-            )
+            raise RuntimeError(f"Managed PI tool edit {index} must be an object.")
         edits.append(
             (
                 _require_string(raw_edit, "oldText"),

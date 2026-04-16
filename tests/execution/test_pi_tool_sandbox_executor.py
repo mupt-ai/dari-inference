@@ -379,9 +379,9 @@ async def test_pi_tool_sandbox_executor_accepts_pi_edit_shape() -> None:
                 },
             ),
         )
-        updated = (await sandbox.read_file(f"{sandbox.workspace_root}/script.txt")).decode(
-            "utf-8"
-        )
+        updated = (
+            await sandbox.read_file(f"{sandbox.workspace_root}/script.txt")
+        ).decode("utf-8")
     finally:
         await sandbox.close()
 
@@ -458,9 +458,7 @@ async def test_pi_tool_sandbox_executor_uses_bash_for_shell_wrapped_tools() -> N
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_rejects_bash_targeting_projected_root() -> (
-    None
-):
+async def test_pi_tool_sandbox_executor_rejects_bash_targeting_projected_root() -> None:
     class RecordingSandbox:
         workspace_root = "/workspace"
 
@@ -518,8 +516,7 @@ async def test_pi_tool_sandbox_executor_rejects_bash_targeting_projected_root() 
         ],
         "details": {
             "error": (
-                "Managed PI bash commands must not reference the projected "
-                "skill root."
+                "Managed PI bash commands must not reference the projected skill root."
             )
         },
     }
