@@ -22,10 +22,11 @@ from .openai_responses_mapper import (
     build_normalized_events,
     build_openai_responses_request,
 )
-from ..runtime.environment import SessionRuntimeEnvironmentResolver
+from ..runtime.environment import (
+    _OPENAI_API_KEY_NAME,
+    SessionRuntimeEnvironmentResolver,
+)
 from ..storage import ObjectStore
-
-_OPENAI_API_KEY_NAME = "OPENAI_API_KEY"
 
 
 class _ResponsesClient(Protocol):

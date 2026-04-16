@@ -4,11 +4,17 @@ import asyncio
 import base64
 import hashlib
 from types import SimpleNamespace
+from typing import Any, Protocol
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from agent_host.application import AgentPublishingService
+from agent_host.application.source_snapshot_metadata import (
+    normalize_source_snapshot_metadata,
+)
+from agent_host.contracts import InlineSourceBundle
 from agent_host.db import Agent, PreparedRuntimeRef, Session, SourceSnapshot, Version
 from agent_host.domain import (
     SourceSnapshotOrigin,
@@ -21,7 +27,6 @@ from agent_host.execution import (
     RuntimeImageBuildFailure,
     RuntimeImageBuildPlatformError,
 )
-from app.routes.v1.agents.translation import build_inline_source_bundle
 from tests.helpers import (
     build_archive_bytes,
     build_expected_runtime_metadata,
@@ -32,6 +37,53 @@ from tests.helpers import (
     ensure_test_execution_backend,
     ensure_test_organization_credential,
 )
+
+
+class SourceUploadPayloadLike(Protocol):
+    """Minimal source-upload shape needed for route translation."""
+
+    sha256: str
+    size_bytes: int
+    bundle_base64: str
+    metadata: dict[str, Any] | None
+
+
+def build_inline_source_bundle(source: SourceUploadPayloadLike) -> InlineSourceBundle:
+    """Convert a validated HTTP source payload into a shared contract."""
+    normalized_metadata = normalize_source_snapshot_metadata(source.metadata)
+    return InlineSourceBundle(
+        archive_bytes=_decode_inline_source_payload(source),
+        archive_sha256=source.sha256.lower(),
+        size_bytes=source.size_bytes,
+        origin=normalized_metadata.origin,
+        audit_metadata=normalized_metadata.audit_metadata,
+        metadata=normalized_metadata.metadata,
+    )
+
+
+def _decode_inline_source_payload(source: SourceUploadPayloadLike) -> bytes:
+    try:
+        payload = base64.b64decode(source.bundle_base64, validate=True)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="source.bundle_base64 must be valid base64 data",
+        ) from exc
+
+    if len(payload) != source.size_bytes:
+        raise HTTPException(
+            status_code=400,
+            detail="source.size_bytes did not match the decoded bundle size",
+        )
+
+    digest = hashlib.sha256(payload).hexdigest()
+    if digest != source.sha256.lower():
+        raise HTTPException(
+            status_code=400,
+            detail="source.sha256 did not match the decoded bundle checksum",
+        )
+
+    return payload
 
 
 async def _load_agent_state(

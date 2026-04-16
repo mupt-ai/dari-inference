@@ -13,21 +13,16 @@ from agent_host.contracts import (
     CreateStorageBindingRequest,
     StorageBindingSummary,
 )
-from agent_host.db import (
-    Organization,
-    OrganizationMembership,
-    StorageBinding,
-)
-from agent_host.domain import OrganizationRole, generate_prefixed_id
+from agent_host.db import StorageBinding
+from agent_host.domain import generate_prefixed_id
 
+from ._utils import _normalize_utc
 from .errors import (
-    OrganizationAccessError,
     OrganizationCredentialNotFoundError,
-    OrganizationNotFoundError,
-    OrganizationPermissionError,
     StorageBindingNotFoundError,
     StorageBindingValidationError,
 )
+from .organizations import _require_admin_membership
 
 
 class _OrganizationCredentialResolver(Protocol):
@@ -98,7 +93,7 @@ class StorageBindingService:
         user_id: str,
     ) -> list[StorageBindingSummary]:
         """List non-deleted storage bindings for one accessible organization."""
-        await self._require_admin_membership(
+        await _require_admin_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
@@ -125,7 +120,7 @@ class StorageBindingService:
         user_id: str,
     ) -> StorageBindingSummary:
         """Create one immutable org-scoped storage binding."""
-        await self._require_admin_membership(
+        await _require_admin_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
@@ -164,7 +159,7 @@ class StorageBindingService:
         user_id: str,
     ) -> StorageBindingSummary:
         """Get one non-deleted storage binding for an accessible organization."""
-        await self._require_admin_membership(
+        await _require_admin_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
@@ -186,7 +181,7 @@ class StorageBindingService:
         user_id: str,
     ) -> StorageBindingSummary:
         """Soft-delete one storage binding."""
-        await self._require_admin_membership(
+        await _require_admin_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
@@ -216,33 +211,6 @@ class StorageBindingService:
             organization_id=organization_id,
             credential_name=credential_name,
         )
-
-    @staticmethod
-    async def _require_admin_membership(
-        session: AsyncSession,
-        *,
-        organization_id: str,
-        user_id: str,
-    ) -> OrganizationMembership:
-        organization = await session.get(Organization, organization_id)
-        if organization is None:
-            raise OrganizationNotFoundError(
-                f"Unknown organization {organization_id!r}."
-            )
-
-        membership = await session.get(
-            OrganizationMembership,
-            {"organization_id": organization_id, "user_id": user_id},
-        )
-        if membership is None:
-            raise OrganizationAccessError(
-                f"User {user_id!r} cannot access organization {organization_id!r}."
-            )
-        if membership.role not in {OrganizationRole.OWNER, OrganizationRole.ADMIN}:
-            raise OrganizationPermissionError(
-                f"User {user_id!r} cannot manage organization {organization_id!r}."
-            )
-        return membership
 
     async def _get_storage_binding(
         self,
@@ -281,11 +249,3 @@ class StorageBindingService:
             updated_at=_normalize_utc(record.updated_at),
             deleted_at=_normalize_utc(record.deleted_at),
         )
-
-
-def _normalize_utc(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        return value.replace(tzinfo=UTC)
-    return value
