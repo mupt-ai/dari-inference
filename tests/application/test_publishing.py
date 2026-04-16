@@ -145,6 +145,14 @@ def build_manifest(**overrides: object) -> AgentManifest:
                 "execution_mode": "main",
             }
         ],
+        "skills": [
+            {
+                "name": "review",
+                "source_path": "skills/review",
+                "skill_file": "skills/review/SKILL.md",
+                "description": "Review code changes.",
+            }
+        ],
     }
     payload.update(overrides)
     return AgentManifest.from_mapping(payload)
@@ -198,12 +206,28 @@ def build_bundle_archive_bytes(
                         "    kind: main",
                         "  - name: sandbox.exec",
                         "    kind: ephemeral",
+                        "skills:",
+                        "  - name: review",
+                        "    path: skills/review",
                     ]
                 )
                 + "\n"
             ).encode("utf-8"),
             "Dockerfile": b"FROM node:20-bookworm\nWORKDIR /bundle\nCOPY . /bundle\n",
             "prompts/system.md": system_prompt.encode("utf-8"),
+            "skills/review/SKILL.md": (
+                "\n".join(
+                    [
+                        "---",
+                        "name: review",
+                        "description: Review code changes.",
+                        "---",
+                        "",
+                        "Review the current code changes.",
+                    ]
+                )
+                + "\n"
+            ).encode("utf-8"),
             "tools/repo_search/tool.yml": (
                 "\n".join(
                     [

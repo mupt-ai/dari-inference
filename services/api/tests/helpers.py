@@ -142,6 +142,9 @@ def build_archive_bytes(
             "    kind: main",
             "  - name: sandbox.exec",
             "    kind: ephemeral",
+            "skills:",
+            "  - name: review",
+            "    path: skills/review",
         ]
     )
     if env:
@@ -159,6 +162,19 @@ def build_archive_bytes(
             "dari.yml": ("\n".join(manifest_lines) + "\n").encode("utf-8"),
             "Dockerfile": b"FROM node:20-bookworm\nWORKDIR /bundle\nCOPY . /bundle\n",
             "prompts/system.md": b"You are a managed API test bundle.\n",
+            "skills/review/SKILL.md": (
+                "\n".join(
+                    [
+                        "---",
+                        "name: review",
+                        "description: Review code changes.",
+                        "---",
+                        "",
+                        "Review the current code changes.",
+                    ]
+                )
+                + "\n"
+            ).encode("utf-8"),
             "tools/repo_search/tool.yml": (
                 "\n".join(
                     [
@@ -194,6 +210,7 @@ def build_manifest_payload(**overrides: Any) -> dict[str, object]:
         "harness": "pi",
         "instructions": {"system": "prompts/system.md"},
         "runtime": {"dockerfile": "Dockerfile"},
+        "llm": None,
         "built_in_tools": [
             {"name": "sandbox.exec", "execution_mode": "ephemeral"},
         ],
@@ -209,8 +226,18 @@ def build_manifest_payload(**overrides: Any) -> dict[str, object]:
                 "execution_mode": "main",
             }
         ],
+        "skills": [
+            {
+                "name": "review",
+                "source_path": "skills/review",
+                "skill_file": "skills/review/SKILL.md",
+                "description": "Review code changes.",
+            }
+        ],
     }
     payload.update(overrides)
+    if payload.get("llm") is None:
+        payload.pop("llm", None)
     return payload
 
 
@@ -219,6 +246,7 @@ def build_expected_runtime_metadata(
     *,
     system_prompt: str = "You are a managed API test bundle.\n",
 ) -> dict[str, object]:
+    """Return the runtime metadata persisted after publish-time prompt injection."""
     expected = {} if runtime_metadata is None else deepcopy(runtime_metadata)
     agent_host = expected.setdefault("agent_host", {})
     assert isinstance(agent_host, dict)

@@ -193,6 +193,10 @@ def _coerce_tool_execution_context(
             version_id=_require_string(payload, "version_id"),
             execution_backend_id=_optional_string(payload, "execution_backend_id"),
             session_sandbox_id=_optional_string(payload, "session_sandbox_id"),
+            projected_skills_archive_base64=_optional_string(
+                payload, "projected_skills_archive_base64"
+            ),
+            projected_skills_root=_optional_string(payload, "projected_skills_root"),
         )
     raise RuntimeError("Unexpected PI tool execution context payload.")
 

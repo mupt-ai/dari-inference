@@ -1,15 +1,26 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import base64
+from dataclasses import dataclass, replace
+import io
+from pathlib import Path
+import shutil
 from types import SimpleNamespace
+import tarfile
 
 import pytest
 
-from agent_host.contracts import PiToolExecutionRequest, PreparedSessionExecution
+from agent_host.contracts import (
+    AgentManifest,
+    PiToolExecutionRequest,
+    PreparedSessionExecution,
+)
 from agent_host.execution import (
     LocalRuntimeSandboxProvider,
     PiToolSandboxExecutor,
     SessionSandboxAcquireResult,
+    build_projected_skills_archive,
+    build_projected_skills_root,
 )
 
 
@@ -74,6 +85,54 @@ def _build_prepared() -> PreparedSessionExecution:
     )
 
 
+def _build_source_archive_with_skill() -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(
+        fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
+    ) as archive:
+        files = {
+            "dari.yml": (
+                "\n".join(
+                    [
+                        "name: support-agent",
+                        "harness: pi",
+                        "instructions:",
+                        "  system: prompts/system.md",
+                        "runtime:",
+                        "  dockerfile: Dockerfile",
+                        "skills:",
+                        "  - name: review",
+                        "    path: skills/review",
+                    ]
+                )
+                + "\n"
+            ).encode("utf-8"),
+            "Dockerfile": b"FROM node:20-bookworm\n",
+            "prompts/system.md": b"You are a managed runtime test bundle.\n",
+            "skills/review/SKILL.md": (
+                "\n".join(
+                    [
+                        "---",
+                        "name: review",
+                        "description: Review code changes.",
+                        "---",
+                        "",
+                        "Review the current code changes.",
+                    ]
+                )
+                + "\n"
+            ).encode("utf-8"),
+            "skills/review/checklist.md": b"- Inspect changed files\n",
+        }
+        for relative_path, payload in files.items():
+            member = tarfile.TarInfo(relative_path)
+            member.size = len(payload)
+            member.mode = 0o644
+            member.mtime = 0
+            archive.addfile(member, io.BytesIO(payload))
+    return buffer.getvalue()
+
+
 @pytest.mark.asyncio
 async def test_pi_tool_sandbox_executor_reads_and_writes_workspace_files() -> None:
     provider = LocalRuntimeSandboxProvider()
@@ -130,6 +189,59 @@ async def test_pi_tool_sandbox_executor_reads_and_writes_workspace_files() -> No
         (prepared, {"TEST_ENV": "1"}),
         (prepared, {"TEST_ENV": "1"}),
     ]
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_accepts_pi_path_args_for_read_and_write() -> (
+    None
+):
+    provider = LocalRuntimeSandboxProvider()
+    sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+    prepared = _build_prepared()
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+
+    try:
+        write_result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_write_path",
+                tool_name="write",
+                raw_arguments={"path": "notes.txt", "content": "hello"},
+                args={"path": "notes.txt", "content": "hello"},
+            ),
+        )
+        read_result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_read_path",
+                tool_name="read",
+                raw_arguments={"path": "notes.txt"},
+                args={"path": "notes.txt"},
+            ),
+        )
+    finally:
+        await sandbox.close()
+
+    assert write_result.is_error is False
+    assert read_result.is_error is False
+    assert write_result.result["details"] == {
+        "filePath": "notes.txt",
+        "bytesWritten": 5,
+    }
+    assert read_result.result["details"] == {
+        "filePath": "notes.txt",
+        "sizeBytes": 5,
+    }
 
 
 @pytest.mark.asyncio
@@ -215,7 +327,11 @@ async def test_pi_tool_sandbox_executor_edits_and_runs_bash() -> None:
     assert edit_result.is_error is False
     assert edit_result.result == {
         "content": [{"type": "text", "text": "Edited script.txt"}],
-        "details": {"filePath": "script.txt", "replaceAll": False},
+        "details": {
+            "filePath": "script.txt",
+            "replaceAll": False,
+            "editCount": 1,
+        },
     }
     assert bash_result.is_error is False
     assert bash_result.result == {
@@ -226,6 +342,55 @@ async def test_pi_tool_sandbox_executor_edits_and_runs_bash() -> None:
             "stdout": "1\ngamma beta",
             "stderr": "",
         },
+    }
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_accepts_pi_edit_shape() -> None:
+    provider = LocalRuntimeSandboxProvider()
+    sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+    prepared = _build_prepared()
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+
+    try:
+        await sandbox.write_file(f"{sandbox.workspace_root}/script.txt", "alpha beta")
+        edit_result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_edit_path",
+                tool_name="edit",
+                raw_arguments={
+                    "path": "script.txt",
+                    "edits": [{"oldText": "alpha", "newText": "gamma"}],
+                },
+                args={
+                    "path": "script.txt",
+                    "edits": [{"oldText": "alpha", "newText": "gamma"}],
+                },
+            ),
+        )
+        updated = (
+            await sandbox.read_file(f"{sandbox.workspace_root}/script.txt")
+        ).decode("utf-8")
+    finally:
+        await sandbox.close()
+
+    assert edit_result.is_error is False
+    assert updated == "gamma beta"
+    assert edit_result.result["details"] == {
+        "filePath": "script.txt",
+        "replaceAll": False,
+        "editCount": 1,
     }
 
 
@@ -293,6 +458,72 @@ async def test_pi_tool_sandbox_executor_uses_bash_for_shell_wrapped_tools() -> N
 
 
 @pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_rejects_bash_targeting_projected_root() -> None:
+    class RecordingSandbox:
+        workspace_root = "/workspace"
+
+        def __init__(self) -> None:
+            self.commands: list[tuple[tuple[str, ...], dict[str, str], float]] = []
+
+        async def run_command(
+            self,
+            *,
+            command: tuple[str, ...],
+            envs: dict[str, str],
+            timeout_seconds: float,
+            stdin_text: str | None = None,
+        ) -> SimpleNamespace:
+            del envs, timeout_seconds, stdin_text
+            self.commands.append((command, {}, 0))
+            return SimpleNamespace(
+                exit_code=0,
+                stdout="ok",
+                stderr="",
+                error=None,
+            )
+
+    sandbox = RecordingSandbox()
+    projected_root = build_projected_skills_root("ver_999")
+    prepared = replace(
+        _build_prepared(),
+        projected_skills_root=projected_root,
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+
+    result = await executor.execute_tool_call(
+        prepared=prepared,
+        request=PiToolExecutionRequest(
+            tool_call_id="tool_bash_projected_root",
+            tool_name="bash",
+            raw_arguments={"command": f"cat {projected_root}/skills/review/SKILL.md"},
+            args={"command": f"cat {projected_root}/skills/review/SKILL.md"},
+        ),
+    )
+
+    assert result.is_error is True
+    assert result.result == {
+        "content": [
+            {
+                "type": "text",
+                "text": (
+                    "Managed PI bash commands must not reference the projected "
+                    "skill root."
+                ),
+            }
+        ],
+        "details": {
+            "error": (
+                "Managed PI bash commands must not reference the projected skill root."
+            )
+        },
+    }
+    assert sandbox.commands == []
+
+
+@pytest.mark.asyncio
 async def test_pi_tool_sandbox_executor_rejects_workspace_escape_paths() -> None:
     provider = LocalRuntimeSandboxProvider()
     sandbox = await provider.create_sandbox(
@@ -334,3 +565,148 @@ async def test_pi_tool_sandbox_executor_rejects_workspace_escape_paths() -> None
             "error": "Managed PI tool paths must stay within the workspace.",
         },
     }
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_reads_projected_skill_files_without_sandbox() -> (
+    None
+):
+    projected_root = build_projected_skills_root("ver_123")
+    shutil.rmtree(projected_root, ignore_errors=True)
+    manifest_json = {
+        "name": "support-agent",
+        "harness": "pi",
+        "instructions": {"system": "prompts/system.md"},
+        "runtime": {"dockerfile": "Dockerfile"},
+        "built_in_tools": [],
+        "custom_tools": [],
+        "skills": [
+            {
+                "name": "review",
+                "source_path": "skills/review",
+                "skill_file": "skills/review/SKILL.md",
+                "description": "Review code changes.",
+            }
+        ],
+    }
+    projected_archive = build_projected_skills_archive(
+        source_archive_bytes=_build_source_archive_with_skill(),
+        manifest=AgentManifest.from_mapping(manifest_json),
+    )
+    assert projected_archive is not None
+    prepared = PreparedSessionExecution(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        version_id="ver_123",
+        manifest_json=manifest_json,
+        message_parts=[{"type": "text", "text": "hello"}],
+        version_runtime_metadata_json={"agent_host": {"execution_backend": "sandbox"}},
+        execution_backend_id="execb_123",
+        session_sandbox_id="ssbx_123",
+        projected_skills_archive_base64=base64.b64encode(projected_archive).decode(
+            "ascii"
+        ),
+        projected_skills_root=projected_root,
+    )
+    env_resolver = FakeRuntimeEnvironmentResolver(calls=[])
+    sandbox_manager = FakeSessionSandboxManager(object())
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=sandbox_manager,
+        runtime_environment_resolver=env_resolver,
+    )
+
+    try:
+        result = await executor.execute_tool_call(
+            tool_context=prepared.as_tool_execution_context(),
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_projected_read",
+                tool_name="read",
+                raw_arguments={
+                    "filePath": f"{projected_root}/skills/review/SKILL.md",
+                },
+                args={"filePath": f"{projected_root}/skills/review/SKILL.md"},
+            ),
+        )
+        assert result.is_error is False
+        assert result.result["details"]["filePath"] == (
+            f"{projected_root}/skills/review/SKILL.md"
+        )
+        assert result.result["details"]["sizeBytes"] > 0
+        assert result.result["content"] == [
+            {
+                "type": "text",
+                "text": "---\nname: review\ndescription: Review code changes.\n---\n\nReview the current code changes.\n",
+            }
+        ]
+        assert Path(projected_root, "skills/review/checklist.md").is_file()
+        assert env_resolver.calls == []
+        assert sandbox_manager.calls == []
+    finally:
+        shutil.rmtree(projected_root, ignore_errors=True)
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_reads_projected_skill_files_with_pi_path_arg() -> (
+    None
+):
+    projected_root = build_projected_skills_root("ver_124")
+    shutil.rmtree(projected_root, ignore_errors=True)
+    manifest_json = {
+        "name": "support-agent",
+        "harness": "pi",
+        "instructions": {"system": "prompts/system.md"},
+        "runtime": {"dockerfile": "Dockerfile"},
+        "built_in_tools": [],
+        "custom_tools": [],
+        "skills": [
+            {
+                "name": "review",
+                "source_path": "skills/review",
+                "skill_file": "skills/review/SKILL.md",
+                "description": "Review code changes.",
+            }
+        ],
+    }
+    projected_archive = build_projected_skills_archive(
+        source_archive_bytes=_build_source_archive_with_skill(),
+        manifest=AgentManifest.from_mapping(manifest_json),
+    )
+    assert projected_archive is not None
+    prepared = PreparedSessionExecution(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        version_id="ver_124",
+        manifest_json=manifest_json,
+        message_parts=[{"type": "text", "text": "hello"}],
+        version_runtime_metadata_json={"agent_host": {"execution_backend": "sandbox"}},
+        execution_backend_id="execb_123",
+        session_sandbox_id="ssbx_123",
+        projected_skills_archive_base64=base64.b64encode(projected_archive).decode(
+            "ascii"
+        ),
+        projected_skills_root=projected_root,
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(object()),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+
+    try:
+        result = await executor.execute_tool_call(
+            tool_context=prepared.as_tool_execution_context(),
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_projected_read_path",
+                tool_name="read",
+                raw_arguments={"path": f"{projected_root}/skills/review/SKILL.md"},
+                args={"path": f"{projected_root}/skills/review/SKILL.md"},
+            ),
+        )
+    finally:
+        shutil.rmtree(projected_root, ignore_errors=True)
+
+    assert result.is_error is False
+    assert result.result["details"]["filePath"] == (
+        f"{projected_root}/skills/review/SKILL.md"
+    )

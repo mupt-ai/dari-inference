@@ -12,6 +12,7 @@ import yaml
 
 from agent_host.contracts import (
     AgentManifest,
+    BundleSkill,
     BundleInstructions,
     BuiltInTool,
     CustomTool,
@@ -34,6 +35,7 @@ TOP_LEVEL_FIELDS = {
     "sandbox",
     "llm",
     "tools",
+    "skills",
     "secrets",
     "env",
 }
@@ -42,6 +44,7 @@ RUNTIME_FIELDS = {"dockerfile"}
 SANDBOX_FIELDS = {"provider", "provider_api_key_secret"}
 LLM_FIELDS = {"model", "base_url", "api_key_secret"}
 ROOT_TOOL_FIELDS = {"name", "path", "kind"}
+ROOT_SKILL_FIELDS = {"name", "path"}
 TOOL_FIELDS = {
     "name",
     "description",
@@ -54,6 +57,14 @@ TOOL_FIELDS = {
 }
 ROOT_TOOL_KINDS = ("main", "ephemeral")
 OPENAI_API_KEY_ENV_NAME = "OPENAI_API_KEY"
+SKILL_FRONTMATTER_FIELDS = {
+    "name",
+    "description",
+    "disable-model-invocation",
+}
+SKILL_NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+SKILL_NAME_MAX_LENGTH = 64
+SKILL_DESCRIPTION_MAX_LENGTH = 1024
 
 
 @dataclass(frozen=True)
@@ -86,6 +97,14 @@ class LoadedBundle:
 
     manifest: AgentManifest
     system_prompt: str
+
+
+@dataclass(frozen=True)
+class RootSkillOverride:
+    """One declared skill path before normalization."""
+
+    name: str
+    path: str
 
 
 def load_bundle_from_archive_bytes(archive_bytes: bytes) -> AgentManifest:
@@ -141,10 +160,16 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
     _report_llm_overlap(llm, secrets, env, issues)
     _report_sandbox_overlap(sandbox, secrets, issues)
     root_tools = _parse_root_tools(data.get("tools"), issues)
+    root_skills = _parse_root_skills(data.get("skills"), issues)
     discovered = _discover_tools(repo_root, issues)
     built_in_tools, custom_tools = _build_effective_tools(
         root_tools=root_tools,
         discovered_tools=discovered,
+        issues=issues,
+    )
+    skills = _build_effective_skills(
+        root_skills=root_skills,
+        repo_root=repo_root,
         issues=issues,
     )
     system_prompt = _load_instruction_text(
@@ -169,6 +194,7 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
             llm=llm,
             built_in_tools=tuple(built_in_tools),
             custom_tools=tuple(custom_tools),
+            skills=tuple(skills),
             secrets=tuple(secrets),
             env=env or {},
         ),
@@ -425,6 +451,48 @@ def _parse_root_tools(value: object, issues: list[str]) -> tuple[RootToolOverrid
     return tuple(parsed)
 
 
+def _parse_root_skills(
+    value: object,
+    issues: list[str],
+) -> tuple[RootSkillOverride, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        issues.append("skills: expected a list")
+        return ()
+
+    parsed: list[RootSkillOverride] = []
+    seen_names: set[str] = set()
+    seen_paths: set[str] = set()
+    for index, item in enumerate(value):
+        label = f"skills[{index}]"
+        if not isinstance(item, Mapping):
+            issues.append(f"{label}: expected an object")
+            continue
+        _report_unknown_keys(item, ROOT_SKILL_FIELDS, issues, prefix=label)
+        name = _coerce_non_empty_string(item.get("name"), f"{label}.name", issues)
+        path = _normalize_relative_path(
+            item.get("path"),
+            label=f"{label}.path",
+            issues=issues,
+        )
+        if path and not PurePosixPath(path).is_relative_to(PurePosixPath("skills")):
+            issues.append(f"{label}.path: expected a path under skills/")
+            continue
+        if not name or path is None:
+            continue
+        if name in seen_names:
+            issues.append(f"{label}.name: duplicate declared skill name {name!r}")
+            continue
+        if path in seen_paths:
+            issues.append(f"{label}.path: duplicate declared skill path {path!r}")
+            continue
+        seen_names.add(name)
+        seen_paths.add(path)
+        parsed.append(RootSkillOverride(name=name, path=path))
+    return tuple(parsed)
+
+
 def _discover_tools(repo_root: Path, issues: list[str]) -> dict[str, DiscoveredTool]:
     tools_root = repo_root / "tools"
     if not tools_root.exists():
@@ -615,6 +683,100 @@ def _report_duplicate_tool_names(
         seen.add(tool.name)
 
 
+def _build_effective_skills(
+    *,
+    root_skills: tuple[RootSkillOverride, ...],
+    repo_root: Path,
+    issues: list[str],
+) -> list[BundleSkill]:
+    normalized: list[BundleSkill] = []
+    for index, entry in enumerate(root_skills):
+        label = f"skills[{index}]"
+        loaded_skill = _load_skill_dir(
+            skill_dir=repo_root / entry.path,
+            declared_name=entry.name,
+            repo_root=repo_root,
+            issues=issues,
+            label=label,
+        )
+        if loaded_skill is not None:
+            normalized.append(loaded_skill)
+    return normalized
+
+
+def _load_skill_dir(
+    *,
+    skill_dir: Path,
+    declared_name: str,
+    repo_root: Path,
+    issues: list[str],
+    label: str,
+) -> BundleSkill | None:
+    relative_dir = skill_dir.relative_to(repo_root).as_posix()
+    if not skill_dir.exists():
+        issues.append(f"{label}.path: directory does not exist")
+        return None
+    if not skill_dir.is_dir():
+        issues.append(f"{label}.path: expected a directory")
+        return None
+
+    skill_file_path = skill_dir / "SKILL.md"
+    if not skill_file_path.is_file():
+        issues.append(f"{relative_dir}/SKILL.md: SKILL.md file is required")
+        return None
+
+    try:
+        skill_text = skill_file_path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        issues.append(f"{relative_dir}/SKILL.md: file must be valid UTF-8 text")
+        return None
+
+    frontmatter = _parse_markdown_frontmatter(
+        skill_text,
+        relative_dir=relative_dir,
+        issues=issues,
+    )
+    if frontmatter is None:
+        return None
+
+    name = _parse_skill_name(
+        frontmatter.get("name"),
+        skill_dir.name,
+        issues,
+        relative_dir,
+    )
+    description = _coerce_non_empty_string(
+        frontmatter.get("description"),
+        f"{relative_dir}/SKILL.md.description",
+        issues,
+    )
+    if not description:
+        issues.append(f"{relative_dir}/SKILL.md.description: description is required")
+    if name and declared_name and name != declared_name:
+        issues.append(
+            f"{label}.name: declared skill name {declared_name!r} did not match effective skill name {name!r}"
+        )
+    if description and len(description) > SKILL_DESCRIPTION_MAX_LENGTH:
+        issues.append(
+            f"{relative_dir}/SKILL.md.description: description must be at most {SKILL_DESCRIPTION_MAX_LENGTH} characters"
+        )
+    disable_model_invocation = _parse_optional_bool(
+        frontmatter.get("disable-model-invocation"),
+        field_name=f"{relative_dir}/SKILL.md.disable-model-invocation",
+        issues=issues,
+    )
+    if not name or not description:
+        return None
+
+    return BundleSkill(
+        name=name,
+        source_path=relative_dir,
+        skill_file=skill_file_path.relative_to(repo_root).as_posix(),
+        description=description,
+        disable_model_invocation=disable_model_invocation,
+    )
+
+
 def _validate_repo_file_reference(
     field_name: str,
     raw_value: str,
@@ -692,6 +854,80 @@ def _normalize_relative_path(
         issues.append(f"{label}: path must not contain '.', '..', or empty segments")
         return None
     return candidate.as_posix()
+
+
+def _parse_markdown_frontmatter(
+    raw_text: str,
+    *,
+    relative_dir: str,
+    issues: list[str],
+) -> dict[str, Any] | None:
+    if not raw_text.startswith("---\n"):
+        return {}
+    _, _, remainder = raw_text.partition("---\n")
+    frontmatter_text, separator, _ = remainder.partition("\n---\n")
+    if separator != "\n---\n":
+        issues.append(f"{relative_dir}/SKILL.md: invalid frontmatter block")
+        return None
+    try:
+        loaded = yaml.safe_load(frontmatter_text)
+    except yaml.YAMLError as exc:
+        issues.append(f"{relative_dir}/SKILL.md: invalid YAML frontmatter: {exc}")
+        return None
+    if loaded is None:
+        frontmatter = {}
+    elif isinstance(loaded, Mapping):
+        frontmatter = {
+            str(key): value for key, value in loaded.items() if isinstance(key, str)
+        }
+    else:
+        issues.append(f"{relative_dir}/SKILL.md: frontmatter must be a mapping")
+        return None
+    return {
+        key: value
+        for key, value in frontmatter.items()
+        if key in SKILL_FRONTMATTER_FIELDS
+    }
+
+
+def _parse_skill_name(
+    value: object,
+    default_name: str,
+    issues: list[str],
+    relative_dir: str,
+) -> str:
+    field_name = f"{relative_dir}/SKILL.md.name"
+    if value is None:
+        name = default_name
+    else:
+        name = _coerce_non_empty_string(value, field_name, issues) or default_name
+        if name != default_name:
+            issues.append(
+                f"{field_name}: skill name must match parent directory name {default_name!r}"
+            )
+    if len(name) > SKILL_NAME_MAX_LENGTH:
+        issues.append(
+            f"{field_name}: skill name must be at most {SKILL_NAME_MAX_LENGTH} characters"
+        )
+    if not SKILL_NAME_PATTERN.fullmatch(name):
+        issues.append(
+            f"{field_name}: skill name must contain only lowercase letters, numbers, and single hyphens"
+        )
+    return name
+
+
+def _parse_optional_bool(
+    value: object,
+    *,
+    field_name: str,
+    issues: list[str],
+) -> bool | None:
+    if value is None:
+        return None
+    if not isinstance(value, bool):
+        issues.append(f"{field_name}: expected a boolean")
+        return None
+    return value
 
 
 def _optional_positive_int(
