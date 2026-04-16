@@ -19,6 +19,7 @@ from agent_host.application import (
     OrganizationCredentialService,
     OrganizationService,
     SessionService,
+    StorageBindingService,
     SourceSnapshotService,
 )
 from agent_host.execution import SourceSnapshotObjectStore
@@ -86,9 +87,9 @@ async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
 
 def get_source_snapshot_object_store(request: Request) -> SourceSnapshotObjectStore:
     """Return the configured source snapshot object store."""
-    object_store = getattr(request.app.state, "source_snapshot_object_store", None)
+    object_store = getattr(request.app.state, "object_store", None)
     if object_store is None:
-        raise RuntimeError("Source snapshot object store is not configured.")
+        raise RuntimeError("Object store is not configured.")
     return object_store
 
 
@@ -134,6 +135,14 @@ def get_execution_backend_service(request: Request) -> ExecutionBackendService:
     service = getattr(request.app.state, "execution_backend_service", None)
     if service is None:
         raise RuntimeError("Execution backend service is not configured.")
+    return service
+
+
+def get_storage_binding_service(request: Request) -> StorageBindingService:
+    """Return the shared storage binding application service."""
+    service = getattr(request.app.state, "storage_binding_service", None)
+    if service is None:
+        raise RuntimeError("Storage binding service is not configured.")
     return service
 
 

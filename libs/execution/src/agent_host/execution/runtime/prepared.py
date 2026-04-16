@@ -13,6 +13,15 @@ import re
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Protocol
 
+from e2b import AsyncTemplate, exceptions as e2b_exceptions
+from e2b.api import ApiClient
+from e2b.api.client.api.templates import (
+    delete_templates_template_id,
+    get_templates_aliases_alias,
+)
+from e2b.api.client.models.template_alias_response import TemplateAliasResponse
+from e2b.connection_config import ConnectionConfig
+
 from agent_host.domain import ExecutionBackendProvider
 
 if TYPE_CHECKING:
@@ -338,8 +347,6 @@ class E2BPreparedRuntimeBuilder:
                 prepared_ref,
             )
 
-        from e2b import AsyncTemplate
-
         template = AsyncTemplate().from_gcp_registry(
             runtime_image_ref,
             service_account_json=self._require_registry_service_account_json(),
@@ -365,8 +372,6 @@ class E2BPreparedRuntimeBuilder:
                 dockerfile_path,
                 prepared_ref,
             )
-
-        from e2b import AsyncTemplate
 
         with TemporaryDirectory(prefix="agent-host-manifest-template-") as temp_dir:
             temp_root = Path(temp_dir)
@@ -422,11 +427,6 @@ class E2BPreparedRuntimeBuilder:
         if self._lookup_template_id_fn is not None:
             return self._lookup_template_id_fn(api_key, prepared_ref)
 
-        from e2b.api import ApiClient
-        from e2b.api.client.api.templates import get_templates_aliases_alias
-        from e2b.api.client.models.template_alias_response import TemplateAliasResponse
-        from e2b.connection_config import ConnectionConfig
-
         connection = ConnectionConfig(api_key=api_key)
         with ApiClient(connection, require_api_key=True) as client:
             response = get_templates_aliases_alias.sync_detailed(
@@ -452,10 +452,6 @@ class E2BPreparedRuntimeBuilder:
         if self._delete_template_fn is not None:
             self._delete_template_fn(api_key, template_id)
             return
-
-        from e2b.api import ApiClient
-        from e2b.api.client.api.templates import delete_templates_template_id
-        from e2b.connection_config import ConnectionConfig
 
         connection = ConnectionConfig(api_key=api_key)
         with ApiClient(connection, require_api_key=True) as client:
@@ -486,8 +482,6 @@ class E2BPreparedRuntimeBuilder:
 
     @staticmethod
     def _normalize_build_exception(exc: Exception) -> Exception:
-        from e2b import exceptions as e2b_exceptions
-
         message = str(exc) or "Prepared runtime build failed."
         if isinstance(
             exc,

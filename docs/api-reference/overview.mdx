@@ -36,6 +36,9 @@ Auth. Read [Authentication](/authentication) for the full auth guide.
   <Card title="Agents" icon="box">
     Control-plane agent definitions with a stable URL and version history.
   </Card>
+  <Card title="Source Snapshots" icon="upload">
+    Immutable source bundle uploads used as the publish input for agent versions.
+  </Card>
   <Card title="Sessions" icon="play">
     Durable conversations or tasks pinned to the agent version active at creation time.
   </Card>
@@ -78,15 +81,21 @@ After event submission, clients can observe execution in two standard ways:
 
 ## Common flow
 
-1. Use today's managed deployment flow to create or publish an agent.
-2. Create a session from that agent.
-3. Upload any files you want to reference in a message.
-4. Submit a `user.message` event to the session.
-5. Follow the session event log or fetch the derived message resource.
-6. Inspect session and message state as work completes.
+1. Reserve and finalize a source snapshot, or let `dari deploy` do that upload step for you.
+2. Create or publish an agent from that ready source snapshot.
+3. Create a session from that agent.
+4. Upload any files you want to reference in a message.
+5. Submit a `user.message` event to the session.
+6. Follow the session event log or fetch the derived message resource.
+7. Inspect session and message state as work completes.
+
+If you are using the CLI-managed path, `dari deploy` wraps the source snapshot
+steps automatically.
 
 ## Start with these endpoints
 
+- [Reserve Source Snapshot Upload](/api-reference/endpoint/create-source-snapshot)
+- [Finalize Source Snapshot](/api-reference/endpoint/finalize-source-snapshot)
 - [Create Agent](/api-reference/endpoint/create-agent)
 - [Publish New Version](/api-reference/endpoint/publish-agent-version)
 - [Create Session](/api-reference/endpoint/create-session)

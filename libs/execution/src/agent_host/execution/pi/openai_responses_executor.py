@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from base64 import b64encode
 from collections.abc import Callable
+from copy import deepcopy
 from inspect import isawaitable
 from typing import Protocol
 
@@ -24,6 +26,7 @@ from ..runtime.environment import (
     _OPENAI_API_KEY_NAME,
     SessionRuntimeEnvironmentResolver,
 )
+from ..storage import ObjectStore
 
 
 class _ResponsesClient(Protocol):
@@ -42,10 +45,12 @@ class PiOpenAIResponsesExecutor:
     def __init__(
         self,
         *,
+        object_store: ObjectStore,
         runtime_environment_resolver: SessionRuntimeEnvironmentResolver,
         client_factory: Callable[..., _OpenAIClient] | None = None,
         timeout_seconds: float = 1800,
     ) -> None:
+        self._object_store = object_store
         self._runtime_environment_resolver = runtime_environment_resolver
         self._client_factory = client_factory
         self._timeout_seconds = timeout_seconds
@@ -116,7 +121,9 @@ class PiOpenAIResponsesExecutor:
                 f"{_OPENAI_API_KEY_NAME} is required for host-side PI provider execution."
             )
 
-        request = build_openai_responses_request(provider_request)
+        request = build_openai_responses_request(
+            await self._hydrate_image_inputs(provider_request)
+        )
         client = self._build_client(api_key=api_key, base_url=request.base_url)
         try:
             response = await client.responses.create(
@@ -148,6 +155,94 @@ class PiOpenAIResponsesExecutor:
             timeout=self._timeout_seconds,
             max_retries=0,
         )
+
+    async def _hydrate_image_inputs(
+        self,
+        request: PiPreparedProviderRequest | PiPreparedCompactionRequest,
+    ) -> PiPreparedProviderRequest | PiPreparedCompactionRequest:
+        messages = request.context_json.get("messages")
+        if not isinstance(messages, list):
+            return request
+
+        hydrated_context_json: dict | None = None
+        cached_payloads: dict[tuple[str, str], str] = {}
+
+        for message_index, message in enumerate(messages):
+            if not isinstance(message, dict):
+                continue
+            content = message.get("content")
+            if not isinstance(content, list):
+                continue
+
+            for item_index, item in enumerate(content):
+                if not isinstance(item, dict):
+                    continue
+                if _string_or_none(item.get("type")) != "image":
+                    continue
+                if _string_or_none(item.get("data")) is not None:
+                    continue
+
+                mime_type = _string_or_none(item.get("mimeType"))
+                bucket = _string_or_none(item.get("bucket"))
+                storage_key = _string_or_none(item.get("storageKey")) or (
+                    _string_or_none(item.get("storage_key"))
+                )
+                if mime_type is None or bucket is None or storage_key is None:
+                    continue
+
+                if hydrated_context_json is None:
+                    hydrated_context_json = deepcopy(request.context_json)
+                hydrated_messages = hydrated_context_json.get("messages")
+                if not isinstance(hydrated_messages, list):
+                    raise RuntimeError(
+                        "Hydrated PI provider request is missing message content."
+                    )
+                hydrated_message = hydrated_messages[message_index]
+                if not isinstance(hydrated_message, dict):
+                    continue
+                hydrated_content = hydrated_message.get("content")
+                if not isinstance(hydrated_content, list):
+                    continue
+                hydrated_item = hydrated_content[item_index]
+                if not isinstance(hydrated_item, dict):
+                    continue
+
+                cache_key = (bucket, storage_key)
+                data = cached_payloads.get(cache_key)
+                if data is None:
+                    data = b64encode(
+                        await self._read_object_bytes(
+                            bucket=bucket,
+                            object_key=storage_key,
+                        )
+                    ).decode("ascii")
+                    cached_payloads[cache_key] = data
+                hydrated_item["data"] = data
+                hydrated_item["mimeType"] = mime_type
+
+        if hydrated_context_json is None:
+            return request
+
+        if isinstance(request, PiPreparedProviderRequest):
+            return PiPreparedProviderRequest(
+                model_json=request.model_json,
+                context_json=hydrated_context_json,
+                options_json=request.options_json,
+            )
+        return PiPreparedCompactionRequest(
+            model_json=request.model_json,
+            context_json=hydrated_context_json,
+            options_json=request.options_json,
+        )
+
+    async def _read_object_bytes(self, *, bucket: str, object_key: str) -> bytes:
+        chunks: list[bytes] = []
+        async for chunk in self._object_store.read_object_chunks(
+            bucket=bucket,
+            object_key=object_key,
+        ):
+            chunks.append(chunk)
+        return b"".join(chunks)
 
 
 async def _close_client(client: object) -> None:
@@ -195,4 +290,10 @@ def _extract_error_message(body: object) -> str | None:
     message = body.get("message")
     if isinstance(message, str) and message:
         return message
+    return None
+
+
+def _string_or_none(value: object) -> str | None:
+    if isinstance(value, str) and value:
+        return value
     return None

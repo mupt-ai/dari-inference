@@ -21,7 +21,7 @@ async def _load_file(app, file_id: str) -> File | None:
 
 
 async def _read_uploaded_bytes(app, *, bucket: str, object_key: str) -> bytes:
-    store = app.state.source_snapshot_object_store
+    store = app.state.object_store
     assert isinstance(store, InMemoryObjectStore)
     return b"".join(
         [

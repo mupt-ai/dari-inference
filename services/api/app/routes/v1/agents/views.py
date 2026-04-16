@@ -22,11 +22,15 @@ from agent_host.application import (
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
     SessionService,
+    StorageBindingAccessError,
+    StorageBindingNotFoundError,
+    StorageBindingValidationError,
 )
 from agent_host.contracts import (
     CreateAgentPayload,
     CreateAgentRequest,
     CreateAgentResponseBody,
+    CreateSessionPayload,
     PublishAgentVersionPayload,
     PublishAgentVersionRequest,
     PublishAgentVersionResponseBody,
@@ -180,6 +184,7 @@ async def publish_agent_version(
 )
 async def create_session(
     agent_id: str,
+    payload: CreateSessionPayload | None = None,
     principal_id: str = Depends(get_principal_id),
     session: AsyncSession = Depends(get_db_session),
     session_service: SessionService = Depends(get_session_service),
@@ -190,11 +195,20 @@ async def create_session(
             session=session,
             agent_id=agent_id,
             principal_id=principal_id,
+            storage_binding_id=(
+                None if payload is None else payload.storage_binding_id
+            ),
         )
     except AgentNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except StorageBindingNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except StorageBindingAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except StorageBindingValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return build_session_response(created)
 

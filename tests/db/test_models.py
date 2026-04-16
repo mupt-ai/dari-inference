@@ -16,6 +16,7 @@ from agent_host.db import (
     PreparedRuntimeRef,
     Session,
     SessionRuntimeState,
+    StorageBinding,
     SourceSnapshot,
     User,
     Version,
@@ -44,6 +45,7 @@ def test_models_are_registered_with_metadata() -> None:
     assert PreparedRuntimeRef.__table__ is metadata.tables["prepared_runtime_refs"]
     assert Session.__table__ is metadata.tables["sessions"]
     assert SessionRuntimeState.__table__ is metadata.tables["session_runtime_states"]
+    assert StorageBinding.__table__ is metadata.tables["storage_bindings"]
     assert SourceSnapshot.__table__ is metadata.tables["source_snapshots"]
     assert User.__table__ is metadata.tables["users"]
     assert Version.__table__ is metadata.tables["versions"]
@@ -177,6 +179,7 @@ def test_session_model_tracks_last_message_summary() -> None:
         "ix_sessions_agent_id",
         "ix_sessions_last_message_id",
         "ix_sessions_organization_id",
+        "ix_sessions_storage_binding_id",
         "ix_sessions_version_id",
     }
 
