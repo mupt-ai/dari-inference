@@ -346,9 +346,11 @@ async function extractProjectedSkillsArchive(
 		if (isZeroBlock(header)) {
 			break;
 		}
-		const memberPath = buildTarMemberPath(header);
 		const typeFlag = String.fromCharCode(header[156] || 0);
-		validateTarMember(memberPath, typeFlag);
+		const memberPath = normalizeTarMemberPath(
+			buildTarMemberPath(header),
+			typeFlag,
+		);
 		const size = parseTarOctal(header.subarray(124, 136), "size");
 		const destination = resolve(resolvedTarget, memberPath);
 		if (!isWithinRoot(resolvedTarget, destination)) {
@@ -384,18 +386,26 @@ function buildTarMemberPath(header: Buffer) {
 	return combined;
 }
 
-function validateTarMember(memberPath: string, typeFlag: string) {
+function normalizeTarMemberPath(memberPath: string, typeFlag: string) {
+	const normalizedPath =
+		typeFlag === "5" ? memberPath.replace(/\/+$/, "") : memberPath;
 	if (
-		memberPath.startsWith("/") ||
-		memberPath.split("/").some((part) => part === ".." || part === "" || part === ".")
+		!normalizedPath ||
+		normalizedPath.startsWith("/") ||
+		normalizedPath
+			.split("/")
+			.some((part) => part === ".." || part === "" || part === ".")
 	) {
-		throw new Error(`Invalid archive member path ${JSON.stringify(memberPath)}.`);
+		throw new Error(
+			`Invalid archive member path ${JSON.stringify(memberPath)}.`,
+		);
 	}
 	if (!["", "\0", "0", "5"].includes(typeFlag)) {
 		throw new Error(
 			`Archive member ${JSON.stringify(memberPath)} must be a regular file or directory.`,
 		);
 	}
+	return normalizedPath;
 }
 
 function normalizeSkillFilePath(value: unknown) {

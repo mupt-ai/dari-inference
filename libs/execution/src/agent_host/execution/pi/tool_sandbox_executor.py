@@ -115,7 +115,7 @@ class PiToolSandboxExecutor:
         match request.tool_name:
             case "read":
                 return await self._run_projected_read_tool(
-                    file_path=_require_string(request.args, "filePath"),
+                    file_path=_require_path_arg(request.args),
                     resolved_path=resolved_path,
                 )
             case "grep":
@@ -227,7 +227,7 @@ class PiToolSandboxExecutor:
                 )
 
     async def _run_read_tool(self, *, sandbox, args: dict[str, object]) -> dict:
-        file_path = _require_string(args, "filePath")
+        file_path = _require_path_arg(args)
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, file_path)
         data = await sandbox.read_file(resolved_path)
         text = data.decode("utf-8")
@@ -240,7 +240,7 @@ class PiToolSandboxExecutor:
         }
 
     async def _run_write_tool(self, *, sandbox, args: dict[str, object]) -> dict:
-        file_path = _require_string(args, "filePath")
+        file_path = _require_path_arg(args)
         content = _require_string(args, "content")
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, file_path)
         await sandbox.write_file(resolved_path, content)
@@ -253,23 +253,19 @@ class PiToolSandboxExecutor:
         }
 
     async def _run_edit_tool(self, *, sandbox, args: dict[str, object]) -> dict:
-        file_path = _require_string(args, "filePath")
-        old_text = _require_string(args, "oldText")
-        new_text = _require_string(args, "newText")
-        replace_all = bool(args.get("replaceAll", False))
+        file_path = _require_path_arg(args)
+        edits = _coerce_edit_replacements(args)
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, file_path)
         original = (await sandbox.read_file(resolved_path)).decode("utf-8")
-        if old_text not in original:
-            raise RuntimeError(f"Did not find expected text in {file_path}.")
-        updated = (
-            original.replace(old_text, new_text)
-            if replace_all
-            else original.replace(old_text, new_text, 1)
-        )
+        updated = _apply_exact_text_edits(original, edits, file_path=file_path)
         await sandbox.write_file(resolved_path, updated)
         return {
             "content": [{"type": "text", "text": f"Edited {file_path}"}],
-            "details": {"filePath": file_path, "replaceAll": replace_all},
+            "details": {
+                "filePath": file_path,
+                "replaceAll": False,
+                "editCount": len(edits),
+            },
         }
 
     async def _run_bash_tool(
@@ -472,7 +468,7 @@ def _maybe_projected_path(
         case "read":
             return _optional_projected_path(
                 projected_root=projected_root,
-                candidate=_require_string(args, "filePath"),
+                candidate=_require_path_arg(args),
             )
         case "grep" | "find" | "ls":
             candidate = _optional_string(args, "path")
@@ -529,6 +525,21 @@ def _require_string(payload: dict[str, object], key: str) -> str:
     return value
 
 
+def _require_path_arg(payload: dict[str, object]) -> str:
+    for key in ("path", "filePath"):
+        value = payload.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, str) or not value:
+            raise RuntimeError(
+                f"Managed PI tool argument {key!r} must be a non-empty string."
+            )
+        return value
+    raise RuntimeError(
+        "Managed PI tool argument 'path' must be a non-empty string."
+    )
+
+
 def _optional_string(payload: dict[str, object], key: str) -> str | None:
     value = payload.get(key)
     if value is None:
@@ -538,6 +549,70 @@ def _optional_string(payload: dict[str, object], key: str) -> str | None:
             f"Managed PI tool argument {key!r} must be a string when provided."
         )
     return value
+
+
+def _coerce_edit_replacements(
+    payload: dict[str, object],
+) -> list[tuple[str, str]]:
+    raw_edits = payload.get("edits")
+    if raw_edits is None:
+        return [
+            (
+                _require_string(payload, "oldText"),
+                _require_string(payload, "newText"),
+            )
+        ]
+    if not isinstance(raw_edits, list) or not raw_edits:
+        raise RuntimeError(
+            "Managed PI tool argument 'edits' must contain at least one replacement."
+        )
+    edits: list[tuple[str, str]] = []
+    for index, raw_edit in enumerate(raw_edits):
+        if not isinstance(raw_edit, dict):
+            raise RuntimeError(
+                f"Managed PI tool edit {index} must be an object."
+            )
+        edits.append(
+            (
+                _require_string(raw_edit, "oldText"),
+                _require_string(raw_edit, "newText"),
+            )
+        )
+    return edits
+
+
+def _apply_exact_text_edits(
+    original: str,
+    edits: list[tuple[str, str]],
+    *,
+    file_path: str,
+) -> str:
+    replacements: list[tuple[int, int, str]] = []
+    for old_text, new_text in edits:
+        start = original.find(old_text)
+        if start < 0:
+            raise RuntimeError(f"Did not find expected text in {file_path}.")
+        if original.find(old_text, start + 1) >= 0:
+            raise RuntimeError(
+                f"Edit text in {file_path} must match exactly one location."
+            )
+        end = start + len(old_text)
+        replacements.append((start, end, new_text))
+    replacements.sort(key=lambda item: item[0])
+    for (_, previous_end, _), (start, _, _) in zip(replacements, replacements[1:]):
+        if start < previous_end:
+            raise RuntimeError(
+                f"Managed PI edit replacements must not overlap in {file_path}."
+            )
+
+    updated_parts: list[str] = []
+    cursor = 0
+    for start, end, new_text in replacements:
+        updated_parts.append(original[cursor:start])
+        updated_parts.append(new_text)
+        cursor = end
+    updated_parts.append(original[cursor:])
+    return "".join(updated_parts)
 
 
 def _coerce_timeout(value: object, *, default: int) -> int:
