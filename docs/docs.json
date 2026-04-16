@@ -76,6 +76,14 @@
             ]
           },
           {
+            "group": "Source Snapshots",
+            "pages": [
+              "api-reference/endpoint/create-source-snapshot",
+              "api-reference/endpoint/finalize-source-snapshot",
+              "api-reference/endpoint/delete-source-snapshot"
+            ]
+          },
+          {
             "group": "Sessions",
             "pages": [
               "api-reference/endpoint/create-session",

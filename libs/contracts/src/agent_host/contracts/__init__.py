@@ -89,13 +89,19 @@ from .organizations_api import (
     OrganizationsResponseBody,
 )
 from .sessions import SessionResponse
-from .sessions_api import SessionResponseBody
+from .sessions_api import CreateSessionPayload, SessionResponseBody
 from .session_events import SessionEventRecord, UserMessageEventRequest
 from .session_events_api import (
     SendSessionEventsPayload,
     SessionEventResponseBody,
     SessionEventsResponseBody,
     UserMessageEventPayload,
+)
+from .storage_bindings import CreateStorageBindingRequest, StorageBindingSummary
+from .storage_bindings_api import (
+    CreateStorageBindingPayload,
+    StorageBindingResponseBody,
+    StorageBindingsResponseBody,
 )
 from .temporal import (
     ClaimedQueuedMessage,
@@ -152,6 +158,9 @@ __all__ = [
     "CreateSourceSnapshotRequest",
     "CreateSourceSnapshotResponse",
     "CreateSourceSnapshotResponseBody",
+    "CreateSessionPayload",
+    "CreateStorageBindingPayload",
+    "CreateStorageBindingRequest",
     "ExecutionBackendConfig",
     "E2BExecutionBackendConfig",
     "E2BExecutionBackendConfigPayload",
@@ -226,6 +235,9 @@ __all__ = [
     "RetryPolicy",
     "SessionResponse",
     "SessionResponseBody",
+    "StorageBindingResponseBody",
+    "StorageBindingSummary",
+    "StorageBindingsResponseBody",
     "SessionTurnEvent",
     "SessionTurnResult",
     "UserMessageEventPayload",

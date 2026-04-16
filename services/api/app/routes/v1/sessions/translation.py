@@ -17,6 +17,7 @@ def build_session_response(session: SessionResponse) -> SessionResponseBody:
         id=session.id,
         agent_id=session.agent_id,
         version_id=session.version_id,
+        storage_binding_id=session.storage_binding_id,
         status=session.status,
         last_message_id=session.last_message_id,
         last_message_status=session.last_message_status,

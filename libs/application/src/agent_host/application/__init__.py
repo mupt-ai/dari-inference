@@ -25,6 +25,9 @@ from .errors import (
     RuntimeImageBuildPlatformError,
     SessionAccessError,
     SessionNotFoundError,
+    StorageBindingAccessError,
+    StorageBindingNotFoundError,
+    StorageBindingValidationError,
     SourceSnapshotFinalizeError,
     SourceSnapshotAccessError,
     SourceSnapshotInUseError,
@@ -58,6 +61,7 @@ from .source_snapshots import (
     build_create_source_snapshot_request,
 )
 from .sessions import SessionService
+from .storage_bindings import StorageBindingService
 
 __all__ = [
     "AgentAccessError",
@@ -98,6 +102,10 @@ __all__ = [
     "SessionExecutionService",
     "SessionNotFoundError",
     "SessionService",
+    "StorageBindingAccessError",
+    "StorageBindingNotFoundError",
+    "StorageBindingService",
+    "StorageBindingValidationError",
     "SESSION_WORKFLOW_NAME",
     "SESSION_WORKFLOW_SHUTDOWN_SIGNAL",
     "SESSION_WORKFLOW_STATE_QUERY",
