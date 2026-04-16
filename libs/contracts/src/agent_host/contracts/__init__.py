@@ -40,6 +40,7 @@ from .publishing import (
 )
 from .manifest import (
     AgentManifest,
+    BundleSkill,
     BundleInstructions,
     BuiltInTool,
     CustomTool,
@@ -163,6 +164,7 @@ __all__ = [
     "MessageResponse",
     "MessageResponseBody",
     "AgentManifest",
+    "BundleSkill",
     "BundleInstructions",
     "BuiltInTool",
     "CustomTool",

@@ -15,6 +15,11 @@ from .storage import (
     detect_source_snapshot_origin,
     extract_source_snapshot_archive,
 )
+from .projected_skills import (
+    build_projected_skills_archive,
+    build_projected_skills_root,
+    materialize_projected_skills_archive,
+)
 from .e2b import (
     E2BPreparedRuntimeBuilder,
     E2BRuntimeSandboxProvider,
@@ -110,6 +115,8 @@ __all__ = [
     "PreparedRuntimeBuilder",
     "PreparedRuntimeCleanupRequest",
     "SUPPORTED_MANAGED_BUILTIN_TOOLS",
+    "build_projected_skills_archive",
+    "build_projected_skills_root",
     "build_managed_runtime_manifest",
     "build_prepared_runtime_ref",
     "clear_manifest_sandbox_prepared_runtime_metadata",
@@ -119,6 +126,7 @@ __all__ = [
     "detect_source_snapshot_origin",
     "extract_manifest_sandbox_prepared_runtime_metadata",
     "extract_source_snapshot_archive",
+    "materialize_projected_skills_archive",
     "merge_manifest_sandbox_prepared_runtime_metadata",
     "parse_managed_runtime_config",
 ]
