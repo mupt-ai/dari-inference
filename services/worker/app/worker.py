@@ -77,6 +77,7 @@ async def main(settings: Settings | None = None) -> None:
     execution_service = SessionExecutionService(
         session_factory,
         message_service=MessageService(),
+        object_store=object_store,
     )
     backend_resolver = ExecutionBackendResolver(
         session_factory,

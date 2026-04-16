@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from base64 import b64encode
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -24,6 +25,7 @@ from agent_host.contracts import (
 )
 from agent_host.db import (
     Agent,
+    File,
     Message,
     Organization,
     Session,
@@ -41,7 +43,7 @@ from agent_host.domain import (
     SessionSandboxStatus,
     SessionStatus,
 )
-from agent_host.execution import SessionSandboxAcquireResult
+from agent_host.execution import InMemoryObjectStore, SessionSandboxAcquireResult
 from app.activities import SessionWorkflowActivities
 
 
@@ -129,6 +131,7 @@ async def _seed_session_context(
     *,
     session_status: SessionStatus = SessionStatus.IDLE,
     message_statuses: tuple[MessageStatus, ...] = (MessageStatus.QUEUED,),
+    message_parts: tuple[list[dict[str, object]], ...] | None = None,
 ) -> dict[str, object]:
     async with session_factory() as session:
         user = User(
@@ -181,7 +184,11 @@ async def _seed_session_context(
                 id=f"msg_{index}",
                 session_id=session_record.id,
                 sequence_number=index,
-                parts=[{"type": "text", "text": f"message {index}"}],
+                parts=(
+                    [{"type": "text", "text": f"message {index}"}]
+                    if message_parts is None
+                    else message_parts[index - 1]
+                ),
                 message_metadata={"message_index": index},
                 status=status.value,
                 attempt=index,
@@ -211,12 +218,14 @@ def _build_activities(
     pi_openai_responses_executor: FakePiOpenAIResponsesExecutor | None = None,
     pi_tool_sandbox_executor: FakePiToolSandboxExecutor | None = None,
     session_sandbox_manager: FakeSessionSandboxManager | None = None,
+    object_store: InMemoryObjectStore | None = None,
 ) -> SessionWorkflowActivities:
     return SessionWorkflowActivities(
         session_factory=session_factory,
         execution_service=SessionExecutionService(
             session_factory,
             message_service=MessageService(),
+            object_store=object_store or InMemoryObjectStore(),
         ),
         pi_openai_responses_executor=(
             pi_openai_responses_executor or FakePiOpenAIResponsesExecutor()
@@ -255,6 +264,144 @@ async def test_prepare_session_execution_includes_snapshot_ref(
         object_key="session-runtimes/pi/sess_123/workflow-snapshot.json",
     )
     assert prepared.manifest_json is None
+
+
+@pytest.mark.asyncio
+async def test_prepare_session_execution_enriches_file_message_parts(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    seeded = await _seed_session_context(
+        session_factory,
+        message_parts=(
+            [
+                {"type": "text", "text": "inspect the attachment"},
+                {"type": "file", "file_id": "file_123"},
+            ],
+        ),
+    )
+    await object_store.write_object(
+        bucket="files-bucket",
+        object_key="files/file_123",
+        content_type="text/plain",
+        payload=b"hello from upload",
+    )
+    async with session_factory() as session:
+        session.add(
+            File(
+                id="file_123",
+                filename="notes.txt",
+                size_bytes=17,
+                content_type="text/plain",
+                bucket="files-bucket",
+                storage_key="files/file_123",
+                created_by_principal_id="org_123",
+            )
+        )
+        await session.commit()
+
+    activities = _build_activities(session_factory, object_store=object_store)
+
+    prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
+
+    assert prepared.message_parts == [
+        {"type": "text", "text": "inspect the attachment"},
+        {
+            "type": "file",
+            "file_id": "file_123",
+            "filename": "notes.txt",
+            "content_type": "text/plain",
+            "size_bytes": 17,
+            "bucket": "files-bucket",
+            "storage_key": "files/file_123",
+            "workspace_path": ".dari/uploads/file_123/notes.txt",
+        },
+    ]
+
+
+@pytest.mark.asyncio
+async def test_prepare_session_execution_enriches_image_message_parts(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    image_bytes = b"\x89PNG\r\n\x1a\nfake"
+    seeded = await _seed_session_context(
+        session_factory,
+        message_parts=(([{"type": "image", "file_id": "file_img"}]),),
+    )
+    await object_store.write_object(
+        bucket="files-bucket",
+        object_key="files/file_img",
+        content_type="image/png",
+        payload=image_bytes,
+    )
+    async with session_factory() as session:
+        session.add(
+            File(
+                id="file_img",
+                filename="diagram.png",
+                size_bytes=len(image_bytes),
+                content_type="image/png",
+                bucket="files-bucket",
+                storage_key="files/file_img",
+                created_by_principal_id="org_123",
+            )
+        )
+        await session.commit()
+
+    activities = _build_activities(session_factory, object_store=object_store)
+
+    prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
+
+    assert prepared.message_parts == [
+        {
+            "type": "image",
+            "file_id": "file_img",
+            "filename": "diagram.png",
+            "content_type": "image/png",
+            "size_bytes": len(image_bytes),
+            "bucket": "files-bucket",
+            "storage_key": "files/file_img",
+            "workspace_path": ".dari/uploads/file_img/diagram.png",
+            "mimeType": "image/png",
+            "data": b64encode(image_bytes).decode("ascii"),
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_prepare_session_execution_rejects_unsupported_image_content_type(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    seeded = await _seed_session_context(
+        session_factory,
+        message_parts=(([{"type": "image", "file_id": "file_bad"}]),),
+    )
+    await object_store.write_object(
+        bucket="files-bucket",
+        object_key="files/file_bad",
+        content_type="application/pdf",
+        payload=b"%PDF-1.7",
+    )
+    async with session_factory() as session:
+        session.add(
+            File(
+                id="file_bad",
+                filename="scan.pdf",
+                size_bytes=8,
+                content_type="application/pdf",
+                bucket="files-bucket",
+                storage_key="files/file_bad",
+                created_by_principal_id="org_123",
+            )
+        )
+        await session.commit()
+
+    activities = _build_activities(session_factory, object_store=object_store)
+
+    with pytest.raises(RuntimeError, match="image attachments require one of"):
+        await activities.prepare_session_execution(seeded["session_id"], "msg_1")
 
 
 @pytest.mark.asyncio

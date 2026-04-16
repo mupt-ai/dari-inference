@@ -2,6 +2,8 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { getModel } from "@mariozechner/pi-ai";
+
 import { createAgentHostSessionStepRuntime } from "./agent_host_runtime.ts";
 import {
 	buildManagedRuntimeConfigPayload,
@@ -32,6 +34,22 @@ type PiWorkflowKernelInitializeRequest = {
 	version_runtime_metadata_json: unknown;
 	llm_config_json?: unknown;
 	snapshot_ref?: PiWorkflowSnapshotRef | null;
+};
+
+type PiWorkflowBootstrapContent =
+	| {
+			type: "text";
+			text: string;
+	  }
+	| {
+			type: "image";
+			data: string;
+			mimeType: string;
+	  };
+
+type PiWorkflowBootstrapMessage = {
+	role: "user";
+	content: PiWorkflowBootstrapContent[];
 };
 
 export function createPiKernelActivities(snapshotStore: SnapshotStore) {
@@ -65,7 +83,7 @@ async function initializeWorkflowStateActivity(
 		sessionLog = bootstrapped.sessionLog;
 	}
 
-	const prompt = renderPrompt(request.message_parts);
+	const prompt = buildInitialWorkflowInput(request.message_parts, environment);
 	const workflowState = await pi.initializeWorkflowState(
 		prompt,
 		environment,
@@ -185,26 +203,55 @@ async function materializeManagedRuntime(
 	}
 }
 
-function renderPrompt(messageParts: unknown): string {
+export function buildInitialWorkflowInput(
+	messageParts: unknown,
+	environment: Record<string, unknown>,
+): PiWorkflowBootstrapMessage[] {
 	if (!Array.isArray(messageParts)) {
 		throw new Error("Managed PI runtime message parts must be a list.");
 	}
-	const chunks: string[] = [];
+	const content: PiWorkflowBootstrapContent[] = [];
+	const supportsImages = modelSupportsImageInput(environment.model);
 	for (const part of messageParts) {
-		if (!part || typeof part !== "object") {
-			throw new Error("Managed PI runtime message parts must be objects.");
-		}
-		const typedPart = part as Record<string, unknown>;
-		if (typedPart.type !== "text") {
-			throw new Error(
-				`Managed PI runtime currently supports only text inputs, got part type ${String(typedPart.type)}.`,
-			);
-		}
-		if (typeof typedPart.text === "string" && typedPart.text.trim().length > 0) {
-			chunks.push(typedPart.text.trim());
+		const typedPart = requireObject(part, "messagePart");
+		switch (typedPart.type) {
+			case "text":
+				if (typeof typedPart.text === "string" && typedPart.text.length > 0) {
+					content.push({ type: "text", text: typedPart.text });
+				}
+				break;
+			case "file":
+				content.push({
+					type: "text",
+					text: renderAttachmentReference(typedPart, "file"),
+				});
+				break;
+			case "image":
+				if (!supportsImages) {
+					throw new Error(
+						`Managed PI runtime model ${resolveModelId(environment.model) ?? "unknown"} does not support image input.`,
+					);
+				}
+				content.push({
+					type: "text",
+					text: renderAttachmentReference(typedPart, "image"),
+				});
+				content.push({
+					type: "image",
+					data: requireString(typedPart.data, "messagePart.data"),
+					mimeType: requireString(typedPart.mimeType, "messagePart.mimeType"),
+				});
+				break;
+			default:
+				throw new Error(
+					`Managed PI runtime does not support part type ${String(typedPart.type)}.`,
+				);
 		}
 	}
-	return chunks.join("\n\n");
+	if (content.length === 0) {
+		content.push({ type: "text", text: "" });
+	}
+	return [{ role: "user", content }];
 }
 
 function applyManifestLlmConfig(
@@ -221,8 +268,14 @@ function applyManifestLlmConfig(
 		!Array.isArray(environment.model)
 			? (environment.model as Record<string, unknown>)
 			: {};
+	const resolvedModel = getModel(OPENAI_COMPATIBLE_PROVIDER, llm.model);
 	environment.model = {
-		...currentModel,
+		...(resolvedModel ? { ...resolvedModel } : currentModel),
+		input:
+			resolvedModel?.input ??
+			(typeof currentModel.id === "string" && currentModel.id === llm.model
+				? currentModel.input
+				: ["text"]),
 		provider: OPENAI_COMPATIBLE_PROVIDER,
 		api: OPENAI_COMPATIBLE_API,
 		id: llm.model,
@@ -641,6 +694,68 @@ function requireString(value: unknown, name: string): string {
 		throw new Error(`${name} must be a non-empty string.`);
 	}
 	return value;
+}
+
+function optionalString(value: unknown): string | null {
+	return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function optionalInteger(value: unknown): number | null {
+	return Number.isInteger(value) ? Number(value) : null;
+}
+
+function requireRelativeWorkspacePath(value: unknown): string {
+	const path = requireString(value, "messagePart.workspace_path");
+	const segments = path.split("/");
+	if (path.startsWith("/") || segments.some((segment) => segment === "" || segment === "..")) {
+		throw new Error("messagePart.workspace_path must stay within the workspace.");
+	}
+	return path;
+}
+
+function renderAttachmentReference(
+	part: Record<string, unknown>,
+	kind: "file" | "image",
+): string {
+	const fileId = requireString(part.file_id, "messagePart.file_id");
+	const filename = requireString(part.filename, "messagePart.filename");
+	const workspacePath = requireRelativeWorkspacePath(part.workspace_path);
+	const contentType = optionalString(part.content_type);
+	const sizeBytes = optionalInteger(part.size_bytes);
+	const lines = [
+		kind === "image"
+			? "Attached image available in the workspace."
+			: "Attached file available in the workspace.",
+		`file_id: ${fileId}`,
+		`filename: ${filename}`,
+		`workspace_path: ${workspacePath}`,
+	];
+	if (contentType) {
+		lines.push(`content_type: ${contentType}`);
+	}
+	if (sizeBytes !== null) {
+		lines.push(`size_bytes: ${sizeBytes}`);
+	}
+	if (kind === "image") {
+		lines.push("This image is also included as native image input.");
+	}
+	return lines.join("\n");
+}
+
+function modelSupportsImageInput(model: unknown): boolean {
+	if (!model || typeof model !== "object" || Array.isArray(model)) {
+		return false;
+	}
+	const input = (model as Record<string, unknown>).input;
+	return Array.isArray(input) && input.includes("image");
+}
+
+function resolveModelId(model: unknown): string | null {
+	if (!model || typeof model !== "object" || Array.isArray(model)) {
+		return null;
+	}
+	const id = (model as Record<string, unknown>).id;
+	return typeof id === "string" && id.length > 0 ? id : null;
 }
 
 let cachedPiModule: Promise<any> | undefined;

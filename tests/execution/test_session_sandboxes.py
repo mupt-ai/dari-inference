@@ -314,6 +314,8 @@ def _build_manager(
 def _build_prepared_execution(
     *,
     execution_backend_id: str | None = "execb_123",
+    message_parts: list[dict[str, object]] | None = None,
+    session_sandbox_id: str | None = None,
 ) -> PreparedSessionExecution:
     return PreparedSessionExecution(
         session_id="sess_123",
@@ -321,10 +323,14 @@ def _build_prepared_execution(
         attempt=1,
         version_id="ver_123",
         manifest_json=_build_stored_manifest_json(),
-        message_parts=[{"type": "text", "text": "hello"}],
+        message_parts=(
+            [{"type": "text", "text": "hello"}]
+            if message_parts is None
+            else message_parts
+        ),
         version_runtime_metadata_json={"agent_host": {"execution_backend": "sandbox"}},
         execution_backend_id=execution_backend_id,
-        session_sandbox_id=None,
+        session_sandbox_id=session_sandbox_id,
     )
 
 
@@ -620,6 +626,157 @@ async def test_acquire_for_prepared_execution_skips_bundle_materialization_when_
 
     assert record is not None
     assert record.prepared_runtime_ref_id == seeded["prepared_runtime_ref_id"]
+
+
+@pytest.mark.asyncio
+async def test_acquire_for_prepared_execution_materializes_uploaded_attachments(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    await _seed_context(
+        session_factory,
+        object_store=object_store,
+        include_prepared_runtime=False,
+    )
+    await object_store.write_object(
+        bucket="files-bucket",
+        object_key="files/file_123",
+        content_type="text/plain",
+        payload=b"hello from upload",
+    )
+    await object_store.write_object(
+        bucket="files-bucket",
+        object_key="files/file_img",
+        content_type="image/png",
+        payload=b"\x89PNG\r\n\x1a\nfake",
+    )
+    manager = _build_manager(
+        session_factory,
+        object_store=object_store,
+        backend_resolver=FakeExecutionBackendResolver(
+            ResolvedExecutionBackend(
+                id="execb_123",
+                provider=ExecutionBackendProvider.E2B,
+                config=ResolvedE2BExecutionBackendConfig(api_key="test-key"),
+            )
+        ),
+    )
+
+    acquired = await manager.acquire_for_prepared_execution(
+        _build_prepared_execution(
+            message_parts=[
+                {
+                    "type": "file",
+                    "file_id": "file_123",
+                    "bucket": "files-bucket",
+                    "storage_key": "files/file_123",
+                    "workspace_path": ".dari/uploads/file_123/notes.txt",
+                },
+                {
+                    "type": "image",
+                    "file_id": "file_img",
+                    "bucket": "files-bucket",
+                    "storage_key": "files/file_img",
+                    "workspace_path": ".dari/uploads/file_img/diagram.png",
+                    "mimeType": "image/png",
+                    "data": "ignored-for-materialization",
+                },
+            ]
+        ),
+        runtime_environment={},
+    )
+
+    assert (
+        Path(
+            acquired.sandbox.workspace_root,
+            ".dari",
+            "uploads",
+            "file_123",
+            "notes.txt",
+        ).read_bytes()
+        == b"hello from upload"
+    )
+    assert (
+        Path(
+            acquired.sandbox.workspace_root,
+            ".dari",
+            "uploads",
+            "file_img",
+            "diagram.png",
+        ).read_bytes()
+        == b"\x89PNG\r\n\x1a\nfake"
+    )
+
+
+@pytest.mark.asyncio
+async def test_acquire_for_prepared_execution_rematerializes_attachments_on_reused_sandbox(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    await _seed_context(
+        session_factory,
+        object_store=object_store,
+        include_prepared_runtime=False,
+    )
+    await object_store.write_object(
+        bucket="files-bucket",
+        object_key="files/file_123",
+        content_type="text/plain",
+        payload=b"first version",
+    )
+    manager = _build_manager(
+        session_factory,
+        object_store=object_store,
+        backend_resolver=FakeExecutionBackendResolver(
+            ResolvedExecutionBackend(
+                id="execb_123",
+                provider=ExecutionBackendProvider.E2B,
+                config=ResolvedE2BExecutionBackendConfig(api_key="test-key"),
+            )
+        ),
+    )
+    first_prepared = _build_prepared_execution(
+        message_parts=[
+            {
+                "type": "file",
+                "file_id": "file_123",
+                "bucket": "files-bucket",
+                "storage_key": "files/file_123",
+                "workspace_path": ".dari/uploads/file_123/notes.txt",
+            }
+        ]
+    )
+
+    first = await manager.acquire_for_prepared_execution(
+        first_prepared,
+        runtime_environment={},
+    )
+    attachment_path = Path(
+        first.sandbox.workspace_root,
+        ".dari",
+        "uploads",
+        "file_123",
+        "notes.txt",
+    )
+    assert attachment_path.read_bytes() == b"first version"
+
+    await object_store.write_object(
+        bucket="files-bucket",
+        object_key="files/file_123",
+        content_type="text/plain",
+        payload=b"second version",
+    )
+
+    second = await manager.acquire_for_prepared_execution(
+        _build_prepared_execution(
+            message_parts=first_prepared.message_parts,
+            session_sandbox_id=first.session_sandbox_id,
+        ),
+        runtime_environment={},
+    )
+
+    assert second.provisioned is False
+    assert attachment_path.read_bytes() == b"second version"
 
 
 @pytest.mark.asyncio

@@ -365,11 +365,16 @@ class SessionSandboxManager:
         *,
         runtime_environment: dict[str, str],
     ) -> SessionSandboxAcquireResult:
-        """Backward-compatible wrapper for older prepared-execution callers."""
-        return await self.acquire_for_tool_execution(
+        """Acquire one session sandbox and materialize prepared attachments."""
+        acquisition = await self.acquire_for_tool_execution(
             prepared.as_tool_execution_context(),
             runtime_environment=runtime_environment,
         )
+        await self._materialize_prepared_message_attachments(
+            sandbox=acquisition.sandbox,
+            message_parts=prepared.message_parts,
+        )
+        return acquisition
 
     async def acquire_existing_session_sandbox(
         self,
@@ -584,6 +589,29 @@ class SessionSandboxManager:
             + (f" stderr: {stderr_text}" if stderr_text else "")
             + (f" error: {extraction.error}" if extraction.error else "")
         )
+
+    async def _materialize_prepared_message_attachments(
+        self,
+        *,
+        sandbox: RuntimeSandbox,
+        message_parts: list[dict[str, Any]],
+    ) -> None:
+        for part in message_parts:
+            if not isinstance(part, dict):
+                raise RuntimeError("Prepared session message parts must be objects.")
+            if part.get("type") not in {"file", "image"}:
+                continue
+            bucket = _require_non_empty_string(part.get("bucket"), "bucket")
+            storage_key = _require_non_empty_string(
+                part.get("storage_key"), "storage_key"
+            )
+            workspace_path = _require_relative_workspace_path(
+                part.get("workspace_path")
+            )
+            await sandbox.write_file(
+                _sandbox_path(sandbox.workspace_root, workspace_path),
+                await self._read_object_bytes(bucket=bucket, object_key=storage_key),
+            )
 
     async def _read_object_bytes(self, *, bucket: str, object_key: str) -> bytes:
         chunks: list[bytes] = []
@@ -1176,6 +1204,25 @@ def _build_gcsfuse_mount_script(
             '  "$MOUNT_TARGET"',
         ]
     )
+
+
+def _require_non_empty_string(value: object, name: str) -> str:
+    if isinstance(value, str) and value.strip():
+        return value
+    raise RuntimeError(f"Prepared session attachment field {name!r} is required.")
+
+
+def _require_relative_workspace_path(value: object) -> PurePosixPath:
+    if not isinstance(value, str) or not value.strip():
+        raise RuntimeError(
+            "Prepared session attachment field 'workspace_path' is required."
+        )
+    path = PurePosixPath(value)
+    if path.is_absolute() or any(part in {"", ".."} for part in path.parts):
+        raise RuntimeError(
+            "Prepared session attachment workspace_path must stay within the workspace."
+        )
+    return path
 
 
 def _load_manifest_prepared_runtime_descriptor(

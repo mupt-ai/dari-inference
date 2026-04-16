@@ -458,6 +458,7 @@ async def main() -> int:
         execution_service=SessionExecutionService(
             session_factory,
             message_service=message_service,
+            object_store=object_store,
         ),
         pi_openai_responses_executor=PiOpenAIResponsesExecutor(
             runtime_environment_resolver=runtime_environment_resolver,
