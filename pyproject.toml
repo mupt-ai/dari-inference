@@ -52,7 +52,7 @@ packages = [
   "agent_host.domain",
   "agent_host.execution",
   "agent_host.execution.adapters",
-  "agent_host.execution.backends",
+  "agent_host.execution.e2b",
   "agent_host.execution.pi",
   "agent_host.execution.runtime",
   "agent_host.execution.sandboxes",
@@ -67,7 +67,7 @@ agent_host = "libs/db/src/agent_host"
 "agent_host.domain" = "libs/domain/src/agent_host/domain"
 "agent_host.execution" = "libs/execution/src/agent_host/execution"
 "agent_host.execution.adapters" = "libs/execution/src/agent_host/execution/adapters"
-"agent_host.execution.backends" = "libs/execution/src/agent_host/execution/backends"
+"agent_host.execution.e2b" = "libs/execution/src/agent_host/execution/e2b"
 "agent_host.execution.pi" = "libs/execution/src/agent_host/execution/pi"
 "agent_host.execution.runtime" = "libs/execution/src/agent_host/execution/runtime"
 "agent_host.execution.sandboxes" = "libs/execution/src/agent_host/execution/sandboxes"
