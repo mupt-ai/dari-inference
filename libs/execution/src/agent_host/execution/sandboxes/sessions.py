@@ -264,71 +264,13 @@ class SessionSandboxManager:
             tool_context=tool_context,
             session_sandbox_id=tool_context.session_sandbox_id,
         )
-        if context.provider_handle_json is not None:
-            connected = await self._try_connect_provider_handle(
-                provider=context.provider,
-                execution_backend=context.execution_backend,
-                provider_handle_json=context.provider_handle_json,
-            )
-            if connected is not None:
-                persisted_session_sandbox_id = await self._persist_active_handle(
-                    session_sandbox_id=(
-                        None
-                        if context.session_sandbox is None
-                        else context.session_sandbox.id
-                    ),
-                    session_id=tool_context.session_id,
-                    version_id=context.version.id,
-                    execution_backend_id=tool_context.execution_backend_id,
-                    prepared_runtime=context.prepared_runtime,
-                    provider=context.provider,
-                    provider_handle_json=context.provider_handle_json,
-                    metadata_json=_build_session_sandbox_metadata(
-                        source_bundle_bucket=context.source_bundle_bucket,
-                        source_bundle_key=context.version.source_bundle_key,
-                        source_bundle_sha256=context.source_bundle_sha256,
-                    ),
-                )
-                return SessionSandboxAcquireResult(
-                    session_sandbox_id=persisted_session_sandbox_id,
-                    sandbox=connected,
-                    provisioned=False,
-                )
-
-        sandbox = await self._provision_new_sandbox(
+        return await self._acquire(
+            context=context,
             session_id=tool_context.session_id,
             message_id=tool_context.message_id,
             attempt=tool_context.attempt,
-            version=context.version,
-            source_bundle_bucket=context.source_bundle_bucket,
-            execution_backend=context.execution_backend,
-            prepared_runtime=context.prepared_runtime,
-            runtime_environment=runtime_environment,
-        )
-        session_sandbox_id = await self._persist_active_handle(
-            session_sandbox_id=(
-                context.session_sandbox.id
-                if context.session_sandbox is not None
-                else None
-            ),
-            session_id=tool_context.session_id,
-            version_id=context.version.id,
             execution_backend_id=tool_context.execution_backend_id,
-            prepared_runtime=context.prepared_runtime,
-            provider=context.provider,
-            provider_handle_json=self._backend_registry.get_backend(
-                context.provider
-            ).build_provider_handle(sandbox),
-            metadata_json=_build_session_sandbox_metadata(
-                source_bundle_bucket=context.source_bundle_bucket,
-                source_bundle_key=context.version.source_bundle_key,
-                source_bundle_sha256=context.source_bundle_sha256,
-            ),
-        )
-        return SessionSandboxAcquireResult(
-            session_sandbox_id=session_sandbox_id,
-            sandbox=sandbox,
-            provisioned=True,
+            runtime_environment=runtime_environment,
         )
 
     async def acquire_for_prepared_execution(
@@ -353,6 +295,33 @@ class SessionSandboxManager:
         runtime_environment: dict[str, str],
     ) -> SessionSandboxAcquireResult:
         context = await self._load_existing_context(session_sandbox_id)
+        return await self._acquire(
+            context=context,
+            session_id=session_id,
+            message_id=message_id,
+            attempt=attempt,
+            execution_backend_id=context.session_sandbox.execution_backend_id,
+            runtime_environment=runtime_environment,
+        )
+
+    async def _acquire(
+        self,
+        *,
+        context: _LoadedSessionSandboxContext,
+        session_id: str,
+        message_id: str,
+        attempt: int,
+        execution_backend_id: str | None,
+        runtime_environment: dict[str, str],
+    ) -> SessionSandboxAcquireResult:
+        existing_session_sandbox_id = (
+            None if context.session_sandbox is None else context.session_sandbox.id
+        )
+        metadata_json = _build_session_sandbox_metadata(
+            source_bundle_bucket=context.source_bundle_bucket,
+            source_bundle_key=context.version.source_bundle_key,
+            source_bundle_sha256=context.source_bundle_sha256,
+        )
 
         if context.provider_handle_json is not None:
             connected = await self._try_connect_provider_handle(
@@ -361,22 +330,18 @@ class SessionSandboxManager:
                 provider_handle_json=context.provider_handle_json,
             )
             if connected is not None:
-                persisted_session_sandbox_id = await self._persist_active_handle(
-                    session_sandbox_id=session_sandbox_id,
+                persisted_id = await self._persist_active_handle(
+                    session_sandbox_id=existing_session_sandbox_id,
                     session_id=session_id,
                     version_id=context.version.id,
-                    execution_backend_id=context.session_sandbox.execution_backend_id,
+                    execution_backend_id=execution_backend_id,
                     prepared_runtime=context.prepared_runtime,
                     provider=context.provider,
                     provider_handle_json=context.provider_handle_json,
-                    metadata_json=_build_session_sandbox_metadata(
-                        source_bundle_bucket=context.source_bundle_bucket,
-                        source_bundle_key=context.version.source_bundle_key,
-                        source_bundle_sha256=context.source_bundle_sha256,
-                    ),
+                    metadata_json=metadata_json,
                 )
                 return SessionSandboxAcquireResult(
-                    session_sandbox_id=persisted_session_sandbox_id,
+                    session_sandbox_id=persisted_id,
                     sandbox=connected,
                     provisioned=False,
                 )
@@ -391,24 +356,20 @@ class SessionSandboxManager:
             prepared_runtime=context.prepared_runtime,
             runtime_environment=runtime_environment,
         )
-        session_sandbox_id = await self._persist_active_handle(
-            session_sandbox_id=context.session_sandbox.id,
+        persisted_id = await self._persist_active_handle(
+            session_sandbox_id=existing_session_sandbox_id,
             session_id=session_id,
             version_id=context.version.id,
-            execution_backend_id=context.session_sandbox.execution_backend_id,
+            execution_backend_id=execution_backend_id,
             prepared_runtime=context.prepared_runtime,
             provider=context.provider,
             provider_handle_json=self._backend_registry.get_backend(
                 context.provider
             ).build_provider_handle(sandbox),
-            metadata_json=_build_session_sandbox_metadata(
-                source_bundle_bucket=context.source_bundle_bucket,
-                source_bundle_key=context.version.source_bundle_key,
-                source_bundle_sha256=context.source_bundle_sha256,
-            ),
+            metadata_json=metadata_json,
         )
         return SessionSandboxAcquireResult(
-            session_sandbox_id=session_sandbox_id,
+            session_sandbox_id=persisted_id,
             sandbox=sandbox,
             provisioned=True,
         )

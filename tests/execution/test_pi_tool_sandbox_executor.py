@@ -4,7 +4,11 @@ from dataclasses import dataclass
 
 import pytest
 
-from agent_host.contracts import PiToolExecutionRequest, PreparedSessionExecution
+from agent_host.contracts import (
+    PiToolExecutionContext,
+    PiToolExecutionRequest,
+    PreparedSessionExecution,
+)
 from agent_host.execution import (
     LocalRuntimeSandboxProvider,
     PiToolSandboxExecutor,
@@ -24,15 +28,15 @@ class FakeRuntimeEnvironmentResolver:
 class FakeSessionSandboxManager:
     def __init__(self, sandbox) -> None:
         self._sandbox = sandbox
-        self.calls: list[tuple[PreparedSessionExecution, dict[str, str]]] = []
+        self.calls: list[tuple[PiToolExecutionContext, dict[str, str]]] = []
 
-    async def acquire_for_prepared_execution(
+    async def acquire_for_tool_execution(
         self,
-        prepared: PreparedSessionExecution,
+        tool_context: PiToolExecutionContext,
         *,
         runtime_environment: dict[str, str],
     ) -> SessionSandboxAcquireResult:
-        self.calls.append((prepared, runtime_environment))
+        self.calls.append((tool_context, runtime_environment))
         return SessionSandboxAcquireResult(
             session_sandbox_id="ssbx_123",
             sandbox=self._sandbox,
@@ -106,9 +110,10 @@ async def test_pi_tool_sandbox_executor_reads_and_writes_workspace_files() -> No
         "details": {"filePath": "notes.txt", "sizeBytes": 5},
     }
     assert env_resolver.calls == ["sess_123", "sess_123"]
+    tool_context = prepared.as_tool_execution_context()
     assert sandbox_manager.calls == [
-        (prepared, {"TEST_ENV": "1"}),
-        (prepared, {"TEST_ENV": "1"}),
+        (tool_context, {"TEST_ENV": "1"}),
+        (tool_context, {"TEST_ENV": "1"}),
     ]
 
 

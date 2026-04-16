@@ -101,19 +101,11 @@ class PiToolSandboxExecutor:
         prepared: PreparedSessionExecution | None,
         runtime_environment: dict[str, str],
     ):
-        if hasattr(self._session_sandbox_manager, "acquire_for_tool_execution"):
-            return await self._session_sandbox_manager.acquire_for_tool_execution(
-                tool_context,
-                runtime_environment=runtime_environment,
-            )
-        if prepared is not None and hasattr(
-            self._session_sandbox_manager, "acquire_for_prepared_execution"
-        ):
-            return await self._session_sandbox_manager.acquire_for_prepared_execution(
-                prepared,
-                runtime_environment=runtime_environment,
-            )
-        raise RuntimeError("Session sandbox manager does not support tool execution.")
+        del prepared
+        return await self._session_sandbox_manager.acquire_for_tool_execution(
+            tool_context,
+            runtime_environment=runtime_environment,
+        )
 
     async def _run_tool(
         self,
