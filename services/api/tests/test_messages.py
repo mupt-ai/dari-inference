@@ -249,7 +249,7 @@ def test_send_session_events_returns_503_when_temporal_is_not_configured(
         return DisabledTemporalClient()
 
     monkeypatch.setattr(
-        "app.lifespan.create_temporal_client",
+        "app.bootstrap.create_temporal_client",
         fake_create_temporal_client,
     )
     with build_test_client() as client:

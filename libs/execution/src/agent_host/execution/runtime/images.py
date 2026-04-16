@@ -11,7 +11,11 @@ import time
 from typing import Any, Protocol
 from urllib.parse import quote
 
+import google.auth
 from google.api_core import exceptions as google_api_exceptions
+from google.auth.transport.requests import AuthorizedSession
+from google.cloud.devtools import cloudbuild_v1
+from google.protobuf.duration_pb2 import Duration
 
 logger = logging.getLogger(__name__)
 
@@ -209,9 +213,6 @@ class CloudBuildRuntimeImageBuilder:
         self,
         request: RuntimeImageBuildRequest,
     ) -> RuntimeImageBuildResult:
-        from google.cloud.devtools import cloudbuild_v1
-        from google.protobuf.duration_pb2 import Duration
-
         client = self._get_client()
         image_tag = f"{self._repository_url}/{request.version_id}"
         build = cloudbuild_v1.Build(
@@ -280,16 +281,11 @@ class CloudBuildRuntimeImageBuilder:
 
     def _get_client(self) -> Any:
         if self._client is None:
-            from google.cloud.devtools import cloudbuild_v1
-
             self._client = cloudbuild_v1.CloudBuildClient()
         return self._client
 
     def _get_http_session(self) -> Any:
         if self._http_session is None:
-            import google.auth
-            from google.auth.transport.requests import AuthorizedSession
-
             credentials, _ = google.auth.default(scopes=_ARTIFACT_REGISTRY_AUTH_SCOPES)
             self._http_session = AuthorizedSession(credentials)
         return self._http_session
