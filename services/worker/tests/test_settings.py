@@ -62,3 +62,31 @@ def test_settings_honor_sandbox_timeout_override() -> None:
     )
 
     assert settings.sandbox_timeout_seconds == 90
+
+
+def test_settings_default_concurrency_caps_are_positive() -> None:
+    settings = Settings(
+        credentials_cipher_backend="insecure",
+        temporal_address="localhost:7233",
+        temporal_namespace="default",
+    )
+
+    assert settings.max_concurrent_activities == 20
+    assert settings.max_concurrent_workflow_tasks == 20
+
+
+def test_settings_reject_non_positive_concurrency_caps() -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            credentials_cipher_backend="insecure",
+            temporal_address="localhost:7233",
+            temporal_namespace="default",
+            max_concurrent_activities=0,
+        )
+    with pytest.raises(ValidationError):
+        Settings(
+            credentials_cipher_backend="insecure",
+            temporal_address="localhost:7233",
+            temporal_namespace="default",
+            max_concurrent_workflow_tasks=-1,
+        )

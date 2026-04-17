@@ -78,6 +78,14 @@ class Settings(BaseSettings):
         default=1800,
         validation_alias="PI_RUNNER_TIMEOUT_SECONDS",
     )
+    max_concurrent_activities: int = Field(
+        default=20,
+        validation_alias="MAX_CONCURRENT_ACTIVITIES",
+    )
+    max_concurrent_workflow_tasks: int = Field(
+        default=20,
+        validation_alias="MAX_CONCURRENT_WORKFLOW_TASKS",
+    )
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -115,6 +123,15 @@ class Settings(BaseSettings):
         """Require a positive sandbox timeout."""
         if value <= 0:
             msg = "SANDBOX_TIMEOUT_SECONDS must be positive"
+            raise ValueError(msg)
+        return value
+
+    @field_validator("max_concurrent_activities", "max_concurrent_workflow_tasks")
+    @classmethod
+    def validate_concurrency_caps(cls, value: int) -> int:
+        """Require a positive worker concurrency limit."""
+        if value <= 0:
+            msg = "worker concurrency caps must be positive"
             raise ValueError(msg)
         return value
 
