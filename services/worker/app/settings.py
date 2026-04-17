@@ -43,7 +43,7 @@ class Settings(BaseSettings):
         validation_alias="PI_KERNEL_TEMPORAL_TASK_QUEUE",
     )
     session_idle_timeout_seconds: int = Field(
-        default=1800,
+        default=86_400,
         validation_alias="SESSION_IDLE_TIMEOUT_SECONDS",
     )
     source_snapshot_store_backend: Literal["memory", "gcs"] | None = Field(
@@ -77,6 +77,14 @@ class Settings(BaseSettings):
     pi_runner_timeout_seconds: int = Field(
         default=1800,
         validation_alias="PI_RUNNER_TIMEOUT_SECONDS",
+    )
+    max_concurrent_activities: int = Field(
+        default=20,
+        validation_alias="MAX_CONCURRENT_ACTIVITIES",
+    )
+    max_concurrent_workflow_tasks: int = Field(
+        default=20,
+        validation_alias="MAX_CONCURRENT_WORKFLOW_TASKS",
     )
 
     @field_validator("log_level", mode="before")
@@ -115,6 +123,15 @@ class Settings(BaseSettings):
         """Require a positive sandbox timeout."""
         if value <= 0:
             msg = "SANDBOX_TIMEOUT_SECONDS must be positive"
+            raise ValueError(msg)
+        return value
+
+    @field_validator("max_concurrent_activities", "max_concurrent_workflow_tasks")
+    @classmethod
+    def validate_concurrency_caps(cls, value: int) -> int:
+        """Require a positive worker concurrency limit."""
+        if value <= 0:
+            msg = "worker concurrency caps must be positive"
             raise ValueError(msg)
         return value
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -82,8 +83,9 @@ class InMemoryTemporalClient:
         *,
         id: str,
         task_queue: str,
+        run_timeout: timedelta | None = None,
     ) -> None:
-        del workflow_input, task_queue
+        del workflow_input, task_queue, run_timeout
         if id in self._workflow_handles:
             raise WorkflowAlreadyStartedError(id, workflow_name)
         self._workflow_handles[id] = _InMemoryWorkflowHandle(id, self._signal_handler)
@@ -147,10 +149,17 @@ async def start_or_signal_session_workflow(
             SESSION_WORKFLOW_NAME,
             SessionWorkflowInput(
                 session_id=session_id,
+                idle_timeout_seconds=settings.session_idle_timeout_seconds,
                 pi_kernel_task_queue=settings.pi_kernel_temporal_task_queue,
+                continue_as_new_after_messages=(
+                    settings.session_workflow_continue_as_new_after_messages
+                ),
             ),
             id=workflow_id,
             task_queue=settings.temporal_task_queue,
+            run_timeout=timedelta(
+                seconds=settings.session_workflow_run_timeout_seconds
+            ),
         )
     except WorkflowAlreadyStartedError:
         pass
@@ -195,7 +204,10 @@ def build_in_memory_session_signal_handler(
                     message=message,
                     runtime_environment_resolver=runtime_environment_resolver,
                 )
-            except Exception as exc:  # pragma: no cover - defensive fallback
+            except (RuntimeError, ValueError) as exc:
+                # Domain failures surface as a failed processing result so the
+                # test harness sees the same shape prod does. Programming bugs
+                # (AssertionError, TypeError, ...) must propagate.
                 result = MessageProcessingResult(
                     status="failed",
                     output={"error": {"message": str(exc)}},

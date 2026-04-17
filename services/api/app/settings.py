@@ -172,6 +172,18 @@ class Settings(BaseSettings):
         default=1800,
         validation_alias="SANDBOX_TIMEOUT_SECONDS",
     )
+    session_idle_timeout_seconds: int = Field(
+        default=86_400,
+        validation_alias="SESSION_IDLE_TIMEOUT_SECONDS",
+    )
+    session_workflow_continue_as_new_after_messages: int = Field(
+        default=100,
+        validation_alias="SESSION_WORKFLOW_CONTINUE_AS_NEW_AFTER_MESSAGES",
+    )
+    session_workflow_run_timeout_seconds: int = Field(
+        default=90_000,
+        validation_alias="SESSION_WORKFLOW_RUN_TIMEOUT_SECONDS",
+    )
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod
@@ -289,6 +301,20 @@ class Settings(BaseSettings):
             )
         if self.sandbox_timeout_seconds <= 0:
             raise ValueError("SANDBOX_TIMEOUT_SECONDS must be positive")
+        if self.session_idle_timeout_seconds <= 0:
+            raise ValueError("SESSION_IDLE_TIMEOUT_SECONDS must be positive")
+        if self.session_workflow_continue_as_new_after_messages <= 0:
+            raise ValueError(
+                "SESSION_WORKFLOW_CONTINUE_AS_NEW_AFTER_MESSAGES must be positive"
+            )
+        if (
+            self.session_workflow_run_timeout_seconds
+            <= self.session_idle_timeout_seconds
+        ):
+            raise ValueError(
+                "SESSION_WORKFLOW_RUN_TIMEOUT_SECONDS must exceed "
+                "SESSION_IDLE_TIMEOUT_SECONDS"
+            )
         if (self.temporal_address is None) != (self.temporal_namespace is None):
             msg = "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE must be set together"
             raise ValueError(msg)

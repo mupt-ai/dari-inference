@@ -5,44 +5,32 @@ from __future__ import annotations
 from datetime import timedelta
 
 from temporalio import workflow
-from temporalio.common import RetryPolicy
+from temporalio.exceptions import (
+    ActivityError,
+    ApplicationError,
+    CancelledError,
+)
 
-DEFAULT_IDLE_TIMEOUT_SECONDS = 1800
-CLAIM_ACTIVITY_TIMEOUT = timedelta(seconds=30)
-PREPARE_ACTIVITY_TIMEOUT = timedelta(seconds=30)
-PI_ACTIVITY_TIMEOUT = timedelta(minutes=30)
-PERSIST_ACTIVITY_TIMEOUT = timedelta(seconds=30)
-DB_ACTIVITY_RETRY_POLICY = RetryPolicy(
-    initial_interval=timedelta(seconds=1),
-    backoff_coefficient=2.0,
-    maximum_interval=timedelta(seconds=10),
-    maximum_attempts=5,
+from app.workflow.actions import (
+    DEFAULT_CONTINUE_AS_NEW_AFTER_MESSAGES,
+    DEFAULT_IDLE_TIMEOUT_SECONDS,
+    _DIRECT_COMMAND_ACTIONS,
 )
-SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY = RetryPolicy(
-    initial_interval=timedelta(seconds=2),
-    backoff_coefficient=2.0,
-    maximum_interval=timedelta(seconds=30),
-    maximum_attempts=3,
+from app.workflow.retry_policies import (
+    DB_ACTIVITY_RETRY_POLICY,
+    PI_KERNEL_ACTIVITY_RETRY_POLICY,
+    SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+    SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
 )
-PI_KERNEL_ACTIVITY_RETRY_POLICY = RetryPolicy(
-    initial_interval=timedelta(seconds=2),
-    backoff_coefficient=2.0,
-    maximum_interval=timedelta(seconds=30),
-    maximum_attempts=3,
-)
-# Provider requests, compaction calls, and tool execution can create duplicate
-# external side effects or duplicate costs if Temporal retries them automatically.
-SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY = RetryPolicy(maximum_attempts=1)
-
-_DIRECT_COMMAND_ACTIONS = frozenset(
-    {
-        "prepare_prompt",
-        "run_assistant_turn",
-        "prepare_tool_calls",
-        "finalize_turn",
-        "run_post_turn_effects",
-        "prepare_compaction",
-    }
+from app.workflow.timeouts import (
+    CLAIM_ACTIVITY_TIMEOUT,
+    CLAIM_SCHEDULE_TIMEOUT,
+    PERSIST_ACTIVITY_TIMEOUT,
+    PERSIST_SCHEDULE_TIMEOUT,
+    PI_ACTIVITY_TIMEOUT,
+    PI_SCHEDULE_TIMEOUT,
+    PREPARE_ACTIVITY_TIMEOUT,
+    PREPARE_SCHEDULE_TIMEOUT,
 )
 
 with workflow.unsafe.imports_passed_through():
@@ -100,6 +88,16 @@ _TEMPORAL_TYPE_HINT_IMPORTS = (
 )
 
 
+CONTINUE_AS_NEW_PATCH_ID = "session_workflow_continue_as_new"
+
+# Workflow versioning rule:
+# Every behavioral change that alters the sequence of activities, commands,
+# signals, or state transitions MUST be gated behind workflow.patched(...)
+# with a new patch id. Purely additive changes (new signals, new query fields)
+# do not need a patch. When all runs older than a patch have completed, call
+# workflow.deprecate_patch(patch_id) and then remove the guard.
+
+
 @workflow.defn(name=SESSION_WORKFLOW_NAME)
 class SessionWorkflow:
     """One durable workflow that owns one session's queued execution."""
@@ -141,8 +139,13 @@ class SessionWorkflow:
         self._pi_kernel_task_queue = (
             input.pi_kernel_task_queue or "dari-pi-kernel-default"
         )
-        idle_timeout = timedelta(
-            seconds=input.idle_timeout_seconds or DEFAULT_IDLE_TIMEOUT_SECONDS
+        idle_timeout_seconds = (
+            input.idle_timeout_seconds or DEFAULT_IDLE_TIMEOUT_SECONDS
+        )
+        idle_timeout = timedelta(seconds=idle_timeout_seconds)
+        continue_as_new_after_messages = (
+            input.continue_as_new_after_messages
+            or DEFAULT_CONTINUE_AS_NEW_AFTER_MESSAGES
         )
         observed_wake_count = self._wake_count
         if observed_wake_count > 0:
@@ -173,6 +176,19 @@ class SessionWorkflow:
             observed_wake_count = self._wake_count
             await self._drain_queued_messages()
 
+            if (
+                workflow.patched(CONTINUE_AS_NEW_PATCH_ID)
+                and self._processed_message_count >= continue_as_new_after_messages
+            ):
+                workflow.continue_as_new(
+                    SessionWorkflowInput(
+                        session_id=self._session_id,
+                        idle_timeout_seconds=idle_timeout_seconds,
+                        pi_kernel_task_queue=self._pi_kernel_task_queue,
+                        continue_as_new_after_messages=(continue_as_new_after_messages),
+                    )
+                )
+
     async def _drain_queued_messages(self) -> None:
         assert self._session_id is not None
 
@@ -182,6 +198,7 @@ class SessionWorkflow:
                 self._session_id,
                 result_type=ClaimedQueuedMessage,
                 start_to_close_timeout=CLAIM_ACTIVITY_TIMEOUT,
+                schedule_to_close_timeout=CLAIM_SCHEDULE_TIMEOUT,
                 retry_policy=DB_ACTIVITY_RETRY_POLICY,
             )
             if message is None:
@@ -196,6 +213,7 @@ class SessionWorkflow:
                 COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
                 args=[message.session_id, message.message_id, result],
                 start_to_close_timeout=CLAIM_ACTIVITY_TIMEOUT,
+                schedule_to_close_timeout=CLAIM_SCHEDULE_TIMEOUT,
                 retry_policy=DB_ACTIVITY_RETRY_POLICY,
             )
             self._processed_message_count += 1
@@ -215,6 +233,7 @@ class SessionWorkflow:
                 args=[session_id, message_id],
                 result_type=PreparedSessionExecution,
                 start_to_close_timeout=PREPARE_ACTIVITY_TIMEOUT,
+                schedule_to_close_timeout=PREPARE_SCHEDULE_TIMEOUT,
                 retry_policy=DB_ACTIVITY_RETRY_POLICY,
             )
             prepared = await workflow.execute_activity(
@@ -222,6 +241,7 @@ class SessionWorkflow:
                 args=[prepared],
                 result_type=PreparedSessionExecution,
                 start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
                 retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
             )
             initialized = await workflow.execute_activity(
@@ -230,6 +250,7 @@ class SessionWorkflow:
                 result_type=PiWorkflowKernelInitializeResult,
                 task_queue=self._pi_kernel_task_queue,
                 start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
                 retry_policy=PI_KERNEL_ACTIVITY_RETRY_POLICY,
             )
             kernel_state = initialized.state
@@ -252,6 +273,7 @@ class SessionWorkflow:
                     result_type=PiWorkflowKernelStepResult,
                     task_queue=self._pi_kernel_task_queue,
                     start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                    schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
                     retry_policy=PI_KERNEL_ACTIVITY_RETRY_POLICY,
                 )
                 kernel_state = step_result.state
@@ -302,11 +324,31 @@ class SessionWorkflow:
                         raise RuntimeError(
                             f"Unsupported PI workflow next action {next_action!r}."
                         )
-        except Exception as exc:
+        except (
+            ActivityError,
+            ApplicationError,
+            CancelledError,
+            TimeoutError,
+            RuntimeError,
+        ) as exc:
+            workflow.logger.exception(
+                "session_workflow_turn_failed",
+                extra={
+                    "session_id": session_id,
+                    "message_id": message_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
             await self._suspend_session_sandbox_if_present()
+            error_payload: dict[str, object] = {
+                "type": type(exc).__name__,
+                "message": str(exc),
+            }
+            if isinstance(exc, ApplicationError):
+                error_payload["non_retryable"] = exc.non_retryable
             return SessionTurnResult(
                 status="failed",
-                output={"error": {"message": str(exc)}},
+                output={"error": error_payload},
             )
 
     async def _persist_kernel_progress(
@@ -321,6 +363,7 @@ class SessionWorkflow:
             PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
             args=[session_id, message_id, snapshot_ref, events],
             start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
             retry_policy=DB_ACTIVITY_RETRY_POLICY,
         )
 
@@ -339,6 +382,7 @@ class SessionWorkflow:
             args=[session_id, request],
             result_type=tuple[PiNormalizedAssistantEvent, ...],
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
             retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
         )
         return {
@@ -361,6 +405,7 @@ class SessionWorkflow:
             args=[prepared, requests[0]],
             result_type=PiCompletedToolCall,
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
             retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
         )
         return (
@@ -388,6 +433,7 @@ class SessionWorkflow:
             args=[session_id, request],
             result_type=PiCompactionResult,
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
             retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
         )
         return {
@@ -403,7 +449,14 @@ class SessionWorkflow:
                 SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
                 self._session_id,
                 start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+                schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
                 retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
             )
         except Exception:
+            # Cleanup path — don't mask the original failure that triggered
+            # suspension, but surface the sandbox leak in logs + metrics.
+            workflow.logger.exception(
+                "session_sandbox_suspend_failed",
+                extra={"session_id": self._session_id},
+            )
             return

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from temporalio.exceptions import WorkflowAlreadyStartedError
@@ -10,6 +10,7 @@ from app.temporal import (
     DisabledTemporalClient,
     InMemoryTemporalClient,
     TemporalNotConfiguredError,
+    build_in_memory_session_signal_handler,
     create_temporal_client,
     start_or_signal_session_workflow,
 )
@@ -132,3 +133,38 @@ async def test_start_or_signal_session_workflow_rejects_disabled_temporal() -> N
             ),
             session_id="sess_123",
         )
+
+
+@pytest.mark.asyncio
+async def test_in_memory_handler_reraises_programming_errors() -> None:
+    message_service = SimpleNamespace(
+        start_next_queued_message=AsyncMock(
+            return_value=SimpleNamespace(id="msg_1", parts=[])
+        ),
+        complete_processed_message=AsyncMock(),
+    )
+
+    class _FakeSession:
+        async def __aenter__(self) -> "_FakeSession":
+            return self
+
+        async def __aexit__(self, *exc: object) -> None:
+            return None
+
+    session_factory = Mock(return_value=_FakeSession())
+    runtime_resolver = SimpleNamespace(build_for_session=AsyncMock())
+
+    handler = build_in_memory_session_signal_handler(
+        session_factory=session_factory,  # type: ignore[arg-type]
+        message_service=message_service,  # type: ignore[arg-type]
+        runtime_environment_resolver=runtime_resolver,  # type: ignore[arg-type]
+    )
+
+    with (
+        patch(
+            "app.temporal._process_in_memory_pi_message",
+            AsyncMock(side_effect=TypeError("programmer error")),
+        ),
+        pytest.raises(TypeError, match="programmer error"),
+    ):
+        await handler("sess_123", "wake", None)
