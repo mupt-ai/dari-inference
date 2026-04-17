@@ -595,7 +595,7 @@ async def test_session_workflow_continues_as_new_after_max_messages() -> None:
                 session_id="sess_123",
                 idle_timeout_seconds=7,
                 pi_kernel_task_queue="dari-pi-kernel-test",
-                max_messages_per_run=1,
+                continue_as_new_after_messages=1,
             )
         )
 
@@ -604,7 +604,7 @@ async def test_session_workflow_continues_as_new_after_max_messages() -> None:
     assert rotated.session_id == "sess_123"
     assert rotated.idle_timeout_seconds == 7
     assert rotated.pi_kernel_task_queue == "dari-pi-kernel-test"
-    assert rotated.max_messages_per_run == 1
+    assert rotated.continue_as_new_after_messages == 1
     assert workflow_instance.get_state().processed_message_count == 1
 
 
@@ -649,7 +649,7 @@ async def test_session_workflow_does_not_continue_as_new_below_threshold() -> No
                 session_id="sess_123",
                 idle_timeout_seconds=1,
                 pi_kernel_task_queue="dari-pi-kernel-test",
-                max_messages_per_run=100,
+                continue_as_new_after_messages=100,
             )
         )
 

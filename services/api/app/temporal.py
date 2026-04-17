@@ -151,7 +151,9 @@ async def start_or_signal_session_workflow(
                 session_id=session_id,
                 idle_timeout_seconds=settings.session_idle_timeout_seconds,
                 pi_kernel_task_queue=settings.pi_kernel_temporal_task_queue,
-                max_messages_per_run=(settings.session_workflow_max_messages_per_run),
+                continue_as_new_after_messages=(
+                    settings.session_workflow_continue_as_new_after_messages
+                ),
             ),
             id=workflow_id,
             task_queue=settings.temporal_task_queue,

@@ -8,7 +8,7 @@ from temporalio import workflow
 from temporalio.common import RetryPolicy
 
 DEFAULT_IDLE_TIMEOUT_SECONDS = 86_400
-DEFAULT_MAX_MESSAGES_PER_RUN = 100
+DEFAULT_CONTINUE_AS_NEW_AFTER_MESSAGES = 100
 CLAIM_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PREPARE_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PI_ACTIVITY_TIMEOUT = timedelta(minutes=30)
@@ -146,8 +146,9 @@ class SessionWorkflow:
             input.idle_timeout_seconds or DEFAULT_IDLE_TIMEOUT_SECONDS
         )
         idle_timeout = timedelta(seconds=idle_timeout_seconds)
-        max_messages_per_run = (
-            input.max_messages_per_run or DEFAULT_MAX_MESSAGES_PER_RUN
+        continue_as_new_after_messages = (
+            input.continue_as_new_after_messages
+            or DEFAULT_CONTINUE_AS_NEW_AFTER_MESSAGES
         )
         observed_wake_count = self._wake_count
         if observed_wake_count > 0:
@@ -178,13 +179,15 @@ class SessionWorkflow:
             observed_wake_count = self._wake_count
             await self._drain_queued_messages()
 
-            if self._processed_message_count >= max_messages_per_run:
+            if self._processed_message_count >= continue_as_new_after_messages:
                 workflow.continue_as_new(
                     SessionWorkflowInput(
                         session_id=self._session_id,
                         idle_timeout_seconds=idle_timeout_seconds,
                         pi_kernel_task_queue=self._pi_kernel_task_queue,
-                        max_messages_per_run=max_messages_per_run,
+                        continue_as_new_after_messages=(
+                            continue_as_new_after_messages
+                        ),
                     )
                 )
 

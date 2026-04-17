@@ -176,9 +176,9 @@ class Settings(BaseSettings):
         default=86_400,
         validation_alias="SESSION_IDLE_TIMEOUT_SECONDS",
     )
-    session_workflow_max_messages_per_run: int = Field(
+    session_workflow_continue_as_new_after_messages: int = Field(
         default=100,
-        validation_alias="SESSION_WORKFLOW_MAX_MESSAGES_PER_RUN",
+        validation_alias="SESSION_WORKFLOW_CONTINUE_AS_NEW_AFTER_MESSAGES",
     )
     session_workflow_run_timeout_seconds: int = Field(
         default=90_000,
@@ -303,8 +303,10 @@ class Settings(BaseSettings):
             raise ValueError("SANDBOX_TIMEOUT_SECONDS must be positive")
         if self.session_idle_timeout_seconds <= 0:
             raise ValueError("SESSION_IDLE_TIMEOUT_SECONDS must be positive")
-        if self.session_workflow_max_messages_per_run <= 0:
-            raise ValueError("SESSION_WORKFLOW_MAX_MESSAGES_PER_RUN must be positive")
+        if self.session_workflow_continue_as_new_after_messages <= 0:
+            raise ValueError(
+                "SESSION_WORKFLOW_CONTINUE_AS_NEW_AFTER_MESSAGES must be positive"
+            )
         if (
             self.session_workflow_run_timeout_seconds
             <= self.session_idle_timeout_seconds
