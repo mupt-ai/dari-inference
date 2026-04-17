@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 import io
 from pathlib import Path
 import shutil
+import subprocess
 from types import SimpleNamespace
 import tarfile
 
@@ -156,6 +157,24 @@ def _build_source_archive_with_skill() -> bytes:
             member.mtime = 0
             archive.addfile(member, io.BytesIO(payload))
     return buffer.getvalue()
+
+
+def _supports_local_typescript_runtime() -> bool:
+    if shutil.which("tsx") is not None:
+        return True
+    node_path = shutil.which("node")
+    if node_path is None:
+        return False
+    try:
+        completed = subprocess.run(
+            [node_path, "--experimental-strip-types", "-e", ""],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return False
+    return completed.returncode == 0
 
 
 @pytest.mark.asyncio
@@ -876,6 +895,11 @@ async def test_pi_tool_sandbox_executor_runs_python_custom_tools_with_relative_i
 async def test_pi_tool_sandbox_executor_runs_typescript_custom_tools_in_sandbox() -> (
     None
 ):
+    if not _supports_local_typescript_runtime():
+        pytest.skip(
+            "Local sandbox TypeScript execution requires tsx or node "
+            "--experimental-strip-types support."
+        )
     provider = LocalRuntimeSandboxProvider()
     sandbox = await provider.create_sandbox(
         session_id="sess_123",
