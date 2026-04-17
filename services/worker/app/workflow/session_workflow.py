@@ -47,6 +47,7 @@ with workflow.unsafe.imports_passed_through():
         PiNormalizedAssistantEvent,
         PiPreparedCompactionRequest,
         PiPreparedProviderRequest,
+        PiSandboxProvisioningRequest,
         PiToolExecutionContext,
         PiToolExecutionRequest,
         PiWorkflowKernelInitializeRequest,
@@ -79,6 +80,7 @@ _TEMPORAL_TYPE_HINT_IMPORTS = (
     PiNormalizedAssistantEvent,
     PiPreparedCompactionRequest,
     PiPreparedProviderRequest,
+    PiSandboxProvisioningRequest,
     PiToolExecutionContext,
     PiToolExecutionRequest,
     PiWorkflowKernelInitializeRequest,
@@ -236,14 +238,15 @@ class SessionWorkflow:
                 schedule_to_close_timeout=PREPARE_SCHEDULE_TIMEOUT,
                 retry_policy=DB_ACTIVITY_RETRY_POLICY,
             )
-            prepared = await workflow.execute_activity(
+            session_sandbox_id = await workflow.execute_activity(
                 PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
-                args=[prepared],
-                result_type=PreparedSessionExecution,
+                args=[prepared.as_sandbox_provisioning_request()],
+                result_type=str,
                 start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
                 schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
                 retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
             )
+            prepared = prepared.with_session_sandbox_id(session_sandbox_id)
             initialized = await workflow.execute_activity(
                 INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME,
                 args=[prepared.as_kernel_initialize_request()],
@@ -402,7 +405,7 @@ class SessionWorkflow:
             )
         completed = await workflow.execute_activity(
             RUN_PI_TOOL_CALL_ACTIVITY_NAME,
-            args=[prepared, requests[0]],
+            args=[prepared.as_tool_execution_context(), requests[0]],
             result_type=PiCompletedToolCall,
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
             schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,

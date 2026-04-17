@@ -2,6 +2,25 @@
 
 from dataclasses import dataclass, replace
 
+from .manifest import AgentManifest, CustomTool
+
+
+def _extract_main_custom_tools(
+    manifest_json: dict | None,
+) -> tuple[CustomTool, ...]:
+    if not manifest_json:
+        return ()
+    try:
+        manifest = AgentManifest.from_stored_object(manifest_json)
+    except ValueError:
+        # Tolerate partial manifests (e.g. legacy history fragments). Callers
+        # that depend on main custom tools will see an empty tuple and fall
+        # through to built-in tool handling.
+        return ()
+    return tuple(
+        tool for tool in manifest.custom_tools if tool.execution_mode == "main"
+    )
+
 
 @dataclass(frozen=True, slots=True)
 class SessionWorkflowInput:
@@ -111,6 +130,22 @@ class PreparedSessionExecution:
             session_sandbox_id=self.session_sandbox_id,
             projected_skills_archive_base64=self.projected_skills_archive_base64,
             projected_skills_root=self.projected_skills_root,
+            main_custom_tools=_extract_main_custom_tools(self.manifest_json),
+        )
+
+    def as_sandbox_provisioning_request(
+        self,
+    ) -> "PiSandboxProvisioningRequest":
+        """Return only the fields required to provision the session sandbox."""
+        return PiSandboxProvisioningRequest(
+            session_id=self.session_id,
+            message_id=self.message_id,
+            attempt=self.attempt,
+            version_id=self.version_id,
+            message_parts=self.message_parts,
+            session_sandbox_id=self.session_sandbox_id,
+            projected_skills_archive_base64=self.projected_skills_archive_base64,
+            projected_skills_root=self.projected_skills_root,
         )
 
     def with_session_sandbox_id(
@@ -163,12 +198,40 @@ class PiToolExecutionRequest:
 
 @dataclass(frozen=True, slots=True)
 class PiToolExecutionContext:
-    """Minimal sandbox acquisition context for one PI tool execution."""
+    """Minimal sandbox acquisition context for one PI tool execution.
+
+    Carries only what the tool-call activity actually reads: sandbox acquisition
+    refs, projected-skill materialization refs, and the subset of manifest custom
+    tools (execution_mode == "main") that the worker dispatches inside the
+    sandbox. The full manifest, llm config, managed-tool schemas, and message
+    parts are deliberately excluded — they're used upstream of the tool call.
+    """
 
     session_id: str
     message_id: str
     attempt: int
     version_id: str
+    session_sandbox_id: str | None = None
+    projected_skills_archive_base64: str | None = None
+    projected_skills_root: str | None = None
+    main_custom_tools: tuple[CustomTool, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PiSandboxProvisioningRequest:
+    """Inputs required to provision one session sandbox for a turn.
+
+    The provision activity needs sandbox acquisition refs plus the message parts
+    (used to materialize user-supplied attachments on first provision). It does
+    not need the manifest, llm config, or snapshot ref — those are used by the
+    PI kernel bootstrap and tool-call activities, not by provisioning.
+    """
+
+    session_id: str
+    message_id: str
+    attempt: int
+    version_id: str
+    message_parts: list[dict]
     session_sandbox_id: str | None = None
     projected_skills_archive_base64: str | None = None
     projected_skills_root: str | None = None
