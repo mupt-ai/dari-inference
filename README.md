@@ -25,12 +25,11 @@ org API key locally.
 
 ### 3. Store runtime credentials
 
-Examples declare required secret names in `dari.yml` under `secrets:`. Upload
-values for the current org with:
+Examples reference credentials from `dari.yml` via `llm.api_key_secret` and any
+declared `secrets:`. Upload values for the current org with:
 
 ```bash
-dari credentials add ANTHROPIC_API_KEY
-dari credentials add OPENAI_API_KEY
+dari credentials add OPENROUTER_API_KEY
 dari credentials list
 ```
 

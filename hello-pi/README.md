@@ -10,5 +10,5 @@ dari manifest validate hello-pi --json
 dari deploy hello-pi --dry-run
 ```
 
-The bundle declares `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` under `secrets:` —
-upload values with `dari credentials add <NAME>` before a real deploy.
+The bundle references `OPENROUTER_API_KEY` via `llm.api_key_secret` — upload a
+value with `dari credentials add OPENROUTER_API_KEY` before a real deploy.
