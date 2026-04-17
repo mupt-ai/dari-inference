@@ -1,60 +1,83 @@
 ---
-title: "Storage Overview"
-description: "Mount customer-approved GCS storage today, with S3 support coming soon."
+title: "Connect Storage"
+description: "Mount a customer-approved GCS prefix into sessions via a storage binding."
 icon: "database"
 ---
 
-Dari can mount a customer-approved bucket prefix into `/workspace/customer` for each session.
+Dari mounts `<base_prefix>/sessions/<session_id>/` into `/workspace/customer` for sessions that reference a storage binding. Repo code, package installs, and caches stay on local sandbox disk; the mount is just for customer data.
 
-The agent still sees one session filesystem. Repo code, package installs, caches, and runtime internals stay on local disk. The mounted subtree is for customer data and generated files.
+Only GCS on E2B is supported today. S3 is not yet available.
 
-## How access works
+## Setup (GCS)
 
-1. Choose a bucket and a base prefix dedicated to Dari.
-2. Set up the provider-specific auth material that Dari will use at execution time.
-3. Register a storage binding with the provider, bucket, base prefix, and target environment.
-4. Create sessions with that `storage_binding_id` when you want Dari to mount the bucket-backed workspace.
-5. Dari mounts `<base_prefix>/sessions/<session_id>/` into `/workspace/customer` for each bound session.
+### 1. Create a GCP service account scoped to your bucket
 
-Example remote layout:
+Recommended: one dedicated bucket or managed folder per environment, one service account per environment, `roles/storage.objectUser`.
 
-- GCS: `gs://customer-bucket/dari/acme-prod/sessions/sess_123/`
+<CodeGroup>
+```bash Bucket
+gcloud storage buckets add-iam-policy-binding gs://BUCKET_NAME \
+  --member="serviceAccount:GCS_SERVICE_ACCOUNT_EMAIL" \
+  --role="roles/storage.objectUser"
+```
 
-## Choose your provider
+```bash Managed Folder
+gcloud storage managed-folders add-iam-policy-binding gs://BUCKET_NAME/BASE_PREFIX/ \
+  --member="serviceAccount:GCS_SERVICE_ACCOUNT_EMAIL" \
+  --role="roles/storage.objectUser"
+```
+</CodeGroup>
 
-<CardGroup cols={2}>
-  <Card title="Connect Storage on GCP" icon="cloud" href="/connect-storage-gcp">
-    Store a customer-managed GCP service account key as an org credential and let Dari mount it into the E2B sandbox with gcsfuse.
-  </Card>
-  <Card title="Connect Storage on S3" icon="cloud" href="/connect-storage-s3">
-    Coming soon. S3 is not implemented in Agent Host yet.
-  </Card>
-</CardGroup>
+If the bucket uses CMEK, also grant the service account access to the KMS key.
 
-## Shared recommendations
+### 2. Create a JSON key
 
-- Use a dedicated bucket or a dedicated base prefix for Dari.
-- Keep `dev` and `prod` in separate prefixes.
-- Grant access to the smallest scope available in your cloud setup.
-- For GCP on E2B today, Dari uses a customer-managed service account JSON key stored as an org credential. Keep that key narrowly scoped and rotate it on your normal schedule.
-- S3 support is planned, but the current runtime mount path only supports GCS on E2B.
+```bash
+gcloud iam service-accounts keys create gcs-workspace-key.json \
+  --iam-account=GCS_SERVICE_ACCOUNT_EMAIL
+```
 
-## What you share with Dari
+### 3. Store it as an org credential
 
-- Cloud provider: `gcs` today
-- Bucket name
-- Base prefix, for example `dari/acme-prod`
-- Target environment: `dev` or `prod`
-- Provider-specific auth reference:
-  For GCP, this is the org credential name that stores the service account JSON key.
-  S3 is not available yet.
+```bash
+curl -X PUT https://api.dari.dev/v1/organizations/org_123/credentials/GCS_SA_JSON \
+  -H "Authorization: Bearer $DARI_USER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d @- <<'JSON'
+{
+  "value": "{...full service account key JSON...}"
+}
+JSON
+```
 
-## Runtime limits
+### 4. Create a storage binding
 
-Bucket-backed workspaces expose object storage through a filesystem interface.
+```bash
+curl -X POST https://api.dari.dev/v1/organizations/org_123/storage-bindings \
+  -H "Authorization: Bearer $DARI_USER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "provider": "gcs",
+    "bucket": "customer-bucket",
+    "base_prefix": "dari/acme-prod",
+    "service_account_key_credential_name": "GCS_SA_JSON"
+  }'
+```
 
-- Use them for customer inputs, outputs, artifacts, and large generated files.
-- Do not use them for repo checkouts, package installs, dependency caches, or other tooling that expects full POSIX filesystem behavior.
-- Keep your dedicated prefix stable so revocation and cleanup stay simple.
+The response includes a `storage_binding_id` like `stb_123`.
 
-Read [Connect Storage on GCP](/connect-storage-gcp) for the current production setup, or [Connect Storage on S3](/connect-storage-s3) for the placeholder AWS page.
+### 5. Create sessions with the binding
+
+```bash
+curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
+  -H "Authorization: Bearer $DARI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"storage_binding_id": "stb_123"}'
+```
+
+Dari derives `<base_prefix>/sessions/<session_id>/` and mounts it at `/workspace/customer` via `gcsfuse`.
+
+## Notes
+
+- Keep `dev` and `prod` in separate prefixes and separate bindings.
+- Rotate the service account key on your normal schedule; update the org credential when you do.
