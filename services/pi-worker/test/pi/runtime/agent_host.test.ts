@@ -12,7 +12,7 @@ import {
 import {
 	createAgentHostSessionStepRuntime,
 	resolveManagedSkillPaths,
-} from "./agent_host_runtime.ts";
+} from "../../../src/pi/runtime/agent_host.ts";
 
 test("createAgentHostSessionStepRuntime bootstraps a concrete OpenAI model", async () => {
 	const tempRoot = await mkdtemp(join(tmpdir(), "dari-pi-kernel-worker-runtime-"));

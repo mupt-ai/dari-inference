@@ -1,3 +1,5 @@
+import type { RuntimeMetadata } from "../schemas.ts";
+
 export const DEFAULT_MANAGED_RUNTIME_BUILTIN_TOOLS = [
 	"read",
 	"bash",
@@ -37,10 +39,10 @@ export function buildAgentHostSystemPrompt(
 }
 
 export function buildManagedRuntimeConfigPayload(
-	runtimeMetadata: unknown,
+	runtimeMetadata: RuntimeMetadata | null | undefined,
 ): ManagedRuntimeConfigPayload {
-	const agentHost = getAgentHostMetadata(runtimeMetadata);
-	const managedResources = getManagedResources(agentHost);
+	const agentHost = runtimeMetadata?.agent_host;
+	const managedResources = agentHost?.managed_resources;
 
 	return {
 		executionBackend: agentHost?.execution_backend ?? "worker",
@@ -49,32 +51,6 @@ export function buildManagedRuntimeConfigPayload(
 				managedResources?.tool_profile?.builtin_tools ??
 				[...DEFAULT_MANAGED_RUNTIME_BUILTIN_TOOLS],
 		},
-		systemPrompt:
-			typeof managedResources?.system_prompt === "string"
-				? managedResources.system_prompt
-				: undefined,
+		systemPrompt: managedResources?.system_prompt,
 	};
-}
-
-export function getAgentHostMetadata(
-	runtimeMetadata: unknown,
-): Record<string, any> | undefined {
-	if (!runtimeMetadata || typeof runtimeMetadata !== "object") {
-		return undefined;
-	}
-	const agentHost = (runtimeMetadata as Record<string, unknown>).agent_host;
-	if (!agentHost || typeof agentHost !== "object") {
-		return undefined;
-	}
-	return agentHost as Record<string, any>;
-}
-
-export function getManagedResources(
-	agentHostMetadata: Record<string, any> | undefined,
-): Record<string, any> | undefined {
-	const managedResources = agentHostMetadata?.managed_resources;
-	if (!managedResources || typeof managedResources !== "object") {
-		return undefined;
-	}
-	return managedResources;
 }

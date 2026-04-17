@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { Settings } from "./settings.ts";
-import { runWorker } from "./worker.ts";
+import type { Settings } from "../src/settings.ts";
+import { runWorker } from "../src/worker.ts";
 
 function buildSettings(): Settings {
 	return {
