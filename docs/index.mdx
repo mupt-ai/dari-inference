@@ -6,6 +6,17 @@ icon: "flag-checkered"
 
 Dari is a control plane for durable agent APIs. Publish a Pi agent project with the `dari` CLI, then interact with it through a stable API for sessions, messages, and files.
 
+## Harnesses
+
+<CardGroup cols={2}>
+  <Card title="Pi" icon="circle-check" href="https://github.com/mupt-ai/pi-mono">
+    Supported today. We maintain a [distributed fork of Pi](https://github.com/mupt-ai/pi-mono) so sessions can be driven one step at a time from the control plane.
+  </Card>
+  <Card title="More harnesses" icon="hourglass-half">
+    In progress. Dari is designed so additional harnesses can plug in behind the same public API.
+  </Card>
+</CardGroup>
+
 ## Resources
 
 <CardGroup cols={2}>
@@ -42,6 +53,6 @@ Dari is a control plane for durable agent APIs. Publish a Pi agent project with 
     HTTP endpoints.
   </Card>
   <Card title="Storage" icon="database" href="/connect-storage">
-    Mount a GCS or S3 prefix into sessions.
+    Mount a GCS prefix into sessions.
   </Card>
 </CardGroup>
