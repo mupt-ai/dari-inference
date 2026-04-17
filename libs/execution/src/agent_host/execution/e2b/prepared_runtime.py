@@ -28,7 +28,15 @@ from ..runtime.prepared import (
     PreparedRuntimeCleanupRequest,
     build_prepared_runtime_ref,
 )
-from ..storage.source_snapshots import extract_source_snapshot_archive
+from ..storage.source_snapshots import (
+    build_source_snapshot_archive,
+    extract_source_snapshot_archive,
+)
+
+_MANAGED_TYPESCRIPT_RUNTIME = "typescript"
+_PINNED_TSX_VERSION = "4.20.6"
+_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX = "DARI_MANAGED_TYPESCRIPT_RUNTIME_ERROR:"
+_AUGMENTED_DOCKERFILE_NAME = "Dockerfile.dari-managed"
 
 
 class E2BPreparedRuntimeBuilder:
@@ -69,6 +77,7 @@ class E2BPreparedRuntimeBuilder:
                 source_archive_bytes=request.source_archive_bytes,
                 dockerfile_path=request.dockerfile_path,
                 prepared_ref=prepared_ref,
+                managed_tool_runtimes=request.managed_tool_runtimes,
             )
         except Exception as exc:
             raise self._normalize_build_exception(exc) from exc
@@ -112,8 +121,11 @@ class E2BPreparedRuntimeBuilder:
         source_archive_bytes: bytes,
         dockerfile_path: str,
         prepared_ref: str,
+        managed_tool_runtimes: tuple[str, ...],
     ) -> Any:
-        if self._build_template_from_archive_fn is not None:
+        if self._build_template_from_archive_fn is not None and (
+            _MANAGED_TYPESCRIPT_RUNTIME not in managed_tool_runtimes
+        ):
             return await self._build_template_from_archive_fn(
                 api_key,
                 source_archive_bytes,
@@ -127,7 +139,25 @@ class E2BPreparedRuntimeBuilder:
             archive_path.write_bytes(source_archive_bytes)
             bundle_root = temp_root / "bundle"
             extract_source_snapshot_archive(archive_path, bundle_root)
-            dockerfile = bundle_root / dockerfile_path
+            effective_dockerfile_path = dockerfile_path
+            if _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes:
+                effective_dockerfile_path = _write_augmented_dockerfile(
+                    bundle_root=bundle_root,
+                    dockerfile_path=dockerfile_path,
+                )
+                if self._build_template_from_archive_fn is not None:
+                    rebuilt_archive = build_source_snapshot_archive(
+                        bundle_root,
+                        temp_root / "bundle-for-build.tar.gz",
+                    )
+                    return await self._build_template_from_archive_fn(
+                        api_key,
+                        rebuilt_archive.archive_path.read_bytes(),
+                        effective_dockerfile_path,
+                        prepared_ref,
+                    )
+
+            dockerfile = bundle_root / effective_dockerfile_path
             template = AsyncTemplate(file_context_path=bundle_root).from_dockerfile(
                 str(dockerfile)
             )
@@ -186,6 +216,9 @@ class E2BPreparedRuntimeBuilder:
     @staticmethod
     def _normalize_build_exception(exc: Exception) -> Exception:
         message = str(exc) or "Prepared runtime build failed."
+        managed_runtime_error = _extract_managed_typescript_runtime_error(message)
+        if managed_runtime_error is not None:
+            return PreparedRuntimeBuildFailure(managed_runtime_error)
         if isinstance(
             exc,
             (
@@ -213,6 +246,54 @@ class E2BPreparedRuntimeBuilder:
         ):
             return exc
         return PreparedRuntimeBuildPlatformError(message)
+
+
+def _write_augmented_dockerfile(*, bundle_root: Path, dockerfile_path: str) -> str:
+    dockerfile = bundle_root / dockerfile_path
+    original = dockerfile.read_text(encoding="utf-8")
+    augmented = dockerfile.with_name(_AUGMENTED_DOCKERFILE_NAME)
+    managed_block = _build_managed_typescript_runtime_block()
+    augmented.write_text(
+        (
+            original
+            + ("\n" if not original.endswith("\n") else "")
+            + "\n# Agent Host managed TypeScript runtime support\n"
+            + managed_block
+        ),
+        encoding="utf-8",
+    )
+    return augmented.relative_to(bundle_root).as_posix()
+
+
+def _build_managed_typescript_runtime_block() -> str:
+    return (
+        "RUN set -eu; \\\n"
+        "    if ! command -v node >/dev/null 2>&1; then \\\n"
+        f"        echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image must provide node to run managed TypeScript tools.' >&2; \\\n"
+        "        exit 1; \\\n"
+        "    fi; \\\n"
+        "    if ! command -v npm >/dev/null 2>&1; then \\\n"
+        f"        echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image must provide npm to install managed TypeScript tools.' >&2; \\\n"
+        "        exit 1; \\\n"
+        "    fi; \\\n"
+        f"    if ! npm install -g --no-fund --no-audit 'tsx@{_PINNED_TSX_VERSION}'; then \\\n"
+        f"        echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} failed to install pinned tsx@{_PINNED_TSX_VERSION} in the final runtime image.' >&2; \\\n"
+        "        exit 1; \\\n"
+        "    fi; \\\n"
+        "    if ! command -v tsx >/dev/null 2>&1; then \\\n"
+        f"        echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image did not expose tsx on PATH after installation.' >&2; \\\n"
+        "        exit 1; \\\n"
+        "    fi\n"
+    )
+
+
+def _extract_managed_typescript_runtime_error(message: str) -> str | None:
+    if _MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX not in message:
+        return None
+    prefixed_message = message[
+        message.index(_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX) :
+    ]
+    return prefixed_message.splitlines()[0].strip()
 
 
 def _extract_template_id(metadata_json: dict[str, Any] | None) -> str | None:

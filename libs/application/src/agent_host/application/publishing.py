@@ -122,6 +122,9 @@ class AgentPublishingService:
                     dockerfile_path=_require_dockerfile(request.manifest),
                     provider=request.manifest.sandbox.provider,
                     provider_api_key=provider_api_key,
+                    managed_tool_runtimes=_collect_managed_tool_runtimes(
+                        request.manifest
+                    ),
                 )
             )
             runtime_metadata = _finalize_runtime_metadata(
@@ -216,6 +219,9 @@ class AgentPublishingService:
                     dockerfile_path=_require_dockerfile(request.manifest),
                     provider=request.manifest.sandbox.provider,
                     provider_api_key=provider_api_key,
+                    managed_tool_runtimes=_collect_managed_tool_runtimes(
+                        request.manifest
+                    ),
                 )
             )
             runtime_metadata = _finalize_runtime_metadata(
@@ -497,6 +503,18 @@ def _require_dockerfile(manifest: AgentManifest) -> str:
     if manifest.runtime is None or manifest.runtime.dockerfile is None:
         raise ManifestValidationError("manifest.runtime.dockerfile is required.")
     return manifest.runtime.dockerfile
+
+
+def _collect_managed_tool_runtimes(manifest: AgentManifest) -> tuple[str, ...]:
+    return tuple(
+        sorted(
+            {
+                tool.runtime
+                for tool in manifest.custom_tools
+                if tool.execution_mode == "main"
+            }
+        )
+    )
 
 
 def _merge_manifest_system_prompt(

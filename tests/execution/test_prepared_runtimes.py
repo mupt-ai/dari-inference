@@ -10,6 +10,7 @@ import pytest
 from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution.e2b import E2BPreparedRuntimeBuilder
 from agent_host.execution.runtime import (
+    PreparedRuntimeBuildFailure,
     PreparedRuntimeBuildPlatformError,
     PreparedRuntimeBuildRequest,
     PreparedRuntimeBuildResult,
@@ -69,6 +70,19 @@ def _build_archive(files: dict[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
+def _read_archive_members(archive_bytes: bytes) -> dict[str, bytes]:
+    members: dict[str, bytes] = {}
+    with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as archive:
+        for member in archive.getmembers():
+            if not member.isfile():
+                continue
+            extracted = archive.extractfile(member)
+            assert extracted is not None
+            with extracted:
+                members[member.name] = extracted.read()
+    return members
+
+
 @pytest.mark.asyncio
 async def test_e2b_prepared_runtime_builder_uses_manifest_sandbox_provider_api_key() -> (
     None
@@ -109,6 +123,99 @@ async def test_e2b_prepared_runtime_builder_uses_manifest_sandbox_provider_api_k
     assert result.provider is ExecutionBackendProvider.E2B
     assert result.prepared_ref == "dari-abc-manifest-e2b"
     assert result.metadata_json == {"template_id": "tpl_manifest"}
+
+
+@pytest.mark.asyncio
+async def test_e2b_prepared_runtime_builder_augments_archive_for_managed_typescript_tools() -> (
+    None
+):
+    observed: dict[str, object] = {}
+
+    async def build_template_from_archive(
+        api_key: str,
+        source_archive_bytes: bytes,
+        dockerfile_path: str,
+        prepared_ref: str,
+    ) -> SimpleNamespace:
+        observed["api_key"] = api_key
+        observed["source_archive_bytes"] = source_archive_bytes
+        observed["dockerfile_path"] = dockerfile_path
+        observed["prepared_ref"] = prepared_ref
+        return SimpleNamespace(template_id="tpl_manifest", name=prepared_ref)
+
+    builder = E2BPreparedRuntimeBuilder(
+        build_template_from_archive=build_template_from_archive,
+    )
+
+    archive_bytes = _build_archive(
+        {
+            "dari.yml": b"name: support-agent\nharness: pi\nruntime:\n  dockerfile: Dockerfile\n",
+            "Dockerfile": b"FROM node:20-bookworm\n",
+            "prompts/system.md": b"Hello.\n",
+        }
+    )
+    await builder.build_prepared_runtime(
+        PreparedRuntimeBuildRequest(
+            version_id="ver_abc",
+            source_archive_bytes=archive_bytes,
+            dockerfile_path="Dockerfile",
+            provider=ExecutionBackendProvider.E2B,
+            provider_api_key="manifest-e2b-key",
+            managed_tool_runtimes=("typescript",),
+        )
+    )
+
+    assert observed["api_key"] == "manifest-e2b-key"
+    assert observed["dockerfile_path"] == "Dockerfile.dari-managed"
+    assert observed["prepared_ref"] == "dari-abc-manifest-e2b"
+    members = _read_archive_members(observed["source_archive_bytes"])
+    assert members["Dockerfile"] == b"FROM node:20-bookworm\n"
+    assert b"tsx@4.20.6" in members["Dockerfile.dari-managed"]
+    assert (
+        b"DARI_MANAGED_TYPESCRIPT_RUNTIME_ERROR:" in members["Dockerfile.dari-managed"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_e2b_prepared_runtime_builder_surfaces_managed_typescript_build_errors() -> (
+    None
+):
+    async def build_template_from_archive(
+        api_key: str,
+        source_archive_bytes: bytes,
+        dockerfile_path: str,
+        prepared_ref: str,
+    ) -> SimpleNamespace:
+        del api_key, source_archive_bytes, dockerfile_path, prepared_ref
+        raise RuntimeError(
+            "build failed\n"
+            "DARI_MANAGED_TYPESCRIPT_RUNTIME_ERROR: final runtime image must provide npm to install managed TypeScript tools.\n"
+        )
+
+    builder = E2BPreparedRuntimeBuilder(
+        build_template_from_archive=build_template_from_archive,
+    )
+
+    with pytest.raises(PreparedRuntimeBuildFailure) as exc_info:
+        await builder.build_prepared_runtime(
+            PreparedRuntimeBuildRequest(
+                version_id="ver_abc",
+                source_archive_bytes=_build_archive(
+                    {
+                        "dari.yml": b"name: support-agent\nharness: pi\nruntime:\n  dockerfile: Dockerfile\n",
+                        "Dockerfile": b"FROM node:20-bookworm\n",
+                    }
+                ),
+                dockerfile_path="Dockerfile",
+                provider=ExecutionBackendProvider.E2B,
+                provider_api_key="manifest-e2b-key",
+                managed_tool_runtimes=("typescript",),
+            )
+        )
+
+    assert str(exc_info.value) == (
+        "DARI_MANAGED_TYPESCRIPT_RUNTIME_ERROR: final runtime image must provide npm to install managed TypeScript tools."
+    )
 
 
 @pytest.mark.asyncio
