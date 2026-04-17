@@ -5,6 +5,11 @@ from __future__ import annotations
 from datetime import timedelta
 
 from temporalio import workflow
+from temporalio.exceptions import (
+    ActivityError,
+    ApplicationError,
+    CancelledError,
+)
 
 from app.workflow.actions import (
     DEFAULT_CONTINUE_AS_NEW_AFTER_MESSAGES,
@@ -306,11 +311,31 @@ class SessionWorkflow:
                         raise RuntimeError(
                             f"Unsupported PI workflow next action {next_action!r}."
                         )
-        except Exception as exc:
+        except (
+            ActivityError,
+            ApplicationError,
+            CancelledError,
+            TimeoutError,
+            RuntimeError,
+        ) as exc:
+            workflow.logger.exception(
+                "session_workflow_turn_failed",
+                extra={
+                    "session_id": session_id,
+                    "message_id": message_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
             await self._suspend_session_sandbox_if_present()
+            error_payload: dict[str, object] = {
+                "type": type(exc).__name__,
+                "message": str(exc),
+            }
+            if isinstance(exc, ApplicationError):
+                error_payload["non_retryable"] = exc.non_retryable
             return SessionTurnResult(
                 status="failed",
-                output={"error": {"message": str(exc)}},
+                output={"error": error_payload},
             )
 
     async def _persist_kernel_progress(
@@ -415,4 +440,10 @@ class SessionWorkflow:
                 retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
             )
         except Exception:
+            # Cleanup path — don't mask the original failure that triggered
+            # suspension, but surface the sandbox leak in logs + metrics.
+            workflow.logger.exception(
+                "session_sandbox_suspend_failed",
+                extra={"session_id": self._session_id},
+            )
             return

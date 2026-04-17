@@ -204,7 +204,10 @@ def build_in_memory_session_signal_handler(
                     message=message,
                     runtime_environment_resolver=runtime_environment_resolver,
                 )
-            except Exception as exc:  # pragma: no cover - defensive fallback
+            except (RuntimeError, ValueError) as exc:
+                # Domain failures surface as a failed processing result so the
+                # test harness sees the same shape prod does. Programming bugs
+                # (AssertionError, TypeError, ...) must propagate.
                 result = MessageProcessingResult(
                     status="failed",
                     output={"error": {"message": str(exc)}},

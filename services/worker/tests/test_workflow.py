@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from temporalio.common import RetryPolicy
+from temporalio.exceptions import ApplicationError
 
 from app.workflow import session_workflow as workflow_module
 from agent_host.contracts import (
@@ -663,9 +664,7 @@ async def test_schedule_to_close_timeout_is_set_on_every_activity() -> None:
     workflow_instance = workflow_module.SessionWorkflow()
     message = _build_message("msg_1")
     claim_results: list[ClaimedQueuedMessage | None] = [message, None]
-    turn_activity_stub = _build_turn_activity_stub(
-        message, claim_results=claim_results
-    )
+    turn_activity_stub = _build_turn_activity_stub(message, claim_results=claim_results)
     observed: list[tuple[str, dict]] = []
 
     async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
@@ -709,3 +708,173 @@ async def test_schedule_to_close_timeout_is_set_on_every_activity() -> None:
             f"{name} missing schedule_to_close_timeout"
         )
         assert kwargs["schedule_to_close_timeout"] > kwargs["start_to_close_timeout"]
+
+
+@pytest.mark.asyncio
+async def test_turn_failure_classifies_application_error_non_retryable() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message("msg_1")
+    prepared = _build_prepared(message.message_id)
+    provisioned = prepared.with_session_sandbox_id("ssbx_123")
+    initialized = PiWorkflowKernelInitializeResult(
+        state=_build_kernel_state(),
+        next_command_json={"type": "prepare_prompt"},
+    )
+    after_prepare = PiWorkflowKernelStepResult(
+        state=_build_kernel_state(),
+        next_action="complete_provider_response",
+        prepared_provider_request=PiPreparedProviderRequest(
+            model_json={"id": "x", "api": "y", "provider": "z"},
+            context_json={},
+            options_json={},
+        ),
+    )
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+    captured_result: list[SessionTurnResult] = []
+    step_calls = 0
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal step_calls
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return prepared
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            return provisioned
+        if name == INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME:
+            return initialized
+        if name == PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME:
+            return None
+        if name == STEP_PI_WORKFLOW_STATE_ACTIVITY_NAME:
+            step_calls += 1
+            return after_prepare
+        if name == RUN_PI_PROVIDER_CALL_ACTIVITY_NAME:
+            raise ApplicationError("bad input", non_retryable=True)
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            captured_result.append(kwargs["args"][2])
+            return None
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            return None
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+        patch.object(workflow_module.workflow, "logger", MagicMock()),
+    ):
+        await workflow_instance.run(
+            SessionWorkflowInput(
+                session_id="sess_123",
+                idle_timeout_seconds=1,
+                pi_kernel_task_queue="dari-pi-kernel-test",
+                continue_as_new_after_messages=100,
+            )
+        )
+
+    assert captured_result, "expected complete_processed_message to be invoked"
+    failure = captured_result[0]
+    assert failure.status == "failed"
+    assert failure.output is not None
+    error = failure.output["error"]
+    assert error["type"] == "ApplicationError"
+    assert error["non_retryable"] is True
+
+
+@pytest.mark.asyncio
+async def test_programming_errors_propagate_out_of_turn() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message("msg_1")
+    prepared = _build_prepared(message.message_id)
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        del args, kwargs
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            raise TypeError("programmer error")
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            return None
+        return prepared
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+        return None
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+        pytest.raises(TypeError, match="programmer error"),
+    ):
+        await workflow_instance.run(
+            SessionWorkflowInput(
+                session_id="sess_123",
+                idle_timeout_seconds=1,
+                pi_kernel_task_queue="dari-pi-kernel-test",
+                continue_as_new_after_messages=100,
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_sandbox_suspend_failure_is_logged_and_swallowed() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        del args, kwargs
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            raise RuntimeError("sandbox unreachable")
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    logger_mock = MagicMock()
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=TimeoutError),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+        patch.object(workflow_module.workflow, "logger", logger_mock),
+    ):
+        result = await workflow_instance.run(
+            SessionWorkflowInput(
+                session_id="sess_123",
+                idle_timeout_seconds=1,
+            )
+        )
+
+    assert result == "idle_timeout"
+    logger_mock.exception.assert_called_once()
+    call_args, _ = logger_mock.exception.call_args
+    assert call_args[0] == "session_sandbox_suspend_failed"
