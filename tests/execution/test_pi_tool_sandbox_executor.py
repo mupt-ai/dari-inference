@@ -805,6 +805,74 @@ async def test_pi_tool_sandbox_executor_runs_python_custom_tools_in_sandbox() ->
 
 
 @pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_runs_python_custom_tools_with_relative_imports() -> (
+    None
+):
+    provider = LocalRuntimeSandboxProvider()
+    sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+    prepared = replace(
+        _build_prepared(),
+        manifest_json=_build_custom_tool_manifest(
+            runtime="python",
+            handler="tools/repo_search/handler.py:main",
+        ),
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    await sandbox.write_file(
+        f"{sandbox.bundle_root}/tools/repo_search/handler.py",
+        (
+            "from .helpers import build_matches\n\n"
+            "def main(input):\n"
+            "    return {'matches': build_matches(input['query'])}\n"
+        ),
+    )
+    await sandbox.write_file(
+        f"{sandbox.bundle_root}/tools/repo_search/helpers.py",
+        "def build_matches(query):\n    return [query, query.upper()]\n",
+    )
+    await sandbox.write_file(
+        f"{sandbox.bundle_root}/tools/repo_search/input.schema.json",
+        '{"type":"object","properties":{"query":{"type":"string"}}}',
+    )
+
+    try:
+        result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_custom_python_relative_import",
+                tool_name="repo_search",
+                raw_arguments={"query": "needle"},
+                args={"query": "needle"},
+            ),
+        )
+    finally:
+        await sandbox.close()
+
+    assert result.is_error is False
+    assert result.result == {
+        "content": [
+            {
+                "type": "text",
+                "text": '{"matches": ["needle", "NEEDLE"]}',
+            }
+        ],
+        "details": {
+            "output": {"matches": ["needle", "NEEDLE"]},
+        },
+    }
+
+
+@pytest.mark.asyncio
 async def test_pi_tool_sandbox_executor_runs_typescript_custom_tools_in_sandbox() -> (
     None
 ):

@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import traceback
+import types
 from pathlib import Path
 
 CONFIG_ERROR_PREFIX = "DARI_CUSTOM_TOOL_CONFIG_ERROR:"
@@ -31,6 +32,46 @@ def load_module(module_path: str):
             f"{CONFIG_ERROR_PREFIX} tool handler file {module_path!r} could not be loaded."
         )
     module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def ensure_package_module(name: str, path: Path) -> None:
+    existing = sys.modules.get(name)
+    if existing is not None:
+        return
+    module = types.ModuleType(name)
+    module.__package__ = name
+    module.__path__ = [str(path)]
+    sys.modules[name] = module
+
+
+def load_module_in_bundle_package(module_path: str, bundle_root: str):
+    handler_file = Path(module_path)
+    bundle_root_path = Path(bundle_root)
+    try:
+        relative_parent = handler_file.parent.relative_to(bundle_root_path)
+    except ValueError:
+        return load_module(module_path)
+
+    root_package = "dari_custom_tool_bundle"
+    ensure_package_module(root_package, bundle_root_path)
+
+    package_name = root_package
+    current_dir = bundle_root_path
+    for index, segment in enumerate(relative_parent.parts):
+        current_dir = current_dir / segment
+        package_name = f"{package_name}.p{index}"
+        ensure_package_module(package_name, current_dir)
+
+    module_name = f"{package_name}.entry"
+    spec = importlib.util.spec_from_file_location(module_name, module_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(
+            f"{CONFIG_ERROR_PREFIX} tool handler file {module_path!r} could not be loaded."
+        )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -59,7 +100,11 @@ def main() -> int:
         if bundle_root:
             sys.path.insert(0, bundle_root)
 
-        module = load_module(handler_path)
+        module = (
+            load_module_in_bundle_package(handler_path, bundle_root)
+            if bundle_root
+            else load_module(handler_path)
+        )
         handler = getattr(module, export_name, None)
         if not callable(handler):
             raise RuntimeError(
