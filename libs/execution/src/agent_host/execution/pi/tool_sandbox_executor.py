@@ -6,6 +6,7 @@ import asyncio
 import base64
 import fnmatch
 import json
+import re
 import shlex
 import shutil
 import subprocess
@@ -39,6 +40,10 @@ _TYPESCRIPT_CUSTOM_TOOL_RUNNER_PATH = (
     _CUSTOM_TOOL_RUNNERS_ROOT / "typescript_runner.mjs"
 )
 _CONFIG_ERROR_PREFIX = "DARI_CUSTOM_TOOL_CONFIG_ERROR:"
+_TYPESCRIPT_STDERR_NOISE_PATTERNS = (
+    re.compile(r"^(?:sh|bash):(?: line)? \d+: source: (?:not found|command not found)$"),
+    re.compile(r"^source: (?:not found|command not found)$"),
+)
 
 
 class PiToolSandboxExecutor:
@@ -659,8 +664,29 @@ def _custom_tool_process_error(*, custom_tool: CustomTool, result) -> RuntimeErr
         return RuntimeError(
             "Managed custom TypeScript tools require 'tsx' or a Node runtime that supports '--experimental-strip-types'."
         )
-    message = stderr or error_text or "Managed custom tool execution failed."
+    message = _clean_custom_tool_stderr(
+        stderr,
+        runtime=custom_tool.runtime,
+    )
+    if not message:
+        message = error_text or stderr or "Managed custom tool execution failed."
     return RuntimeError(message)
+
+
+def _clean_custom_tool_stderr(
+    stderr: str,
+    *,
+    runtime: str,
+) -> str:
+    if runtime != "typescript":
+        return stderr
+    lines = [line for line in stderr.splitlines() if line.strip()]
+    filtered = [
+        line
+        for line in lines
+        if not any(pattern.fullmatch(line) for pattern in _TYPESCRIPT_STDERR_NOISE_PATTERNS)
+    ]
+    return "\n".join(filtered).strip()
 
 
 def _is_retryable_custom_tool_error(exc: RuntimeError, *, result) -> bool:

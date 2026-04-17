@@ -13,6 +13,7 @@ import pytest
 
 from agent_host.contracts import (
     AgentManifest,
+    CustomTool,
     PiSandboxProvisioningRequest,
     PiToolExecutionContext,
     PiToolExecutionRequest,
@@ -26,6 +27,7 @@ from agent_host.execution import (
     build_projected_skills_archive,
     build_projected_skills_root,
 )
+from agent_host.execution.pi.tool_sandbox_executor import _custom_tool_process_error
 
 
 @dataclass(slots=True)
@@ -970,5 +972,114 @@ async def test_pi_tool_sandbox_executor_runs_typescript_custom_tools_in_sandbox(
         ],
         "details": {
             "output": {"matches": ["needle"], "runtime": "typescript"},
+        },
+    }
+
+
+def test_custom_tool_process_error_strips_typescript_shell_noise() -> None:
+    custom_tool = CustomTool(
+        name="repo_search",
+        source_name="repo_search",
+        source_path="tools/repo_search",
+        description="Search the repository for matching content.",
+        input_schema="tools/repo_search/input.schema.json",
+        runtime="typescript",
+        handler="tools/repo_search/handler.ts:main",
+        execution_mode="main",
+    )
+
+    exc = _custom_tool_process_error(
+        custom_tool=custom_tool,
+        result=SimpleNamespace(
+            exit_code=1,
+            stdout="",
+            stderr=(
+                "sh: 36: source: not found\n"
+                "Error: TS_FAIL_SENTINEL\n"
+                "    at main (file:///workspace/.dari/agent-resources/custom-tool-runners/typescript_runner.mjs:1:1)"
+            ),
+            error=None,
+        ),
+    )
+
+    assert str(exc) == (
+        "Error: TS_FAIL_SENTINEL\n"
+        "    at main (file:///workspace/.dari/agent-resources/custom-tool-runners/typescript_runner.mjs:1:1)"
+    )
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_surfaces_clean_typescript_failure_text() -> (
+    None
+):
+    class FailingSandbox:
+        workspace_root = "/workspace"
+
+        async def write_file(self, path: str, content: str) -> None:
+            del path, content
+
+        async def run_command(
+            self,
+            *,
+            command: tuple[str, ...],
+            envs: dict[str, str],
+            timeout_seconds: float,
+            stdin_text: str | None = None,
+        ) -> SimpleNamespace:
+            del command, envs, timeout_seconds, stdin_text
+            return SimpleNamespace(
+                exit_code=1,
+                stdout="",
+                stderr=(
+                    "sh: 36: source: not found\n"
+                    "Error: TS_FAIL_SENTINEL\n"
+                    "    at main (file:///workspace/tools/repo_search/handler.ts:3:9)"
+                ),
+                error=None,
+            )
+
+        async def read_file(self, path: str) -> bytes:
+            del path
+            raise FileNotFoundError
+
+    sandbox = FailingSandbox()
+    prepared = replace(
+        _build_prepared(),
+        manifest_json=_build_custom_tool_manifest(
+            runtime="typescript",
+            handler="tools/repo_search/handler.ts:main",
+        ),
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+
+    result = await executor.execute_tool_call(
+        tool_context=prepared.as_tool_execution_context(),
+        request=PiToolExecutionRequest(
+            tool_call_id="tool_custom_typescript_failure",
+            tool_name="repo_search",
+            raw_arguments={"query": "needle"},
+            args={"query": "needle"},
+        ),
+    )
+
+    assert result.is_error is True
+    assert result.result == {
+        "content": [
+            {
+                "type": "text",
+                "text": (
+                    "Error: TS_FAIL_SENTINEL\n"
+                    "    at main (file:///workspace/tools/repo_search/handler.ts:3:9)"
+                ),
+            }
+        ],
+        "details": {
+            "error": (
+                "Error: TS_FAIL_SENTINEL\n"
+                "    at main (file:///workspace/tools/repo_search/handler.ts:3:9)"
+            )
         },
     }
