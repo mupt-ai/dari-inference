@@ -10,13 +10,7 @@ def _extract_main_custom_tools(
 ) -> tuple[CustomTool, ...]:
     if not manifest_json:
         return ()
-    try:
-        manifest = AgentManifest.from_stored_object(manifest_json)
-    except ValueError:
-        # Tolerate partial manifests (e.g. legacy history fragments). Callers
-        # that depend on main custom tools will see an empty tuple and fall
-        # through to built-in tool handling.
-        return ()
+    manifest = AgentManifest.from_stored_object(manifest_json)
     return tuple(
         tool for tool in manifest.custom_tools if tool.execution_mode == "main"
     )
