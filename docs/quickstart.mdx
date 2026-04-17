@@ -33,6 +33,10 @@ instructions:
 runtime:
   dockerfile: Dockerfile
 
+sandbox:
+  provider: e2b
+  provider_api_key_secret: E2B_API_KEY
+
 llm:
   model: anthropic/claude-sonnet-4.6
   base_url: https://openrouter.ai/api/v1
@@ -78,9 +82,10 @@ Uses the cached org key by default. Override with `--api-key` or `DARI_API_KEY`.
 dari api-keys create --name quickstart
 ```
 
-Save the returned `api_key` as `DARI_API_KEY`. Also store the credential referenced by `llm.api_key_secret`:
+Save the returned `api_key` as `DARI_API_KEY`. Also store the credentials referenced by the manifest:
 
 ```bash
+dari credentials add E2B_API_KEY
 dari credentials add OPENROUTER_API_KEY
 ```
 

@@ -32,8 +32,8 @@ Publishes a new agent version for an existing agent. The stable agent URL stays 
   Ready uploaded source snapshot to publish from.
 </ParamField>
 
-<ParamField body="execution_backend_id" type="string" required>
-  Execution backend to pin for the published version.
+<ParamField body="runtime_metadata" type="object">
+  Optional runtime metadata to attach to the published version.
 </ParamField>
 
 ## Response Fields
@@ -57,7 +57,6 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/versions \
   -H "Content-Type: application/json" \
   -d '{
     "source_snapshot_id": "src_789",
-    "execution_backend_id": "execb_123",
     "manifest": {
       "name": "support-agent",
       "harness": "pi",
@@ -66,6 +65,10 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/versions \
       },
       "runtime": {
         "dockerfile": "Dockerfile"
+      },
+      "sandbox": {
+        "provider": "e2b",
+        "provider_api_key_secret": "E2B_API_KEY"
       },
       "llm": {
         "model": "anthropic/claude-sonnet-4.6",

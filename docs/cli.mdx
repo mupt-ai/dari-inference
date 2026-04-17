@@ -36,7 +36,6 @@ Packages the checkout and publishes a new agent version.
 | --- | --- |
 | `--api-key` | Override the cached org key |
 | `--agent-id` | Publish to a specific agent instead of resolving by name |
-| `--execution-backend-id` | Pin the execution backend |
 | `--dry-run` | Validate and package without uploading |
 
 ## api-keys
@@ -56,17 +55,6 @@ dari credentials list
 dari credentials add <name> [value]   # prompts if value omitted
 dari credentials add <name> --value-stdin < secret.txt
 dari credentials remove <name>
-```
-
-## execution-backends
-
-```bash
-dari execution-backends list
-dari execution-backends create \
-  --name <name> \
-  --provider <provider> \
-  [--config-json '{...}' | --config-json-stdin] \
-  [--api-key <key> | --api-key-stdin]
 ```
 
 ## manifest
