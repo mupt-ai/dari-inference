@@ -451,7 +451,9 @@ class SessionSandboxManager:
             # Local sandboxes never start from a provider-prepared image, so they
             # still need the pinned source bundle materialized even when publish
             # stored manifest prepared-runtime metadata.
-            if prepared_runtime is None or isinstance(backend, LocalSessionSandboxBackend):
+            if prepared_runtime is None or isinstance(
+                backend, LocalSessionSandboxBackend
+            ):
                 await self._materialize_source_bundle(
                     sandbox=sandbox,
                     source_bundle_bucket=source_bundle_bucket,

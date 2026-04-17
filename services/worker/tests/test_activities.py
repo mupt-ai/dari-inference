@@ -1025,7 +1025,9 @@ def test_run_pi_tool_call_type_hint_decodes_prepared_payload_as_prepared_executi
             ],
         },
     )
-    type_hint = get_type_hints(SessionWorkflowActivities.run_pi_tool_call)["tool_context"]
+    type_hint = get_type_hints(SessionWorkflowActivities.run_pi_tool_call)[
+        "tool_context"
+    ]
     payloads = default().payload_converter.to_payloads([prepared])
 
     decoded = default().payload_converter.from_payloads(payloads, [type_hint])[0]
