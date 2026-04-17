@@ -33,6 +33,7 @@ from agent_host.domain import (
     generate_prefixed_id,
 )
 
+from ..custom_tool_paths import build_custom_tool_bundle_root
 from ..organization_credentials import OrganizationCredentialResolver
 from ..runtime.prepared import extract_manifest_sandbox_prepared_runtime_metadata
 from ..storage.object_store import ObjectStore
@@ -450,7 +451,9 @@ class SessionSandboxManager:
         try:
             # Local sandboxes never start from a provider-prepared image, so they
             # still need the pinned source bundle materialized even when publish
-            # stored manifest prepared-runtime metadata.
+            # stored manifest prepared-runtime metadata. This legacy path targets
+            # sandbox.bundle_root and should not be treated as the canonical
+            # main custom-tool source root for prepared runtimes.
             if prepared_runtime is None or isinstance(
                 backend, LocalSessionSandboxBackend
             ):
@@ -458,6 +461,16 @@ class SessionSandboxManager:
                     sandbox=sandbox,
                     source_bundle_bucket=source_bundle_bucket,
                     source_bundle_key=version.source_bundle_key,
+                )
+            # Main custom tools always get an Agent Host-owned pinned source copy
+            # under the workspace-managed custom-tool bundle root so handler
+            # resolution does not depend on image-specific /bundle layout.
+            if _has_main_custom_tools(version):
+                await self._materialize_source_bundle(
+                    sandbox=sandbox,
+                    source_bundle_bucket=source_bundle_bucket,
+                    source_bundle_key=version.source_bundle_key,
+                    target_root=build_custom_tool_bundle_root(sandbox.workspace_root),
                 )
         except Exception:
             await sandbox.close()
@@ -470,27 +483,29 @@ class SessionSandboxManager:
         sandbox: RuntimeSandbox,
         source_bundle_bucket: str,
         source_bundle_key: str,
+        target_root: str | None = None,
     ) -> None:
         archive_bytes = await self._read_object_bytes(
             bucket=source_bundle_bucket,
             object_key=source_bundle_key,
         )
+        destination_root = target_root or sandbox.bundle_root
         archive_path = _sandbox_path(sandbox.workspace_root, _SESSION_BUNDLE_ARCHIVE)
         await sandbox.make_dir(
             _sandbox_path(sandbox.workspace_root, PurePosixPath(".dari"))
         )
-        await sandbox.make_dir(sandbox.bundle_root)
+        await sandbox.make_dir(destination_root)
         await sandbox.write_file(archive_path, archive_bytes)
         extraction = await sandbox.run_command(
             command=(
                 "sh",
                 "-c",
                 "mkdir -p "
-                + shlex.quote(sandbox.bundle_root)
+                + shlex.quote(destination_root)
                 + " && tar -xzf "
                 + shlex.quote(archive_path)
                 + " -C "
-                + shlex.quote(sandbox.bundle_root)
+                + shlex.quote(destination_root)
                 + " && rm -f "
                 + shlex.quote(archive_path),
             ),
@@ -1045,3 +1060,8 @@ def _load_manifest_prepared_runtime_descriptor(
         provider=prepared_runtime.provider,
         template_id=prepared_runtime.template_id,
     )
+
+
+def _has_main_custom_tools(version: Version) -> bool:
+    manifest = AgentManifest.from_stored_object(version.manifest_json)
+    return any(tool.execution_mode == "main" for tool in manifest.custom_tools)

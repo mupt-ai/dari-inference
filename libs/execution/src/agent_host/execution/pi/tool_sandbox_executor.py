@@ -20,6 +20,7 @@ from agent_host.contracts import (
     PreparedSessionExecution,
 )
 
+from ..custom_tool_paths import build_custom_tool_bundle_root
 from .custom_tool_runners import (
     PYTHON_CUSTOM_TOOL_RUNNER,
     TYPESCRIPT_CUSTOM_TOOL_RUNNER,
@@ -474,8 +475,9 @@ class PiToolSandboxExecutor:
         handler_relative_path, handler_export = _parse_custom_tool_handler(
             custom_tool.handler
         )
+        custom_tool_bundle_root = build_custom_tool_bundle_root(sandbox.workspace_root)
         handler_path = _resolve_bundle_path(
-            bundle_root=sandbox.bundle_root,
+            bundle_root=custom_tool_bundle_root,
             candidate=handler_relative_path,
         )
         output_path = _build_custom_tool_output_path(
@@ -488,7 +490,7 @@ class PiToolSandboxExecutor:
             "DARI_TOOL_HANDLER_PATH": handler_path,
             "DARI_TOOL_HANDLER_EXPORT": handler_export,
             "DARI_TOOL_OUTPUT_PATH": output_path,
-            "DARI_TOOL_BUNDLE_ROOT": sandbox.bundle_root,
+            "DARI_TOOL_BUNDLE_ROOT": custom_tool_bundle_root,
             "DARI_TOOL_WORKSPACE_ROOT": sandbox.workspace_root,
         }
         match custom_tool.runtime:
@@ -739,7 +741,9 @@ def _resolve_bundle_path(*, bundle_root: str, candidate: str) -> str:
     if relative.is_absolute():
         raise RuntimeError("Managed custom tool bundle paths must be relative.")
     if any(part in {"", ".", ".."} for part in relative.parts):
-        raise RuntimeError("Managed custom tool bundle paths must stay within /bundle.")
+        raise RuntimeError(
+            "Managed custom tool bundle paths must stay within the configured managed bundle root."
+        )
     return str(PurePosixPath(bundle_root).joinpath(relative))
 
 

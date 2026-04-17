@@ -20,6 +20,10 @@ from .projected_skills import (
     build_projected_skills_root,
     materialize_projected_skills_archive,
 )
+from .custom_tool_paths import (
+    CUSTOM_TOOL_BUNDLE_ROOT,
+    build_custom_tool_bundle_root,
+)
 from .managed_custom_tools import build_managed_custom_tools
 from .e2b import (
     E2BPreparedRuntimeBuilder,
@@ -74,6 +78,7 @@ from .temporal import connect_temporal_client
 __all__ = [
     "BuiltSourceSnapshot",
     "BUNDLE_ROOT",
+    "CUSTOM_TOOL_BUNDLE_ROOT",
     "E2BRuntimeSandboxProvider",
     "E2BSessionSandboxBackend",
     "GcsObjectStore",
@@ -120,6 +125,7 @@ __all__ = [
     "build_projected_skills_root",
     "build_managed_runtime_manifest",
     "build_managed_custom_tools",
+    "build_custom_tool_bundle_root",
     "build_prepared_runtime_ref",
     "clear_manifest_sandbox_prepared_runtime_metadata",
     "build_source_snapshot_archive",

@@ -20,6 +20,7 @@ from agent_host.execution import (
     LocalRuntimeSandboxProvider,
     PiToolSandboxExecutor,
     SessionSandboxAcquireResult,
+    build_custom_tool_bundle_root,
     build_projected_skills_archive,
     build_projected_skills_root,
 )
@@ -109,6 +110,10 @@ def _build_custom_tool_manifest(*, runtime: str, handler: str) -> dict[str, obje
             }
         ],
     }
+
+
+def _custom_tool_bundle_root(sandbox) -> str:
+    return build_custom_tool_bundle_root(sandbox.workspace_root)
 
 
 def _build_source_archive_with_skill() -> bytes:
@@ -784,15 +789,16 @@ async def test_pi_tool_sandbox_executor_runs_python_custom_tools_in_sandbox() ->
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
+    custom_tool_bundle_root = _custom_tool_bundle_root(sandbox)
     await sandbox.write_file(
-        f"{sandbox.bundle_root}/tools/repo_search/handler.py",
+        f"{custom_tool_bundle_root}/tools/repo_search/handler.py",
         (
             "def main(input):\n"
             "    return {'matches': [input['query']], 'env': 'TEST_ENV' in __import__('os').environ}\n"
         ),
     )
     await sandbox.write_file(
-        f"{sandbox.bundle_root}/tools/repo_search/input.schema.json",
+        f"{custom_tool_bundle_root}/tools/repo_search/input.schema.json",
         '{"type":"object","properties":{"query":{"type":"string"}}}',
     )
 
@@ -847,8 +853,9 @@ async def test_pi_tool_sandbox_executor_runs_python_custom_tools_with_relative_i
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
+    custom_tool_bundle_root = _custom_tool_bundle_root(sandbox)
     await sandbox.write_file(
-        f"{sandbox.bundle_root}/tools/repo_search/handler.py",
+        f"{custom_tool_bundle_root}/tools/repo_search/handler.py",
         (
             "from .helpers import build_matches\n\n"
             "def main(input):\n"
@@ -856,11 +863,11 @@ async def test_pi_tool_sandbox_executor_runs_python_custom_tools_with_relative_i
         ),
     )
     await sandbox.write_file(
-        f"{sandbox.bundle_root}/tools/repo_search/helpers.py",
+        f"{custom_tool_bundle_root}/tools/repo_search/helpers.py",
         "def build_matches(query):\n    return [query, query.upper()]\n",
     )
     await sandbox.write_file(
-        f"{sandbox.bundle_root}/tools/repo_search/input.schema.json",
+        f"{custom_tool_bundle_root}/tools/repo_search/input.schema.json",
         '{"type":"object","properties":{"query":{"type":"string"}}}',
     )
 
@@ -920,8 +927,9 @@ async def test_pi_tool_sandbox_executor_runs_typescript_custom_tools_in_sandbox(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
+    custom_tool_bundle_root = _custom_tool_bundle_root(sandbox)
     await sandbox.write_file(
-        f"{sandbox.bundle_root}/tools/repo_search/handler.ts",
+        f"{custom_tool_bundle_root}/tools/repo_search/handler.ts",
         (
             "export async function main(input: {query: string}) {\n"
             "  return { matches: [input.query], runtime: 'typescript' };\n"
@@ -929,7 +937,7 @@ async def test_pi_tool_sandbox_executor_runs_typescript_custom_tools_in_sandbox(
         ),
     )
     await sandbox.write_file(
-        f"{sandbox.bundle_root}/tools/repo_search/input.schema.json",
+        f"{custom_tool_bundle_root}/tools/repo_search/input.schema.json",
         '{"type":"object","properties":{"query":{"type":"string"}}}',
     )
 
