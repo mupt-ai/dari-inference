@@ -1,14 +1,13 @@
 # Hello Pi Example
 
 Minimal managed bundle targeting the `pi` harness. Exercises
-`dari manifest validate`, `dari deploy --dry-run`, and a local Node smoke test.
+`dari manifest validate` and `dari deploy --dry-run`.
 
 From the repo root:
 
 ```bash
 dari manifest validate hello-pi --json
 dari deploy hello-pi --dry-run
-cd hello-pi && npm install --no-package-lock && npm run smoke-test
 ```
 
 The bundle declares `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` under `secrets:` —

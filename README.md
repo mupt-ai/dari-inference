@@ -48,9 +48,6 @@ dari manifest validate hello-pi --json
 
 # 2. Package + render a publish request without uploading
 dari deploy hello-pi --dry-run
-
-# 3. Run the local Node smoke test
-cd hello-pi && npm install --no-package-lock && npm run smoke-test
 ```
 
 When you're ready to publish for real, drop `--dry-run`:
@@ -71,8 +68,6 @@ hello-pi/
 ├── dari.yml                 # manifest
 ├── Dockerfile               # runtime image
 ├── prompts/system.md        # referenced from instructions.system
-├── src/                     # bundle source
-├── smoke-test.js            # local sanity check
 └── tools/
     └── repo_search/         # discovered custom tool
         ├── tool.yml
