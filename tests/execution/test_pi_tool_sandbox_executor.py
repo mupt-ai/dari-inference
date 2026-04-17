@@ -91,6 +91,10 @@ def _build_custom_tool_manifest(*, runtime: str, handler: str) -> dict[str, obje
         "instructions": {"system": "prompts/system.md"},
         "runtime": {"dockerfile": "Dockerfile"},
         "built_in_tools": [],
+        "sandbox": {
+            "provider": "e2b",
+            "provider_api_key_secret": "E2B_API_KEY",
+        },
         "custom_tools": [
             {
                 "name": "repo_search",

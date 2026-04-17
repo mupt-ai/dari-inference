@@ -559,6 +559,10 @@ async def test_prepare_session_execution_builds_managed_custom_tool_payload(
             "instructions": {"system": "prompts/system.md"},
             "runtime": {"dockerfile": "Dockerfile"},
             "built_in_tools": [],
+            "sandbox": {
+                "provider": "e2b",
+                "provider_api_key_secret": "E2B_API_KEY",
+            },
             "custom_tools": [
                 {
                     "name": "repo_search",
