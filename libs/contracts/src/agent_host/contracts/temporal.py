@@ -10,6 +10,7 @@ class SessionWorkflowInput:
     session_id: str
     idle_timeout_seconds: int | None = None
     pi_kernel_task_queue: str | None = None
+    max_messages_per_run: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

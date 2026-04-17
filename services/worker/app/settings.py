@@ -43,7 +43,7 @@ class Settings(BaseSettings):
         validation_alias="PI_KERNEL_TEMPORAL_TASK_QUEUE",
     )
     session_idle_timeout_seconds: int = Field(
-        default=1800,
+        default=86_400,
         validation_alias="SESSION_IDLE_TIMEOUT_SECONDS",
     )
     source_snapshot_store_backend: Literal["memory", "gcs"] | None = Field(

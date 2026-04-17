@@ -7,7 +7,8 @@ from datetime import timedelta
 from temporalio import workflow
 from temporalio.common import RetryPolicy
 
-DEFAULT_IDLE_TIMEOUT_SECONDS = 1800
+DEFAULT_IDLE_TIMEOUT_SECONDS = 86_400
+DEFAULT_MAX_MESSAGES_PER_RUN = 100
 CLAIM_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PREPARE_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PI_ACTIVITY_TIMEOUT = timedelta(minutes=30)
@@ -141,8 +142,12 @@ class SessionWorkflow:
         self._pi_kernel_task_queue = (
             input.pi_kernel_task_queue or "dari-pi-kernel-default"
         )
-        idle_timeout = timedelta(
-            seconds=input.idle_timeout_seconds or DEFAULT_IDLE_TIMEOUT_SECONDS
+        idle_timeout_seconds = (
+            input.idle_timeout_seconds or DEFAULT_IDLE_TIMEOUT_SECONDS
+        )
+        idle_timeout = timedelta(seconds=idle_timeout_seconds)
+        max_messages_per_run = (
+            input.max_messages_per_run or DEFAULT_MAX_MESSAGES_PER_RUN
         )
         observed_wake_count = self._wake_count
         if observed_wake_count > 0:
@@ -172,6 +177,16 @@ class SessionWorkflow:
 
             observed_wake_count = self._wake_count
             await self._drain_queued_messages()
+
+            if self._processed_message_count >= max_messages_per_run:
+                workflow.continue_as_new(
+                    SessionWorkflowInput(
+                        session_id=self._session_id,
+                        idle_timeout_seconds=idle_timeout_seconds,
+                        pi_kernel_task_queue=self._pi_kernel_task_queue,
+                        max_messages_per_run=max_messages_per_run,
+                    )
+                )
 
     async def _drain_queued_messages(self) -> None:
         assert self._session_id is not None

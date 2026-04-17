@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from temporalio.common import RetryPolicy
@@ -496,3 +496,163 @@ async def test_session_workflow_complete_compaction_uses_single_attempt_retry() 
         "type": "complete_compaction",
         "result": {"summary": "compact"},
     }
+
+
+def _completed_step_result() -> PiWorkflowKernelStepResult:
+    return PiWorkflowKernelStepResult(
+        state=_build_kernel_state(),
+        next_action="completed",
+        terminal_turn_result=SessionTurnResult(
+            status="completed",
+            output={"parts": [{"type": "text", "text": "done"}]},
+        ),
+    )
+
+
+def _build_turn_activity_stub(
+    message: ClaimedQueuedMessage,
+    *,
+    claim_results: list[ClaimedQueuedMessage | None],
+):
+    prepared = _build_prepared(message.message_id)
+    provisioned = prepared.with_session_sandbox_id("ssbx_123")
+    initialized = PiWorkflowKernelInitializeResult(
+        state=_build_kernel_state(),
+        next_command_json={"type": "prepare_prompt"},
+    )
+    completed = _completed_step_result()
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        del args, kwargs
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return prepared
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            return provisioned
+        if name == INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME:
+            return initialized
+        if name == PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME:
+            return None
+        if name == STEP_PI_WORKFLOW_STATE_ACTIVITY_NAME:
+            return completed
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            return message
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            return None
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    return execute_activity
+
+
+class _ContinueAsNewSentinel(Exception):
+    """Synthetic signal that a patched continue_as_new was invoked."""
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_continues_as_new_after_max_messages() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message("msg_1")
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+    execute_activity = _build_turn_activity_stub(message, claim_results=claim_results)
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    continue_calls: list[SessionWorkflowInput] = []
+
+    def record_continue_as_new(new_input: SessionWorkflowInput) -> None:
+        continue_calls.append(new_input)
+        raise _ContinueAsNewSentinel
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "continue_as_new",
+            MagicMock(side_effect=record_continue_as_new),
+        ),
+        pytest.raises(_ContinueAsNewSentinel),
+    ):
+        await workflow_instance.run(
+            SessionWorkflowInput(
+                session_id="sess_123",
+                idle_timeout_seconds=7,
+                pi_kernel_task_queue="dari-pi-kernel-test",
+                max_messages_per_run=1,
+            )
+        )
+
+    assert len(continue_calls) == 1
+    rotated = continue_calls[0]
+    assert rotated.session_id == "sess_123"
+    assert rotated.idle_timeout_seconds == 7
+    assert rotated.pi_kernel_task_queue == "dari-pi-kernel-test"
+    assert rotated.max_messages_per_run == 1
+    assert workflow_instance.get_state().processed_message_count == 1
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_does_not_continue_as_new_below_threshold() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message("msg_1")
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+    execute_activity = _build_turn_activity_stub(message, claim_results=claim_results)
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    continue_as_new_mock = MagicMock()
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "continue_as_new",
+            continue_as_new_mock,
+        ),
+    ):
+        result = await workflow_instance.run(
+            SessionWorkflowInput(
+                session_id="sess_123",
+                idle_timeout_seconds=1,
+                pi_kernel_task_queue="dari-pi-kernel-test",
+                max_messages_per_run=100,
+            )
+        )
+
+    assert result == "idle_timeout"
+    continue_as_new_mock.assert_not_called()
+    assert workflow_instance.get_state().processed_message_count == 1
