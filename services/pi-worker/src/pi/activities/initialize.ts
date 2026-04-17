@@ -6,13 +6,7 @@ import type {
 	PiWorkflowSnapshotRef,
 	SnapshotStore,
 } from "../../snapshot_store.ts";
-import {
-	SNAPSHOT_SCHEMA_VERSION,
-	requireArray,
-	requireObject,
-	requireString,
-	type PiWorkflowKernelInitializeRequest,
-} from "../internal.ts";
+import { SNAPSHOT_SCHEMA_VERSION, requireObject } from "../internal.ts";
 import { applyManifestLlmConfig, buildInitialWorkflowInput } from "../manifest.ts";
 import { loadPiModule } from "../pi_module.ts";
 import { createAgentHostSessionStepRuntime } from "../runtime/agent_host.ts";
@@ -21,18 +15,25 @@ import {
 	getAgentHostMetadata,
 	getManagedResources,
 } from "../runtime/managed_config.ts";
+import {
+	InitializeRequestSchema,
+	type InitializeRequest,
+} from "../schemas.ts";
 import { materializeProjectedSkills } from "../skills_archive.ts";
 
 export async function initializeWorkflowState(
-	request: PiWorkflowKernelInitializeRequest,
+	rawRequest: unknown,
 	snapshotStore: SnapshotStore,
 ) {
+	const request = InitializeRequestSchema.parse(rawRequest);
 	const pi = await loadPiModule();
 	let environment: Record<string, unknown> | undefined;
 	let sessionLog: Record<string, unknown> | undefined;
 
 	if (request.snapshot_ref) {
-		const existing = await snapshotStore.readSnapshot(request.snapshot_ref);
+		const existing = await snapshotStore.readSnapshot(
+			request.snapshot_ref as PiWorkflowSnapshotRef,
+		);
 		environment = existing.environment;
 		sessionLog = existing.sessionLog;
 	}
@@ -62,10 +63,7 @@ export async function initializeWorkflowState(
 	};
 }
 
-async function bootstrapEnvironment(
-	request: PiWorkflowKernelInitializeRequest,
-	pi: any,
-) {
+async function bootstrapEnvironment(request: InitializeRequest, pi: any) {
 	const sessionManager = pi.SessionManager.inMemory();
 	const tempRoot = await mkdtemp(join(tmpdir(), "dari-pi-kernel-"));
 	try {
@@ -75,7 +73,7 @@ async function bootstrapEnvironment(
 			request.manifest_json,
 			request.projected_skills_archive_base64 ?? null,
 			request.projected_skills_root ?? null,
-			request.managed_custom_tools,
+			request.managed_custom_tools ?? [],
 		);
 		const runtime = await createAgentHostSessionStepRuntime({
 			cwd: tempRoot,
@@ -103,7 +101,7 @@ async function materializeManagedRuntime(
 	manifestJson: unknown,
 	projectedSkillsArchiveBase64: string | null,
 	projectedSkillsRoot: string | null,
-	managedCustomTools: unknown,
+	managedCustomTools: NonNullable<InitializeRequest["managed_custom_tools"]>,
 ) {
 	const resourceRoot = join(cwd, ".dari", "agent-resources");
 	const skillPaths = await materializeProjectedSkills(
@@ -114,7 +112,11 @@ async function materializeManagedRuntime(
 	const runtimeConfig = {
 		...buildManagedRuntimeConfigPayload(runtimeMetadata),
 		skillPaths,
-		customTools: buildManagedCustomTools(managedCustomTools),
+		customTools: managedCustomTools.map((tool) => ({
+			name: tool.name,
+			description: tool.description,
+			inputSchema: tool.input_schema_json,
+		})),
 	};
 	await mkdir(resourceRoot, { recursive: true });
 	await writeFile(
@@ -136,29 +138,8 @@ async function materializeManagedRuntime(
 	}
 }
 
-function buildManagedCustomTools(payload: unknown) {
-	if (payload == null) {
-		return [];
-	}
-	const tools = requireArray(payload, "managed_custom_tools");
-	return tools.map((item) => {
-		const tool = requireObject(item, "managed_custom_tool");
-		return {
-			name: requireString(tool.name, "managed_custom_tool.name"),
-			description: requireString(
-				tool.description,
-				"managed_custom_tool.description",
-			),
-			inputSchema: requireObject(
-				tool.input_schema_json,
-				"managed_custom_tool.input_schema_json",
-			),
-		};
-	});
-}
-
 function buildKernelState(
-	request: PiWorkflowKernelInitializeRequest,
+	request: InitializeRequest,
 	snapshotRef: PiWorkflowSnapshotRef,
 ) {
 	return {

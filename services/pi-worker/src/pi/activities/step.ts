@@ -11,14 +11,15 @@ import {
 	requireString,
 } from "../internal.ts";
 import { loadPiModule } from "../pi_module.ts";
+import { StepRequestSchema } from "../schemas.ts";
 
 export async function stepWorkflowState(
-	request: any,
+	rawRequest: unknown,
 	snapshotStore: SnapshotStore,
 ) {
+	const request = StepRequestSchema.parse(rawRequest);
 	const pi = await loadPiModule();
-	const state = request.state;
-	const command = request.command_json;
+	const { state, command_json: command } = request;
 	const snapshotBundle = await snapshotStore.readSnapshot(
 		state.snapshot_ref as PiWorkflowSnapshotRef,
 	);

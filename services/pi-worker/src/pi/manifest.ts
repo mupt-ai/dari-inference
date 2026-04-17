@@ -3,15 +3,15 @@ import { getModel } from "@mariozechner/pi-ai";
 import {
 	OPENAI_COMPATIBLE_API,
 	OPENAI_COMPATIBLE_PROVIDER,
-	optionalInteger,
-	optionalString,
-	requireObject,
-	requireRelativeWorkspacePath,
-	requireString,
-	type ManifestLlmConfig,
 	type PiWorkflowBootstrapContent,
 	type PiWorkflowBootstrapMessage,
 } from "./internal.ts";
+import {
+	LlmConfigSchema,
+	MessagePartSchema,
+	type FileMessagePart,
+	type ImageMessagePart,
+} from "./schemas.ts";
 
 export function buildInitialWorkflowInput(
 	messageParts: unknown,
@@ -22,18 +22,18 @@ export function buildInitialWorkflowInput(
 	}
 	const content: PiWorkflowBootstrapContent[] = [];
 	const supportsImages = modelSupportsImageInput(environment.model);
-	for (const part of messageParts) {
-		const typedPart = requireObject(part, "messagePart");
-		switch (typedPart.type) {
+	for (const rawPart of messageParts) {
+		const part = MessagePartSchema.parse(rawPart);
+		switch (part.type) {
 			case "text":
-				if (typeof typedPart.text === "string" && typedPart.text.length > 0) {
-					content.push({ type: "text", text: typedPart.text });
+				if (part.text && part.text.length > 0) {
+					content.push({ type: "text", text: part.text });
 				}
 				break;
 			case "file":
 				content.push({
 					type: "text",
-					text: renderAttachmentReference(typedPart, "file"),
+					text: renderAttachmentReference(part, "file"),
 				});
 				break;
 			case "image":
@@ -44,23 +44,16 @@ export function buildInitialWorkflowInput(
 				}
 				content.push({
 					type: "text",
-					text: renderAttachmentReference(typedPart, "image"),
+					text: renderAttachmentReference(part, "image"),
 				});
 				content.push({
 					type: "image",
-					mimeType: requireString(typedPart.mimeType, "messagePart.mimeType"),
-					bucket: requireString(typedPart.bucket, "messagePart.bucket"),
-					storageKey: requireString(
-						typedPart.storage_key,
-						"messagePart.storage_key",
-					),
-					fileId: requireString(typedPart.file_id, "messagePart.file_id"),
+					mimeType: part.mimeType,
+					bucket: part.bucket,
+					storageKey: part.storage_key,
+					fileId: part.file_id,
 				});
 				break;
-			default:
-				throw new Error(
-					`Managed PI runtime does not support part type ${String(typedPart.type)}.`,
-				);
 		}
 	}
 	if (content.length === 0) {
@@ -73,10 +66,11 @@ export function applyManifestLlmConfig(
 	environment: Record<string, unknown>,
 	llmConfigJson: unknown,
 ) {
-	const llm = parseManifestLlmConfig(llmConfigJson);
-	if (!llm) {
+	const parsed = LlmConfigSchema.safeParse(llmConfigJson);
+	if (!parsed.success) {
 		return;
 	}
+	const llm = parsed.data;
 	const currentModel =
 		environment.model &&
 		typeof environment.model === "object" &&
@@ -100,44 +94,23 @@ export function applyManifestLlmConfig(
 	};
 }
 
-function parseManifestLlmConfig(llmConfigJson: unknown): ManifestLlmConfig | null {
-	if (
-		!llmConfigJson ||
-		typeof llmConfigJson !== "object" ||
-		Array.isArray(llmConfigJson)
-	) {
-		return null;
-	}
-	const llmConfig = llmConfigJson as Record<string, unknown>;
-	return {
-		model: requireString(llmConfig.model, "llm.model"),
-		base_url: requireString(llmConfig.base_url, "llm.base_url"),
-		api_key_secret: requireString(llmConfig.api_key_secret, "llm.api_key_secret"),
-	};
-}
-
 function renderAttachmentReference(
-	part: Record<string, unknown>,
+	part: FileMessagePart | ImageMessagePart,
 	kind: "file" | "image",
 ): string {
-	const fileId = requireString(part.file_id, "messagePart.file_id");
-	const filename = requireString(part.filename, "messagePart.filename");
-	const workspacePath = requireRelativeWorkspacePath(part.workspace_path);
-	const contentType = optionalString(part.content_type);
-	const sizeBytes = optionalInteger(part.size_bytes);
 	const lines = [
 		kind === "image"
 			? "Attached image available in the workspace."
 			: "Attached file available in the workspace.",
-		`file_id: ${fileId}`,
-		`filename: ${filename}`,
-		`workspace_path: ${workspacePath}`,
+		`file_id: ${part.file_id}`,
+		`filename: ${part.filename}`,
+		`workspace_path: ${part.workspace_path}`,
 	];
-	if (contentType) {
-		lines.push(`content_type: ${contentType}`);
+	if (part.content_type) {
+		lines.push(`content_type: ${part.content_type}`);
 	}
-	if (sizeBytes !== null) {
-		lines.push(`size_bytes: ${sizeBytes}`);
+	if (typeof part.size_bytes === "number") {
+		lines.push(`size_bytes: ${part.size_bytes}`);
 	}
 	if (kind === "image") {
 		lines.push("This image is also included as native image input.");

@@ -7,9 +7,8 @@ import {
 	PROJECTED_LOCK_POLL_MS,
 	PROJECTED_LOCK_TIMEOUT_MS,
 	PROJECTED_READY_MARKER,
-	requireObject,
-	requireString,
 } from "./internal.ts";
+import { ManifestSchema } from "./schemas.ts";
 
 export async function materializeProjectedSkills(
 	manifestJson: unknown,
@@ -39,9 +38,9 @@ function buildProjectedSkillPaths(
 	if (!manifestJson || typeof manifestJson !== "object") {
 		return [] as string[];
 	}
-	const manifest = requireObject(manifestJson, "manifest_json");
-	const skills = manifest.skills;
-	if (!Array.isArray(skills) || skills.length === 0) {
+	const manifest = ManifestSchema.parse(manifestJson);
+	const skills = manifest.skills ?? [];
+	if (skills.length === 0) {
 		return [] as string[];
 	}
 	if (!projectedSkillsRoot) {
@@ -51,10 +50,8 @@ function buildProjectedSkillPaths(
 		throw new Error("projected_skills_root must be an absolute path.");
 	}
 	const normalized: string[] = [];
-	for (const item of skills) {
-		const skill = requireObject(item, "manifest_skill");
-		const skillFile = normalizeSkillFilePath(skill.skill_file);
-		const fullPath = resolve(projectedSkillsRoot, skillFile);
+	for (const skill of skills) {
+		const fullPath = resolve(projectedSkillsRoot, skill.skill_file);
 		if (!normalized.includes(fullPath)) {
 			normalized.push(fullPath);
 		}
@@ -190,21 +187,6 @@ function normalizeTarMemberPath(memberPath: string, typeFlag: string) {
 		);
 	}
 	return normalizedPath;
-}
-
-function normalizeSkillFilePath(value: unknown) {
-	const skillFile = requireString(value, "skill_file");
-	if (skillFile.startsWith("/")) {
-		throw new Error("manifest skill_file must be relative.");
-	}
-	const parts = skillFile.split("/");
-	if (parts.some((part) => part === "" || part === "." || part === "..")) {
-		throw new Error("manifest skill_file must not contain '.', '..', or empty segments.");
-	}
-	if (parts.at(-1) !== "SKILL.md") {
-		throw new Error("manifest skill_file must point to SKILL.md.");
-	}
-	return skillFile;
 }
 
 function readTarString(bytes: Buffer) {
