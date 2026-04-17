@@ -41,7 +41,9 @@ _TYPESCRIPT_CUSTOM_TOOL_RUNNER_PATH = (
 )
 _CONFIG_ERROR_PREFIX = "DARI_CUSTOM_TOOL_CONFIG_ERROR:"
 _TYPESCRIPT_STDERR_NOISE_PATTERNS = (
-    re.compile(r"^(?:sh|bash):(?: line)? \d+: source: (?:not found|command not found)$"),
+    re.compile(
+        r"^(?:sh|bash):(?: line)? \d+: source: (?:not found|command not found)$"
+    ),
     re.compile(r"^source: (?:not found|command not found)$"),
 )
 
@@ -684,7 +686,9 @@ def _clean_custom_tool_stderr(
     filtered = [
         line
         for line in lines
-        if not any(pattern.fullmatch(line) for pattern in _TYPESCRIPT_STDERR_NOISE_PATTERNS)
+        if not any(
+            pattern.fullmatch(line) for pattern in _TYPESCRIPT_STDERR_NOISE_PATTERNS
+        )
     ]
     return "\n".join(filtered).strip()
 
