@@ -12,6 +12,9 @@ from typing import Protocol
 
 from agent_host.domain import generate_prefixed_id
 
+# Legacy sandbox convention for an Agent Host-managed source materialization
+# path. This is not derived from the user Dockerfile and is not the canonical
+# main custom-tool source root in prepared-runtime sessions.
 BUNDLE_ROOT = "/bundle"
 WORKSPACE_ROOT = "/workspace"
 
