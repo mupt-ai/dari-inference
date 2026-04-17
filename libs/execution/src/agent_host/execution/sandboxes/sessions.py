@@ -15,8 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.contracts import (
     AgentManifest,
+    PiSandboxProvisioningRequest,
     PiToolExecutionContext,
-    PreparedSessionExecution,
 )
 from agent_host.db import (
     Session,
@@ -279,20 +279,30 @@ class SessionSandboxManager:
             provisioned=True,
         )
 
-    async def acquire_for_prepared_execution(
+    async def acquire_for_provisioning_request(
         self,
-        prepared: PreparedSessionExecution,
+        request: PiSandboxProvisioningRequest,
         *,
         runtime_environment: dict[str, str],
     ) -> SessionSandboxAcquireResult:
-        """Acquire one session sandbox and materialize prepared attachments."""
+        """Acquire one session sandbox and materialize message attachments."""
         acquisition = await self.acquire_for_tool_execution(
-            prepared.as_tool_execution_context(),
+            PiToolExecutionContext(
+                session_id=request.session_id,
+                message_id=request.message_id,
+                attempt=request.attempt,
+                version_id=request.version_id,
+                session_sandbox_id=request.session_sandbox_id,
+                projected_skills_archive_base64=(
+                    request.projected_skills_archive_base64
+                ),
+                projected_skills_root=request.projected_skills_root,
+            ),
             runtime_environment=runtime_environment,
         )
         await self._materialize_prepared_message_attachments(
             sandbox=acquisition.sandbox,
-            message_parts=prepared.message_parts,
+            message_parts=request.message_parts,
         )
         return acquisition
 

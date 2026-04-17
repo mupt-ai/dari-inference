@@ -12,12 +12,11 @@ import subprocess
 from pathlib import Path, PurePosixPath
 
 from agent_host.contracts import (
-    AgentManifest,
     CustomTool,
     PiCompletedToolCall,
+    PiSandboxProvisioningRequest,
     PiToolExecutionContext,
     PiToolExecutionRequest,
-    PreparedSessionExecution,
 )
 
 from ..custom_tool_paths import build_custom_tool_bundle_root
@@ -59,19 +58,14 @@ class PiToolSandboxExecutor:
     async def execute_tool_call(
         self,
         *,
+        tool_context: PiToolExecutionContext,
         request: PiToolExecutionRequest,
-        tool_context: PiToolExecutionContext | None = None,
-        prepared: PreparedSessionExecution | None = None,
     ) -> PiCompletedToolCall:
         """Execute one prepared tool call and normalize the result."""
         try:
-            resolved_tool_context, prepared_execution = _resolve_tool_context(
-                tool_context=tool_context,
-                prepared=prepared,
-            )
             projected_result = await self._maybe_run_projected_skill_tool(
                 request=request,
-                tool_context=resolved_tool_context,
+                tool_context=tool_context,
             )
             if projected_result is not None:
                 return PiCompletedToolCall(
@@ -81,24 +75,24 @@ class PiToolSandboxExecutor:
                 )
             _reject_projected_skill_shell_access(
                 request=request,
-                projected_root=resolved_tool_context.projected_skills_root,
+                projected_root=tool_context.projected_skills_root,
             )
             runtime_environment = (
                 await self._runtime_environment_resolver.build_for_session(
-                    resolved_tool_context.session_id
+                    tool_context.session_id
                 )
             )
-            acquisition = await self._acquire_session_sandbox(
-                tool_context=resolved_tool_context,
-                prepared=prepared_execution,
-                runtime_environment=runtime_environment,
+            acquisition = (
+                await self._session_sandbox_manager.acquire_for_tool_execution(
+                    tool_context,
+                    runtime_environment=runtime_environment,
+                )
             )
-            sandbox = acquisition.sandbox
             result = await self._run_tool(
-                sandbox=sandbox,
+                sandbox=acquisition.sandbox,
                 request=request,
                 runtime_environment=runtime_environment,
-                prepared=prepared_execution,
+                tool_context=tool_context,
             )
             return PiCompletedToolCall(
                 tool_call_id=request.tool_call_id,
@@ -164,45 +158,18 @@ class PiToolSandboxExecutor:
     async def acquire_session_sandbox(
         self,
         *,
-        tool_context: PiToolExecutionContext | None = None,
-        prepared: PreparedSessionExecution | None = None,
+        request: PiSandboxProvisioningRequest,
     ) -> SessionSandboxAcquireResult:
-        """Provision or reconnect the sandbox required for one tool-execution context."""
-        resolved_tool_context, prepared_execution = _resolve_tool_context(
-            tool_context=tool_context,
-            prepared=prepared,
-        )
+        """Provision or reconnect the sandbox for one turn."""
         runtime_environment = (
             await self._runtime_environment_resolver.build_for_session(
-                resolved_tool_context.session_id
+                request.session_id
             )
         )
-        return await self._acquire_session_sandbox(
-            tool_context=resolved_tool_context,
-            prepared=prepared_execution,
+        return await self._session_sandbox_manager.acquire_for_provisioning_request(
+            request,
             runtime_environment=runtime_environment,
         )
-
-    async def _acquire_session_sandbox(
-        self,
-        *,
-        tool_context: PiToolExecutionContext,
-        prepared: PreparedSessionExecution | None,
-        runtime_environment: dict[str, str],
-    ):
-        if prepared is not None and hasattr(
-            self._session_sandbox_manager, "acquire_for_prepared_execution"
-        ):
-            return await self._session_sandbox_manager.acquire_for_prepared_execution(
-                prepared,
-                runtime_environment=runtime_environment,
-            )
-        if hasattr(self._session_sandbox_manager, "acquire_for_tool_execution"):
-            return await self._session_sandbox_manager.acquire_for_tool_execution(
-                tool_context,
-                runtime_environment=runtime_environment,
-            )
-        raise RuntimeError("Session sandbox manager does not support tool execution.")
 
     async def _run_tool(
         self,
@@ -210,7 +177,7 @@ class PiToolSandboxExecutor:
         sandbox,
         request: PiToolExecutionRequest,
         runtime_environment: dict[str, str],
-        prepared: PreparedSessionExecution | None,
+        tool_context: PiToolExecutionContext,
     ):
         args = request.args
         if not isinstance(args, dict):
@@ -249,7 +216,7 @@ class PiToolSandboxExecutor:
                 )
             case _:
                 custom_tool = _resolve_main_custom_tool(
-                    prepared=prepared,
+                    tool_context=tool_context,
                     tool_name=request.tool_name,
                 )
                 if custom_tool is None:
@@ -724,13 +691,10 @@ def _parse_custom_tool_handler(handler: str) -> tuple[str, str]:
 
 def _resolve_main_custom_tool(
     *,
-    prepared: PreparedSessionExecution | None,
+    tool_context: PiToolExecutionContext,
     tool_name: str,
 ) -> CustomTool | None:
-    if prepared is None or not prepared.manifest_json:
-        return None
-    manifest = AgentManifest.from_stored_object(prepared.manifest_json)
-    for tool in manifest.custom_tools:
+    for tool in tool_context.main_custom_tools:
         if tool.name == tool_name:
             return tool
     return None
@@ -824,22 +788,6 @@ def _require_projected_path(projected_root: str, candidate: str) -> Path:
             "Managed PI tool absolute paths must stay within the projected skill root."
         ) from exc
     return resolved_candidate
-
-
-def _resolve_tool_context(
-    *,
-    tool_context: PiToolExecutionContext | None,
-    prepared: PreparedSessionExecution | None,
-) -> tuple[PiToolExecutionContext, PreparedSessionExecution | None]:
-    if tool_context is not None and prepared is not None:
-        raise RuntimeError(
-            "Pass either tool_context or prepared to execute_tool_call, not both."
-        )
-    if tool_context is not None:
-        return tool_context, prepared
-    if prepared is not None:
-        return prepared.as_tool_execution_context(), prepared
-    raise RuntimeError("execute_tool_call requires tool_context or prepared.")
 
 
 def _require_string(payload: dict[str, object], key: str) -> str:
