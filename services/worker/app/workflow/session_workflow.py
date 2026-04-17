@@ -88,6 +88,16 @@ _TEMPORAL_TYPE_HINT_IMPORTS = (
 )
 
 
+CONTINUE_AS_NEW_PATCH_ID = "session_workflow_continue_as_new"
+
+# Workflow versioning rule:
+# Every behavioral change that alters the sequence of activities, commands,
+# signals, or state transitions MUST be gated behind workflow.patched(...)
+# with a new patch id. Purely additive changes (new signals, new query fields)
+# do not need a patch. When all runs older than a patch have completed, call
+# workflow.deprecate_patch(patch_id) and then remove the guard.
+
+
 @workflow.defn(name=SESSION_WORKFLOW_NAME)
 class SessionWorkflow:
     """One durable workflow that owns one session's queued execution."""
@@ -166,7 +176,10 @@ class SessionWorkflow:
             observed_wake_count = self._wake_count
             await self._drain_queued_messages()
 
-            if self._processed_message_count >= continue_as_new_after_messages:
+            if (
+                workflow.patched(CONTINUE_AS_NEW_PATCH_ID)
+                and self._processed_message_count >= continue_as_new_after_messages
+            ):
                 workflow.continue_as_new(
                     SessionWorkflowInput(
                         session_id=self._session_id,

@@ -67,9 +67,7 @@ async def main(settings: Settings | None = None) -> None:
         ],
         workflows=[SessionWorkflow],
         max_concurrent_activities=resolved_settings.max_concurrent_activities,
-        max_concurrent_workflow_tasks=(
-            resolved_settings.max_concurrent_workflow_tasks
-        ),
+        max_concurrent_workflow_tasks=(resolved_settings.max_concurrent_workflow_tasks),
     )
     try:
         await worker.run()

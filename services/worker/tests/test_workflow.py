@@ -71,6 +71,17 @@ def _build_kernel_state() -> PiWorkflowKernelState:
     )
 
 
+@pytest.fixture(autouse=True)
+def _stub_workflow_patched():
+    """workflow.patched raises outside a workflow event loop; stub it true."""
+    with patch.object(
+        workflow_module.workflow,
+        "patched",
+        MagicMock(return_value=True),
+    ):
+        yield
+
+
 def _assert_retry_policy(
     actual: RetryPolicy,
     expected: RetryPolicy,
@@ -657,6 +668,61 @@ async def test_session_workflow_does_not_continue_as_new_below_threshold() -> No
     assert result == "idle_timeout"
     continue_as_new_mock.assert_not_called()
     assert workflow_instance.get_state().processed_message_count == 1
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_skips_continue_as_new_when_patch_inactive() -> None:
+    """Old in-flight runs (before the patch) must not rotate via continue_as_new."""
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message("msg_1")
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+    execute_activity = _build_turn_activity_stub(message, claim_results=claim_results)
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    continue_as_new_mock = MagicMock()
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "continue_as_new",
+            continue_as_new_mock,
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "patched",
+            MagicMock(return_value=False),
+        ),
+    ):
+        result = await workflow_instance.run(
+            SessionWorkflowInput(
+                session_id="sess_123",
+                idle_timeout_seconds=1,
+                pi_kernel_task_queue="dari-pi-kernel-test",
+                continue_as_new_after_messages=1,
+            )
+        )
+
+    assert result == "idle_timeout"
+    continue_as_new_mock.assert_not_called()
 
 
 @pytest.mark.asyncio
