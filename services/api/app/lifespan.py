@@ -47,11 +47,10 @@ def create_lifespan(settings: Settings):
                 "file_bucket": settings.file_bucket,
                 "file_upload_max_size_bytes": settings.file_upload_max_size_bytes,
                 "reload": settings.reload,
-                "runtime_image_builder_backend": (
-                    settings.runtime_image_builder_backend
+                "prepared_runtime_builder_backend": (
+                    settings.prepared_runtime_builder_backend
                 ),
                 "sandbox_timeout_seconds": settings.sandbox_timeout_seconds,
-                "runtime_image_repository_url": settings.runtime_image_repository_url,
                 "source_snapshot_store_backend": settings.source_snapshot_store_backend,
                 "source_snapshot_bucket": settings.source_snapshot_bucket,
                 "supabase_configured": settings.supabase_configured,

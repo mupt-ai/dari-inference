@@ -11,8 +11,10 @@ from tests.helpers import (
     build_archive_bytes,
     build_manifest_payload,
     build_test_app,
-    ensure_test_execution_backend,
+    ensure_test_manifest_sandbox_credential,
 )
+
+_MANIFEST_SANDBOX = {"provider": "e2b", "provider_api_key_secret": "E2B_API_KEY"}
 
 
 def _build_reserve_payload(archive_bytes: bytes) -> dict[str, object]:
@@ -188,10 +190,10 @@ def test_delete_source_snapshot_removes_unreferenced_ready_snapshot() -> None:
 
 def test_delete_source_snapshot_rejects_referenced_ready_snapshot() -> None:
     app = build_test_app()
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
     with TestClient(app) as client:
-        execution_backend_id = ensure_test_execution_backend(client.app)
+        ensure_test_manifest_sandbox_credential(client.app)
         created_payload = _create_ready_source_snapshot(
             app=app,
             client=client,
@@ -203,9 +205,8 @@ def test_delete_source_snapshot_rejects_referenced_ready_snapshot() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(),
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": created_payload["source_snapshot_id"],
-                "execution_backend_id": execution_backend_id,
             },
         )
         assert created_agent.status_code == 201

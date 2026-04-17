@@ -177,11 +177,14 @@ async def _seed_session_context(
                 "runtime": {"dockerfile": "Dockerfile"},
                 "built_in_tools": [],
                 "custom_tools": [],
+                "sandbox": {
+                    "provider": "e2b",
+                    "provider_api_key_secret": "E2B_API_KEY",
+                },
             },
             source_bundle_key="bundles/agent.tar.gz",
             source_metadata=None,
             runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
-            execution_backend_id="execb_123",
             created_by_api_key_id=None,
         )
         session_record = Session(
@@ -338,6 +341,10 @@ async def test_prepare_session_execution_includes_snapshot_ref(
         "runtime": {"dockerfile": "Dockerfile"},
         "built_in_tools": [],
         "custom_tools": [],
+        "sandbox": {
+            "provider": "e2b",
+            "provider_api_key_secret": "E2B_API_KEY",
+        },
     }
     assert prepared.llm_config_json is None
     assert prepared.projected_skills_archive_base64 is None
@@ -364,6 +371,10 @@ async def test_prepare_session_execution_includes_llm_config_json(
             },
             "built_in_tools": [],
             "custom_tools": [],
+            "sandbox": {
+                "provider": "e2b",
+                "provider_api_key_secret": "E2B_API_KEY",
+            },
         }
         await session.commit()
 
@@ -401,6 +412,10 @@ async def test_prepare_session_execution_builds_projected_skills_payload(
             "runtime": {"dockerfile": "Dockerfile"},
             "built_in_tools": [],
             "custom_tools": [],
+            "sandbox": {
+                "provider": "e2b",
+                "provider_api_key_secret": "E2B_API_KEY",
+            },
             "skills": [
                 {
                     "name": "review",
@@ -650,7 +665,6 @@ async def test_provision_session_sandbox_returns_updated_prepared_payload(
         version_id="ver_123",
         message_parts=[{"type": "text", "text": "hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
-        execution_backend_id="execb_123",
     )
 
     updated = await activities.provision_session_sandbox(prepared)
@@ -739,7 +753,6 @@ async def test_run_pi_tool_call_delegates_to_tool_executor(
         version_id="ver_123",
         message_parts=[{"type": "text", "text": "hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
-        execution_backend_id="execb_123",
     )
     request = PiToolExecutionRequest(
         tool_call_id="tool_1",
@@ -779,7 +792,6 @@ async def test_run_pi_tool_call_accepts_legacy_serialized_prepared_payload(
         "version_runtime_metadata_json": {
             "agent_host": {"execution_backend": "worker"}
         },
-        "execution_backend_id": "execb_123",
         "session_sandbox_id": "ssbx_123",
     }
     request = PiToolExecutionRequest(
@@ -798,7 +810,6 @@ async def test_run_pi_tool_call_accepts_legacy_serialized_prepared_payload(
                 message_id="msg_1",
                 attempt=1,
                 version_id="ver_123",
-                execution_backend_id="execb_123",
                 session_sandbox_id="ssbx_123",
                 projected_skills_archive_base64=None,
                 projected_skills_root=None,
@@ -819,8 +830,6 @@ async def test_suspend_session_sandbox_if_present_delegates_to_manager(
                 id="ssbx_123",
                 session_id=seeded["session_id"],
                 version_id=seeded["version_id"],
-                execution_backend_id="execb_123",
-                prepared_runtime_ref_id=None,
                 provider=ExecutionBackendProvider.E2B,
                 status=SessionSandboxStatus.ACTIVE,
                 provider_handle_json={"sandbox_id": "sandbox_123"},

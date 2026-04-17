@@ -64,7 +64,6 @@ class PreparedSessionExecution:
     # This is used to construct or reconstruct the runtime environment and is not
     # PI session state.
     version_runtime_metadata_json: dict | None
-    execution_backend_id: str | None
     session_sandbox_id: str | None = None
     snapshot_ref: PiWorkflowSnapshotRef | None = None
     # Legacy manifest copy retained for backward-compatible payload decoding and
@@ -97,7 +96,6 @@ class PreparedSessionExecution:
             message_id=self.message_id,
             attempt=self.attempt,
             version_id=self.version_id,
-            execution_backend_id=self.execution_backend_id,
             session_sandbox_id=self.session_sandbox_id,
             projected_skills_archive_base64=self.projected_skills_archive_base64,
             projected_skills_root=self.projected_skills_root,
@@ -159,7 +157,6 @@ class PiToolExecutionContext:
     message_id: str
     attempt: int
     version_id: str
-    execution_backend_id: str | None
     session_sandbox_id: str | None = None
     projected_skills_archive_base64: str | None = None
     projected_skills_root: str | None = None

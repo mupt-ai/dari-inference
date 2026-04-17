@@ -15,7 +15,7 @@ from agent_host.application.source_snapshot_metadata import (
     normalize_source_snapshot_metadata,
 )
 from agent_host.contracts import InlineSourceBundle
-from agent_host.db import Agent, PreparedRuntimeRef, Session, SourceSnapshot, Version
+from agent_host.db import Agent, Session, SourceSnapshot, Version
 from agent_host.domain import (
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
@@ -24,8 +24,6 @@ from agent_host.execution import (
     PreparedRuntimeBuildFailure,
     PreparedRuntimeBuildPlatformError,
     InMemorySourceSnapshotObjectStore,
-    RuntimeImageBuildFailure,
-    RuntimeImageBuildPlatformError,
 )
 from tests.helpers import (
     build_archive_bytes,
@@ -34,9 +32,10 @@ from tests.helpers import (
     build_reserve_payload,
     build_test_app,
     create_ready_source_snapshot,
-    ensure_test_execution_backend,
-    ensure_test_organization_credential,
+    ensure_test_manifest_sandbox_credential,
 )
+
+_MANIFEST_SANDBOX = {"provider": "e2b", "provider_api_key_secret": "E2B_API_KEY"}
 
 
 class SourceUploadPayloadLike(Protocol):
@@ -88,23 +87,13 @@ def _decode_inline_source_payload(source: SourceUploadPayloadLike) -> bytes:
 
 async def _load_agent_state(
     app, agent_id: str
-) -> tuple[Agent | None, list[Version], list[PreparedRuntimeRef], list[SourceSnapshot]]:
+) -> tuple[Agent | None, list[Version], list[SourceSnapshot]]:
     async with app.state.db_session_factory() as session:
         agent = await session.get(Agent, agent_id)
         versions = list(
             (
                 await session.execute(
                     select(Version).order_by(Version.created_at.asc(), Version.id.asc())
-                )
-            ).scalars()
-        )
-        prepared_runtime_refs = list(
-            (
-                await session.execute(
-                    select(PreparedRuntimeRef).order_by(
-                        PreparedRuntimeRef.created_at.asc(),
-                        PreparedRuntimeRef.id.asc(),
-                    )
                 )
             ).scalars()
         )
@@ -118,7 +107,7 @@ async def _load_agent_state(
                 )
             ).scalars()
         )
-    return agent, versions, prepared_runtime_refs, snapshots
+    return agent, versions, snapshots
 
 
 async def _load_sessions(app) -> list[Session]:
@@ -133,20 +122,12 @@ async def _load_sessions(app) -> list[Session]:
     return sessions
 
 
-def _seed_execution_backend(
-    app,
-    *,
-    execution_backend_id: str = "execb_123",
-) -> None:
-    ensure_test_execution_backend(app, execution_backend_id=execution_backend_id)
-
-
 def test_create_agent_persists_ready_source_snapshot_and_active_version() -> None:
     app = build_test_app()
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
     with TestClient(app, base_url="https://dev-api.dari.dev") as client:
-        execution_backend_id = ensure_test_execution_backend(client.app)
+        ensure_test_manifest_sandbox_credential(client.app)
         source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=archive_bytes,
@@ -156,9 +137,8 @@ def test_create_agent_persists_ready_source_snapshot_and_active_version() -> Non
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(),
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
-                "execution_backend_id": execution_backend_id,
             },
         )
 
@@ -175,36 +155,24 @@ def test_create_agent_persists_ready_source_snapshot_and_active_version() -> Non
         assert isinstance(store, InMemorySourceSnapshotObjectStore)
         assert list(store._objects.values()) == [archive_bytes]
 
-        agent, versions, prepared_runtime_refs, snapshots = asyncio.run(
-            _load_agent_state(app, payload["id"])
-        )
+        agent, versions, snapshots = asyncio.run(_load_agent_state(app, payload["id"]))
 
     assert agent is not None
     assert agent.active_version_id == payload["version_id"]
     assert len(versions) == 1
-    assert len(prepared_runtime_refs) == 1
-    assert prepared_runtime_refs[0].version_id == payload["version_id"]
-    assert prepared_runtime_refs[0].runtime_image_ref == versions[0].runtime_image_ref
     assert len(snapshots) == 1
     assert versions[0].source_snapshot_id == snapshots[0].id
     assert versions[0].source_bundle_key == snapshots[0].object_key
-    assert versions[0].runtime_image_ref is not None
-    assert versions[0].runtime_image_ref.endswith(
-        f"@sha256:{hashlib.sha256(archive_bytes).hexdigest()}"
-    )
-    assert versions[0].runtime_image_digest == (
-        f"sha256:{hashlib.sha256(archive_bytes).hexdigest()}"
-    )
     assert snapshots[0].origin is SourceSnapshotOrigin.CI
     assert snapshots[0].status is SourceSnapshotStatus.READY
 
 
 def test_create_agent_uses_configured_public_api_base_url_for_agent_url() -> None:
     app = build_test_app(public_api_base_url="https://dev-api.dari.dev")
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
     with TestClient(app, base_url="http://dev-api.dari.dev") as client:
-        execution_backend_id = ensure_test_execution_backend(client.app)
+        ensure_test_manifest_sandbox_credential(client.app)
         source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=archive_bytes,
@@ -214,9 +182,8 @@ def test_create_agent_uses_configured_public_api_base_url_for_agent_url() -> Non
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(),
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
-                "execution_backend_id": execution_backend_id,
             },
         )
 
@@ -227,11 +194,11 @@ def test_create_agent_uses_configured_public_api_base_url_for_agent_url() -> Non
 
 def test_publish_version_stores_new_snapshot_and_updates_active_version() -> None:
     app = build_test_app()
-    initial_archive = build_archive_bytes()
-    next_archive = build_archive_bytes(suffix=b"// v2\n")
+    initial_archive = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+    next_archive = build_archive_bytes(sandbox=_MANIFEST_SANDBOX, suffix=b"// v2\n")
 
     with TestClient(app, base_url="https://dev-api.dari.dev") as client:
-        execution_backend_id = ensure_test_execution_backend(client.app)
+        ensure_test_manifest_sandbox_credential(client.app)
         initial_source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=initial_archive,
@@ -241,10 +208,9 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(),
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": initial_source_snapshot_id,
                 "runtime_metadata": {"language": "typescript"},
-                "execution_backend_id": execution_backend_id,
             },
         )
         assert created.status_code == 201
@@ -259,8 +225,7 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "source_snapshot_id": next_source_snapshot_id,
-                "manifest": build_manifest_payload(),
-                "execution_backend_id": execution_backend_id,
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
             },
         )
 
@@ -277,41 +242,39 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
         assert isinstance(store, InMemorySourceSnapshotObjectStore)
         assert list(store._objects.values()) == [initial_archive, next_archive]
 
-        agent, versions, prepared_runtime_refs, snapshots = asyncio.run(
+        agent, versions, snapshots = asyncio.run(
             _load_agent_state(app, created_payload["id"])
         )
 
     assert agent is not None
     assert agent.active_version_id == published_payload["version_id"]
     assert len(versions) == 2
-    assert len(prepared_runtime_refs) == 2
-    latest_prepared_runtime = next(
-        ref
-        for ref in prepared_runtime_refs
-        if ref.version_id == published_payload["version_id"]
-    )
     assert len(snapshots) == 2
     assert all(snapshot.status is SourceSnapshotStatus.READY for snapshot in snapshots)
     latest_version = next(
         version for version in versions if version.id == published_payload["version_id"]
     )
-    assert latest_prepared_runtime.runtime_image_ref == latest_version.runtime_image_ref
     assert latest_version.runtime_metadata_json == build_expected_runtime_metadata(
-        {"language": "typescript"}
+        {
+            "language": "typescript",
+            "agent_host": {
+                "manifest_sandbox_prepared_runtime": {
+                    "provider": "e2b",
+                    "template_id": (
+                        f"tpl_{published_payload['version_id']}_manifest-e2b"
+                    ),
+                },
+            },
+        }
     )
-    assert latest_version.manifest_json == build_manifest_payload()
-    assert latest_version.runtime_image_ref is not None
-    assert latest_version.runtime_image_ref.endswith(
-        f"@sha256:{hashlib.sha256(next_archive).hexdigest()}"
-    )
-    assert latest_version.runtime_image_digest == (
-        f"sha256:{hashlib.sha256(next_archive).hexdigest()}"
+    assert latest_version.manifest_json == build_manifest_payload(
+        sandbox=_MANIFEST_SANDBOX
     )
 
 
 def test_create_agent_rejects_pending_source_snapshot() -> None:
     app = build_test_app()
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
     with TestClient(app) as client:
         reserve = client.post(
@@ -327,7 +290,7 @@ def test_create_agent_rejects_pending_source_snapshot() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(),
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -344,7 +307,10 @@ def test_create_agent_rejects_pending_source_snapshot() -> None:
 
 def test_create_agent_rejects_invalid_manifest_env_key() -> None:
     app = build_test_app()
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(
+        sandbox=_MANIFEST_SANDBOX,
+        env={"app_env": "test"},
+    )
 
     with TestClient(app) as client:
         source_snapshot_id = create_ready_source_snapshot(
@@ -356,7 +322,10 @@ def test_create_agent_rejects_invalid_manifest_env_key() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(env={"app_env": "test"}),
+                "manifest": build_manifest_payload(
+                    sandbox=_MANIFEST_SANDBOX,
+                    env={"app_env": "test"},
+                ),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -369,7 +338,7 @@ def test_create_agent_rejects_invalid_manifest_env_key() -> None:
 
 def test_create_agent_rejects_manifest_prompt_field() -> None:
     app = build_test_app()
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
     with TestClient(app) as client:
         source_snapshot_id = create_ready_source_snapshot(
@@ -382,7 +351,7 @@ def test_create_agent_rejects_manifest_prompt_field() -> None:
             json={
                 "name": "support-agent",
                 "manifest": {
-                    **build_manifest_payload(),
+                    **build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                     "prompt": "prompts/system.md",
                 },
                 "source_snapshot_id": source_snapshot_id,
@@ -397,7 +366,15 @@ def test_create_agent_rejects_manifest_prompt_field() -> None:
 
 def test_create_agent_rejects_llm_api_key_secret_in_secrets() -> None:
     app = build_test_app()
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(
+        sandbox=_MANIFEST_SANDBOX,
+        llm={
+            "model": "gpt-4.1-mini",
+            "base_url": "https://openai-compatible.example/v1",
+            "api_key_secret": "COMPAT_API_KEY",
+        },
+        secrets=["COMPAT_API_KEY"],
+    )
 
     with TestClient(app) as client:
         source_snapshot_id = create_ready_source_snapshot(
@@ -410,6 +387,7 @@ def test_create_agent_rejects_llm_api_key_secret_in_secrets() -> None:
             json={
                 "name": "support-agent",
                 "manifest": build_manifest_payload(
+                    sandbox=_MANIFEST_SANDBOX,
                     llm={
                         "model": "gpt-4.1-mini",
                         "base_url": "https://openai-compatible.example/v1",
@@ -429,7 +407,15 @@ def test_create_agent_rejects_llm_api_key_secret_in_secrets() -> None:
 
 def test_create_agent_rejects_llm_when_env_sets_openai_api_key() -> None:
     app = build_test_app()
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(
+        sandbox=_MANIFEST_SANDBOX,
+        llm={
+            "model": "gpt-4.1-mini",
+            "base_url": "https://openai-compatible.example/v1",
+            "api_key_secret": "COMPAT_API_KEY",
+        },
+        env={"OPENAI_API_KEY": "inline-value"},
+    )
 
     with TestClient(app) as client:
         source_snapshot_id = create_ready_source_snapshot(
@@ -442,6 +428,7 @@ def test_create_agent_rejects_llm_when_env_sets_openai_api_key() -> None:
             json={
                 "name": "support-agent",
                 "manifest": build_manifest_payload(
+                    sandbox=_MANIFEST_SANDBOX,
                     llm={
                         "model": "gpt-4.1-mini",
                         "base_url": "https://openai-compatible.example/v1",
@@ -459,199 +446,6 @@ def test_create_agent_rejects_llm_when_env_sets_openai_api_key() -> None:
         )
 
 
-def test_create_agent_returns_422_when_runtime_image_build_fails() -> None:
-    class FailingBuilder:
-        async def build_runtime_image(self, request) -> None:  # noqa: ANN001
-            del request
-            raise RuntimeImageBuildFailure("Docker build failed.")
-
-    app = build_test_app()
-    archive_bytes = build_archive_bytes()
-
-    with TestClient(app) as client:
-        execution_backend_id = ensure_test_execution_backend(client.app)
-        app.state.agent_publishing_service = AgentPublishingService(
-            object_store=app.state.object_store,
-            runtime_image_builder=FailingBuilder(),
-        )
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        response = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "name": "support-agent",
-                "manifest": build_manifest_payload(),
-                "source_snapshot_id": source_snapshot_id,
-                "execution_backend_id": execution_backend_id,
-            },
-        )
-
-    assert response.status_code == 422
-    assert response.json()["detail"] == "Docker build failed."
-
-
-def test_create_agent_returns_503_when_runtime_image_builder_is_unavailable() -> None:
-    class FailingBuilder:
-        async def build_runtime_image(self, request) -> None:  # noqa: ANN001
-            del request
-            raise RuntimeImageBuildPlatformError("Cloud Build is unavailable.")
-
-    app = build_test_app()
-    archive_bytes = build_archive_bytes()
-
-    with TestClient(app) as client:
-        execution_backend_id = ensure_test_execution_backend(client.app)
-        app.state.agent_publishing_service = AgentPublishingService(
-            object_store=app.state.object_store,
-            runtime_image_builder=FailingBuilder(),
-        )
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        response = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "name": "support-agent",
-                "manifest": build_manifest_payload(),
-                "source_snapshot_id": source_snapshot_id,
-                "execution_backend_id": execution_backend_id,
-            },
-        )
-
-    assert response.status_code == 503
-    assert response.json()["detail"] == "Cloud Build is unavailable."
-
-
-def test_create_pi_agent_requires_execution_backend_id_without_manifest_sandbox() -> (
-    None
-):
-    app = build_test_app()
-    archive_bytes = build_archive_bytes(harness="pi")
-
-    with TestClient(app) as client:
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        response = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "name": "support-agent",
-                "manifest": build_manifest_payload(harness="pi"),
-                "source_snapshot_id": source_snapshot_id,
-            },
-        )
-
-    assert response.status_code == 400
-    assert response.json()["detail"] == "execution_backend_id is required for sdk 'pi'."
-
-
-def test_create_pi_agent_persists_prepared_runtime_ref() -> None:
-    app = build_test_app()
-    archive_bytes = build_archive_bytes(harness="pi")
-
-    with TestClient(app) as client:
-        _seed_execution_backend(app)
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        response = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "name": "support-agent",
-                "manifest": build_manifest_payload(harness="pi"),
-                "source_snapshot_id": source_snapshot_id,
-                "execution_backend_id": "execb_123",
-            },
-        )
-
-        assert response.status_code == 201
-        payload = response.json()
-        _, versions, prepared_runtime_refs, _ = asyncio.run(
-            _load_agent_state(app, payload["id"])
-        )
-
-    assert len(versions) == 1
-    assert versions[0].execution_backend_id == "execb_123"
-    assert len(prepared_runtime_refs) == 1
-    assert prepared_runtime_refs[0].version_id == payload["version_id"]
-    assert prepared_runtime_refs[0].execution_backend_id == "execb_123"
-    assert prepared_runtime_refs[0].runtime_image_ref == versions[0].runtime_image_ref
-
-
-def test_create_pi_agent_allows_manifest_sandbox_without_execution_backend_id() -> None:
-    app = build_test_app()
-    sandbox_credential_name = "E2B_TEST_API_KEY"
-    archive_bytes = build_archive_bytes(
-        harness="pi",
-        sandbox={
-            "provider": "e2b",
-            "provider_api_key_secret": sandbox_credential_name,
-        },
-    )
-
-    with TestClient(app) as client:
-        ensure_test_organization_credential(
-            client.app,
-            name=sandbox_credential_name,
-            value="e2b_test_key",
-        )
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        response = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "name": "support-agent",
-                "manifest": build_manifest_payload(
-                    harness="pi",
-                    sandbox={
-                        "provider": "e2b",
-                        "provider_api_key_secret": sandbox_credential_name,
-                    },
-                ),
-                "source_snapshot_id": source_snapshot_id,
-            },
-        )
-
-        assert response.status_code == 201
-        payload = response.json()
-        _, versions, prepared_runtime_refs, _ = asyncio.run(
-            _load_agent_state(app, payload["id"])
-        )
-
-    assert len(versions) == 1
-    assert versions[0].execution_backend_id is None
-    assert versions[0].runtime_image_ref is None
-    assert versions[0].runtime_image_digest is None
-    assert versions[0].manifest_json["sandbox"] == {
-        "provider": "e2b",
-        "provider_api_key_secret": sandbox_credential_name,
-    }
-    assert versions[0].runtime_metadata_json == {
-        "agent_host": {
-            "managed_resources": {
-                "system_prompt": "You are a managed API test bundle.\n"
-            },
-            "manifest_sandbox_prepared_runtime": {
-                "provider": "e2b",
-                "template_id": f"tpl_{payload['version_id']}_manifest-e2b",
-            },
-        }
-    }
-    assert prepared_runtime_refs == []
-
-
 def test_create_pi_agent_returns_422_when_prepared_runtime_build_fails() -> None:
     class FailingPreparedRuntimeBuilder:
         async def build_prepared_runtime(self, request) -> None:  # noqa: ANN001
@@ -662,13 +456,15 @@ def test_create_pi_agent_returns_422_when_prepared_runtime_build_fails() -> None
             del request
 
     app = build_test_app()
-    archive_bytes = build_archive_bytes(harness="pi")
+    archive_bytes = build_archive_bytes(harness="pi", sandbox=_MANIFEST_SANDBOX)
 
     with TestClient(app) as client:
-        _seed_execution_backend(app)
+        ensure_test_manifest_sandbox_credential(client.app)
         app.state.agent_publishing_service = AgentPublishingService(
             object_store=app.state.object_store,
-            runtime_image_builder=app.state.runtime_image_builder,
+            organization_credential_resolver=(
+                app.state.agent_publishing_service._organization_credential_resolver
+            ),
             prepared_runtime_builder=FailingPreparedRuntimeBuilder(),
         )
         source_snapshot_id = create_ready_source_snapshot(
@@ -680,9 +476,10 @@ def test_create_pi_agent_returns_422_when_prepared_runtime_build_fails() -> None
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(harness="pi"),
+                "manifest": build_manifest_payload(
+                    harness="pi", sandbox=_MANIFEST_SANDBOX
+                ),
                 "source_snapshot_id": source_snapshot_id,
-                "execution_backend_id": "execb_123",
             },
         )
 
@@ -702,13 +499,15 @@ def test_create_pi_agent_returns_503_when_prepared_runtime_builder_is_unavailabl
             del request
 
     app = build_test_app()
-    archive_bytes = build_archive_bytes(harness="pi")
+    archive_bytes = build_archive_bytes(harness="pi", sandbox=_MANIFEST_SANDBOX)
 
     with TestClient(app) as client:
-        _seed_execution_backend(app)
+        ensure_test_manifest_sandbox_credential(client.app)
         app.state.agent_publishing_service = AgentPublishingService(
             object_store=app.state.object_store,
-            runtime_image_builder=app.state.runtime_image_builder,
+            organization_credential_resolver=(
+                app.state.agent_publishing_service._organization_credential_resolver
+            ),
             prepared_runtime_builder=FailingPreparedRuntimeBuilder(),
         )
         source_snapshot_id = create_ready_source_snapshot(
@@ -720,9 +519,10 @@ def test_create_pi_agent_returns_503_when_prepared_runtime_builder_is_unavailabl
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(harness="pi"),
+                "manifest": build_manifest_payload(
+                    harness="pi", sandbox=_MANIFEST_SANDBOX
+                ),
                 "source_snapshot_id": source_snapshot_id,
-                "execution_backend_id": "execb_123",
             },
         )
 
@@ -746,7 +546,6 @@ def test_create_agent_rejects_non_pi_manifest() -> None:
                 "name": "support-agent",
                 "manifest": build_manifest_payload(harness="other-sdk"),
                 "source_snapshot_id": source_snapshot_id,
-                "execution_backend_id": "execb_123",
             },
         )
 
@@ -756,7 +555,7 @@ def test_create_agent_rejects_non_pi_manifest() -> None:
 
 def test_publish_unknown_agent_does_not_create_version() -> None:
     app = build_test_app()
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
     with TestClient(app) as client:
         source_snapshot_id = create_ready_source_snapshot(
@@ -768,30 +567,27 @@ def test_publish_unknown_agent_does_not_create_version() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "source_snapshot_id": source_snapshot_id,
-                "manifest": build_manifest_payload(),
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
             },
         )
 
         assert response.status_code == 404
 
-        agent, versions, prepared_runtime_refs, snapshots = asyncio.run(
-            _load_agent_state(app, "agt_missing")
-        )
+        agent, versions, snapshots = asyncio.run(_load_agent_state(app, "agt_missing"))
 
     assert agent is None
     assert versions == []
-    assert prepared_runtime_refs == []
     assert len(snapshots) == 1
     assert snapshots[0].id == source_snapshot_id
 
 
 def test_publish_version_rejects_invalid_manifest_secret_name() -> None:
     app = build_test_app()
-    archive_bytes = build_archive_bytes()
-    next_archive = build_archive_bytes(suffix=b"// v2\n")
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+    next_archive = build_archive_bytes(sandbox=_MANIFEST_SANDBOX, suffix=b"// v2\n")
 
     with TestClient(app) as client:
-        execution_backend_id = ensure_test_execution_backend(client.app)
+        ensure_test_manifest_sandbox_credential(client.app)
         source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=archive_bytes,
@@ -801,9 +597,8 @@ def test_publish_version_rejects_invalid_manifest_secret_name() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(),
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
-                "execution_backend_id": execution_backend_id,
             },
         )
         assert created.status_code == 201
@@ -818,7 +613,10 @@ def test_publish_version_rejects_invalid_manifest_secret_name() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "source_snapshot_id": next_source_snapshot_id,
-                "manifest": build_manifest_payload(secrets=["openai_api_key"]),
+                "manifest": build_manifest_payload(
+                    sandbox=_MANIFEST_SANDBOX,
+                    secrets=["openai_api_key"],
+                ),
             },
         )
 
@@ -903,11 +701,11 @@ def test_build_inline_source_bundle_preserves_explicit_origin_and_bool_normaliza
 
 def test_create_session_pins_version_active_at_creation_time() -> None:
     app = build_test_app()
-    initial_archive = build_archive_bytes()
-    next_archive = build_archive_bytes(suffix=b"// v2\n")
+    initial_archive = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+    next_archive = build_archive_bytes(sandbox=_MANIFEST_SANDBOX, suffix=b"// v2\n")
 
     with TestClient(app, base_url="https://dev-api.dari.dev") as client:
-        execution_backend_id = ensure_test_execution_backend(client.app)
+        ensure_test_manifest_sandbox_credential(client.app)
         initial_source_snapshot_id = create_ready_source_snapshot(
             client=client,
             archive_bytes=initial_archive,
@@ -917,9 +715,8 @@ def test_create_session_pins_version_active_at_creation_time() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(),
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": initial_source_snapshot_id,
-                "execution_backend_id": execution_backend_id,
             },
         )
         assert created.status_code == 201
@@ -939,8 +736,7 @@ def test_create_session_pins_version_active_at_creation_time() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "source_snapshot_id": next_source_snapshot_id,
-                "manifest": build_manifest_payload(),
-                "execution_backend_id": execution_backend_id,
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
             },
         )
         assert published.status_code == 201
@@ -977,10 +773,10 @@ def test_create_session_pins_version_active_at_creation_time() -> None:
 
 def test_create_session_returns_403_for_non_owner() -> None:
     app = build_test_app()
-    archive_bytes = build_archive_bytes()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
     with TestClient(app) as client:
-        execution_backend_id = ensure_test_execution_backend(
+        ensure_test_manifest_sandbox_credential(
             client.app,
             api_key="owner-key",
         )
@@ -994,9 +790,8 @@ def test_create_session_returns_403_for_non_owner() -> None:
             headers={"Authorization": "Bearer owner-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(),
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
-                "execution_backend_id": execution_backend_id,
             },
         )
         assert created.status_code == 201

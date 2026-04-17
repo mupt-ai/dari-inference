@@ -191,7 +191,6 @@ def _coerce_tool_execution_context(
             message_id=_require_string(payload, "message_id"),
             attempt=_require_int(payload, "attempt"),
             version_id=_require_string(payload, "version_id"),
-            execution_backend_id=_optional_string(payload, "execution_backend_id"),
             session_sandbox_id=_optional_string(payload, "session_sandbox_id"),
             projected_skills_archive_base64=_optional_string(
                 payload, "projected_skills_archive_base64"

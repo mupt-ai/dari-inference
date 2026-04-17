@@ -65,32 +65,8 @@ class StorageBindingValidationError(ValueError):
     """Raised when storage binding input or compatibility checks fail."""
 
 
-class ExecutionBackendNotFoundError(LookupError):
-    """Raised when an execution backend does not exist."""
-
-
-class ExecutionBackendAccessError(PermissionError):
-    """Raised when a principal cannot access an execution backend."""
-
-
-class ExecutionBackendValidationError(ValueError):
-    """Raised when execution backend input or compatibility checks fail."""
-
-
-class ExecutionBackendPlatformError(RuntimeError):
-    """Raised when the current environment cannot support an execution backend."""
-
-
 class RuntimeEnvironmentResolutionError(RuntimeError):
     """Raised when runtime environment preparation cannot complete."""
-
-
-class RuntimeImageBuildError(RuntimeError):
-    """Raised when a runtime image build fails for user-actionable reasons."""
-
-
-class RuntimeImageBuildPlatformError(RuntimeError):
-    """Raised when the platform cannot complete a runtime image build."""
 
 
 class PreparedRuntimeBuildError(RuntimeError):

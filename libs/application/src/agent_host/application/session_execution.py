@@ -145,7 +145,6 @@ class SessionExecutionService:
                 version_runtime_metadata_json=deepcopy(version.runtime_metadata_json),
                 manifest_json=manifest_json,
                 llm_config_json=_extract_llm_config_json(version.manifest_json),
-                execution_backend_id=version.execution_backend_id,
                 session_sandbox_id=(
                     None if session_sandbox is None else session_sandbox.id
                 ),

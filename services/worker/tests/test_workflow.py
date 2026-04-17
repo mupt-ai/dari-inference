@@ -55,7 +55,6 @@ def _build_prepared(message_id: str) -> PreparedSessionExecution:
         version_id="ver_123",
         message_parts=[{"type": "text", "text": "Hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
-        execution_backend_id="execb_123",
     )
 
 

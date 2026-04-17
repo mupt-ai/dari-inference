@@ -1,4 +1,4 @@
-"""Runtime-only execution backend config shapes."""
+"""Runtime-only E2B execution backend config."""
 
 from __future__ import annotations
 
@@ -16,6 +16,3 @@ class ResolvedE2BExecutionBackendConfig:
             raise ValueError(
                 "Resolved E2B execution backend api_key must be non-empty."
             )
-
-
-ResolvedExecutionBackendConfig = ResolvedE2BExecutionBackendConfig

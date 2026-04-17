@@ -10,12 +10,6 @@ from agent_host.application import (
     AgentNotFoundError,
     AgentPublishingService,
     ManifestValidationError,
-    ExecutionBackendAccessError,
-    ExecutionBackendNotFoundError,
-    ExecutionBackendPlatformError,
-    ExecutionBackendValidationError,
-    RuntimeImageBuildError,
-    RuntimeImageBuildPlatformError,
     PreparedRuntimeBuildError,
     PreparedRuntimeBuildPlatformError,
     SourceSnapshotAccessError,
@@ -72,7 +66,6 @@ async def create_agent(
                 manifest=manifest,
                 source_snapshot_id=payload.source_snapshot_id,
                 runtime_metadata=payload.runtime_metadata,
-                execution_backend_id=payload.execution_backend_id,
             ),
             principal_id=principal_id,
             api_key_id=api_key_id,
@@ -83,18 +76,6 @@ async def create_agent(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except SourceSnapshotNotReadyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ExecutionBackendNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ExecutionBackendAccessError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ExecutionBackendPlatformError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except ExecutionBackendValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeImageBuildError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except RuntimeImageBuildPlatformError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except PreparedRuntimeBuildError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except PreparedRuntimeBuildPlatformError as exc:
@@ -135,7 +116,6 @@ async def publish_agent_version(
                 source_snapshot_id=payload.source_snapshot_id,
                 manifest=manifest,
                 runtime_metadata=payload.runtime_metadata,
-                execution_backend_id=payload.execution_backend_id,
             ),
             principal_id=principal_id,
             api_key_id=api_key_id,
@@ -150,18 +130,6 @@ async def publish_agent_version(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except SourceSnapshotNotReadyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ExecutionBackendNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ExecutionBackendAccessError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ExecutionBackendPlatformError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except ExecutionBackendValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeImageBuildError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except RuntimeImageBuildPlatformError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except PreparedRuntimeBuildError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except PreparedRuntimeBuildPlatformError as exc:

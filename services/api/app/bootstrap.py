@@ -14,7 +14,6 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
     AgentPublishingService,
-    ExecutionBackendService,
     FileService,
     MessageService,
     OrganizationCredentialService,
@@ -25,15 +24,11 @@ from agent_host.application import (
 )
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
-    CloudBuildRuntimeImageBuilder,
-    DefaultExecutionBackendControlPlane,
     E2BPreparedRuntimeBuilder,
-    ExecutionBackendResolver,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
     InMemoryObjectStore,
     InMemoryPreparedRuntimeBuilder,
-    InMemoryRuntimeImageBuilder,
     InsecureTestCredentialCipher,
     OrganizationCredentialResolver,
     SessionRuntimeEnvironmentResolver,
@@ -50,14 +45,12 @@ class ApiDependencies:
     temporal_client: Any
     object_store: InMemoryObjectStore | GcsObjectStore
     supabase_jwt_verifier: SupabaseJwtVerifier | None
-    runtime_image_builder: CloudBuildRuntimeImageBuilder | InMemoryRuntimeImageBuilder
     prepared_runtime_builder: E2BPreparedRuntimeBuilder | InMemoryPreparedRuntimeBuilder
     source_snapshot_service: SourceSnapshotService
     file_service: FileService
     agent_publishing_service: AgentPublishingService
     organization_service: OrganizationService
     organization_credential_service: OrganizationCredentialService
-    execution_backend_service: ExecutionBackendService
     message_service: MessageService
     storage_binding_service: StorageBindingService
     session_service: SessionService
@@ -68,24 +61,11 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     session_factory = build_async_session_factory(engine)
     object_store = build_object_store(settings)
     credential_cipher = build_credential_cipher(settings)
-    runtime_image_builder = build_runtime_image_builder(settings)
     organization_credential_resolver = OrganizationCredentialResolver(
         session_factory,
         cipher=credential_cipher,
     )
-    execution_backend_resolver = ExecutionBackendResolver(
-        session_factory,
-        cipher=credential_cipher,
-        credential_resolver=organization_credential_resolver,
-    )
-    prepared_runtime_builder = build_prepared_runtime_builder(
-        settings,
-        backend_resolver=execution_backend_resolver,
-    )
-    execution_backend_control_plane = DefaultExecutionBackendControlPlane(
-        credential_resolver=organization_credential_resolver,
-        e2b_template=settings.e2b_template,
-    )
+    prepared_runtime_builder = build_prepared_runtime_builder(settings)
     message_service = MessageService()
     runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
         session_factory,
@@ -108,7 +88,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         supabase_jwt_verifier=(
             SupabaseJwtVerifier(settings) if settings.supabase_configured else None
         ),
-        runtime_image_builder=runtime_image_builder,
         prepared_runtime_builder=prepared_runtime_builder,
         source_snapshot_service=SourceSnapshotService(
             bucket=settings.source_snapshot_bucket,
@@ -121,18 +100,12 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         ),
         agent_publishing_service=AgentPublishingService(
             object_store=object_store,
-            execution_backend_control_plane=execution_backend_control_plane,
             organization_credential_resolver=organization_credential_resolver,
-            runtime_image_builder=runtime_image_builder,
             prepared_runtime_builder=prepared_runtime_builder,
         ),
         organization_service=OrganizationService(),
         organization_credential_service=OrganizationCredentialService(
             cipher=credential_cipher
-        ),
-        execution_backend_service=ExecutionBackendService(
-            cipher=credential_cipher,
-            control_plane=execution_backend_control_plane,
         ),
         message_service=message_service,
         storage_binding_service=StorageBindingService(
@@ -156,7 +129,6 @@ def apply_app_state(
     app.state.temporal_client = dependencies.temporal_client
     app.state.object_store = dependencies.object_store
     app.state.supabase_jwt_verifier = dependencies.supabase_jwt_verifier
-    app.state.runtime_image_builder = dependencies.runtime_image_builder
     app.state.prepared_runtime_builder = dependencies.prepared_runtime_builder
     app.state.source_snapshot_service = dependencies.source_snapshot_service
     app.state.file_service = dependencies.file_service
@@ -165,7 +137,6 @@ def apply_app_state(
     app.state.organization_credential_service = (
         dependencies.organization_credential_service
     )
-    app.state.execution_backend_service = dependencies.execution_backend_service
     app.state.message_service = dependencies.message_service
     app.state.storage_binding_service = dependencies.storage_binding_service
     app.state.session_service = dependencies.session_service
@@ -215,37 +186,9 @@ def build_credential_cipher(
     )
 
 
-def build_runtime_image_builder(
-    settings: Settings,
-) -> CloudBuildRuntimeImageBuilder | InMemoryRuntimeImageBuilder:
-    if settings.runtime_image_builder_backend == "memory":
-        repository_url = settings.runtime_image_repository_url or (
-            "us-central1-docker.pkg.dev/test-project/agent-host"
-        )
-        return InMemoryRuntimeImageBuilder(repository_url=repository_url)
-    if settings.runtime_image_repository_url is None:
-        raise RuntimeError("RUNTIME_IMAGE_REPOSITORY_URL is not configured.")
-    if settings.runtime_image_build_service_account_email is None:
-        raise RuntimeError(
-            "RUNTIME_IMAGE_BUILD_SERVICE_ACCOUNT_EMAIL is not configured."
-        )
-    return CloudBuildRuntimeImageBuilder(
-        repository_url=settings.runtime_image_repository_url,
-        build_service_account_email=settings.runtime_image_build_service_account_email,
-        build_timeout_seconds=settings.runtime_image_build_timeout_seconds,
-    )
-
-
 def build_prepared_runtime_builder(
     settings: Settings,
-    *,
-    backend_resolver: ExecutionBackendResolver,
 ) -> E2BPreparedRuntimeBuilder | InMemoryPreparedRuntimeBuilder:
-    if settings.runtime_image_builder_backend == "memory":
+    if settings.prepared_runtime_builder_backend == "memory":
         return InMemoryPreparedRuntimeBuilder()
-    return E2BPreparedRuntimeBuilder(
-        backend_resolver=backend_resolver,
-        registry_service_account_json=(
-            settings.prepared_runtime_registry_service_account_json
-        ),
-    )
+    return E2BPreparedRuntimeBuilder()

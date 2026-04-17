@@ -14,6 +14,10 @@ def test_agent_manifest_round_trips_normalized_skill_fields() -> None:
             "runtime": {"dockerfile": "Dockerfile"},
             "built_in_tools": [],
             "custom_tools": [],
+            "sandbox": {
+                "provider": "e2b",
+                "provider_api_key_secret": "E2B_API_KEY",
+            },
             "skills": [
                 {
                     "name": "review",
@@ -56,6 +60,10 @@ def test_agent_manifest_rejects_removed_speculative_skill_fields(
                 "runtime": {"dockerfile": "Dockerfile"},
                 "built_in_tools": [],
                 "custom_tools": [],
+                "sandbox": {
+                    "provider": "e2b",
+                    "provider_api_key_secret": "E2B_API_KEY",
+                },
                 "skills": [
                     {
                         "name": "review",

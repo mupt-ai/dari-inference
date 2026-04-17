@@ -80,7 +80,6 @@ def _build_prepared() -> PreparedSessionExecution:
         manifest_json={"harness": "pi", "sdk": "pi"},
         message_parts=[{"type": "text", "text": "hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "sandbox"}},
-        execution_backend_id="execb_123",
         session_sandbox_id="ssbx_123",
     )
 
@@ -580,6 +579,10 @@ async def test_pi_tool_sandbox_executor_reads_projected_skill_files_without_sand
         "runtime": {"dockerfile": "Dockerfile"},
         "built_in_tools": [],
         "custom_tools": [],
+        "sandbox": {
+            "provider": "e2b",
+            "provider_api_key_secret": "E2B_API_KEY",
+        },
         "skills": [
             {
                 "name": "review",
@@ -602,7 +605,6 @@ async def test_pi_tool_sandbox_executor_reads_projected_skill_files_without_sand
         manifest_json=manifest_json,
         message_parts=[{"type": "text", "text": "hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "sandbox"}},
-        execution_backend_id="execb_123",
         session_sandbox_id="ssbx_123",
         projected_skills_archive_base64=base64.b64encode(projected_archive).decode(
             "ascii"
@@ -659,6 +661,10 @@ async def test_pi_tool_sandbox_executor_reads_projected_skill_files_with_pi_path
         "runtime": {"dockerfile": "Dockerfile"},
         "built_in_tools": [],
         "custom_tools": [],
+        "sandbox": {
+            "provider": "e2b",
+            "provider_api_key_secret": "E2B_API_KEY",
+        },
         "skills": [
             {
                 "name": "review",
@@ -681,7 +687,6 @@ async def test_pi_tool_sandbox_executor_reads_projected_skill_files_with_pi_path
         manifest_json=manifest_json,
         message_parts=[{"type": "text", "text": "hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "sandbox"}},
-        execution_backend_id="execb_123",
         session_sandbox_id="ssbx_123",
         projected_skills_archive_base64=base64.b64encode(projected_archive).decode(
             "ascii"
