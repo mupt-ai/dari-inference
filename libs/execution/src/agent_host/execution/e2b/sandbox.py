@@ -7,7 +7,10 @@ import shlex
 from collections.abc import Sequence
 from contextlib import suppress
 
+import e2b_connect
 from e2b import Sandbox
+from e2b.envd.process import process_pb2
+from e2b.exceptions import NotFoundException
 from e2b.sandbox.commands.command_handle import CommandExitException
 
 from ..sandboxes.runtime import (
@@ -110,10 +113,38 @@ class E2BRuntimeSandbox:
                 stdin=True,
                 timeout=timeout_seconds,
             )
-            self._sandbox.commands.send_stdin(handle.pid, stdin_text)
+            try:
+                self._sandbox.commands.send_stdin(handle.pid, stdin_text)
+            except Exception as exc:
+                if not _is_process_not_found_error(exc):
+                    raise
+
+            self._close_command_stdin(handle.pid)
             return handle.wait()
         except CommandExitException as exc:
             return exc
+
+    def _close_command_stdin(self, pid: int) -> None:
+        commands = self._sandbox.commands
+        close_stdin = getattr(commands, "close_stdin", None)
+        try:
+            if callable(close_stdin):
+                close_stdin(pid)
+                return
+
+            rpc_client = getattr(commands, "_rpc", None)
+            if rpc_client is None or not hasattr(rpc_client, "close_stdin"):
+                return
+
+            # This SDK version exposes CloseStdin only on the underlying RPC client.
+            rpc_client.close_stdin(
+                process_pb2.CloseStdinRequest(
+                    process=process_pb2.ProcessSelector(pid=pid),
+                )
+            )
+        except Exception as exc:
+            if not _is_process_not_found_error(exc):
+                raise
 
 
 class E2BRuntimeSandboxProvider:
@@ -179,3 +210,10 @@ def _normalize_command_error(value: object) -> str | None:
         return None
     text = str(value)
     return text or None
+
+
+def _is_process_not_found_error(exc: Exception) -> bool:
+    return isinstance(exc, NotFoundException) or (
+        isinstance(exc, e2b_connect.ConnectException)
+        and exc.status == e2b_connect.Code.not_found
+    )
