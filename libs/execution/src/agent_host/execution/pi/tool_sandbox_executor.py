@@ -688,7 +688,7 @@ def _custom_tool_process_error(*, custom_tool: CustomTool, result) -> RuntimeErr
         or "unknown option" in stderr
     ):
         return RuntimeError(
-            "Managed custom TypeScript tools require a Node runtime that supports '--experimental-strip-types'."
+            "Managed custom TypeScript tools require 'tsx' or a Node runtime that supports '--experimental-strip-types'."
         )
     message = stderr or error_text or "Managed custom tool execution failed."
     return RuntimeError(message)

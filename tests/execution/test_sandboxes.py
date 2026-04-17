@@ -3,6 +3,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from e2b.exceptions import NotFoundException
 from e2b.sandbox.commands.command_handle import CommandExitException
 
 from agent_host.execution import E2BRuntimeSandboxProvider
@@ -89,6 +90,7 @@ async def test_e2b_runtime_sandbox_returns_successful_command_output() -> None:
 @pytest.mark.asyncio
 async def test_e2b_runtime_sandbox_streams_stdin_via_background_command() -> None:
     send_stdin_calls: list[tuple[int, str]] = []
+    close_stdin_calls: list[int] = []
     handle = SimpleNamespace(
         pid=42,
         wait=lambda: SimpleNamespace(
@@ -100,6 +102,13 @@ async def test_e2b_runtime_sandbox_streams_stdin_via_background_command() -> Non
     )
 
     class FakeCommands:
+        def __init__(self) -> None:
+            self._rpc = SimpleNamespace(
+                close_stdin=lambda request: close_stdin_calls.append(
+                    request.process.pid
+                )
+            )
+
         def run(self, command, **kwargs):  # noqa: ANN001, ANN002
             assert kwargs["background"] is True
             assert kwargs["stdin"] is True
@@ -122,7 +131,56 @@ async def test_e2b_runtime_sandbox_streams_stdin_via_background_command() -> Non
     )
 
     assert send_stdin_calls == [(42, "hello\n")]
+    assert close_stdin_calls == [42]
     assert result.exit_code == 0
+
+
+@pytest.mark.asyncio
+async def test_e2b_runtime_sandbox_waits_for_real_process_result_when_stdin_race_hits_not_found() -> (
+    None
+):
+    close_stdin_calls: list[int] = []
+    handle = SimpleNamespace(
+        pid=424,
+        wait=lambda: SimpleNamespace(
+            exit_code=1,
+            stdout="",
+            stderr="runner crashed\n",
+            error="startup failed",
+        ),
+    )
+
+    class FakeCommands:
+        def __init__(self) -> None:
+            self._rpc = SimpleNamespace(
+                close_stdin=lambda request: close_stdin_calls.append(
+                    request.process.pid
+                )
+            )
+
+        def run(self, command, **kwargs):  # noqa: ANN001, ANN002
+            return handle
+
+        def send_stdin(self, pid: int, text: str) -> None:
+            raise NotFoundException(f"process with pid {pid} not found")
+
+    fake_sandbox = SimpleNamespace(
+        sandbox_id="sbx_not_found",
+        commands=FakeCommands(),
+    )
+    sandbox = E2BRuntimeSandbox(fake_sandbox)
+
+    result = await sandbox.run_command(
+        command=("python", "-c", "raise SystemExit(1)"),
+        envs={},
+        timeout_seconds=2.0,
+        stdin_text='{"hello":"world"}',
+    )
+
+    assert result.exit_code == 1
+    assert result.stderr == "runner crashed\n"
+    assert result.error == "startup failed"
+    assert close_stdin_calls == [424]
 
 
 @pytest.mark.asyncio

@@ -22,6 +22,7 @@ class PreparedRuntimeBuildRequest:
     dockerfile_path: str
     provider: ExecutionBackendProvider
     provider_api_key: str
+    managed_tool_runtimes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

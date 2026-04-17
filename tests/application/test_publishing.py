@@ -47,6 +47,7 @@ from agent_host.execution import (
     InMemoryPreparedRuntimeBuilder,
     OrganizationCredentialResolver,
     PreparedRuntimeBuildFailure,
+    PreparedRuntimeBuildResult,
     PreparedRuntimeBuildPlatformError,
     PreparedRuntimeBuilder,
 )
@@ -120,14 +121,22 @@ async def seed_organization_credential(
     )
 
 
-def _build_bundle_archive_bytes(manifest_yaml: bytes, dockerfile: bytes) -> bytes:
+def _build_bundle_archive_bytes(
+    manifest_yaml: bytes,
+    dockerfile: bytes,
+    *,
+    extra_files: dict[str, bytes] | None = None,
+) -> bytes:
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
-        for name, contents in {
+        files = {
             "dari.yml": manifest_yaml,
             "Dockerfile": dockerfile,
             "prompts/system.md": b"Hello.\n",
-        }.items():
+        }
+        if extra_files is not None:
+            files.update(extra_files)
+        for name, contents in files.items():
             info = tarfile.TarInfo(name=name)
             info.size = len(contents)
             archive.addfile(info, io.BytesIO(contents))
@@ -381,6 +390,22 @@ class _FailingPlatformBuilder:
         return None
 
 
+class _CapturingPreparedRuntimeBuilder:
+    def __init__(self) -> None:
+        self.requests = []
+
+    async def build_prepared_runtime(self, request):  # noqa: ANN001
+        self.requests.append(request)
+        return PreparedRuntimeBuildResult(
+            provider=request.provider,
+            prepared_ref=f"prepared-{request.version_id}",
+            metadata_json={"template_id": f"tpl_{request.version_id}"},
+        )
+
+    async def delete_prepared_runtime(self, request):  # noqa: ANN001
+        return None
+
+
 @pytest.mark.asyncio
 async def test_create_agent_surfaces_prepared_runtime_failure() -> None:
     session, engine, object_store = await build_session()
@@ -446,6 +471,171 @@ async def test_create_agent_surfaces_prepared_runtime_platform_failure() -> None
                 ),
                 principal_id=DEFAULT_ORG_ID,
             )
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_only_requests_managed_tool_runtimes_for_main_tools() -> (
+    None
+):
+    session, engine, object_store = await build_session()
+    try:
+        manifest_yaml = (
+            "\n".join(
+                [
+                    "name: support-agent",
+                    "harness: pi",
+                    "instructions:",
+                    "  system: prompts/system.md",
+                    "runtime:",
+                    "  dockerfile: Dockerfile",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
+                    "tools:",
+                    "  - name: repo_search",
+                    "    path: tools/repo_search",
+                    "    kind: main",
+                    "  - name: py_lookup",
+                    "    path: tools/py_lookup",
+                    "    kind: main",
+                ]
+            )
+            + "\n"
+        ).encode("utf-8")
+        archive_bytes = _build_bundle_archive_bytes(
+            manifest_yaml,
+            b"FROM node:20-bookworm\n",
+            extra_files={
+                "tools/repo_search/tool.yml": (
+                    "\n".join(
+                        [
+                            "name: repo_search",
+                            "description: Search the checked-out repository.",
+                            "input_schema: input.schema.json",
+                            "runtime: typescript",
+                            "handler: handler.ts:main",
+                        ]
+                    )
+                    + "\n"
+                ).encode("utf-8"),
+                "tools/repo_search/input.schema.json": (
+                    b'{"type":"object","properties":{"query":{"type":"string"}}}'
+                ),
+                "tools/repo_search/handler.ts": (
+                    b"export async function main(input) { return input; }\n"
+                ),
+                "tools/py_lookup/tool.yml": (
+                    "\n".join(
+                        [
+                            "name: py_lookup",
+                            "description: Python lookup tool.",
+                            "input_schema: input.schema.json",
+                            "runtime: python",
+                            "handler: handler.py:main",
+                        ]
+                    )
+                    + "\n"
+                ).encode("utf-8"),
+                "tools/py_lookup/input.schema.json": (
+                    b'{"type":"object","properties":{"query":{"type":"string"}}}'
+                ),
+                "tools/py_lookup/handler.py": (b"def main(input):\n    return input\n"),
+                "tools/local_only/tool.yml": (
+                    "\n".join(
+                        [
+                            "name: local_only",
+                            "description: Client-side tool.",
+                            "input_schema: input.schema.json",
+                            "runtime: typescript",
+                            "handler: handler.ts:main",
+                        ]
+                    )
+                    + "\n"
+                ).encode("utf-8"),
+                "tools/local_only/input.schema.json": (
+                    b'{"type":"object","properties":{"query":{"type":"string"}}}'
+                ),
+                "tools/local_only/handler.ts": (
+                    b"export async function main(input) { return input; }\n"
+                ),
+            },
+        )
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+
+        resolver = OrganizationCredentialResolver(
+            _SessionFactoryShim(session),
+            cipher=InsecureTestCredentialCipher(),
+        )
+        builder = _CapturingPreparedRuntimeBuilder()
+        service = AgentPublishingService(
+            object_store=object_store,
+            organization_credential_resolver=resolver,
+            prepared_runtime_builder=builder,
+        )
+        manifest = AgentManifest.from_object(
+            {
+                "name": "support-agent",
+                "harness": "pi",
+                "instructions": {"system": "prompts/system.md"},
+                "runtime": {"dockerfile": "Dockerfile"},
+                "sandbox": {
+                    "provider": "e2b",
+                    "provider_api_key_secret": "E2B_API_KEY",
+                },
+                "built_in_tools": [],
+                "custom_tools": [
+                    {
+                        "name": "local_only",
+                        "source_name": "local_only",
+                        "source_path": "tools/local_only",
+                        "description": "Client-side tool.",
+                        "input_schema": "tools/local_only/input.schema.json",
+                        "runtime": "typescript",
+                        "handler": "tools/local_only/handler.ts:main",
+                        "execution_mode": "client",
+                    },
+                    {
+                        "name": "py_lookup",
+                        "source_name": "py_lookup",
+                        "source_path": "tools/py_lookup",
+                        "description": "Python lookup tool.",
+                        "input_schema": "tools/py_lookup/input.schema.json",
+                        "runtime": "python",
+                        "handler": "tools/py_lookup/handler.py:main",
+                        "execution_mode": "main",
+                    },
+                    {
+                        "name": "repo_search",
+                        "source_name": "repo_search",
+                        "source_path": "tools/repo_search",
+                        "description": "Search the checked-out repository.",
+                        "input_schema": "tools/repo_search/input.schema.json",
+                        "runtime": "typescript",
+                        "handler": "tools/repo_search/handler.ts:main",
+                        "execution_mode": "main",
+                    },
+                ],
+            }
+        )
+
+        await service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=snapshot.id,
+                manifest=manifest,
+            ),
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+        assert len(builder.requests) == 1
+        assert builder.requests[0].managed_tool_runtimes == ("python", "typescript")
     finally:
         await session.close()
         await engine.dispose()

@@ -68,6 +68,20 @@ The project root must also contain `Dockerfile`. Every `tools/<name>/` directory
 
 ## Custom tool manifest
 
+- declare built-in/default tools such as `sandbox.exec`
+- opt a discovered custom tool into platform-managed execution with `kind:
+  main` or `kind: ephemeral`
+
+Discovered custom tools that are not listed in the root manifest still exist and
+default to client-executed behavior.
+
+Each custom tool declares its own `runtime` in `tools/<name>/tool.yml`.
+Supported values are `typescript` and `python`.
+
+Managed TypeScript tools require the runtime image to provide `node` and
+`npm`. Agent Host installs its managed TypeScript runner during
+prepared-runtime build.
+
 Each `tools/<name>/tool.yml` declares its own runtime (`typescript` or `python`):
 
 ```yaml
