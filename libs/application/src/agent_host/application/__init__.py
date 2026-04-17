@@ -3,10 +3,6 @@
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
-    ExecutionBackendAccessError,
-    ExecutionBackendNotFoundError,
-    ExecutionBackendPlatformError,
-    ExecutionBackendValidationError,
     FileAccessError,
     FileNotFoundError,
     FileTooLargeError,
@@ -21,10 +17,11 @@ from .errors import (
     PreparedRuntimeBuildError,
     PreparedRuntimeBuildPlatformError,
     RuntimeEnvironmentResolutionError,
-    RuntimeImageBuildError,
-    RuntimeImageBuildPlatformError,
     SessionAccessError,
     SessionNotFoundError,
+    StorageBindingAccessError,
+    StorageBindingNotFoundError,
+    StorageBindingValidationError,
     SourceSnapshotFinalizeError,
     SourceSnapshotAccessError,
     SourceSnapshotInUseError,
@@ -36,10 +33,6 @@ from .credentials import (
     OrganizationCredentialService,
     StoredOrganizationCredential,
     normalize_environment_variable_name,
-)
-from .execution_backends import (
-    ExecutionBackendControlPlane,
-    ExecutionBackendService,
 )
 from .files import FileService
 from .inline_publishing import InlineAgentPublishingService
@@ -58,17 +51,12 @@ from .source_snapshots import (
     build_create_source_snapshot_request,
 )
 from .sessions import SessionService
+from .storage_bindings import StorageBindingService
 
 __all__ = [
     "AgentAccessError",
     "AgentNotFoundError",
     "AgentPublishingService",
-    "ExecutionBackendAccessError",
-    "ExecutionBackendControlPlane",
-    "ExecutionBackendNotFoundError",
-    "ExecutionBackendPlatformError",
-    "ExecutionBackendService",
-    "ExecutionBackendValidationError",
     "FileAccessError",
     "FileService",
     "FileNotFoundError",
@@ -92,12 +80,14 @@ __all__ = [
     "PreparedRuntimeBuildPlatformError",
     "OrganizationService",
     "RuntimeEnvironmentResolutionError",
-    "RuntimeImageBuildError",
-    "RuntimeImageBuildPlatformError",
     "SessionAccessError",
     "SessionExecutionService",
     "SessionNotFoundError",
     "SessionService",
+    "StorageBindingAccessError",
+    "StorageBindingNotFoundError",
+    "StorageBindingService",
+    "StorageBindingValidationError",
     "SESSION_WORKFLOW_NAME",
     "SESSION_WORKFLOW_SHUTDOWN_SIGNAL",
     "SESSION_WORKFLOW_STATE_QUERY",

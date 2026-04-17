@@ -3,28 +3,57 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.contracts import SessionResponse
+from agent_host.contracts import SessionResponseBody
 from agent_host.db import (
     Agent,
     Session,
+    StorageBinding,
     lookup_agent_for_principal,
     lookup_session_for_principal,
+    lookup_storage_binding_for_principal,
 )
-from agent_host.domain import MessageStatus, SessionStatus, generate_prefixed_id
+from agent_host.domain import (
+    MessageStatus,
+    SessionStatus,
+    StorageBindingProvider,
+    generate_prefixed_id,
+)
 
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
     SessionAccessError,
     SessionNotFoundError,
+    StorageBindingAccessError,
+    StorageBindingNotFoundError,
+    StorageBindingValidationError,
 )
+from .storage_bindings import validate_storage_binding_service_account_key_credential
+
+
+class _OrganizationCredentialResolver(Protocol):
+    async def resolve_one(
+        self,
+        organization_id: str,
+        name: str,
+        *,
+        touch_last_used: bool = True,
+    ): ...
 
 
 class SessionService:
     """Create and fetch durable session records."""
+
+    def __init__(
+        self,
+        *,
+        credential_resolver: _OrganizationCredentialResolver | None = None,
+    ) -> None:
+        self._credential_resolver = credential_resolver
 
     async def create_session(
         self,
@@ -32,7 +61,8 @@ class SessionService:
         agent_id: str,
         *,
         principal_id: str,
-    ) -> SessionResponse:
+        storage_binding_id: str | None = None,
+    ) -> SessionResponseBody:
         """Create a session pinned to the agent version active right now."""
         agent = await self.require_accessible_agent(
             session,
@@ -42,12 +72,21 @@ class SessionService:
         if agent.active_version_id is None:
             raise RuntimeError(f"Agent {agent.id!r} does not have an active version.")
 
+        storage_binding = await self._require_accessible_storage_binding(
+            session,
+            storage_binding_id=storage_binding_id,
+            principal_id=principal_id,
+        )
+
         created_at = datetime.now(tz=UTC)
         created = Session(
             id=generate_prefixed_id("sess"),
             organization_id=principal_id,
             agent_id=agent.id,
             version_id=agent.active_version_id,
+            storage_binding_id=(
+                None if storage_binding is None else storage_binding.id
+            ),
             status=SessionStatus.IDLE.value,
             last_message_id=None,
             last_message_status=None,
@@ -64,7 +103,7 @@ class SessionService:
         session_id: str,
         *,
         principal_id: str,
-    ) -> SessionResponse:
+    ) -> SessionResponseBody:
         """Return the canonical session record visible to the caller."""
         record = await self.require_accessible_session(
             session,
@@ -93,6 +132,49 @@ class SessionService:
             f"Organization {principal_id!r} cannot access agent {agent_id!r}."
         )
 
+    async def _require_accessible_storage_binding(
+        self,
+        session: AsyncSession,
+        *,
+        storage_binding_id: str | None,
+        principal_id: str,
+    ) -> StorageBinding | None:
+        if storage_binding_id is None:
+            return None
+
+        lookup = await lookup_storage_binding_for_principal(
+            session,
+            storage_binding_id=storage_binding_id,
+            principal_id=principal_id,
+        )
+        if lookup.record is not None:
+            binding = lookup.record
+            if binding.deleted_at is not None:
+                raise StorageBindingNotFoundError(
+                    f"Unknown storage binding {storage_binding_id!r}."
+                )
+            if binding.provider != StorageBindingProvider.GCS:
+                raise StorageBindingValidationError(
+                    f"Storage binding provider {binding.provider.value!r} is not supported yet."
+                )
+            if self._credential_resolver is None:
+                raise RuntimeError(
+                    "SessionService credential_resolver is not configured."
+                )
+            await validate_storage_binding_service_account_key_credential(
+                credential_resolver=self._credential_resolver,
+                organization_id=binding.organization_id,
+                credential_name=binding.service_account_key_credential_name,
+            )
+            return binding
+        if not lookup.exists:
+            raise StorageBindingNotFoundError(
+                f"Unknown storage binding {storage_binding_id!r}."
+            )
+        raise StorageBindingAccessError(
+            f"Organization {principal_id!r} cannot access storage binding {storage_binding_id!r}."
+        )
+
     async def require_accessible_session(
         self,
         session: AsyncSession,
@@ -114,7 +196,7 @@ class SessionService:
         )
 
     @staticmethod
-    def _build_response(record: Session) -> SessionResponse:
+    def _build_response(record: Session) -> SessionResponseBody:
         created_at = record.created_at
         if created_at.tzinfo is None:
             created_at = created_at.replace(tzinfo=UTC)
@@ -123,10 +205,11 @@ class SessionService:
         if record.last_message_status is not None:
             last_message_status = MessageStatus(record.last_message_status)
 
-        return SessionResponse(
+        return SessionResponseBody(
             id=record.id,
             agent_id=record.agent_id,
             version_id=record.version_id,
+            storage_binding_id=record.storage_binding_id,
             status=SessionStatus(record.status),
             last_message_id=record.last_message_id,
             last_message_status=last_message_status,

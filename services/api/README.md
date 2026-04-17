@@ -320,6 +320,12 @@ into the container so local code changes trigger reload.
 
 `compose.yml` is local-only. It is not part of the Cloud Run deploy path.
 
+Local Compose now assigns placeholder bucket names for source snapshots and
+files, but it still uses the in-memory object store backend. That means raw
+source snapshot upload URLs are process-local (`memory://...`) rather than
+externally reachable, so the full public publish flow still needs a real shared
+object store configuration.
+
 ### Local Postgres
 
 If API work needs the local database container, see

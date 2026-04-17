@@ -97,8 +97,18 @@ output "credentials_kms_key_name" {
 }
 
 output "runtime_service_account_email" {
-  description = "Runtime service account used by Cloud Run."
-  value       = google_service_account.runtime.email
+  description = "Worker runtime service account used by Cloud Run worker pools."
+  value       = google_service_account.worker.email
+}
+
+output "api_service_account_email" {
+  description = "API runtime service account used by the Cloud Run API service."
+  value       = google_service_account.api.email
+}
+
+output "worker_service_account_email" {
+  description = "Worker runtime service account used by the Cloud Run worker pools and db migration job."
+  value       = google_service_account.worker.email
 }
 
 output "secret_names" {

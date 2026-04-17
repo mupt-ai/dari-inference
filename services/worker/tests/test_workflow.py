@@ -3,12 +3,15 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from temporalio.common import RetryPolicy
 
 import app.workflow as workflow_module
 from agent_host.contracts import (
     ClaimedQueuedMessage,
+    PiCompactionResult,
     PiCompletedToolCall,
     PiNormalizedAssistantEvent,
+    PiPreparedCompactionRequest,
     PiPreparedProviderRequest,
     PiToolExecutionRequest,
     PiWorkflowKernelInitializeResult,
@@ -29,6 +32,7 @@ from app.activity_names import (
     PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
+    RUN_PI_COMPACTION_ACTIVITY_NAME,
     RUN_PI_PROVIDER_CALL_ACTIVITY_NAME,
     RUN_PI_TOOL_CALL_ACTIVITY_NAME,
     STEP_PI_WORKFLOW_STATE_ACTIVITY_NAME,
@@ -51,7 +55,6 @@ def _build_prepared(message_id: str) -> PreparedSessionExecution:
         version_id="ver_123",
         message_parts=[{"type": "text", "text": "Hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
-        execution_backend_id="execb_123",
     )
 
 
@@ -67,14 +70,29 @@ def _build_kernel_state() -> PiWorkflowKernelState:
     )
 
 
+def _assert_retry_policy(
+    actual: RetryPolicy,
+    expected: RetryPolicy,
+) -> None:
+    assert actual.initial_interval == expected.initial_interval
+    assert actual.backoff_coefficient == expected.backoff_coefficient
+    assert actual.maximum_interval == expected.maximum_interval
+    assert actual.maximum_attempts == expected.maximum_attempts
+    assert actual.non_retryable_error_types == expected.non_retryable_error_types
+
+
 @pytest.mark.asyncio
 async def test_session_workflow_returns_idle_timeout_when_no_signal_arrives() -> None:
     workflow_instance = workflow_module.SessionWorkflow()
     activity_names: list[str] = []
 
     async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
-        del args, kwargs
+        del args
         activity_names.append(name)
+        _assert_retry_policy(
+            kwargs["retry_policy"],
+            workflow_module.SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+        )
         return None
 
     with (
@@ -137,23 +155,51 @@ async def test_session_workflow_runs_provider_branch_on_pi_kernel_queue() -> Non
         nonlocal step_calls
         activity_names.append(name)
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.DB_ACTIVITY_RETRY_POLICY,
+            )
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.DB_ACTIVITY_RETRY_POLICY,
+            )
             return prepared
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             assert kwargs["args"] == [prepared]
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+            )
             return provisioned
         if name == INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME:
             assert kwargs["task_queue"] == "dari-pi-kernel-test"
             assert kwargs["args"] == [provisioned.as_kernel_initialize_request()]
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.PI_KERNEL_ACTIVITY_RETRY_POLICY,
+            )
             return initialized
         if name == PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME:
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.DB_ACTIVITY_RETRY_POLICY,
+            )
             return None
         if name == STEP_PI_WORKFLOW_STATE_ACTIVITY_NAME:
             step_calls += 1
             assert kwargs["task_queue"] == "dari-pi-kernel-test"
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.PI_KERNEL_ACTIVITY_RETRY_POLICY,
+            )
             return after_prepare if step_calls == 1 else completed
         if name == RUN_PI_PROVIDER_CALL_ACTIVITY_NAME:
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
+            )
             return (
                 PiNormalizedAssistantEvent(event_json={"type": "start"}),
                 PiNormalizedAssistantEvent(
@@ -162,8 +208,16 @@ async def test_session_workflow_runs_provider_branch_on_pi_kernel_queue() -> Non
             )
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             assert kwargs["args"][2] == completed.terminal_turn_result
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.DB_ACTIVITY_RETRY_POLICY,
+            )
             return message
         if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+            )
             return None
         raise AssertionError(f"Unexpected activity {name!r}")
 
@@ -272,19 +326,43 @@ async def test_session_workflow_retains_prepared_tool_calls_across_kernel_steps(
         nonlocal step_calls
         activity_names.append(name)
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.DB_ACTIVITY_RETRY_POLICY,
+            )
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.DB_ACTIVITY_RETRY_POLICY,
+            )
             return prepared
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             assert kwargs["args"] == [prepared]
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+            )
             return provisioned
         if name == INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME:
             assert kwargs["args"] == [provisioned.as_kernel_initialize_request()]
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.PI_KERNEL_ACTIVITY_RETRY_POLICY,
+            )
             return initialized
         if name == PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME:
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.DB_ACTIVITY_RETRY_POLICY,
+            )
             return None
         if name == STEP_PI_WORKFLOW_STATE_ACTIVITY_NAME:
             step_calls += 1
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.PI_KERNEL_ACTIVITY_RETRY_POLICY,
+            )
             if step_calls == 1:
                 return after_prepare
             if step_calls == 2:
@@ -292,6 +370,10 @@ async def test_session_workflow_retains_prepared_tool_calls_across_kernel_steps(
             return completed
         if name == RUN_PI_TOOL_CALL_ACTIVITY_NAME:
             assert kwargs["args"][0] == provisioned.as_tool_execution_context()
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
+            )
             tool_request = kwargs["args"][1]
             tool_calls.append(tool_request)
             return PiCompletedToolCall(
@@ -302,8 +384,16 @@ async def test_session_workflow_retains_prepared_tool_calls_across_kernel_steps(
                 is_error=False,
             )
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.DB_ACTIVITY_RETRY_POLICY,
+            )
             return message
         if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            _assert_retry_policy(
+                kwargs["retry_policy"],
+                workflow_module.SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+            )
             return None
         raise AssertionError(f"Unexpected activity {name!r}")
 
@@ -346,8 +436,12 @@ async def test_session_workflow_shutdown_signal_suspends_sandbox() -> None:
     activity_names: list[str] = []
 
     async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
-        del args, kwargs
+        del args
         activity_names.append(name)
+        _assert_retry_policy(
+            kwargs["retry_policy"],
+            workflow_module.SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+        )
         return None
 
     with (
@@ -364,3 +458,41 @@ async def test_session_workflow_shutdown_signal_suspends_sandbox() -> None:
 
     assert result == "shutdown"
     assert activity_names == [SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME]
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_complete_compaction_uses_single_attempt_retry() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    request = PiPreparedCompactionRequest(
+        model_json={
+            "id": "gpt-4.1-mini",
+            "api": "openai-responses",
+            "provider": "openai",
+        },
+        context_json={"messages": []},
+        options_json={"reasoning": "low"},
+    )
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        del args
+        assert name == RUN_PI_COMPACTION_ACTIVITY_NAME
+        _assert_retry_policy(
+            kwargs["retry_policy"],
+            workflow_module.SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
+        )
+        return PiCompactionResult(result_json={"summary": "compact"})
+
+    with patch.object(
+        workflow_module.workflow,
+        "execute_activity",
+        AsyncMock(side_effect=execute_activity),
+    ):
+        result = await workflow_instance._complete_compaction(
+            session_id="sess_123",
+            request=request,
+        )
+
+    assert result == {
+        "type": "complete_compaction",
+        "result": {"summary": "compact"},
+    }

@@ -29,7 +29,8 @@ locals {
   worker_health_port               = 8080
   db_migration_job_name            = "agent-host-db-migrate"
   artifact_registry_repo_id        = "agent-host"
-  runtime_service_account_id       = "agent-host-runtime"
+  api_service_account_id           = "agent-host-api"
+  worker_service_account_id        = "agent-host-worker"
   image_builder_service_account_id = "agent-host-image-builder"
   image_puller_service_account_id  = "agent-host-image-puller"
   cloud_sql_instance_name          = "agent-host-postgres"
@@ -188,10 +189,19 @@ resource "random_password" "database_password" {
   special = false
 }
 
-resource "google_service_account" "runtime" {
-  account_id   = local.runtime_service_account_id
-  display_name = "Agent Host runtime (${var.environment})"
-  description  = "Runtime identity used by the Cloud Run API service and worker pools."
+resource "google_service_account" "api" {
+  account_id   = local.api_service_account_id
+  display_name = "Agent Host API (${var.environment})"
+  description  = "Runtime identity used by the Cloud Run API service."
+  project      = var.project_id
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_service_account" "worker" {
+  account_id   = local.worker_service_account_id
+  display_name = "Agent Host worker (${var.environment})"
+  description  = "Runtime identity used by the Cloud Run worker pools and db migration job."
   project      = var.project_id
 
   depends_on = [google_project_service.required]
@@ -215,10 +225,16 @@ resource "google_service_account" "image_puller" {
   depends_on = [google_project_service.required]
 }
 
-resource "google_storage_bucket_iam_member" "runtime_bucket_access" {
+resource "google_storage_bucket_iam_member" "api_bucket_access" {
   bucket = google_storage_bucket.app_data.name
   role   = "roles/storage.objectAdmin"
-  member = "serviceAccount:${google_service_account.runtime.email}"
+  member = "serviceAccount:${google_service_account.api.email}"
+}
+
+resource "google_storage_bucket_iam_member" "worker_bucket_access" {
+  bucket = google_storage_bucket.app_data.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.worker.email}"
 }
 
 resource "google_storage_bucket_iam_member" "image_builder_bucket_access" {
@@ -227,16 +243,22 @@ resource "google_storage_bucket_iam_member" "image_builder_bucket_access" {
   member = "serviceAccount:${google_service_account.image_builder.email}"
 }
 
-resource "google_project_iam_member" "runtime_cloudsql_client" {
+resource "google_project_iam_member" "api_cloudsql_client" {
   project = var.project_id
   role    = "roles/cloudsql.client"
-  member  = "serviceAccount:${google_service_account.runtime.email}"
+  member  = "serviceAccount:${google_service_account.api.email}"
 }
 
-resource "google_project_iam_member" "runtime_cloudbuild_editor" {
+resource "google_project_iam_member" "worker_cloudsql_client" {
+  project = var.project_id
+  role    = "roles/cloudsql.client"
+  member  = "serviceAccount:${google_service_account.worker.email}"
+}
+
+resource "google_project_iam_member" "api_cloudbuild_editor" {
   project = var.project_id
   role    = "roles/cloudbuild.builds.editor"
-  member  = "serviceAccount:${google_service_account.runtime.email}"
+  member  = "serviceAccount:${google_service_account.api.email}"
 }
 
 resource "google_project_iam_member" "image_builder_artifact_registry_writer" {
@@ -245,12 +267,12 @@ resource "google_project_iam_member" "image_builder_artifact_registry_writer" {
   member  = "serviceAccount:${google_service_account.image_builder.email}"
 }
 
-resource "google_artifact_registry_repository_iam_member" "runtime_artifact_registry_repo_admin" {
+resource "google_artifact_registry_repository_iam_member" "api_artifact_registry_repo_admin" {
   project    = var.project_id
   location   = google_artifact_registry_repository.main.location
   repository = google_artifact_registry_repository.main.repository_id
   role       = "roles/artifactregistry.repoAdmin"
-  member     = "serviceAccount:${google_service_account.runtime.email}"
+  member     = "serviceAccount:${google_service_account.api.email}"
 }
 
 resource "google_project_iam_member" "image_puller_artifact_registry_reader" {
@@ -265,16 +287,16 @@ resource "google_project_iam_member" "image_builder_log_writer" {
   member  = "serviceAccount:${google_service_account.image_builder.email}"
 }
 
-resource "google_service_account_iam_member" "runtime_self_token_creator" {
-  service_account_id = google_service_account.runtime.name
+resource "google_service_account_iam_member" "api_self_token_creator" {
+  service_account_id = google_service_account.api.name
   role               = "roles/iam.serviceAccountTokenCreator"
-  member             = "serviceAccount:${google_service_account.runtime.email}"
+  member             = "serviceAccount:${google_service_account.api.email}"
 }
 
-resource "google_service_account_iam_member" "runtime_act_as_image_builder" {
+resource "google_service_account_iam_member" "api_act_as_image_builder" {
   service_account_id = google_service_account.image_builder.name
   role               = "roles/iam.serviceAccountUser"
-  member             = "serviceAccount:${google_service_account.runtime.email}"
+  member             = "serviceAccount:${google_service_account.api.email}"
 }
 
 resource "google_service_account_iam_member" "cloudbuild_service_agent_act_as_image_builder" {
@@ -289,20 +311,36 @@ resource "google_service_account_iam_member" "cloudbuild_service_agent_token_cre
   member             = "serviceAccount:service-${data.google_project.current.number}@gcp-sa-cloudbuild.iam.gserviceaccount.com"
 }
 
-resource "google_secret_manager_secret_iam_member" "runtime_secret_access" {
+resource "google_secret_manager_secret_iam_member" "api_secret_access" {
   for_each = google_secret_manager_secret.runtime
 
   project   = var.project_id
   secret_id = each.value.secret_id
   role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.runtime.email}"
+  member    = "serviceAccount:${google_service_account.api.email}"
 }
 
-resource "google_secret_manager_secret_iam_member" "runtime_database_password_access" {
+resource "google_secret_manager_secret_iam_member" "worker_secret_access" {
+  for_each = google_secret_manager_secret.runtime
+
+  project   = var.project_id
+  secret_id = each.value.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.worker.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "api_database_password_access" {
   project   = var.project_id
   secret_id = google_secret_manager_secret.database_password.secret_id
   role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.runtime.email}"
+  member    = "serviceAccount:${google_service_account.api.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "worker_database_password_access" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.database_password.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.worker.email}"
 }
 
 resource "google_kms_key_ring" "credentials" {
@@ -321,10 +359,16 @@ resource "google_kms_crypto_key" "credentials" {
   purpose = "ENCRYPT_DECRYPT"
 }
 
-resource "google_kms_crypto_key_iam_member" "runtime_credentials_access" {
+resource "google_kms_crypto_key_iam_member" "api_credentials_access" {
   crypto_key_id = google_kms_crypto_key.credentials.id
   role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
-  member        = "serviceAccount:${google_service_account.runtime.email}"
+  member        = "serviceAccount:${google_service_account.api.email}"
+}
+
+resource "google_kms_crypto_key_iam_member" "worker_credentials_access" {
+  crypto_key_id = google_kms_crypto_key.credentials.id
+  role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
+  member        = "serviceAccount:${google_service_account.worker.email}"
 }
 
 resource "google_sql_database_instance" "postgres" {
@@ -411,7 +455,7 @@ resource "google_cloud_run_v2_service" "api" {
   }
 
   template {
-    service_account = google_service_account.runtime.email
+    service_account = google_service_account.api.email
     timeout         = "1800s"
 
     scaling {
@@ -589,21 +633,21 @@ resource "google_cloud_run_v2_service" "api" {
     google_project_iam_member.image_builder_artifact_registry_writer,
     google_project_iam_member.image_puller_artifact_registry_reader,
     google_project_iam_member.image_builder_log_writer,
-    google_artifact_registry_repository_iam_member.runtime_artifact_registry_repo_admin,
-    google_project_iam_member.runtime_cloudbuild_editor,
-    google_project_iam_member.runtime_cloudsql_client,
+    google_artifact_registry_repository_iam_member.api_artifact_registry_repo_admin,
+    google_project_iam_member.api_cloudbuild_editor,
+    google_project_iam_member.api_cloudsql_client,
     google_service_account_iam_member.cloudbuild_service_agent_act_as_image_builder,
     google_service_account_iam_member.cloudbuild_service_agent_token_creator_image_builder,
-    google_kms_crypto_key_iam_member.runtime_credentials_access,
-    google_service_account_iam_member.runtime_act_as_image_builder,
+    google_kms_crypto_key_iam_member.api_credentials_access,
+    google_service_account_iam_member.api_act_as_image_builder,
     google_secret_manager_secret_version.e2b_api_key,
     google_secret_manager_secret_version.prepared_runtime_registry_service_account_json,
     google_secret_manager_secret_version.temporal_api_key,
-    google_secret_manager_secret_iam_member.runtime_database_password_access,
-    google_secret_manager_secret_iam_member.runtime_secret_access,
+    google_secret_manager_secret_iam_member.api_database_password_access,
+    google_secret_manager_secret_iam_member.api_secret_access,
     google_secret_manager_secret_version.database_password,
     google_storage_bucket_iam_member.image_builder_bucket_access,
-    google_storage_bucket_iam_member.runtime_bucket_access,
+    google_storage_bucket_iam_member.api_bucket_access,
   ]
 }
 
@@ -626,7 +670,7 @@ resource "google_cloud_run_v2_worker_pool" "pi_worker" {
   }
 
   template {
-    service_account = google_service_account.runtime.email
+    service_account = google_service_account.worker.email
 
     vpc_access {
       egress = "PRIVATE_RANGES_ONLY"
@@ -697,8 +741,8 @@ resource "google_cloud_run_v2_worker_pool" "pi_worker" {
   depends_on = [
     google_artifact_registry_repository.main,
     google_secret_manager_secret_version.temporal_api_key,
-    google_secret_manager_secret_iam_member.runtime_secret_access,
-    google_storage_bucket_iam_member.runtime_bucket_access,
+    google_secret_manager_secret_iam_member.worker_secret_access,
+    google_storage_bucket_iam_member.worker_bucket_access,
   ]
 }
 
@@ -721,7 +765,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
   }
 
   template {
-    service_account = google_service_account.runtime.email
+    service_account = google_service_account.worker.email
 
     vpc_access {
       egress = "PRIVATE_RANGES_ONLY"
@@ -842,14 +886,14 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
 
   depends_on = [
     google_artifact_registry_repository.main,
-    google_project_iam_member.runtime_cloudsql_client,
-    google_kms_crypto_key_iam_member.runtime_credentials_access,
+    google_project_iam_member.worker_cloudsql_client,
+    google_kms_crypto_key_iam_member.worker_credentials_access,
     google_secret_manager_secret_version.e2b_api_key,
     google_secret_manager_secret_version.temporal_api_key,
-    google_secret_manager_secret_iam_member.runtime_database_password_access,
-    google_secret_manager_secret_iam_member.runtime_secret_access,
+    google_secret_manager_secret_iam_member.worker_database_password_access,
+    google_secret_manager_secret_iam_member.worker_secret_access,
     google_secret_manager_secret_version.database_password,
-    google_storage_bucket_iam_member.runtime_bucket_access,
+    google_storage_bucket_iam_member.worker_bucket_access,
   ]
 }
 
@@ -861,7 +905,7 @@ resource "google_cloud_run_v2_job" "db_migrate" {
 
   template {
     template {
-      service_account = google_service_account.runtime.email
+      service_account = google_service_account.worker.email
       timeout         = "600s"
       max_retries     = 0
 
@@ -911,8 +955,8 @@ resource "google_cloud_run_v2_job" "db_migrate" {
 
   depends_on = [
     google_artifact_registry_repository.main,
-    google_project_iam_member.runtime_cloudsql_client,
-    google_secret_manager_secret_iam_member.runtime_database_password_access,
+    google_project_iam_member.worker_cloudsql_client,
+    google_secret_manager_secret_iam_member.worker_database_password_access,
     google_secret_manager_secret_version.database_password,
   ]
 }

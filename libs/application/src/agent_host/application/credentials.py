@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-import hashlib
 from typing import Protocol
 
 from sqlalchemy import select
@@ -18,19 +17,12 @@ from agent_host.contracts import (
 from agent_host.contracts.environment_variables import (
     normalize_environment_variable_name as _normalize_environment_variable_name,
 )
-from agent_host.db import (
-    Organization,
-    OrganizationCredential,
-    OrganizationMembership,
-)
-from agent_host.domain import OrganizationRole, generate_prefixed_id
+from agent_host.db import OrganizationCredential
+from agent_host.domain import generate_prefixed_id
 
-from .errors import (
-    OrganizationAccessError,
-    OrganizationCredentialNotFoundError,
-    OrganizationNotFoundError,
-    OrganizationPermissionError,
-)
+from ._utils import _normalize_utc, _value_fingerprint
+from .errors import OrganizationCredentialNotFoundError
+from .organizations import _require_admin_membership
 
 
 class CredentialCipher(Protocol):
@@ -69,7 +61,7 @@ class OrganizationCredentialService:
         user_id: str,
     ) -> list[OrganizationCredentialSummary]:
         """List non-deleted credentials for one accessible organization."""
-        await self._require_admin_membership(
+        await _require_admin_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
@@ -96,7 +88,7 @@ class OrganizationCredentialService:
         user_id: str,
     ) -> UpsertOrganizationCredentialResult:
         """Create or update one encrypted organization credential."""
-        await self._require_admin_membership(
+        await _require_admin_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
@@ -154,7 +146,7 @@ class OrganizationCredentialService:
         user_id: str,
     ) -> OrganizationCredentialSummary:
         """Soft-delete one organization credential."""
-        await self._require_admin_membership(
+        await _require_admin_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
@@ -171,33 +163,6 @@ class OrganizationCredentialService:
             record.updated_by_user_id = user_id
             await session.commit()
         return self._build_summary(record)
-
-    @staticmethod
-    async def _require_admin_membership(
-        session: AsyncSession,
-        *,
-        organization_id: str,
-        user_id: str,
-    ) -> OrganizationMembership:
-        organization = await session.get(Organization, organization_id)
-        if organization is None:
-            raise OrganizationNotFoundError(
-                f"Unknown organization {organization_id!r}."
-            )
-
-        membership = await session.get(
-            OrganizationMembership,
-            {"organization_id": organization_id, "user_id": user_id},
-        )
-        if membership is None:
-            raise OrganizationAccessError(
-                f"User {user_id!r} cannot access organization {organization_id!r}."
-            )
-        if membership.role not in {OrganizationRole.OWNER, OrganizationRole.ADMIN}:
-            raise OrganizationPermissionError(
-                f"User {user_id!r} cannot manage organization {organization_id!r}."
-            )
-        return membership
 
     async def _get_credential(
         self,
@@ -242,15 +207,3 @@ def normalize_environment_variable_name(value: str) -> str:
         empty_error="Credential name must be non-empty.",
         invalid_error="Credential name must match ^[A-Z_][A-Z0-9_]*$.",
     )
-
-
-def _normalize_utc(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        return value.replace(tzinfo=UTC)
-    return value
-
-
-def _value_fingerprint(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()

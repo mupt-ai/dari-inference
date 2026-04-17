@@ -12,7 +12,38 @@ CLAIM_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PREPARE_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PI_ACTIVITY_TIMEOUT = timedelta(minutes=30)
 PERSIST_ACTIVITY_TIMEOUT = timedelta(seconds=30)
-PI_INITIALIZE_ACTIVITY_RETRY_POLICY = RetryPolicy(maximum_attempts=1)
+DB_ACTIVITY_RETRY_POLICY = RetryPolicy(
+    initial_interval=timedelta(seconds=1),
+    backoff_coefficient=2.0,
+    maximum_interval=timedelta(seconds=10),
+    maximum_attempts=5,
+)
+SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY = RetryPolicy(
+    initial_interval=timedelta(seconds=2),
+    backoff_coefficient=2.0,
+    maximum_interval=timedelta(seconds=30),
+    maximum_attempts=3,
+)
+PI_KERNEL_ACTIVITY_RETRY_POLICY = RetryPolicy(
+    initial_interval=timedelta(seconds=2),
+    backoff_coefficient=2.0,
+    maximum_interval=timedelta(seconds=30),
+    maximum_attempts=3,
+)
+# Provider requests, compaction calls, and tool execution can create duplicate
+# external side effects or duplicate costs if Temporal retries them automatically.
+SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY = RetryPolicy(maximum_attempts=1)
+
+_DIRECT_COMMAND_ACTIONS = frozenset(
+    {
+        "prepare_prompt",
+        "run_assistant_turn",
+        "prepare_tool_calls",
+        "finalize_turn",
+        "run_post_turn_effects",
+        "prepare_compaction",
+    }
+)
 
 with workflow.unsafe.imports_passed_through():
     from agent_host.application import (
@@ -151,6 +182,7 @@ class SessionWorkflow:
                 self._session_id,
                 result_type=ClaimedQueuedMessage,
                 start_to_close_timeout=CLAIM_ACTIVITY_TIMEOUT,
+                retry_policy=DB_ACTIVITY_RETRY_POLICY,
             )
             if message is None:
                 return
@@ -164,6 +196,7 @@ class SessionWorkflow:
                 COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
                 args=[message.session_id, message.message_id, result],
                 start_to_close_timeout=CLAIM_ACTIVITY_TIMEOUT,
+                retry_policy=DB_ACTIVITY_RETRY_POLICY,
             )
             self._processed_message_count += 1
             self._current_message_id = None
@@ -182,12 +215,14 @@ class SessionWorkflow:
                 args=[session_id, message_id],
                 result_type=PreparedSessionExecution,
                 start_to_close_timeout=PREPARE_ACTIVITY_TIMEOUT,
+                retry_policy=DB_ACTIVITY_RETRY_POLICY,
             )
             prepared = await workflow.execute_activity(
                 PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
                 args=[prepared],
                 result_type=PreparedSessionExecution,
                 start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
             )
             initialized = await workflow.execute_activity(
                 INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME,
@@ -195,7 +230,7 @@ class SessionWorkflow:
                 result_type=PiWorkflowKernelInitializeResult,
                 task_queue=self._pi_kernel_task_queue,
                 start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
-                retry_policy=PI_INITIALIZE_ACTIVITY_RETRY_POLICY,
+                retry_policy=PI_KERNEL_ACTIVITY_RETRY_POLICY,
             )
             kernel_state = initialized.state
             next_command = initialized.next_command_json
@@ -217,6 +252,7 @@ class SessionWorkflow:
                     result_type=PiWorkflowKernelStepResult,
                     task_queue=self._pi_kernel_task_queue,
                     start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                    retry_policy=PI_KERNEL_ACTIVITY_RETRY_POLICY,
                 )
                 kernel_state = step_result.state
                 if step_result.tool_execution_requests:
@@ -232,19 +268,12 @@ class SessionWorkflow:
                     events=step_result.events,
                 )
 
-                match step_result.next_action:
-                    case "prepare_prompt":
-                        next_command = {"type": "prepare_prompt"}
-                    case "run_assistant_turn":
-                        next_command = {"type": "run_assistant_turn"}
-                    case "prepare_tool_calls":
-                        next_command = {"type": "prepare_tool_calls"}
-                    case "finalize_turn":
-                        next_command = {"type": "finalize_turn"}
-                    case "run_post_turn_effects":
-                        next_command = {"type": "run_post_turn_effects"}
-                    case "prepare_compaction":
-                        next_command = {"type": "prepare_compaction"}
+                next_action = step_result.next_action
+                if next_action in _DIRECT_COMMAND_ACTIONS:
+                    next_command = {"type": next_action}
+                    continue
+
+                match next_action:
                     case "complete_provider_response":
                         next_command = await self._complete_provider_response(
                             session_id=session_id,
@@ -271,7 +300,7 @@ class SessionWorkflow:
                         return step_result.terminal_turn_result
                     case _:
                         raise RuntimeError(
-                            f"Unsupported PI workflow next action {step_result.next_action!r}."
+                            f"Unsupported PI workflow next action {next_action!r}."
                         )
         except Exception as exc:
             await self._suspend_session_sandbox_if_present()
@@ -292,6 +321,7 @@ class SessionWorkflow:
             PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
             args=[session_id, message_id, snapshot_ref, events],
             start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+            retry_policy=DB_ACTIVITY_RETRY_POLICY,
         )
 
     async def _complete_provider_response(
@@ -309,6 +339,7 @@ class SessionWorkflow:
             args=[session_id, request],
             result_type=tuple[PiNormalizedAssistantEvent, ...],
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+            retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
         )
         return {
             "type": "complete_provider_response",
@@ -330,6 +361,7 @@ class SessionWorkflow:
             args=[prepared.as_tool_execution_context(), requests[0]],
             result_type=PiCompletedToolCall,
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+            retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
         )
         return (
             {
@@ -356,6 +388,7 @@ class SessionWorkflow:
             args=[session_id, request],
             result_type=PiCompactionResult,
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+            retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
         )
         return {
             "type": "complete_compaction",
@@ -370,6 +403,7 @@ class SessionWorkflow:
                 SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
                 self._session_id,
                 start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+                retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
             )
         except Exception:
             return

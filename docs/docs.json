@@ -26,35 +26,29 @@
             ]
           },
           {
-            "group": "Core Concepts",
+            "group": "CLI",
             "pages": [
-              "concepts/architecture",
-              "concepts/agents",
-              "concepts/sessions",
-              "concepts/messages",
-              "concepts/filesystem"
+              "cli"
             ]
           },
           {
-            "group": "Architecture",
+            "group": "Publishing",
             "pages": [
-              "concepts/deployment-models"
-            ]
-          },
-          {
-            "group": "Managed Deployment",
-            "pages": [
-              "manifest",
               "agents",
+              "manifest",
               "ci-publishing"
             ]
           },
           {
             "group": "Storage",
             "pages": [
-              "connect-storage",
-              "connect-storage-gcp",
-              "connect-storage-s3"
+              "connect-storage"
+            ]
+          },
+          {
+            "group": "Concepts",
+            "pages": [
+              "concepts/filesystem"
             ]
           }
         ]
@@ -73,6 +67,14 @@
             "pages": [
               "api-reference/endpoint/create-agent",
               "api-reference/endpoint/publish-agent-version"
+            ]
+          },
+          {
+            "group": "Source Snapshots",
+            "pages": [
+              "api-reference/endpoint/create-source-snapshot",
+              "api-reference/endpoint/finalize-source-snapshot",
+              "api-reference/endpoint/delete-source-snapshot"
             ]
           },
           {

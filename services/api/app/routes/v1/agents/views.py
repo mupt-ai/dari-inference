@@ -10,23 +10,21 @@ from agent_host.application import (
     AgentNotFoundError,
     AgentPublishingService,
     ManifestValidationError,
-    ExecutionBackendAccessError,
-    ExecutionBackendNotFoundError,
-    ExecutionBackendPlatformError,
-    ExecutionBackendValidationError,
-    RuntimeImageBuildError,
-    RuntimeImageBuildPlatformError,
     PreparedRuntimeBuildError,
     PreparedRuntimeBuildPlatformError,
     SourceSnapshotAccessError,
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
     SessionService,
+    StorageBindingAccessError,
+    StorageBindingNotFoundError,
+    StorageBindingValidationError,
 )
 from agent_host.contracts import (
     CreateAgentPayload,
     CreateAgentRequest,
     CreateAgentResponseBody,
+    CreateSessionPayload,
     PublishAgentVersionPayload,
     PublishAgentVersionRequest,
     PublishAgentVersionResponseBody,
@@ -41,7 +39,6 @@ from app.dependencies import (
     get_session_service,
 )
 from app.routes.v1.agents.translation import build_agent_manifest, resolve_agent_name
-from app.routes.v1.sessions.translation import build_session_response
 
 router = APIRouter(prefix="/agents", tags=["agents"])
 
@@ -69,7 +66,6 @@ async def create_agent(
                 manifest=manifest,
                 source_snapshot_id=payload.source_snapshot_id,
                 runtime_metadata=payload.runtime_metadata,
-                execution_backend_id=payload.execution_backend_id,
             ),
             principal_id=principal_id,
             api_key_id=api_key_id,
@@ -80,18 +76,6 @@ async def create_agent(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except SourceSnapshotNotReadyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ExecutionBackendNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ExecutionBackendAccessError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ExecutionBackendPlatformError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except ExecutionBackendValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeImageBuildError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except RuntimeImageBuildPlatformError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except PreparedRuntimeBuildError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except PreparedRuntimeBuildPlatformError as exc:
@@ -132,7 +116,6 @@ async def publish_agent_version(
                 source_snapshot_id=payload.source_snapshot_id,
                 manifest=manifest,
                 runtime_metadata=payload.runtime_metadata,
-                execution_backend_id=payload.execution_backend_id,
             ),
             principal_id=principal_id,
             api_key_id=api_key_id,
@@ -147,18 +130,6 @@ async def publish_agent_version(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except SourceSnapshotNotReadyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ExecutionBackendNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ExecutionBackendAccessError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ExecutionBackendPlatformError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except ExecutionBackendValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeImageBuildError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except RuntimeImageBuildPlatformError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except PreparedRuntimeBuildError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except PreparedRuntimeBuildPlatformError as exc:
@@ -180,6 +151,7 @@ async def publish_agent_version(
 )
 async def create_session(
     agent_id: str,
+    payload: CreateSessionPayload | None = None,
     principal_id: str = Depends(get_principal_id),
     session: AsyncSession = Depends(get_db_session),
     session_service: SessionService = Depends(get_session_service),
@@ -190,13 +162,22 @@ async def create_session(
             session=session,
             agent_id=agent_id,
             principal_id=principal_id,
+            storage_binding_id=(
+                None if payload is None else payload.storage_binding_id
+            ),
         )
     except AgentNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except StorageBindingNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except StorageBindingAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except StorageBindingValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    return build_session_response(created)
+    return created
 
 
 def _build_agent_url(request: Request, agent_id: str) -> str:

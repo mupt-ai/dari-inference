@@ -44,7 +44,10 @@ def _find_first_image(value: Any) -> str | None:
 
 def main() -> int:
     if len(sys.argv) != 2:
-        print("usage: export_terraform_runtime_images.py <terraform-show-json>", file=sys.stderr)
+        print(
+            "usage: export_terraform_runtime_images.py <terraform-show-json>",
+            file=sys.stderr,
+        )
         return 2
 
     show_path = Path(sys.argv[1])

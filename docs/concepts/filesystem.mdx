@@ -1,44 +1,17 @@
 ---
 title: "Filesystem"
-description: "How the session workspace and uploads fit into Dari's execution model."
+description: "How files and the session workspace work."
 icon: "folder"
 ---
 
-## Mental model
+File state is tied to the session. There is no separate artifact system.
 
-Think of the session workspace as the durable file surface for a conversation or task.
+## Flow
 
-Clients can:
-
-- Upload reusable assets before sending a message
-- Let execution read and write session-scoped files over time
-- Inspect file-related results through the surrounding session and message lifecycle
-
-## Why the model is session-first
-
-The platform keeps the file contract simple by tying file state to the session:
-
-- uploaded file references
-- session-scoped workspace behavior
-- file metadata when relevant
-
-instead of a separate artifact system.
-
-## Typical flow
-
-1. Upload a file with `POST /v1/files`
-2. Reference it from a message part by `file_id`
-3. Let the runtime read or create workspace files
-4. Follow the surrounding session or message state as execution completes
+1. Upload a file with `POST /v1/files`.
+2. Reference it from a message part by `file_id`.
+3. The runtime reads and writes session-scoped workspace files over the session's lifetime.
 
 ## Bucket-backed workspaces
 
-When enabled, Dari can mount a customer-approved GCS or S3 session prefix into a scoped subtree of the session workspace.
-
-Read [Storage Overview](/connect-storage) for the production access model and cloud setup steps.
-
-## File changes
-
-File writes are reflected in the session workspace over the lifetime of the
-session. Clients should treat the surrounding session and message state as the
-public control-plane view rather than relying on per-message file diffs.
+Dari can optionally mount a customer-approved GCS prefix into `/workspace/customer` for sessions that reference a storage binding. See [Connect Storage](/connect-storage).

@@ -31,11 +31,14 @@ Today, this is the first control-plane step in the managed Pi deployment path.
 </ParamField>
 
 <ParamField body="source_snapshot_id" type="string" required>
-  Ready uploaded source snapshot to publish from.
+  Ready uploaded source snapshot to publish from. See
+  [Reserve Source Snapshot Upload](/api-reference/endpoint/create-source-snapshot)
+  and
+  [Finalize Source Snapshot](/api-reference/endpoint/finalize-source-snapshot).
 </ParamField>
 
-<ParamField body="execution_backend_id" type="string" required>
-  Execution backend to pin for the published version.
+<ParamField body="runtime_metadata" type="object">
+  Optional runtime metadata to attach to the published version.
 </ParamField>
 
 ## Response Fields
@@ -68,7 +71,6 @@ curl -X POST https://api.dari.dev/v1/agents \
   -d '{
     "name": "support-agent",
     "source_snapshot_id": "src_456",
-    "execution_backend_id": "execb_123",
     "manifest": {
       "name": "support-agent",
       "harness": "pi",
@@ -78,10 +80,14 @@ curl -X POST https://api.dari.dev/v1/agents \
       "runtime": {
         "dockerfile": "Dockerfile"
       },
+      "sandbox": {
+        "provider": "e2b",
+        "provider_api_key_secret": "E2B_API_KEY"
+      },
       "llm": {
-        "model": "gpt-5.4",
-        "base_url": "https://api.openai.com/v1",
-        "api_key_secret": "OPENAI_API_KEY"
+        "model": "anthropic/claude-sonnet-4.6",
+        "base_url": "https://openrouter.ai/api/v1",
+        "api_key_secret": "OPENROUTER_API_KEY"
       },
       "built_in_tools": [],
       "custom_tools": [

@@ -153,6 +153,9 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
   -H "Content-Type: application/json"
 ```
 
+If you want a bucket-backed workspace mounted into `/workspace/customer`, create
+the session with a `storage_binding_id`.
+
 Upload a file:
 
 ```bash
@@ -222,8 +225,12 @@ Dari manages runtime concerns that normally require extra infrastructure:
 - Logs are attached to session activity for inspection and debugging
 - The harness executes against a session workspace in the sandbox environment
 - Files written by the runtime can remain attached to the session lifecycle over time
-- Optional bucket-backed workspace mounts can expose a customer-approved GCS or S3 session prefix inside the session workspace
+- Optional bucket-backed workspace mounts can expose a customer-approved GCS session prefix inside the session workspace today. S3 is not available yet.
 - Custom tool retry policy is declared in `tools/<name>/tool.yml` and applied by the platform
+
+For GCS on E2B, Dari stores a customer-managed GCP service account JSON key as
+an org credential, references it from a storage binding, and mounts the derived
+session prefix with `gcsfuse`.
 
 Declare secret names in `dari.yml` and upload their values separately through
 the CLI or management API. The manifest never carries secret values.
