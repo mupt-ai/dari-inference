@@ -132,9 +132,9 @@ default to client-executed behavior.
 Each custom tool declares its own `runtime` in `tools/<name>/tool.yml`.
 Supported values are `typescript` and `python`.
 
-Managed custom tools with `kind: main` and `runtime: typescript` receive
-platform-installed pinned `tsx@4.20.6` in the prepared E2B runtime. This is a
-build-time install, not a per-sandbox startup install.
+Managed TypeScript tools require the runtime image to provide `node` and
+`npm`. Agent Host installs its managed TypeScript runner during
+prepared-runtime build.
 
 Example custom tool manifest:
 

@@ -89,8 +89,9 @@ live under `tools/<name>/tool.yml`, and the repo root must also contain
 Set `harness: pi` in `dari.yml`. Each custom tool can then declare
 `runtime: typescript` or `runtime: python` in its own `tool.yml`.
 
-Managed TypeScript tools that run with `kind: main` get pinned
-`tsx@4.20.6` added during prepared-runtime build time.
+Managed TypeScript tools require the runtime image to provide `node` and
+`npm`. Agent Host installs its managed TypeScript runner during
+prepared-runtime build.
 
 Use `llm` for model selection and any OpenAI-compatible base URL. The named
 `api_key_secret` must match a stored org credential.
