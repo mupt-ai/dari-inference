@@ -27,12 +27,14 @@ export const ManagedCustomToolSchema = z.object({
 	description: z.string().min(1),
 	input_schema_json: z.record(z.unknown()),
 });
+export type ManagedCustomTool = z.infer<typeof ManagedCustomToolSchema>;
 
 export const LlmConfigSchema = z.object({
 	model: z.string().min(1),
 	base_url: z.string().min(1),
 	api_key_secret: z.string().min(1),
 });
+export type LlmConfig = z.infer<typeof LlmConfigSchema>;
 
 const AttachmentBaseFields = {
 	file_id: z.string().min(1),
@@ -75,6 +77,7 @@ export const ManifestSkillSchema = z
 		skill_file: z.string().refine(isValidSkillFilePath, SKILL_FILE_ERROR),
 	})
 	.passthrough();
+export type ManifestSkill = z.infer<typeof ManifestSkillSchema>;
 
 export const ManifestSchema = z
 	.object({
@@ -82,14 +85,45 @@ export const ManifestSchema = z
 	})
 	.passthrough();
 
+const ResourceFileSchema = z.object({
+	path: z.string().optional(),
+	content: z.string().optional(),
+});
+
+const ManagedResourcesSchema = z
+	.object({
+		system_prompt: z.string().optional(),
+		tool_profile: z
+			.object({
+				builtin_tools: z.array(z.string()).optional(),
+			})
+			.optional(),
+		files: z.array(ResourceFileSchema).optional(),
+	})
+	.passthrough();
+
+const AgentHostMetadataSchema = z
+	.object({
+		execution_backend: z.string().optional(),
+		managed_resources: ManagedResourcesSchema.optional(),
+	})
+	.passthrough();
+
+export const RuntimeMetadataSchema = z
+	.object({
+		agent_host: AgentHostMetadataSchema.optional(),
+	})
+	.passthrough();
+export type RuntimeMetadata = z.infer<typeof RuntimeMetadataSchema>;
+
 export const InitializeRequestSchema = z.object({
 	session_id: z.string().min(1),
 	message_id: z.string().min(1),
 	attempt: z.number().int(),
-	message_parts: z.array(z.unknown()),
-	version_runtime_metadata_json: z.unknown(),
-	manifest_json: z.unknown().optional(),
-	llm_config_json: z.unknown().optional(),
+	message_parts: z.array(MessagePartSchema),
+	version_runtime_metadata_json: RuntimeMetadataSchema.nullish(),
+	manifest_json: ManifestSchema.nullish(),
+	llm_config_json: LlmConfigSchema.nullish(),
 	projected_skills_archive_base64: z.string().nullish(),
 	projected_skills_root: z.string().nullish(),
 	managed_custom_tools: z.array(ManagedCustomToolSchema).nullish(),

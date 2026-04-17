@@ -8,14 +8,14 @@ import {
 	PROJECTED_LOCK_TIMEOUT_MS,
 	PROJECTED_READY_MARKER,
 } from "./internal.ts";
-import { ManifestSchema } from "./schemas.ts";
+import type { ManifestSkill } from "./schemas.ts";
 
 export async function materializeProjectedSkills(
-	manifestJson: unknown,
+	skills: ManifestSkill[] | undefined,
 	projectedSkillsArchiveBase64: string | null,
 	projectedSkillsRoot: string | null,
 ) {
-	const skillPaths = buildProjectedSkillPaths(manifestJson, projectedSkillsRoot);
+	const skillPaths = buildProjectedSkillPaths(skills, projectedSkillsRoot);
 	if (skillPaths.length === 0) {
 		return [];
 	}
@@ -32,15 +32,10 @@ export async function materializeProjectedSkills(
 }
 
 function buildProjectedSkillPaths(
-	manifestJson: unknown,
+	skills: ManifestSkill[] | undefined,
 	projectedSkillsRoot: string | null,
 ) {
-	if (!manifestJson || typeof manifestJson !== "object") {
-		return [] as string[];
-	}
-	const manifest = ManifestSchema.parse(manifestJson);
-	const skills = manifest.skills ?? [];
-	if (skills.length === 0) {
+	if (!skills || skills.length === 0) {
 		return [] as string[];
 	}
 	if (!projectedSkillsRoot) {

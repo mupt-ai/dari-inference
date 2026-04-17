@@ -6,24 +6,20 @@ import {
 	type PiWorkflowBootstrapContent,
 	type PiWorkflowBootstrapMessage,
 } from "./internal.ts";
-import {
-	LlmConfigSchema,
-	MessagePartSchema,
-	type FileMessagePart,
-	type ImageMessagePart,
+import type {
+	FileMessagePart,
+	ImageMessagePart,
+	LlmConfig,
+	MessagePart,
 } from "./schemas.ts";
 
 export function buildInitialWorkflowInput(
-	messageParts: unknown,
+	messageParts: MessagePart[],
 	environment: Record<string, unknown>,
 ): PiWorkflowBootstrapMessage[] {
-	if (!Array.isArray(messageParts)) {
-		throw new Error("Managed PI runtime message parts must be a list.");
-	}
 	const content: PiWorkflowBootstrapContent[] = [];
 	const supportsImages = modelSupportsImageInput(environment.model);
-	for (const rawPart of messageParts) {
-		const part = MessagePartSchema.parse(rawPart);
+	for (const part of messageParts) {
 		switch (part.type) {
 			case "text":
 				if (part.text && part.text.length > 0) {
@@ -64,33 +60,31 @@ export function buildInitialWorkflowInput(
 
 export function applyManifestLlmConfig(
 	environment: Record<string, unknown>,
-	llmConfigJson: unknown,
+	llmConfig: LlmConfig | null | undefined,
 ) {
-	const parsed = LlmConfigSchema.safeParse(llmConfigJson);
-	if (!parsed.success) {
+	if (!llmConfig) {
 		return;
 	}
-	const llm = parsed.data;
 	const currentModel =
 		environment.model &&
 		typeof environment.model === "object" &&
 		!Array.isArray(environment.model)
 			? (environment.model as Record<string, unknown>)
 			: {};
-	const resolvedModel = getModel(OPENAI_COMPATIBLE_PROVIDER, llm.model);
+	const resolvedModel = getModel(OPENAI_COMPATIBLE_PROVIDER, llmConfig.model);
 	environment.model = {
 		...(resolvedModel ? { ...resolvedModel } : currentModel),
 		input:
 			resolvedModel?.input ??
 			(typeof currentModel.id === "string" &&
-			currentModel.id === llm.model &&
+			currentModel.id === llmConfig.model &&
 			Array.isArray(currentModel.input)
 				? currentModel.input
 				: ["text"]),
 		provider: OPENAI_COMPATIBLE_PROVIDER,
 		api: OPENAI_COMPATIBLE_API,
-		id: llm.model,
-		baseUrl: llm.base_url,
+		id: llmConfig.model,
+		baseUrl: llmConfig.base_url,
 	};
 }
 
