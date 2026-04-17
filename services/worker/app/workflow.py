@@ -34,6 +34,17 @@ PI_KERNEL_ACTIVITY_RETRY_POLICY = RetryPolicy(
 # external side effects or duplicate costs if Temporal retries them automatically.
 SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY = RetryPolicy(maximum_attempts=1)
 
+_DIRECT_COMMAND_ACTIONS = frozenset(
+    {
+        "prepare_prompt",
+        "run_assistant_turn",
+        "prepare_tool_calls",
+        "finalize_turn",
+        "run_post_turn_effects",
+        "prepare_compaction",
+    }
+)
+
 with workflow.unsafe.imports_passed_through():
     from agent_host.application import (
         SESSION_WORKFLOW_NAME,
@@ -257,19 +268,12 @@ class SessionWorkflow:
                     events=step_result.events,
                 )
 
-                match step_result.next_action:
-                    case "prepare_prompt":
-                        next_command = {"type": "prepare_prompt"}
-                    case "run_assistant_turn":
-                        next_command = {"type": "run_assistant_turn"}
-                    case "prepare_tool_calls":
-                        next_command = {"type": "prepare_tool_calls"}
-                    case "finalize_turn":
-                        next_command = {"type": "finalize_turn"}
-                    case "run_post_turn_effects":
-                        next_command = {"type": "run_post_turn_effects"}
-                    case "prepare_compaction":
-                        next_command = {"type": "prepare_compaction"}
+                next_action = step_result.next_action
+                if next_action in _DIRECT_COMMAND_ACTIONS:
+                    next_command = {"type": next_action}
+                    continue
+
+                match next_action:
                     case "complete_provider_response":
                         next_command = await self._complete_provider_response(
                             session_id=session_id,
@@ -296,7 +300,7 @@ class SessionWorkflow:
                         return step_result.terminal_turn_result
                     case _:
                         raise RuntimeError(
-                            f"Unsupported PI workflow next action {step_result.next_action!r}."
+                            f"Unsupported PI workflow next action {next_action!r}."
                         )
         except Exception as exc:
             await self._suspend_session_sandbox_if_present()
