@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from temporalio.common import RetryPolicy
 
-import app.workflow as workflow_module
+from app.workflow import session_workflow as workflow_module
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     PiCompactionResult,
