@@ -3,17 +3,11 @@
 Minimal managed bundle targeting the `pi` harness. Exercises
 `dari manifest validate`, `dari deploy --dry-run`, and a local Node smoke test.
 
-Pi deploys require an execution backend id. Create one once per org:
-
-```bash
-dari execution-backends create --name "Primary E2B" --provider e2b
-```
-
-Then from the repo root:
+From the repo root:
 
 ```bash
 dari manifest validate hello-pi --json
-dari deploy hello-pi --dry-run --execution-backend-id execb_123
+dari deploy hello-pi --dry-run
 cd hello-pi && npm install --no-package-lock && npm run smoke-test
 ```
 

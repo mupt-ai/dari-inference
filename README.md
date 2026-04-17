@@ -14,12 +14,6 @@ Full docs: https://docs.dari.dev
 uv tool install dari-cli
 ```
 
-Or before a PyPI release:
-
-```bash
-uv tool install git+https://github.com/mupt-ai/dari-cli.git
-```
-
 ### 2. Log in
 
 ```bash
@@ -40,16 +34,6 @@ dari credentials add OPENAI_API_KEY
 dari credentials list
 ```
 
-### 4. Create an execution backend (Pi only)
-
-Pi deploys require an execution backend. Create one once per org:
-
-```bash
-dari execution-backends create --name "Primary E2B" --provider e2b
-```
-
-Save the returned `execb_*` id — you'll pass it to `dari deploy`.
-
 ## Examples
 
 - [`hello-pi/`](hello-pi) — minimal Pi-harness bundle with one custom tool
@@ -63,7 +47,7 @@ From the repo root:
 dari manifest validate hello-pi --json
 
 # 2. Package + render a publish request without uploading
-dari deploy hello-pi --dry-run --execution-backend-id execb_123
+dari deploy hello-pi --dry-run
 
 # 3. Run the local Node smoke test
 cd hello-pi && npm install --no-package-lock && npm run smoke-test
@@ -72,7 +56,7 @@ cd hello-pi && npm install --no-package-lock && npm run smoke-test
 When you're ready to publish for real, drop `--dry-run`:
 
 ```bash
-dari deploy hello-pi --execution-backend-id execb_123
+dari deploy hello-pi
 ```
 
 The first deploy creates the agent and its initial active version. Subsequent
