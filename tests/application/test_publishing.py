@@ -130,9 +130,7 @@ def build_manifest(**overrides: object) -> AgentManifest:
         "harness": "pi",
         "instructions": {"system": "prompts/system.md"},
         "runtime": {"dockerfile": "Dockerfile"},
-        "built_in_tools": [
-            {"name": "sandbox.exec", "execution_mode": "ephemeral"},
-        ],
+        "built_in_tools": [],
         "custom_tools": [
             {
                 "name": "repo_search",
@@ -196,8 +194,6 @@ def build_bundle_archive_bytes(
                         "  - name: repo_search",
                         "    path: tools/repo_search",
                         "    kind: main",
-                        "  - name: sandbox.exec",
-                        "    kind: ephemeral",
                     ]
                 )
                 + "\n"
@@ -495,9 +491,7 @@ def test_manifest_rejects_unsupported_prompt_field() -> None:
                 "prompt": "prompts/system.md",
                 "instructions": {"system": "prompts/system.md"},
                 "runtime": {"dockerfile": "Dockerfile"},
-                "built_in_tools": [
-                    {"name": "sandbox.exec", "execution_mode": "ephemeral"}
-                ],
+                "built_in_tools": [],
                 "custom_tools": [
                     {
                         "name": "repo_search",

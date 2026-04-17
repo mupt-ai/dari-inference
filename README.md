@@ -67,8 +67,6 @@ tools:
   - name: repo_search
     path: tools/repo_search
     kind: main
-  - name: sandbox.exec
-    kind: ephemeral
 
 secrets:
   - INTERNAL_API_TOKEN

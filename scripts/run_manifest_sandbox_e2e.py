@@ -775,8 +775,6 @@ def _build_example_bundle(
             "  - name: repo_search",
             "    path: tools/repo_search",
             "    kind: main",
-            "  - name: sandbox.exec",
-            "    kind: ephemeral",
             "",
             "env:",
             "  APP_ENV: example",
@@ -798,12 +796,7 @@ def _build_example_bundle(
                 "base_url": openai_base_url,
                 "api_key_secret": OPENAI_CREDENTIAL_NAME,
             },
-            "built_in_tools": [
-                {
-                    "name": "sandbox.exec",
-                    "execution_mode": "ephemeral",
-                }
-            ],
+            "built_in_tools": [],
             "custom_tools": [
                 {
                     "name": "repo_search",

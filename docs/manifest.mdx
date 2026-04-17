@@ -39,8 +39,6 @@ tools:
   - name: repo_search
     path: tools/repo_search
     kind: main
-  - name: sandbox.exec
-    kind: ephemeral
 
 secrets:
   - INTERNAL_API_TOKEN
@@ -120,11 +118,8 @@ reuse that sandbox handle.
 ### `tools`
 
 Custom tools are discovered from `tools/<name>/tool.yml`. Root `tools` entries
-serve two purposes:
-
-- declare built-in/default tools such as `sandbox.exec`
-- opt a discovered custom tool into platform-managed execution with `kind:
-  main` or `kind: ephemeral`
+opt a discovered custom tool into platform-managed execution with `kind: main`
+or `kind: ephemeral`.
 
 Discovered custom tools that are not listed in the root manifest still exist and
 default to client-executed behavior.
