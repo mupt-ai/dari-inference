@@ -15,6 +15,7 @@ from agent_host.application import MessageService, SessionExecutionService
 from agent_host.contracts import (
     PiCompactionResult,
     PiCompletedToolCall,
+    PiManagedCustomTool,
     PiNormalizedAssistantEvent,
     PiPreparedCompactionRequest,
     PiPreparedProviderRequest,
@@ -310,6 +311,79 @@ def _build_bundle_archive_with_skills() -> bytes:
     return buffer.getvalue()
 
 
+def _build_bundle_archive_with_custom_tool() -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(
+        fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
+    ) as archive:
+        files = {
+            "dari.yml": (
+                "\n".join(
+                    [
+                        "name: support-agent",
+                        "harness: pi",
+                        "instructions:",
+                        "  system: prompts/system.md",
+                        "runtime:",
+                        "  dockerfile: Dockerfile",
+                        "tools:",
+                        "  - name: repo_search",
+                        "    path: tools/repo_search",
+                        "    kind: main",
+                    ]
+                )
+                + "\n"
+            ).encode("utf-8"),
+            "Dockerfile": b"FROM node:25-bookworm\n",
+            "prompts/system.md": b"You are a managed worker test bundle.\n",
+            "tools/repo_search/tool.yml": (
+                "\n".join(
+                    [
+                        "name: repo_search",
+                        "description: Search the repository for matching content.",
+                        "input_schema: input.schema.json",
+                        "runtime: typescript",
+                        "handler: handler.ts:main",
+                        "retries: 2",
+                        "timeout_seconds: 45",
+                    ]
+                )
+                + "\n"
+            ).encode("utf-8"),
+            "tools/repo_search/input.schema.json": (
+                b'{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}'
+            ),
+            "tools/repo_search/handler.ts": (
+                b"export async function main(input) { return { matches: [input.query] }; }\n"
+            ),
+            "tools/local_only/tool.yml": (
+                "\n".join(
+                    [
+                        "name: local_only",
+                        "description: Client-side tool that should not be registered.",
+                        "input_schema: input.schema.json",
+                        "runtime: typescript",
+                        "handler: handler.ts:main",
+                    ]
+                )
+                + "\n"
+            ).encode("utf-8"),
+            "tools/local_only/input.schema.json": (
+                b'{"type":"object","properties":{"query":{"type":"string"}}}'
+            ),
+            "tools/local_only/handler.ts": (
+                b"export async function main(input) { return { local: input.query }; }\n"
+            ),
+        }
+        for relative_path, payload in files.items():
+            member = tarfile.TarInfo(relative_path)
+            member.size = len(payload)
+            member.mode = 0o644
+            member.mtime = 0
+            archive.addfile(member, io.BytesIO(payload))
+    return buffer.getvalue()
+
+
 @pytest.mark.asyncio
 async def test_prepare_session_execution_includes_snapshot_ref(
     session_factory: async_sessionmaker[AsyncSession],
@@ -461,6 +535,94 @@ async def test_prepare_session_execution_builds_projected_skills_payload(
             "skills/review/SKILL.md",
             "skills/review/checklist.md",
         ]
+
+
+@pytest.mark.asyncio
+async def test_prepare_session_execution_builds_managed_custom_tool_payload(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    object_store = InMemoryObjectStore()
+    await object_store.write_object(
+        bucket="test-source-snapshots",
+        object_key="bundles/agent.tar.gz",
+        content_type="application/gzip",
+        payload=_build_bundle_archive_with_custom_tool(),
+    )
+    async with session_factory() as session:
+        version = await session.get(Version, seeded["version_id"])
+        assert version is not None
+        version.source_snapshot_id = "src_tool_123"
+        version.manifest_json = {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "runtime": {"dockerfile": "Dockerfile"},
+            "built_in_tools": [],
+            "custom_tools": [
+                {
+                    "name": "repo_search",
+                    "source_name": "repo_search",
+                    "source_path": "tools/repo_search",
+                    "description": "Search the repository for matching content.",
+                    "input_schema": "tools/repo_search/input.schema.json",
+                    "runtime": "typescript",
+                    "handler": "tools/repo_search/handler.ts:main",
+                    "execution_mode": "main",
+                    "retries": 2,
+                    "timeout_seconds": 45,
+                },
+                {
+                    "name": "local_only",
+                    "source_name": "local_only",
+                    "source_path": "tools/local_only",
+                    "description": "Client-side tool that should not be registered.",
+                    "input_schema": "tools/local_only/input.schema.json",
+                    "runtime": "typescript",
+                    "handler": "tools/local_only/handler.ts:main",
+                    "execution_mode": "client",
+                },
+            ],
+        }
+        session.add(
+            SourceSnapshot(
+                id="src_tool_123",
+                organization_id="org_123",
+                status=SourceSnapshotStatus.READY,
+                storage_provider=StorageProvider.GCS,
+                bucket="test-source-snapshots",
+                object_key="bundles/agent.tar.gz",
+                archive_sha256="sha256",
+                size_bytes=123,
+                archive_format=ArchiveFormat.TAR_GZ,
+                failure_reason=None,
+                metadata_json=None,
+                origin=SourceSnapshotOrigin.LOCAL_CLI,
+                created_by_api_key_id=None,
+                uploaded_at=datetime.now(tz=UTC),
+                verified_at=datetime.now(tz=UTC),
+            )
+        )
+        await session.commit()
+
+    activities = _build_activities(
+        session_factory,
+        object_store=object_store,
+    )
+
+    prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
+
+    assert prepared.managed_custom_tools == (
+        PiManagedCustomTool(
+            name="repo_search",
+            description="Search the repository for matching content.",
+            input_schema_json={
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+        ),
+    )
 
 
 @pytest.mark.asyncio
@@ -765,7 +927,7 @@ async def test_run_pi_tool_call_delegates_to_tool_executor(
 
     assert fake_executor.calls == [
         (
-            prepared.as_tool_execution_context(),
+            prepared,
             request,
         )
     ]
@@ -805,14 +967,17 @@ async def test_run_pi_tool_call_accepts_legacy_serialized_prepared_payload(
 
     assert fake_executor.calls == [
         (
-            PiToolExecutionContext(
+            PreparedSessionExecution(
                 session_id="sess_123",
                 message_id="msg_1",
                 attempt=1,
                 version_id="ver_123",
+                message_parts=[{"type": "text", "text": "hello"}],
+                version_runtime_metadata_json={
+                    "agent_host": {"execution_backend": "worker"}
+                },
                 session_sandbox_id="ssbx_123",
-                projected_skills_archive_base64=None,
-                projected_skills_root=None,
+                manifest_json={"harness": "pi", "sdk": "pi"},
             ),
             request,
         )

@@ -32,6 +32,7 @@ from agent_host.db import (
 from agent_host.domain import normalize_uploaded_filename
 from agent_host.execution import (
     ObjectStore,
+    build_managed_custom_tools,
     build_projected_skills_archive,
     build_projected_skills_root,
 )
@@ -128,13 +129,22 @@ class SessionExecutionService:
 
             manifest_json = deepcopy(version.manifest_json)
             manifest = AgentManifest.from_stored_object(manifest_json)
+            source_archive_bytes = await self._read_source_bundle_bytes(
+                session=session,
+                version=version,
+                manifest=manifest,
+            )
             (
                 projected_skills_archive_base64,
                 projected_skills_root,
             ) = await self._build_projected_skills_payload(
-                session=session,
                 version=version,
                 manifest=manifest,
+                source_archive_bytes=source_archive_bytes,
+            )
+            managed_custom_tools = self._build_managed_custom_tools_payload(
+                manifest=manifest,
+                source_archive_bytes=source_archive_bytes,
             )
             return PreparedSessionExecution(
                 session_id=session_id,
@@ -151,20 +161,23 @@ class SessionExecutionService:
                 snapshot_ref=snapshot_ref,
                 projected_skills_archive_base64=projected_skills_archive_base64,
                 projected_skills_root=projected_skills_root,
+                managed_custom_tools=managed_custom_tools,
             )
 
-    async def _build_projected_skills_payload(
+    async def _read_source_bundle_bytes(
         self,
         *,
         session: AsyncSession,
         version: Version,
         manifest: AgentManifest,
-    ) -> tuple[str | None, str | None]:
-        if not manifest.skills:
-            return None, None
+    ) -> bytes | None:
+        if not manifest.skills and not any(
+            tool.execution_mode == "main" for tool in manifest.custom_tools
+        ):
+            return None
         if version.source_snapshot_id is None:
             raise RuntimeError(
-                "Projected bundle skills require the version to pin a source snapshot."
+                "Bundle-backed managed skills or tools require the version to pin a source snapshot."
             )
         source_snapshot = await session.get(SourceSnapshot, version.source_snapshot_id)
         if source_snapshot is None:
@@ -178,9 +191,24 @@ class SessionExecutionService:
             object_key=version.source_bundle_key,
         ):
             archive_bytes.extend(chunk)
+        return bytes(archive_bytes)
+
+    async def _build_projected_skills_payload(
+        self,
+        *,
+        version: Version,
+        manifest: AgentManifest,
+        source_archive_bytes: bytes | None,
+    ) -> tuple[str | None, str | None]:
+        if not manifest.skills:
+            return None, None
+        if source_archive_bytes is None:
+            raise RuntimeError(
+                "Projected bundle skills require the version to pin a source snapshot."
+            )
 
         projected_archive = build_projected_skills_archive(
-            source_archive_bytes=bytes(archive_bytes),
+            source_archive_bytes=source_archive_bytes,
             manifest=manifest,
         )
         if projected_archive is None:
@@ -188,6 +216,23 @@ class SessionExecutionService:
         return (
             base64.b64encode(projected_archive).decode("ascii"),
             build_projected_skills_root(version.id),
+        )
+
+    def _build_managed_custom_tools_payload(
+        self,
+        *,
+        manifest: AgentManifest,
+        source_archive_bytes: bytes | None,
+    ):
+        if not any(tool.execution_mode == "main" for tool in manifest.custom_tools):
+            return ()
+        if source_archive_bytes is None:
+            raise RuntimeError(
+                "Managed custom tools require the version to pin a source snapshot."
+            )
+        return build_managed_custom_tools(
+            source_archive_bytes=source_archive_bytes,
+            manifest=manifest,
         )
 
     async def persist_pi_kernel_progress(

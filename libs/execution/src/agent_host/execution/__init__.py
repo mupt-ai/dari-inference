@@ -20,6 +20,7 @@ from .projected_skills import (
     build_projected_skills_root,
     materialize_projected_skills_archive,
 )
+from .managed_custom_tools import build_managed_custom_tools
 from .e2b import (
     E2BPreparedRuntimeBuilder,
     E2BRuntimeSandboxProvider,
@@ -118,6 +119,7 @@ __all__ = [
     "build_projected_skills_archive",
     "build_projected_skills_root",
     "build_managed_runtime_manifest",
+    "build_managed_custom_tools",
     "build_prepared_runtime_ref",
     "clear_manifest_sandbox_prepared_runtime_metadata",
     "build_source_snapshot_archive",

@@ -41,6 +41,7 @@ type PiWorkflowKernelInitializeRequest = {
 	llm_config_json?: unknown;
 	projected_skills_archive_base64?: string | null;
 	projected_skills_root?: string | null;
+	managed_custom_tools?: unknown;
 	snapshot_ref?: PiWorkflowSnapshotRef | null;
 };
 
@@ -169,6 +170,7 @@ async function bootstrapEnvironment(
 			request.manifest_json,
 			request.projected_skills_archive_base64 ?? null,
 			request.projected_skills_root ?? null,
+			request.managed_custom_tools,
 		);
 		const runtime = await createAgentHostSessionStepRuntime({
 			cwd: tempRoot,
@@ -196,6 +198,7 @@ async function materializeManagedRuntime(
 	manifestJson: unknown,
 	projectedSkillsArchiveBase64: string | null,
 	projectedSkillsRoot: string | null,
+	managedCustomTools: unknown,
 ) {
 	const resourceRoot = join(cwd, ".dari", "agent-resources");
 	const skillPaths = await materializeProjectedSkills(
@@ -206,6 +209,7 @@ async function materializeManagedRuntime(
 	const runtimeConfig = {
 		...buildManagedRuntimeConfigPayload(runtimeMetadata),
 		skillPaths,
+		customTools: buildManagedCustomTools(managedCustomTools),
 	};
 	await mkdir(resourceRoot, { recursive: true });
 	await writeFile(
@@ -225,6 +229,27 @@ async function materializeManagedRuntime(
 		await mkdir(dirname(fullPath), { recursive: true });
 		await writeFile(fullPath, String(resourceFile.content ?? ""), "utf-8");
 	}
+}
+
+function buildManagedCustomTools(payload: unknown) {
+	if (payload == null) {
+		return [];
+	}
+	const tools = requireArray(payload, "managed_custom_tools");
+	return tools.map((item) => {
+		const tool = requireObject(item, "managed_custom_tool");
+		return {
+			name: requireString(tool.name, "managed_custom_tool.name"),
+			description: requireString(
+				tool.description,
+				"managed_custom_tool.description",
+			),
+			inputSchema: requireObject(
+				tool.input_schema_json,
+				"managed_custom_tool.input_schema_json",
+			),
+		};
+	});
 }
 
 async function materializeProjectedSkills(

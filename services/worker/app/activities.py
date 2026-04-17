@@ -12,6 +12,7 @@ from agent_host.contracts import (
     MessageResponse,
     PiCompactionResult,
     PiCompletedToolCall,
+    PiManagedCustomTool,
     PiNormalizedAssistantEvent,
     PiPreparedCompactionRequest,
     PiPreparedProviderRequest,
@@ -137,10 +138,18 @@ class SessionWorkflowActivities:
     @activity.defn(name=RUN_PI_TOOL_CALL_ACTIVITY_NAME)
     async def run_pi_tool_call(
         self,
-        tool_context: PiToolExecutionContext,
+        tool_context: PiToolExecutionContext
+        | PreparedSessionExecution
+        | dict[str, object],
         request: PiToolExecutionRequest,
     ) -> PiCompletedToolCall:
         """Execute one prepared PI tool call against the session sandbox."""
+        prepared = _coerce_prepared_execution(tool_context)
+        if prepared is not None:
+            return await self._pi_tool_sandbox_executor.execute_tool_call(
+                prepared=prepared,
+                request=request,
+            )
         resolved_tool_context = _coerce_tool_execution_context(tool_context)
         return await self._pi_tool_sandbox_executor.execute_tool_call(
             tool_context=resolved_tool_context,
@@ -198,6 +207,80 @@ def _coerce_tool_execution_context(
             projected_skills_root=_optional_string(payload, "projected_skills_root"),
         )
     raise RuntimeError("Unexpected PI tool execution context payload.")
+
+
+def _coerce_prepared_execution(
+    payload: object,
+) -> PreparedSessionExecution | None:
+    if isinstance(payload, PreparedSessionExecution):
+        return payload
+    if not isinstance(payload, dict):
+        return None
+    required_keys = {
+        "session_id",
+        "message_id",
+        "attempt",
+        "version_id",
+        "message_parts",
+        "version_runtime_metadata_json",
+    }
+    if not required_keys.issubset(payload):
+        return None
+
+    snapshot_ref = None
+    snapshot_payload = payload.get("snapshot_ref")
+    if snapshot_payload is not None:
+        if not isinstance(snapshot_payload, dict):
+            raise RuntimeError("Expected object field 'snapshot_ref'.")
+        schema_version = snapshot_payload.get("schema_version")
+        snapshot_ref = PiWorkflowSnapshotRef(
+            object_key=_require_string(snapshot_payload, "object_key"),
+            bucket=_optional_string(snapshot_payload, "bucket"),
+            schema_version=schema_version if isinstance(schema_version, int) else 1,
+        )
+
+    managed_custom_tools_payload = payload.get("managed_custom_tools") or []
+    if not isinstance(managed_custom_tools_payload, list):
+        raise RuntimeError("Expected list field 'managed_custom_tools'.")
+    managed_custom_tools: list[PiManagedCustomTool] = []
+    for item in managed_custom_tools_payload:
+        if not isinstance(item, dict):
+            raise RuntimeError("Expected managed_custom_tools entries to be objects.")
+        input_schema_json = item.get("input_schema_json")
+        if not isinstance(input_schema_json, dict):
+            raise RuntimeError(
+                "Expected managed_custom_tools input_schema_json values to be objects."
+            )
+        managed_custom_tools.append(
+            PiManagedCustomTool(
+                name=_require_string(item, "name"),
+                description=_require_string(item, "description"),
+                input_schema_json=input_schema_json,
+            )
+        )
+
+    message_parts = payload.get("message_parts")
+    if not isinstance(message_parts, list):
+        raise RuntimeError("Expected list field 'message_parts'.")
+    manifest_json = payload.get("manifest_json")
+    llm_config_json = payload.get("llm_config_json")
+    return PreparedSessionExecution(
+        session_id=_require_string(payload, "session_id"),
+        message_id=_require_string(payload, "message_id"),
+        attempt=_require_int(payload, "attempt"),
+        version_id=_require_string(payload, "version_id"),
+        message_parts=message_parts,
+        version_runtime_metadata_json=payload.get("version_runtime_metadata_json"),
+        session_sandbox_id=_optional_string(payload, "session_sandbox_id"),
+        snapshot_ref=snapshot_ref,
+        manifest_json=manifest_json if isinstance(manifest_json, dict) else None,
+        llm_config_json=llm_config_json if isinstance(llm_config_json, dict) else None,
+        projected_skills_archive_base64=_optional_string(
+            payload, "projected_skills_archive_base64"
+        ),
+        projected_skills_root=_optional_string(payload, "projected_skills_root"),
+        managed_custom_tools=tuple(managed_custom_tools),
+    )
 
 
 def _require_string(payload: dict[str, object], key: str) -> str:
