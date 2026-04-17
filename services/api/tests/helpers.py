@@ -134,8 +134,6 @@ def build_archive_bytes(
             "  - name: repo_search",
             "    path: tools/repo_search",
             "    kind: main",
-            "  - name: sandbox.exec",
-            "    kind: ephemeral",
             "skills:",
             "  - name: review",
             "    path: skills/review",
@@ -205,9 +203,7 @@ def build_manifest_payload(**overrides: Any) -> dict[str, object]:
         "instructions": {"system": "prompts/system.md"},
         "runtime": {"dockerfile": "Dockerfile"},
         "llm": None,
-        "built_in_tools": [
-            {"name": "sandbox.exec", "execution_mode": "ephemeral"},
-        ],
+        "built_in_tools": [],
         "custom_tools": [
             {
                 "name": "repo_search",
