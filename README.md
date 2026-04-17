@@ -59,9 +59,9 @@ runtime:
   dockerfile: Dockerfile
 
 llm:
-  model: gpt-5.4
-  base_url: https://api.openai.com/v1
-  api_key_secret: OPENAI_API_KEY
+  model: anthropic/claude-sonnet-4.6
+  base_url: https://openrouter.ai/api/v1
+  api_key_secret: OPENROUTER_API_KEY
 
 tools:
   - name: repo_search
@@ -109,7 +109,7 @@ CLI callback URLs in Supabase redirect settings.
 Store runtime credentials for the current org:
 
 ```bash
-dari credentials add OPENAI_API_KEY
+dari credentials add OPENROUTER_API_KEY
 dari credentials list
 ```
 
