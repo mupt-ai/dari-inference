@@ -19,9 +19,13 @@ from app.workflow.retry_policies import (
 )
 from app.workflow.timeouts import (
     CLAIM_ACTIVITY_TIMEOUT,
+    CLAIM_SCHEDULE_TIMEOUT,
     PERSIST_ACTIVITY_TIMEOUT,
+    PERSIST_SCHEDULE_TIMEOUT,
     PI_ACTIVITY_TIMEOUT,
+    PI_SCHEDULE_TIMEOUT,
     PREPARE_ACTIVITY_TIMEOUT,
+    PREPARE_SCHEDULE_TIMEOUT,
 )
 
 with workflow.unsafe.imports_passed_through():
@@ -176,6 +180,7 @@ class SessionWorkflow:
                 self._session_id,
                 result_type=ClaimedQueuedMessage,
                 start_to_close_timeout=CLAIM_ACTIVITY_TIMEOUT,
+                schedule_to_close_timeout=CLAIM_SCHEDULE_TIMEOUT,
                 retry_policy=DB_ACTIVITY_RETRY_POLICY,
             )
             if message is None:
@@ -190,6 +195,7 @@ class SessionWorkflow:
                 COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
                 args=[message.session_id, message.message_id, result],
                 start_to_close_timeout=CLAIM_ACTIVITY_TIMEOUT,
+                schedule_to_close_timeout=CLAIM_SCHEDULE_TIMEOUT,
                 retry_policy=DB_ACTIVITY_RETRY_POLICY,
             )
             self._processed_message_count += 1
@@ -209,6 +215,7 @@ class SessionWorkflow:
                 args=[session_id, message_id],
                 result_type=PreparedSessionExecution,
                 start_to_close_timeout=PREPARE_ACTIVITY_TIMEOUT,
+                schedule_to_close_timeout=PREPARE_SCHEDULE_TIMEOUT,
                 retry_policy=DB_ACTIVITY_RETRY_POLICY,
             )
             prepared = await workflow.execute_activity(
@@ -216,6 +223,7 @@ class SessionWorkflow:
                 args=[prepared],
                 result_type=PreparedSessionExecution,
                 start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
                 retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
             )
             initialized = await workflow.execute_activity(
@@ -224,6 +232,7 @@ class SessionWorkflow:
                 result_type=PiWorkflowKernelInitializeResult,
                 task_queue=self._pi_kernel_task_queue,
                 start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
                 retry_policy=PI_KERNEL_ACTIVITY_RETRY_POLICY,
             )
             kernel_state = initialized.state
@@ -246,6 +255,7 @@ class SessionWorkflow:
                     result_type=PiWorkflowKernelStepResult,
                     task_queue=self._pi_kernel_task_queue,
                     start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                    schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
                     retry_policy=PI_KERNEL_ACTIVITY_RETRY_POLICY,
                 )
                 kernel_state = step_result.state
@@ -315,6 +325,7 @@ class SessionWorkflow:
             PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
             args=[session_id, message_id, snapshot_ref, events],
             start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
             retry_policy=DB_ACTIVITY_RETRY_POLICY,
         )
 
@@ -333,6 +344,7 @@ class SessionWorkflow:
             args=[session_id, request],
             result_type=tuple[PiNormalizedAssistantEvent, ...],
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
             retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
         )
         return {
@@ -355,6 +367,7 @@ class SessionWorkflow:
             args=[prepared, requests[0]],
             result_type=PiCompletedToolCall,
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
             retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
         )
         return (
@@ -382,6 +395,7 @@ class SessionWorkflow:
             args=[session_id, request],
             result_type=PiCompactionResult,
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
             retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
         )
         return {
@@ -397,6 +411,7 @@ class SessionWorkflow:
                 SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
                 self._session_id,
                 start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+                schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
                 retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
             )
         except Exception:

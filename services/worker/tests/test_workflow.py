@@ -656,3 +656,56 @@ async def test_session_workflow_does_not_continue_as_new_below_threshold() -> No
     assert result == "idle_timeout"
     continue_as_new_mock.assert_not_called()
     assert workflow_instance.get_state().processed_message_count == 1
+
+
+@pytest.mark.asyncio
+async def test_schedule_to_close_timeout_is_set_on_every_activity() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message("msg_1")
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+    turn_activity_stub = _build_turn_activity_stub(
+        message, claim_results=claim_results
+    )
+    observed: list[tuple[str, dict]] = []
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        observed.append((name, kwargs))
+        return await turn_activity_stub(name, *args, **kwargs)
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+    ):
+        await workflow_instance.run(
+            SessionWorkflowInput(
+                session_id="sess_123",
+                idle_timeout_seconds=1,
+                pi_kernel_task_queue="dari-pi-kernel-test",
+                continue_as_new_after_messages=100,
+            )
+        )
+
+    assert observed, "expected at least one activity invocation"
+    for name, kwargs in observed:
+        assert "schedule_to_close_timeout" in kwargs, (
+            f"{name} missing schedule_to_close_timeout"
+        )
+        assert kwargs["schedule_to_close_timeout"] > kwargs["start_to_close_timeout"]
