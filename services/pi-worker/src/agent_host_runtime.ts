@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 import { getModel } from "@mariozechner/pi-ai";
 import {
@@ -44,10 +44,10 @@ const builtinToolFactories = {
 
 type BuiltinToolName = keyof typeof builtinToolFactories;
 
-type ManagedRuntimeConfig = Pick<
-	ManagedRuntimeConfigPayload,
-	"toolProfile" | "systemPrompt"
->;
+interface ManagedRuntimeConfig
+	extends Pick<ManagedRuntimeConfigPayload, "toolProfile" | "systemPrompt"> {
+	skillPaths?: string[];
+}
 
 export interface CreateAgentHostSessionStepRuntimeOptions {
 	cwd: string;
@@ -73,7 +73,7 @@ export async function createAgentHostSessionStepRuntime(
 	const sessionManager =
 		options.sessionManager ?? SessionManager.inMemory();
 
-	const skillPaths = resolveResourcePaths(resourceRoot, "skills");
+	const skillPaths = resolveManagedSkillPaths(resourceRoot, runtimeConfig);
 	const promptPaths = resolveResourcePaths(resourceRoot, "prompts");
 	const resourceLoader = new DefaultResourceLoader({
 		cwd,
@@ -115,7 +115,15 @@ function loadManagedRuntimeConfig(resourceRoot: string): ManagedRuntimeConfig {
 	if (!parsed || typeof parsed !== "object") {
 		throw new Error("Agent Host runtime config must be a JSON object.");
 	}
-	return parsed as ManagedRuntimeConfig;
+	const config = parsed as ManagedRuntimeConfig;
+	if (
+		config.skillPaths !== undefined &&
+		(!Array.isArray(config.skillPaths) ||
+			config.skillPaths.some((value) => typeof value !== "string"))
+	) {
+		throw new Error("Agent Host runtime config skillPaths must be a string array.");
+	}
+	return config;
 }
 
 function createManagedTools(cwd: string, configuredNames?: string[]): Tool[] {
@@ -139,6 +147,31 @@ function createManagedTools(cwd: string, configuredNames?: string[]): Tool[] {
 function resolveResourcePaths(resourceRoot: string, child: string): string[] {
 	const path = join(resourceRoot, child);
 	return existsSync(path) ? [path] : [];
+}
+
+export function resolveManagedSkillPaths(
+	resourceRoot: string,
+	runtimeConfig: ManagedRuntimeConfig,
+): string[] {
+	const resolved: string[] = [];
+	for (const configuredPath of runtimeConfig.skillPaths ?? []) {
+		const normalized = configuredPath.trim();
+		if (!normalized) {
+			continue;
+		}
+		if (!isAbsolute(normalized)) {
+			throw new Error("Agent Host runtime config skillPaths entries must be absolute paths.");
+		}
+		if (!resolved.includes(normalized)) {
+			resolved.push(normalized);
+		}
+	}
+	for (const fallbackPath of resolveResourcePaths(resourceRoot, "skills")) {
+		if (!resolved.includes(fallbackPath)) {
+			resolved.push(fallbackPath);
+		}
+	}
+	return resolved;
 }
 
 function loadManagedAgentsFiles(

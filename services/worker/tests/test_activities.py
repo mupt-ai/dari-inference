@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+import io
+import tarfile
 
 import pytest
 from sqlalchemy import select
@@ -24,24 +27,30 @@ from agent_host.contracts import (
 )
 from agent_host.db import (
     Agent,
+    File,
     Message,
     Organization,
     Session,
     SessionEvent,
     SessionRuntimeState,
     SessionSandbox,
+    SourceSnapshot,
     User,
     Version,
     build_async_session_factory,
     metadata,
 )
 from agent_host.domain import (
+    ArchiveFormat,
     ExecutionBackendProvider,
     MessageStatus,
     SessionSandboxStatus,
     SessionStatus,
+    SourceSnapshotOrigin,
+    SourceSnapshotStatus,
+    StorageProvider,
 )
-from agent_host.execution import SessionSandboxAcquireResult
+from agent_host.execution import InMemoryObjectStore, SessionSandboxAcquireResult
 from app.activities import SessionWorkflowActivities
 
 
@@ -71,7 +80,12 @@ class FakePiOpenAIResponsesExecutor:
 
 class FakePiToolSandboxExecutor:
     def __init__(self) -> None:
-        self.calls: list[tuple[PiToolExecutionContext, PiToolExecutionRequest]] = []
+        self.calls: list[
+            tuple[
+                PiToolExecutionContext | PreparedSessionExecution,
+                PiToolExecutionRequest,
+            ]
+        ] = []
         self.acquire_calls: list[PreparedSessionExecution] = []
 
     async def acquire_session_sandbox(
@@ -89,10 +103,11 @@ class FakePiToolSandboxExecutor:
     async def execute_tool_call(
         self,
         *,
-        tool_context: PiToolExecutionContext,
+        tool_context: PiToolExecutionContext | None = None,
+        prepared: PreparedSessionExecution | None = None,
         request: PiToolExecutionRequest,
     ):
-        self.calls.append((tool_context, request))
+        self.calls.append(((prepared or tool_context), request))
         return PiCompletedToolCall(
             tool_call_id=request.tool_call_id,
             result={"content": [{"type": "text", "text": "hello"}]},
@@ -129,6 +144,7 @@ async def _seed_session_context(
     *,
     session_status: SessionStatus = SessionStatus.IDLE,
     message_statuses: tuple[MessageStatus, ...] = (MessageStatus.QUEUED,),
+    message_parts: tuple[list[dict[str, object]], ...] | None = None,
 ) -> dict[str, object]:
     async with session_factory() as session:
         user = User(
@@ -154,11 +170,21 @@ async def _seed_session_context(
             id="ver_123",
             agent_id=agent.id,
             source_snapshot_id=None,
-            manifest_json={"harness": "pi", "sdk": "pi"},
+            manifest_json={
+                "name": "support-agent",
+                "harness": "pi",
+                "instructions": {"system": "prompts/system.md"},
+                "runtime": {"dockerfile": "Dockerfile"},
+                "built_in_tools": [],
+                "custom_tools": [],
+                "sandbox": {
+                    "provider": "e2b",
+                    "provider_api_key_secret": "E2B_API_KEY",
+                },
+            },
             source_bundle_key="bundles/agent.tar.gz",
             source_metadata=None,
             runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
-            execution_backend_id="execb_123",
             created_by_api_key_id=None,
         )
         session_record = Session(
@@ -181,7 +207,11 @@ async def _seed_session_context(
                 id=f"msg_{index}",
                 session_id=session_record.id,
                 sequence_number=index,
-                parts=[{"type": "text", "text": f"message {index}"}],
+                parts=(
+                    [{"type": "text", "text": f"message {index}"}]
+                    if message_parts is None
+                    else message_parts[index - 1]
+                ),
                 message_metadata={"message_index": index},
                 status=status.value,
                 attempt=index,
@@ -211,12 +241,14 @@ def _build_activities(
     pi_openai_responses_executor: FakePiOpenAIResponsesExecutor | None = None,
     pi_tool_sandbox_executor: FakePiToolSandboxExecutor | None = None,
     session_sandbox_manager: FakeSessionSandboxManager | None = None,
+    object_store: InMemoryObjectStore | None = None,
 ) -> SessionWorkflowActivities:
     return SessionWorkflowActivities(
         session_factory=session_factory,
         execution_service=SessionExecutionService(
             session_factory,
             message_service=MessageService(),
+            object_store=object_store or InMemoryObjectStore(),
         ),
         pi_openai_responses_executor=(
             pi_openai_responses_executor or FakePiOpenAIResponsesExecutor()
@@ -228,6 +260,54 @@ def _build_activities(
             session_sandbox_manager or FakeSessionSandboxManager(suspend_calls=[])
         ),
     )
+
+
+def _build_bundle_archive_with_skills() -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(
+        fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
+    ) as archive:
+        files = {
+            "dari.yml": (
+                "\n".join(
+                    [
+                        "name: support-agent",
+                        "harness: pi",
+                        "instructions:",
+                        "  system: prompts/system.md",
+                        "runtime:",
+                        "  dockerfile: Dockerfile",
+                        "skills:",
+                        "  - name: review",
+                        "    path: skills/review",
+                    ]
+                )
+                + "\n"
+            ).encode("utf-8"),
+            "Dockerfile": b"FROM node:20-bookworm\n",
+            "prompts/system.md": b"You are a managed worker test bundle.\n",
+            "skills/review/SKILL.md": (
+                "\n".join(
+                    [
+                        "---",
+                        "name: review",
+                        "description: Review code changes.",
+                        "---",
+                        "",
+                        "Review the current code changes.",
+                    ]
+                )
+                + "\n"
+            ).encode("utf-8"),
+            "skills/review/checklist.md": b"- Inspect changed files\n",
+        }
+        for relative_path, payload in files.items():
+            member = tarfile.TarInfo(relative_path)
+            member.size = len(payload)
+            member.mode = 0o644
+            member.mtime = 0
+            archive.addfile(member, io.BytesIO(payload))
+    return buffer.getvalue()
 
 
 @pytest.mark.asyncio
@@ -254,7 +334,319 @@ async def test_prepare_session_execution_includes_snapshot_ref(
         bucket="runtime-state-test",
         object_key="session-runtimes/pi/sess_123/workflow-snapshot.json",
     )
-    assert prepared.manifest_json is None
+    assert prepared.manifest_json == {
+        "name": "support-agent",
+        "harness": "pi",
+        "instructions": {"system": "prompts/system.md"},
+        "runtime": {"dockerfile": "Dockerfile"},
+        "built_in_tools": [],
+        "custom_tools": [],
+        "sandbox": {
+            "provider": "e2b",
+            "provider_api_key_secret": "E2B_API_KEY",
+        },
+    }
+    assert prepared.llm_config_json is None
+    assert prepared.projected_skills_archive_base64 is None
+    assert prepared.projected_skills_root is None
+
+
+@pytest.mark.asyncio
+async def test_prepare_session_execution_includes_llm_config_json(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    async with session_factory() as session:
+        version = await session.get(Version, seeded["version_id"])
+        assert version is not None
+        version.manifest_json = {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "runtime": {"dockerfile": "Dockerfile"},
+            "llm": {
+                "model": "gpt-4.1-mini",
+                "base_url": "https://openai-compatible.example/v1",
+                "api_key_secret": "COMPAT_API_KEY",
+            },
+            "built_in_tools": [],
+            "custom_tools": [],
+            "sandbox": {
+                "provider": "e2b",
+                "provider_api_key_secret": "E2B_API_KEY",
+            },
+        }
+        await session.commit()
+
+    activities = _build_activities(session_factory)
+
+    prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
+
+    assert prepared.llm_config_json == {
+        "model": "gpt-4.1-mini",
+        "base_url": "https://openai-compatible.example/v1",
+        "api_key_secret": "COMPAT_API_KEY",
+    }
+
+
+@pytest.mark.asyncio
+async def test_prepare_session_execution_builds_projected_skills_payload(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    object_store = InMemoryObjectStore()
+    await object_store.write_object(
+        bucket="test-source-snapshots",
+        object_key="bundles/agent.tar.gz",
+        content_type="application/gzip",
+        payload=_build_bundle_archive_with_skills(),
+    )
+    async with session_factory() as session:
+        version = await session.get(Version, seeded["version_id"])
+        assert version is not None
+        version.source_snapshot_id = "src_123"
+        version.manifest_json = {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "runtime": {"dockerfile": "Dockerfile"},
+            "built_in_tools": [],
+            "custom_tools": [],
+            "sandbox": {
+                "provider": "e2b",
+                "provider_api_key_secret": "E2B_API_KEY",
+            },
+            "skills": [
+                {
+                    "name": "review",
+                    "source_path": "skills/review",
+                    "skill_file": "skills/review/SKILL.md",
+                    "description": "Review code changes.",
+                }
+            ],
+        }
+        session.add(
+            SourceSnapshot(
+                id="src_123",
+                organization_id="org_123",
+                status=SourceSnapshotStatus.READY,
+                storage_provider=StorageProvider.GCS,
+                bucket="test-source-snapshots",
+                object_key="bundles/agent.tar.gz",
+                archive_sha256="sha256",
+                size_bytes=123,
+                archive_format=ArchiveFormat.TAR_GZ,
+                failure_reason=None,
+                metadata_json=None,
+                origin=SourceSnapshotOrigin.LOCAL_CLI,
+                created_by_api_key_id=None,
+                uploaded_at=datetime.now(tz=UTC),
+                verified_at=datetime.now(tz=UTC),
+            )
+        )
+        await session.commit()
+
+    activities = _build_activities(
+        session_factory,
+        object_store=object_store,
+    )
+
+    prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
+
+    assert prepared.projected_skills_archive_base64 is not None
+    assert prepared.projected_skills_root == "/tmp/dari-projected-bundles/ver_123"
+    archive_bytes = base64.b64decode(prepared.projected_skills_archive_base64)
+    with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as archive:
+        assert sorted(member.name for member in archive.getmembers()) == [
+            "skills/review/SKILL.md",
+            "skills/review/checklist.md",
+        ]
+
+
+@pytest.mark.asyncio
+async def test_prepare_session_execution_enriches_file_message_parts(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    seeded = await _seed_session_context(
+        session_factory,
+        message_parts=(
+            [
+                {"type": "text", "text": "inspect the attachment"},
+                {"type": "file", "file_id": "file_123"},
+            ],
+        ),
+    )
+    await object_store.write_object(
+        bucket="files-bucket",
+        object_key="files/file_123",
+        content_type="text/plain",
+        payload=b"hello from upload",
+    )
+    async with session_factory() as session:
+        session.add(
+            File(
+                id="file_123",
+                filename="notes.txt",
+                size_bytes=17,
+                content_type="text/plain",
+                bucket="files-bucket",
+                storage_key="files/file_123",
+                created_by_principal_id="org_123",
+            )
+        )
+        await session.commit()
+
+    activities = _build_activities(session_factory, object_store=object_store)
+
+    prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
+
+    assert prepared.message_parts == [
+        {"type": "text", "text": "inspect the attachment"},
+        {
+            "type": "file",
+            "file_id": "file_123",
+            "filename": "notes.txt",
+            "content_type": "text/plain",
+            "size_bytes": 17,
+            "bucket": "files-bucket",
+            "storage_key": "files/file_123",
+            "workspace_path": ".dari/uploads/file_123/notes.txt",
+        },
+    ]
+
+
+@pytest.mark.asyncio
+async def test_prepare_session_execution_enriches_image_message_parts(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    image_bytes = b"\x89PNG\r\n\x1a\nfake"
+    seeded = await _seed_session_context(
+        session_factory,
+        message_parts=(([{"type": "image", "file_id": "file_img"}]),),
+    )
+    await object_store.write_object(
+        bucket="files-bucket",
+        object_key="files/file_img",
+        content_type="image/png",
+        payload=image_bytes,
+    )
+    async with session_factory() as session:
+        session.add(
+            File(
+                id="file_img",
+                filename="diagram.png",
+                size_bytes=len(image_bytes),
+                content_type="image/png",
+                bucket="files-bucket",
+                storage_key="files/file_img",
+                created_by_principal_id="org_123",
+            )
+        )
+        await session.commit()
+
+    activities = _build_activities(session_factory, object_store=object_store)
+
+    prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
+
+    assert prepared.message_parts == [
+        {
+            "type": "image",
+            "file_id": "file_img",
+            "filename": "diagram.png",
+            "content_type": "image/png",
+            "size_bytes": len(image_bytes),
+            "bucket": "files-bucket",
+            "storage_key": "files/file_img",
+            "workspace_path": ".dari/uploads/file_img/diagram.png",
+            "mimeType": "image/png",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_prepare_session_execution_rejects_unsupported_image_content_type(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    seeded = await _seed_session_context(
+        session_factory,
+        message_parts=(([{"type": "image", "file_id": "file_bad"}]),),
+    )
+    await object_store.write_object(
+        bucket="files-bucket",
+        object_key="files/file_bad",
+        content_type="application/pdf",
+        payload=b"%PDF-1.7",
+    )
+    async with session_factory() as session:
+        session.add(
+            File(
+                id="file_bad",
+                filename="scan.pdf",
+                size_bytes=8,
+                content_type="application/pdf",
+                bucket="files-bucket",
+                storage_key="files/file_bad",
+                created_by_principal_id="org_123",
+            )
+        )
+        await session.commit()
+
+    activities = _build_activities(session_factory, object_store=object_store)
+
+    with pytest.raises(RuntimeError, match="image attachments require one of"):
+        await activities.prepare_session_execution(seeded["session_id"], "msg_1")
+
+
+@pytest.mark.asyncio
+async def test_prepare_session_execution_sniffs_image_content_type_when_metadata_is_generic(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    image_bytes = b"\x89PNG\r\n\x1a\nfake"
+    seeded = await _seed_session_context(
+        session_factory,
+        message_parts=(([{"type": "image", "file_id": "file_generic"}]),),
+    )
+    await object_store.write_object(
+        bucket="files-bucket",
+        object_key="files/file_generic",
+        content_type="application/octet-stream",
+        payload=image_bytes,
+    )
+    async with session_factory() as session:
+        session.add(
+            File(
+                id="file_generic",
+                filename="diagram.png",
+                size_bytes=len(image_bytes),
+                content_type="application/octet-stream",
+                bucket="files-bucket",
+                storage_key="files/file_generic",
+                created_by_principal_id="org_123",
+            )
+        )
+        await session.commit()
+
+    activities = _build_activities(session_factory, object_store=object_store)
+
+    prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
+
+    assert prepared.message_parts == [
+        {
+            "type": "image",
+            "file_id": "file_generic",
+            "filename": "diagram.png",
+            "content_type": "image/png",
+            "size_bytes": len(image_bytes),
+            "bucket": "files-bucket",
+            "storage_key": "files/file_generic",
+            "workspace_path": ".dari/uploads/file_generic/diagram.png",
+            "mimeType": "image/png",
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -273,7 +665,6 @@ async def test_provision_session_sandbox_returns_updated_prepared_payload(
         version_id="ver_123",
         message_parts=[{"type": "text", "text": "hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
-        execution_backend_id="execb_123",
     )
 
     updated = await activities.provision_session_sandbox(prepared)
@@ -362,7 +753,6 @@ async def test_run_pi_tool_call_delegates_to_tool_executor(
         version_id="ver_123",
         message_parts=[{"type": "text", "text": "hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
-        execution_backend_id="execb_123",
     )
     request = PiToolExecutionRequest(
         tool_call_id="tool_1",
@@ -375,14 +765,7 @@ async def test_run_pi_tool_call_delegates_to_tool_executor(
 
     assert fake_executor.calls == [
         (
-            PiToolExecutionContext(
-                session_id="sess_123",
-                message_id="msg_1",
-                attempt=1,
-                version_id="ver_123",
-                execution_backend_id="execb_123",
-                session_sandbox_id=None,
-            ),
+            prepared.as_tool_execution_context(),
             request,
         )
     ]
@@ -409,7 +792,6 @@ async def test_run_pi_tool_call_accepts_legacy_serialized_prepared_payload(
         "version_runtime_metadata_json": {
             "agent_host": {"execution_backend": "worker"}
         },
-        "execution_backend_id": "execb_123",
         "session_sandbox_id": "ssbx_123",
     }
     request = PiToolExecutionRequest(
@@ -428,8 +810,9 @@ async def test_run_pi_tool_call_accepts_legacy_serialized_prepared_payload(
                 message_id="msg_1",
                 attempt=1,
                 version_id="ver_123",
-                execution_backend_id="execb_123",
                 session_sandbox_id="ssbx_123",
+                projected_skills_archive_base64=None,
+                projected_skills_root=None,
             ),
             request,
         )
@@ -447,8 +830,6 @@ async def test_suspend_session_sandbox_if_present_delegates_to_manager(
                 id="ssbx_123",
                 session_id=seeded["session_id"],
                 version_id=seeded["version_id"],
-                execution_backend_id="execb_123",
-                prepared_runtime_ref_id=None,
                 provider=ExecutionBackendProvider.E2B,
                 status=SessionSandboxStatus.ACTIVE,
                 provider_handle_json={"sandbox_id": "sandbox_123"},

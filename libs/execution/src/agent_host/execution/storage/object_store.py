@@ -10,6 +10,7 @@ from typing import Any, AsyncIterator, BinaryIO, Protocol
 from uuid import uuid4
 
 import google.auth
+from google.api_core.exceptions import NotFound
 from google.auth import credentials as google_auth_credentials
 from google.auth.transport import requests as google_auth_requests
 
@@ -366,8 +367,6 @@ class GcsObjectStore:
 
     @staticmethod
     def _get_not_found_error() -> type[Exception]:
-        from google.api_core.exceptions import NotFound
-
         return NotFound
 
 

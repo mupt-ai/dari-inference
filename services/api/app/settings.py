@@ -106,25 +106,9 @@ class Settings(BaseSettings):
             "DARI_SOURCE_SNAPSHOT_UPLOAD_URL_TTL_SECONDS",
         ),
     )
-    runtime_image_repository_url: str | None = Field(
-        default=None,
-        validation_alias="RUNTIME_IMAGE_REPOSITORY_URL",
-    )
-    runtime_image_build_service_account_email: str | None = Field(
-        default=None,
-        validation_alias="RUNTIME_IMAGE_BUILD_SERVICE_ACCOUNT_EMAIL",
-    )
-    prepared_runtime_registry_service_account_json: str | None = Field(
-        default=None,
-        validation_alias="PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON",
-    )
-    runtime_image_build_timeout_seconds: int = Field(
-        default=1800,
-        validation_alias="RUNTIME_IMAGE_BUILD_TIMEOUT_SECONDS",
-    )
-    runtime_image_builder_backend: Literal["cloud_build", "memory"] = Field(
-        default="cloud_build",
-        validation_alias="RUNTIME_IMAGE_BUILDER_BACKEND",
+    prepared_runtime_builder_backend: Literal["e2b", "memory"] = Field(
+        default="e2b",
+        validation_alias="PREPARED_RUNTIME_BUILDER_BACKEND",
     )
     temporal_address: str | None = Field(
         default=None,
@@ -273,19 +257,6 @@ class Settings(BaseSettings):
         normalized = value.strip()
         return normalized or None
 
-    @field_validator("prepared_runtime_registry_service_account_json", mode="before")
-    @classmethod
-    def normalize_prepared_runtime_registry_service_account_json(
-        cls, value: object
-    ) -> object:
-        """Treat empty prepared-runtime registry credentials as unconfigured."""
-        if value in (None, ""):
-            return None
-        if not isinstance(value, str):
-            return value
-        normalized = value.strip()
-        return normalized or None
-
     @model_validator(mode="after")
     def apply_defaults_and_validate(self) -> "Settings":
         """Apply explicit defaults and validate backend-specific requirements."""
@@ -308,8 +279,6 @@ class Settings(BaseSettings):
             self.file_bucket = self.source_snapshot_bucket
         if self.file_upload_max_size_bytes <= 0:
             raise ValueError("FILE_UPLOAD_MAX_SIZE_BYTES must be positive")
-        if self.runtime_image_build_timeout_seconds <= 0:
-            raise ValueError("RUNTIME_IMAGE_BUILD_TIMEOUT_SECONDS must be positive")
         if self.temporal_task_queue is None:
             self.temporal_task_queue = "dari-sessions"
         if self.pi_kernel_temporal_task_queue is None:
@@ -320,13 +289,6 @@ class Settings(BaseSettings):
             )
         if self.sandbox_timeout_seconds <= 0:
             raise ValueError("SANDBOX_TIMEOUT_SECONDS must be positive")
-        if self.runtime_image_builder_backend == "cloud_build":
-            if self.runtime_image_repository_url is None:
-                raise ValueError("RUNTIME_IMAGE_REPOSITORY_URL is required.")
-            if self.runtime_image_build_service_account_email is None:
-                raise ValueError(
-                    "RUNTIME_IMAGE_BUILD_SERVICE_ACCOUNT_EMAIL is required."
-                )
         if (self.temporal_address is None) != (self.temporal_namespace is None):
             msg = "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE must be set together"
             raise ValueError(msg)

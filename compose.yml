@@ -76,6 +76,9 @@ services:
       TEMPORAL_TASK_QUEUE: dari-sessions
       PI_KERNEL_TEMPORAL_TASK_QUEUE: dari-pi-kernel
       ALLOW_TEST_API_KEYS: "true"
+      SOURCE_SNAPSHOT_STORE_BACKEND: memory
+      SOURCE_SNAPSHOT_BUCKET: local-source-snapshots
+      FILE_BUCKET: local-files
       RUNTIME_IMAGE_BUILDER_BACKEND: memory
       CREDENTIALS_CIPHER_BACKEND: insecure
       SUPABASE_URL: ${SUPABASE_URL:-}
@@ -110,6 +113,8 @@ services:
       PI_KERNEL_TEMPORAL_TASK_QUEUE: dari-pi-kernel
       SESSION_IDLE_TIMEOUT_SECONDS: 1800
       SESSION_SANDBOX_BACKEND: local
+      SOURCE_SNAPSHOT_STORE_BACKEND: memory
+      SOURCE_SNAPSHOT_BUCKET: local-source-snapshots
       CREDENTIALS_CIPHER_BACKEND: insecure
     ports:
       - "127.0.0.1:${SESSION_WORKER_HEALTH_HOST_PORT:-8082}:8080"

@@ -64,13 +64,15 @@ class PreparedSessionExecution:
     # This is used to construct or reconstruct the runtime environment and is not
     # PI session state.
     version_runtime_metadata_json: dict | None
-    execution_backend_id: str | None
     session_sandbox_id: str | None = None
     snapshot_ref: PiWorkflowSnapshotRef | None = None
-    # Legacy unused manifest copy retained for backward-compatible payload decoding.
+    # Legacy manifest copy retained for backward-compatible payload decoding and
+    # projected skill bootstrap.
     manifest_json: dict | None = None
     # Narrow LLM config extracted from the manifest for PI kernel bootstrap.
     llm_config_json: dict | None = None
+    projected_skills_archive_base64: str | None = None
+    projected_skills_root: str | None = None
 
     def as_kernel_initialize_request(self) -> "PiWorkflowKernelInitializeRequest":
         """Return only the fields required to bootstrap the PI kernel state."""
@@ -80,8 +82,11 @@ class PreparedSessionExecution:
             attempt=self.attempt,
             message_parts=self.message_parts,
             version_runtime_metadata_json=self.version_runtime_metadata_json,
-            llm_config_json=self.llm_config_json,
             snapshot_ref=self.snapshot_ref,
+            manifest_json=self.manifest_json,
+            llm_config_json=self.llm_config_json,
+            projected_skills_archive_base64=self.projected_skills_archive_base64,
+            projected_skills_root=self.projected_skills_root,
         )
 
     def as_tool_execution_context(self) -> "PiToolExecutionContext":
@@ -91,8 +96,9 @@ class PreparedSessionExecution:
             message_id=self.message_id,
             attempt=self.attempt,
             version_id=self.version_id,
-            execution_backend_id=self.execution_backend_id,
             session_sandbox_id=self.session_sandbox_id,
+            projected_skills_archive_base64=self.projected_skills_archive_base64,
+            projected_skills_root=self.projected_skills_root,
         )
 
     def with_session_sandbox_id(
@@ -151,8 +157,9 @@ class PiToolExecutionContext:
     message_id: str
     attempt: int
     version_id: str
-    execution_backend_id: str | None
     session_sandbox_id: str | None = None
+    projected_skills_archive_base64: str | None = None
+    projected_skills_root: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,8 +233,11 @@ class PiWorkflowKernelInitializeRequest:
     attempt: int
     message_parts: list[dict]
     version_runtime_metadata_json: dict | None
-    llm_config_json: dict | None = None
     snapshot_ref: PiWorkflowSnapshotRef | None = None
+    manifest_json: dict | None = None
+    llm_config_json: dict | None = None
+    projected_skills_archive_base64: str | None = None
+    projected_skills_root: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

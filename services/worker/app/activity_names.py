@@ -11,7 +11,5 @@ STEP_PI_WORKFLOW_STATE_ACTIVITY_NAME = "pi_step_workflow_state"
 PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME = "persist_pi_kernel_progress"
 RUN_PI_PROVIDER_CALL_ACTIVITY_NAME = "run_pi_provider_call"
 RUN_PI_COMPACTION_ACTIVITY_NAME = "run_pi_compaction"
-SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME = (
-    "suspend_session_sandbox_if_present"
-)
+SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME = "suspend_session_sandbox_if_present"
 COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME = "complete_processed_message"

@@ -11,10 +11,3 @@ class ExecutionBackendProvider(StrEnum):
     E2B = "e2b"
     DAYTONA = "daytona"
     MODAL = "modal"
-
-
-class ExecutionBackendStatus(StrEnum):
-    """Persisted execution backend validation state."""
-
-    READY = "ready"
-    ERROR = "error"

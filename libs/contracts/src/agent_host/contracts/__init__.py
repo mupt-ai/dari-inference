@@ -18,18 +18,6 @@ from .credentials_api import (
     UpsertOrganizationCredentialPayload,
     UpsertOrganizationCredentialResponseBody,
 )
-from .execution_backends import (
-    CreateExecutionBackendRequest,
-    ExecutionBackendConfig,
-    E2BExecutionBackendConfig,
-    ExecutionBackendSummary,
-)
-from .execution_backends_api import (
-    CreateExecutionBackendPayload,
-    E2BExecutionBackendConfigPayload,
-    ExecutionBackendResponseBody,
-    ExecutionBackendsResponseBody,
-)
 from .files import UploadedFileResponse
 from .files_api import UploadedFileResponseBody
 from .messages import MessageEventRecord, MessageResponse
@@ -52,6 +40,7 @@ from .publishing import (
 )
 from .manifest import (
     AgentManifest,
+    BundleSkill,
     BundleInstructions,
     BuiltInTool,
     CustomTool,
@@ -88,14 +77,19 @@ from .organizations_api import (
     OrganizationResponseBody,
     OrganizationsResponseBody,
 )
-from .sessions import SessionResponse
-from .sessions_api import SessionResponseBody
+from .sessions_api import CreateSessionPayload, SessionResponseBody
 from .session_events import SessionEventRecord, UserMessageEventRequest
 from .session_events_api import (
     SendSessionEventsPayload,
     SessionEventResponseBody,
     SessionEventsResponseBody,
     UserMessageEventPayload,
+)
+from .storage_bindings import CreateStorageBindingRequest, StorageBindingSummary
+from .storage_bindings_api import (
+    CreateStorageBindingPayload,
+    StorageBindingResponseBody,
+    StorageBindingsResponseBody,
 )
 from .temporal import (
     ClaimedQueuedMessage,
@@ -135,8 +129,6 @@ __all__ = [
     "CreateAgentRequest",
     "CreateAgentResponse",
     "CreateAgentResponseBody",
-    "CreateExecutionBackendPayload",
-    "CreateExecutionBackendRequest",
     "CreateOrganizationApiKeyPayload",
     "CreateOrganizationApiKeyRequest",
     "CreateOrganizationPayload",
@@ -152,12 +144,9 @@ __all__ = [
     "CreateSourceSnapshotRequest",
     "CreateSourceSnapshotResponse",
     "CreateSourceSnapshotResponseBody",
-    "ExecutionBackendConfig",
-    "E2BExecutionBackendConfig",
-    "E2BExecutionBackendConfigPayload",
-    "ExecutionBackendResponseBody",
-    "ExecutionBackendSummary",
-    "ExecutionBackendsResponseBody",
+    "CreateSessionPayload",
+    "CreateStorageBindingPayload",
+    "CreateStorageBindingRequest",
     "EnsureManagedCliApiKeyPayload",
     "EnsureManagedCliApiKeyRequest",
     "FileMessagePart",
@@ -175,6 +164,7 @@ __all__ = [
     "MessageResponse",
     "MessageResponseBody",
     "AgentManifest",
+    "BundleSkill",
     "BundleInstructions",
     "BuiltInTool",
     "CustomTool",
@@ -224,8 +214,10 @@ __all__ = [
     "PiWorkflowSnapshotRef",
     "PreparedSessionExecution",
     "RetryPolicy",
-    "SessionResponse",
     "SessionResponseBody",
+    "StorageBindingResponseBody",
+    "StorageBindingSummary",
+    "StorageBindingsResponseBody",
     "SessionTurnEvent",
     "SessionTurnResult",
     "UserMessageEventPayload",

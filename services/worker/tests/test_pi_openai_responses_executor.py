@@ -5,7 +5,7 @@ import pytest
 from openai import APIStatusError
 
 from agent_host.contracts import PiPreparedProviderRequest
-from agent_host.execution import PiOpenAIResponsesExecutor
+from agent_host.execution import InMemoryObjectStore, PiOpenAIResponsesExecutor
 
 
 class FakeRuntimeEnvironmentResolver:
@@ -92,6 +92,7 @@ class FakeOpenAIClientFactory:
         )
         return self.client
 
+
 @pytest.mark.asyncio
 async def test_execute_prepared_provider_request_builds_text_events_from_openai_response() -> (
     None
@@ -145,6 +146,7 @@ async def test_execute_prepared_provider_request_builds_text_events_from_openai_
         }
     )
     executor = PiOpenAIResponsesExecutor(
+        object_store=InMemoryObjectStore(),
         runtime_environment_resolver=resolver,
         client_factory=factory,
     )
@@ -237,6 +239,7 @@ async def test_execute_prepared_provider_request_builds_tool_use_events() -> Non
     )
 
     executor = PiOpenAIResponsesExecutor(
+        object_store=InMemoryObjectStore(),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(
             {"OPENAI_API_KEY": "test-key"}
         ),
@@ -362,6 +365,7 @@ async def test_execute_prepared_provider_request_replays_reasoning_without_statu
         }
     )
     executor = PiOpenAIResponsesExecutor(
+        object_store=InMemoryObjectStore(),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(
             {"OPENAI_API_KEY": "test-key"}
         ),
@@ -427,7 +431,9 @@ async def test_execute_prepared_provider_request_replays_reasoning_without_statu
 
 
 @pytest.mark.asyncio
-async def test_execute_prepared_provider_request_replays_empty_reasoning_summary() -> None:
+async def test_execute_prepared_provider_request_replays_empty_reasoning_summary() -> (
+    None
+):
     provider_request = PiPreparedProviderRequest(
         model_json={
             "id": "gpt-5.4",
@@ -507,6 +513,7 @@ async def test_execute_prepared_provider_request_replays_empty_reasoning_summary
         }
     )
     executor = PiOpenAIResponsesExecutor(
+        object_store=InMemoryObjectStore(),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(
             {"OPENAI_API_KEY": "test-key"}
         ),
@@ -550,6 +557,7 @@ async def test_execute_prepared_provider_request_returns_error_event_when_provid
         json={"error": {"message": "invalid api key"}},
     )
     executor = PiOpenAIResponsesExecutor(
+        object_store=InMemoryObjectStore(),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(
             {"OPENAI_API_KEY": "test-key"}
         ),
@@ -587,3 +595,104 @@ async def test_execute_prepared_provider_request_returns_error_event_when_provid
             },
         },
     }
+
+
+@pytest.mark.asyncio
+async def test_execute_prepared_provider_request_loads_image_inputs_from_object_store() -> (
+    None
+):
+    object_store = InMemoryObjectStore()
+    await object_store.write_object(
+        bucket="files-bucket",
+        object_key="files/file_img",
+        content_type="image/png",
+        payload=b"fake-png",
+    )
+    provider_request = PiPreparedProviderRequest(
+        model_json={
+            "id": "gpt-4.1-mini",
+            "api": "openai-responses",
+            "provider": "openai",
+            "baseUrl": "https://api.openai.com/v1",
+            "reasoning": False,
+            "input": ["text", "image"],
+        },
+        context_json={
+            "systemPrompt": "",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "inspect the upload"},
+                        {
+                            "type": "image",
+                            "mimeType": "image/png",
+                            "bucket": "files-bucket",
+                            "storageKey": "files/file_img",
+                            "fileId": "file_img",
+                        },
+                    ],
+                }
+            ],
+        },
+        options_json={},
+    )
+
+    factory = FakeOpenAIClientFactory(
+        response={
+            "id": "resp_img",
+            "status": "completed",
+            "usage": {
+                "input_tokens": 9,
+                "output_tokens": 4,
+                "total_tokens": 13,
+                "input_tokens_details": {"cached_tokens": 0},
+            },
+            "output": [
+                {
+                    "type": "message",
+                    "id": "msg_img",
+                    "content": [
+                        {
+                            "type": "output_text",
+                            "text": "Looks good.",
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    executor = PiOpenAIResponsesExecutor(
+        object_store=object_store,
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(
+            {"OPENAI_API_KEY": "test-key"}
+        ),
+        client_factory=factory,
+    )
+
+    await executor.execute_prepared_provider_request(
+        session_id="sess_123",
+        provider_request=provider_request,
+    )
+
+    assert factory.client.responses.calls == [
+        {
+            "model": "gpt-4.1-mini",
+            "input": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "input_text", "text": "inspect the upload"},
+                        {
+                            "type": "input_image",
+                            "detail": "auto",
+                            "image_url": "data:image/png;base64,ZmFrZS1wbmc=",
+                        },
+                    ],
+                }
+            ],
+            "store": False,
+            "extra_headers": None,
+            "timeout": 1800,
+        }
+    ]

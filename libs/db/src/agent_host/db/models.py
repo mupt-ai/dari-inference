@@ -26,12 +26,12 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from agent_host.domain import (
     ArchiveFormat,
     ExecutionBackendProvider,
-    ExecutionBackendStatus,
     MessageStatus,
     OrganizationApiKeyKind,
     OrganizationRole,
     SessionSandboxStatus,
     SessionStatus,
+    StorageBindingProvider,
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
     StorageProvider,
@@ -144,9 +144,9 @@ class Organization(Base):
         back_populates="organization",
         foreign_keys="OrganizationApiKey.organization_id",
     )
-    execution_backends: Mapped[list["ExecutionBackend"]] = relationship(
+    storage_bindings: Mapped[list["StorageBinding"]] = relationship(
         back_populates="organization",
-        foreign_keys="ExecutionBackend.organization_id",
+        foreign_keys="StorageBinding.organization_id",
     )
     agents: Mapped[list["Agent"]] = relationship(
         back_populates="organization",
@@ -428,13 +428,22 @@ class OrganizationCredential(Base):
     )
 
 
-class ExecutionBackend(Base):
-    """One org-scoped encrypted execution backend config."""
+class StorageBinding(Base):
+    """One org-scoped customer storage binding."""
 
-    __tablename__ = "execution_backends"
+    __tablename__ = "storage_bindings"
     __table_args__ = (
+        CheckConstraint("bucket <> ''", name="ck_storage_bindings_bucket_non_empty"),
+        CheckConstraint(
+            "base_prefix <> ''",
+            name="ck_storage_bindings_base_prefix_non_empty",
+        ),
+        CheckConstraint(
+            "service_account_key_credential_name <> ''",
+            name="ck_storage_bindings_sa_key_credential_non_empty",
+        ),
         Index(
-            "ix_execution_backends_organization_id_updated_at",
+            "ix_storage_bindings_organization_id_updated_at",
             "organization_id",
             "updated_at",
         ),
@@ -445,38 +454,31 @@ class ExecutionBackend(Base):
         Text,
         ForeignKey(
             "organizations.id",
-            name="fk_execution_backends_organization_id_organizations",
+            name="fk_storage_bindings_organization_id_organizations",
             ondelete="RESTRICT",
         ),
         nullable=False,
         index=True,
     )
-    name: Mapped[str] = mapped_column(Text, nullable=False)
-    provider: Mapped[ExecutionBackendProvider] = mapped_column(
+    provider: Mapped[StorageBindingProvider] = mapped_column(
         SQLEnum(
-            ExecutionBackendProvider,
-            name="execution_backend_provider",
+            StorageBindingProvider,
+            name="storage_binding_provider",
             native_enum=False,
         ),
         nullable=False,
     )
-    status: Mapped[ExecutionBackendStatus] = mapped_column(
-        SQLEnum(
-            ExecutionBackendStatus,
-            name="execution_backend_status",
-            native_enum=False,
-        ),
+    bucket: Mapped[str] = mapped_column(Text, nullable=False)
+    base_prefix: Mapped[str] = mapped_column(Text, nullable=False)
+    service_account_key_credential_name: Mapped[str] = mapped_column(
+        Text,
         nullable=False,
     )
-    status_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
-    kms_key_name: Mapped[str] = mapped_column(Text, nullable=False)
-    config_fingerprint: Mapped[str] = mapped_column(Text, nullable=False)
     created_by_user_id: Mapped[str] = mapped_column(
         Text,
         ForeignKey(
             "users.id",
-            name="fk_execution_backends_created_by_user_id_users",
+            name="fk_storage_bindings_created_by_user_id_users",
             ondelete="RESTRICT",
         ),
         nullable=False,
@@ -486,7 +488,7 @@ class ExecutionBackend(Base):
         Text,
         ForeignKey(
             "users.id",
-            name="fk_execution_backends_updated_by_user_id_users",
+            name="fk_storage_bindings_updated_by_user_id_users",
             ondelete="RESTRICT",
         ),
         nullable=False,
@@ -502,34 +504,18 @@ class ExecutionBackend(Base):
         nullable=False,
         server_default=func.now(),
     )
-    last_validated_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-    )
-    last_used_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-    )
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )
 
     organization: Mapped[Organization] = relationship(
-        back_populates="execution_backends",
+        back_populates="storage_bindings",
         foreign_keys=[organization_id],
     )
-    versions: Mapped[list["Version"]] = relationship(
-        back_populates="execution_backend",
-        foreign_keys="Version.execution_backend_id",
-    )
-    prepared_runtime_refs: Mapped[list["PreparedRuntimeRef"]] = relationship(
-        back_populates="execution_backend",
-        foreign_keys="PreparedRuntimeRef.execution_backend_id",
-    )
-    session_sandboxes: Mapped[list["SessionSandbox"]] = relationship(
-        back_populates="execution_backend",
-        foreign_keys="SessionSandbox.execution_backend_id",
+    sessions: Mapped[list["Session"]] = relationship(
+        back_populates="storage_binding",
+        foreign_keys="Session.storage_binding_id",
     )
 
 
@@ -709,18 +695,6 @@ class Version(Base):
         JSON_TYPE,
         nullable=True,
     )
-    runtime_image_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
-    runtime_image_digest: Mapped[str | None] = mapped_column(Text, nullable=True)
-    execution_backend_id: Mapped[str | None] = mapped_column(
-        Text,
-        ForeignKey(
-            "execution_backends.id",
-            name="fk_versions_execution_backend_id_execution_backends",
-            ondelete="RESTRICT",
-        ),
-        nullable=True,
-        index=True,
-    )
     created_by_api_key_id: Mapped[str | None] = mapped_column(
         Text,
         ForeignKey(
@@ -745,89 +719,13 @@ class Version(Base):
         back_populates="versions",
         foreign_keys=[source_snapshot_id],
     )
-    execution_backend: Mapped["ExecutionBackend | None"] = relationship(
-        back_populates="versions",
-        foreign_keys=[execution_backend_id],
-    )
     sessions: Mapped[list["Session"]] = relationship(
         back_populates="version",
         foreign_keys="Session.version_id",
     )
-    prepared_runtime_refs: Mapped[list["PreparedRuntimeRef"]] = relationship(
-        back_populates="version",
-        foreign_keys="PreparedRuntimeRef.version_id",
-    )
     session_sandboxes: Mapped[list["SessionSandbox"]] = relationship(
         back_populates="version",
         foreign_keys="SessionSandbox.version_id",
-    )
-
-
-class PreparedRuntimeRef(Base):
-    """One backend-pinned prepared runtime artifact for a published version."""
-
-    __tablename__ = "prepared_runtime_refs"
-    __table_args__ = (
-        UniqueConstraint(
-            "version_id",
-            "execution_backend_id",
-            "provider",
-            name="uq_prepared_runtime_refs_version_backend_provider",
-        ),
-    )
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    version_id: Mapped[str] = mapped_column(
-        Text,
-        ForeignKey(
-            "versions.id",
-            name="fk_prepared_runtime_refs_version_id_versions",
-            ondelete="RESTRICT",
-        ),
-        nullable=False,
-        index=True,
-    )
-    execution_backend_id: Mapped[str] = mapped_column(
-        Text,
-        ForeignKey(
-            "execution_backends.id",
-            name="fk_prepared_runtime_refs_execution_backend_id_exec_backends",
-            ondelete="RESTRICT",
-        ),
-        nullable=False,
-        index=True,
-    )
-    provider: Mapped[ExecutionBackendProvider] = mapped_column(
-        SQLEnum(
-            ExecutionBackendProvider,
-            name="execution_backend_provider",
-            native_enum=False,
-        ),
-        nullable=False,
-    )
-    runtime_image_ref: Mapped[str] = mapped_column(Text, nullable=False)
-    prepared_ref: Mapped[str] = mapped_column(Text, nullable=False)
-    metadata_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSON_TYPE,
-        nullable=True,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    )
-
-    version: Mapped["Version"] = relationship(
-        back_populates="prepared_runtime_refs",
-        foreign_keys=[version_id],
-    )
-    execution_backend: Mapped["ExecutionBackend"] = relationship(
-        back_populates="prepared_runtime_refs",
-        foreign_keys=[execution_backend_id],
-    )
-    session_sandboxes: Mapped[list["SessionSandbox"]] = relationship(
-        back_populates="prepared_runtime_ref",
-        foreign_keys="SessionSandbox.prepared_runtime_ref_id",
     )
 
 
@@ -873,6 +771,16 @@ class Session(Base):
         nullable=False,
         index=True,
     )
+    storage_binding_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "storage_bindings.id",
+            name="fk_sessions_storage_binding_id_storage_bindings",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
     status: Mapped[str] = mapped_column(
         Text,
         nullable=False,
@@ -907,6 +815,10 @@ class Session(Base):
     version: Mapped[Version] = relationship(
         back_populates="sessions",
         foreign_keys=[version_id],
+    )
+    storage_binding: Mapped["StorageBinding | None"] = relationship(
+        back_populates="sessions",
+        foreign_keys=[storage_binding_id],
     )
     messages: Mapped[list["Message"]] = relationship(
         back_populates="session",
@@ -967,26 +879,6 @@ class SessionSandbox(Base):
         nullable=False,
         index=True,
     )
-    execution_backend_id: Mapped[str | None] = mapped_column(
-        Text,
-        ForeignKey(
-            "execution_backends.id",
-            name="fk_session_sandboxes_execution_backend_id_exec_backends",
-            ondelete="RESTRICT",
-        ),
-        nullable=True,
-        index=True,
-    )
-    prepared_runtime_ref_id: Mapped[str | None] = mapped_column(
-        Text,
-        ForeignKey(
-            "prepared_runtime_refs.id",
-            name="fk_session_sandboxes_prepared_runtime_ref_id_prepared_runtimes",
-            ondelete="RESTRICT",
-        ),
-        nullable=True,
-        index=True,
-    )
     provider: Mapped[ExecutionBackendProvider] = mapped_column(
         SQLEnum(
             ExecutionBackendProvider,
@@ -1029,14 +921,6 @@ class SessionSandbox(Base):
     version: Mapped["Version"] = relationship(
         back_populates="session_sandboxes",
         foreign_keys=[version_id],
-    )
-    execution_backend: Mapped["ExecutionBackend | None"] = relationship(
-        back_populates="session_sandboxes",
-        foreign_keys=[execution_backend_id],
-    )
-    prepared_runtime_ref: Mapped["PreparedRuntimeRef | None"] = relationship(
-        back_populates="session_sandboxes",
-        foreign_keys=[prepared_runtime_ref_id],
     )
 
 

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import base64
 from copy import deepcopy
 from datetime import UTC, datetime
+from pathlib import PurePosixPath
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.contracts import (
+    AgentManifest,
     ClaimedQueuedMessage,
     MessageResponse,
     PiWorkflowSnapshotRef,
@@ -16,12 +19,37 @@ from agent_host.contracts import (
     SessionTurnEvent,
     SessionTurnResult,
 )
-from agent_host.db import Message, Session, SessionRuntimeState, SessionSandbox, Version
+from agent_host.db import (
+    File,
+    Message,
+    Session,
+    SessionRuntimeState,
+    SessionSandbox,
+    SourceSnapshot,
+    Version,
+    lookup_file_for_principal,
+)
+from agent_host.domain import normalize_uploaded_filename
+from agent_host.execution import (
+    ObjectStore,
+    build_projected_skills_archive,
+    build_projected_skills_root,
+)
 
 from .messages import MessageEventSpec
 from .messages import MessageProcessingResult, MessageService
 
 PI_RUNTIME_KIND = "pi"
+_SESSION_UPLOADS_ROOT = PurePosixPath(".dari") / "uploads"
+_SUPPORTED_IMAGE_CONTENT_TYPES = frozenset(
+    {
+        "image/gif",
+        "image/jpeg",
+        "image/jpg",
+        "image/png",
+        "image/webp",
+    }
+)
 
 
 class SessionExecutionService:
@@ -32,9 +60,11 @@ class SessionExecutionService:
         session_factory: async_sessionmaker[AsyncSession],
         *,
         message_service: MessageService,
+        object_store: ObjectStore,
     ) -> None:
         self._session_factory = session_factory
         self._message_service = message_service
+        self._object_store = object_store
 
     async def claim_next_queued_message(
         self,
@@ -74,6 +104,11 @@ class SessionExecutionService:
                 raise RuntimeError(
                     f"Unknown message {message_id!r} for session {session_id!r}."
                 )
+            prepared_message_parts = await self._prepare_message_parts(
+                session,
+                parts=message.parts,
+                principal_id=session_record.organization_id,
+            )
             session_sandbox_result = await session.execute(
                 select(SessionSandbox).where(SessionSandbox.session_id == session_id)
             )
@@ -91,20 +126,69 @@ class SessionExecutionService:
                     object_key=runtime_state.snapshot_object_key,
                 )
 
+            manifest_json = deepcopy(version.manifest_json)
+            manifest = AgentManifest.from_stored_object(manifest_json)
+            (
+                projected_skills_archive_base64,
+                projected_skills_root,
+            ) = await self._build_projected_skills_payload(
+                session=session,
+                version=version,
+                manifest=manifest,
+            )
             return PreparedSessionExecution(
                 session_id=session_id,
                 message_id=message_id,
                 attempt=message.attempt,
                 version_id=version.id,
-                message_parts=deepcopy(message.parts),
+                message_parts=prepared_message_parts,
                 version_runtime_metadata_json=deepcopy(version.runtime_metadata_json),
+                manifest_json=manifest_json,
                 llm_config_json=_extract_llm_config_json(version.manifest_json),
-                execution_backend_id=version.execution_backend_id,
                 session_sandbox_id=(
                     None if session_sandbox is None else session_sandbox.id
                 ),
                 snapshot_ref=snapshot_ref,
+                projected_skills_archive_base64=projected_skills_archive_base64,
+                projected_skills_root=projected_skills_root,
             )
+
+    async def _build_projected_skills_payload(
+        self,
+        *,
+        session: AsyncSession,
+        version: Version,
+        manifest: AgentManifest,
+    ) -> tuple[str | None, str | None]:
+        if not manifest.skills:
+            return None, None
+        if version.source_snapshot_id is None:
+            raise RuntimeError(
+                "Projected bundle skills require the version to pin a source snapshot."
+            )
+        source_snapshot = await session.get(SourceSnapshot, version.source_snapshot_id)
+        if source_snapshot is None:
+            raise RuntimeError(
+                f"Version {version.id!r} references missing source snapshot {version.source_snapshot_id!r}."
+            )
+
+        archive_bytes = bytearray()
+        async for chunk in self._object_store.read_object_chunks(
+            bucket=source_snapshot.bucket,
+            object_key=version.source_bundle_key,
+        ):
+            archive_bytes.extend(chunk)
+
+        projected_archive = build_projected_skills_archive(
+            source_archive_bytes=bytes(archive_bytes),
+            manifest=manifest,
+        )
+        if projected_archive is None:
+            return None, None
+        return (
+            base64.b64encode(projected_archive).decode("ascii"),
+            build_projected_skills_root(version.id),
+        )
 
     async def persist_pi_kernel_progress(
         self,
@@ -190,6 +274,105 @@ class SessionExecutionService:
                 result=processing_result,
             )
 
+    async def _prepare_message_parts(
+        self,
+        session: AsyncSession,
+        *,
+        parts: list[dict],
+        principal_id: str,
+    ) -> list[dict]:
+        prepared_parts: list[dict] = []
+        for part in parts:
+            prepared_part = deepcopy(part)
+            if not isinstance(prepared_part, dict):
+                raise RuntimeError("Managed session message parts must be objects.")
+            if prepared_part.get("type") not in {"file", "image"}:
+                prepared_parts.append(prepared_part)
+                continue
+            prepared_parts.append(
+                await self._prepare_attachment_part(
+                    session,
+                    part=prepared_part,
+                    principal_id=principal_id,
+                )
+            )
+        return prepared_parts
+
+    async def _prepare_attachment_part(
+        self,
+        session: AsyncSession,
+        *,
+        part: dict,
+        principal_id: str,
+    ) -> dict:
+        file_id = part.get("file_id")
+        if not isinstance(file_id, str) or not file_id.strip():
+            raise RuntimeError("Managed session attachment parts must include file_id.")
+
+        lookup = await lookup_file_for_principal(
+            session,
+            file_id=file_id,
+            principal_id=principal_id,
+        )
+        if lookup.record is None:
+            raise RuntimeError(
+                f"Managed session attachment {file_id!r} is missing or inaccessible."
+            )
+
+        file_record = lookup.record
+        bucket = file_record.bucket
+        if bucket is None or not bucket.strip():
+            raise RuntimeError(
+                f"Uploaded file {file_record.id!r} is missing storage bucket metadata."
+            )
+
+        workspace_path = _build_attachment_workspace_path(file_record)
+        prepared_part = {
+            **part,
+            "file_id": file_record.id,
+            "filename": file_record.filename,
+            "content_type": file_record.content_type,
+            "size_bytes": file_record.size_bytes,
+            "bucket": bucket,
+            "storage_key": file_record.storage_key,
+            "workspace_path": str(workspace_path),
+        }
+        if part.get("type") != "image":
+            return prepared_part
+
+        mime_type = _normalize_image_content_type(file_record.content_type)
+        if mime_type is None:
+            mime_type = await self._sniff_image_content_type(
+                bucket=bucket,
+                object_key=file_record.storage_key,
+            )
+        if mime_type is None:
+            raise RuntimeError(
+                "Managed PI runtime image attachments require one of "
+                + ", ".join(sorted(_SUPPORTED_IMAGE_CONTENT_TYPES))
+                + f"; got {file_record.content_type!r} for file {file_record.id!r}."
+            )
+        prepared_part["content_type"] = mime_type
+        prepared_part["mimeType"] = mime_type
+        return prepared_part
+
+    async def _sniff_image_content_type(
+        self,
+        *,
+        bucket: str,
+        object_key: str,
+    ) -> str | None:
+        prefix = bytearray()
+        async for chunk in self._object_store.read_object_chunks(
+            bucket=bucket,
+            object_key=object_key,
+            chunk_size=64,
+        ):
+            prefix.extend(chunk)
+            if len(prefix) >= 64:
+                break
+        return _infer_image_content_type(bytes(prefix))
+
 
 def _extract_llm_config_json(manifest_json: object) -> dict | None:
     if not isinstance(manifest_json, dict):
@@ -198,3 +381,36 @@ def _extract_llm_config_json(manifest_json: object) -> dict | None:
     if not isinstance(llm_config, dict):
         return None
     return deepcopy(llm_config)
+
+
+def _build_attachment_workspace_path(file_record: File) -> PurePosixPath:
+    return (
+        _SESSION_UPLOADS_ROOT
+        / file_record.id
+        / normalize_uploaded_filename(file_record.filename)
+    )
+
+
+def _normalize_image_content_type(content_type: str | None) -> str | None:
+    if content_type is None:
+        return None
+    normalized = content_type.split(";", maxsplit=1)[0].strip().lower()
+    if normalized in _SUPPORTED_IMAGE_CONTENT_TYPES:
+        return normalized
+    return None
+
+
+def _infer_image_content_type(payload_prefix: bytes) -> str | None:
+    if payload_prefix.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if payload_prefix.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if payload_prefix.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if (
+        len(payload_prefix) >= 12
+        and payload_prefix.startswith(b"RIFF")
+        and payload_prefix[8:12] == b"WEBP"
+    ):
+        return "image/webp"
+    return None
