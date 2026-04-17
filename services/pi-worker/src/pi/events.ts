@@ -1,7 +1,7 @@
-import { requireArray } from "./internal.ts";
+import type { StepResult } from "./schemas.ts";
 
 export function buildBoundaryEvents(
-	result: Record<string, unknown>,
+	result: StepResult,
 	toolRequests: Array<{
 		tool_call_id: string;
 		tool_name: string;
@@ -22,13 +22,13 @@ export function buildBoundaryEvents(
 		});
 	}
 
-	for (const event of requireArray(result.coreEvents ?? [], "coreEvents")) {
+	for (const event of result.coreEvents) {
 		events.push(...normalizeCoreEvent(event));
 	}
-	for (const event of requireArray(result.sessionEvents ?? [], "sessionEvents")) {
+	for (const event of result.sessionEvents) {
 		events.push(...normalizeSessionEvent(event));
 	}
-	for (const op of requireArray(result.sessionOps ?? [], "sessionOps")) {
+	for (const op of result.sessionOps) {
 		events.push(...normalizeSessionOp(op));
 	}
 	return events;

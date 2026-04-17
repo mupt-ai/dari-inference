@@ -6,13 +6,15 @@ import type {
 	PiWorkflowSnapshotRef,
 	SnapshotStore,
 } from "../../snapshot_store.ts";
-import { SNAPSHOT_SCHEMA_VERSION, requireObject } from "../internal.ts";
+import { SNAPSHOT_SCHEMA_VERSION } from "../internal.ts";
 import { applyManifestLlmConfig, buildInitialWorkflowInput } from "../manifest.ts";
 import { loadPiModule } from "../pi_module.ts";
 import { createAgentHostSessionStepRuntime } from "../runtime/agent_host.ts";
 import { buildManagedRuntimeConfigPayload } from "../runtime/managed_config.ts";
 import {
+	EnvironmentSnapshotSchema,
 	InitializeRequestSchema,
+	SessionLogSnapshotSchema,
 	type InitializeRequest,
 } from "../schemas.ts";
 import { materializeProjectedSkills } from "../skills_archive.ts";
@@ -69,14 +71,12 @@ async function bootstrapEnvironment(request: InitializeRequest, pi: any) {
 			agentDir: join(tempRoot, ".dari", "pi-agent-host"),
 			sessionManager,
 		});
-		const environment = requireObject(
+		const environment = EnvironmentSnapshotSchema.parse(
 			pi.captureWorkflowEnvironmentSnapshot(runtime.session),
-			"environment",
 		);
 		applyManifestLlmConfig(environment, request.llm_config_json);
-		const sessionLog = requireObject(
+		const sessionLog = SessionLogSnapshotSchema.parse(
 			pi.captureSessionLogSnapshot(runtime.session.sessionManager),
-			"sessionLog",
 		);
 		return { environment, sessionLog };
 	} finally {

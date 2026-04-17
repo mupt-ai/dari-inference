@@ -143,3 +143,50 @@ export const StepRequestSchema = z.object({
 });
 
 export type StepRequest = z.infer<typeof StepRequestSchema>;
+
+const OpaqueObjectSchema = z.record(z.unknown());
+
+export const EnvironmentSnapshotSchema = OpaqueObjectSchema;
+export const SessionLogSnapshotSchema = OpaqueObjectSchema;
+export const WorkflowStateSnapshotSchema = OpaqueObjectSchema;
+
+const ToolExecutionRequestSchema = z
+	.object({
+		toolCallId: z.string().min(1),
+		toolName: z.string().min(1),
+		rawArguments: z.unknown().optional(),
+		args: z.unknown().optional(),
+	})
+	.passthrough();
+
+const PreparedRequestSchema = z
+	.object({
+		model: OpaqueObjectSchema,
+		context: OpaqueObjectSchema,
+		options: OpaqueObjectSchema,
+	})
+	.passthrough();
+
+const WorkflowStateWithStatusSchema = z
+	.object({
+		terminalStatus: z.string().optional(),
+	})
+	.passthrough();
+
+export const StepResultSchema = z
+	.object({
+		state: WorkflowStateWithStatusSchema,
+		sessionLog: SessionLogSnapshotSchema.optional(),
+		nextAction: z.string().min(1),
+		toolExecutionRequests: z.array(ToolExecutionRequestSchema).optional().default([]),
+		preparedProviderRequest: PreparedRequestSchema.nullish(),
+		preparedCompactionRequest: PreparedRequestSchema.nullish(),
+		terminalMessages: z.array(z.unknown()).optional().default([]),
+		coreEvents: z.array(z.unknown()).optional().default([]),
+		sessionEvents: z.array(z.unknown()).optional().default([]),
+		sessionOps: z.array(z.unknown()).optional().default([]),
+	})
+	.passthrough();
+
+export type StepResult = z.infer<typeof StepResultSchema>;
+export type ToolExecutionRequest = z.infer<typeof ToolExecutionRequestSchema>;

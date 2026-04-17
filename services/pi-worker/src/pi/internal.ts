@@ -22,24 +22,3 @@ export type PiWorkflowBootstrapMessage = {
 	role: "user";
 	content: PiWorkflowBootstrapContent[];
 };
-
-export function requireObject(value: unknown, name: string): Record<string, any> {
-	if (!value || typeof value !== "object" || Array.isArray(value)) {
-		throw new Error(`${name} must be an object.`);
-	}
-	return value as Record<string, any>;
-}
-
-export function requireArray(value: unknown, name: string): unknown[] {
-	if (!Array.isArray(value)) {
-		throw new Error(`${name} must be an array.`);
-	}
-	return value;
-}
-
-export function requireString(value: unknown, name: string): string {
-	if (typeof value !== "string" || value.length === 0) {
-		throw new Error(`${name} must be a non-empty string.`);
-	}
-	return value;
-}

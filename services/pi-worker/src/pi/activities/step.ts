@@ -4,14 +4,14 @@ import type {
 	SnapshotStore,
 } from "../../snapshot_store.ts";
 import { buildBoundaryEvents } from "../events.ts";
-import {
-	SNAPSHOT_SCHEMA_VERSION,
-	requireArray,
-	requireObject,
-	requireString,
-} from "../internal.ts";
+import { SNAPSHOT_SCHEMA_VERSION } from "../internal.ts";
 import { loadPiModule } from "../pi_module.ts";
-import { StepRequestSchema } from "../schemas.ts";
+import {
+	StepRequestSchema,
+	StepResultSchema,
+	type StepResult,
+	type ToolExecutionRequest,
+} from "../schemas.ts";
 
 export async function stepWorkflowState(
 	rawRequest: unknown,
@@ -23,15 +23,16 @@ export async function stepWorkflowState(
 	const snapshotBundle = await snapshotStore.readSnapshot(
 		state.snapshot_ref as PiWorkflowSnapshotRef,
 	);
-	const result = await pi.stepWorkflowState(
+	const rawResult = await pi.stepWorkflowState(
 		snapshotBundle.workflowState,
 		snapshotBundle.sessionLog,
 		command,
 	);
+	const result = StepResultSchema.parse(rawResult);
 	const nextBundle: PiWorkflowSnapshotBundle = {
 		environment: snapshotBundle.environment,
-		sessionLog: requireObject(result.sessionLog ?? snapshotBundle.sessionLog, "sessionLog"),
-		workflowState: requireObject(result.state, "state"),
+		sessionLog: result.sessionLog ?? snapshotBundle.sessionLog,
+		workflowState: result.state,
 		schemaVersion: SNAPSHOT_SCHEMA_VERSION,
 	};
 	const snapshotRef = await snapshotStore.writeSnapshot(state.session_id, nextBundle);
@@ -44,65 +45,44 @@ export async function stepWorkflowState(
 			attempt: state.attempt,
 			snapshot_ref: snapshotRef,
 		},
-		next_action: requireString(result.nextAction, "nextAction"),
+		next_action: result.nextAction,
 		events: buildBoundaryEvents(result, toolRequests),
 		tool_execution_requests: toolRequests,
-		prepared_provider_request: buildPreparedProviderRequest(
-			result.preparedProviderRequest,
-		),
-		prepared_compaction_request: buildPreparedCompactionRequest(
-			result.preparedCompactionRequest,
-		),
+		prepared_provider_request: buildPreparedRequest(result.preparedProviderRequest),
+		prepared_compaction_request: buildPreparedRequest(result.preparedCompactionRequest),
 		terminal_turn_result: buildTerminalTurnResult(result),
 	};
 }
 
-function buildToolRequests(payload: unknown) {
-	const requests = requireArray(payload ?? [], "toolExecutionRequests");
-	return requests.map((item) => {
-		const request = requireObject(item, "toolExecutionRequest");
-		return {
-			tool_call_id: requireString(request.toolCallId, "toolCallId"),
-			tool_name: requireString(request.toolName, "toolName"),
-			raw_arguments: request.rawArguments ?? null,
-			args: request.args ?? null,
-		};
-	});
+function buildToolRequests(requests: ToolExecutionRequest[]) {
+	return requests.map((request) => ({
+		tool_call_id: request.toolCallId,
+		tool_name: request.toolName,
+		raw_arguments: request.rawArguments ?? null,
+		args: request.args ?? null,
+	}));
 }
 
-function buildPreparedProviderRequest(payload: unknown) {
+function buildPreparedRequest(
+	payload: StepResult["preparedProviderRequest"],
+) {
 	if (!payload) {
 		return null;
 	}
-	const request = requireObject(payload, "preparedProviderRequest");
 	return {
-		model_json: requireObject(request.model, "model"),
-		context_json: requireObject(request.context, "context"),
-		options_json: requireObject(request.options, "options"),
+		model_json: payload.model,
+		context_json: payload.context,
+		options_json: payload.options,
 	};
 }
 
-function buildPreparedCompactionRequest(payload: unknown) {
-	if (!payload) {
-		return null;
-	}
-	const request = requireObject(payload, "preparedCompactionRequest");
-	return {
-		model_json: requireObject(request.model, "model"),
-		context_json: requireObject(request.context, "context"),
-		options_json: requireObject(request.options, "options"),
-	};
-}
-
-function buildTerminalTurnResult(result: Record<string, unknown>) {
-	const state = requireObject(result.state, "state");
-	const terminalStatus = state.terminalStatus;
+function buildTerminalTurnResult(result: StepResult) {
+	const terminalStatus = result.state.terminalStatus;
 	if (terminalStatus !== "completed" && terminalStatus !== "failed") {
 		return null;
 	}
 
-	const terminalMessages = requireArray(result.terminalMessages ?? [], "terminalMessages");
-	const assistantMessage = findLastAssistantMessage(terminalMessages);
+	const assistantMessage = findLastAssistantMessage(result.terminalMessages);
 	if (terminalStatus === "completed") {
 		const parts = extractTextOutputParts(assistantMessage);
 		return {
