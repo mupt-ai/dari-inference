@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildInitialWorkflowInput } from "./manifest.ts";
+import { buildInitialWorkflowInput } from "../../src/pi/manifest.ts";
 
 test("buildInitialWorkflowInput renders file parts as workspace references", () => {
 	const input = buildInitialWorkflowInput(

@@ -6,7 +6,7 @@ import {
 	buildAgentHostSystemPrompt,
 	buildManagedRuntimeConfigPayload,
 	DEFAULT_MANAGED_RUNTIME_BUILTIN_TOOLS,
-} from "./managed_config.ts";
+} from "../../../src/pi/runtime/managed_config.ts";
 
 test("buildAgentHostSystemPrompt falls back to the base prompt", () => {
 	assert.equal(buildAgentHostSystemPrompt(), AGENT_HOST_BASE_SYSTEM_PROMPT);

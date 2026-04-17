@@ -16,9 +16,10 @@ import {
 export async function stepWorkflowState(
 	rawRequest: unknown,
 	snapshotStore: SnapshotStore,
+	providedPi?: any,
 ) {
 	const request = StepRequestSchema.parse(rawRequest);
-	const pi = await loadPiModule();
+	const pi = providedPi ?? (await loadPiModule());
 	const { state, command_json: command } = request;
 	const snapshotBundle = await snapshotStore.readSnapshot(
 		state.snapshot_ref as PiWorkflowSnapshotRef,

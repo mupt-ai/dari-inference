@@ -5,10 +5,10 @@ import { join } from "node:path";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 
-import type { Settings } from "../../settings.ts";
-import { buildSnapshotStore } from "../../snapshot_store.ts";
+import type { Settings } from "../../../src/settings.ts";
+import { buildSnapshotStore } from "../../../src/snapshot_store.ts";
 
-import { initializeWorkflowState } from "./initialize.ts";
+import { initializeWorkflowState } from "../../../src/pi/activities/initialize.ts";
 
 function buildSettings(): Settings {
 	return {

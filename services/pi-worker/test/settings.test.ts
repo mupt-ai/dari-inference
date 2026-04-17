@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { loadSettings } from "./settings.ts";
+import { loadSettings } from "../src/settings.ts";
 
 test("loadSettings uses generic queue defaults", () => {
 	const settings = loadSettings({

@@ -5,8 +5,8 @@ import {
 	buildSnapshotObjectKey,
 	buildSnapshotStore,
 	type PiWorkflowSnapshotBundle,
-} from "./snapshot_store.ts";
-import type { Settings } from "./settings.ts";
+} from "../src/snapshot_store.ts";
+import type { Settings } from "../src/settings.ts";
 
 function buildSettings(): Settings {
 	return {
