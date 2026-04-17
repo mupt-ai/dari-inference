@@ -25,7 +25,7 @@ import {
 import {
 	buildAgentHostSystemPrompt,
 	type ManagedRuntimeConfigPayload,
-} from "./managed_runtime_config.ts";
+} from "./managed_config.ts";
 
 const DEFAULT_BUILTIN_TOOLS = ["read", "bash", "edit", "write"] as const;
 const RESOURCE_ROOT_RELATIVE_PATH = ".dari/agent-resources";

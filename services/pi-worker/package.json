@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "tsx src/worker.ts",
-    "test": "tsx --test src/*.test.ts"
+    "test": "tsx --test $(find src -type f -name '*.test.ts')"
   },
   "dependencies": {
     "@google-cloud/storage": "^7.17.2",

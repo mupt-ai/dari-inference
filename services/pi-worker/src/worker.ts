@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { NativeConnection, Worker } from "@temporalio/worker";
 
-import { buildActivities } from "./activities.ts";
+import { buildPiActivities } from "./pi/index.ts";
 import { loadSettings, type Settings } from "./settings.ts";
 
 interface WorkerRunnerDeps {
@@ -16,7 +16,7 @@ interface WorkerRunnerDeps {
 		connection: unknown;
 		namespace: string;
 		taskQueue: string;
-		activities: ReturnType<typeof buildActivities>;
+		activities: ReturnType<typeof buildPiActivities>;
 		identity: string;
 	}): Promise<{ run(): Promise<void> }>;
 	startHealthServer(port: number): void;
@@ -44,7 +44,7 @@ export async function runWorker(
 		connection,
 		namespace: settings.temporalNamespace,
 		taskQueue: settings.piKernelTemporalTaskQueue,
-		activities: buildActivities(settings),
+		activities: buildPiActivities(settings),
 		identity: `dari-pi-kernel-worker-${process.pid}`,
 	});
 	await worker.run();
