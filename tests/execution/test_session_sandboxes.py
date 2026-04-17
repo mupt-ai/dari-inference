@@ -444,6 +444,48 @@ async def test_session_sandbox_manager_provisions_from_manifest_sandbox(
 
 
 @pytest.mark.asyncio
+async def test_local_session_sandbox_materializes_bundle_even_with_prepared_runtime(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    context = await _seed_context(
+        session_factory,
+        object_store=object_store,
+        include_prepared_runtime=True,
+    )
+
+    credential_resolver = FakeOrganizationCredentialResolver(
+        {"E2B_API_KEY": "manifest-e2b-key"}
+    )
+    manager = SessionSandboxManager(
+        session_factory,
+        object_store=object_store,
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=credential_resolver,
+        backend_registry=SessionSandboxBackendRegistry(
+            {ExecutionBackendProvider.E2B: LocalSessionSandboxBackend()}
+        ),
+    )
+
+    acquisition = await manager.acquire_for_tool_execution(
+        PiToolExecutionContext(
+            session_id=context["session_id"],
+            message_id=context["message_id"],
+            attempt=1,
+            version_id=context["version_id"],
+        ),
+        runtime_environment={},
+    )
+
+    assert (
+        await acquisition.sandbox.path_exists(
+            f"{acquisition.sandbox.bundle_root}/bundle.txt"
+        )
+        is True
+    )
+
+
+@pytest.mark.asyncio
 async def test_session_sandbox_manager_terminate_marks_closed(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:

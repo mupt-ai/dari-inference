@@ -138,8 +138,11 @@ class SessionWorkflowActivities:
     @activity.defn(name=RUN_PI_TOOL_CALL_ACTIVITY_NAME)
     async def run_pi_tool_call(
         self,
-        tool_context: PiToolExecutionContext
-        | PreparedSessionExecution
+        # Keep PreparedSessionExecution first so Temporal's union decoding
+        # preserves manifest-backed custom-tool metadata instead of collapsing
+        # the payload to the narrower PiToolExecutionContext shape.
+        tool_context: PreparedSessionExecution
+        | PiToolExecutionContext
         | dict[str, object],
         request: PiToolExecutionRequest,
     ) -> PiCompletedToolCall:

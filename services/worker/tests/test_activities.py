@@ -5,11 +5,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 import io
 import tarfile
+from typing import get_type_hints
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
+from temporalio.converter import default
 
 from agent_host.application import MessageService, SessionExecutionService
 from agent_host.contracts import (
@@ -986,6 +988,50 @@ async def test_run_pi_tool_call_accepts_legacy_serialized_prepared_payload(
             request,
         )
     ]
+
+
+def test_run_pi_tool_call_type_hint_decodes_prepared_payload_as_prepared_execution() -> (
+    None
+):
+    prepared = PreparedSessionExecution(
+        session_id="sess_123",
+        message_id="msg_1",
+        attempt=1,
+        version_id="ver_123",
+        message_parts=[{"type": "text", "text": "hello"}],
+        version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
+        session_sandbox_id="ssbx_123",
+        manifest_json={
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "runtime": {"dockerfile": "Dockerfile"},
+            "sandbox": {
+                "provider": "e2b",
+                "provider_api_key_secret": "E2B_API_KEY",
+            },
+            "built_in_tools": [],
+            "custom_tools": [
+                {
+                    "name": "repo_search",
+                    "source_name": "repo_search",
+                    "source_path": "tools/repo_search",
+                    "description": "Search the repository for matching content.",
+                    "input_schema": "tools/repo_search/input.schema.json",
+                    "runtime": "python",
+                    "handler": "tools/repo_search/handler.py:main",
+                    "execution_mode": "main",
+                }
+            ],
+        },
+    )
+    type_hint = get_type_hints(SessionWorkflowActivities.run_pi_tool_call)["tool_context"]
+    payloads = default().payload_converter.to_payloads([prepared])
+
+    decoded = default().payload_converter.from_payloads(payloads, [type_hint])[0]
+
+    assert isinstance(decoded, PreparedSessionExecution)
+    assert decoded.manifest_json == prepared.manifest_json
 
 
 @pytest.mark.asyncio
