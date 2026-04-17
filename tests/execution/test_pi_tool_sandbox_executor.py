@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 import io
 from pathlib import Path
 import shutil
+import subprocess
 from types import SimpleNamespace
 import tarfile
 
@@ -84,6 +85,32 @@ def _build_prepared() -> PreparedSessionExecution:
     )
 
 
+def _build_custom_tool_manifest(*, runtime: str, handler: str) -> dict[str, object]:
+    return {
+        "name": "support-agent",
+        "harness": "pi",
+        "instructions": {"system": "prompts/system.md"},
+        "runtime": {"dockerfile": "Dockerfile"},
+        "built_in_tools": [],
+        "sandbox": {
+            "provider": "e2b",
+            "provider_api_key_secret": "E2B_API_KEY",
+        },
+        "custom_tools": [
+            {
+                "name": "repo_search",
+                "source_name": "repo_search",
+                "source_path": "tools/repo_search",
+                "description": "Search the repository for matching content.",
+                "input_schema": "tools/repo_search/input.schema.json",
+                "runtime": runtime,
+                "handler": handler,
+                "execution_mode": "main",
+            }
+        ],
+    }
+
+
 def _build_source_archive_with_skill() -> bytes:
     buffer = io.BytesIO()
     with tarfile.open(
@@ -130,6 +157,24 @@ def _build_source_archive_with_skill() -> bytes:
             member.mtime = 0
             archive.addfile(member, io.BytesIO(payload))
     return buffer.getvalue()
+
+
+def _supports_local_typescript_runtime() -> bool:
+    if shutil.which("tsx") is not None:
+        return True
+    node_path = shutil.which("node")
+    if node_path is None:
+        return False
+    try:
+        completed = subprocess.run(
+            [node_path, "--experimental-strip-types", "-e", ""],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return False
+    return completed.returncode == 0
 
 
 @pytest.mark.asyncio
@@ -715,3 +760,201 @@ async def test_pi_tool_sandbox_executor_reads_projected_skill_files_with_pi_path
     assert result.result["details"]["filePath"] == (
         f"{projected_root}/skills/review/SKILL.md"
     )
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_runs_python_custom_tools_in_sandbox() -> None:
+    provider = LocalRuntimeSandboxProvider()
+    sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+    prepared = replace(
+        _build_prepared(),
+        manifest_json=_build_custom_tool_manifest(
+            runtime="python",
+            handler="tools/repo_search/handler.py:main",
+        ),
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    await sandbox.write_file(
+        f"{sandbox.bundle_root}/tools/repo_search/handler.py",
+        (
+            "def main(input):\n"
+            "    return {'matches': [input['query']], 'env': 'TEST_ENV' in __import__('os').environ}\n"
+        ),
+    )
+    await sandbox.write_file(
+        f"{sandbox.bundle_root}/tools/repo_search/input.schema.json",
+        '{"type":"object","properties":{"query":{"type":"string"}}}',
+    )
+
+    try:
+        result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_custom_python",
+                tool_name="repo_search",
+                raw_arguments={"query": "needle"},
+                args={"query": "needle"},
+            ),
+        )
+    finally:
+        await sandbox.close()
+
+    assert result.is_error is False
+    assert result.result == {
+        "content": [
+            {
+                "type": "text",
+                "text": '{"env": true, "matches": ["needle"]}',
+            }
+        ],
+        "details": {
+            "output": {"matches": ["needle"], "env": True},
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_runs_python_custom_tools_with_relative_imports() -> (
+    None
+):
+    provider = LocalRuntimeSandboxProvider()
+    sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+    prepared = replace(
+        _build_prepared(),
+        manifest_json=_build_custom_tool_manifest(
+            runtime="python",
+            handler="tools/repo_search/handler.py:main",
+        ),
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    await sandbox.write_file(
+        f"{sandbox.bundle_root}/tools/repo_search/handler.py",
+        (
+            "from .helpers import build_matches\n\n"
+            "def main(input):\n"
+            "    return {'matches': build_matches(input['query'])}\n"
+        ),
+    )
+    await sandbox.write_file(
+        f"{sandbox.bundle_root}/tools/repo_search/helpers.py",
+        "def build_matches(query):\n    return [query, query.upper()]\n",
+    )
+    await sandbox.write_file(
+        f"{sandbox.bundle_root}/tools/repo_search/input.schema.json",
+        '{"type":"object","properties":{"query":{"type":"string"}}}',
+    )
+
+    try:
+        result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_custom_python_relative_import",
+                tool_name="repo_search",
+                raw_arguments={"query": "needle"},
+                args={"query": "needle"},
+            ),
+        )
+    finally:
+        await sandbox.close()
+
+    assert result.is_error is False
+    assert result.result == {
+        "content": [
+            {
+                "type": "text",
+                "text": '{"matches": ["needle", "NEEDLE"]}',
+            }
+        ],
+        "details": {
+            "output": {"matches": ["needle", "NEEDLE"]},
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_runs_typescript_custom_tools_in_sandbox() -> (
+    None
+):
+    if not _supports_local_typescript_runtime():
+        pytest.skip(
+            "Local sandbox TypeScript execution requires tsx or node "
+            "--experimental-strip-types support."
+        )
+    provider = LocalRuntimeSandboxProvider()
+    sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+    prepared = replace(
+        _build_prepared(),
+        manifest_json=_build_custom_tool_manifest(
+            runtime="typescript",
+            handler="tools/repo_search/handler.ts:main",
+        ),
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    await sandbox.write_file(
+        f"{sandbox.bundle_root}/tools/repo_search/handler.ts",
+        (
+            "export async function main(input: {query: string}) {\n"
+            "  return { matches: [input.query], runtime: 'typescript' };\n"
+            "}\n"
+        ),
+    )
+    await sandbox.write_file(
+        f"{sandbox.bundle_root}/tools/repo_search/input.schema.json",
+        '{"type":"object","properties":{"query":{"type":"string"}}}',
+    )
+
+    try:
+        result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_custom_typescript",
+                tool_name="repo_search",
+                raw_arguments={"query": "needle"},
+                args={"query": "needle"},
+            ),
+        )
+    finally:
+        await sandbox.close()
+
+    assert result.is_error is False
+    assert result.result == {
+        "content": [
+            {
+                "type": "text",
+                "text": '{"matches": ["needle"], "runtime": "typescript"}',
+            }
+        ],
+        "details": {
+            "output": {"matches": ["needle"], "runtime": "typescript"},
+        },
+    }

@@ -12,12 +12,19 @@ Do not assume repository-local configuration files exist unless they are provide
 Treat managed resource files as immutable version-owned inputs and use the workspace for mutable task state.
 Be concise in your responses and show file paths clearly when working with files.`;
 
+export interface ManagedCustomToolPayload {
+	name: string;
+	description: string;
+	inputSchema: Record<string, unknown>;
+}
+
 export interface ManagedRuntimeConfigPayload {
 	executionBackend: string;
 	toolProfile: {
 		builtinTools: string[];
 	};
 	systemPrompt?: string;
+	customTools?: ManagedCustomToolPayload[];
 }
 
 export function buildAgentHostSystemPrompt(

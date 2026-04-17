@@ -48,6 +48,15 @@ class PiWorkflowSnapshotRef:
 
 
 @dataclass(frozen=True, slots=True)
+class PiManagedCustomTool:
+    """One managed custom tool registration passed into the Pi bootstrap."""
+
+    name: str
+    description: str
+    input_schema_json: dict
+
+
+@dataclass(frozen=True, slots=True)
 class PreparedSessionExecution:
     """Workflow-local session execution refs prepared for one claimed message.
 
@@ -73,6 +82,7 @@ class PreparedSessionExecution:
     llm_config_json: dict | None = None
     projected_skills_archive_base64: str | None = None
     projected_skills_root: str | None = None
+    managed_custom_tools: tuple[PiManagedCustomTool, ...] = ()
 
     def as_kernel_initialize_request(self) -> "PiWorkflowKernelInitializeRequest":
         """Return only the fields required to bootstrap the PI kernel state."""
@@ -87,6 +97,7 @@ class PreparedSessionExecution:
             llm_config_json=self.llm_config_json,
             projected_skills_archive_base64=self.projected_skills_archive_base64,
             projected_skills_root=self.projected_skills_root,
+            managed_custom_tools=self.managed_custom_tools,
         )
 
     def as_tool_execution_context(self) -> "PiToolExecutionContext":
@@ -238,6 +249,7 @@ class PiWorkflowKernelInitializeRequest:
     llm_config_json: dict | None = None
     projected_skills_archive_base64: str | None = None
     projected_skills_root: str | None = None
+    managed_custom_tools: tuple[PiManagedCustomTool, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

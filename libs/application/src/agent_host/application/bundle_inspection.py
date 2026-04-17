@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from pathlib import Path, PurePosixPath
 import re
 from tempfile import TemporaryDirectory
@@ -588,6 +589,20 @@ def _load_tool_dir(
                 repo_root=repo_root,
                 issues=issues,
             )
+    if resolved_input_schema is not None:
+        _validate_json_schema_file(
+            field_name=f"{relative_dir}.tool.input_schema",
+            repo_root=repo_root,
+            relative_path=resolved_input_schema,
+            issues=issues,
+        )
+    if resolved_output_schema is not None:
+        _validate_json_schema_file(
+            field_name=f"{relative_dir}.tool.output_schema",
+            repo_root=repo_root,
+            relative_path=resolved_output_schema,
+            issues=issues,
+        )
     retries = _optional_positive_int(
         f"{relative_dir}.tool.retries",
         tool_data.get("retries"),
@@ -835,6 +850,23 @@ def _validate_handler_reference(
         issues.append(f"{field_name}: handler target file does not exist")
         return None
     return f"{target_path.relative_to(repo_root).as_posix()}:{export_name.strip()}"
+
+
+def _validate_json_schema_file(
+    *,
+    field_name: str,
+    repo_root: Path,
+    relative_path: str,
+    issues: list[str],
+) -> None:
+    schema_path = repo_root / relative_path
+    try:
+        parsed = json.loads(schema_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        issues.append(f"{field_name}: referenced file must contain valid JSON")
+        return
+    if not isinstance(parsed, dict):
+        issues.append(f"{field_name}: referenced file must contain a JSON object")
 
 
 def _normalize_relative_path(

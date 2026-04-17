@@ -5,21 +5,40 @@ from __future__ import annotations
 import asyncio
 import base64
 import fnmatch
+import json
 import shlex
 import shutil
 import subprocess
 from pathlib import Path, PurePosixPath
 
 from agent_host.contracts import (
+    AgentManifest,
+    CustomTool,
     PiCompletedToolCall,
     PiToolExecutionContext,
     PiToolExecutionRequest,
     PreparedSessionExecution,
 )
 
+from .custom_tool_runners import (
+    PYTHON_CUSTOM_TOOL_RUNNER,
+    TYPESCRIPT_CUSTOM_TOOL_RUNNER,
+)
 from ..projected_skills import materialize_projected_skills_archive
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..sandboxes.sessions import SessionSandboxAcquireResult, SessionSandboxManager
+
+_CUSTOM_TOOL_RUNNERS_ROOT = (
+    PurePosixPath(".dari") / "agent-resources" / "custom-tool-runners"
+)
+_CUSTOM_TOOL_RESULTS_ROOT = (
+    PurePosixPath(".dari") / "agent-resources" / "custom-tool-results"
+)
+_PYTHON_CUSTOM_TOOL_RUNNER_PATH = _CUSTOM_TOOL_RUNNERS_ROOT / "python_runner.py"
+_TYPESCRIPT_CUSTOM_TOOL_RUNNER_PATH = (
+    _CUSTOM_TOOL_RUNNERS_ROOT / "typescript_runner.mjs"
+)
+_CONFIG_ERROR_PREFIX = "DARI_CUSTOM_TOOL_CONFIG_ERROR:"
 
 
 class PiToolSandboxExecutor:
@@ -78,6 +97,7 @@ class PiToolSandboxExecutor:
                 sandbox=sandbox,
                 request=request,
                 runtime_environment=runtime_environment,
+                prepared=prepared_execution,
             )
             return PiCompletedToolCall(
                 tool_call_id=request.tool_call_id,
@@ -189,6 +209,7 @@ class PiToolSandboxExecutor:
         sandbox,
         request: PiToolExecutionRequest,
         runtime_environment: dict[str, str],
+        prepared: PreparedSessionExecution | None,
     ):
         args = request.args
         if not isinstance(args, dict):
@@ -226,8 +247,19 @@ class PiToolSandboxExecutor:
                     runtime_environment=runtime_environment,
                 )
             case _:
-                raise RuntimeError(
-                    f"Unsupported managed PI tool {request.tool_name!r}."
+                custom_tool = _resolve_main_custom_tool(
+                    prepared=prepared,
+                    tool_name=request.tool_name,
+                )
+                if custom_tool is None:
+                    raise RuntimeError(
+                        f"Unsupported managed PI tool {request.tool_name!r}."
+                    )
+                return await self._run_custom_tool(
+                    sandbox=sandbox,
+                    request=request,
+                    runtime_environment=runtime_environment,
+                    custom_tool=custom_tool,
                 )
 
     async def _run_read_tool(self, *, sandbox, args: dict[str, object]) -> dict:
@@ -382,6 +414,123 @@ class PiToolSandboxExecutor:
             "details": {"path": path},
         }
 
+    async def _run_custom_tool(
+        self,
+        *,
+        sandbox,
+        request: PiToolExecutionRequest,
+        runtime_environment: dict[str, str],
+        custom_tool: CustomTool,
+    ) -> dict:
+        if custom_tool.execution_mode != "main":
+            raise RuntimeError(
+                "Managed Pi custom tools only support execution_mode 'main'."
+            )
+
+        runner_command, runner_environment = await self._prepare_custom_tool_runner(
+            sandbox=sandbox,
+            custom_tool=custom_tool,
+            request=request,
+        )
+        max_attempts = 1 + (custom_tool.retries or 0)
+        timeout_seconds = custom_tool.timeout_seconds or self._command_timeout_seconds
+
+        last_error: RuntimeError | None = None
+        for attempt_index in range(max_attempts):
+            output_path = _build_custom_tool_output_path(
+                sandbox_workspace_root=sandbox.workspace_root,
+                tool_call_id=request.tool_call_id,
+            )
+            await _clear_custom_tool_output_path(sandbox, output_path)
+            result = await sandbox.run_command(
+                command=runner_command,
+                envs={**runtime_environment, **runner_environment},
+                timeout_seconds=timeout_seconds,
+                stdin_text=json.dumps(request.args),
+            )
+            try:
+                return await _normalize_custom_tool_result(
+                    sandbox=sandbox,
+                    result=result,
+                    output_path=output_path,
+                    custom_tool=custom_tool,
+                )
+            except RuntimeError as exc:
+                last_error = exc
+                if not _is_retryable_custom_tool_error(exc, result=result):
+                    raise
+                if attempt_index + 1 >= max_attempts:
+                    raise
+        assert last_error is not None
+        raise last_error
+
+    async def _prepare_custom_tool_runner(
+        self,
+        *,
+        sandbox,
+        custom_tool: CustomTool,
+        request: PiToolExecutionRequest,
+    ) -> tuple[tuple[str, ...], dict[str, str]]:
+        handler_relative_path, handler_export = _parse_custom_tool_handler(
+            custom_tool.handler
+        )
+        handler_path = _resolve_bundle_path(
+            bundle_root=sandbox.bundle_root,
+            candidate=handler_relative_path,
+        )
+        output_path = _build_custom_tool_output_path(
+            sandbox_workspace_root=sandbox.workspace_root,
+            tool_call_id=request.tool_call_id,
+        )
+        await _materialize_custom_tool_runners(sandbox)
+
+        base_environment = {
+            "DARI_TOOL_HANDLER_PATH": handler_path,
+            "DARI_TOOL_HANDLER_EXPORT": handler_export,
+            "DARI_TOOL_OUTPUT_PATH": output_path,
+            "DARI_TOOL_BUNDLE_ROOT": sandbox.bundle_root,
+            "DARI_TOOL_WORKSPACE_ROOT": sandbox.workspace_root,
+        }
+        match custom_tool.runtime:
+            case "python":
+                return (
+                    (
+                        "python3",
+                        _sandbox_path(
+                            sandbox.workspace_root, _PYTHON_CUSTOM_TOOL_RUNNER_PATH
+                        ),
+                    ),
+                    base_environment,
+                )
+            case "typescript":
+                return (
+                    (
+                        "sh",
+                        "-lc",
+                        "if command -v tsx >/dev/null 2>&1; then "
+                        + "exec tsx "
+                        + shlex.quote(
+                            _sandbox_path(
+                                sandbox.workspace_root,
+                                _TYPESCRIPT_CUSTOM_TOOL_RUNNER_PATH,
+                            )
+                        )
+                        + "; else exec node --experimental-strip-types "
+                        + shlex.quote(
+                            _sandbox_path(
+                                sandbox.workspace_root,
+                                _TYPESCRIPT_CUSTOM_TOOL_RUNNER_PATH,
+                            )
+                        )
+                        + "; fi",
+                    ),
+                    base_environment,
+                )
+            case _:
+                raise RuntimeError(
+                    f"Managed custom tool runtime {custom_tool.runtime!r} is not supported."
+                )
+
     async def _run_projected_read_tool(
         self,
         *,
@@ -450,6 +599,152 @@ class PiToolSandboxExecutor:
             "content": [{"type": "text", "text": text}],
             "details": {"path": path},
         }
+
+
+async def _materialize_custom_tool_runners(sandbox) -> None:
+    await sandbox.write_file(
+        _sandbox_path(sandbox.workspace_root, _PYTHON_CUSTOM_TOOL_RUNNER_PATH),
+        PYTHON_CUSTOM_TOOL_RUNNER,
+    )
+    await sandbox.write_file(
+        _sandbox_path(sandbox.workspace_root, _TYPESCRIPT_CUSTOM_TOOL_RUNNER_PATH),
+        TYPESCRIPT_CUSTOM_TOOL_RUNNER,
+    )
+
+
+def _build_custom_tool_output_path(
+    *,
+    sandbox_workspace_root: str,
+    tool_call_id: str,
+) -> str:
+    relative_path = _CUSTOM_TOOL_RESULTS_ROOT / f"{tool_call_id}.json"
+    return _sandbox_path(sandbox_workspace_root, relative_path)
+
+
+async def _clear_custom_tool_output_path(sandbox, output_path: str) -> None:
+    await sandbox.run_command(
+        command=("sh", "-c", "rm -f " + shlex.quote(output_path)),
+        envs={},
+        timeout_seconds=30,
+    )
+
+
+async def _normalize_custom_tool_result(
+    *,
+    sandbox,
+    result,
+    output_path: str,
+    custom_tool: CustomTool,
+) -> dict[str, object]:
+    if result.exit_code != 0:
+        raise _custom_tool_process_error(
+            custom_tool=custom_tool,
+            result=result,
+        )
+    try:
+        output_payload = json.loads(
+            (await sandbox.read_file(output_path)).decode("utf-8")
+        )
+    except FileNotFoundError as exc:
+        raise RuntimeError(
+            f"Managed custom tool {custom_tool.name!r} completed without writing an output envelope."
+        ) from exc
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(
+            f"Managed custom tool {custom_tool.name!r} wrote an invalid JSON output envelope."
+        ) from exc
+
+    if not isinstance(output_payload, dict) or "result" not in output_payload:
+        raise RuntimeError(
+            f"Managed custom tool {custom_tool.name!r} wrote an invalid output envelope."
+        )
+
+    raw_output = output_payload.get("result")
+    return {
+        "content": [
+            {
+                "type": "text",
+                "text": _render_custom_tool_output_text(raw_output),
+            }
+        ],
+        "details": {"output": raw_output},
+    }
+
+
+def _custom_tool_process_error(*, custom_tool: CustomTool, result) -> RuntimeError:
+    stderr = result.stderr.strip()
+    error_text = result.error or ""
+    if _CONFIG_ERROR_PREFIX in stderr:
+        message = stderr[stderr.index(_CONFIG_ERROR_PREFIX) :].splitlines()[0]
+        return RuntimeError(message)
+    if result.exit_code == 127 or "No such file or directory" in error_text:
+        interpreter = "python3" if custom_tool.runtime == "python" else "node"
+        return RuntimeError(
+            f"Managed custom tool {custom_tool.name!r} requires {interpreter} inside the sandbox."
+        )
+    if custom_tool.runtime == "typescript" and (
+        "--experimental-strip-types" in stderr
+        or "bad option" in stderr
+        or "unknown option" in stderr
+    ):
+        return RuntimeError(
+            "Managed custom TypeScript tools require a Node runtime that supports '--experimental-strip-types'."
+        )
+    message = stderr or error_text or "Managed custom tool execution failed."
+    return RuntimeError(message)
+
+
+def _is_retryable_custom_tool_error(exc: RuntimeError, *, result) -> bool:
+    message = str(exc)
+    if _CONFIG_ERROR_PREFIX in message:
+        return False
+    if "requires python3 inside the sandbox" in message:
+        return False
+    if "requires a Node runtime that supports" in message:
+        return False
+    return result.exit_code != 0 or "output envelope" in message
+
+
+def _render_custom_tool_output_text(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _parse_custom_tool_handler(handler: str) -> tuple[str, str]:
+    module_path, separator, export_name = handler.partition(":")
+    if not separator or not export_name:
+        raise RuntimeError(
+            f"Managed custom tool handler {handler!r} must be formatted as '<path>:<export>'."
+        )
+    return module_path, export_name
+
+
+def _resolve_main_custom_tool(
+    *,
+    prepared: PreparedSessionExecution | None,
+    tool_name: str,
+) -> CustomTool | None:
+    if prepared is None or not prepared.manifest_json:
+        return None
+    manifest = AgentManifest.from_stored_object(prepared.manifest_json)
+    for tool in manifest.custom_tools:
+        if tool.name == tool_name:
+            return tool
+    return None
+
+
+def _resolve_bundle_path(*, bundle_root: str, candidate: str) -> str:
+    relative = PurePosixPath(candidate)
+    if relative.is_absolute():
+        raise RuntimeError("Managed custom tool bundle paths must be relative.")
+    if any(part in {"", ".", ".."} for part in relative.parts):
+        raise RuntimeError("Managed custom tool bundle paths must stay within /bundle.")
+    return str(PurePosixPath(bundle_root).joinpath(relative))
+
+
+def _sandbox_path(root: str, relative_path: PurePosixPath) -> str:
+    return str(PurePosixPath(root).joinpath(relative_path))
 
 
 def _resolve_workspace_path(workspace_root: str, candidate: str) -> str:

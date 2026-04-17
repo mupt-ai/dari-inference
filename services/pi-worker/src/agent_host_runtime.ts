@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
-import { getModel } from "@mariozechner/pi-ai";
+import { getModel, Type } from "@mariozechner/pi-ai";
 import {
 	createBashTool,
 	createEditTool,
@@ -45,7 +45,10 @@ const builtinToolFactories = {
 type BuiltinToolName = keyof typeof builtinToolFactories;
 
 interface ManagedRuntimeConfig
-	extends Pick<ManagedRuntimeConfigPayload, "toolProfile" | "systemPrompt"> {
+	extends Pick<
+		ManagedRuntimeConfigPayload,
+		"toolProfile" | "systemPrompt" | "customTools"
+	> {
 	skillPaths?: string[];
 }
 
@@ -101,6 +104,7 @@ export async function createAgentHostSessionStepRuntime(
 		sessionManager,
 		resourceLoader,
 		tools: createManagedTools(cwd, runtimeConfig.toolProfile?.builtinTools),
+		customTools: createManagedCustomTools(runtimeConfig.customTools),
 	});
 }
 
@@ -123,6 +127,34 @@ function loadManagedRuntimeConfig(resourceRoot: string): ManagedRuntimeConfig {
 	) {
 		throw new Error("Agent Host runtime config skillPaths must be a string array.");
 	}
+	if (config.customTools !== undefined && !Array.isArray(config.customTools)) {
+		throw new Error("Agent Host runtime config customTools must be an array.");
+	}
+	for (const tool of config.customTools ?? []) {
+		if (!tool || typeof tool !== "object" || Array.isArray(tool)) {
+			throw new Error("Agent Host runtime config customTools entries must be objects.");
+		}
+		if (
+			typeof (tool as { name?: unknown }).name !== "string" ||
+			!(tool as { name: string }).name.trim()
+		) {
+			throw new Error("Agent Host runtime config customTools entries must have a non-empty string name.");
+		}
+		if (
+			typeof (tool as { description?: unknown }).description !== "string" ||
+			!(tool as { description: string }).description.trim()
+		) {
+			throw new Error(
+				"Agent Host runtime config customTools entries must have a non-empty string description.",
+			);
+		}
+		const inputSchema = (tool as { inputSchema?: unknown }).inputSchema;
+		if (!inputSchema || typeof inputSchema !== "object" || Array.isArray(inputSchema)) {
+			throw new Error(
+				"Agent Host runtime config customTools entries must have an object inputSchema.",
+			);
+		}
+	}
 	return config;
 }
 
@@ -142,6 +174,35 @@ function createManagedTools(cwd: string, configuredNames?: string[]): Tool[] {
 	}
 
 	return selectedNames.map((name) => builtinToolFactories[name](cwd));
+}
+
+function createManagedCustomTools(
+	configuredTools?: ManagedRuntimeConfig["customTools"],
+) {
+	if (!configuredTools || configuredTools.length === 0) {
+		return [];
+	}
+	const resolved = [];
+	const seen = new Set<string>();
+	for (const tool of configuredTools) {
+		const name = tool.name.trim();
+		if (seen.has(name)) {
+			continue;
+		}
+		seen.add(name);
+		resolved.push({
+			name,
+			label: name,
+			description: tool.description,
+			parameters: Type.Unsafe(tool.inputSchema),
+			execute: async () => {
+				throw new Error(
+					"Managed custom tools must run through the external Agent Host tool execution boundary.",
+				);
+			},
+		});
+	}
+	return resolved;
 }
 
 function resolveResourcePaths(resourceRoot: string, child: string): string[] {
