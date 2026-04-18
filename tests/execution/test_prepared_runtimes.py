@@ -92,7 +92,7 @@ async def test_e2b_prepared_runtime_builder_uses_manifest_sandbox_provider_api_k
     async def build_template_from_archive(
         api_key: str,
         source_archive_bytes: bytes,
-        dockerfile_path: str,
+        dockerfile_path: str | None,
         prepared_ref: str,
     ) -> SimpleNamespace:
         observed["api_key"] = api_key
@@ -134,7 +134,7 @@ async def test_e2b_prepared_runtime_builder_augments_archive_for_managed_typescr
     async def build_template_from_archive(
         api_key: str,
         source_archive_bytes: bytes,
-        dockerfile_path: str,
+        dockerfile_path: str | None,
         prepared_ref: str,
     ) -> SimpleNamespace:
         observed["api_key"] = api_key
@@ -183,7 +183,7 @@ async def test_e2b_prepared_runtime_builder_surfaces_managed_typescript_build_er
     async def build_template_from_archive(
         api_key: str,
         source_archive_bytes: bytes,
-        dockerfile_path: str,
+        dockerfile_path: str | None,
         prepared_ref: str,
     ) -> SimpleNamespace:
         del api_key, source_archive_bytes, dockerfile_path, prepared_ref
@@ -216,6 +216,44 @@ async def test_e2b_prepared_runtime_builder_surfaces_managed_typescript_build_er
     assert str(exc_info.value) == (
         "DARI_MANAGED_TYPESCRIPT_RUNTIME_ERROR: final runtime image must provide npm to install managed TypeScript tools."
     )
+
+
+@pytest.mark.asyncio
+async def test_e2b_prepared_runtime_builder_uses_base_image_when_dockerfile_omitted() -> (
+    None
+):
+    observed: dict[str, object] = {}
+
+    async def build_template_from_archive(
+        api_key: str,
+        source_archive_bytes: bytes,
+        dockerfile_path: str | None,
+        prepared_ref: str,
+    ) -> SimpleNamespace:
+        observed["api_key"] = api_key
+        observed["source_archive_bytes"] = source_archive_bytes
+        observed["dockerfile_path"] = dockerfile_path
+        observed["prepared_ref"] = prepared_ref
+        return SimpleNamespace(template_id="tpl_manifest", name=prepared_ref)
+
+    builder = E2BPreparedRuntimeBuilder(
+        build_template_from_archive=build_template_from_archive,
+    )
+
+    archive_bytes = _build_archive({"prompts/system.md": b"Hello.\n"})
+    result = await builder.build_prepared_runtime(
+        PreparedRuntimeBuildRequest(
+            version_id="ver_abc",
+            source_archive_bytes=archive_bytes,
+            dockerfile_path=None,
+            provider=ExecutionBackendProvider.E2B,
+            provider_api_key="manifest-e2b-key",
+        )
+    )
+
+    assert observed["dockerfile_path"] is None
+    assert observed["prepared_ref"] == "dari-abc-manifest-e2b"
+    assert result.metadata_json == {"template_id": "tpl_manifest"}
 
 
 @pytest.mark.asyncio

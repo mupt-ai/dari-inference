@@ -14,13 +14,56 @@ def _write_bundle(
     manifest_text: str,
     skill_text: str,
     skill_path: str = "skills/review",
+    include_dockerfile: bool = True,
 ) -> None:
     (root / "prompts").mkdir(parents=True, exist_ok=True)
     (root / skill_path).mkdir(parents=True, exist_ok=True)
-    (root / "Dockerfile").write_text("FROM node:20-bookworm\n", encoding="utf-8")
+    if include_dockerfile:
+        (root / "Dockerfile").write_text("FROM node:20-bookworm\n", encoding="utf-8")
     (root / "prompts" / "system.md").write_text("System prompt.\n", encoding="utf-8")
     (root / skill_path / "SKILL.md").write_text(skill_text, encoding="utf-8")
     (root / "dari.yml").write_text(manifest_text, encoding="utf-8")
+
+
+def test_load_bundle_from_directory_accepts_omitted_runtime_block(
+    tmp_path: Path,
+) -> None:
+    _write_bundle(
+        tmp_path,
+        manifest_text=(
+            "\n".join(
+                [
+                    "name: support-agent",
+                    "harness: pi",
+                    "instructions:",
+                    "  system: prompts/system.md",
+                    "skills:",
+                    "  - name: review",
+                    "    path: skills/review",
+                ]
+            )
+            + "\n"
+        ),
+        skill_text=(
+            "\n".join(
+                [
+                    "---",
+                    "name: review",
+                    "description: Review code changes.",
+                    "---",
+                    "",
+                    "Review.",
+                ]
+            )
+            + "\n"
+        ),
+        include_dockerfile=False,
+    )
+
+    manifest = load_bundle_from_directory(tmp_path)
+
+    assert manifest.runtime is not None
+    assert manifest.runtime.dockerfile is None
 
 
 def test_load_bundle_from_directory_normalizes_declared_skills(

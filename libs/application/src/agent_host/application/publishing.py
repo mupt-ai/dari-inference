@@ -120,7 +120,7 @@ class AgentPublishingService:
                 PreparedRuntimeBuildRequest(
                     version_id=version_id,
                     source_archive_bytes=validated_bundle.archive_bytes,
-                    dockerfile_path=_require_dockerfile(request.manifest),
+                    dockerfile_path=_manifest_dockerfile(request.manifest),
                     provider=request.manifest.sandbox.provider,
                     provider_api_key=provider_api_key,
                     managed_tool_runtimes=_collect_managed_tool_runtimes(
@@ -217,7 +217,7 @@ class AgentPublishingService:
                 PreparedRuntimeBuildRequest(
                     version_id=version_id,
                     source_archive_bytes=validated_bundle.archive_bytes,
-                    dockerfile_path=_require_dockerfile(request.manifest),
+                    dockerfile_path=_manifest_dockerfile(request.manifest),
                     provider=request.manifest.sandbox.provider,
                     provider_api_key=provider_api_key,
                     managed_tool_runtimes=_collect_managed_tool_runtimes(
@@ -500,9 +500,9 @@ class AgentPublishingService:
         }
 
 
-def _require_dockerfile(manifest: AgentManifest) -> str:
-    if manifest.runtime is None or manifest.runtime.dockerfile is None:
-        raise ManifestValidationError("manifest.runtime.dockerfile is required.")
+def _manifest_dockerfile(manifest: AgentManifest) -> str | None:
+    if manifest.runtime is None:
+        return None
     return manifest.runtime.dockerfile
 
 

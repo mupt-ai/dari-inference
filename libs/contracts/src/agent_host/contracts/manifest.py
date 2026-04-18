@@ -107,8 +107,11 @@ class ManifestRuntime:
 
         if "dockerfile" in value:
             _reject_unknown_keys(value, RUNTIME_FIELDS, context="runtime")
+            dockerfile_raw = value.get("dockerfile")
+            if dockerfile_raw is None:
+                return cls()
             dockerfile = _require_non_empty_string(
-                value.get("dockerfile"),
+                dockerfile_raw,
                 label="runtime.dockerfile",
             )
             if dockerfile != "Dockerfile":
@@ -116,6 +119,10 @@ class ManifestRuntime:
                     "Manifest runtime.dockerfile must be exactly 'Dockerfile'."
                 )
             return cls(dockerfile="Dockerfile")
+
+        if not (set(value.keys()) & LEGACY_RUNTIME_FIELDS):
+            _reject_unknown_keys(value, RUNTIME_FIELDS, context="runtime")
+            return cls()
 
         _reject_unknown_keys(value, LEGACY_RUNTIME_FIELDS, context="runtime")
         return cls(
@@ -544,8 +551,6 @@ class AgentManifest:
         runtime = ManifestRuntime.from_object(value.get("runtime"))
         sandbox = ManifestSandbox.from_object(value.get("sandbox"))
         llm = ManifestLlm.from_object(value.get("llm"))
-        if runtime is None or runtime.dockerfile is None:
-            raise ValueError("Manifest runtime.dockerfile must be present.")
         if sandbox is None:
             raise ValueError(
                 "Manifest sandbox block is required "
