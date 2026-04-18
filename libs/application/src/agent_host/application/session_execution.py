@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
@@ -33,8 +32,7 @@ from agent_host.domain import normalize_uploaded_filename
 from agent_host.execution import (
     ObjectStore,
     build_managed_custom_tools,
-    build_projected_skills_archive,
-    build_projected_skills_root,
+    build_managed_skills,
 )
 
 from .messages import MessageEventSpec
@@ -134,11 +132,7 @@ class SessionExecutionService:
                 version=version,
                 manifest=manifest,
             )
-            (
-                projected_skills_archive_base64,
-                projected_skills_root,
-            ) = await self._build_projected_skills_payload(
-                version=version,
+            managed_skills = self._build_managed_skills_payload(
                 manifest=manifest,
                 source_archive_bytes=source_archive_bytes,
             )
@@ -159,8 +153,7 @@ class SessionExecutionService:
                     None if session_sandbox is None else session_sandbox.id
                 ),
                 snapshot_ref=snapshot_ref,
-                projected_skills_archive_base64=projected_skills_archive_base64,
-                projected_skills_root=projected_skills_root,
+                managed_skills=managed_skills,
                 managed_custom_tools=managed_custom_tools,
             )
 
@@ -193,29 +186,21 @@ class SessionExecutionService:
             archive_bytes.extend(chunk)
         return bytes(archive_bytes)
 
-    async def _build_projected_skills_payload(
+    def _build_managed_skills_payload(
         self,
         *,
-        version: Version,
         manifest: AgentManifest,
         source_archive_bytes: bytes | None,
-    ) -> tuple[str | None, str | None]:
+    ):
         if not manifest.skills:
-            return None, None
+            return ()
         if source_archive_bytes is None:
             raise RuntimeError(
-                "Projected bundle skills require the version to pin a source snapshot."
+                "Managed skills require the version to pin a source snapshot."
             )
-
-        projected_archive = build_projected_skills_archive(
+        return build_managed_skills(
             source_archive_bytes=source_archive_bytes,
             manifest=manifest,
-        )
-        if projected_archive is None:
-            return None, None
-        return (
-            base64.b64encode(projected_archive).decode("ascii"),
-            build_projected_skills_root(version.id),
         )
 
     def _build_managed_custom_tools_payload(

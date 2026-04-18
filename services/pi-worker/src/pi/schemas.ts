@@ -29,6 +29,16 @@ export const ManagedCustomToolSchema = z.object({
 });
 export type ManagedCustomTool = z.infer<typeof ManagedCustomToolSchema>;
 
+export const ManagedSkillSchema = z.object({
+	name: z.string().min(1),
+	description: z.string().min(1),
+	location: z.string().min(1),
+	base_dir: z.string().min(1),
+	content: z.string(),
+	disable_model_invocation: z.boolean().optional(),
+});
+export type ManagedSkill = z.infer<typeof ManagedSkillSchema>;
+
 export const LlmConfigSchema = z.object({
 	model: z.string().min(1),
 	base_url: z.string().min(1),
@@ -124,8 +134,7 @@ export const InitializeRequestSchema = z.object({
 	version_runtime_metadata_json: RuntimeMetadataSchema.nullish(),
 	manifest_json: ManifestSchema.nullish(),
 	llm_config_json: LlmConfigSchema.nullish(),
-	projected_skills_archive_base64: z.string().nullish(),
-	projected_skills_root: z.string().nullish(),
+	managed_skills: z.array(ManagedSkillSchema).nullish(),
 	managed_custom_tools: z.array(ManagedCustomToolSchema).nullish(),
 	snapshot_ref: SnapshotRefSchema.nullish(),
 });

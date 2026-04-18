@@ -12,7 +12,6 @@ import {
 import {
 	createAgentHostSessionStepRuntime,
 	createManagedTools,
-	resolveManagedSkillPaths,
 } from "../../../src/pi/runtime/agent_host.ts";
 
 test("createAgentHostSessionStepRuntime bootstraps a concrete OpenAI model", async () => {
@@ -60,33 +59,44 @@ test("createManagedTools rejects unknown builtin names", () => {
 	);
 });
 
-test("resolveManagedSkillPaths prefers explicit absolute skill paths", async () => {
+test("createAgentHostSessionStepRuntime injects managed skills without runtime-config skill paths", async () => {
 	const tempRoot = await mkdtemp(join(tmpdir(), "dari-pi-kernel-worker-runtime-"));
 	try {
-		await mkdir(join(tempRoot, ".dari", "agent-resources", "skills"), {
-			recursive: true,
+		const agentDir = join(tempRoot, ".dari", "pi-agent-host");
+		await mkdir(join(tempRoot, ".dari", "agent-resources"), { recursive: true });
+		const runtime = await createAgentHostSessionStepRuntime({
+			cwd: tempRoot,
+			agentDir,
+			sessionManager: SessionManager.inMemory(),
+			managedSkills: [
+				{
+					name: "review",
+					description: "Review code changes.",
+					location: ".dari/agent-resources/source-bundle/skills/review/SKILL.md",
+					baseDir: ".dari/agent-resources/source-bundle/skills/review",
+					content: "Use checklist.md before you summarize.",
+				},
+			],
 		});
-		const resolved = resolveManagedSkillPaths(
-			join(tempRoot, ".dari", "agent-resources"),
-			{
-				skillPaths: [
-					"/tmp/dari-projected-bundles/ver_123/skills/review/SKILL.md",
-					"/tmp/dari-projected-bundles/ver_123/skills/review/SKILL.md",
-				],
-			},
-		);
+		const environment = captureWorkflowEnvironmentSnapshot(runtime.session);
 
-		assert.deepEqual(resolved, [
-			"/tmp/dari-projected-bundles/ver_123/skills/review/SKILL.md",
-			join(tempRoot, ".dari", "agent-resources", "skills"),
+		assert.deepEqual(environment.skills, [
+			{
+				name: "review",
+				description: "Review code changes.",
+				location: ".dari/agent-resources/source-bundle/skills/review/SKILL.md",
+				baseDir: ".dari/agent-resources/source-bundle/skills/review",
+				content: "Use checklist.md before you summarize.",
+				sourceInfo: {
+					path: ".dari/agent-resources/source-bundle/skills/review/SKILL.md",
+					source: "agent-host:managed-skill",
+					scope: "temporary",
+					origin: "top-level",
+					baseDir: ".dari/agent-resources/source-bundle/skills/review",
+				},
+				disableModelInvocation: false,
+			},
 		]);
-		assert.throws(
-			() =>
-				resolveManagedSkillPaths(join(tempRoot, ".dari", "agent-resources"), {
-					skillPaths: ["skills/review/SKILL.md"],
-				}),
-			/skillPaths entries must be absolute paths/,
-		);
 	} finally {
 		await rm(tempRoot, { recursive: true, force: true });
 	}

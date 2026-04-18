@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 
 import { getModel, Type } from "@mariozechner/pi-ai";
 import {
 	createBashTool,
+	createSyntheticSourceInfo,
 	createEditTool,
 	createFindTool,
 	createGrepTool,
@@ -11,6 +12,7 @@ import {
 	createReadTool,
 	createSessionStepRuntime,
 	createWriteTool,
+	type Skill,
 	type SessionStepRuntime,
 	type Tool,
 } from "@mupt-ai/pi-coding-agent";
@@ -48,14 +50,22 @@ interface ManagedRuntimeConfig
 	extends Pick<
 		ManagedRuntimeConfigPayload,
 		"toolProfile" | "systemPrompt" | "customTools"
-	> {
-	skillPaths?: string[];
+	> {}
+
+export interface ManagedSkill {
+	name: string;
+	description: string;
+	location: string;
+	baseDir: string;
+	content: string;
+	disableModelInvocation?: boolean;
 }
 
 export interface CreateAgentHostSessionStepRuntimeOptions {
 	cwd: string;
 	agentDir: string;
 	sessionManager?: unknown;
+	managedSkills?: ManagedSkill[];
 }
 
 export async function createAgentHostSessionStepRuntime(
@@ -75,9 +85,8 @@ export async function createAgentHostSessionStepRuntime(
 	const settingsManager = SettingsManager.inMemory();
 	const sessionManager =
 		options.sessionManager ?? SessionManager.inMemory();
-
-	const skillPaths = resolveManagedSkillPaths(resourceRoot, runtimeConfig);
 	const promptPaths = resolveResourcePaths(resourceRoot, "prompts");
+	const managedSkills = buildManagedSkills(options.managedSkills);
 	const resourceLoader = new DefaultResourceLoader({
 		cwd,
 		agentDir,
@@ -86,8 +95,8 @@ export async function createAgentHostSessionStepRuntime(
 		noSkills: true,
 		noPromptTemplates: true,
 		noThemes: true,
-		additionalSkillPaths: skillPaths,
 		additionalPromptTemplatePaths: promptPaths,
+		skillsOverride: () => ({ skills: managedSkills, diagnostics: [] }),
 		agentsFilesOverride: () => ({ agentsFiles: loadManagedAgentsFiles(resourceRoot) }),
 		systemPrompt: buildAgentHostSystemPrompt(runtimeConfig.systemPrompt),
 	});
@@ -120,13 +129,6 @@ function loadManagedRuntimeConfig(resourceRoot: string): ManagedRuntimeConfig {
 		throw new Error("Agent Host runtime config must be a JSON object.");
 	}
 	const config = parsed as ManagedRuntimeConfig;
-	if (
-		config.skillPaths !== undefined &&
-		(!Array.isArray(config.skillPaths) ||
-			config.skillPaths.some((value) => typeof value !== "string"))
-	) {
-		throw new Error("Agent Host runtime config skillPaths must be a string array.");
-	}
 	if (config.customTools !== undefined && !Array.isArray(config.customTools)) {
 		throw new Error("Agent Host runtime config customTools must be an array.");
 	}
@@ -210,27 +212,40 @@ function resolveResourcePaths(resourceRoot: string, child: string): string[] {
 	return existsSync(path) ? [path] : [];
 }
 
-export function resolveManagedSkillPaths(
-	resourceRoot: string,
-	runtimeConfig: ManagedRuntimeConfig,
-): string[] {
-	const resolved: string[] = [];
-	for (const configuredPath of runtimeConfig.skillPaths ?? []) {
-		const normalized = configuredPath.trim();
-		if (!normalized) {
+function buildManagedSkills(configuredSkills?: ManagedSkill[]): Skill[] {
+	if (!configuredSkills || configuredSkills.length === 0) {
+		return [];
+	}
+	const resolved: Skill[] = [];
+	const seen = new Set<string>();
+	for (const skill of configuredSkills) {
+		const name = skill.name.trim();
+		if (!name || seen.has(name)) {
 			continue;
 		}
-		if (!isAbsolute(normalized)) {
-			throw new Error("Agent Host runtime config skillPaths entries must be absolute paths.");
+		const location = skill.location.trim();
+		const baseDir = skill.baseDir.trim();
+		if (!location || !baseDir) {
+			throw new Error("Managed skills must include non-empty location and baseDir.");
 		}
-		if (!resolved.includes(normalized)) {
-			resolved.push(normalized);
+		if (location.startsWith("/") || baseDir.startsWith("/")) {
+			throw new Error("Managed skill locations must use workspace-relative paths.");
 		}
-	}
-	for (const fallbackPath of resolveResourcePaths(resourceRoot, "skills")) {
-		if (!resolved.includes(fallbackPath)) {
-			resolved.push(fallbackPath);
-		}
+		seen.add(name);
+		resolved.push({
+			name,
+			description: skill.description,
+			filePath: location,
+			baseDir,
+			content: skill.content,
+			disableModelInvocation: skill.disableModelInvocation === true,
+			sourceInfo: createSyntheticSourceInfo(location, {
+				source: "agent-host:managed-skill",
+				scope: "temporary",
+				origin: "top-level",
+				baseDir,
+			}),
+		});
 	}
 	return resolved;
 }
