@@ -309,8 +309,6 @@ class AgentPublishingService:
 
     @staticmethod
     def _validate_manifest_sandbox(manifest: AgentManifest) -> None:
-        if manifest.sdk != "pi":
-            raise ManifestValidationError("Only sdk 'pi' is supported.")
         if manifest.sandbox is None:
             raise ManifestValidationError(
                 "manifest.sandbox is required (provider + provider_api_key_secret)."
