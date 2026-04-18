@@ -17,7 +17,6 @@ import {
 	SessionLogSnapshotSchema,
 	type InitializeRequest,
 } from "../schemas.ts";
-import { materializeProjectedSkills } from "../skills_archive.ts";
 
 export async function initializeWorkflowState(
 	rawRequest: unknown,
@@ -65,11 +64,16 @@ async function bootstrapEnvironment(request: InitializeRequest, pi: any) {
 	const sessionManager = pi.SessionManager.inMemory();
 	const tempRoot = await mkdtemp(join(tmpdir(), "dari-pi-kernel-"));
 	try {
-		await materializeManagedRuntime(tempRoot, request);
+		await materializeManagedRuntime(
+			tempRoot,
+			request.version_runtime_metadata_json,
+			request.managed_custom_tools,
+		);
 		const runtime = await createAgentHostSessionStepRuntime({
 			cwd: tempRoot,
 			agentDir: join(tempRoot, ".dari", "pi-agent-host"),
 			sessionManager,
+			managedSkills: buildManagedSkills(request.managed_skills),
 		});
 		const environment = EnvironmentSnapshotSchema.parse(
 			pi.captureWorkflowEnvironmentSnapshot(runtime.session),
@@ -84,17 +88,15 @@ async function bootstrapEnvironment(request: InitializeRequest, pi: any) {
 	}
 }
 
-async function materializeManagedRuntime(cwd: string, request: InitializeRequest) {
+async function materializeManagedRuntime(
+	cwd: string,
+	runtimeMetadata: InitializeRequest["version_runtime_metadata_json"],
+	managedCustomTools: InitializeRequest["managed_custom_tools"],
+) {
 	const resourceRoot = join(cwd, ".dari", "agent-resources");
-	const skillPaths = await materializeProjectedSkills(
-		request.manifest_json?.skills,
-		request.projected_skills_archive_base64 ?? null,
-		request.projected_skills_root ?? null,
-	);
 	const runtimeConfig = {
-		...buildManagedRuntimeConfigPayload(request.version_runtime_metadata_json),
-		skillPaths,
-		customTools: (request.managed_custom_tools ?? []).map((tool) => ({
+		...buildManagedRuntimeConfigPayload(runtimeMetadata),
+		customTools: (managedCustomTools ?? []).map((tool) => ({
 			name: tool.name,
 			description: tool.description,
 			inputSchema: tool.input_schema_json,
@@ -107,8 +109,7 @@ async function materializeManagedRuntime(cwd: string, request: InitializeRequest
 		"utf-8",
 	);
 
-	const managedResources =
-		request.version_runtime_metadata_json?.agent_host?.managed_resources;
+	const managedResources = runtimeMetadata?.agent_host?.managed_resources;
 	for (const resourceFile of managedResources?.files ?? []) {
 		const relativePath = (resourceFile.path ?? "").trim();
 		if (!relativePath) {
@@ -118,6 +119,20 @@ async function materializeManagedRuntime(cwd: string, request: InitializeRequest
 		await mkdir(dirname(fullPath), { recursive: true });
 		await writeFile(fullPath, resourceFile.content ?? "", "utf-8");
 	}
+}
+
+function buildManagedSkills(payload: InitializeRequest["managed_skills"]) {
+	if (!payload) {
+		return [];
+	}
+	return payload.map((skill) => ({
+		name: skill.name,
+		description: skill.description,
+		location: skill.location,
+		baseDir: skill.base_dir,
+		content: skill.content,
+		disableModelInvocation: skill.disable_model_invocation ?? false,
+	}));
 }
 
 function buildKernelState(

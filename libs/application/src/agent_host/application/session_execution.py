@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
@@ -33,8 +32,7 @@ from agent_host.domain import normalize_uploaded_filename
 from agent_host.execution import (
     ObjectStore,
     build_managed_custom_tools,
-    build_projected_skills_archive,
-    build_projected_skills_root,
+    build_managed_skills,
 )
 
 from .messages import MessageEventSpec
@@ -127,18 +125,13 @@ class SessionExecutionService:
                     object_key=runtime_state.snapshot_object_key,
                 )
 
-            manifest_json = deepcopy(version.manifest_json)
-            manifest = AgentManifest.from_stored_object(manifest_json)
+            manifest = AgentManifest.from_stored_object(version.manifest_json)
             source_archive_bytes = await self._read_source_bundle_bytes(
                 session=session,
                 version=version,
                 manifest=manifest,
             )
-            (
-                projected_skills_archive_base64,
-                projected_skills_root,
-            ) = await self._build_projected_skills_payload(
-                version=version,
+            managed_skills = self._build_managed_skills_payload(
                 manifest=manifest,
                 source_archive_bytes=source_archive_bytes,
             )
@@ -153,14 +146,12 @@ class SessionExecutionService:
                 version_id=version.id,
                 message_parts=prepared_message_parts,
                 version_runtime_metadata_json=deepcopy(version.runtime_metadata_json),
-                manifest_json=manifest_json,
                 llm_config_json=_extract_llm_config_json(version.manifest_json),
                 session_sandbox_id=(
                     None if session_sandbox is None else session_sandbox.id
                 ),
                 snapshot_ref=snapshot_ref,
-                projected_skills_archive_base64=projected_skills_archive_base64,
-                projected_skills_root=projected_skills_root,
+                managed_skills=managed_skills,
                 managed_custom_tools=managed_custom_tools,
             )
 
@@ -193,29 +184,21 @@ class SessionExecutionService:
             archive_bytes.extend(chunk)
         return bytes(archive_bytes)
 
-    async def _build_projected_skills_payload(
+    def _build_managed_skills_payload(
         self,
         *,
-        version: Version,
         manifest: AgentManifest,
         source_archive_bytes: bytes | None,
-    ) -> tuple[str | None, str | None]:
+    ):
         if not manifest.skills:
-            return None, None
+            return ()
         if source_archive_bytes is None:
             raise RuntimeError(
-                "Projected bundle skills require the version to pin a source snapshot."
+                "Managed skills require the version to pin a source snapshot."
             )
-
-        projected_archive = build_projected_skills_archive(
+        return build_managed_skills(
             source_archive_bytes=source_archive_bytes,
             manifest=manifest,
-        )
-        if projected_archive is None:
-            return None, None
-        return (
-            base64.b64encode(projected_archive).decode("ascii"),
-            build_projected_skills_root(version.id),
         )
 
     def _build_managed_custom_tools_payload(

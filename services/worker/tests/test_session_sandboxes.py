@@ -15,7 +15,7 @@ from agent_host.execution import (
     ResolvedSandboxCredentials,
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
-    build_custom_tool_bundle_root,
+    build_managed_source_bundle_root,
 )
 
 
@@ -126,6 +126,16 @@ async def _write_source_bundle(
             "tools/repo_search/input.schema.json",
             '{"type":"object","properties":{"query":{"type":"string"}}}',
         )
+        _add_bundle_file(
+            bundle,
+            "skills/review/SKILL.md",
+            "---\nname: review\ndescription: Review code changes.\n---\nReview the current code changes.\n",
+        )
+        _add_bundle_file(
+            bundle,
+            "skills/review/checklist.md",
+            "- Inspect changed files\n",
+        )
     await object_store.write_object(
         bucket=bucket,
         object_key=object_key,
@@ -173,7 +183,7 @@ async def test_prepared_runtime_session_materializes_bundle_for_main_custom_tool
     )
     try:
         handler_path = str(
-            PurePosixPath(build_custom_tool_bundle_root(sandbox.workspace_root))
+            PurePosixPath(build_managed_source_bundle_root(sandbox.workspace_root))
             / "tools"
             / "repo_search"
             / "handler.py"
@@ -215,11 +225,60 @@ async def test_prepared_runtime_session_skips_bundle_when_no_main_custom_tools()
     )
     try:
         handler_path = str(
-            PurePosixPath(build_custom_tool_bundle_root(sandbox.workspace_root))
+            PurePosixPath(build_managed_source_bundle_root(sandbox.workspace_root))
             / "tools"
             / "repo_search"
             / "handler.py"
         )
         assert not await sandbox.path_exists(handler_path)
+    finally:
+        await sandbox.close()
+
+
+@pytest.mark.asyncio
+async def test_prepared_runtime_session_materializes_bundle_for_managed_skills() -> (
+    None
+):
+    object_store = InMemoryObjectStore()
+    version = _build_version(execution_mode="client")
+    version.manifest_json["skills"] = [
+        {
+            "name": "review",
+            "source_path": "skills/review",
+            "skill_file": "skills/review/SKILL.md",
+            "description": "Review code changes.",
+        }
+    ]
+    await _write_source_bundle(
+        object_store,
+        bucket="test-source-snapshots",
+        object_key=version.source_bundle_key,
+    )
+    manager = _build_manager(object_store=object_store)
+
+    sandbox = await manager._provision_new_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        version=version,
+        source_bundle_bucket="test-source-snapshots",
+        credentials=ResolvedSandboxCredentials(
+            provider=ExecutionBackendProvider.E2B,
+            api_key="e2b_api_key",
+        ),
+        prepared_runtime=PreparedRuntimeDescriptor(
+            provider=ExecutionBackendProvider.E2B,
+            template_id="tpl_123",
+        ),
+        runtime_environment={},
+    )
+    try:
+        skill_path = str(
+            PurePosixPath(build_managed_source_bundle_root(sandbox.workspace_root))
+            / "skills"
+            / "review"
+            / "SKILL.md"
+        )
+        assert await sandbox.path_exists(skill_path)
     finally:
         await sandbox.close()

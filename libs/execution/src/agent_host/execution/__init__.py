@@ -15,14 +15,10 @@ from .storage import (
     detect_source_snapshot_origin,
     extract_source_snapshot_archive,
 )
-from .projected_skills import (
-    build_projected_skills_archive,
-    build_projected_skills_root,
-    materialize_projected_skills_archive,
-)
-from .custom_tool_paths import (
-    CUSTOM_TOOL_BUNDLE_ROOT,
-    build_custom_tool_bundle_root,
+from .managed_skills import build_managed_skills
+from .source_bundle_paths import (
+    MANAGED_SOURCE_BUNDLE_ROOT,
+    build_managed_source_bundle_root,
 )
 from .managed_custom_tools import build_managed_custom_tools
 from .e2b import (
@@ -78,7 +74,7 @@ from .temporal import connect_temporal_client
 __all__ = [
     "BuiltSourceSnapshot",
     "BUNDLE_ROOT",
-    "CUSTOM_TOOL_BUNDLE_ROOT",
+    "MANAGED_SOURCE_BUNDLE_ROOT",
     "E2BRuntimeSandboxProvider",
     "E2BSessionSandboxBackend",
     "GcsObjectStore",
@@ -121,11 +117,10 @@ __all__ = [
     "PreparedRuntimeBuilder",
     "PreparedRuntimeCleanupRequest",
     "SUPPORTED_MANAGED_BUILTIN_TOOLS",
-    "build_projected_skills_archive",
-    "build_projected_skills_root",
+    "build_managed_skills",
     "build_managed_runtime_manifest",
     "build_managed_custom_tools",
-    "build_custom_tool_bundle_root",
+    "build_managed_source_bundle_root",
     "build_prepared_runtime_ref",
     "clear_manifest_sandbox_prepared_runtime_metadata",
     "build_source_snapshot_archive",
@@ -134,7 +129,6 @@ __all__ = [
     "detect_source_snapshot_origin",
     "extract_manifest_sandbox_prepared_runtime_metadata",
     "extract_source_snapshot_archive",
-    "materialize_projected_skills_archive",
     "merge_manifest_sandbox_prepared_runtime_metadata",
     "parse_managed_runtime_config",
 ]

@@ -88,7 +88,7 @@ def main() -> int:
         handler_path = require_env("DARI_TOOL_HANDLER_PATH")
         export_name = require_env("DARI_TOOL_HANDLER_EXPORT")
         output_path = require_env("DARI_TOOL_OUTPUT_PATH")
-        bundle_root = os.environ.get("DARI_TOOL_BUNDLE_ROOT", "").strip()
+        bundle_root = os.environ.get("DARI_SOURCE_BUNDLE_ROOT", "").strip()
 
         handler_file = Path(handler_path)
         if not handler_file.is_file():

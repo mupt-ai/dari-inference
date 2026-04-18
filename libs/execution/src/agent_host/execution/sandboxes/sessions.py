@@ -15,8 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.contracts import (
     AgentManifest,
-    PiSandboxProvisioningRequest,
     PiToolExecutionContext,
+    PreparedSessionExecution,
 )
 from agent_host.db import (
     Session,
@@ -33,7 +33,7 @@ from agent_host.domain import (
     generate_prefixed_id,
 )
 
-from ..custom_tool_paths import build_custom_tool_bundle_root
+from ..source_bundle_paths import build_managed_source_bundle_root
 from ..organization_credentials import OrganizationCredentialResolver
 from ..runtime.prepared import extract_manifest_sandbox_prepared_runtime_metadata
 from ..storage.object_store import ObjectStore
@@ -279,30 +279,20 @@ class SessionSandboxManager:
             provisioned=True,
         )
 
-    async def acquire_for_provisioning_request(
+    async def acquire_for_prepared_execution(
         self,
-        request: PiSandboxProvisioningRequest,
+        prepared: PreparedSessionExecution,
         *,
         runtime_environment: dict[str, str],
     ) -> SessionSandboxAcquireResult:
-        """Acquire one session sandbox and materialize message attachments."""
+        """Acquire one session sandbox and materialize prepared attachments."""
         acquisition = await self.acquire_for_tool_execution(
-            PiToolExecutionContext(
-                session_id=request.session_id,
-                message_id=request.message_id,
-                attempt=request.attempt,
-                version_id=request.version_id,
-                session_sandbox_id=request.session_sandbox_id,
-                projected_skills_archive_base64=(
-                    request.projected_skills_archive_base64
-                ),
-                projected_skills_root=request.projected_skills_root,
-            ),
+            prepared.as_tool_execution_context(),
             runtime_environment=runtime_environment,
         )
         await self._materialize_prepared_message_attachments(
             sandbox=acquisition.sandbox,
-            message_parts=request.message_parts,
+            message_parts=prepared.message_parts,
         )
         return acquisition
 
@@ -472,15 +462,18 @@ class SessionSandboxManager:
                     source_bundle_bucket=source_bundle_bucket,
                     source_bundle_key=version.source_bundle_key,
                 )
-            # Main custom tools always get an Agent Host-owned pinned source copy
-            # under the workspace-managed custom-tool bundle root so handler
-            # resolution does not depend on image-specific /bundle layout.
-            if _has_main_custom_tools(version):
+            # Managed bundle-backed resources always get an Agent Host-owned
+            # pinned source copy under the workspace-managed source-bundle root
+            # so tool and skill access does not depend on image-specific
+            # /bundle layout.
+            if _needs_managed_source_bundle(version):
                 await self._materialize_source_bundle(
                     sandbox=sandbox,
                     source_bundle_bucket=source_bundle_bucket,
                     source_bundle_key=version.source_bundle_key,
-                    target_root=build_custom_tool_bundle_root(sandbox.workspace_root),
+                    target_root=build_managed_source_bundle_root(
+                        sandbox.workspace_root
+                    ),
                 )
         except Exception:
             await sandbox.close()
@@ -1072,6 +1065,8 @@ def _load_manifest_prepared_runtime_descriptor(
     )
 
 
-def _has_main_custom_tools(version: Version) -> bool:
+def _needs_managed_source_bundle(version: Version) -> bool:
     manifest = AgentManifest.from_stored_object(version.manifest_json)
-    return any(tool.execution_mode == "main" for tool in manifest.custom_tools)
+    return bool(manifest.skills) or any(
+        tool.execution_mode == "main" for tool in manifest.custom_tools
+    )
