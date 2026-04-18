@@ -8,9 +8,8 @@ import shlex
 from pathlib import PurePosixPath
 
 from agent_host.contracts import (
-    AgentManifest,
-    CustomTool,
     PiCompletedToolCall,
+    PiManagedCustomTool,
     PiToolExecutionContext,
     PiToolExecutionRequest,
     PreparedSessionExecution,
@@ -364,13 +363,8 @@ class PiToolSandboxExecutor:
         sandbox,
         request: PiToolExecutionRequest,
         runtime_environment: dict[str, str],
-        custom_tool: CustomTool,
+        custom_tool: PiManagedCustomTool,
     ) -> dict:
-        if custom_tool.execution_mode != "main":
-            raise RuntimeError(
-                "Managed Pi custom tools only support execution_mode 'main'."
-            )
-
         runner_command, runner_environment = await self._prepare_custom_tool_runner(
             sandbox=sandbox,
             custom_tool=custom_tool,
@@ -412,7 +406,7 @@ class PiToolSandboxExecutor:
         self,
         *,
         sandbox,
-        custom_tool: CustomTool,
+        custom_tool: PiManagedCustomTool,
         request: PiToolExecutionRequest,
     ) -> tuple[tuple[str, ...], dict[str, str]]:
         handler_relative_path, handler_export = _parse_custom_tool_handler(
@@ -510,7 +504,7 @@ async def _normalize_custom_tool_result(
     sandbox,
     result,
     output_path: str,
-    custom_tool: CustomTool,
+    custom_tool: PiManagedCustomTool,
 ) -> dict[str, object]:
     if result.exit_code != 0:
         raise _custom_tool_process_error(
@@ -547,7 +541,9 @@ async def _normalize_custom_tool_result(
     }
 
 
-def _custom_tool_process_error(*, custom_tool: CustomTool, result) -> RuntimeError:
+def _custom_tool_process_error(
+    *, custom_tool: PiManagedCustomTool, result
+) -> RuntimeError:
     stderr = result.stderr.strip()
     error_text = result.error or ""
     if _CONFIG_ERROR_PREFIX in stderr:
@@ -623,11 +619,10 @@ def _resolve_main_custom_tool(
     *,
     prepared: PreparedSessionExecution | None,
     tool_name: str,
-) -> CustomTool | None:
-    if prepared is None or not prepared.manifest_json:
+) -> PiManagedCustomTool | None:
+    if prepared is None:
         return None
-    manifest = AgentManifest.from_stored_object(prepared.manifest_json)
-    for tool in manifest.custom_tools:
+    for tool in prepared.managed_custom_tools:
         if tool.name == tool_name:
             return tool
     return None

@@ -256,6 +256,18 @@ def _coerce_prepared_execution(
                 name=_require_string(item, "name"),
                 description=_require_string(item, "description"),
                 input_schema_json=input_schema_json,
+                runtime=_require_string(item, "runtime"),
+                handler=_require_string(item, "handler"),
+                retries=(
+                    item.get("retries")
+                    if isinstance(item.get("retries"), int)
+                    else None
+                ),
+                timeout_seconds=(
+                    item.get("timeout_seconds")
+                    if isinstance(item.get("timeout_seconds"), int)
+                    else None
+                ),
             )
         )
 
@@ -284,7 +296,6 @@ def _coerce_prepared_execution(
     message_parts = payload.get("message_parts")
     if not isinstance(message_parts, list):
         raise RuntimeError("Expected list field 'message_parts'.")
-    manifest_json = payload.get("manifest_json")
     llm_config_json = payload.get("llm_config_json")
     return PreparedSessionExecution(
         session_id=_require_string(payload, "session_id"),
@@ -295,7 +306,6 @@ def _coerce_prepared_execution(
         version_runtime_metadata_json=payload.get("version_runtime_metadata_json"),
         session_sandbox_id=_optional_string(payload, "session_sandbox_id"),
         snapshot_ref=snapshot_ref,
-        manifest_json=manifest_json if isinstance(manifest_json, dict) else None,
         llm_config_json=llm_config_json if isinstance(llm_config_json, dict) else None,
         managed_skills=tuple(managed_skills),
         managed_custom_tools=tuple(managed_custom_tools),

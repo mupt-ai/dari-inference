@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from agent_host.contracts import (
-    CustomTool,
+    PiManagedCustomTool,
     PiToolExecutionRequest,
     PreparedSessionExecution,
 )
@@ -74,37 +74,20 @@ def _build_prepared() -> PreparedSessionExecution:
         message_id="msg_123",
         attempt=1,
         version_id="ver_123",
-        manifest_json={"harness": "pi", "sdk": "pi"},
         message_parts=[{"type": "text", "text": "hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "sandbox"}},
         session_sandbox_id="ssbx_123",
     )
 
 
-def _build_custom_tool_manifest(*, runtime: str, handler: str) -> dict[str, object]:
-    return {
-        "name": "support-agent",
-        "harness": "pi",
-        "instructions": {"system": "prompts/system.md"},
-        "runtime": {"dockerfile": "Dockerfile"},
-        "built_in_tools": [],
-        "sandbox": {
-            "provider": "e2b",
-            "provider_api_key_secret": "E2B_API_KEY",
-        },
-        "custom_tools": [
-            {
-                "name": "repo_search",
-                "source_name": "repo_search",
-                "source_path": "tools/repo_search",
-                "description": "Search the repository for matching content.",
-                "input_schema": "tools/repo_search/input.schema.json",
-                "runtime": runtime,
-                "handler": handler,
-                "execution_mode": "main",
-            }
-        ],
-    }
+def _build_managed_custom_tool(*, runtime: str, handler: str) -> PiManagedCustomTool:
+    return PiManagedCustomTool(
+        name="repo_search",
+        description="Search the repository for matching content.",
+        input_schema_json={"type": "object"},
+        runtime=runtime,
+        handler=handler,
+    )
 
 
 def _managed_source_bundle_root(sandbox) -> str:
@@ -566,9 +549,11 @@ async def test_pi_tool_sandbox_executor_runs_python_custom_tools_in_sandbox() ->
     )
     prepared = replace(
         _build_prepared(),
-        manifest_json=_build_custom_tool_manifest(
-            runtime="python",
-            handler="tools/repo_search/handler.py:main",
+        managed_custom_tools=(
+            _build_managed_custom_tool(
+                runtime="python",
+                handler="tools/repo_search/handler.py:main",
+            ),
         ),
     )
     executor = PiToolSandboxExecutor(
@@ -630,9 +615,11 @@ async def test_pi_tool_sandbox_executor_runs_python_custom_tools_with_relative_i
     )
     prepared = replace(
         _build_prepared(),
-        manifest_json=_build_custom_tool_manifest(
-            runtime="python",
-            handler="tools/repo_search/handler.py:main",
+        managed_custom_tools=(
+            _build_managed_custom_tool(
+                runtime="python",
+                handler="tools/repo_search/handler.py:main",
+            ),
         ),
     )
     executor = PiToolSandboxExecutor(
@@ -704,9 +691,11 @@ async def test_pi_tool_sandbox_executor_runs_typescript_custom_tools_in_sandbox(
     )
     prepared = replace(
         _build_prepared(),
-        manifest_json=_build_custom_tool_manifest(
-            runtime="typescript",
-            handler="tools/repo_search/handler.ts:main",
+        managed_custom_tools=(
+            _build_managed_custom_tool(
+                runtime="typescript",
+                handler="tools/repo_search/handler.ts:main",
+            ),
         ),
     )
     executor = PiToolSandboxExecutor(
@@ -755,15 +744,12 @@ async def test_pi_tool_sandbox_executor_runs_typescript_custom_tools_in_sandbox(
 
 
 def test_custom_tool_process_error_strips_typescript_shell_noise() -> None:
-    custom_tool = CustomTool(
+    custom_tool = PiManagedCustomTool(
         name="repo_search",
-        source_name="repo_search",
-        source_path="tools/repo_search",
         description="Search the repository for matching content.",
-        input_schema="tools/repo_search/input.schema.json",
+        input_schema_json={"type": "object"},
         runtime="typescript",
         handler="tools/repo_search/handler.ts:main",
-        execution_mode="main",
     )
 
     exc = _custom_tool_process_error(
@@ -825,9 +811,11 @@ async def test_pi_tool_sandbox_executor_surfaces_clean_typescript_failure_text()
     sandbox = FailingSandbox()
     prepared = replace(
         _build_prepared(),
-        manifest_json=_build_custom_tool_manifest(
-            runtime="typescript",
-            handler="tools/repo_search/handler.ts:main",
+        managed_custom_tools=(
+            _build_managed_custom_tool(
+                runtime="typescript",
+                handler="tools/repo_search/handler.ts:main",
+            ),
         ),
     )
     executor = PiToolSandboxExecutor(

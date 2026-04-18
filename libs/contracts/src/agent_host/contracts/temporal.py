@@ -50,11 +50,15 @@ class PiWorkflowSnapshotRef:
 
 @dataclass(frozen=True, slots=True)
 class PiManagedCustomTool:
-    """One managed custom tool registration passed into the Pi bootstrap."""
+    """One managed main custom tool prepared for Pi bootstrap and execution."""
 
     name: str
     description: str
     input_schema_json: dict
+    runtime: str
+    handler: str
+    retries: int | None = None
+    timeout_seconds: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,7 +78,7 @@ class PreparedSessionExecution:
     """Workflow-local session execution refs prepared for one claimed message.
 
     This is the worker's immutable turn bootstrap bundle. Downstream activities
-    should usually receive only a narrower request derived from this object.
+    may use this full payload directly or derive narrower requests from it.
     """
 
     session_id: str
@@ -88,9 +92,6 @@ class PreparedSessionExecution:
     version_runtime_metadata_json: dict | None
     session_sandbox_id: str | None = None
     snapshot_ref: PiWorkflowSnapshotRef | None = None
-    # Legacy manifest copy retained for backward-compatible payload decoding and
-    # main custom-tool handler resolution.
-    manifest_json: dict | None = None
     # Narrow LLM config extracted from the manifest for PI kernel bootstrap.
     llm_config_json: dict | None = None
     managed_skills: tuple[PiManagedSkill, ...] = ()
@@ -105,7 +106,6 @@ class PreparedSessionExecution:
             message_parts=self.message_parts,
             version_runtime_metadata_json=self.version_runtime_metadata_json,
             snapshot_ref=self.snapshot_ref,
-            manifest_json=self.manifest_json,
             llm_config_json=self.llm_config_json,
             managed_skills=self.managed_skills,
             managed_custom_tools=self.managed_custom_tools,
@@ -252,7 +252,6 @@ class PiWorkflowKernelInitializeRequest:
     message_parts: list[dict]
     version_runtime_metadata_json: dict | None
     snapshot_ref: PiWorkflowSnapshotRef | None = None
-    manifest_json: dict | None = None
     llm_config_json: dict | None = None
     managed_skills: tuple[PiManagedSkill, ...] = ()
     managed_custom_tools: tuple[PiManagedCustomTool, ...] = ()

@@ -1,19 +1,10 @@
 import { z } from "zod";
 
-const SKILL_FILE_ERROR =
-	"manifest skill_file must be a relative path ending in SKILL.md with no '.'/'..' segments.";
 const WORKSPACE_PATH_ERROR = "messagePart.workspace_path must stay within the workspace.";
 
 function isRelativeWorkspacePath(value: string): boolean {
 	if (value.startsWith("/")) return false;
 	return !value.split("/").some((segment) => segment === "" || segment === "..");
-}
-
-function isValidSkillFilePath(value: string): boolean {
-	if (value.startsWith("/")) return false;
-	const parts = value.split("/");
-	if (parts.some((part) => part === "" || part === "." || part === "..")) return false;
-	return parts.at(-1) === "SKILL.md";
 }
 
 export const SnapshotRefSchema = z.object({
@@ -82,19 +73,6 @@ export type MessagePart = z.infer<typeof MessagePartSchema>;
 export type FileMessagePart = z.infer<typeof FilePartSchema>;
 export type ImageMessagePart = z.infer<typeof ImagePartSchema>;
 
-export const ManifestSkillSchema = z
-	.object({
-		skill_file: z.string().refine(isValidSkillFilePath, SKILL_FILE_ERROR),
-	})
-	.passthrough();
-export type ManifestSkill = z.infer<typeof ManifestSkillSchema>;
-
-export const ManifestSchema = z
-	.object({
-		skills: z.array(ManifestSkillSchema).optional(),
-	})
-	.passthrough();
-
 const ResourceFileSchema = z.object({
 	path: z.string().optional(),
 	content: z.string().optional(),
@@ -132,7 +110,6 @@ export const InitializeRequestSchema = z.object({
 	attempt: z.number().int(),
 	message_parts: z.array(MessagePartSchema),
 	version_runtime_metadata_json: RuntimeMetadataSchema.nullish(),
-	manifest_json: ManifestSchema.nullish(),
 	llm_config_json: LlmConfigSchema.nullish(),
 	managed_skills: z.array(ManagedSkillSchema).nullish(),
 	managed_custom_tools: z.array(ManagedCustomToolSchema).nullish(),

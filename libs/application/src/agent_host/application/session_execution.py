@@ -125,8 +125,7 @@ class SessionExecutionService:
                     object_key=runtime_state.snapshot_object_key,
                 )
 
-            manifest_json = deepcopy(version.manifest_json)
-            manifest = AgentManifest.from_stored_object(manifest_json)
+            manifest = AgentManifest.from_stored_object(version.manifest_json)
             source_archive_bytes = await self._read_source_bundle_bytes(
                 session=session,
                 version=version,
@@ -147,7 +146,6 @@ class SessionExecutionService:
                 version_id=version.id,
                 message_parts=prepared_message_parts,
                 version_runtime_metadata_json=deepcopy(version.runtime_metadata_json),
-                manifest_json=manifest_json,
                 llm_config_json=_extract_llm_config_json(version.manifest_json),
                 session_sandbox_id=(
                     None if session_sandbox is None else session_sandbox.id

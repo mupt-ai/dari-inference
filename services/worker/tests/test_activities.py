@@ -410,18 +410,6 @@ async def test_prepare_session_execution_includes_snapshot_ref(
         bucket="runtime-state-test",
         object_key="session-runtimes/pi/sess_123/workflow-snapshot.json",
     )
-    assert prepared.manifest_json == {
-        "name": "support-agent",
-        "harness": "pi",
-        "instructions": {"system": "prompts/system.md"},
-        "runtime": {"dockerfile": "Dockerfile"},
-        "built_in_tools": [],
-        "custom_tools": [],
-        "sandbox": {
-            "provider": "e2b",
-            "provider_api_key_secret": "E2B_API_KEY",
-        },
-    }
     assert prepared.llm_config_json is None
     assert prepared.managed_skills == ()
 
@@ -628,6 +616,10 @@ async def test_prepare_session_execution_builds_managed_custom_tool_payload(
                 "properties": {"query": {"type": "string"}},
                 "required": ["query"],
             },
+            runtime="typescript",
+            handler="tools/repo_search/handler.ts:main",
+            retries=2,
+            timeout_seconds=45,
         ),
     )
 
@@ -984,7 +976,6 @@ async def test_run_pi_tool_call_accepts_legacy_serialized_prepared_payload(
                     "agent_host": {"execution_backend": "worker"}
                 },
                 session_sandbox_id="ssbx_123",
-                manifest_json={"harness": "pi", "sdk": "pi"},
             ),
             request,
         )
@@ -1002,29 +993,15 @@ def test_run_pi_tool_call_type_hint_decodes_prepared_payload_as_prepared_executi
         message_parts=[{"type": "text", "text": "hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
         session_sandbox_id="ssbx_123",
-        manifest_json={
-            "name": "support-agent",
-            "harness": "pi",
-            "instructions": {"system": "prompts/system.md"},
-            "runtime": {"dockerfile": "Dockerfile"},
-            "sandbox": {
-                "provider": "e2b",
-                "provider_api_key_secret": "E2B_API_KEY",
-            },
-            "built_in_tools": [],
-            "custom_tools": [
-                {
-                    "name": "repo_search",
-                    "source_name": "repo_search",
-                    "source_path": "tools/repo_search",
-                    "description": "Search the repository for matching content.",
-                    "input_schema": "tools/repo_search/input.schema.json",
-                    "runtime": "python",
-                    "handler": "tools/repo_search/handler.py:main",
-                    "execution_mode": "main",
-                }
-            ],
-        },
+        managed_custom_tools=(
+            PiManagedCustomTool(
+                name="repo_search",
+                description="Search the repository for matching content.",
+                input_schema_json={"type": "object"},
+                runtime="python",
+                handler="tools/repo_search/handler.py:main",
+            ),
+        ),
     )
     type_hint = get_type_hints(SessionWorkflowActivities.run_pi_tool_call)[
         "tool_context"
@@ -1034,7 +1011,7 @@ def test_run_pi_tool_call_type_hint_decodes_prepared_payload_as_prepared_executi
     decoded = default().payload_converter.from_payloads(payloads, [type_hint])[0]
 
     assert isinstance(decoded, PreparedSessionExecution)
-    assert decoded.manifest_json == prepared.manifest_json
+    assert decoded.managed_custom_tools == prepared.managed_custom_tools
 
 
 @pytest.mark.asyncio
