@@ -105,3 +105,25 @@ def test_build_managed_runtime_manifest_serializes_tool_profile() -> None:
         "toolProfile": {"builtinTools": ["read", "bash"]},
         "systemPrompt": "You are the managed runtime prompt.",
     }
+
+
+def test_parse_then_build_preserves_non_default_tool_profile() -> None:
+    parsed = parse_managed_runtime_config(
+        {
+            "agent_host": {
+                "managed_resources": {
+                    "tool_profile": {
+                        "builtin_tools": ["grep", "ls", "find"],
+                    },
+                },
+            }
+        }
+    )
+
+    assert parsed.tool_profile == ManagedToolProfile(
+        builtin_tools=("grep", "ls", "find")
+    )
+    assert build_managed_runtime_manifest(parsed) == {
+        "executionBackend": "sandbox",
+        "toolProfile": {"builtinTools": ["grep", "ls", "find"]},
+    }

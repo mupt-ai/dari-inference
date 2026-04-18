@@ -31,6 +31,8 @@ tools:
   - name: repo_search
     path: tools/repo_search
     kind: main
+  - name: grep
+  - name: ls
 
 secrets:
   - INTERNAL_API_TOKEN
@@ -58,7 +60,7 @@ The project root must also contain `Dockerfile`. Every `tools/<name>/` directory
 | --- | --- |
 | `sandbox` | Sandbox provider. `provider: e2b` is the only validated value today; `provider_api_key_secret` references a stored org credential |
 | `llm` | `model`, `base_url` (any OpenAI-compatible endpoint, e.g. OpenRouter), and `api_key_secret` referencing a stored org credential |
-| `tools` | Built-in tools (e.g. `sandbox.exec`) and execution-policy overrides (`kind: main` / `kind: ephemeral`) for custom tools discovered under `tools/*` |
+| `tools` | Select pi built-in tools exposed to the agent and opt custom tools discovered under `tools/*` into platform-managed execution with `kind: main`. Entries without a `path` are built-in selections; entries with a `path` are custom-tool overrides |
 | `secrets` | Secret names to inject at runtime. Do not list the credential from `llm.api_key_secret` here |
 | `env` | Non-secret environment variables |
 
@@ -66,11 +68,34 @@ The project root must also contain `Dockerfile`. Every `tools/<name>/` directory
 `api_key_secret` and `provider_api_key_secret` are credential *references*. Never put raw keys in `dari.yml`.
 </Warning>
 
+## Built-in tool selection
+
+The `tools` block also controls which pi built-in tools the agent can call. Add
+an entry with a `name` (and no `path`) for each built-in you want to expose:
+
+```yaml
+tools:
+  - name: read
+  - name: bash
+  - name: edit
+  - name: write
+  - name: grep
+```
+
+Supported names: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`.
+
+- If you omit built-in entries entirely, the agent gets the default set:
+  `read`, `bash`, `edit`, `write`.
+- Entries with a `path` are custom-tool overrides (see below); entries without
+  a `path` are built-in selections.
+- `kind` is ignored for built-ins — they always run inside the session sandbox.
+- Unknown names fail publish with an error listing the valid set.
+- Duplicate built-in entries are collapsed; the first occurrence wins.
+
 ## Custom tool manifest
 
-- declare built-in/default tools such as `sandbox.exec`
-- opt a discovered custom tool into platform-managed execution with `kind:
-  main` or `kind: ephemeral`
+- opt a discovered custom tool into platform-managed execution with
+  `kind: main`
 
 Discovered custom tools that are not listed in the root manifest still exist and
 default to client-executed behavior.
