@@ -21,7 +21,7 @@ dari org switch team-blue
 
 ## 2. Add `dari.yml`
 
-Create `dari.yml` at the repo root.
+Create `dari.yml` plus a `Dockerfile` at the repo root. The snippet below is the minimum needed to publish — see the [Manifest Reference](/manifest) for every field and for declaring tools and skills.
 
 ```yaml
 name: support-agent
@@ -41,45 +41,6 @@ llm:
   model: anthropic/claude-sonnet-4.6
   base_url: https://openrouter.ai/api/v1
   api_key_secret: OPENROUTER_API_KEY
-
-tools:
-  - name: repo_search
-    path: tools/repo_search
-    kind: main
-
-secrets:
-  - INTERNAL_API_TOKEN
-
-env:
-  APP_ENV: production
-```
-
-<Note>
-The root manifest declares the agent project contract. Executable custom tools
-live under `tools/<name>/tool.yml`, and the repo root must also contain
-`Dockerfile`.
-</Note>
-
-Set `harness: pi` in `dari.yml`. Each custom tool can then declare
-`runtime: typescript` or `runtime: python` in its own `tool.yml`.
-
-Managed TypeScript tools require the runtime image to provide `node` and
-`npm`. Agent Host installs its managed TypeScript runner during
-prepared-runtime build.
-
-Use `llm` for model selection and any OpenAI-compatible base URL. The named
-`api_key_secret` must match a stored org credential.
-
-Custom tools live under `tools/<name>/tool.yml`. Example tool manifest:
-
-```yaml
-name: repo_search
-description: Search the checked-out repository for matching content.
-input_schema: input.schema.json
-runtime: typescript
-handler: handler.ts:main
-retries: 3
-timeout_seconds: 20
 ```
 
 ## 3. Publish with `dari`

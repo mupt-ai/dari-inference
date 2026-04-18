@@ -46,52 +46,7 @@ Sessions use the agent version that was active when the session was created. Pub
 
 ## Quickstart
 
-Create `dari.yml` at the repo root:
-
-```yaml
-name: support-agent
-harness: pi
-
-instructions:
-  system: prompts/system.md
-
-runtime:
-  dockerfile: Dockerfile
-
-llm:
-  model: anthropic/claude-sonnet-4.6
-  base_url: https://openrouter.ai/api/v1
-  api_key_secret: OPENROUTER_API_KEY
-
-tools:
-  - name: repo_search
-    path: tools/repo_search
-    kind: main
-
-secrets:
-  - INTERNAL_API_TOKEN
-
-env:
-  APP_ENV: production
-```
-
-Use `instructions.system` for the agent-project system prompt. The manifest does
-not support a top-level `prompt` field. On publish, Dari reads the referenced
-file, freezes its contents into the version, and appends that content after the
-platform's built-in Agent Host prompt at runtime.
-
-Add a repo-root `Dockerfile` and at least one custom tool under `tools/<name>/`:
-
-```yaml
-# tools/repo_search/tool.yml
-name: repo_search
-description: Search the checked-out repository for matching content.
-input_schema: input.schema.json
-runtime: typescript
-handler: handler.ts:main
-retries: 3
-timeout_seconds: 20
-```
+Create `dari.yml` plus a `Dockerfile` at the repo root. See [`docs/manifest.mdx`](docs/manifest.mdx) for the full schema, including how tools and skills are declared and discovered.
 
 Log in from the CLI:
 
