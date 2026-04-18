@@ -72,11 +72,10 @@ pi-worker tool execution), unit tests are insufficient. See AGENTS.md →
 TEMPORAL_HOST_PORT=27233 TEMPORAL_UI_HOST_PORT=28233 API_HOST_PORT=28081 \
   docker compose up -d --build postgres temporal db-migrate api
 
-docker compose exec -T api uv run python - < scripts/<your-script>.py
+docker compose exec -T api uv run python - < /tmp/your_script.py
 ```
 
 The stdin pipe avoids `docker cp` churn and always uses the latest local copy.
-Existing example: `scripts/e2e_publish_builtin_tools.py`.
 
 ## Architecture
 

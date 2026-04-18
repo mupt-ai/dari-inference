@@ -108,7 +108,7 @@ piping Python into the container rather than hitting the public API (which
 requires multi-step source-snapshot upload):
 
 ```bash
-docker compose exec -T api uv run python - < scripts/e2e_publish_builtin_tools.py
+docker compose exec -T api uv run python - < /tmp/your_script.py
 ```
 
 The stdin path avoids `docker cp` churn and always uses the latest local copy.
@@ -125,17 +125,11 @@ durable.
 
 Publishing currently requires a seeded `User`, `Organization`, and matching
 `OrganizationCredential` (because sandbox config references
-`provider_api_key_secret`). See
-`scripts/e2e_publish_builtin_tools.py:seed_principal` for the minimal pattern
-— it covers the NOT NULL columns the schema enforces
+`provider_api_key_secret`). The existing test helper at
+`tests/application/test_publishing.py:seed_organization_credential` shows the
+minimal pattern — it covers the NOT NULL columns the schema enforces
 (`kms_key_name`, `value_fingerprint`, `created_by_user_id`,
-`updated_by_user_id`, org `slug`).
-
-### Keeping e2e scripts in-repo
-
-Check in durable e2e scripts under `scripts/` with a docstring describing the
-env knobs. Ad-hoc one-offs in `/tmp` get lost between worktrees and force the
-next agent to re-derive the seed requirements.
+`updated_by_user_id`, and org `slug`).
 
 ## Terraform
 
