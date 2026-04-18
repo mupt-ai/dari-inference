@@ -54,6 +54,7 @@ This repository is the planning and implementation home for Agent Host.
 - Prefer updating docs and infra definitions in this repo over making undocumented product or platform changes.
 - Do not revert unrelated user changes.
 - Do not report a task as done until the working branch can merge cleanly with the latest `main` and the relevant tests and linter pass on that merged result.
+- Before opening or updating a PR, run `bash scripts/run_predeploy_checks.sh` from the repo root in a shell with the required `DATABASE_*` env vars set, and fix any formatter changes it makes. If you are only validating formatting before push, run `uv run pre-commit run --all-files --show-diff-on-failure`; do not rely on `ruff check` alone because CI also enforces `ruff-format`.
 - Treat `README.md` as the external product description and Linear as the internal implementation plan.
 - For application settings and environment variables, define exactly one canonical variable name per setting. Do not add alias env vars or `AliasChoices(...)` compatibility shims unless the task explicitly requires a migration path.
 - When a public API wire shape is used by more than one component, prefer a shared schema in `libs/contracts`. When a shape is only consumed by the standalone CLI, prefer keeping it in the CLI repo unless and until there is a truly standalone shared package for it.
@@ -74,6 +75,62 @@ This repository is the planning and implementation home for Agent Host.
   - at most one active execution handles a session while it is in use
   - new messages are queued against the active session execution when it exists
   - idle sessions can stop active execution and later resume under the same `session_id`
+
+## End-to-end testing via Compose
+
+When a change touches the publish path, session workflow, or any wiring that
+crosses `services/api`, `services/worker`, or `services/pi-worker`, verify it
+against a real stack before reporting done. Unit tests alone do not exercise
+the Dockerized services, Postgres schema, or Temporal client.
+
+The `compose.yml` stack brings up postgres, temporal, db-migrate, api,
+session-worker, and pi-kernel-worker. For publish-path changes you usually only
+need the first four:
+
+```bash
+# Pick host ports not already bound locally; defaults collide with a system
+# OrbStack temporal on most dev machines.
+TEMPORAL_HOST_PORT=27233 \
+TEMPORAL_UI_HOST_PORT=28233 \
+API_HOST_PORT=28081 \
+docker compose up -d --build postgres temporal db-migrate api
+```
+
+For pi-worker / session-worker changes, add `session-worker pi-kernel-worker`
+to the `up` line. The pi-kernel-worker image needs either `GITHUB_TOKEN` (for
+GitHub Packages access to `@mupt-ai/pi-coding-agent`) or `PI_MONO_PATH`
+pointing at a local `pi-mono` checkout, per `services/pi-worker/README.md`.
+
+### Exercising application code inside the `api` container
+
+The api service mounts `./services/api/app` and `./libs` into the container, so
+edits to library code take effect without rebuilds. Drive test scenarios by
+piping Python into the container rather than hitting the public API (which
+requires multi-step source-snapshot upload):
+
+```bash
+docker compose exec -T api uv run python - < /tmp/your_script.py
+```
+
+The stdin path avoids `docker cp` churn and always uses the latest local copy.
+Scripts under `scripts/` are not bind-mounted, so referencing them as files
+inside the container will 404 — always pipe via `- <`.
+
+Scripts that drive the DB directly should connect via
+`postgresql+asyncpg://agent_host_app:agent_host_dev@postgres:5432/agent_host`
+(compose DNS name `postgres`, not `localhost`). Use a fresh `organization_id`
+each run — rows persist across invocations because the postgres volume is
+durable.
+
+### Seeding an org + credential
+
+Publishing currently requires a seeded `User`, `Organization`, and matching
+`OrganizationCredential` (because sandbox config references
+`provider_api_key_secret`). The existing test helper at
+`tests/application/test_publishing.py:seed_organization_credential` shows the
+minimal pattern — it covers the NOT NULL columns the schema enforces
+(`kms_key_name`, `value_fingerprint`, `created_by_user_id`,
+`updated_by_user_id`, and org `slug`).
 
 ## Terraform
 

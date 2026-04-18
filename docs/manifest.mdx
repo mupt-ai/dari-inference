@@ -109,30 +109,33 @@ Each entry accepts exactly three fields:
 | --- | --- | --- |
 | `name` | yes | Name the model sees. |
 | `path` | no | Repo-relative path to a tool directory. If set, must start with `tools/`. |
-| `kind` | no | `main` or `ephemeral`. Defaults to `main`. |
+| `kind` | no | Only `main` is supported. Ignored for built-ins; for custom tools, opts into platform-managed execution. |
 
 ### Declared built-in tools
 
-An entry without `path` declares a platform-provided built-in. `kind` selects its execution mode.
+An entry without `path` declares a platform-provided built-in — just its `name`. Built-ins always run inside the session sandbox; `kind` is accepted but ignored.
 
 ```yaml
 tools:
+  - name: read
   - name: bash
-    kind: main
+  - name: edit
+  - name: write
   - name: grep
-    kind: ephemeral
 ```
 
 Supported built-in names: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`.
 
-If you omit `tools:` entirely, the managed runtime selects the default set: `read`, `bash`, `edit`, `write`.
+- If you omit built-in entries entirely, the agent gets the default set: `read`, `bash`, `edit`, `write`.
+- Unknown names fail publish with an error listing the valid set.
+- Duplicate built-in entries are collapsed; the first occurrence wins.
 
 ### Declared custom tools
 
 An entry with a `path` points at a `tools/<name>/` directory containing a `tool.yml`. The root entry controls:
 
 - the `name` the model sees (may differ from the tool's own name — see [Overriding a tool's name](#overriding-a-tools-name)),
-- the `execution_mode`, via `kind`.
+- the `execution_mode`, via `kind: main`.
 
 Everything else (description, runtime, handler, schemas, retries, timeout) is pulled from `tool.yml`.
 
@@ -152,10 +155,9 @@ Every immediate subdirectory of `tools/` that contains a `tool.yml` is picked up
 | Mode | Where it runs | Available to |
 | --- | --- | --- |
 | `client` | Executed by the API caller (tool calls return to the client). | Custom tools only. Default when a custom tool is auto-discovered. |
-| `main` | Executed in the main runtime process. | Built-ins and custom tools. |
-| `ephemeral` | Executed in a short-lived sandbox. | Built-ins and custom tools. |
+| `main` | Executed in the session sandbox. | Built-ins (always) and custom tools declared with `kind: main`. |
 
-Built-ins cannot be `client`. Root `kind` values (`main`, `ephemeral`) map 1:1 to `execution_mode`.
+Built-ins cannot be `client`; custom tools opt into `main` by adding `kind: main` in the root entry.
 
 ### `tools/<name>/tool.yml` reference
 
@@ -256,7 +258,7 @@ description: Walk a support ticket through initial triage and tagging.
 
 ## End-to-end example
 
-A project declaring one built-in (`bash`), one custom tool with a root override (`repo_search`), one skill, and standard secrets/env.
+A project declaring a few built-ins, one custom tool with a root override (`repo_search`), one skill, and standard secrets/env.
 
 ```yaml
 # dari.yml
@@ -280,7 +282,8 @@ llm:
 
 tools:
   - name: bash
-    kind: main
+  - name: grep
+  - name: ls
   - name: repo_search
     path: tools/repo_search
     kind: main

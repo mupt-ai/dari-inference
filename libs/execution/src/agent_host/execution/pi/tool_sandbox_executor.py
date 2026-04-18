@@ -2,29 +2,27 @@
 
 from __future__ import annotations
 
-import asyncio
-import base64
-import fnmatch
 import json
+import re
 import shlex
-import shutil
-import subprocess
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 
 from agent_host.contracts import (
-    CustomTool,
     PiCompletedToolCall,
-    PiSandboxProvisioningRequest,
+    PiManagedCustomTool,
     PiToolExecutionContext,
     PiToolExecutionRequest,
+    PreparedSessionExecution,
 )
 
-from ..custom_tool_paths import build_custom_tool_bundle_root
+from ..source_bundle_paths import (
+    MANAGED_SOURCE_BUNDLE_ROOT,
+    build_managed_source_bundle_root,
+)
 from .custom_tool_runners import (
     PYTHON_CUSTOM_TOOL_RUNNER,
     TYPESCRIPT_CUSTOM_TOOL_RUNNER,
 )
-from ..projected_skills import materialize_projected_skills_archive
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..sandboxes.sessions import SessionSandboxAcquireResult, SessionSandboxManager
 
@@ -39,6 +37,12 @@ _TYPESCRIPT_CUSTOM_TOOL_RUNNER_PATH = (
     _CUSTOM_TOOL_RUNNERS_ROOT / "typescript_runner.mjs"
 )
 _CONFIG_ERROR_PREFIX = "DARI_CUSTOM_TOOL_CONFIG_ERROR:"
+_TYPESCRIPT_STDERR_NOISE_PATTERNS = (
+    re.compile(
+        r"^(?:sh|bash):(?: line)? \d+: source: (?:not found|command not found)$"
+    ),
+    re.compile(r"^source: (?:not found|command not found)$"),
+)
 
 
 class PiToolSandboxExecutor:
@@ -58,41 +62,32 @@ class PiToolSandboxExecutor:
     async def execute_tool_call(
         self,
         *,
-        tool_context: PiToolExecutionContext,
         request: PiToolExecutionRequest,
+        tool_context: PiToolExecutionContext | None = None,
+        prepared: PreparedSessionExecution | None = None,
     ) -> PiCompletedToolCall:
         """Execute one prepared tool call and normalize the result."""
         try:
-            projected_result = await self._maybe_run_projected_skill_tool(
-                request=request,
+            resolved_tool_context, prepared_execution = _resolve_tool_context(
                 tool_context=tool_context,
-            )
-            if projected_result is not None:
-                return PiCompletedToolCall(
-                    tool_call_id=request.tool_call_id,
-                    result=projected_result,
-                    is_error=False,
-                )
-            _reject_projected_skill_shell_access(
-                request=request,
-                projected_root=tool_context.projected_skills_root,
+                prepared=prepared,
             )
             runtime_environment = (
                 await self._runtime_environment_resolver.build_for_session(
-                    tool_context.session_id
+                    resolved_tool_context.session_id
                 )
             )
-            acquisition = (
-                await self._session_sandbox_manager.acquire_for_tool_execution(
-                    tool_context,
-                    runtime_environment=runtime_environment,
-                )
+            acquisition = await self._acquire_session_sandbox(
+                tool_context=resolved_tool_context,
+                prepared=prepared_execution,
+                runtime_environment=runtime_environment,
             )
+            sandbox = acquisition.sandbox
             result = await self._run_tool(
-                sandbox=acquisition.sandbox,
+                sandbox=sandbox,
                 request=request,
                 runtime_environment=runtime_environment,
-                tool_context=tool_context,
+                prepared=prepared_execution,
             )
             return PiCompletedToolCall(
                 tool_call_id=request.tool_call_id,
@@ -106,70 +101,48 @@ class PiToolSandboxExecutor:
                 is_error=True,
             )
 
-    async def _maybe_run_projected_skill_tool(
-        self,
-        *,
-        request: PiToolExecutionRequest,
-        tool_context: PiToolExecutionContext,
-    ) -> dict | None:
-        if not isinstance(request.args, dict):
-            return None
-        projected_root = tool_context.projected_skills_root
-        projected_archive = tool_context.projected_skills_archive_base64
-        if not projected_root or not projected_archive:
-            return None
-
-        projected_path = _maybe_projected_path(
-            request=request,
-            projected_root=projected_root,
-        )
-        if projected_path is None:
-            return None
-
-        materialize_projected_skills_archive(
-            archive_bytes=base64.b64decode(projected_archive, validate=True),
-            target_root=Path(projected_root),
-        )
-        resolved_path = _require_projected_path(projected_root, str(projected_path))
-        match request.tool_name:
-            case "read":
-                return await self._run_projected_read_tool(
-                    file_path=_require_path_arg(request.args),
-                    resolved_path=resolved_path,
-                )
-            case "grep":
-                return await self._run_projected_grep_tool(
-                    args=request.args,
-                    resolved_path=resolved_path,
-                )
-            case "find":
-                return await self._run_projected_find_tool(
-                    args=request.args,
-                    resolved_path=resolved_path,
-                )
-            case "ls":
-                return await self._run_projected_ls_tool(
-                    args=request.args,
-                    resolved_path=resolved_path,
-                )
-            case _:
-                return None
-
     async def acquire_session_sandbox(
         self,
         *,
-        request: PiSandboxProvisioningRequest,
+        tool_context: PiToolExecutionContext | None = None,
+        prepared: PreparedSessionExecution | None = None,
     ) -> SessionSandboxAcquireResult:
-        """Provision or reconnect the sandbox for one turn."""
+        """Provision or reconnect the sandbox required for one tool-execution context."""
+        resolved_tool_context, prepared_execution = _resolve_tool_context(
+            tool_context=tool_context,
+            prepared=prepared,
+        )
         runtime_environment = (
             await self._runtime_environment_resolver.build_for_session(
-                request.session_id
+                resolved_tool_context.session_id
             )
         )
-        return await self._session_sandbox_manager.acquire_for_provisioning_request(
-            request,
+        return await self._acquire_session_sandbox(
+            tool_context=resolved_tool_context,
+            prepared=prepared_execution,
             runtime_environment=runtime_environment,
         )
+
+    async def _acquire_session_sandbox(
+        self,
+        *,
+        tool_context: PiToolExecutionContext,
+        prepared: PreparedSessionExecution | None,
+        runtime_environment: dict[str, str],
+    ):
+        if prepared is not None and hasattr(
+            self._session_sandbox_manager, "acquire_for_prepared_execution"
+        ):
+            return await self._session_sandbox_manager.acquire_for_prepared_execution(
+                prepared,
+                runtime_environment=runtime_environment,
+            )
+        if hasattr(self._session_sandbox_manager, "acquire_for_tool_execution"):
+            return await self._session_sandbox_manager.acquire_for_tool_execution(
+                tool_context,
+                runtime_environment=runtime_environment,
+            )
+        raise RuntimeError("Session sandbox manager does not support tool execution.")
 
     async def _run_tool(
         self,
@@ -177,7 +150,7 @@ class PiToolSandboxExecutor:
         sandbox,
         request: PiToolExecutionRequest,
         runtime_environment: dict[str, str],
-        tool_context: PiToolExecutionContext,
+        prepared: PreparedSessionExecution | None,
     ):
         args = request.args
         if not isinstance(args, dict):
@@ -216,7 +189,7 @@ class PiToolSandboxExecutor:
                 )
             case _:
                 custom_tool = _resolve_main_custom_tool(
-                    tool_context=tool_context,
+                    prepared=prepared,
                     tool_name=request.tool_name,
                 )
                 if custom_tool is None:
@@ -246,6 +219,7 @@ class PiToolSandboxExecutor:
     async def _run_write_tool(self, *, sandbox, args: dict[str, object]) -> dict:
         file_path = _require_path_arg(args)
         content = _require_string(args, "content")
+        _reject_source_bundle_mutation(file_path)
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, file_path)
         await sandbox.write_file(resolved_path, content)
         return {
@@ -259,6 +233,7 @@ class PiToolSandboxExecutor:
     async def _run_edit_tool(self, *, sandbox, args: dict[str, object]) -> dict:
         file_path = _require_path_arg(args)
         edits = _coerce_edit_replacements(args)
+        _reject_source_bundle_mutation(file_path)
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, file_path)
         original = (await sandbox.read_file(resolved_path)).decode("utf-8")
         updated = _apply_exact_text_edits(original, edits, file_path=file_path)
@@ -388,13 +363,8 @@ class PiToolSandboxExecutor:
         sandbox,
         request: PiToolExecutionRequest,
         runtime_environment: dict[str, str],
-        custom_tool: CustomTool,
+        custom_tool: PiManagedCustomTool,
     ) -> dict:
-        if custom_tool.execution_mode != "main":
-            raise RuntimeError(
-                "Managed Pi custom tools only support execution_mode 'main'."
-            )
-
         runner_command, runner_environment = await self._prepare_custom_tool_runner(
             sandbox=sandbox,
             custom_tool=custom_tool,
@@ -436,15 +406,15 @@ class PiToolSandboxExecutor:
         self,
         *,
         sandbox,
-        custom_tool: CustomTool,
+        custom_tool: PiManagedCustomTool,
         request: PiToolExecutionRequest,
     ) -> tuple[tuple[str, ...], dict[str, str]]:
         handler_relative_path, handler_export = _parse_custom_tool_handler(
             custom_tool.handler
         )
-        custom_tool_bundle_root = build_custom_tool_bundle_root(sandbox.workspace_root)
+        source_bundle_root = build_managed_source_bundle_root(sandbox.workspace_root)
         handler_path = _resolve_bundle_path(
-            bundle_root=custom_tool_bundle_root,
+            bundle_root=source_bundle_root,
             candidate=handler_relative_path,
         )
         output_path = _build_custom_tool_output_path(
@@ -457,7 +427,7 @@ class PiToolSandboxExecutor:
             "DARI_TOOL_HANDLER_PATH": handler_path,
             "DARI_TOOL_HANDLER_EXPORT": handler_export,
             "DARI_TOOL_OUTPUT_PATH": output_path,
-            "DARI_TOOL_BUNDLE_ROOT": custom_tool_bundle_root,
+            "DARI_SOURCE_BUNDLE_ROOT": source_bundle_root,
             "DARI_TOOL_WORKSPACE_ROOT": sandbox.workspace_root,
         }
         match custom_tool.runtime:
@@ -500,75 +470,6 @@ class PiToolSandboxExecutor:
                     f"Managed custom tool runtime {custom_tool.runtime!r} is not supported."
                 )
 
-    async def _run_projected_read_tool(
-        self,
-        *,
-        file_path: str,
-        resolved_path: Path,
-    ) -> dict:
-        if not resolved_path.is_file():
-            raise RuntimeError(f"Projected skill file {file_path} was not found.")
-        data = await asyncio.to_thread(resolved_path.read_bytes)
-        return {
-            "content": [{"type": "text", "text": data.decode("utf-8")}],
-            "details": {
-                "filePath": file_path,
-                "sizeBytes": len(data),
-            },
-        }
-
-    async def _run_projected_grep_tool(
-        self,
-        *,
-        args: dict[str, object],
-        resolved_path: Path,
-    ) -> dict:
-        pattern = _require_string(args, "pattern")
-        path = _optional_string(args, "path") or "."
-        text = await _run_local_grep(
-            pattern=pattern,
-            resolved_path=resolved_path,
-            timeout_seconds=self._command_timeout_seconds,
-        )
-        return {
-            "content": [{"type": "text", "text": text}],
-            "details": {"pattern": pattern, "path": path},
-        }
-
-    async def _run_projected_find_tool(
-        self,
-        *,
-        args: dict[str, object],
-        resolved_path: Path,
-    ) -> dict:
-        pattern = _require_string(args, "pattern")
-        path = _optional_string(args, "path") or "."
-        matches = await asyncio.to_thread(
-            _find_local_matches,
-            resolved_path,
-            pattern,
-        )
-        return {
-            "content": [{"type": "text", "text": matches}],
-            "details": {"pattern": pattern, "path": path},
-        }
-
-    async def _run_projected_ls_tool(
-        self,
-        *,
-        args: dict[str, object],
-        resolved_path: Path,
-    ) -> dict:
-        path = _optional_string(args, "path") or "."
-        text = await _run_local_ls(
-            resolved_path=resolved_path,
-            timeout_seconds=self._command_timeout_seconds,
-        )
-        return {
-            "content": [{"type": "text", "text": text}],
-            "details": {"path": path},
-        }
-
 
 async def _materialize_custom_tool_runners(sandbox) -> None:
     await sandbox.write_file(
@@ -603,7 +504,7 @@ async def _normalize_custom_tool_result(
     sandbox,
     result,
     output_path: str,
-    custom_tool: CustomTool,
+    custom_tool: PiManagedCustomTool,
 ) -> dict[str, object]:
     if result.exit_code != 0:
         raise _custom_tool_process_error(
@@ -640,7 +541,9 @@ async def _normalize_custom_tool_result(
     }
 
 
-def _custom_tool_process_error(*, custom_tool: CustomTool, result) -> RuntimeError:
+def _custom_tool_process_error(
+    *, custom_tool: PiManagedCustomTool, result
+) -> RuntimeError:
     stderr = result.stderr.strip()
     error_text = result.error or ""
     if _CONFIG_ERROR_PREFIX in stderr:
@@ -659,8 +562,31 @@ def _custom_tool_process_error(*, custom_tool: CustomTool, result) -> RuntimeErr
         return RuntimeError(
             "Managed custom TypeScript tools require 'tsx' or a Node runtime that supports '--experimental-strip-types'."
         )
-    message = stderr or error_text or "Managed custom tool execution failed."
+    message = _clean_custom_tool_stderr(
+        stderr,
+        runtime=custom_tool.runtime,
+    )
+    if not message:
+        message = error_text or stderr or "Managed custom tool execution failed."
     return RuntimeError(message)
+
+
+def _clean_custom_tool_stderr(
+    stderr: str,
+    *,
+    runtime: str,
+) -> str:
+    if runtime != "typescript":
+        return stderr
+    lines = [line for line in stderr.splitlines() if line.strip()]
+    filtered = [
+        line
+        for line in lines
+        if not any(
+            pattern.fullmatch(line) for pattern in _TYPESCRIPT_STDERR_NOISE_PATTERNS
+        )
+    ]
+    return "\n".join(filtered).strip()
 
 
 def _is_retryable_custom_tool_error(exc: RuntimeError, *, result) -> bool:
@@ -691,10 +617,12 @@ def _parse_custom_tool_handler(handler: str) -> tuple[str, str]:
 
 def _resolve_main_custom_tool(
     *,
-    tool_context: PiToolExecutionContext,
+    prepared: PreparedSessionExecution | None,
     tool_name: str,
-) -> CustomTool | None:
-    for tool in tool_context.main_custom_tools:
+) -> PiManagedCustomTool | None:
+    if prepared is None:
+        return None
+    for tool in prepared.managed_custom_tools:
         if tool.name == tool_name:
             return tool
     return None
@@ -703,10 +631,10 @@ def _resolve_main_custom_tool(
 def _resolve_bundle_path(*, bundle_root: str, candidate: str) -> str:
     relative = PurePosixPath(candidate)
     if relative.is_absolute():
-        raise RuntimeError("Managed custom tool bundle paths must be relative.")
+        raise RuntimeError("Managed source bundle paths must be relative.")
     if any(part in {"", ".", ".."} for part in relative.parts):
         raise RuntimeError(
-            "Managed custom tool bundle paths must stay within the configured managed bundle root."
+            "Managed source bundle paths must stay within the configured managed source-bundle root."
         )
     return str(PurePosixPath(bundle_root).joinpath(relative))
 
@@ -724,70 +652,33 @@ def _resolve_workspace_path(workspace_root: str, candidate: str) -> str:
     return str(PurePosixPath(workspace_root).joinpath(relative))
 
 
-def _maybe_projected_path(
-    *,
-    request: PiToolExecutionRequest,
-    projected_root: str,
-) -> Path | None:
-    args = request.args
-    assert isinstance(args, dict)
-    match request.tool_name:
-        case "read":
-            return _optional_projected_path(
-                projected_root=projected_root,
-                candidate=_require_path_arg(args),
-            )
-        case "grep" | "find" | "ls":
-            candidate = _optional_string(args, "path")
-            if candidate is None:
-                return None
-            return _optional_projected_path(
-                projected_root=projected_root,
-                candidate=candidate,
-            )
-        case _:
-            return None
-
-
-def _optional_projected_path(*, projected_root: str, candidate: str) -> Path | None:
-    if not PurePosixPath(candidate).is_absolute():
-        return None
-    return _require_projected_path(projected_root, candidate)
-
-
-def _reject_projected_skill_shell_access(
-    *,
-    request: PiToolExecutionRequest,
-    projected_root: str | None,
-) -> None:
-    if request.tool_name != "bash" or not projected_root:
+def _reject_source_bundle_mutation(candidate: str) -> None:
+    relative = PurePosixPath(candidate)
+    if relative.is_absolute():
         return
-    args = request.args
-    if not isinstance(args, dict):
-        return
-    command = _optional_string(args, "command")
-    if not command:
-        return
-    candidate_roots = {
-        projected_root.rstrip("/"),
-        str(Path(projected_root).resolve()).rstrip("/"),
-    }
-    if any(root and root in command for root in candidate_roots):
+    if (
+        relative == MANAGED_SOURCE_BUNDLE_ROOT
+        or MANAGED_SOURCE_BUNDLE_ROOT in relative.parents
+    ):
         raise RuntimeError(
-            "Managed PI bash commands must not reference the projected skill root."
+            "Managed PI write/edit tools must not modify .dari/agent-resources/source-bundle."
         )
 
 
-def _require_projected_path(projected_root: str, candidate: str) -> Path:
-    root = Path(projected_root).resolve()
-    resolved_candidate = Path(candidate).resolve()
-    try:
-        resolved_candidate.relative_to(root)
-    except ValueError as exc:
+def _resolve_tool_context(
+    *,
+    tool_context: PiToolExecutionContext | None,
+    prepared: PreparedSessionExecution | None,
+) -> tuple[PiToolExecutionContext, PreparedSessionExecution | None]:
+    if tool_context is not None and prepared is not None:
         raise RuntimeError(
-            "Managed PI tool absolute paths must stay within the projected skill root."
-        ) from exc
-    return resolved_candidate
+            "Pass either tool_context or prepared to execute_tool_call, not both."
+        )
+    if tool_context is not None:
+        return tool_context, prepared
+    if prepared is not None:
+        return prepared.as_tool_execution_context(), prepared
+    raise RuntimeError("execute_tool_call requires tool_context or prepared.")
 
 
 def _require_string(payload: dict[str, object], key: str) -> str:
@@ -898,63 +789,3 @@ def _build_tool_error_result(message: str) -> dict[str, object]:
         "content": [{"type": "text", "text": message}],
         "details": {"error": message},
     }
-
-
-def _find_local_matches(resolved_path: Path, pattern: str) -> str:
-    matches: list[str] = []
-    if resolved_path.is_file():
-        if fnmatch.fnmatch(resolved_path.name, pattern):
-            matches.append(str(resolved_path))
-    else:
-        for candidate in sorted(resolved_path.rglob("*")):
-            if candidate.is_file() and fnmatch.fnmatch(candidate.name, pattern):
-                matches.append(str(candidate))
-    return "\n".join(matches) if matches else "(no matches)"
-
-
-async def _run_local_grep(
-    *,
-    pattern: str,
-    resolved_path: Path,
-    timeout_seconds: int,
-) -> str:
-    rg_path = shutil.which("rg")
-    if rg_path is not None:
-        command = [rg_path, "-n", "--", pattern, str(resolved_path)]
-    else:
-        grep_path = shutil.which("grep")
-        if grep_path is None:
-            raise RuntimeError("Neither rg nor grep is available for projected grep.")
-        command = [grep_path, "-R", "-n", "--", pattern, str(resolved_path)]
-    completed = await asyncio.to_thread(
-        subprocess.run,
-        command,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=timeout_seconds,
-    )
-    if completed.returncode not in {0, 1}:
-        raise RuntimeError(completed.stderr.strip() or "Search failed.")
-    return completed.stdout.strip() or "(no matches)"
-
-
-async def _run_local_ls(
-    *,
-    resolved_path: Path,
-    timeout_seconds: int,
-) -> str:
-    ls_path = shutil.which("ls")
-    if ls_path is None:
-        raise RuntimeError("ls is not available for projected skill reads.")
-    completed = await asyncio.to_thread(
-        subprocess.run,
-        [ls_path, "-la", str(resolved_path)],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=timeout_seconds,
-    )
-    if completed.returncode != 0:
-        raise RuntimeError(completed.stderr.strip() or "ls failed.")
-    return completed.stdout.strip() or "(empty)"

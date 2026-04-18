@@ -1,19 +1,10 @@
 import { z } from "zod";
 
-const SKILL_FILE_ERROR =
-	"manifest skill_file must be a relative path ending in SKILL.md with no '.'/'..' segments.";
 const WORKSPACE_PATH_ERROR = "messagePart.workspace_path must stay within the workspace.";
 
 function isRelativeWorkspacePath(value: string): boolean {
 	if (value.startsWith("/")) return false;
 	return !value.split("/").some((segment) => segment === "" || segment === "..");
-}
-
-function isValidSkillFilePath(value: string): boolean {
-	if (value.startsWith("/")) return false;
-	const parts = value.split("/");
-	if (parts.some((part) => part === "" || part === "." || part === "..")) return false;
-	return parts.at(-1) === "SKILL.md";
 }
 
 export const SnapshotRefSchema = z.object({
@@ -28,6 +19,16 @@ export const ManagedCustomToolSchema = z.object({
 	input_schema_json: z.record(z.unknown()),
 });
 export type ManagedCustomTool = z.infer<typeof ManagedCustomToolSchema>;
+
+export const ManagedSkillSchema = z.object({
+	name: z.string().min(1),
+	description: z.string().min(1),
+	location: z.string().min(1),
+	base_dir: z.string().min(1),
+	content: z.string(),
+	disable_model_invocation: z.boolean().optional(),
+});
+export type ManagedSkill = z.infer<typeof ManagedSkillSchema>;
 
 export const LlmConfigSchema = z.object({
 	model: z.string().min(1),
@@ -72,19 +73,6 @@ export type MessagePart = z.infer<typeof MessagePartSchema>;
 export type FileMessagePart = z.infer<typeof FilePartSchema>;
 export type ImageMessagePart = z.infer<typeof ImagePartSchema>;
 
-export const ManifestSkillSchema = z
-	.object({
-		skill_file: z.string().refine(isValidSkillFilePath, SKILL_FILE_ERROR),
-	})
-	.passthrough();
-export type ManifestSkill = z.infer<typeof ManifestSkillSchema>;
-
-export const ManifestSchema = z
-	.object({
-		skills: z.array(ManifestSkillSchema).optional(),
-	})
-	.passthrough();
-
 const ResourceFileSchema = z.object({
 	path: z.string().optional(),
 	content: z.string().optional(),
@@ -122,10 +110,8 @@ export const InitializeRequestSchema = z.object({
 	attempt: z.number().int(),
 	message_parts: z.array(MessagePartSchema),
 	version_runtime_metadata_json: RuntimeMetadataSchema.nullish(),
-	manifest_json: ManifestSchema.nullish(),
 	llm_config_json: LlmConfigSchema.nullish(),
-	projected_skills_archive_base64: z.string().nullish(),
-	projected_skills_root: z.string().nullish(),
+	managed_skills: z.array(ManagedSkillSchema).nullish(),
 	managed_custom_tools: z.array(ManagedCustomToolSchema).nullish(),
 	snapshot_ref: SnapshotRefSchema.nullish(),
 });

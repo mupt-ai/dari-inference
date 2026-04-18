@@ -60,6 +60,10 @@ def build_managed_custom_tools(
                     name=tool.name,
                     description=tool.description,
                     input_schema_json=input_schema_json,
+                    runtime=tool.runtime,
+                    handler=tool.handler,
+                    retries=tool.retries,
+                    timeout_seconds=tool.timeout_seconds,
                 )
             )
         return tuple(registrations)

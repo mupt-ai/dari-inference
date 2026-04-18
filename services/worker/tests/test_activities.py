@@ -1,25 +1,26 @@
 from __future__ import annotations
 
-import base64
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 import io
 import tarfile
+from typing import get_type_hints
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
+from temporalio.converter import default
 
 from agent_host.application import MessageService, SessionExecutionService
 from agent_host.contracts import (
     PiCompactionResult,
     PiCompletedToolCall,
     PiManagedCustomTool,
+    PiManagedSkill,
     PiNormalizedAssistantEvent,
     PiPreparedCompactionRequest,
     PiPreparedProviderRequest,
-    PiSandboxProvisioningRequest,
     PiToolExecutionContext,
     PiToolExecutionRequest,
     PiWorkflowSnapshotRef,
@@ -82,15 +83,20 @@ class FakePiOpenAIResponsesExecutor:
 
 class FakePiToolSandboxExecutor:
     def __init__(self) -> None:
-        self.calls: list[tuple[PiToolExecutionContext, PiToolExecutionRequest]] = []
-        self.acquire_calls: list[PiSandboxProvisioningRequest] = []
+        self.calls: list[
+            tuple[
+                PiToolExecutionContext | PreparedSessionExecution,
+                PiToolExecutionRequest,
+            ]
+        ] = []
+        self.acquire_calls: list[PreparedSessionExecution] = []
 
     async def acquire_session_sandbox(
         self,
         *,
-        request: PiSandboxProvisioningRequest,
+        prepared: PreparedSessionExecution,
     ) -> SessionSandboxAcquireResult:
-        self.acquire_calls.append(request)
+        self.acquire_calls.append(prepared)
         return SessionSandboxAcquireResult(
             session_sandbox_id="ssbx_123",
             sandbox=object(),
@@ -100,10 +106,11 @@ class FakePiToolSandboxExecutor:
     async def execute_tool_call(
         self,
         *,
-        tool_context: PiToolExecutionContext,
+        tool_context: PiToolExecutionContext | None = None,
+        prepared: PreparedSessionExecution | None = None,
         request: PiToolExecutionRequest,
     ):
-        self.calls.append((tool_context, request))
+        self.calls.append(((prepared or tool_context), request))
         return PiCompletedToolCall(
             tool_call_id=request.tool_call_id,
             result={"content": [{"type": "text", "text": "hello"}]},
@@ -403,21 +410,8 @@ async def test_prepare_session_execution_includes_snapshot_ref(
         bucket="runtime-state-test",
         object_key="session-runtimes/pi/sess_123/workflow-snapshot.json",
     )
-    assert prepared.manifest_json == {
-        "name": "support-agent",
-        "harness": "pi",
-        "instructions": {"system": "prompts/system.md"},
-        "runtime": {"dockerfile": "Dockerfile"},
-        "built_in_tools": [],
-        "custom_tools": [],
-        "sandbox": {
-            "provider": "e2b",
-            "provider_api_key_secret": "E2B_API_KEY",
-        },
-    }
     assert prepared.llm_config_json is None
-    assert prepared.projected_skills_archive_base64 is None
-    assert prepared.projected_skills_root is None
+    assert prepared.managed_skills == ()
 
 
 @pytest.mark.asyncio
@@ -459,7 +453,7 @@ async def test_prepare_session_execution_includes_llm_config_json(
 
 
 @pytest.mark.asyncio
-async def test_prepare_session_execution_builds_projected_skills_payload(
+async def test_prepare_session_execution_builds_managed_skills_payload(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     seeded = await _seed_session_context(session_factory)
@@ -522,14 +516,16 @@ async def test_prepare_session_execution_builds_projected_skills_payload(
 
     prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
 
-    assert prepared.projected_skills_archive_base64 is not None
-    assert prepared.projected_skills_root == "/tmp/dari-projected-bundles/ver_123"
-    archive_bytes = base64.b64decode(prepared.projected_skills_archive_base64)
-    with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as archive:
-        assert sorted(member.name for member in archive.getmembers()) == [
-            "skills/review/SKILL.md",
-            "skills/review/checklist.md",
-        ]
+    assert prepared.managed_skills == (
+        PiManagedSkill(
+            name="review",
+            description="Review code changes.",
+            location=".dari/agent-resources/source-bundle/skills/review/SKILL.md",
+            base_dir=".dari/agent-resources/source-bundle/skills/review",
+            content="Review the current code changes.",
+            disable_model_invocation=None,
+        ),
+    )
 
 
 @pytest.mark.asyncio
@@ -620,6 +616,10 @@ async def test_prepare_session_execution_builds_managed_custom_tool_payload(
                 "properties": {"query": {"type": "string"}},
                 "required": ["query"],
             },
+            runtime="typescript",
+            handler="tools/repo_search/handler.ts:main",
+            retries=2,
+            timeout_seconds=45,
         ),
     )
 
@@ -811,7 +811,7 @@ async def test_prepare_session_execution_sniffs_image_content_type_when_metadata
 
 
 @pytest.mark.asyncio
-async def test_provision_session_sandbox_returns_session_sandbox_id(
+async def test_provision_session_sandbox_returns_updated_prepared_payload(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     fake_executor = FakePiToolSandboxExecutor()
@@ -819,18 +819,19 @@ async def test_provision_session_sandbox_returns_session_sandbox_id(
         session_factory,
         pi_tool_sandbox_executor=fake_executor,
     )
-    request = PiSandboxProvisioningRequest(
+    prepared = PreparedSessionExecution(
         session_id="sess_123",
         message_id="msg_1",
         attempt=1,
         version_id="ver_123",
         message_parts=[{"type": "text", "text": "hello"}],
+        version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
     )
 
-    session_sandbox_id = await activities.provision_session_sandbox(request)
+    updated = await activities.provision_session_sandbox(prepared)
 
-    assert fake_executor.acquire_calls == [request]
-    assert session_sandbox_id == "ssbx_123"
+    assert fake_executor.acquire_calls == [prepared]
+    assert updated == prepared.with_session_sandbox_id("ssbx_123")
 
 
 @pytest.mark.asyncio
@@ -906,12 +907,13 @@ async def test_run_pi_tool_call_delegates_to_tool_executor(
         session_factory,
         pi_tool_sandbox_executor=fake_executor,
     )
-    tool_context = PiToolExecutionContext(
+    prepared = PreparedSessionExecution(
         session_id="sess_123",
         message_id="msg_1",
         attempt=1,
         version_id="ver_123",
-        session_sandbox_id="ssbx_123",
+        message_parts=[{"type": "text", "text": "hello"}],
+        version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
     )
     request = PiToolExecutionRequest(
         tool_call_id="tool_1",
@@ -920,11 +922,96 @@ async def test_run_pi_tool_call_delegates_to_tool_executor(
         args={"filePath": "README.md"},
     )
 
-    result = await activities.run_pi_tool_call(tool_context, request)
+    result = await activities.run_pi_tool_call(prepared, request)
 
-    assert fake_executor.calls == [(tool_context, request)]
+    assert fake_executor.calls == [
+        (
+            prepared,
+            request,
+        )
+    ]
     assert result.tool_call_id == "tool_1"
     assert result.is_error is False
+
+
+@pytest.mark.asyncio
+async def test_run_pi_tool_call_accepts_legacy_serialized_prepared_payload(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    fake_executor = FakePiToolSandboxExecutor()
+    activities = _build_activities(
+        session_factory,
+        pi_tool_sandbox_executor=fake_executor,
+    )
+    legacy_payload = {
+        "session_id": "sess_123",
+        "message_id": "msg_1",
+        "attempt": 1,
+        "version_id": "ver_123",
+        "manifest_json": {"harness": "pi", "sdk": "pi"},
+        "message_parts": [{"type": "text", "text": "hello"}],
+        "version_runtime_metadata_json": {
+            "agent_host": {"execution_backend": "worker"}
+        },
+        "session_sandbox_id": "ssbx_123",
+    }
+    request = PiToolExecutionRequest(
+        tool_call_id="tool_1",
+        tool_name="read",
+        raw_arguments={"filePath": "README.md"},
+        args={"filePath": "README.md"},
+    )
+
+    await activities.run_pi_tool_call(legacy_payload, request)
+
+    assert fake_executor.calls == [
+        (
+            PreparedSessionExecution(
+                session_id="sess_123",
+                message_id="msg_1",
+                attempt=1,
+                version_id="ver_123",
+                message_parts=[{"type": "text", "text": "hello"}],
+                version_runtime_metadata_json={
+                    "agent_host": {"execution_backend": "worker"}
+                },
+                session_sandbox_id="ssbx_123",
+            ),
+            request,
+        )
+    ]
+
+
+def test_run_pi_tool_call_type_hint_decodes_prepared_payload_as_prepared_execution() -> (
+    None
+):
+    prepared = PreparedSessionExecution(
+        session_id="sess_123",
+        message_id="msg_1",
+        attempt=1,
+        version_id="ver_123",
+        message_parts=[{"type": "text", "text": "hello"}],
+        version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
+        session_sandbox_id="ssbx_123",
+        managed_custom_tools=(
+            PiManagedCustomTool(
+                name="repo_search",
+                description="Search the repository for matching content.",
+                input_schema_json={"type": "object"},
+                runtime="python",
+                handler="tools/repo_search/handler.py:main",
+            ),
+        ),
+    )
+    type_hint = get_type_hints(SessionWorkflowActivities.run_pi_tool_call)[
+        "tool_context"
+    ]
+    payloads = default().payload_converter.to_payloads([prepared])
+
+    decoded = default().payload_converter.from_payloads(payloads, [type_hint])[0]
+
+    assert isinstance(decoded, PreparedSessionExecution)
+    assert decoded.managed_custom_tools == prepared.managed_custom_tools
 
 
 @pytest.mark.asyncio
