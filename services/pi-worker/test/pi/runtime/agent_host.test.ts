@@ -11,6 +11,7 @@ import {
 
 import {
 	createAgentHostSessionStepRuntime,
+	createManagedTools,
 	resolveManagedSkillPaths,
 } from "../../../src/pi/runtime/agent_host.ts";
 
@@ -32,6 +33,31 @@ test("createAgentHostSessionStepRuntime bootstraps a concrete OpenAI model", asy
 	} finally {
 		await rm(tempRoot, { recursive: true, force: true });
 	}
+});
+
+test("createManagedTools falls back to the default builtin set when unconfigured", () => {
+	const tools = createManagedTools("/tmp/irrelevant");
+	const names = tools.map((tool) => tool.name).sort();
+	assert.deepEqual(names, ["bash", "edit", "read", "write"]);
+});
+
+test("createManagedTools honors the configured builtin tools", () => {
+	const tools = createManagedTools("/tmp/irrelevant", ["grep", "ls", "find"]);
+	const names = tools.map((tool) => tool.name).sort();
+	assert.deepEqual(names, ["find", "grep", "ls"]);
+});
+
+test("createManagedTools dedupes requested builtin names", () => {
+	const tools = createManagedTools("/tmp/irrelevant", ["grep", "grep", "ls"]);
+	const names = tools.map((tool) => tool.name);
+	assert.deepEqual(names, ["grep", "ls"]);
+});
+
+test("createManagedTools rejects unknown builtin names", () => {
+	assert.throws(
+		() => createManagedTools("/tmp/irrelevant", ["banana"]),
+		/Unsupported managed builtin tool: banana/,
+	);
 });
 
 test("resolveManagedSkillPaths prefers explicit absolute skill paths", async () => {

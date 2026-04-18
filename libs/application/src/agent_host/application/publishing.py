@@ -25,6 +25,7 @@ from agent_host.db import (
     lookup_source_snapshot_for_principal,
 )
 from agent_host.domain import SourceSnapshotStatus, generate_prefixed_id
+from agent_host.execution.runtime.managed import SUPPORTED_MANAGED_BUILTIN_TOOLS
 from agent_host.execution.runtime.prepared import (
     PreparedRuntimeBuildFailure as ExecutionPreparedRuntimeBuildFailure,
     PreparedRuntimeBuildPlatformError as ExecutionPreparedRuntimeBuildPlatformError,
@@ -542,6 +543,49 @@ def _merge_manifest_system_prompt(
     return merged
 
 
+def _merge_manifest_tool_profile(
+    runtime_metadata: dict[str, Any] | None,
+    *,
+    manifest: AgentManifest,
+) -> dict[str, Any]:
+    merged = {} if runtime_metadata is None else deepcopy(runtime_metadata)
+
+    selected: list[str] = []
+    seen: set[str] = set()
+    for index, tool in enumerate(manifest.built_in_tools):
+        name = tool.name.strip()
+        if name not in SUPPORTED_MANAGED_BUILTIN_TOOLS:
+            supported = ", ".join(sorted(SUPPORTED_MANAGED_BUILTIN_TOOLS))
+            raise ManifestValidationError(
+                f"tools[{index}]: unknown built-in tool {tool.name!r}; "
+                f"expected one of {supported}."
+            )
+        if name in seen:
+            continue
+        seen.add(name)
+        selected.append(name)
+
+    if not selected:
+        return merged
+
+    raw_agent_host = merged.get("agent_host")
+    if isinstance(raw_agent_host, dict):
+        agent_host = raw_agent_host
+    else:
+        agent_host = {}
+        merged["agent_host"] = agent_host
+
+    raw_managed_resources = agent_host.get("managed_resources")
+    if isinstance(raw_managed_resources, dict):
+        managed_resources = raw_managed_resources
+    else:
+        managed_resources = {}
+        agent_host["managed_resources"] = managed_resources
+
+    managed_resources["tool_profile"] = {"builtin_tools": selected}
+    return merged
+
+
 def _finalize_runtime_metadata(
     runtime_metadata: dict[str, Any] | None,
     *,
@@ -549,11 +593,11 @@ def _finalize_runtime_metadata(
     system_prompt: str,
     prepared_runtime: PreparedRuntimeBuildResult | None,
 ) -> dict[str, Any]:
-    del manifest
     merged = _merge_manifest_system_prompt(
         runtime_metadata,
         system_prompt=system_prompt,
     )
+    merged = _merge_manifest_tool_profile(merged, manifest=manifest)
     if prepared_runtime is None:
         raise RuntimeError(
             "Manifest sandbox publish requires a prepared runtime build result."

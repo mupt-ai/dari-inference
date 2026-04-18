@@ -21,6 +21,7 @@ from agent_host.application import (
     PreparedRuntimeBuildPlatformError as ApplicationPreparedRuntimeBuildPlatformError,
     SourceSnapshotService,
 )
+from agent_host.application.publishing import _merge_manifest_tool_profile
 from agent_host.contracts import (
     AgentManifest,
     CreateAgentRequest,
@@ -744,3 +745,94 @@ async def test_inline_publishing_creates_agent_from_manifest_sandbox_bundle() ->
     finally:
         await session.close()
         await engine.dispose()
+
+
+def _manifest_with_built_in_tools(
+    entries: list[dict[str, str]],
+) -> AgentManifest:
+    return AgentManifest.from_object(
+        {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "runtime": {"dockerfile": "Dockerfile"},
+            "sandbox": {
+                "provider": "e2b",
+                "provider_api_key_secret": "E2B_API_KEY",
+            },
+            "built_in_tools": entries,
+            "custom_tools": [],
+        }
+    )
+
+
+def test_merge_tool_profile_writes_selected_builtins() -> None:
+    manifest = _manifest_with_built_in_tools(
+        [
+            {"name": "grep", "execution_mode": "main"},
+            {"name": "ls", "execution_mode": "main"},
+        ]
+    )
+
+    merged = _merge_manifest_tool_profile(None, manifest=manifest)
+
+    assert merged["agent_host"]["managed_resources"]["tool_profile"] == {
+        "builtin_tools": ["grep", "ls"]
+    }
+
+
+def test_merge_tool_profile_omits_tool_profile_when_empty() -> None:
+    manifest = _manifest_with_built_in_tools([])
+
+    merged = _merge_manifest_tool_profile(None, manifest=manifest)
+
+    assert merged == {}
+
+
+def test_merge_tool_profile_rejects_unknown_name() -> None:
+    manifest = _manifest_with_built_in_tools(
+        [{"name": "banana", "execution_mode": "main"}]
+    )
+
+    with pytest.raises(ManifestValidationError) as excinfo:
+        _merge_manifest_tool_profile(None, manifest=manifest)
+
+    message = str(excinfo.value)
+    assert "banana" in message
+    assert "bash" in message and "read" in message
+
+
+def test_merge_tool_profile_ignores_execution_mode() -> None:
+    manifest = _manifest_with_built_in_tools(
+        [{"name": "grep", "execution_mode": "ephemeral"}]
+    )
+
+    merged = _merge_manifest_tool_profile(None, manifest=manifest)
+
+    assert merged["agent_host"]["managed_resources"]["tool_profile"] == {
+        "builtin_tools": ["grep"]
+    }
+
+
+def test_merge_tool_profile_preserves_existing_metadata() -> None:
+    manifest = _manifest_with_built_in_tools(
+        [{"name": "grep", "execution_mode": "main"}]
+    )
+    existing = {
+        "agent_host": {
+            "managed_resources": {
+                "system_prompt": "hi",
+                "files": [{"path": "notes.md", "content": "existing"}],
+            },
+            "other": {"untouched": True},
+        }
+    }
+
+    merged = _merge_manifest_tool_profile(existing, manifest=manifest)
+
+    managed = merged["agent_host"]["managed_resources"]
+    assert managed["system_prompt"] == "hi"
+    assert managed["files"] == [{"path": "notes.md", "content": "existing"}]
+    assert managed["tool_profile"] == {"builtin_tools": ["grep"]}
+    assert merged["agent_host"]["other"] == {"untouched": True}
+    assert existing["agent_host"]["managed_resources"].get("tool_profile") is None

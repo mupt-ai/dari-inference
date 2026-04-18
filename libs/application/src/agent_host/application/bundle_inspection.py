@@ -427,9 +427,6 @@ def _parse_root_tools(value: object, issues: list[str]) -> tuple[RootToolOverrid
             continue
         _report_unknown_keys(item, ROOT_TOOL_FIELDS, issues, prefix=label)
         name = _coerce_non_empty_string(item.get("name"), f"{label}.name", issues)
-        kind = _coerce_non_empty_string(item.get("kind"), f"{label}.kind", issues)
-        if kind and kind not in ROOT_TOOL_KINDS:
-            issues.append(f"{label}.kind: expected one of 'main' or 'ephemeral'")
         raw_path = item.get("path")
         normalized_path: str | None = None
         if raw_path is not None:
@@ -442,6 +439,13 @@ def _parse_root_tools(value: object, issues: list[str]) -> tuple[RootToolOverrid
                 PurePosixPath("tools")
             ):
                 issues.append(f"{label}.path: expected a path under tools/")
+        raw_kind = item.get("kind")
+        if raw_kind is None and normalized_path is None:
+            kind: str | None = "main"
+        else:
+            kind = _coerce_non_empty_string(raw_kind, f"{label}.kind", issues)
+            if kind and kind not in ROOT_TOOL_KINDS:
+                issues.append(f"{label}.kind: expected one of 'main' or 'ephemeral'")
         parsed.append(
             RootToolOverride(
                 name=name,

@@ -158,7 +158,7 @@ function loadManagedRuntimeConfig(resourceRoot: string): ManagedRuntimeConfig {
 	return config;
 }
 
-function createManagedTools(cwd: string, configuredNames?: string[]): Tool[] {
+export function createManagedTools(cwd: string, configuredNames?: string[]): Tool[] {
 	const requestedNames =
 		configuredNames && configuredNames.length > 0
 			? configuredNames
