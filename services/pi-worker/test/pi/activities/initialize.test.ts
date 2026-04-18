@@ -143,3 +143,34 @@ test("pi_initialize_workflow_state preserves disable-model-invocation on managed
 	assert.equal(skills.length, 1);
 	assert.equal(skills[0]?.disableModelInvocation, true);
 });
+
+test("pi_initialize_workflow_state tolerates null disable-model-invocation on managed skills", async () => {
+	const snapshotStore = buildSnapshotStore(buildSettings());
+	const initialized = await initializeWorkflowState(
+		{
+			session_id: "sess_skill_null_disable_model_test",
+			message_id: "msg_skill_null_disable_model_test",
+			attempt: 1,
+			message_parts: [{ type: "text", text: "hello" }],
+			version_runtime_metadata_json: null,
+			managed_skills: [
+				{
+					name: "review",
+					description: "Review code changes.",
+					location: ".dari/agent-resources/source-bundle/skills/review/SKILL.md",
+					base_dir: ".dari/agent-resources/source-bundle/skills/review",
+					content: "Use checklist.md before you summarize.",
+					disable_model_invocation: null,
+				},
+			],
+		},
+		snapshotStore,
+	);
+	const snapshot = await snapshotStore.readSnapshot(
+		initialized.state.snapshot_ref,
+	);
+	const skills = snapshot.environment.skills as Array<Record<string, unknown>>;
+
+	assert.equal(skills.length, 1);
+	assert.equal(skills[0]?.disableModelInvocation, false);
+});
