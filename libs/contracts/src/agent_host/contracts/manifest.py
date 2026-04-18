@@ -63,8 +63,8 @@ LEGACY_TOP_LEVEL_FIELDS = {
     "env",
 }
 LEGACY_RUNTIME_FIELDS = {"language", "version", "timeout_seconds"}
-EXECUTION_MODES = ("client", "main", "ephemeral")
-BUILT_IN_EXECUTION_MODES = ("main", "ephemeral")
+EXECUTION_MODES = ("client", "main")
+BUILT_IN_EXECUTION_MODES = ("main",)
 OPENAI_API_KEY_ENV_NAME = "OPENAI_API_KEY"
 
 
@@ -257,7 +257,7 @@ class BuiltInTool:
     """One built-in/default tool exposed to the runtime."""
 
     name: str
-    execution_mode: Literal["main", "ephemeral"]
+    execution_mode: Literal["main"]
 
     @classmethod
     def from_object(cls, value: object, *, label: str) -> BuiltInTool:
@@ -270,9 +270,7 @@ class BuiltInTool:
             label=f"{label}.execution_mode",
         )
         if execution_mode not in BUILT_IN_EXECUTION_MODES:
-            raise ValueError(
-                f"Manifest {label}.execution_mode must be one of 'main' or 'ephemeral'."
-            )
+            raise ValueError(f"Manifest {label}.execution_mode must be 'main'.")
         return cls(name=name, execution_mode=execution_mode)  # type: ignore[arg-type]
 
     def to_dict(self) -> dict[str, str]:
@@ -293,7 +291,7 @@ class CustomTool:
     input_schema: str
     runtime: Literal["typescript", "python"]
     handler: str
-    execution_mode: Literal["client", "main", "ephemeral"]
+    execution_mode: Literal["client", "main"]
     output_schema: str | None = None
     retries: int | None = None
     timeout_seconds: int | None = None

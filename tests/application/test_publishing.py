@@ -802,18 +802,6 @@ def test_merge_tool_profile_rejects_unknown_name() -> None:
     assert "bash" in message and "read" in message
 
 
-def test_merge_tool_profile_ignores_execution_mode() -> None:
-    manifest = _manifest_with_built_in_tools(
-        [{"name": "grep", "execution_mode": "ephemeral"}]
-    )
-
-    merged = _merge_manifest_tool_profile(None, manifest=manifest)
-
-    assert merged["agent_host"]["managed_resources"]["tool_profile"] == {
-        "builtin_tools": ["grep"]
-    }
-
-
 def test_merge_tool_profile_preserves_existing_metadata() -> None:
     manifest = _manifest_with_built_in_tools(
         [{"name": "grep", "execution_mode": "main"}]
