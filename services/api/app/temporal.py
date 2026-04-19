@@ -231,12 +231,7 @@ async def _process_in_memory_pi_message(
     message,
     runtime_environment_resolver: SessionRuntimeEnvironmentResolver,
 ) -> MessageProcessingResult:
-    manifest = await _load_session_manifest(session_factory, session_id)
-    if manifest.sdk != "pi":
-        return MessageProcessingResult(
-            status="failed",
-            output={"error": {"message": "Only sdk 'pi' is supported."}},
-        )
+    await _load_session_manifest(session_factory, session_id)
 
     try:
         await runtime_environment_resolver.build_for_session(session_id)

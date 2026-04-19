@@ -53,16 +53,6 @@ SKILL_FIELDS = {
     "description",
     "disable_model_invocation",
 }
-LEGACY_TOP_LEVEL_FIELDS = {
-    "name",
-    "sdk",
-    "entrypoint",
-    "runtime",
-    "retries",
-    "secrets",
-    "env",
-}
-LEGACY_RUNTIME_FIELDS = {"language", "version", "timeout_seconds"}
 EXECUTION_MODES = ("client", "main")
 BUILT_IN_EXECUTION_MODES = ("main",)
 OPENAI_API_KEY_ENV_NAME = "OPENAI_API_KEY"
@@ -94,9 +84,6 @@ class ManifestRuntime:
     """Runtime metadata preserved with one published version."""
 
     dockerfile: str | None = None
-    language: str | None = None
-    version: str | None = None
-    timeout_seconds: int | None = None
 
     @classmethod
     def from_object(cls, value: object) -> ManifestRuntime | None:
@@ -104,46 +91,24 @@ class ManifestRuntime:
             return None
         if not isinstance(value, Mapping):
             raise ValueError("Manifest runtime must be a mapping.")
-
-        if "dockerfile" in value:
-            _reject_unknown_keys(value, RUNTIME_FIELDS, context="runtime")
-            dockerfile = _require_non_empty_string(
-                value.get("dockerfile"),
-                label="runtime.dockerfile",
-            )
-            if dockerfile != "Dockerfile":
-                raise ValueError(
-                    "Manifest runtime.dockerfile must be exactly 'Dockerfile'."
-                )
-            return cls(dockerfile="Dockerfile")
-
-        _reject_unknown_keys(value, LEGACY_RUNTIME_FIELDS, context="runtime")
-        return cls(
-            language=_optional_manifest_string(
-                value.get("language"),
-                label="runtime.language",
-            ),
-            version=_optional_manifest_string(
-                value.get("version"),
-                label="runtime.version",
-            ),
-            timeout_seconds=_optional_positive_int(
-                value.get("timeout_seconds"),
-                label="runtime.timeout_seconds",
-            ),
+        _reject_unknown_keys(value, RUNTIME_FIELDS, context="runtime")
+        dockerfile_raw = value.get("dockerfile")
+        if dockerfile_raw is None:
+            return cls()
+        dockerfile = _require_non_empty_string(
+            dockerfile_raw,
+            label="runtime.dockerfile",
         )
+        if dockerfile != "Dockerfile":
+            raise ValueError(
+                "Manifest runtime.dockerfile must be exactly 'Dockerfile'."
+            )
+        return cls(dockerfile="Dockerfile")
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {}
         if self.dockerfile is not None:
             payload["dockerfile"] = self.dockerfile
-            return payload
-        if self.language is not None:
-            payload["language"] = self.language
-        if self.version is not None:
-            payload["version"] = self.version
-        if self.timeout_seconds is not None:
-            payload["timeout_seconds"] = self.timeout_seconds
         return payload
 
 
@@ -224,32 +189,6 @@ class ManifestSandbox:
             "provider": self.provider.value,
             "provider_api_key_secret": self.provider_api_key_secret,
         }
-
-
-@dataclass(frozen=True, slots=True)
-class RetryPolicy:
-    """Legacy retry settings preserved for old stored manifests."""
-
-    max_attempts: int | None = None
-
-    @classmethod
-    def from_object(cls, value: object) -> RetryPolicy | None:
-        if value is None:
-            return None
-        if not isinstance(value, Mapping):
-            raise ValueError("Manifest retries must be a mapping.")
-        raw_value = value.get("max_attempts")
-        return cls(
-            max_attempts=_optional_positive_int(
-                raw_value,
-                label="retries.max_attempts",
-            )
-        )
-
-    def to_dict(self) -> dict[str, int]:
-        if self.max_attempts is None:
-            return {}
-        return {"max_attempts": self.max_attempts}
 
 
 @dataclass(frozen=True, slots=True)
@@ -495,18 +434,6 @@ class AgentManifest:
     skills: tuple[BundleSkill, ...] = ()
     secrets: tuple[str, ...] = ()
     env: dict[str, str] = field(default_factory=dict)
-    legacy_entrypoint: str | None = None
-    legacy_retries: RetryPolicy | None = None
-
-    @property
-    def sdk(self) -> str | None:
-        """Compatibility alias for older execution code."""
-        return self.harness
-
-    @property
-    def entrypoint(self) -> str | None:
-        """Compatibility accessor for older execution code."""
-        return self.legacy_entrypoint
 
     @classmethod
     def from_object(cls, value: object) -> AgentManifest:
@@ -516,21 +443,6 @@ class AgentManifest:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> AgentManifest:
-        return cls._from_new_mapping(value)
-
-    @classmethod
-    def from_stored_object(cls, value: object) -> AgentManifest:
-        if not isinstance(value, Mapping):
-            raise ValueError("Manifest must be a mapping.")
-        mapping = {
-            str(key): item for key, item in value.items() if isinstance(key, str)
-        }
-        if _looks_like_managed_bundle_manifest(mapping):
-            return cls._from_new_mapping(mapping)
-        return cls._from_legacy_mapping(mapping, preserve_legacy_env_keys=True)
-
-    @classmethod
-    def _from_new_mapping(cls, value: Mapping[str, Any]) -> AgentManifest:
         _reject_unknown_keys(value, ROOT_FIELDS, context="manifest")
         name = _require_non_empty_string(value.get("name"), label="name")
         harness = _require_non_empty_string(value.get("harness"), label="harness")
@@ -544,8 +456,6 @@ class AgentManifest:
         runtime = ManifestRuntime.from_object(value.get("runtime"))
         sandbox = ManifestSandbox.from_object(value.get("sandbox"))
         llm = ManifestLlm.from_object(value.get("llm"))
-        if runtime is None or runtime.dockerfile is None:
-            raise ValueError("Manifest runtime.dockerfile must be present.")
         if sandbox is None:
             raise ValueError(
                 "Manifest sandbox block is required "
@@ -560,7 +470,7 @@ class AgentManifest:
         _reject_duplicate_skill_names(skills)
         _reject_duplicate_skill_paths(skills)
 
-        env = _parse_manifest_env(value.get("env"), preserve_legacy_env_keys=False)
+        env = _parse_manifest_env(value.get("env"))
         secrets = _parse_manifest_secrets(value.get("secrets"))
         overlap = sorted(set(env) & set(secrets))
         if overlap:
@@ -585,102 +495,35 @@ class AgentManifest:
         )
 
     @classmethod
-    def _from_legacy_mapping(
-        cls,
-        value: Mapping[str, Any],
-        *,
-        preserve_legacy_env_keys: bool,
-    ) -> AgentManifest:
-        harness = _optional_manifest_string(value.get("sdk"), label="sdk")
-        if harness not in (None, "pi"):
-            raise ValueError("Manifest sdk must be 'pi'.")
-
-        env = _parse_manifest_env(
-            value.get("env"),
-            preserve_legacy_env_keys=preserve_legacy_env_keys,
-        )
-        secrets = _parse_manifest_secrets(value.get("secrets"))
-        overlap = sorted(set(env) & set(secrets))
-        if overlap:
-            raise ValueError(
-                "Manifest secret names must not overlap env keys: " + ", ".join(overlap)
-            )
-
-        return cls(
-            name=_optional_manifest_string(value.get("name"), label="name"),
-            harness=harness,
-            legacy_entrypoint=_optional_manifest_string(
-                value.get("entrypoint"),
-                label="entrypoint",
-            ),
-            runtime=ManifestRuntime.from_object(value.get("runtime")),
-            legacy_retries=RetryPolicy.from_object(value.get("retries")),
-            secrets=secrets,
-            env=env,
-        )
+    def from_stored_object(cls, value: object) -> AgentManifest:
+        if not isinstance(value, Mapping):
+            raise ValueError("Manifest must be a mapping.")
+        mapping = {
+            str(key): item for key, item in value.items() if isinstance(key, str)
+        }
+        return cls.from_mapping(mapping)
 
     def to_dict(self) -> dict[str, Any]:
-        if (
-            self.instructions is not None
-            or self.llm is not None
-            or self.built_in_tools
-            or self.custom_tools
-            or self.skills
-        ):
-            payload: dict[str, Any] = {
-                "name": self.name,
-                "harness": self.harness,
-                "instructions": (
-                    None if self.instructions is None else self.instructions.to_dict()
-                ),
-                "runtime": None if self.runtime is None else self.runtime.to_dict(),
-                "built_in_tools": [tool.to_dict() for tool in self.built_in_tools],
-                "custom_tools": [tool.to_dict() for tool in self.custom_tools],
-                "skills": [skill.to_dict() for skill in self.skills],
-            }
-            if self.sandbox is not None:
-                payload["sandbox"] = self.sandbox.to_dict()
-            if self.llm is not None:
-                payload["llm"] = self.llm.to_dict()
-            if self.secrets:
-                payload["secrets"] = list(self.secrets)
-            if self.env:
-                payload["env"] = dict(self.env)
-            return payload
-
-        payload: dict[str, Any] = {}
-        if self.name is not None:
-            payload["name"] = self.name
-        if self.harness is not None:
-            payload["sdk"] = self.harness
-        if self.legacy_entrypoint is not None:
-            payload["entrypoint"] = self.legacy_entrypoint
-        if self.runtime is not None:
-            runtime_payload = self.runtime.to_dict()
-            if runtime_payload:
-                payload["runtime"] = runtime_payload
-        if self.legacy_retries is not None:
-            retries_payload = self.legacy_retries.to_dict()
-            if retries_payload:
-                payload["retries"] = retries_payload
+        payload: dict[str, Any] = {
+            "name": self.name,
+            "harness": self.harness,
+            "instructions": (
+                None if self.instructions is None else self.instructions.to_dict()
+            ),
+            "runtime": None if self.runtime is None else self.runtime.to_dict(),
+            "built_in_tools": [tool.to_dict() for tool in self.built_in_tools],
+            "custom_tools": [tool.to_dict() for tool in self.custom_tools],
+            "skills": [skill.to_dict() for skill in self.skills],
+        }
+        if self.sandbox is not None:
+            payload["sandbox"] = self.sandbox.to_dict()
+        if self.llm is not None:
+            payload["llm"] = self.llm.to_dict()
         if self.secrets:
             payload["secrets"] = list(self.secrets)
         if self.env:
             payload["env"] = dict(self.env)
         return payload
-
-
-def _looks_like_managed_bundle_manifest(value: Mapping[str, Any]) -> bool:
-    return any(
-        key in value
-        for key in (
-            "harness",
-            "instructions",
-            "built_in_tools",
-            "custom_tools",
-            "skills",
-        )
-    )
 
 
 def _parse_built_in_tools(value: object) -> tuple[BuiltInTool, ...]:
@@ -755,15 +598,6 @@ def _reject_duplicate_skill_paths(skills: Sequence[BundleSkill]) -> None:
         seen.add(skill.source_path)
 
 
-def _optional_manifest_string(value: object, *, label: str) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise ValueError(f"Manifest {label} must be a string.")
-    stripped = value.strip()
-    return stripped or None
-
-
 def _require_non_empty_string(value: object, *, label: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"Manifest {label} must be a non-empty string.")
@@ -796,11 +630,7 @@ def _optional_bool(value: object, *, label: str) -> bool | None:
     return value
 
 
-def _parse_manifest_env(
-    value: object,
-    *,
-    preserve_legacy_env_keys: bool,
-) -> dict[str, str]:
+def _parse_manifest_env(value: object) -> dict[str, str]:
     if value is None:
         return {}
     if not isinstance(value, Mapping):
@@ -810,16 +640,12 @@ def _parse_manifest_env(
     for raw_name, raw_value in value.items():
         if not isinstance(raw_name, str):
             raise ValueError("Manifest env keys must be strings.")
-        name = (
-            raw_name
-            if preserve_legacy_env_keys
-            else _normalize_environment_variable_name(
-                raw_name,
-                non_string_error="Manifest env keys must be strings.",
-                invalid_error=lambda invalid_value: (
-                    f"Manifest env key {invalid_value!r} must match ^[A-Z_][A-Z0-9_]*$."
-                ),
-            )
+        name = _normalize_environment_variable_name(
+            raw_name,
+            non_string_error="Manifest env keys must be strings.",
+            invalid_error=lambda invalid_value: (
+                f"Manifest env key {invalid_value!r} must match ^[A-Z_][A-Z0-9_]*$."
+            ),
         )
         if not isinstance(raw_value, str):
             raise ValueError(f"Manifest env value for {name!r} must be a string.")

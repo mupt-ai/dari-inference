@@ -37,6 +37,7 @@ _MANAGED_TYPESCRIPT_RUNTIME = "typescript"
 _PINNED_TSX_VERSION = "4.20.6"
 _MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX = "DARI_MANAGED_TYPESCRIPT_RUNTIME_ERROR:"
 _AUGMENTED_DOCKERFILE_NAME = "Dockerfile.dari-managed"
+_DEFAULT_BUNDLE_DEST = "/bundle"
 
 
 class E2BPreparedRuntimeBuilder:
@@ -46,7 +47,7 @@ class E2BPreparedRuntimeBuilder:
         self,
         *,
         build_template_from_archive: (
-            Callable[[str, bytes, str, str], Awaitable[Any]] | None
+            Callable[[str, bytes, str | None, str], Awaitable[Any]] | None
         ) = None,
         lookup_template_id: Callable[[str, str], str | None] | None = None,
         delete_template: Callable[[str, str], None] | None = None,
@@ -119,12 +120,13 @@ class E2BPreparedRuntimeBuilder:
         *,
         api_key: str,
         source_archive_bytes: bytes,
-        dockerfile_path: str,
+        dockerfile_path: str | None,
         prepared_ref: str,
         managed_tool_runtimes: tuple[str, ...],
     ) -> Any:
         if self._build_template_from_archive_fn is not None and (
             _MANAGED_TYPESCRIPT_RUNTIME not in managed_tool_runtimes
+            or dockerfile_path is None
         ):
             return await self._build_template_from_archive_fn(
                 api_key,
@@ -139,6 +141,18 @@ class E2BPreparedRuntimeBuilder:
             archive_path.write_bytes(source_archive_bytes)
             bundle_root = temp_root / "bundle"
             extract_source_snapshot_archive(archive_path, bundle_root)
+
+            if dockerfile_path is None:
+                template = _build_base_image_template(
+                    bundle_root=bundle_root,
+                    managed_tool_runtimes=managed_tool_runtimes,
+                )
+                return await AsyncTemplate.build(
+                    template,
+                    alias=prepared_ref,
+                    api_key=api_key,
+                )
+
             effective_dockerfile_path = dockerfile_path
             if _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes:
                 effective_dockerfile_path = _write_augmented_dockerfile(
@@ -246,6 +260,44 @@ class E2BPreparedRuntimeBuilder:
         ):
             return exc
         return PreparedRuntimeBuildPlatformError(message)
+
+
+def _build_base_image_template(
+    *,
+    bundle_root: Path,
+    managed_tool_runtimes: tuple[str, ...],
+) -> Any:
+    template = (
+        AsyncTemplate(file_context_path=bundle_root)
+        .from_base_image()
+        .copy(".", _DEFAULT_BUNDLE_DEST)
+        .set_workdir(_DEFAULT_BUNDLE_DEST)
+    )
+    if _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes:
+        template = template.run_cmd(_managed_typescript_install_command())
+    return template
+
+
+def _managed_typescript_install_command() -> str:
+    return (
+        "set -eu; "
+        "if ! command -v node >/dev/null 2>&1; then "
+        f"echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image must provide node to run managed TypeScript tools.' >&2; "
+        "exit 1; "
+        "fi; "
+        "if ! command -v npm >/dev/null 2>&1; then "
+        f"echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image must provide npm to install managed TypeScript tools.' >&2; "
+        "exit 1; "
+        "fi; "
+        f"if ! npm install -g --no-fund --no-audit 'tsx@{_PINNED_TSX_VERSION}'; then "
+        f"echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} failed to install pinned tsx@{_PINNED_TSX_VERSION} in the final runtime image.' >&2; "
+        "exit 1; "
+        "fi; "
+        "if ! command -v tsx >/dev/null 2>&1; then "
+        f"echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image did not expose tsx on PATH after installation.' >&2; "
+        "exit 1; "
+        "fi"
+    )
 
 
 def _write_augmented_dockerfile(*, bundle_root: Path, dockerfile_path: str) -> str:

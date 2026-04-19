@@ -9,10 +9,10 @@ An agent project is a directory containing `dari.yml` at the root plus a fixed l
 ```
 repo-root/
   dari.yml
-  Dockerfile
   prompts/system.md
   tools/<name>/tool.yml
   skills/<name>/SKILL.md
+  Dockerfile        # optional; see runtime section below
 ```
 
 <Note>
@@ -26,7 +26,7 @@ repo-root/
 | `name` | yes | Human-readable agent name. |
 | `harness` | yes | Harness selection. Only `pi` is supported today. |
 | `instructions` | yes | References the system prompt file. |
-| `runtime` | yes | Points at the `Dockerfile` that builds the runtime image. |
+| `runtime` | no | Custom container build. Omit to run on the default E2B base image with your bundle copied to `/bundle`. |
 | `sandbox` | yes | Sandbox provider and its credential reference. |
 | `llm` | yes | Model, endpoint, and API key reference. |
 | `tools` | no | Declares built-in tools and overrides for custom tools. |
@@ -47,12 +47,14 @@ instructions:
 
 ### `runtime`
 
+Optional. Omit the block (recommended) to build the prepared runtime on the default E2B base image (`e2bdev/base:latest`); Agent Host copies your bundle to `/bundle` and sets that as the working directory.
+
+Only supply `runtime` when you need a custom image — for extra system packages, a specific base distro, etc. The only supported key is `dockerfile`, which must be the literal string `Dockerfile`, and a file named `Dockerfile` must exist at the repo root.
+
 ```yaml
 runtime:
   dockerfile: Dockerfile
 ```
-
-`dockerfile` must be the literal string `Dockerfile`, and a file named `Dockerfile` must exist at the repo root.
 
 ### `sandbox`
 
@@ -183,7 +185,7 @@ timeout_seconds: 20
 | `retries` | no | Positive integer. |
 | `timeout_seconds` | no | Positive integer. |
 
-Managed TypeScript tools require the runtime image to provide `node` and `npm`. Agent Host installs its managed TypeScript runner during the prepared-runtime build.
+Managed TypeScript tools require the runtime image to provide `node` and `npm`. The default E2B base image already includes both; if you supply a custom `Dockerfile`, make sure it installs them. Agent Host installs its managed TypeScript runner during the prepared-runtime build.
 
 ### Overriding a tool's name
 
@@ -267,9 +269,6 @@ harness: pi
 
 instructions:
   system: prompts/system.md
-
-runtime:
-  dockerfile: Dockerfile
 
 sandbox:
   provider: e2b
