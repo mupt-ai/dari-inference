@@ -523,7 +523,7 @@ async def test_prepare_session_execution_builds_managed_skills_payload(
             location=".dari/agent-resources/source-bundle/skills/review/SKILL.md",
             base_dir=".dari/agent-resources/source-bundle/skills/review",
             content="Review the current code changes.",
-            disable_model_invocation=None,
+            disable_model_invocation=False,
         ),
     )
 

@@ -70,7 +70,7 @@ class PiManagedSkill:
     location: str
     base_dir: str
     content: str
-    disable_model_invocation: bool | None = None
+    disable_model_invocation: bool = False
 
 
 @dataclass(frozen=True, slots=True)

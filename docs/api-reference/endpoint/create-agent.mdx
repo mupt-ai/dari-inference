@@ -26,8 +26,9 @@ Today, this is the first control-plane step in the managed Pi deployment path.
 </ParamField>
 
 <ParamField body="manifest" type="object" required>
-  Normalized agent manifest derived from `dari.yml`, `Dockerfile`, and
-  discovered `tools/*`.
+  Normalized agent manifest derived from `dari.yml` and discovered `tools/*`.
+  Omit `manifest.runtime` to build on the default E2B base image; include
+  `runtime.dockerfile: "Dockerfile"` only when you need a custom image.
 </ParamField>
 
 <ParamField body="source_snapshot_id" type="string" required>
@@ -76,9 +77,6 @@ curl -X POST https://api.dari.dev/v1/agents \
       "harness": "pi",
       "instructions": {
         "system": "prompts/system.md"
-      },
-      "runtime": {
-        "dockerfile": "Dockerfile"
       },
       "sandbox": {
         "provider": "e2b",

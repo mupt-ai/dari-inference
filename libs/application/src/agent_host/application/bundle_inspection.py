@@ -183,7 +183,6 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
         )
 
     assert instructions is not None
-    assert runtime is not None
     assert system_prompt is not None
     return LoadedBundle(
         manifest=AgentManifest(
@@ -305,26 +304,27 @@ def _parse_runtime(
     value: object,
     repo_root: Path,
     issues: list[str],
-) -> ManifestRuntime | None:
+) -> ManifestRuntime:
     if value is None:
-        issues.append("runtime: field is required")
-        return None
+        return ManifestRuntime()
     if not isinstance(value, Mapping):
         issues.append("runtime: expected a mapping")
-        return None
+        return ManifestRuntime()
     _report_unknown_keys(value, RUNTIME_FIELDS, issues, prefix="runtime")
+    if "dockerfile" not in value or value.get("dockerfile") is None:
+        return ManifestRuntime()
     dockerfile = _coerce_non_empty_string(
         value.get("dockerfile"),
         "runtime.dockerfile",
         issues,
     )
     if not dockerfile:
-        return None
+        return ManifestRuntime()
     if dockerfile != "Dockerfile":
         issues.append("runtime.dockerfile: expected exactly 'Dockerfile'")
     if not (repo_root / "Dockerfile").is_file():
         issues.append("runtime.dockerfile: file does not exist at repo root")
-        return None
+        return ManifestRuntime()
     return ManifestRuntime(dockerfile="Dockerfile")
 
 

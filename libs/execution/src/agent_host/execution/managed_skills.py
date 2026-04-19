@@ -54,7 +54,7 @@ def build_managed_skills(
                     location=str(MANAGED_SOURCE_BUNDLE_ROOT / skill_file),
                     base_dir=str(MANAGED_SOURCE_BUNDLE_ROOT / source_path),
                     content=_strip_markdown_frontmatter(raw_text),
-                    disable_model_invocation=skill.disable_model_invocation,
+                    disable_model_invocation=skill.disable_model_invocation is True,
                 )
             )
         return tuple(registrations)

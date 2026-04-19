@@ -19,7 +19,7 @@ class PreparedRuntimeBuildRequest:
 
     version_id: str
     source_archive_bytes: bytes
-    dockerfile_path: str
+    dockerfile_path: str | None
     provider: ExecutionBackendProvider
     provider_api_key: str
     managed_tool_runtimes: tuple[str, ...] = ()

@@ -1,22 +1,274 @@
 ---
 title: "Manifest Reference"
-description: "Define a publishable agent project with `dari.yml`."
+description: "Every field in `dari.yml`, how tools enter the bundle, and what the validator checks."
 icon: "file-code"
 ---
 
-Every agent project declares its contract in a repo-root `dari.yml`.
+An agent project is a directory containing `dari.yml` at the root plus a fixed layout. The `dari` CLI uploads the tree; Agent Host validates it, discovers tools and skills, and normalizes everything into the wire-format manifest used by the API.
 
-## Example
+```
+repo-root/
+  dari.yml
+  prompts/system.md
+  tools/<name>/tool.yml
+  skills/<name>/SKILL.md
+  Dockerfile        # optional; see runtime section below
+```
+
+<Note>
+`dari.yml` is the user-facing manifest. The file served to the API contains fully normalized `built_in_tools`, `custom_tools`, and `skills` blocks. This page documents the file you write; see the API reference for the normalized payload.
+</Note>
+
+## Top-level fields
+
+| Field | Required | Purpose |
+| --- | --- | --- |
+| `name` | yes | Human-readable agent name. |
+| `harness` | yes | Harness selection. Only `pi` is supported today. |
+| `instructions` | yes | References the system prompt file. |
+| `runtime` | no | Custom container build. Omit to run on the default E2B base image with your bundle copied to `/bundle`. |
+| `sandbox` | yes | Sandbox provider and its credential reference. |
+| `llm` | yes | Model, endpoint, and API key reference. |
+| `tools` | no | Declares built-in tools and overrides for custom tools. |
+| `skills` | no | Declares skills bundled with the agent. |
+| `secrets` | no | Names of stored credentials to inject at runtime. |
+| `env` | no | Non-secret environment variables. |
+
+Unknown top-level keys are rejected.
+
+### `instructions`
 
 ```yaml
+instructions:
+  system: prompts/system.md
+```
+
+`system` is a repo-relative path to a UTF-8 text file. Its contents are frozen into the published version and used as the system prompt at runtime. There is no top-level `prompt` field.
+
+### `runtime`
+
+Optional. Omit the block (recommended) to build the prepared runtime on the default E2B base image (`e2bdev/base:latest`); Agent Host copies your bundle to `/bundle` and sets that as the working directory.
+
+Only supply `runtime` when you need a custom image — for extra system packages, a specific base distro, etc. The only supported key is `dockerfile`, which must be the literal string `Dockerfile`, and a file named `Dockerfile` must exist at the repo root.
+
+```yaml
+runtime:
+  dockerfile: Dockerfile
+```
+
+### `sandbox`
+
+```yaml
+sandbox:
+  provider: e2b
+  provider_api_key_secret: E2B_API_KEY
+```
+
+`provider` only accepts `e2b`. `provider_api_key_secret` is the name of a stored org credential — never a raw key. Must match `^[A-Z_][A-Z0-9_]*$`.
+
+### `llm`
+
+```yaml
+llm:
+  model: anthropic/claude-sonnet-4.6
+  base_url: https://openrouter.ai/api/v1
+  api_key_secret: OPENROUTER_API_KEY
+```
+
+`base_url` can be any OpenAI-compatible endpoint (OpenRouter, your own proxy, etc.). `api_key_secret` is a stored-credential reference — never a raw key.
+
+### `secrets`
+
+```yaml
+secrets:
+  - INTERNAL_API_TOKEN
+```
+
+A list of env-var-safe names (`^[A-Z_][A-Z0-9_]*$`). Each name must match a stored org credential; values are injected at runtime.
+
+### `env`
+
+```yaml
+env:
+  APP_ENV: production
+```
+
+Non-secret environment variables. Keys must match `^[A-Z_][A-Z0-9_]*$`; values are strings. Never put secret values here.
+
+## Tools
+
+There are exactly three ways a tool ends up in the bundle:
+
+1. **Declared built-in** — a root `tools:` entry with no `path`, naming a platform-provided tool.
+2. **Declared custom tool** — a root `tools:` entry with a `path` pointing at `tools/<name>/`.
+3. **Auto-discovered custom tool** — a `tools/<name>/tool.yml` on disk that isn't mentioned in root.
+
+### Root `tools:` entry shape
+
+Each entry accepts exactly three fields:
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `name` | yes | Name the model sees. |
+| `path` | no | Repo-relative path to a tool directory. If set, must start with `tools/`. |
+| `kind` | no | Only `main` is supported. Ignored for built-ins; for custom tools, opts into platform-managed execution. |
+
+### Declared built-in tools
+
+An entry without `path` declares a platform-provided built-in — just its `name`. Built-ins always run inside the session sandbox; `kind` is accepted but ignored.
+
+```yaml
+tools:
+  - name: read
+  - name: bash
+  - name: edit
+  - name: write
+  - name: grep
+```
+
+Supported built-in names: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`.
+
+- If you omit built-in entries entirely, the agent gets the default set: `read`, `bash`, `edit`, `write`.
+- Unknown names fail publish with an error listing the valid set.
+- Duplicate built-in entries are collapsed; the first occurrence wins.
+
+### Declared custom tools
+
+An entry with a `path` points at a `tools/<name>/` directory containing a `tool.yml`. The root entry controls:
+
+- the `name` the model sees (may differ from the tool's own name — see [Overriding a tool's name](#overriding-a-tools-name)),
+- the `execution_mode`, via `kind: main`.
+
+Everything else (description, runtime, handler, schemas, retries, timeout) is pulled from `tool.yml`.
+
+```yaml
+tools:
+  - name: repo_search
+    path: tools/repo_search
+    kind: main
+```
+
+### Auto-discovered custom tools
+
+Every immediate subdirectory of `tools/` that contains a `tool.yml` is picked up automatically. If it isn't mentioned in the root `tools:` list, it is still included with `execution_mode: client`. The simplest integration is: drop a `tool.yml` under `tools/<name>/` and let the caller execute it.
+
+### Execution modes
+
+| Mode | Where it runs | Available to |
+| --- | --- | --- |
+| `client` | Executed by the API caller (tool calls return to the client). | Custom tools only. Default when a custom tool is auto-discovered. |
+| `main` | Executed in the session sandbox. | Built-ins (always) and custom tools declared with `kind: main`. |
+
+Built-ins cannot be `client`; custom tools opt into `main` by adding `kind: main` in the root entry.
+
+### `tools/<name>/tool.yml` reference
+
+```yaml
+name: repo_search
+description: Search the checked-out repository for matching content.
+runtime: typescript
+handler: handler.ts:main
+input_schema: input.schema.json
+output_schema: output.schema.json
+retries: 2
+timeout_seconds: 20
+```
+
+| Field | Required | Description |
+| --- | --- | --- |
+| `name` | yes | The tool's own name. Overridable by the root entry. |
+| `description` | yes | Natural-language description shown to the model. |
+| `runtime` | yes | `typescript` or `python`. |
+| `handler` | yes | `<module-or-path>:<export>`. The module path is relative to the tool directory and must point to a real file. |
+| `input_schema` | yes | Path (inside the tool directory) to a JSON Schema file. Must parse as a JSON object. |
+| `output_schema` | no | Same rules as `input_schema`. |
+| `retries` | no | Positive integer. |
+| `timeout_seconds` | no | Positive integer. |
+
+Managed TypeScript tools require the runtime image to provide `node` and `npm`. The default E2B base image already includes both; if you supply a custom `Dockerfile`, make sure it installs them. Agent Host installs its managed TypeScript runner during the prepared-runtime build.
+
+### Overriding a tool's name
+
+When a root `tools:` entry declares a `name` that differs from the `tool.yml`'s own `name`, the root `name` becomes what the model sees. The original name is preserved as `source_name` on the normalized custom tool, so logs and traces remain traceable back to the source directory.
+
+### Validation rules
+
+- Every `tools/<name>/` entry on disk must be a directory containing `tool.yml`.
+- Tool names must be unique across built-ins and custom tools combined.
+- Two root entries cannot target the same `path`.
+- A root entry with a `path` must match exactly one discovered tool directory.
+- `handler`, `input_schema`, and `output_schema` paths must resolve to files inside the tool's own directory (no `..` escape).
+- `input_schema` and `output_schema` files must contain a JSON object.
+
+## Skills
+
+A skill is a named markdown resource (typically a prompt or playbook) packaged with the agent and addressable by name. Unlike tools, skills are **declaration-only** — a `skills/<name>/SKILL.md` on disk is not picked up unless it is listed in the root manifest.
+
+### Root `skills:` entry shape
+
+```yaml
+skills:
+  - name: triage-ticket
+    path: skills/triage-ticket
+```
+
+Each entry accepts exactly two fields:
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `name` | yes | Must match the directory name and the frontmatter `name` below. |
+| `path` | yes | Repo-relative path; must start with `skills/`. |
+
+### `skills/<name>/SKILL.md` reference
+
+`SKILL.md` is a markdown file with a YAML frontmatter block. Recognized frontmatter keys:
+
+| Key | Required | Notes |
+| --- | --- | --- |
+| `name` | no | Defaults to the directory name. If set, must equal the directory name. |
+| `description` | yes | Natural-language description. Max 1024 characters. |
+| `disable-model-invocation` | no | Boolean. When true, the skill isn't offered to the model automatically. |
+
+```markdown
+---
+name: triage-ticket
+description: Walk a support ticket through initial triage and tagging.
+---
+
+# Body of the skill goes here.
+```
+
+### Validation rules
+
+- Each `skills:` entry's `name` and `path` must be unique.
+- The directory must exist and contain a `SKILL.md` file.
+- The skill name must match `^[a-z0-9]+(?:-[a-z0-9]+)*$` and be at most 64 characters.
+- The declared `name`, the frontmatter `name`, and the directory name must all agree.
+- `description` is required and is capped at 1024 characters.
+
+## Cross-field rules
+
+<Warning>
+`llm.api_key_secret` and `sandbox.provider_api_key_secret` are credential *references*. Never put raw keys in `dari.yml`.
+</Warning>
+
+- `llm.api_key_secret` must not appear in `secrets:` and must not collide with an `env:` key.
+- `llm.api_key_secret` must not be `OPENAI_API_KEY` (reserved).
+- `sandbox.provider_api_key_secret` must not appear in `secrets:`.
+- `env:` keys and `secrets:` names must not overlap.
+- All secret and env names must match `^[A-Z_][A-Z0-9_]*$`.
+
+## End-to-end example
+
+A project declaring a few built-ins, one custom tool with a root override (`repo_search`), one skill, and standard secrets/env.
+
+```yaml
+# dari.yml
 name: support-agent
 harness: pi
 
 instructions:
   system: prompts/system.md
-
-runtime:
-  dockerfile: Dockerfile
 
 sandbox:
   provider: e2b
@@ -28,11 +280,16 @@ llm:
   api_key_secret: OPENROUTER_API_KEY
 
 tools:
+  - name: bash
+  - name: grep
+  - name: ls
   - name: repo_search
     path: tools/repo_search
     kind: main
-  - name: grep
-  - name: ls
+
+skills:
+  - name: triage-ticket
+    path: skills/triage-ticket
 
 secrets:
   - INTERNAL_API_TOKEN
@@ -41,80 +298,37 @@ env:
   APP_ENV: production
 ```
 
-<Note>
-The project root must also contain `Dockerfile`. Every `tools/<name>/` directory must contain a `tool.yml`.
-</Note>
-
-## Required fields
-
-| Field | Description |
-| --- | --- |
-| `name` | Human-readable agent name |
-| `harness` | Harness selection. Currently only `pi` |
-| `instructions.system` | Repo-relative path to the system prompt file |
-| `runtime.dockerfile` | Must be exactly `Dockerfile` |
-
-## Optional sections
-
-| Section | Description |
-| --- | --- |
-| `sandbox` | Sandbox provider. `provider: e2b` is the only validated value today; `provider_api_key_secret` references a stored org credential |
-| `llm` | `model`, `base_url` (any OpenAI-compatible endpoint, e.g. OpenRouter), and `api_key_secret` referencing a stored org credential |
-| `tools` | Select pi built-in tools exposed to the agent and opt custom tools discovered under `tools/*` into platform-managed execution with `kind: main`. Entries without a `path` are built-in selections; entries with a `path` are custom-tool overrides |
-| `secrets` | Secret names to inject at runtime. Do not list the credential from `llm.api_key_secret` here |
-| `env` | Non-secret environment variables |
-
-<Warning>
-`api_key_secret` and `provider_api_key_secret` are credential *references*. Never put raw keys in `dari.yml`.
-</Warning>
-
-## Built-in tool selection
-
-The `tools` block also controls which pi built-in tools the agent can call. Add
-an entry with a `name` (and no `path`) for each built-in you want to expose:
-
 ```yaml
-tools:
-  - name: read
-  - name: bash
-  - name: edit
-  - name: write
-  - name: grep
-```
-
-Supported names: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`.
-
-- If you omit built-in entries entirely, the agent gets the default set:
-  `read`, `bash`, `edit`, `write`.
-- Entries with a `path` are custom-tool overrides (see below); entries without
-  a `path` are built-in selections.
-- `kind` is ignored for built-ins — they always run inside the session sandbox.
-- Unknown names fail publish with an error listing the valid set.
-- Duplicate built-in entries are collapsed; the first occurrence wins.
-
-## Custom tool manifest
-
-- opt a discovered custom tool into platform-managed execution with
-  `kind: main`
-
-Discovered custom tools that are not listed in the root manifest still exist and
-default to client-executed behavior.
-
-Each custom tool declares its own `runtime` in `tools/<name>/tool.yml`.
-Supported values are `typescript` and `python`.
-
-Managed TypeScript tools require the runtime image to provide `node` and
-`npm`. Agent Host installs its managed TypeScript runner during
-prepared-runtime build.
-
-Each `tools/<name>/tool.yml` declares its own runtime (`typescript` or `python`):
-
-```yaml
+# tools/repo_search/tool.yml
 name: repo_search
 description: Search the checked-out repository for matching content.
-input_schema: input.schema.json
 runtime: typescript
 handler: handler.ts:main
-retries: 3
+input_schema: input.schema.json
+retries: 2
 timeout_seconds: 20
 ```
+
+```markdown
+<!-- skills/triage-ticket/SKILL.md -->
+---
+name: triage-ticket
+description: Walk a support ticket through initial triage and tagging.
+---
+
+# Triage checklist
+...
+```
+
+## Common mistakes
+
+<Warning>
+- Putting a raw API key in `dari.yml`. Use a stored-credential reference instead.
+- Listing `llm.api_key_secret` or `sandbox.provider_api_key_secret` under `secrets:`.
+- Using an invented built-in name. Supported names: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`.
+- Omitting `sandbox`. It is required, not optional.
+- Setting `runtime.dockerfile` to anything other than `Dockerfile`.
+- A `handler` or schema path that escapes its `tools/<name>/` directory.
+- A skill whose frontmatter `name` differs from the directory name.
+- Relying on a `SKILL.md` without listing it under `skills:` — skills are not auto-discovered.
+</Warning>
