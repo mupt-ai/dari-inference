@@ -104,7 +104,7 @@ test("pi_initialize_workflow_state injects managed skills into the captured envi
 		content: "Use checklist.md before you summarize.",
 		sourceInfo: {
 			path: ".dari/agent-resources/source-bundle/skills/review/SKILL.md",
-			source: "agent-host:managed-skill",
+			source: "in-memory",
 			scope: "temporary",
 			origin: "top-level",
 			baseDir: ".dari/agent-resources/source-bundle/skills/review",
