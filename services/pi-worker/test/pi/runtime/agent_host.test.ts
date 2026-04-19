@@ -1,103 +1,132 @@
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 
-import {
-	captureWorkflowEnvironmentSnapshot,
-	SessionManager,
-} from "@mupt-ai/pi-coding-agent";
+import { buildBootstrapEnvironmentInput } from "../../../src/pi/runtime/agent_host.ts";
+import type { InitializeRequest } from "../../../src/pi/schemas.ts";
 
-import {
-	createAgentHostSessionStepRuntime,
-	createManagedTools,
-} from "../../../src/pi/runtime/agent_host.ts";
+function baseRequest(overrides: Partial<InitializeRequest> = {}): InitializeRequest {
+	return {
+		session_id: "sess_1",
+		message_id: "msg_1",
+		attempt: 1,
+		message_parts: [{ type: "text", text: "hi" }],
+		version_runtime_metadata_json: null,
+		...overrides,
+	} as InitializeRequest;
+}
 
-test("createAgentHostSessionStepRuntime bootstraps a concrete OpenAI model", async () => {
-	const tempRoot = await mkdtemp(join(tmpdir(), "dari-pi-kernel-worker-runtime-"));
-	try {
-		const agentDir = join(tempRoot, ".dari", "pi-agent-host");
-		await mkdir(join(tempRoot, ".dari", "agent-resources"), { recursive: true });
-		const runtime = await createAgentHostSessionStepRuntime({
-			cwd: tempRoot,
-			agentDir,
-			sessionManager: SessionManager.inMemory(),
-		});
-		const environment = captureWorkflowEnvironmentSnapshot(runtime.session);
+test("buildBootstrapEnvironmentInput defaults to openai gpt-5.4 and the builtin tool set", () => {
+	const input = buildBootstrapEnvironmentInput(baseRequest());
 
-		assert.equal(environment.model.provider, "openai");
-		assert.equal(environment.model.id, "gpt-5.4");
-		assert.equal(environment.model.api, "openai-responses");
-	} finally {
-		await rm(tempRoot, { recursive: true, force: true });
-	}
+	assert.equal((input.model as { provider: string }).provider, "openai");
+	assert.equal((input.model as { id: string }).id, "gpt-5.4");
+	assert.deepEqual(input.builtinTools, ["read", "bash", "edit", "write"]);
+	assert.equal(input.systemPrompt.startsWith("You are an expert AI agent"), true);
+	assert.deepEqual(input.skills, []);
+	assert.deepEqual(input.customTools, []);
+	assert.deepEqual(input.agentsFiles, []);
+	assert.deepEqual(input.promptTemplates, []);
 });
 
-test("createManagedTools falls back to the default builtin set when unconfigured", () => {
-	const tools = createManagedTools("/tmp/irrelevant");
-	const names = tools.map((tool) => tool.name).sort();
-	assert.deepEqual(names, ["bash", "edit", "read", "write"]);
-});
-
-test("createManagedTools honors the configured builtin tools", () => {
-	const tools = createManagedTools("/tmp/irrelevant", ["grep", "ls", "find"]);
-	const names = tools.map((tool) => tool.name).sort();
-	assert.deepEqual(names, ["find", "grep", "ls"]);
-});
-
-test("createManagedTools dedupes requested builtin names", () => {
-	const tools = createManagedTools("/tmp/irrelevant", ["grep", "grep", "ls"]);
-	const names = tools.map((tool) => tool.name);
-	assert.deepEqual(names, ["grep", "ls"]);
-});
-
-test("createManagedTools rejects unknown builtin names", () => {
-	assert.throws(
-		() => createManagedTools("/tmp/irrelevant", ["banana"]),
-		/Unsupported managed builtin tool: banana/,
+test("buildBootstrapEnvironmentInput honours the manifest-declared builtin tools and system prompt", () => {
+	const input = buildBootstrapEnvironmentInput(
+		baseRequest({
+			version_runtime_metadata_json: {
+				agent_host: {
+					execution_backend: "sandbox",
+					managed_resources: {
+						system_prompt: "Manifest-declared prompt.",
+						tool_profile: { builtin_tools: ["grep", "ls"] },
+					},
+				},
+			},
+		}),
 	);
+
+	assert.deepEqual(input.builtinTools, ["grep", "ls"]);
+	assert.equal(input.systemPrompt.endsWith("Manifest-declared prompt."), true);
 });
 
-test("createAgentHostSessionStepRuntime injects managed skills without runtime-config skill paths", async () => {
-	const tempRoot = await mkdtemp(join(tmpdir(), "dari-pi-kernel-worker-runtime-"));
-	try {
-		const agentDir = join(tempRoot, ".dari", "pi-agent-host");
-		await mkdir(join(tempRoot, ".dari", "agent-resources"), { recursive: true });
-		const runtime = await createAgentHostSessionStepRuntime({
-			cwd: tempRoot,
-			agentDir,
-			sessionManager: SessionManager.inMemory(),
-			managedSkills: [
+test("buildBootstrapEnvironmentInput maps managed custom tools to pi snapshot shape", () => {
+	const input = buildBootstrapEnvironmentInput(
+		baseRequest({
+			managed_custom_tools: [
+				{
+					name: "weather",
+					description: "Look up weather.",
+					input_schema_json: {
+						type: "object",
+						properties: { city: { type: "string" } },
+					},
+				},
+			],
+		}),
+	);
+
+	assert.deepEqual(input.customTools, [
+		{
+			name: "weather",
+			label: "weather",
+			description: "Look up weather.",
+			parameters: {
+				type: "object",
+				properties: { city: { type: "string" } },
+			},
+		},
+	]);
+});
+
+test("buildBootstrapEnvironmentInput passes managed skills through verbatim", () => {
+	const input = buildBootstrapEnvironmentInput(
+		baseRequest({
+			managed_skills: [
 				{
 					name: "review",
 					description: "Review code changes.",
 					location: ".dari/agent-resources/source-bundle/skills/review/SKILL.md",
-					baseDir: ".dari/agent-resources/source-bundle/skills/review",
+					base_dir: ".dari/agent-resources/source-bundle/skills/review",
 					content: "Use checklist.md before you summarize.",
+					disable_model_invocation: true,
 				},
 			],
-		});
-		const environment = captureWorkflowEnvironmentSnapshot(runtime.session);
+		}),
+	);
 
-		assert.deepEqual(environment.skills, [
-			{
-				name: "review",
-				description: "Review code changes.",
-				location: ".dari/agent-resources/source-bundle/skills/review/SKILL.md",
-				baseDir: ".dari/agent-resources/source-bundle/skills/review",
-				content: "Use checklist.md before you summarize.",
-				sourceInfo: {
-					path: ".dari/agent-resources/source-bundle/skills/review/SKILL.md",
-					source: "agent-host:managed-skill",
-					scope: "temporary",
-					origin: "top-level",
-					baseDir: ".dari/agent-resources/source-bundle/skills/review",
+	assert.deepEqual(input.skills, [
+		{
+			name: "review",
+			description: "Review code changes.",
+			location: ".dari/agent-resources/source-bundle/skills/review/SKILL.md",
+			baseDir: ".dari/agent-resources/source-bundle/skills/review",
+			content: "Use checklist.md before you summarize.",
+			disableModelInvocation: true,
+		},
+	]);
+});
+
+test("buildBootstrapEnvironmentInput splits managed-resource files into agents files and prompt templates", () => {
+	const input = buildBootstrapEnvironmentInput(
+		baseRequest({
+			version_runtime_metadata_json: {
+				agent_host: {
+					managed_resources: {
+						files: [
+							{ path: "AGENTS.md", content: "agents content" },
+							{ path: "prompts/review.md", content: "review template" },
+							{ path: "prompts/plan.txt", content: "plan template" },
+							{ path: "other.md", content: "ignored" },
+						],
+					},
 				},
-				disableModelInvocation: false,
 			},
-		]);
-	} finally {
-		await rm(tempRoot, { recursive: true, force: true });
-	}
+		}),
+	);
+
+	assert.deepEqual(input.agentsFiles, [
+		{ path: "AGENTS.md", content: "agents content" },
+	]);
+	assert.deepEqual(input.promptTemplates, [
+		{ name: "review", content: "review template" },
+		{ name: "plan", content: "plan template" },
+	]);
 });
