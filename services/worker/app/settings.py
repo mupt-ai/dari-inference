@@ -6,7 +6,7 @@ from functools import lru_cache
 import logging
 from typing import Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -85,6 +85,22 @@ class Settings(BaseSettings):
     max_concurrent_workflow_tasks: int = Field(
         default=20,
         validation_alias="MAX_CONCURRENT_WORKFLOW_TASKS",
+    )
+    sentry_dsn: str | None = Field(
+        default=None,
+        validation_alias="SENTRY_DSN",
+    )
+    sentry_environment: str = Field(
+        default="dev",
+        validation_alias="SENTRY_ENVIRONMENT",
+    )
+    sentry_release: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SENTRY_RELEASE", "GIT_SHA"),
+    )
+    sentry_traces_sample_rate: float = Field(
+        default=0.1,
+        validation_alias="SENTRY_TRACES_SAMPLE_RATE",
     )
 
     @field_validator("log_level", mode="before")

@@ -49,9 +49,17 @@ module "agent_host_stack" {
     ["OPENAI_API_KEY", "INTERNAL_API_TOKEN"],
     ["E2B_API_KEY", "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"],
     var.temporal_namespace_api_key_auth ? ["TEMPORAL_API_KEY"] : [],
+    var.sentry_dsn_api != null ? ["SENTRY_DSN_API"] : [],
+    var.sentry_dsn_worker != null ? ["SENTRY_DSN_WORKER"] : [],
+    var.sentry_dsn_pi_worker != null ? ["SENTRY_DSN_PI_WORKER"] : [],
   )
-  e2b_api_key      = var.e2b_api_key
-  temporal_address = try(module.temporal_cloud_namespace[0].grpc_endpoint, null)
+  sentry_dsn_api            = var.sentry_dsn_api
+  sentry_dsn_worker         = var.sentry_dsn_worker
+  sentry_dsn_pi_worker      = var.sentry_dsn_pi_worker
+  sentry_traces_sample_rate = var.sentry_traces_sample_rate
+  release_sha               = var.release_sha
+  e2b_api_key               = var.e2b_api_key
+  temporal_address          = try(module.temporal_cloud_namespace[0].grpc_endpoint, null)
   temporal_api_key = (
     var.temporal_namespace_api_key_auth
     ? try(module.temporal_cloud_namespace[0].runtime_api_key_token, null)

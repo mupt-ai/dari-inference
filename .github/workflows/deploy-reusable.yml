@@ -117,6 +117,10 @@ jobs:
       TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID: ${{ vars.TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID }}
       TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
       TF_VAR_temporal_api_key: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
+      TF_VAR_sentry_dsn_api: ${{ secrets.SENTRY_DSN_API }}
+      TF_VAR_sentry_dsn_worker: ${{ secrets.SENTRY_DSN_WORKER }}
+      TF_VAR_sentry_dsn_pi_worker: ${{ secrets.SENTRY_DSN_PI_WORKER }}
+      TF_VAR_release_sha: ${{ github.sha }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
 
     steps:
@@ -183,6 +187,10 @@ jobs:
       TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID: ${{ vars.TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID }}
       TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
       TF_VAR_temporal_api_key: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
+      TF_VAR_sentry_dsn_api: ${{ secrets.SENTRY_DSN_API }}
+      TF_VAR_sentry_dsn_worker: ${{ secrets.SENTRY_DSN_WORKER }}
+      TF_VAR_sentry_dsn_pi_worker: ${{ secrets.SENTRY_DSN_PI_WORKER }}
+      TF_VAR_release_sha: ${{ github.sha }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
       DB_MIGRATION_JOB_NAME: agent-host-db-migrate
 
@@ -386,6 +394,10 @@ jobs:
       TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID: ${{ vars.TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID }}
       TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
       TF_VAR_temporal_api_key: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
+      TF_VAR_sentry_dsn_api: ${{ secrets.SENTRY_DSN_API }}
+      TF_VAR_sentry_dsn_worker: ${{ secrets.SENTRY_DSN_WORKER }}
+      TF_VAR_sentry_dsn_pi_worker: ${{ secrets.SENTRY_DSN_PI_WORKER }}
+      TF_VAR_release_sha: ${{ github.sha }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
       EXPECTED_API_IMAGE: ${{ needs.deploy.outputs.api_image }}
       EXPECTED_SESSION_WORKER_IMAGE: ${{ needs.deploy.outputs.session_worker_image }}

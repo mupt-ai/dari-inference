@@ -131,3 +131,36 @@ variable "e2b_api_key" {
   default     = null
   sensitive   = true
 }
+
+variable "sentry_dsn_api" {
+  description = "Sentry DSN for the prod API service."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "sentry_dsn_worker" {
+  description = "Sentry DSN for the prod session worker."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "sentry_dsn_pi_worker" {
+  description = "Sentry DSN for the prod pi-kernel worker."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "sentry_traces_sample_rate" {
+  description = "Sentry traces sample rate for prod services."
+  type        = number
+  default     = 0.1
+}
+
+variable "release_sha" {
+  description = "Git SHA tagged on runtime services and Sentry events."
+  type        = string
+  default     = null
+}
