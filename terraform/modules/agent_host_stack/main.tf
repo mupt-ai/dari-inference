@@ -693,11 +693,6 @@ resource "google_cloud_run_v2_service" "api" {
         }
       }
 
-      env {
-        name  = "POSTHOG_ENABLED"
-        value = var.posthog_enabled ? "true" : "false"
-      }
-
       dynamic "env" {
         for_each = var.posthog_host == null ? [] : [var.posthog_host]
 
@@ -1019,11 +1014,6 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
             }
           }
         }
-      }
-
-      env {
-        name  = "POSTHOG_ENABLED"
-        value = var.posthog_enabled ? "true" : "false"
       }
 
       dynamic "env" {

@@ -110,10 +110,6 @@ class Settings(BaseSettings):
         default="https://us.i.posthog.com",
         validation_alias="POSTHOG_HOST",
     )
-    posthog_enabled: bool = Field(
-        default=False,
-        validation_alias="POSTHOG_ENABLED",
-    )
 
     @field_validator("log_level", mode="before")
     @classmethod

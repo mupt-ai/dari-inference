@@ -35,7 +35,6 @@ async def main(settings: Settings | None = None) -> None:
     init_posthog(
         api_key=resolved_settings.posthog_api_key,
         host=resolved_settings.posthog_host,
-        enabled=resolved_settings.posthog_enabled,
     )
 
     logger.info(

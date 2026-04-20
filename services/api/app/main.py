@@ -33,7 +33,6 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     init_posthog(
         api_key=resolved_settings.posthog_api_key,
         host=resolved_settings.posthog_host,
-        enabled=resolved_settings.posthog_enabled,
     )
     configure_logging(resolved_settings)
 

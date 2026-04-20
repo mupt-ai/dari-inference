@@ -19,13 +19,12 @@ def init_posthog(
     *,
     api_key: str | None,
     host: str = "https://us.i.posthog.com",
-    enabled: bool = True,
 ) -> None:
-    """Initialize the process-wide PostHog client. Idempotent; no-op when disabled."""
+    """Initialize the process-wide PostHog client. No-op when api_key is unset."""
     global _client
     if _client is not None:
         return
-    if not enabled or not api_key:
+    if not api_key:
         return
     try:
         from posthog import Posthog

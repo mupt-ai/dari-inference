@@ -134,16 +134,10 @@ variable "e2b_api_key" {
 }
 
 variable "posthog_api_key" {
-  description = "PostHog project API key made available to the API and session worker for product-analytics emission."
+  description = "PostHog project API key made available to the API and session worker for product-analytics emission. Setting this enables emission; leave null to keep telemetry off."
   type        = string
   default     = null
   sensitive   = true
-}
-
-variable "posthog_enabled" {
-  description = "Whether the API and session worker should emit PostHog events. Requires posthog_api_key when true."
-  type        = bool
-  default     = false
 }
 
 variable "posthog_host" {
