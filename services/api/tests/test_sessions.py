@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import json
+
+from agent_host.db import Session as SessionRecord
 
 from tests.helpers import (
     build_archive_bytes,
@@ -49,6 +52,61 @@ def test_get_session_returns_the_stored_session_record() -> None:
 
     assert response.status_code == 200
     assert response.json() == session_payload
+
+
+def test_create_session_persists_created_by_user_id() -> None:
+    """Sessions created via a managed CLI key are attributed to the CLI user."""
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.payload",
+            subject="sup_owner_456",
+            email="owner@example.test",
+            display_name="Owner",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        user_id = bootstrap.json()["user_id"]
+        managed_key = client.post(
+            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
+            headers=_auth_headers(user_token),
+            json={"device_name": "test-machine"},
+        ).json()["api_key"]
+
+        ensure_test_manifest_sandbox_credential(client.app, api_key=managed_key)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+            api_key=managed_key,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers=_auth_headers(managed_key),
+            json={
+                "name": "support-agent",
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        session_created = client.post(
+            f"/v1/agents/{created.json()['id']}/sessions",
+            headers=_auth_headers(managed_key),
+        )
+        assert session_created.status_code == 201
+        session_id = session_created.json()["id"]
+
+        async def _load_session() -> SessionRecord | None:
+            async with client.app.state.db_session_factory() as db_session:
+                return await db_session.get(SessionRecord, session_id)
+
+        session_row = asyncio.run(_load_session())
+
+    assert session_row is not None
+    assert session_row.created_by_user_id == user_id
+    assert session_row.organization_id == organization_id
 
 
 def test_get_session_returns_403_for_non_owner() -> None:

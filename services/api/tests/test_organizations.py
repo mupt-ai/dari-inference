@@ -1,11 +1,32 @@
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+from typing import Any
+
+from agent_host.observability import posthog as posthog_module
+
 from tests.helpers import (
     build_archive_bytes,
     build_reserve_payload,
     build_test_client,
     install_test_supabase_user,
 )
+
+
+@dataclass(slots=True)
+class _RecordingPosthogClient:
+    captures: list[dict[str, Any]] = field(default_factory=list)
+    identifies: list[dict[str, Any]] = field(default_factory=list)
+    group_identifies: list[dict[str, Any]] = field(default_factory=list)
+
+    def capture(self, **kwargs: Any) -> None:
+        self.captures.append(kwargs)
+
+    def identify(self, **kwargs: Any) -> None:
+        self.identifies.append(kwargs)
+
+    def group_identify(self, **kwargs: Any) -> None:
+        self.group_identifies.append(kwargs)
 
 
 def _auth_headers(token: str) -> dict[str, str]:
@@ -38,6 +59,51 @@ def test_bootstrap_creates_personal_org_and_lists_it() -> None:
     assert payload["organizations"][0]["role"] == "owner"
     assert listed.status_code == 200
     assert listed.json()["organizations"][0]["id"] == payload["organizations"][0]["id"]
+
+
+def test_bootstrap_identifies_user_and_org_in_posthog() -> None:
+    recorder = _RecordingPosthogClient()
+    original_client = posthog_module._client
+    posthog_module._client = recorder
+    try:
+        with build_test_client() as client:
+            user_token = install_test_supabase_user(
+                client.app,
+                token="header.user.payload",
+                subject="sup_user_789",
+                email="tracked@example.test",
+                display_name="Tracked User",
+            )
+            bootstrapped = client.post(
+                "/v1/me/bootstrap",
+                headers=_auth_headers(user_token),
+            )
+    finally:
+        posthog_module._client = original_client
+
+    assert bootstrapped.status_code == 200
+    payload = bootstrapped.json()
+    user_id = payload["user_id"]
+    org_id = payload["organizations"][0]["id"]
+
+    assert any(
+        call["distinct_id"] == user_id
+        and call.get("properties")
+        == {"email": "tracked@example.test", "name": "Tracked User"}
+        and call.get("groups") == {"organization": org_id}
+        for call in recorder.identifies
+    )
+    assert any(
+        call["group_type"] == "organization"
+        and call["group_key"] == org_id
+        and call["properties"].get("name")
+        and call["properties"].get("slug")
+        for call in recorder.group_identifies
+    )
+    login_events = [c for c in recorder.captures if c["event"] == "user.logged_in"]
+    assert len(login_events) == 1
+    assert login_events[0]["distinct_id"] == user_id
+    assert login_events[0]["groups"] == {"organization": org_id}
 
 
 def test_manual_and_managed_api_keys_follow_auth_split() -> None:

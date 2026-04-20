@@ -148,6 +148,7 @@ async def _seed_session_context(
     session_status: SessionStatus = SessionStatus.IDLE,
     message_statuses: tuple[MessageStatus, ...] = (MessageStatus.QUEUED,),
     message_parts: tuple[list[dict[str, object]], ...] | None = None,
+    session_created_by_user_id: str | None = None,
 ) -> dict[str, object]:
     async with session_factory() as session:
         user = User(
@@ -198,6 +199,7 @@ async def _seed_session_context(
             status=session_status.value,
             last_message_id=None,
             last_message_status=None,
+            created_by_user_id=session_created_by_user_id,
         )
         agent.active_version_id = version.id
         session.add_all([user, organization, agent, version, session_record])
@@ -1072,3 +1074,55 @@ async def test_complete_processed_message_persists_terminal_state_and_session_id
 
     assert completed.status is MessageStatus.COMPLETED
     assert completed.output == {"parts": [{"type": "text", "text": "reply"}]}
+
+
+@pytest.mark.asyncio
+async def test_load_session_attribution_returns_user_and_org(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """The attribution helper reads created_by_user_id and organization_id."""
+    from app.activities import _load_session_attribution
+
+    await _seed_session_context(
+        session_factory,
+        session_created_by_user_id="user_123",
+    )
+
+    async with session_factory() as session:
+        attribution = await _load_session_attribution(session, "sess_123")
+
+    assert attribution.user_id == "user_123"
+    assert attribution.organization_id == "org_123"
+
+
+@pytest.mark.asyncio
+async def test_load_session_attribution_missing_session_returns_none(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    from app.activities import _load_session_attribution
+
+    async with session_factory() as session:
+        attribution = await _load_session_attribution(session, "sess_missing")
+
+    assert attribution.user_id is None
+    assert attribution.organization_id is None
+
+
+@pytest.mark.asyncio
+async def test_prepare_session_execution_carries_session_attribution(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """PreparedSessionExecution must propagate user/org for downstream events."""
+    seeded = await _seed_session_context(
+        session_factory,
+        session_created_by_user_id="user_123",
+    )
+    activities = _build_activities(session_factory)
+
+    prepared = await activities.prepare_session_execution(
+        seeded["session_id"],
+        "msg_1",
+    )
+
+    assert prepared.created_by_user_id == "user_123"
+    assert prepared.organization_id == "org_123"

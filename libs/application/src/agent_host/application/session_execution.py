@@ -153,6 +153,8 @@ class SessionExecutionService:
                 snapshot_ref=snapshot_ref,
                 managed_skills=managed_skills,
                 managed_custom_tools=managed_custom_tools,
+                organization_id=session_record.organization_id,
+                created_by_user_id=session_record.created_by_user_id,
             )
 
     async def _read_source_bundle_bytes(

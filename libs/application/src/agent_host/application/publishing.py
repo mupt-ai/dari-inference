@@ -107,11 +107,14 @@ class AgentPublishingService:
         *,
         principal_id: str,
         api_key_id: str | None = None,
+        user_id: str | None = None,
     ) -> CreateAgentResponse:
         """Create an agent and its initial active version."""
+        event_user_id = user_id or principal_id
         capture_event(
             "publish.started",
-            distinct_id=principal_id,
+            distinct_id=event_user_id,
+            organization_id=principal_id,
             properties={
                 "is_new_agent": True,
                 "source_snapshot_id": request.source_snapshot_id,
@@ -129,7 +132,8 @@ class AgentPublishingService:
             self._validate_manifest_sandbox(request.manifest)
             capture_event(
                 "publish.manifest_parsed",
-                distinct_id=principal_id,
+                distinct_id=event_user_id,
+                organization_id=principal_id,
                 properties=_manifest_properties(
                     manifest=request.manifest,
                     is_new_agent=True,
@@ -138,7 +142,8 @@ class AgentPublishingService:
         except Exception as exc:
             capture_event(
                 "publish.failed",
-                distinct_id=principal_id,
+                distinct_id=event_user_id,
+                organization_id=principal_id,
                 properties={
                     "stage": "manifest_parse",
                     "is_new_agent": True,
@@ -180,7 +185,8 @@ class AgentPublishingService:
             )
             capture_event(
                 "publish.runtime_metadata_finalized",
-                distinct_id=principal_id,
+                distinct_id=event_user_id,
+                organization_id=principal_id,
                 properties={
                     "is_new_agent": True,
                     "sandbox_provider": request.manifest.sandbox.provider,
@@ -216,7 +222,8 @@ class AgentPublishingService:
             )
             capture_event(
                 "publish.failed",
-                distinct_id=principal_id,
+                distinct_id=event_user_id,
+                organization_id=principal_id,
                 properties={
                     "stage": (
                         "prepared_runtime_build"
@@ -231,7 +238,8 @@ class AgentPublishingService:
 
         capture_event(
             "publish.completed",
-            distinct_id=principal_id,
+            distinct_id=event_user_id,
+            organization_id=principal_id,
             properties={
                 "is_new_agent": True,
                 "agent_id": agent.id,
@@ -251,11 +259,14 @@ class AgentPublishingService:
         *,
         principal_id: str,
         api_key_id: str | None = None,
+        user_id: str | None = None,
     ) -> PublishAgentVersionResponse:
         """Publish a new version for an existing agent."""
+        event_user_id = user_id or principal_id
         capture_event(
             "publish.started",
-            distinct_id=principal_id,
+            distinct_id=event_user_id,
+            organization_id=principal_id,
             properties={
                 "is_new_agent": False,
                 "agent_id": request.agent_id,
@@ -288,7 +299,8 @@ class AgentPublishingService:
             self._validate_manifest_sandbox(request.manifest)
             capture_event(
                 "publish.manifest_parsed",
-                distinct_id=principal_id,
+                distinct_id=event_user_id,
+                organization_id=principal_id,
                 properties=_manifest_properties(
                     manifest=request.manifest,
                     is_new_agent=False,
@@ -298,7 +310,8 @@ class AgentPublishingService:
         except Exception as exc:
             capture_event(
                 "publish.failed",
-                distinct_id=principal_id,
+                distinct_id=event_user_id,
+                organization_id=principal_id,
                 properties={
                     "stage": "manifest_parse",
                     "is_new_agent": False,
@@ -341,7 +354,8 @@ class AgentPublishingService:
             )
             capture_event(
                 "publish.runtime_metadata_finalized",
-                distinct_id=principal_id,
+                distinct_id=event_user_id,
+                organization_id=principal_id,
                 properties={
                     "is_new_agent": False,
                     "agent_id": agent_id,
@@ -377,7 +391,8 @@ class AgentPublishingService:
             )
             capture_event(
                 "publish.failed",
-                distinct_id=principal_id,
+                distinct_id=event_user_id,
+                organization_id=principal_id,
                 properties={
                     "stage": (
                         "prepared_runtime_build"
@@ -393,7 +408,8 @@ class AgentPublishingService:
 
         capture_event(
             "publish.completed",
-            distinct_id=principal_id,
+            distinct_id=event_user_id,
+            organization_id=principal_id,
             properties={
                 "is_new_agent": False,
                 "agent_id": agent_id,

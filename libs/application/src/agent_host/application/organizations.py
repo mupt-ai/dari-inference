@@ -36,7 +36,12 @@ from agent_host.domain import (
     generate_prefixed_id,
     slugify_name,
 )
-from agent_host.observability import capture as capture_event
+from agent_host.observability import (
+    ORGANIZATION_GROUP_TYPE,
+    capture as capture_event,
+    group_identify,
+    identify_user,
+)
 
 from ._utils import _normalize_utc
 from .errors import (
@@ -54,7 +59,17 @@ class AuthenticatedOrganizationApiKey:
 
     organization_id: str
     api_key_id: str
+    created_by_user_id: str
     created_for_user_id: str | None
+
+    @property
+    def effective_user_id(self) -> str:
+        """Return the user who should be attributed to events for this key.
+
+        Prefers `created_for_user_id` (set for per-user CLI keys) and falls
+        back to `created_by_user_id` (the key's creator), which is always set.
+        """
+        return self.created_for_user_id or self.created_by_user_id
 
 
 class OrganizationService:
@@ -79,11 +94,24 @@ class OrganizationService:
             await self._create_personal_organization(session, user)
             organizations = await self.list_organizations(session, user.id)
         await session.commit()
+        primary_org_id = organizations[0].id if organizations else None
+        identify_user(
+            user_id=user.id,
+            email=user.email,
+            display_name=user.display_name,
+            organization_id=primary_org_id,
+        )
+        for org in organizations:
+            group_identify(
+                group_type=ORGANIZATION_GROUP_TYPE,
+                group_key=org.id,
+                properties={"name": org.name, "slug": org.slug},
+            )
         capture_event(
             "user.logged_in",
             distinct_id=user.id,
+            organization_id=primary_org_id,
             properties={
-                "user_id": user.id,
                 "is_new_user": is_new_user,
                 "email_domain": _email_domain(user.email),
             },
@@ -380,6 +408,7 @@ class OrganizationService:
         return AuthenticatedOrganizationApiKey(
             organization_id=record.organization_id,
             api_key_id=record.id,
+            created_by_user_id=record.created_by_user_id,
             created_for_user_id=record.created_for_user_id,
         )
 
@@ -444,15 +473,16 @@ class OrganizationService:
         if is_new_org:
             capture_event(
                 "api_key.provisioned",
-                distinct_id=organization.id,
+                distinct_id=user.id,
+                organization_id=organization.id,
                 properties={
                     "is_test": True,
-                    "organization_id": organization.id,
                 },
             )
         return AuthenticatedOrganizationApiKey(
             organization_id=organization.id,
             api_key_id=record.id,
+            created_by_user_id=record.created_by_user_id,
             created_for_user_id=record.created_for_user_id,
         )
 

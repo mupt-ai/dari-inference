@@ -96,6 +96,8 @@ class PreparedSessionExecution:
     llm_config_json: dict | None = None
     managed_skills: tuple[PiManagedSkill, ...] = ()
     managed_custom_tools: tuple[PiManagedCustomTool, ...] = ()
+    organization_id: str | None = None
+    created_by_user_id: str | None = None
 
     def as_kernel_initialize_request(self) -> "PiWorkflowKernelInitializeRequest":
         """Return only the fields required to bootstrap the PI kernel state."""
@@ -119,6 +121,8 @@ class PreparedSessionExecution:
             attempt=self.attempt,
             version_id=self.version_id,
             session_sandbox_id=self.session_sandbox_id,
+            organization_id=self.organization_id,
+            created_by_user_id=self.created_by_user_id,
         )
 
     def with_session_sandbox_id(
@@ -178,6 +182,8 @@ class PiToolExecutionContext:
     attempt: int
     version_id: str
     session_sandbox_id: str | None = None
+    organization_id: str | None = None
+    created_by_user_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
