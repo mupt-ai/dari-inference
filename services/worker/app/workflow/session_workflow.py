@@ -88,6 +88,60 @@ _TEMPORAL_TYPE_HINT_IMPORTS = (
 
 CONTINUE_AS_NEW_PATCH_ID = "session_workflow_continue_as_new"
 
+
+def _extract_failure_error(exc: BaseException) -> dict[str, object]:
+    """Unwrap a Temporal failure cause chain into a user-facing error payload.
+
+    Temporal wraps the real failure inside one or more ``ActivityError`` layers
+    whose ``str()`` is just ``"Activity task failed"``. Walk ``__cause__`` to
+    reach the innermost failure (usually an ``ApplicationError`` carrying the
+    message from the activity) and surface that as the user-visible ``message``.
+    """
+    chain: list[BaseException] = []
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        chain.append(current)
+        current = current.__cause__
+
+    root: BaseException = chain[-1]
+    for link in reversed(chain):
+        if isinstance(link, ApplicationError):
+            root = link
+            break
+
+    message = getattr(root, "message", None) or str(root) or type(root).__name__
+    if isinstance(root, ApplicationError) and root.type:
+        error_type = root.type
+    else:
+        error_type = type(root).__name__
+
+    payload: dict[str, object] = {
+        "type": error_type,
+        "message": message,
+    }
+    if isinstance(root, ApplicationError):
+        payload["non_retryable"] = root.non_retryable
+    for link in chain:
+        if isinstance(link, ActivityError):
+            payload["activity"] = link.activity_type
+            break
+
+    cause_chain: list[dict[str, str]] = []
+    seen_messages: set[str] = set()
+    for link in chain:
+        link_message = getattr(link, "message", None) or str(link)
+        if not link_message or link_message in seen_messages:
+            continue
+        seen_messages.add(link_message)
+        cause_chain.append({"type": type(link).__name__, "message": link_message})
+    if len(cause_chain) > 1:
+        payload["cause_chain"] = cause_chain
+
+    return payload
+
+
 # Workflow versioning rule:
 # Every behavioral change that alters the sequence of activities, commands,
 # signals, or state transitions MUST be gated behind workflow.patched(...)
@@ -329,21 +383,17 @@ class SessionWorkflow:
             TimeoutError,
             RuntimeError,
         ) as exc:
+            error_payload = _extract_failure_error(exc)
             workflow.logger.exception(
                 "session_workflow_turn_failed",
                 extra={
                     "session_id": session_id,
                     "message_id": message_id,
-                    "error_type": type(exc).__name__,
+                    "error_type": error_payload.get("type"),
+                    "error_activity": error_payload.get("activity"),
                 },
             )
             await self._suspend_session_sandbox_if_present()
-            error_payload: dict[str, object] = {
-                "type": type(exc).__name__,
-                "message": str(exc),
-            }
-            if isinstance(exc, ApplicationError):
-                error_payload["non_retryable"] = exc.non_retryable
             return SessionTurnResult(
                 status="failed",
                 output={"error": error_payload},

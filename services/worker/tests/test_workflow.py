@@ -944,3 +944,36 @@ async def test_sandbox_suspend_failure_is_logged_and_swallowed() -> None:
     logger_mock.exception.assert_called_once()
     call_args, _ = logger_mock.exception.call_args
     assert call_args[0] == "session_sandbox_suspend_failed"
+
+
+def test_extract_failure_error_unwraps_activity_cause_chain() -> None:
+    inner = ApplicationError(
+        "Managed PI runtime model anthropic/claude-sonnet-4.6 "
+        "does not support image input.",
+        type="Error",
+        non_retryable=False,
+    )
+    outer = RuntimeError("Activity task failed")
+    outer.__cause__ = inner
+
+    payload = workflow_module._extract_failure_error(outer)
+
+    assert payload["type"] == "Error"
+    assert payload["message"] == (
+        "Managed PI runtime model anthropic/claude-sonnet-4.6 "
+        "does not support image input."
+    )
+    assert payload["non_retryable"] is False
+    assert "cause_chain" in payload
+
+
+def test_extract_failure_error_plain_application_error() -> None:
+    exc = ApplicationError("bad input", non_retryable=True)
+
+    payload = workflow_module._extract_failure_error(exc)
+
+    assert payload == {
+        "type": "ApplicationError",
+        "message": "bad input",
+        "non_retryable": True,
+    }
