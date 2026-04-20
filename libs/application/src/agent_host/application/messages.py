@@ -367,6 +367,17 @@ class MessageService:
                 data=event.data,
                 created_at=completed_at,
             )
+        terminal_event_data: dict[str, object] = {
+            "id": message.id,
+            "status": terminal_status,
+            "completed_at": completed_at.isoformat().replace("+00:00", "Z"),
+        }
+        if terminal_status == MessageStatus.FAILED.value and isinstance(
+            result.output, dict
+        ):
+            error_detail = result.output.get("error")
+            if error_detail is not None:
+                terminal_event_data["error"] = error_detail
         await self._append_session_event(
             session,
             session_id=session_id,
@@ -376,11 +387,7 @@ class MessageService:
                 if terminal_status == MessageStatus.COMPLETED.value
                 else "message.failed"
             ),
-            data={
-                "id": message.id,
-                "status": terminal_status,
-                "completed_at": completed_at.isoformat().replace("+00:00", "Z"),
-            },
+            data=terminal_event_data,
             created_at=completed_at,
         )
         if session_record.last_message_id == message.id:
