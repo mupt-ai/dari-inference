@@ -25,7 +25,7 @@ async def main(settings: Settings | None = None) -> None:
     resolved_settings = settings or get_settings()
     init_sentry(
         dsn=resolved_settings.sentry_dsn,
-        environment=resolved_settings.sentry_environment,
+        environment=resolved_settings.dari_env,
         release=resolved_settings.sentry_release,
         service="worker",
         traces_sample_rate=resolved_settings.sentry_traces_sample_rate,

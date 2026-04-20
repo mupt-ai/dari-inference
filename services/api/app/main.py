@@ -25,7 +25,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     resolved_settings = settings or get_settings()
     init_sentry(
         dsn=resolved_settings.sentry_dsn,
-        environment=resolved_settings.sentry_environment,
+        environment=resolved_settings.dari_env,
         release=resolved_settings.sentry_release,
         service="api",
         traces_sample_rate=resolved_settings.sentry_traces_sample_rate,

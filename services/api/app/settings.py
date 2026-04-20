@@ -65,13 +65,13 @@ class Settings(BaseSettings):
             "DARI_REQUEST_ID_HEADER",
         ),
     )
+    dari_env: str = Field(
+        default="dev",
+        validation_alias="DARI_ENV",
+    )
     sentry_dsn: str | None = Field(
         default=None,
         validation_alias="SENTRY_DSN",
-    )
-    sentry_environment: str = Field(
-        default="dev",
-        validation_alias="SENTRY_ENVIRONMENT",
     )
     sentry_release: str | None = Field(
         default=None,

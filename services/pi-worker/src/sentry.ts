@@ -8,7 +8,7 @@ export function initSentry(settings: Settings): boolean {
 	}
 	Sentry.init({
 		dsn: settings.sentryDsn,
-		environment: settings.sentryEnvironment,
+		environment: settings.dariEnv,
 		release: settings.sentryRelease,
 		tracesSampleRate: settings.sentryTracesSampleRate,
 		sendDefaultPii: false,

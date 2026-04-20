@@ -15,7 +15,7 @@ def main() -> None:
     settings = get_settings()
     init_sentry(
         dsn=settings.sentry_dsn,
-        environment=settings.sentry_environment,
+        environment=settings.dari_env,
         release=settings.sentry_release,
         service="api",
         traces_sample_rate=settings.sentry_traces_sample_rate,

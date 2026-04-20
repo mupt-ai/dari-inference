@@ -6,8 +6,8 @@ export interface Settings {
 	piKernelTemporalTaskQueue: string;
 	piWorkflowSnapshotStoreBackend: "memory" | "gcs";
 	piWorkflowSnapshotBucket?: string;
+	dariEnv: string;
 	sentryDsn?: string;
-	sentryEnvironment: string;
 	sentryRelease?: string;
 	sentryTracesSampleRate: number;
 }
@@ -39,8 +39,8 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
 			optionalEnv(env.PI_KERNEL_TEMPORAL_TASK_QUEUE) ?? "dari-pi-kernel",
 		piWorkflowSnapshotStoreBackend,
 		piWorkflowSnapshotBucket,
+		dariEnv: optionalEnv(env.DARI_ENV) ?? "dev",
 		sentryDsn: optionalEnv(env.SENTRY_DSN),
-		sentryEnvironment: optionalEnv(env.SENTRY_ENVIRONMENT) ?? "dev",
 		sentryRelease: optionalEnv(env.SENTRY_RELEASE) ?? optionalEnv(env.GIT_SHA),
 		sentryTracesSampleRate: parseRate(env.SENTRY_TRACES_SAMPLE_RATE, 0.1),
 	};

@@ -651,7 +651,7 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       env {
-        name  = "SENTRY_ENVIRONMENT"
+        name  = "DARI_ENV"
         value = var.environment
       }
 
@@ -782,7 +782,7 @@ resource "google_cloud_run_v2_worker_pool" "pi_worker" {
       }
 
       env {
-        name  = "SENTRY_ENVIRONMENT"
+        name  = "DARI_ENV"
         value = var.environment
       }
 
@@ -949,7 +949,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       }
 
       env {
-        name  = "SENTRY_ENVIRONMENT"
+        name  = "DARI_ENV"
         value = var.environment
       }
 
