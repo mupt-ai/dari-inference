@@ -13,6 +13,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY services/pi-worker/package.json ./package.json
+COPY services/pi-worker/package-lock.json ./package-lock.json
 COPY services/pi-worker/tsconfig.json ./tsconfig.json
 
 RUN --mount=type=secret,id=github_token,required=true \
@@ -22,7 +23,7 @@ RUN --mount=type=secret,id=github_token,required=true \
         '@mupt-ai:registry=https://npm.pkg.github.com' \
         "//npm.pkg.github.com/:_authToken=${token}" \
         'always-auth=true' > .npmrc \
-    && npm install --ignore-scripts --no-fund --no-audit --loglevel=error \
+    && npm ci --ignore-scripts --no-fund --no-audit --loglevel=error \
     && rm -f .npmrc
 
 COPY services/pi-worker/src ./src
