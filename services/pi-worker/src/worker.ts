@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { NativeConnection, Worker } from "@temporalio/worker";
 
 import { buildPiActivities } from "./pi/index.ts";
+import { initSentry, Sentry } from "./sentry.ts";
 import { loadSettings, type Settings } from "./settings.ts";
 
 interface WorkerRunnerDeps {
@@ -58,7 +59,20 @@ function startHealthServer(port: number) {
 }
 
 if (isEntrypoint(process.argv[1])) {
-	runWorker().catch((error) => {
+	const settings = loadSettings();
+	const sentryActive = initSentry(settings);
+	if (sentryActive) {
+		process.on("unhandledRejection", (reason) => {
+			Sentry.captureException(reason);
+		});
+		process.on("uncaughtException", (error) => {
+			Sentry.captureException(error);
+		});
+	}
+	runWorker(settings).catch((error) => {
+		if (sentryActive) {
+			Sentry.captureException(error);
+		}
 		console.error(error);
 		process.exitCode = 1;
 	});

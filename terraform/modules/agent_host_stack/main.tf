@@ -67,7 +67,10 @@ locals {
     local.temporal_runtime_configured
     && var.temporal_require_api_key
   )
-  e2b_runtime_uses_api_key = var.e2b_api_key != null
+  e2b_runtime_uses_api_key        = var.e2b_api_key != null
+  sentry_api_dsn_configured       = var.sentry_dsn_api != null
+  sentry_worker_dsn_configured    = var.sentry_dsn_worker != null
+  sentry_pi_worker_dsn_configured = var.sentry_dsn_pi_worker != null
 
   required_services = toset([
     "artifactregistry.googleapis.com",
@@ -436,6 +439,27 @@ resource "google_service_account_key" "image_puller" {
   service_account_id = google_service_account.image_puller.name
 }
 
+resource "google_secret_manager_secret_version" "sentry_dsn_api" {
+  count = local.sentry_api_dsn_configured ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["SENTRY_DSN_API"].id
+  secret_data = var.sentry_dsn_api
+}
+
+resource "google_secret_manager_secret_version" "sentry_dsn_worker" {
+  count = local.sentry_worker_dsn_configured ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["SENTRY_DSN_WORKER"].id
+  secret_data = var.sentry_dsn_worker
+}
+
+resource "google_secret_manager_secret_version" "sentry_dsn_pi_worker" {
+  count = local.sentry_pi_worker_dsn_configured ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["SENTRY_DSN_PI_WORKER"].id
+  secret_data = var.sentry_dsn_pi_worker
+}
+
 resource "google_secret_manager_secret_version" "prepared_runtime_registry_service_account_json" {
   secret = google_secret_manager_secret.runtime["PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"].id
 
@@ -625,6 +649,26 @@ resource "google_cloud_run_v2_service" "api" {
           }
         }
       }
+
+      env {
+        name  = "DARI_ENV"
+        value = var.environment
+      }
+
+      dynamic "env" {
+        for_each = local.sentry_api_dsn_configured ? [google_secret_manager_secret_version.sentry_dsn_api[0]] : []
+
+        content {
+          name = "SENTRY_DSN"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["SENTRY_DSN_API"].secret_id
+              version = env.value.version
+            }
+          }
+        }
+      }
     }
   }
 
@@ -643,6 +687,7 @@ resource "google_cloud_run_v2_service" "api" {
     google_secret_manager_secret_version.e2b_api_key,
     google_secret_manager_secret_version.prepared_runtime_registry_service_account_json,
     google_secret_manager_secret_version.temporal_api_key,
+    google_secret_manager_secret_version.sentry_dsn_api,
     google_secret_manager_secret_iam_member.api_database_password_access,
     google_secret_manager_secret_iam_member.api_secret_access,
     google_secret_manager_secret_version.database_password,
@@ -735,12 +780,33 @@ resource "google_cloud_run_v2_worker_pool" "pi_worker" {
           }
         }
       }
+
+      env {
+        name  = "DARI_ENV"
+        value = var.environment
+      }
+
+      dynamic "env" {
+        for_each = local.sentry_pi_worker_dsn_configured ? [google_secret_manager_secret_version.sentry_dsn_pi_worker[0]] : []
+
+        content {
+          name = "SENTRY_DSN"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["SENTRY_DSN_PI_WORKER"].secret_id
+              version = env.value.version
+            }
+          }
+        }
+      }
     }
   }
 
   depends_on = [
     google_artifact_registry_repository.main,
     google_secret_manager_secret_version.temporal_api_key,
+    google_secret_manager_secret_version.sentry_dsn_pi_worker,
     google_secret_manager_secret_iam_member.worker_secret_access,
     google_storage_bucket_iam_member.worker_bucket_access,
   ]
@@ -881,6 +947,26 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
           }
         }
       }
+
+      env {
+        name  = "DARI_ENV"
+        value = var.environment
+      }
+
+      dynamic "env" {
+        for_each = local.sentry_worker_dsn_configured ? [google_secret_manager_secret_version.sentry_dsn_worker[0]] : []
+
+        content {
+          name = "SENTRY_DSN"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["SENTRY_DSN_WORKER"].secret_id
+              version = env.value.version
+            }
+          }
+        }
+      }
     }
   }
 
@@ -890,6 +976,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
     google_kms_crypto_key_iam_member.worker_credentials_access,
     google_secret_manager_secret_version.e2b_api_key,
     google_secret_manager_secret_version.temporal_api_key,
+    google_secret_manager_secret_version.sentry_dsn_worker,
     google_secret_manager_secret_iam_member.worker_database_password_access,
     google_secret_manager_secret_iam_member.worker_secret_access,
     google_secret_manager_secret_version.database_password,

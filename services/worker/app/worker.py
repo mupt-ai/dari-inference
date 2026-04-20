@@ -9,8 +9,11 @@ from temporalio.worker import Worker
 from agent_host.execution import (
     connect_temporal_client,
 )
+from agent_host.observability import init_sentry
+
 from app.bootstrap import build_worker_dependencies
 from app.health import start_health_server
+from app.sentry_interceptor import SentryWorkerInterceptor
 from app.settings import Settings, get_settings
 from app.workflow import SessionWorkflow
 
@@ -20,6 +23,13 @@ logger = logging.getLogger(__name__)
 async def main(settings: Settings | None = None) -> None:
     """Connect to Temporal and start polling for session workflows."""
     resolved_settings = settings or get_settings()
+    init_sentry(
+        dsn=resolved_settings.sentry_dsn,
+        environment=resolved_settings.dari_env,
+        release=resolved_settings.sentry_release,
+        service="worker",
+        traces_sample_rate=resolved_settings.sentry_traces_sample_rate,
+    )
     logging.basicConfig(level=resolved_settings.log_level)
     start_health_server(resolved_settings.health_port)
 
@@ -66,6 +76,7 @@ async def main(settings: Settings | None = None) -> None:
             dependencies.activities.complete_processed_message,
         ],
         workflows=[SessionWorkflow],
+        interceptors=[SentryWorkerInterceptor()],
         max_concurrent_activities=resolved_settings.max_concurrent_activities,
         max_concurrent_workflow_tasks=(resolved_settings.max_concurrent_workflow_tasks),
     )

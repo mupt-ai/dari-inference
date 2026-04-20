@@ -6,6 +6,10 @@ export interface Settings {
 	piKernelTemporalTaskQueue: string;
 	piWorkflowSnapshotStoreBackend: "memory" | "gcs";
 	piWorkflowSnapshotBucket?: string;
+	dariEnv: string;
+	sentryDsn?: string;
+	sentryRelease?: string;
+	sentryTracesSampleRate: number;
 }
 
 export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
@@ -35,7 +39,24 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
 			optionalEnv(env.PI_KERNEL_TEMPORAL_TASK_QUEUE) ?? "dari-pi-kernel",
 		piWorkflowSnapshotStoreBackend,
 		piWorkflowSnapshotBucket,
+		dariEnv: optionalEnv(env.DARI_ENV) ?? "dev",
+		sentryDsn: optionalEnv(env.SENTRY_DSN),
+		sentryRelease: optionalEnv(env.SENTRY_RELEASE) ?? optionalEnv(env.GIT_SHA),
+		sentryTracesSampleRate: parseRate(env.SENTRY_TRACES_SAMPLE_RATE, 0.1),
 	};
+}
+
+function parseRate(value: string | undefined, fallback: number): number {
+	if (!value) {
+		return fallback;
+	}
+	const parsed = Number.parseFloat(value);
+	if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+		throw new Error(
+			`Expected a sample rate between 0 and 1, got ${value}`,
+		);
+	}
+	return parsed;
 }
 
 function parsePositiveInt(value: string | undefined, fallback: number): number {

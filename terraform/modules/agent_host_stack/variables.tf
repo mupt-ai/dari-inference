@@ -164,3 +164,24 @@ variable "secret_names" {
   description = "Secret Manager secret container names to create."
   type        = list(string)
 }
+
+variable "sentry_dsn_api" {
+  description = "Sentry DSN for the API service. Null disables Sentry for the service."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "sentry_dsn_worker" {
+  description = "Sentry DSN for the session worker. Null disables Sentry for the service."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "sentry_dsn_pi_worker" {
+  description = "Sentry DSN for the pi-kernel worker. Null disables Sentry for the service."
+  type        = string
+  default     = null
+  sensitive   = true
+}

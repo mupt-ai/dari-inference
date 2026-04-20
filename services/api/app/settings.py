@@ -65,6 +65,22 @@ class Settings(BaseSettings):
             "DARI_REQUEST_ID_HEADER",
         ),
     )
+    dari_env: str = Field(
+        default="dev",
+        validation_alias="DARI_ENV",
+    )
+    sentry_dsn: str | None = Field(
+        default=None,
+        validation_alias="SENTRY_DSN",
+    )
+    sentry_release: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SENTRY_RELEASE", "GIT_SHA"),
+    )
+    sentry_traces_sample_rate: float = Field(
+        default=0.1,
+        validation_alias="SENTRY_TRACES_SAMPLE_RATE",
+    )
     public_api_base_url: str | None = Field(
         default=None,
         validation_alias="PUBLIC_API_BASE_URL",

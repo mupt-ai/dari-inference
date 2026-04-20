@@ -131,3 +131,24 @@ variable "e2b_api_key" {
   default     = null
   sensitive   = true
 }
+
+variable "sentry_dsn_api" {
+  description = "Sentry DSN for the prod API service."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "sentry_dsn_worker" {
+  description = "Sentry DSN for the prod session worker."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "sentry_dsn_pi_worker" {
+  description = "Sentry DSN for the prod pi-kernel worker."
+  type        = string
+  default     = null
+  sensitive   = true
+}

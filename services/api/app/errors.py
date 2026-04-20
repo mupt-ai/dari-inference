@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 import logging
 from typing import Optional
 
+import sentry_sdk
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -75,6 +76,13 @@ def install_exception_handlers(app: FastAPI) -> None:
         request: Request, exc: Exception
     ) -> JSONResponse:
         request_id = _request_id_for_response(request)
+        with sentry_sdk.new_scope() as scope:
+            scope.set_tag("request_id", request_id)
+            scope.set_context(
+                "request",
+                {"method": request.method, "path": request.url.path},
+            )
+            sentry_sdk.capture_exception(exc)
         logger.exception(
             "request.unhandled_exception",
             exc_info=(type(exc), exc, exc.__traceback__),
