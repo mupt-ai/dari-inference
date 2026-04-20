@@ -67,7 +67,7 @@ class OrganizationService:
     ) -> BootstrapUserResponse:
         """Upsert a Supabase-authenticated user and ensure a first org exists."""
         normalized_email = _normalize_email(request.email)
-        user = await self._upsert_user(
+        user, is_new_user = await self._upsert_user(
             session,
             supabase_user_id=request.supabase_user_id,
             email=normalized_email,
@@ -79,6 +79,15 @@ class OrganizationService:
             await self._create_personal_organization(session, user)
             organizations = await self.list_organizations(session, user.id)
         await session.commit()
+        capture_event(
+            "user.logged_in",
+            distinct_id=user.id,
+            properties={
+                "user_id": user.id,
+                "is_new_user": is_new_user,
+                "email_domain": _email_domain(user.email),
+            },
+        )
         return BootstrapUserResponse(
             user_id=user.id,
             email=user.email,
@@ -547,7 +556,7 @@ class OrganizationService:
         supabase_user_id: str,
         email: str,
         display_name: str | None,
-    ) -> User:
+    ) -> tuple[User, bool]:
         result = await session.execute(
             select(User).where(User.supabase_user_id == supabase_user_id)
         )
@@ -561,12 +570,12 @@ class OrganizationService:
             )
             session.add(user)
             await session.flush()
-            return user
+            return user, True
 
         user.email = email
         user.display_name = display_name
         await session.flush()
-        return user
+        return user, False
 
     async def _get_user_by_email(
         self,
@@ -703,6 +712,11 @@ def _normalize_email(value: str) -> str:
     if not normalized:
         raise ValueError("Email must be non-empty.")
     return normalized
+
+
+def _email_domain(email: str) -> str | None:
+    _, sep, domain = email.partition("@")
+    return domain if sep and domain else None
 
 
 def _optional_string(value: str | None) -> str | None:
