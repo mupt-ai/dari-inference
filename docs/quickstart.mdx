@@ -1,27 +1,37 @@
 ---
 title: "Quickstart"
-description: "Publish a Pi agent project, create a session, and send a message through Dari."
+description: "Publish a Pi agent and send it a message."
 icon: "rocket"
 ---
 
-Publish an agent, create a session, send a message. Assumes `dari` is installed.
+Assumes `dari` is installed.
 
-## 1. Log in and pick an org
+## 1. Log in
 
 ```bash
 dari auth login
 ```
 
-Opens a browser for sign-in and caches an org API key locally. To use a shared org:
+Opens a browser and caches an API key locally.
+
+## 2. Save your provider keys
+
+Agent Host runs sandboxes on E2B and routes LLM calls through OpenRouter. Store both as named credentials — `dari credentials add` prompts for the value so secrets never hit your shell history:
 
 ```bash
-dari org create team-blue
-dari org switch team-blue
+dari credentials add E2B_API_KEY          # paste key from e2b.dev
+dari credentials add OPENROUTER_API_KEY   # paste key from openrouter.ai/keys
 ```
 
-## 2. Add `dari.yml`
+Prefer piping? Use `--value-stdin`:
 
-Create `dari.yml` at the repo root. The snippet below is the minimum needed to publish — see the [Manifest Reference](/manifest) for every field and for declaring tools and skills.
+```bash
+echo "$MY_KEY" | dari credentials add OPENROUTER_API_KEY --value-stdin
+```
+
+## 3. Add `dari.yml`
+
+At your repo root:
 
 ```yaml
 name: support-agent
@@ -40,134 +50,26 @@ llm:
   api_key_secret: OPENROUTER_API_KEY
 ```
 
-By default, Agent Host builds the prepared runtime on the E2B base image (`e2bdev/base:latest`) and copies your bundle to `/bundle`. No `Dockerfile` is required. If you need a custom image, add one at the repo root and set `runtime.dockerfile: Dockerfile` in `dari.yml` — see the [Manifest Reference](/manifest#runtime).
+The `*_secret` fields reference the credential names you just stored. See the [Manifest Reference](/manifest) for tools, skills, and custom runtimes.
 
-## 3. Publish with `dari`
+## 4. Deploy
 
 ```bash
 dari deploy .
 ```
 
-Uses the cached org key by default. Override with `--api-key` or `DARI_API_KEY`.
+Returns an `agent_id` (e.g. `agt_123`).
 
-## 4. Create an org API key for direct API calls
-
-```bash
-dari api-keys create --name quickstart
-```
-
-Save the returned `api_key` as `DARI_API_KEY`. Also store the credentials referenced by the manifest:
+## 5. Send a message
 
 ```bash
-dari credentials add E2B_API_KEY
-dari credentials add OPENROUTER_API_KEY
-```
+SESSION=$(curl -s -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
+  -H "Authorization: Bearer $DARI_API_KEY" | jq -r .id)
 
-## 5. Create a session
-
-```bash
-curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
-  -H "Authorization: Bearer $DARI_API_KEY" \
-  -H "Content-Type: application/json"
-```
-
-Example response:
-
-```json
-{
-  "id": "sess_123",
-  "agent_id": "agt_123",
-  "version_id": "ver_9",
-  "status": "idle",
-  "last_message_id": null,
-  "last_message_status": null,
-  "created_at": "2026-03-31T18:40:00Z"
-}
-```
-
-## 6. Upload a file
-
-```bash
-curl -X POST https://api.dari.dev/v1/files \
-  -H "Authorization: Bearer $DARI_API_KEY" \
-  -F "file=@ticket.txt"
-```
-
-Reference uploaded files from `user.message` content blocks by `file_id`.
-
-## 7. Send a multimodal user message
-
-```bash
-curl -X POST https://api.dari.dev/v1/sessions/sess_123/events \
+curl -X POST https://api.dari.dev/v1/sessions/$SESSION/events \
   -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{
-    "events": [
-      {
-        "type": "user.message",
-        "content": [
-          { "type": "text", "text": "Summarize this ticket and draft a reply." },
-          { "type": "file", "file_id": "file_456" },
-          { "type": "image", "file_id": "file_789" }
-        ],
-        "metadata": {
-          "ticket_id": "T-1042"
-        }
-      }
-    ]
-}'
+  -d '{"events":[{"type":"user.message","content":[{"type":"text","text":"hello"}]}]}'
 ```
 
-Returns the accepted event and a derived `message_id`.
-
-Example response:
-
-```json
-{
-  "events": [
-    {
-      "id": "evt_1",
-      "session_id": "sess_123",
-      "message_id": "msg_123",
-      "type": "user.message",
-      "data": {
-        "content": [
-          {
-            "type": "text",
-            "text": "Summarize this ticket and draft a reply."
-          }
-        ],
-        "metadata": {
-          "ticket_id": "T-1042"
-        },
-        "message_id": "msg_123"
-      }
-    }
-  ]
-}
-```
-
-## 8. Inspect session state
-
-Fetch the current session record:
-
-```bash
-curl https://api.dari.dev/v1/sessions/sess_123 \
-  -H "Authorization: Bearer $DARI_API_KEY"
-```
-
-Example response:
-
-```json
-{
-  "id": "sess_123",
-  "agent_id": "agt_123",
-  "version_id": "ver_9",
-  "status": "running",
-  "last_message_id": "msg_123",
-  "last_message_status": "running",
-  "created_at": "2026-03-31T18:40:00Z"
-}
-```
-
-For per-message state, use `GET /v1/sessions/{session_id}/messages/{message_id}`.
+Poll `GET /v1/sessions/{id}` for status, or `GET /v1/sessions/{id}/messages/{message_id}` for per-turn state.
