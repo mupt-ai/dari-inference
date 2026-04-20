@@ -376,6 +376,11 @@ class Settings(BaseSettings):
         return f"{self.supabase_url}/auth/v1"
 
     @property
+    def supabase_openid_configuration_url(self) -> str:
+        """Return the Supabase OIDC discovery endpoint."""
+        return f"{self.supabase_auth_url}/.well-known/openid-configuration"
+
+    @property
     def supabase_jwks_url(self) -> str:
         """Return the Supabase JWKS endpoint."""
         return f"{self.supabase_auth_url}/.well-known/jwks.json"
