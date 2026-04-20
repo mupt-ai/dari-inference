@@ -8,6 +8,8 @@ from typing import AsyncIterator
 
 from fastapi import FastAPI
 
+from agent_host.observability import shutdown_posthog
+
 from app.bootstrap import (
     apply_app_state,
     build_api_dependencies,
@@ -60,6 +62,7 @@ def create_lifespan(settings: Settings):
             },
         )
         yield
+        shutdown_posthog()
         await dependencies.engine.dispose()
         logger.info(
             "service.shutdown",

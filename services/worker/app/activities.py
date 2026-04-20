@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
@@ -30,6 +32,7 @@ from agent_host.execution import (
     PiToolSandboxExecutor,
     SessionSandboxManager,
 )
+from agent_host.observability import capture as capture_event
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
@@ -89,8 +92,19 @@ class SessionWorkflowActivities:
         prepared: PreparedSessionExecution,
     ) -> PreparedSessionExecution:
         """Provision or reconnect the sandbox for one prepared session turn."""
+        started_at = time.monotonic()
         acquisition = await self._pi_tool_sandbox_executor.acquire_session_sandbox(
             prepared=prepared
+        )
+        capture_event(
+            "sandbox.provisioned",
+            distinct_id=prepared.session_id,
+            properties={
+                "session_id": prepared.session_id,
+                "session_sandbox_id": acquisition.session_sandbox_id,
+                "duration_ms": int((time.monotonic() - started_at) * 1000),
+                "was_cached": prepared.session_sandbox_id is not None,
+            },
         )
         return prepared.with_session_sandbox_id(acquisition.session_sandbox_id)
 
@@ -175,6 +189,14 @@ class SessionWorkflowActivities:
         if session_sandbox_id is None:
             return
         await self._session_sandbox_manager.suspend_session_sandbox(session_sandbox_id)
+        capture_event(
+            "sandbox.suspended",
+            distinct_id=session_id,
+            properties={
+                "session_id": session_id,
+                "session_sandbox_id": session_sandbox_id,
+            },
+        )
 
     @activity.defn(name=COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME)
     async def complete_processed_message(
@@ -184,11 +206,21 @@ class SessionWorkflowActivities:
         result: SessionTurnResult,
     ) -> MessageResponse:
         """Persist the terminal state for one claimed message."""
-        return await self._execution_service.complete_processed_message(
+        response = await self._execution_service.complete_processed_message(
             session_id=session_id,
             message_id=message_id,
             result=result,
         )
+        capture_event(
+            "session.turn_completed",
+            distinct_id=session_id,
+            properties={
+                "session_id": session_id,
+                "message_id": message_id,
+                "status": result.status,
+            },
+        )
+        return response
 
 
 def _coerce_tool_execution_context(
@@ -285,9 +317,7 @@ def _coerce_prepared_execution(
                 location=_require_string(item, "location"),
                 base_dir=_require_string(item, "base_dir"),
                 content=_require_string_or_empty(item, "content"),
-                disable_model_invocation=(
-                    item.get("disable_model_invocation") is True
-                ),
+                disable_model_invocation=(item.get("disable_model_invocation") is True),
             )
         )
 

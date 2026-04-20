@@ -38,6 +38,7 @@ from agent_host.execution.runtime.prepared import (
 from agent_host.execution.storage.object_store import (
     SourceSnapshotObjectStore,
 )
+from agent_host.observability import capture as capture_event
 
 from .bundle_inspection import LoadedBundle, load_bundle_details_from_archive_bytes
 from .errors import (
@@ -94,14 +95,43 @@ class AgentPublishingService:
         api_key_id: str | None = None,
     ) -> CreateAgentResponse:
         """Create an agent and its initial active version."""
-        snapshot = await self._require_ready_snapshot(
-            session, request.source_snapshot_id, principal_id=principal_id
+        capture_event(
+            "publish.started",
+            distinct_id=principal_id,
+            properties={
+                "is_new_agent": True,
+                "source_snapshot_id": request.source_snapshot_id,
+                "harness": request.manifest.harness,
+            },
         )
-        validated_bundle = await self._validate_manifest_against_snapshot(
-            snapshot, request.manifest
-        )
-        bundle = validated_bundle.bundle
-        self._validate_manifest_sandbox(request.manifest)
+        try:
+            snapshot = await self._require_ready_snapshot(
+                session, request.source_snapshot_id, principal_id=principal_id
+            )
+            validated_bundle = await self._validate_manifest_against_snapshot(
+                snapshot, request.manifest
+            )
+            bundle = validated_bundle.bundle
+            self._validate_manifest_sandbox(request.manifest)
+            capture_event(
+                "publish.manifest_parsed",
+                distinct_id=principal_id,
+                properties=_manifest_properties(
+                    manifest=request.manifest,
+                    is_new_agent=True,
+                ),
+            )
+        except Exception as exc:
+            capture_event(
+                "publish.failed",
+                distinct_id=principal_id,
+                properties={
+                    "stage": "manifest_parse",
+                    "is_new_agent": True,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            raise
         agent_id = generate_prefixed_id("agt")
         version_id = generate_prefixed_id("ver")
         snapshot_id = snapshot.id
@@ -134,6 +164,14 @@ class AgentPublishingService:
                 system_prompt=bundle.system_prompt,
                 prepared_runtime=prepared_runtime,
             )
+            capture_event(
+                "publish.runtime_metadata_finalized",
+                distinct_id=principal_id,
+                properties={
+                    "is_new_agent": True,
+                    "sandbox_provider": request.manifest.sandbox.provider,
+                },
+            )
 
             agent = Agent(
                 id=agent_id,
@@ -154,7 +192,7 @@ class AgentPublishingService:
             await session.flush()
             agent.active_version_id = version.id
             await session.commit()
-        except Exception:
+        except Exception as exc:
             await session.rollback()
             await self._cleanup_failed_prepared_runtime(
                 principal_id=principal_id,
@@ -162,8 +200,30 @@ class AgentPublishingService:
                 manifest=request.manifest,
                 prepared_runtime=prepared_runtime,
             )
+            capture_event(
+                "publish.failed",
+                distinct_id=principal_id,
+                properties={
+                    "stage": (
+                        "prepared_runtime_build"
+                        if prepared_runtime is None
+                        else "commit"
+                    ),
+                    "is_new_agent": True,
+                    "error_type": type(exc).__name__,
+                },
+            )
             raise
 
+        capture_event(
+            "publish.completed",
+            distinct_id=principal_id,
+            properties={
+                "is_new_agent": True,
+                "agent_id": agent.id,
+                "version_id": version.id,
+            },
+        )
         return CreateAgentResponse(
             agent_id=agent.id,
             version_id=version.id,
@@ -179,26 +239,60 @@ class AgentPublishingService:
         api_key_id: str | None = None,
     ) -> PublishAgentVersionResponse:
         """Publish a new version for an existing agent."""
-        agent = await self._require_publishable_agent(
-            session,
-            request.agent_id,
-            principal_id=principal_id,
+        capture_event(
+            "publish.started",
+            distinct_id=principal_id,
+            properties={
+                "is_new_agent": False,
+                "agent_id": request.agent_id,
+                "source_snapshot_id": request.source_snapshot_id,
+                "harness": request.manifest.harness,
+            },
         )
+        try:
+            agent = await self._require_publishable_agent(
+                session,
+                request.agent_id,
+                principal_id=principal_id,
+            )
 
-        snapshot = await self._require_ready_snapshot(
-            session, request.source_snapshot_id, principal_id=principal_id
-        )
-        validated_bundle = await self._validate_manifest_against_snapshot(
-            snapshot, request.manifest
-        )
-        bundle = validated_bundle.bundle
-        _, prior_runtime_metadata = await self._get_active_version_data(session, agent)
-        requested_runtime_metadata = (
-            request.runtime_metadata
-            if request.runtime_metadata is not None
-            else prior_runtime_metadata
-        )
-        self._validate_manifest_sandbox(request.manifest)
+            snapshot = await self._require_ready_snapshot(
+                session, request.source_snapshot_id, principal_id=principal_id
+            )
+            validated_bundle = await self._validate_manifest_against_snapshot(
+                snapshot, request.manifest
+            )
+            bundle = validated_bundle.bundle
+            _, prior_runtime_metadata = await self._get_active_version_data(
+                session, agent
+            )
+            requested_runtime_metadata = (
+                request.runtime_metadata
+                if request.runtime_metadata is not None
+                else prior_runtime_metadata
+            )
+            self._validate_manifest_sandbox(request.manifest)
+            capture_event(
+                "publish.manifest_parsed",
+                distinct_id=principal_id,
+                properties=_manifest_properties(
+                    manifest=request.manifest,
+                    is_new_agent=False,
+                    agent_id=request.agent_id,
+                ),
+            )
+        except Exception as exc:
+            capture_event(
+                "publish.failed",
+                distinct_id=principal_id,
+                properties={
+                    "stage": "manifest_parse",
+                    "is_new_agent": False,
+                    "agent_id": request.agent_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            raise
         version_id = generate_prefixed_id("ver")
         agent_id = agent.id
         snapshot_id = snapshot.id
@@ -231,6 +325,15 @@ class AgentPublishingService:
                 system_prompt=bundle.system_prompt,
                 prepared_runtime=prepared_runtime,
             )
+            capture_event(
+                "publish.runtime_metadata_finalized",
+                distinct_id=principal_id,
+                properties={
+                    "is_new_agent": False,
+                    "agent_id": agent_id,
+                    "sandbox_provider": request.manifest.sandbox.provider,
+                },
+            )
             persisted_agent = await session.get(Agent, agent_id)
             if persisted_agent is None:
                 raise RuntimeError(
@@ -250,7 +353,7 @@ class AgentPublishingService:
             await session.flush()
             persisted_agent.active_version_id = version.id
             await session.commit()
-        except Exception:
+        except Exception as exc:
             await session.rollback()
             await self._cleanup_failed_prepared_runtime(
                 principal_id=principal_id,
@@ -258,8 +361,31 @@ class AgentPublishingService:
                 manifest=request.manifest,
                 prepared_runtime=prepared_runtime,
             )
+            capture_event(
+                "publish.failed",
+                distinct_id=principal_id,
+                properties={
+                    "stage": (
+                        "prepared_runtime_build"
+                        if prepared_runtime is None
+                        else "commit"
+                    ),
+                    "is_new_agent": False,
+                    "agent_id": agent_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
             raise
 
+        capture_event(
+            "publish.completed",
+            distinct_id=principal_id,
+            properties={
+                "is_new_agent": False,
+                "agent_id": agent_id,
+                "version_id": version.id,
+            },
+        )
         return PublishAgentVersionResponse(
             agent_id=agent_id,
             version_id=version.id,
@@ -496,6 +622,24 @@ class AgentPublishingService:
             "ci_run_url": snapshot.ci_run_url,
             "metadata": snapshot.metadata_json,
         }
+
+
+def _manifest_properties(
+    *,
+    manifest: AgentManifest,
+    is_new_agent: bool,
+    agent_id: str | None = None,
+) -> dict[str, Any]:
+    properties: dict[str, Any] = {
+        "is_new_agent": is_new_agent,
+        "harness": manifest.harness,
+        "builtin_tool_count": len(manifest.built_in_tools),
+        "custom_tool_count": len(manifest.custom_tools),
+        "builtin_tools": sorted({tool.name for tool in manifest.built_in_tools}),
+    }
+    if agent_id is not None:
+        properties["agent_id"] = agent_id
+    return properties
 
 
 def _manifest_dockerfile(manifest: AgentManifest) -> str | None:
