@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from urllib.request import urlopen
 
 import jwt
 from jwt import PyJWKClient
 
 from app.settings import Settings
+
+_DISCOVERY_TIMEOUT_SECONDS = 10
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,11 +29,18 @@ class SupabaseJwtVerifier:
     def __init__(self, settings: Settings) -> None:
         if not settings.supabase_configured:
             raise RuntimeError("Supabase auth is not configured.")
-        self._issuer = settings.supabase_auth_url
+        # Supabase custom domains proxy GoTrue but don't rewrite the `iss`
+        # claim — tokens always carry the raw project URL. The expected
+        # issuer is discovered lazily from the OIDC metadata the first time
+        # a token is verified, so app startup doesn't block on Supabase.
+        self._discovery_url = settings.supabase_openid_configuration_url
+        self._issuer: str | None = None
         self._jwks_client = PyJWKClient(settings.supabase_jwks_url)
 
     def verify_access_token(self, token: str) -> VerifiedSupabaseUser:
         """Verify one Supabase access token and extract stable user claims."""
+        if self._issuer is None:
+            self._issuer = _fetch_issuer(self._discovery_url)
         signing_key = self._jwks_client.get_signing_key_from_jwt(token)
         payload = jwt.decode(
             token,
@@ -59,3 +70,14 @@ class SupabaseJwtVerifier:
             email=email,
             display_name=display_name,
         )
+
+
+def _fetch_issuer(discovery_url: str) -> str:
+    with urlopen(discovery_url, timeout=_DISCOVERY_TIMEOUT_SECONDS) as response:
+        metadata = json.load(response)
+    issuer = metadata.get("issuer")
+    if not isinstance(issuer, str) or not issuer:
+        raise RuntimeError(
+            f"Supabase OIDC discovery at {discovery_url} returned no issuer."
+        )
+    return issuer

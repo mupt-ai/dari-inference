@@ -93,6 +93,10 @@ def test_settings_normalize_supabase_url() -> None:
 
     assert settings.supabase_url == "https://project.supabase.co"
     assert settings.supabase_auth_url == "https://project.supabase.co/auth/v1"
+    assert (
+        settings.supabase_openid_configuration_url
+        == "https://project.supabase.co/auth/v1/.well-known/openid-configuration"
+    )
 
 
 def test_settings_reject_unsupported_log_level() -> None:
