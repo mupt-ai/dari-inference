@@ -49,8 +49,8 @@ module "agent_host_stack" {
     ["OPENAI_API_KEY", "INTERNAL_API_TOKEN"],
     ["E2B_API_KEY", "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"],
     ["SENTRY_DSN_API", "SENTRY_DSN_WORKER", "SENTRY_DSN_PI_WORKER"],
+    ["POSTHOG_API_KEY"],
     var.temporal_namespace_api_key_auth ? ["TEMPORAL_API_KEY"] : [],
-    var.posthog_api_key == null ? [] : ["POSTHOG_API_KEY"],
   )
   sentry_dsn_api       = var.sentry_dsn_api
   sentry_dsn_worker    = var.sentry_dsn_worker
