@@ -2,6 +2,8 @@
 
 from .auth_api import AuthConfigResponseBody
 from .agents_api import (
+    AgentResponseBody,
+    AgentsResponseBody,
     CreateAgentPayload,
     CreateAgentResponseBody,
     PublishAgentVersionPayload,
@@ -126,6 +128,8 @@ from .source_snapshots_api import (
 )
 
 __all__ = [
+    "AgentResponseBody",
+    "AgentsResponseBody",
     "CreateAgentPayload",
     "CreateAgentRequest",
     "CreateAgentResponse",

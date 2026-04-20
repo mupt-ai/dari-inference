@@ -815,3 +815,202 @@ def test_create_session_returns_404_for_unknown_agent() -> None:
         )
 
     assert response.status_code == 404
+
+
+def _create_agent_for_api_key(
+    client: TestClient,
+    *,
+    api_key: str,
+) -> dict[str, Any]:
+    ensure_test_manifest_sandbox_credential(client.app, api_key=api_key)
+    source_snapshot_id = create_ready_source_snapshot(
+        client=client,
+        archive_bytes=build_archive_bytes(sandbox=_MANIFEST_SANDBOX),
+        api_key=api_key,
+    )
+    response = client.post(
+        "/v1/agents",
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={
+            "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
+            "source_snapshot_id": source_snapshot_id,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_list_agents_returns_only_caller_org_agents() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        mine = _create_agent_for_api_key(client, api_key="owner-key")
+        _create_agent_for_api_key(client, api_key="other-key")
+
+        response = client.get(
+            "/v1/agents",
+            headers={"Authorization": "Bearer owner-key"},
+        )
+
+    assert response.status_code == 200
+    payload = response.json()
+    ids = [agent["id"] for agent in payload["agents"]]
+    assert ids == [mine["id"]]
+    agent = payload["agents"][0]
+    assert agent["name"] == "support-agent"
+    assert agent["active_version_id"] == mine["active_version_id"]
+    assert agent["deleted_at"] is None
+
+
+def test_list_agents_hides_soft_deleted() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        kept = _create_agent_for_api_key(client, api_key="owner-key")
+        removed = _create_agent_for_api_key(client, api_key="owner-key")
+
+        deleted = client.delete(
+            f"/v1/agents/{removed['id']}",
+            headers={"Authorization": "Bearer owner-key"},
+        )
+        assert deleted.status_code == 200
+
+        response = client.get(
+            "/v1/agents",
+            headers={"Authorization": "Bearer owner-key"},
+        )
+
+    assert response.status_code == 200
+    ids = [agent["id"] for agent in response.json()["agents"]]
+    assert ids == [kept["id"]]
+
+
+def test_list_agents_returns_all_owned_agents() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        first = _create_agent_for_api_key(client, api_key="owner-key")
+        second = _create_agent_for_api_key(client, api_key="owner-key")
+        third = _create_agent_for_api_key(client, api_key="owner-key")
+
+        response = client.get(
+            "/v1/agents",
+            headers={"Authorization": "Bearer owner-key"},
+        )
+
+    ids = {agent["id"] for agent in response.json()["agents"]}
+    assert ids == {first["id"], second["id"], third["id"]}
+
+
+def test_delete_agent_soft_deletes_and_returns_body() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        created = _create_agent_for_api_key(client, api_key="owner-key")
+
+        response = client.delete(
+            f"/v1/agents/{created['id']}",
+            headers={"Authorization": "Bearer owner-key"},
+        )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["id"] == created["id"]
+    assert payload["name"] == "support-agent"
+    assert payload["deleted_at"] is not None
+
+
+def test_delete_agent_is_idempotent() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        created = _create_agent_for_api_key(client, api_key="owner-key")
+
+        first = client.delete(
+            f"/v1/agents/{created['id']}",
+            headers={"Authorization": "Bearer owner-key"},
+        )
+        second = client.delete(
+            f"/v1/agents/{created['id']}",
+            headers={"Authorization": "Bearer owner-key"},
+        )
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json()["deleted_at"] == second.json()["deleted_at"]
+
+
+def test_delete_agent_returns_404_for_unknown() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        response = client.delete(
+            "/v1/agents/agt_missing",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+
+    assert response.status_code == 404
+
+
+def test_delete_agent_returns_403_for_cross_org() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        created = _create_agent_for_api_key(client, api_key="owner-key")
+        ensure_test_manifest_sandbox_credential(client.app, api_key="other-key")
+
+        response = client.delete(
+            f"/v1/agents/{created['id']}",
+            headers={"Authorization": "Bearer other-key"},
+        )
+
+    assert response.status_code == 403
+
+
+def test_publish_version_on_deleted_agent_returns_404() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        created = _create_agent_for_api_key(client, api_key="owner-key")
+        deleted = client.delete(
+            f"/v1/agents/{created['id']}",
+            headers={"Authorization": "Bearer owner-key"},
+        )
+        assert deleted.status_code == 200
+
+        next_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=build_archive_bytes(
+                sandbox=_MANIFEST_SANDBOX, suffix=b"// v2\n"
+            ),
+            api_key="owner-key",
+        )
+        response = client.post(
+            f"/v1/agents/{created['id']}/versions",
+            headers={"Authorization": "Bearer owner-key"},
+            json={
+                "source_snapshot_id": next_snapshot_id,
+                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
+            },
+        )
+
+    assert response.status_code == 404
+
+
+def test_create_session_on_deleted_agent_returns_404() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        created = _create_agent_for_api_key(client, api_key="owner-key")
+        deleted = client.delete(
+            f"/v1/agents/{created['id']}",
+            headers={"Authorization": "Bearer owner-key"},
+        )
+        assert deleted.status_code == 200
+
+        response = client.post(
+            f"/v1/agents/{created['id']}/sessions",
+            headers={"Authorization": "Bearer owner-key"},
+        )
+
+    assert response.status_code == 404
