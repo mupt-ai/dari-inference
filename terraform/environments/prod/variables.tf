@@ -61,7 +61,7 @@ variable "cloud_run_max_instances" {
 variable "supabase_url" {
   description = "Supabase project URL for the prod API service."
   type        = string
-  default     = "https://pdyuvupnnnkmxocxvbvt.supabase.co"
+  default     = "https://auth.dari.dev"
 }
 
 variable "supabase_publishable_key" {
