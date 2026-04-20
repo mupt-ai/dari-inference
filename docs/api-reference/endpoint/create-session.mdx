@@ -9,9 +9,6 @@ Creates a durable session for an agent. The session uses the agent version that 
 The harness runs behind the control plane when messages are later appended to
 this session.
 
-The request body is optional. Provide `storage_binding_id` when you want Dari to
-mount a bucket-backed workspace into `/workspace/customer` for this session.
-
 ## Path Parameters
 
 <ParamField path="agent_id" type="string" required>
@@ -28,13 +25,6 @@ mount a bucket-backed workspace into `/workspace/customer` for this session.
   If present, use `application/json`.
 </ParamField>
 
-## Body
-
-<ParamField body="storage_binding_id" type="string">
-  Optional storage binding ID. When present, Dari mounts that binding's derived
-  session prefix into `/workspace/customer`.
-</ParamField>
-
 ## Response Fields
 
 <ResponseField name="id" type="string">
@@ -47,10 +37,6 @@ mount a bucket-backed workspace into `/workspace/customer` for this session.
 
 <ResponseField name="version_id" type="string">
   Agent version used by this session.
-</ResponseField>
-
-<ResponseField name="storage_binding_id" type="string">
-  Storage binding attached to this session, if any.
 </ResponseField>
 
 <ResponseField name="status" type="string">
@@ -72,11 +58,7 @@ mount a bucket-backed workspace into `/workspace/customer` for this session.
 <RequestExample>
 ```bash cURL
 curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
-  -H "Authorization: Bearer $DARI_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "storage_binding_id": "stb_123"
-  }'
+  -H "Authorization: Bearer $DARI_API_KEY"
 ```
 </RequestExample>
 
@@ -86,7 +68,6 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
   "id": "sess_123",
   "agent_id": "agt_123",
   "version_id": "ver_9",
-  "storage_binding_id": "stb_123",
   "status": "idle",
   "last_message_id": null,
   "last_message_status": null,

@@ -40,9 +40,16 @@
             ]
           },
           {
-            "group": "Storage",
+            "group": "Tools",
             "pages": [
-              "connect-storage"
+              "tools/built-in",
+              "tools/custom"
+            ]
+          },
+          {
+            "group": "Skills",
+            "pages": [
+              "skills/overview"
             ]
           },
           {

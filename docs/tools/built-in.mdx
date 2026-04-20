@@ -1,0 +1,44 @@
+---
+title: "Built-in Tools"
+description: "Pi built-in tools Dari exposes to the agent."
+icon: "wrench"
+---
+
+Dari ships with a fixed set of built-in tools that run inside the session
+sandbox. Select them from your `dari.yml` `tools:` block by name (no `path`).
+
+```yaml
+tools:
+  - name: read
+  - name: bash
+  - name: edit
+  - name: write
+  - name: grep
+  - name: find
+  - name: ls
+```
+
+## Supported tools
+
+| Name | Purpose |
+| --- | --- |
+| `read` | Read a file from the session workspace |
+| `bash` | Run a shell command inside the sandbox |
+| `edit` | Apply a targeted edit to a file |
+| `write` | Create or overwrite a file |
+| `grep` | Search file contents for a pattern |
+| `find` | Locate files by name or path |
+| `ls` | List the contents of a directory |
+
+## Defaults
+
+If you omit built-in entries entirely, the agent gets the default set:
+`read`, `bash`, `edit`, `write`.
+
+## Notes
+
+- Built-ins always execute in the session sandbox — `kind` is ignored.
+- Unknown names fail publish with an error listing the valid set.
+- Duplicate entries collapse; the first occurrence wins.
+- Entries with a `path` are treated as [custom tool](/tools/custom)
+  overrides, not built-in selections.

@@ -11,7 +11,3 @@ File state is tied to the session. There is no separate artifact system.
 1. Upload a file with `POST /v1/files`.
 2. Reference it from a message part by `file_id`.
 3. The runtime reads and writes session-scoped workspace files over the session's lifetime.
-
-## Bucket-backed workspaces
-
-Dari can optionally mount a customer-approved GCS prefix into `/workspace/customer` for sessions that reference a storage binding. See [Connect Storage](/connect-storage).
