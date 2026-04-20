@@ -48,10 +48,8 @@ module "agent_host_stack" {
   secret_names = concat(
     ["OPENAI_API_KEY", "INTERNAL_API_TOKEN"],
     ["E2B_API_KEY", "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"],
+    ["SENTRY_DSN_API", "SENTRY_DSN_WORKER", "SENTRY_DSN_PI_WORKER"],
     var.temporal_namespace_api_key_auth ? ["TEMPORAL_API_KEY"] : [],
-    var.sentry_dsn_api != null ? ["SENTRY_DSN_API"] : [],
-    var.sentry_dsn_worker != null ? ["SENTRY_DSN_WORKER"] : [],
-    var.sentry_dsn_pi_worker != null ? ["SENTRY_DSN_PI_WORKER"] : [],
   )
   sentry_dsn_api       = var.sentry_dsn_api
   sentry_dsn_worker    = var.sentry_dsn_worker
