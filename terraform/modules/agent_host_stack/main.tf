@@ -71,7 +71,6 @@ locals {
   sentry_api_dsn_configured       = var.sentry_dsn_api != null
   sentry_worker_dsn_configured    = var.sentry_dsn_worker != null
   sentry_pi_worker_dsn_configured = var.sentry_dsn_pi_worker != null
-  release_sha_configured          = var.release_sha != null
 
   required_services = toset([
     "artifactregistry.googleapis.com",
@@ -656,20 +655,6 @@ resource "google_cloud_run_v2_service" "api" {
         value = var.environment
       }
 
-      env {
-        name  = "SENTRY_TRACES_SAMPLE_RATE"
-        value = tostring(var.sentry_traces_sample_rate)
-      }
-
-      dynamic "env" {
-        for_each = local.release_sha_configured ? [var.release_sha] : []
-
-        content {
-          name  = "SENTRY_RELEASE"
-          value = env.value
-        }
-      }
-
       dynamic "env" {
         for_each = local.sentry_api_dsn_configured ? [google_secret_manager_secret_version.sentry_dsn_api[0]] : []
 
@@ -799,20 +784,6 @@ resource "google_cloud_run_v2_worker_pool" "pi_worker" {
       env {
         name  = "SENTRY_ENVIRONMENT"
         value = var.environment
-      }
-
-      env {
-        name  = "SENTRY_TRACES_SAMPLE_RATE"
-        value = tostring(var.sentry_traces_sample_rate)
-      }
-
-      dynamic "env" {
-        for_each = local.release_sha_configured ? [var.release_sha] : []
-
-        content {
-          name  = "SENTRY_RELEASE"
-          value = env.value
-        }
       }
 
       dynamic "env" {
@@ -980,20 +951,6 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       env {
         name  = "SENTRY_ENVIRONMENT"
         value = var.environment
-      }
-
-      env {
-        name  = "SENTRY_TRACES_SAMPLE_RATE"
-        value = tostring(var.sentry_traces_sample_rate)
-      }
-
-      dynamic "env" {
-        for_each = local.release_sha_configured ? [var.release_sha] : []
-
-        content {
-          name  = "SENTRY_RELEASE"
-          value = env.value
-        }
       }
 
       dynamic "env" {

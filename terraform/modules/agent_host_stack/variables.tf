@@ -185,15 +185,3 @@ variable "sentry_dsn_pi_worker" {
   default     = null
   sensitive   = true
 }
-
-variable "sentry_traces_sample_rate" {
-  description = "Sentry traces sample rate (0.0-1.0) applied to every runtime service."
-  type        = number
-  default     = 0.1
-}
-
-variable "release_sha" {
-  description = "Git SHA tagged on emitted Sentry events and runtime releases."
-  type        = string
-  default     = null
-}

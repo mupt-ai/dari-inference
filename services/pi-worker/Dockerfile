@@ -2,7 +2,9 @@
 
 FROM node:20-slim
 
-ENV NODE_ENV=production
+ARG GIT_SHA=""
+ENV GIT_SHA=$GIT_SHA \
+    NODE_ENV=production
 
 WORKDIR /app
 

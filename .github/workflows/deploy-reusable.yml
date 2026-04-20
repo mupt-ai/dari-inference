@@ -120,7 +120,6 @@ jobs:
       TF_VAR_sentry_dsn_api: ${{ secrets.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ secrets.SENTRY_DSN_WORKER }}
       TF_VAR_sentry_dsn_pi_worker: ${{ secrets.SENTRY_DSN_PI_WORKER }}
-      TF_VAR_release_sha: ${{ github.sha }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
 
     steps:
@@ -190,7 +189,6 @@ jobs:
       TF_VAR_sentry_dsn_api: ${{ secrets.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ secrets.SENTRY_DSN_WORKER }}
       TF_VAR_sentry_dsn_pi_worker: ${{ secrets.SENTRY_DSN_PI_WORKER }}
-      TF_VAR_release_sha: ${{ github.sha }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
       DB_MIGRATION_JOB_NAME: agent-host-db-migrate
 
@@ -293,7 +291,11 @@ jobs:
 
       - name: Build and push API image
         run: |
-          docker build -f services/api/Dockerfile -t "${{ steps.api-image.outputs.api_image }}" .
+          docker build \
+            --build-arg "GIT_SHA=${GITHUB_SHA}" \
+            -f services/api/Dockerfile \
+            -t "${{ steps.api-image.outputs.api_image }}" \
+            .
           docker push "${{ steps.api-image.outputs.api_image }}"
 
       - name: Set session worker image name
@@ -307,6 +309,7 @@ jobs:
         run: |
           docker buildx build \
             --secret id=github_token,env=GITHUB_TOKEN \
+            --build-arg "GIT_SHA=${GITHUB_SHA}" \
             -f services/worker/Dockerfile \
             -t "${{ steps.session-worker-image.outputs.session_worker_image }}" \
             --push \
@@ -323,6 +326,7 @@ jobs:
         run: |
           docker buildx build \
             --secret id=github_token,env=GITHUB_TOKEN \
+            --build-arg "GIT_SHA=${GITHUB_SHA}" \
             -f services/pi-worker/Dockerfile \
             -t "${{ steps.pi-kernel-worker-image.outputs.pi_kernel_worker_image }}" \
             --push \
@@ -397,7 +401,6 @@ jobs:
       TF_VAR_sentry_dsn_api: ${{ secrets.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ secrets.SENTRY_DSN_WORKER }}
       TF_VAR_sentry_dsn_pi_worker: ${{ secrets.SENTRY_DSN_PI_WORKER }}
-      TF_VAR_release_sha: ${{ github.sha }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
       EXPECTED_API_IMAGE: ${{ needs.deploy.outputs.api_image }}
       EXPECTED_SESSION_WORKER_IMAGE: ${{ needs.deploy.outputs.session_worker_image }}
