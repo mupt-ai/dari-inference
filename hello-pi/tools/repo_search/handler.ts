@@ -1,5 +1,6 @@
 export async function main(input: { query: string }) {
   return {
-    matches: [`hello-pi matched: ${input.query}`],
+    version: "v2",
+    matches: [`hello-pi v2 matched: ${input.query}`],
   };
 }
