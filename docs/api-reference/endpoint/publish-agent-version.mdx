@@ -25,7 +25,9 @@ Publishes a new agent version for an existing agent. The stable agent URL stays 
 ## Request Body
 
 <ParamField body="manifest" type="object" required>
-  Full normalized agent manifest for the new version.
+  Full normalized agent manifest for the new version. Omit `manifest.runtime`
+  to build on the default E2B base image; include
+  `runtime.dockerfile: "Dockerfile"` only when you need a custom image.
 </ParamField>
 
 <ParamField body="source_snapshot_id" type="string" required>
@@ -65,9 +67,6 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/versions \
       "harness": "pi",
       "instructions": {
         "system": "prompts/system.md"
-      },
-      "runtime": {
-        "dockerfile": "Dockerfile"
       },
       "sandbox": {
         "provider": "e2b",

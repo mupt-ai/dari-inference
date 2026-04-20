@@ -286,9 +286,7 @@ def _coerce_prepared_execution(
                 base_dir=_require_string(item, "base_dir"),
                 content=_require_string_or_empty(item, "content"),
                 disable_model_invocation=(
-                    item.get("disable_model_invocation")
-                    if isinstance(item.get("disable_model_invocation"), bool)
-                    else None
+                    item.get("disable_model_invocation") is True
                 ),
             )
         )

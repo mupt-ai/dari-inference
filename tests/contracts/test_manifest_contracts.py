@@ -5,6 +5,24 @@ import pytest
 from agent_host.contracts import AgentManifest
 
 
+def test_agent_manifest_allows_omitted_runtime_block() -> None:
+    manifest = AgentManifest.from_mapping(
+        {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "built_in_tools": [],
+            "custom_tools": [],
+            "sandbox": {
+                "provider": "e2b",
+                "provider_api_key_secret": "E2B_API_KEY",
+            },
+        }
+    )
+
+    assert manifest.runtime is None or manifest.runtime.dockerfile is None
+
+
 def test_agent_manifest_round_trips_normalized_skill_fields() -> None:
     manifest = AgentManifest.from_mapping(
         {

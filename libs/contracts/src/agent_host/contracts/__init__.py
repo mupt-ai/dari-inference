@@ -47,7 +47,6 @@ from .manifest import (
     ManifestLlm,
     ManifestRuntime,
     ManifestSandbox,
-    RetryPolicy,
 )
 from .organizations import (
     BootstrapUserRequest,
@@ -217,7 +216,6 @@ __all__ = [
     "PiWorkflowKernelStepResult",
     "PiWorkflowSnapshotRef",
     "PreparedSessionExecution",
-    "RetryPolicy",
     "SessionResponseBody",
     "StorageBindingResponseBody",
     "StorageBindingSummary",

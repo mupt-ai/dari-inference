@@ -26,7 +26,7 @@ export const ManagedSkillSchema = z.object({
 	location: z.string().min(1),
 	base_dir: z.string().min(1),
 	content: z.string(),
-	disable_model_invocation: z.boolean().optional(),
+	disable_model_invocation: z.boolean().nullish(),
 });
 export type ManagedSkill = z.infer<typeof ManagedSkillSchema>;
 
