@@ -133,6 +133,7 @@ def test_session_model_tracks_last_message_summary() -> None:
     } <= set(table.c.keys())
     assert {index.name for index in table.indexes} == {
         "ix_sessions_agent_id",
+        "ix_sessions_created_by_user_id",
         "ix_sessions_last_message_id",
         "ix_sessions_organization_id",
         "ix_sessions_storage_binding_id",

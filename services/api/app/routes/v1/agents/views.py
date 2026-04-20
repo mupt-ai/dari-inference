@@ -37,6 +37,7 @@ from app.constants import PUBLIC_API_PREFIX
 from app.dependencies import (
     get_agent_publishing_service,
     get_api_key_id,
+    get_api_key_user_id,
     get_db_session,
     get_principal_id,
     get_session_service,
@@ -73,6 +74,7 @@ async def create_agent(
     session: AsyncSession = Depends(get_db_session),
     principal_id: str = Depends(get_principal_id),
     api_key_id: str = Depends(get_api_key_id),
+    user_id: str = Depends(get_api_key_user_id),
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> CreateAgentResponseBody:
     """Create an agent and its initial active version."""
@@ -88,6 +90,7 @@ async def create_agent(
             ),
             principal_id=principal_id,
             api_key_id=api_key_id,
+            user_id=user_id,
         )
     except SourceSnapshotNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -123,6 +126,7 @@ async def publish_agent_version(
     session: AsyncSession = Depends(get_db_session),
     principal_id: str = Depends(get_principal_id),
     api_key_id: str = Depends(get_api_key_id),
+    user_id: str = Depends(get_api_key_user_id),
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> PublishAgentVersionResponseBody:
     """Publish a new immutable version for an existing agent."""
@@ -138,6 +142,7 @@ async def publish_agent_version(
             ),
             principal_id=principal_id,
             api_key_id=api_key_id,
+            user_id=user_id,
         )
     except AgentNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -193,6 +198,7 @@ async def create_session(
     agent_id: str,
     payload: CreateSessionPayload | None = None,
     principal_id: str = Depends(get_principal_id),
+    user_id: str = Depends(get_api_key_user_id),
     session: AsyncSession = Depends(get_db_session),
     session_service: SessionService = Depends(get_session_service),
 ) -> SessionResponseBody:
@@ -202,6 +208,7 @@ async def create_session(
             session=session,
             agent_id=agent_id,
             principal_id=principal_id,
+            user_id=user_id,
             storage_binding_id=(
                 None if payload is None else payload.storage_binding_id
             ),

@@ -785,6 +785,16 @@ class Session(Base):
         nullable=True,
         index=True,
     )
+    created_by_user_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_sessions_created_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
     status: Mapped[str] = mapped_column(
         Text,
         nullable=False,

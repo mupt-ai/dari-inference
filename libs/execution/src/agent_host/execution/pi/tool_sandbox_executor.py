@@ -73,12 +73,16 @@ class PiToolSandboxExecutor:
         """Execute one prepared tool call and normalize the result."""
         started_at = time.monotonic()
         session_id: str | None = None
+        organization_id: str | None = None
+        user_id: str | None = None
         try:
             resolved_tool_context, prepared_execution = _resolve_tool_context(
                 tool_context=tool_context,
                 prepared=prepared,
             )
             session_id = resolved_tool_context.session_id
+            organization_id = resolved_tool_context.organization_id
+            user_id = resolved_tool_context.created_by_user_id
             runtime_environment = (
                 await self._runtime_environment_resolver.build_for_session(
                     resolved_tool_context.session_id
@@ -99,6 +103,8 @@ class PiToolSandboxExecutor:
             _emit_tool_call_event(
                 request=request,
                 session_id=session_id,
+                organization_id=organization_id,
+                user_id=user_id,
                 started_at=started_at,
                 status="success",
                 error_type=None,
@@ -112,6 +118,8 @@ class PiToolSandboxExecutor:
             _emit_tool_call_event(
                 request=request,
                 session_id=session_id,
+                organization_id=organization_id,
+                user_id=user_id,
                 started_at=started_at,
                 status="error",
                 error_type=type(exc).__name__,
@@ -816,6 +824,8 @@ def _emit_tool_call_event(
     *,
     request: PiToolExecutionRequest,
     session_id: str | None,
+    organization_id: str | None,
+    user_id: str | None,
     started_at: float,
     status: str,
     error_type: str | None,
@@ -834,6 +844,7 @@ def _emit_tool_call_event(
         properties["error_type"] = error_type
     capture_event(
         "tool.call",
-        distinct_id=session_id,
+        distinct_id=user_id or session_id,
+        organization_id=organization_id,
         properties=properties,
     )

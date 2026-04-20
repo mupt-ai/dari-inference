@@ -61,6 +61,7 @@ class SessionService:
         agent_id: str,
         *,
         principal_id: str,
+        user_id: str | None = None,
         storage_binding_id: str | None = None,
     ) -> SessionResponseBody:
         """Create a session pinned to the agent version active right now."""
@@ -87,6 +88,7 @@ class SessionService:
             storage_binding_id=(
                 None if storage_binding is None else storage_binding.id
             ),
+            created_by_user_id=user_id,
             status=SessionStatus.IDLE.value,
             last_message_id=None,
             last_message_status=None,

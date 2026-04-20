@@ -12,6 +12,8 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+ORGANIZATION_GROUP_TYPE = "organization"
+
 _client: Any | None = None
 
 
@@ -44,15 +46,26 @@ def capture(
     *,
     distinct_id: str,
     properties: dict[str, Any] | None = None,
+    organization_id: str | None = None,
 ) -> None:
-    """Emit one product-analytics event. No-op when telemetry is disabled."""
+    """Emit one product-analytics event. No-op when telemetry is disabled.
+
+    When organization_id is set, the event is grouped under the organization
+    group type so PostHog group analytics reflect org-level activity.
+    """
     if _client is None:
         return
     try:
+        merged_properties = dict(properties or {})
+        groups: dict[str, str] | None = None
+        if organization_id:
+            merged_properties["organization_id"] = organization_id
+            groups = {ORGANIZATION_GROUP_TYPE: organization_id}
         _client.capture(
             distinct_id=distinct_id,
             event=event,
-            properties=properties or {},
+            properties=merged_properties,
+            groups=groups,
         )
     except Exception:
         logger.warning(
@@ -60,6 +73,52 @@ def capture(
             extra={"event": event},
             exc_info=True,
         )
+
+
+def identify_user(
+    *,
+    user_id: str,
+    email: str | None = None,
+    display_name: str | None = None,
+    organization_id: str | None = None,
+) -> None:
+    """Set person properties (email, name) on a user in PostHog."""
+    if _client is None:
+        return
+    properties: dict[str, Any] = {}
+    if email is not None:
+        properties["email"] = email
+    if display_name is not None:
+        properties["name"] = display_name
+    try:
+        _client.identify(
+            distinct_id=user_id,
+            properties=properties or None,
+            groups=(
+                {ORGANIZATION_GROUP_TYPE: organization_id} if organization_id else None
+            ),
+        )
+    except Exception:
+        logger.warning("telemetry.identify_failed", exc_info=True)
+
+
+def group_identify(
+    *,
+    group_type: str,
+    group_key: str,
+    properties: dict[str, Any] | None = None,
+) -> None:
+    """Set properties on a PostHog group (e.g. organization)."""
+    if _client is None:
+        return
+    try:
+        _client.group_identify(
+            group_type=group_type,
+            group_key=group_key,
+            properties=properties or {},
+        )
+    except Exception:
+        logger.warning("telemetry.group_identify_failed", exc_info=True)
 
 
 def shutdown() -> None:

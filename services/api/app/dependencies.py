@@ -196,6 +196,13 @@ def get_api_key_id(
     return auth_context.api_key_id
 
 
+def get_api_key_user_id(
+    auth_context: AuthenticatedOrganizationApiKey = Depends(get_api_key_auth_context),
+) -> str:
+    """Return the user attributed to the presented org API key."""
+    return auth_context.effective_user_id
+
+
 def get_verified_user(
     token: str = Depends(require_user_bearer_token),
     verifier: SupabaseJwtVerifier = Depends(get_supabase_jwt_verifier),

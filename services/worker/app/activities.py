@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import time
 
 from sqlalchemy import select
@@ -26,7 +27,7 @@ from agent_host.contracts import (
     SessionTurnEvent,
     SessionTurnResult,
 )
-from agent_host.db import SessionSandbox
+from agent_host.db import Session as SessionRecord, SessionSandbox
 from agent_host.execution import (
     PiOpenAIResponsesExecutor,
     PiToolSandboxExecutor,
@@ -98,7 +99,8 @@ class SessionWorkflowActivities:
         )
         capture_event(
             "sandbox.provisioned",
-            distinct_id=prepared.session_id,
+            distinct_id=prepared.created_by_user_id or prepared.session_id,
+            organization_id=prepared.organization_id,
             properties={
                 "session_id": prepared.session_id,
                 "session_sandbox_id": acquisition.session_sandbox_id,
@@ -185,13 +187,15 @@ class SessionWorkflowActivities:
                 select(SessionSandbox.id).where(SessionSandbox.session_id == session_id)
             )
             session_sandbox_id = result.scalar_one_or_none()
+            attribution = await _load_session_attribution(session, session_id)
 
         if session_sandbox_id is None:
             return
         await self._session_sandbox_manager.suspend_session_sandbox(session_sandbox_id)
         capture_event(
             "sandbox.suspended",
-            distinct_id=session_id,
+            distinct_id=attribution.user_id or session_id,
+            organization_id=attribution.organization_id,
             properties={
                 "session_id": session_id,
                 "session_sandbox_id": session_sandbox_id,
@@ -211,9 +215,12 @@ class SessionWorkflowActivities:
             message_id=message_id,
             result=result,
         )
+        async with self._session_factory() as session:
+            attribution = await _load_session_attribution(session, session_id)
         capture_event(
             "session.turn_completed",
-            distinct_id=session_id,
+            distinct_id=attribution.user_id or session_id,
+            organization_id=attribution.organization_id,
             properties={
                 "session_id": session_id,
                 "message_id": message_id,
@@ -221,6 +228,30 @@ class SessionWorkflowActivities:
             },
         )
         return response
+
+
+@dataclass(frozen=True, slots=True)
+class _SessionAttribution:
+    """Owner/user attribution loaded from one session row."""
+
+    user_id: str | None
+    organization_id: str | None
+
+
+async def _load_session_attribution(
+    session: AsyncSession, session_id: str
+) -> _SessionAttribution:
+    result = await session.execute(
+        select(
+            SessionRecord.created_by_user_id,
+            SessionRecord.organization_id,
+        ).where(SessionRecord.id == session_id)
+    )
+    row = result.one_or_none()
+    if row is None:
+        return _SessionAttribution(user_id=None, organization_id=None)
+    user_id, organization_id = row
+    return _SessionAttribution(user_id=user_id, organization_id=organization_id)
 
 
 def _coerce_tool_execution_context(
@@ -237,6 +268,8 @@ def _coerce_tool_execution_context(
             attempt=_require_int(payload, "attempt"),
             version_id=_require_string(payload, "version_id"),
             session_sandbox_id=_optional_string(payload, "session_sandbox_id"),
+            organization_id=_optional_string(payload, "organization_id"),
+            created_by_user_id=_optional_string(payload, "created_by_user_id"),
         )
     raise RuntimeError("Unexpected PI tool execution context payload.")
 
@@ -337,6 +370,8 @@ def _coerce_prepared_execution(
         llm_config_json=llm_config_json if isinstance(llm_config_json, dict) else None,
         managed_skills=tuple(managed_skills),
         managed_custom_tools=tuple(managed_custom_tools),
+        organization_id=_optional_string(payload, "organization_id"),
+        created_by_user_id=_optional_string(payload, "created_by_user_id"),
     )
 
 
