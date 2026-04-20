@@ -32,14 +32,6 @@
             ]
           },
           {
-            "group": "Publishing",
-            "pages": [
-              "agents",
-              "manifest",
-              "ci-publishing"
-            ]
-          },
-          {
             "group": "Tools",
             "pages": [
               "tools/built-in",
@@ -53,8 +45,24 @@
             ]
           },
           {
+            "group": "Sandbox",
+            "pages": [
+              "sandbox/introduction",
+              "sandbox/e2b"
+            ]
+          },
+          {
+            "group": "Publishing",
+            "pages": [
+              "agents",
+              "manifest",
+              "ci-publishing"
+            ]
+          },
+          {
             "group": "Concepts",
             "pages": [
+              "concepts/bundle",
               "concepts/filesystem"
             ]
           }
