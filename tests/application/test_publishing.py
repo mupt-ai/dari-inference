@@ -307,6 +307,118 @@ async def test_create_agent_publishes_version_with_manifest_sandbox() -> None:
 
 
 @pytest.mark.asyncio
+async def test_create_agent_attributes_events_to_user_and_org(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Publish events must use the user as distinct_id and the org as the group."""
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+
+        events: list[dict] = []
+
+        def _record_event(event: str, **kwargs) -> None:
+            events.append({"event": event, **kwargs})
+
+        from agent_host.application import publishing as publishing_module
+
+        monkeypatch.setattr(publishing_module, "capture_event", _record_event)
+
+        resolver = OrganizationCredentialResolver(
+            _SessionFactoryShim(session),
+            cipher=InsecureTestCredentialCipher(),
+        )
+        service = AgentPublishingService(
+            object_store=object_store,
+            organization_credential_resolver=resolver,
+            prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
+        )
+
+        await service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=snapshot.id,
+                manifest=_build_manifest(),
+                runtime_metadata=None,
+            ),
+            principal_id=DEFAULT_ORG_ID,
+            user_id="usr_publisher",
+        )
+
+        emitted = {e["event"] for e in events}
+        assert {
+            "publish.started",
+            "publish.manifest_parsed",
+            "publish.runtime_metadata_finalized",
+            "publish.completed",
+        } <= emitted
+
+        for event in events:
+            assert event["distinct_id"] == "usr_publisher", event
+            assert event["organization_id"] == DEFAULT_ORG_ID, event
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_falls_back_to_principal_without_user_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without a user_id the emitter falls back to the org (legacy behaviour)."""
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+
+        events: list[dict] = []
+
+        def _record_event(event: str, **kwargs) -> None:
+            events.append({"event": event, **kwargs})
+
+        from agent_host.application import publishing as publishing_module
+
+        monkeypatch.setattr(publishing_module, "capture_event", _record_event)
+
+        resolver = OrganizationCredentialResolver(
+            _SessionFactoryShim(session),
+            cipher=InsecureTestCredentialCipher(),
+        )
+        service = AgentPublishingService(
+            object_store=object_store,
+            organization_credential_resolver=resolver,
+            prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
+        )
+
+        await service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=snapshot.id,
+                manifest=_build_manifest(),
+                runtime_metadata=None,
+            ),
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+        assert events
+        for event in events:
+            assert event["distinct_id"] == DEFAULT_ORG_ID
+            assert event["organization_id"] == DEFAULT_ORG_ID
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_create_agent_rejects_manifest_without_sandbox() -> None:
     with pytest.raises(ValueError):
         AgentManifest.from_object(
