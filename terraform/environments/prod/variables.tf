@@ -152,3 +152,10 @@ variable "sentry_dsn_pi_worker" {
   default     = null
   sensitive   = true
 }
+
+variable "posthog_api_key" {
+  description = "PostHog project API key for prod telemetry emission. Setting this enables emission; leave null to keep telemetry off."
+  type        = string
+  default     = null
+  sensitive   = true
+}

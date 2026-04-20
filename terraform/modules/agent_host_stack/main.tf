@@ -68,6 +68,7 @@ locals {
     && var.temporal_require_api_key
   )
   e2b_runtime_uses_api_key        = var.e2b_api_key != null
+  posthog_runtime_uses_api_key    = var.posthog_api_key != null && var.posthog_api_key != ""
   sentry_api_dsn_configured       = var.sentry_dsn_api != null
   sentry_worker_dsn_configured    = var.sentry_dsn_worker != null
   sentry_pi_worker_dsn_configured = var.sentry_dsn_pi_worker != null
@@ -435,6 +436,13 @@ resource "google_secret_manager_secret_version" "e2b_api_key" {
   secret_data = var.e2b_api_key
 }
 
+resource "google_secret_manager_secret_version" "posthog_api_key" {
+  count = local.posthog_runtime_uses_api_key ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["POSTHOG_API_KEY"].id
+  secret_data = var.posthog_api_key
+}
+
 resource "google_service_account_key" "image_puller" {
   service_account_id = google_service_account.image_puller.name
 }
@@ -669,6 +677,30 @@ resource "google_cloud_run_v2_service" "api" {
           }
         }
       }
+
+      dynamic "env" {
+        for_each = local.posthog_runtime_uses_api_key ? [google_secret_manager_secret_version.posthog_api_key[0]] : []
+
+        content {
+          name = "POSTHOG_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["POSTHOG_API_KEY"].secret_id
+              version = env.value.version
+            }
+          }
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.posthog_host == null ? [] : [var.posthog_host]
+
+        content {
+          name  = "POSTHOG_HOST"
+          value = env.value
+        }
+      }
     }
   }
 
@@ -685,6 +717,7 @@ resource "google_cloud_run_v2_service" "api" {
     google_kms_crypto_key_iam_member.api_credentials_access,
     google_service_account_iam_member.api_act_as_image_builder,
     google_secret_manager_secret_version.e2b_api_key,
+    google_secret_manager_secret_version.posthog_api_key,
     google_secret_manager_secret_version.prepared_runtime_registry_service_account_json,
     google_secret_manager_secret_version.temporal_api_key,
     google_secret_manager_secret_version.sentry_dsn_api,
@@ -967,6 +1000,30 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
           }
         }
       }
+
+      dynamic "env" {
+        for_each = local.posthog_runtime_uses_api_key ? [google_secret_manager_secret_version.posthog_api_key[0]] : []
+
+        content {
+          name = "POSTHOG_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["POSTHOG_API_KEY"].secret_id
+              version = env.value.version
+            }
+          }
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.posthog_host == null ? [] : [var.posthog_host]
+
+        content {
+          name  = "POSTHOG_HOST"
+          value = env.value
+        }
+      }
     }
   }
 
@@ -975,6 +1032,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
     google_project_iam_member.worker_cloudsql_client,
     google_kms_crypto_key_iam_member.worker_credentials_access,
     google_secret_manager_secret_version.e2b_api_key,
+    google_secret_manager_secret_version.posthog_api_key,
     google_secret_manager_secret_version.temporal_api_key,
     google_secret_manager_secret_version.sentry_dsn_worker,
     google_secret_manager_secret_iam_member.worker_database_password_access,

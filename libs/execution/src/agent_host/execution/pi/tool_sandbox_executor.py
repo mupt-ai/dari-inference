@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import time
 from pathlib import PurePosixPath
 
 from agent_host.contracts import (
@@ -14,6 +15,7 @@ from agent_host.contracts import (
     PiToolExecutionRequest,
     PreparedSessionExecution,
 )
+from agent_host.observability import capture as capture_event
 
 from ..source_bundle_paths import (
     MANAGED_SOURCE_BUNDLE_ROOT,
@@ -25,6 +27,8 @@ from .custom_tool_runners import (
 )
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..sandboxes.sessions import SessionSandboxAcquireResult, SessionSandboxManager
+
+_BUILTIN_TOOL_NAMES = frozenset({"read", "write", "edit", "bash", "grep", "find", "ls"})
 
 _CUSTOM_TOOL_RUNNERS_ROOT = (
     PurePosixPath(".dari") / "agent-resources" / "custom-tool-runners"
@@ -67,11 +71,14 @@ class PiToolSandboxExecutor:
         prepared: PreparedSessionExecution | None = None,
     ) -> PiCompletedToolCall:
         """Execute one prepared tool call and normalize the result."""
+        started_at = time.monotonic()
+        session_id: str | None = None
         try:
             resolved_tool_context, prepared_execution = _resolve_tool_context(
                 tool_context=tool_context,
                 prepared=prepared,
             )
+            session_id = resolved_tool_context.session_id
             runtime_environment = (
                 await self._runtime_environment_resolver.build_for_session(
                     resolved_tool_context.session_id
@@ -89,12 +96,26 @@ class PiToolSandboxExecutor:
                 runtime_environment=runtime_environment,
                 prepared=prepared_execution,
             )
+            _emit_tool_call_event(
+                request=request,
+                session_id=session_id,
+                started_at=started_at,
+                status="success",
+                error_type=None,
+            )
             return PiCompletedToolCall(
                 tool_call_id=request.tool_call_id,
                 result=result,
                 is_error=False,
             )
         except Exception as exc:
+            _emit_tool_call_event(
+                request=request,
+                session_id=session_id,
+                started_at=started_at,
+                status="error",
+                error_type=type(exc).__name__,
+            )
             return PiCompletedToolCall(
                 tool_call_id=request.tool_call_id,
                 result=_build_tool_error_result(str(exc)),
@@ -789,3 +810,30 @@ def _build_tool_error_result(message: str) -> dict[str, object]:
         "content": [{"type": "text", "text": message}],
         "details": {"error": message},
     }
+
+
+def _emit_tool_call_event(
+    *,
+    request: PiToolExecutionRequest,
+    session_id: str | None,
+    started_at: float,
+    status: str,
+    error_type: str | None,
+) -> None:
+    if session_id is None:
+        return
+    duration_ms = int((time.monotonic() - started_at) * 1000)
+    properties: dict[str, object] = {
+        "tool_name": request.tool_name,
+        "is_builtin": request.tool_name in _BUILTIN_TOOL_NAMES,
+        "duration_ms": duration_ms,
+        "status": status,
+        "session_id": session_id,
+    }
+    if error_type is not None:
+        properties["error_type"] = error_type
+    capture_event(
+        "tool.call",
+        distinct_id=session_id,
+        properties=properties,
+    )

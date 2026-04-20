@@ -36,6 +36,7 @@ from agent_host.domain import (
     generate_prefixed_id,
     slugify_name,
 )
+from agent_host.observability import capture as capture_event
 
 from ._utils import _normalize_utc
 from .errors import (
@@ -393,6 +394,7 @@ class OrganizationService:
             session.add(user)
             await session.flush()
         organization = await session.get(Organization, f"org_test_{suffix}")
+        is_new_org = organization is None
         if organization is None:
             organization = Organization(
                 id=f"org_test_{suffix}",
@@ -430,6 +432,15 @@ class OrganizationService:
         record.expires_at = None
         record.last_used_at = datetime.now(tz=UTC)
         await session.commit()
+        if is_new_org:
+            capture_event(
+                "api_key.provisioned",
+                distinct_id=organization.id,
+                properties={
+                    "is_test": True,
+                    "organization_id": organization.id,
+                },
+            )
         return AuthenticatedOrganizationApiKey(
             organization_id=organization.id,
             api_key_id=record.id,

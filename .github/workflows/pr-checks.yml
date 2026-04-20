@@ -129,6 +129,7 @@ jobs:
       PROD_TEMPORAL_CLOUD_ACCOUNT_ID: ${{ vars.PROD_TEMPORAL_CLOUD_ACCOUNT_ID }}
       PROD_TEMPORAL_CLOUD_API_KEY: ${{ secrets.PROD_TEMPORAL_CLOUD_API_KEY }}
       PROD_E2B_API_KEY: ${{ secrets.PROD_E2B_API_KEY }}
+      PROD_POSTHOG_API_KEY: ${{ secrets.PROD_POSTHOG_API_KEY }}
       TF_WORKING_DIR: terraform/environments/${{ matrix.environment }}
 
     steps:
@@ -153,6 +154,7 @@ jobs:
             echo "TEMPORAL_CLOUD_API_KEY=${PROD_TEMPORAL_CLOUD_API_KEY}" >> "$GITHUB_ENV"
             echo "TF_VAR_e2b_api_key=${PROD_E2B_API_KEY}" >> "$GITHUB_ENV"
             echo "TF_VAR_temporal_api_key=${PROD_TEMPORAL_CLOUD_API_KEY}" >> "$GITHUB_ENV"
+            echo "TF_VAR_posthog_api_key=${PROD_POSTHOG_API_KEY}" >> "$GITHUB_ENV"
           fi
 
       - name: Set up Terraform

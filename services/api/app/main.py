@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from agent_host.observability import init_sentry
+from agent_host.observability import init_posthog, init_sentry
 
 from app.constants import PUBLIC_API_PREFIX
 from app.errors import install_exception_handlers
@@ -29,6 +29,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         release=resolved_settings.sentry_release,
         service="api",
         traces_sample_rate=resolved_settings.sentry_traces_sample_rate,
+    )
+    init_posthog(
+        api_key=resolved_settings.posthog_api_key,
+        host=resolved_settings.posthog_host,
     )
     configure_logging(resolved_settings)
 

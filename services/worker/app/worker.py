@@ -9,7 +9,7 @@ from temporalio.worker import Worker
 from agent_host.execution import (
     connect_temporal_client,
 )
-from agent_host.observability import init_sentry
+from agent_host.observability import init_posthog, init_sentry, shutdown_posthog
 
 from app.bootstrap import build_worker_dependencies
 from app.health import start_health_server
@@ -32,6 +32,10 @@ async def main(settings: Settings | None = None) -> None:
     )
     logging.basicConfig(level=resolved_settings.log_level)
     start_health_server(resolved_settings.health_port)
+    init_posthog(
+        api_key=resolved_settings.posthog_api_key,
+        host=resolved_settings.posthog_host,
+    )
 
     logger.info(
         "session_worker.startup",
@@ -83,4 +87,5 @@ async def main(settings: Settings | None = None) -> None:
     try:
         await worker.run()
     finally:
+        shutdown_posthog()
         await dependencies.engine.dispose()

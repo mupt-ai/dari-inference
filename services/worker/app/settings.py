@@ -102,6 +102,14 @@ class Settings(BaseSettings):
         default=0.1,
         validation_alias="SENTRY_TRACES_SAMPLE_RATE",
     )
+    posthog_api_key: str | None = Field(
+        default=None,
+        validation_alias="POSTHOG_API_KEY",
+    )
+    posthog_host: str = Field(
+        default="https://us.i.posthog.com",
+        validation_alias="POSTHOG_HOST",
+    )
 
     @field_validator("log_level", mode="before")
     @classmethod

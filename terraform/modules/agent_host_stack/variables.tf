@@ -133,6 +133,19 @@ variable "e2b_api_key" {
   sensitive   = true
 }
 
+variable "posthog_api_key" {
+  description = "PostHog project API key made available to the API and session worker for product-analytics emission. Setting this enables emission; leave null to keep telemetry off."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "posthog_host" {
+  description = "Optional PostHog host override (defaults to https://us.i.posthog.com when null)."
+  type        = string
+  default     = null
+}
+
 variable "temporal_require_api_key" {
   description = "Whether runtime services should wait for a Temporal API key before enabling Temporal."
   type        = bool

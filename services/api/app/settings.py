@@ -200,6 +200,14 @@ class Settings(BaseSettings):
         default=90_000,
         validation_alias="SESSION_WORKFLOW_RUN_TIMEOUT_SECONDS",
     )
+    posthog_api_key: str | None = Field(
+        default=None,
+        validation_alias="POSTHOG_API_KEY",
+    )
+    posthog_host: str = Field(
+        default="https://us.i.posthog.com",
+        validation_alias="POSTHOG_HOST",
+    )
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod
