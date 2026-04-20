@@ -205,14 +205,34 @@ async def lookup_agent_for_principal(
     *,
     agent_id: str,
     principal_id: str,
+    include_deleted: bool = False,
 ) -> AccessLookup[Agent]:
     """Load an agent and report whether it exists but is inaccessible."""
     agent = await get_agent(session, agent_id=agent_id)
     if agent is None:
         return AccessLookup(exists=False, record=None)
+    if not include_deleted and agent.deleted_at is not None:
+        return AccessLookup(exists=False, record=None)
     if agent.organization_id != principal_id:
         return AccessLookup(exists=True, record=None)
     return AccessLookup(exists=True, record=agent)
+
+
+async def list_agents_for_organization(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+) -> list[Agent]:
+    """List non-deleted agents owned by an organization."""
+    result = await session.execute(
+        select(Agent)
+        .where(
+            Agent.organization_id == organization_id,
+            Agent.deleted_at.is_(None),
+        )
+        .order_by(Agent.created_at.asc(), Agent.id.asc())
+    )
+    return list(result.scalars())
 
 
 async def lookup_session_for_principal(

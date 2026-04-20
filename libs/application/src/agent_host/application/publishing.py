@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
+from datetime import UTC, datetime
 import logging
 from typing import Any, Protocol
 
@@ -21,6 +22,7 @@ from agent_host.db import (
     SourceSnapshot,
     Version,
     get_version,
+    list_agents_for_organization,
     lookup_agent_for_principal,
     lookup_source_snapshot_for_principal,
 )
@@ -40,6 +42,7 @@ from agent_host.execution.storage.object_store import (
 )
 from agent_host.observability import capture as capture_event
 
+from ._utils import _normalize_utc
 from .bundle_inspection import LoadedBundle, load_bundle_details_from_archive_bytes
 from .errors import (
     AgentAccessError,
@@ -54,6 +57,17 @@ from .errors import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class AgentSummary:
+    """Agent fields returned by list and delete endpoints."""
+
+    id: str
+    name: str
+    active_version_id: str | None
+    created_at: datetime
+    deleted_at: datetime | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -391,6 +405,45 @@ class AgentPublishingService:
             version_id=version.id,
         )
 
+    async def list_agents(
+        self,
+        session: AsyncSession,
+        *,
+        principal_id: str,
+    ) -> list[AgentSummary]:
+        """List non-deleted agents owned by the caller's organization."""
+        agents = await list_agents_for_organization(
+            session,
+            organization_id=principal_id,
+        )
+        return [_build_agent_summary(agent) for agent in agents]
+
+    async def delete_agent(
+        self,
+        session: AsyncSession,
+        *,
+        agent_id: str,
+        principal_id: str,
+    ) -> AgentSummary:
+        """Soft-delete one agent owned by the caller. Idempotent."""
+        lookup = await lookup_agent_for_principal(
+            session,
+            agent_id=agent_id,
+            principal_id=principal_id,
+            include_deleted=True,
+        )
+        if lookup.record is None:
+            if not lookup.exists:
+                raise AgentNotFoundError(f"Unknown agent {agent_id!r}.")
+            raise AgentAccessError(
+                f"Organization {principal_id!r} cannot delete agent {agent_id!r}."
+            )
+        agent = lookup.record
+        if agent.deleted_at is None:
+            agent.deleted_at = datetime.now(tz=UTC)
+            await session.commit()
+        return _build_agent_summary(agent)
+
     async def ensure_can_publish_agent(
         self,
         session: AsyncSession,
@@ -622,6 +675,16 @@ class AgentPublishingService:
             "ci_run_url": snapshot.ci_run_url,
             "metadata": snapshot.metadata_json,
         }
+
+
+def _build_agent_summary(agent: Agent) -> AgentSummary:
+    return AgentSummary(
+        id=agent.id,
+        name=agent.name,
+        active_version_id=agent.active_version_id,
+        created_at=_normalize_utc(agent.created_at),
+        deleted_at=_normalize_utc(agent.deleted_at),
+    )
 
 
 def _manifest_properties(

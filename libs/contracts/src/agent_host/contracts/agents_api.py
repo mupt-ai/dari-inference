@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -44,3 +45,19 @@ class PublishAgentVersionResponseBody(BaseModel):
     agent_id: str
     version_id: str
     agent_url: str
+
+
+class AgentResponseBody(BaseModel):
+    """Agent summary returned by list and delete endpoints."""
+
+    id: str
+    name: str
+    active_version_id: str | None
+    created_at: datetime
+    deleted_at: datetime | None
+
+
+class AgentsResponseBody(BaseModel):
+    """List of agents owned by the caller's organization."""
+
+    agents: list[AgentResponseBody]

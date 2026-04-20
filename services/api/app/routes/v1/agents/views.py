@@ -9,6 +9,7 @@ from agent_host.application import (
     AgentAccessError,
     AgentNotFoundError,
     AgentPublishingService,
+    AgentSummary,
     ManifestValidationError,
     PreparedRuntimeBuildError,
     PreparedRuntimeBuildPlatformError,
@@ -21,6 +22,8 @@ from agent_host.application import (
     StorageBindingValidationError,
 )
 from agent_host.contracts import (
+    AgentResponseBody,
+    AgentsResponseBody,
     CreateAgentPayload,
     CreateAgentRequest,
     CreateAgentResponseBody,
@@ -41,6 +44,22 @@ from app.dependencies import (
 from app.routes.v1.agents.translation import build_agent_manifest, resolve_agent_name
 
 router = APIRouter(prefix="/agents", tags=["agents"])
+
+
+@router.get("", response_model=AgentsResponseBody)
+async def list_agents(
+    session: AsyncSession = Depends(get_db_session),
+    principal_id: str = Depends(get_principal_id),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> AgentsResponseBody:
+    """List non-deleted agents owned by the caller's organization."""
+    summaries = await publishing_service.list_agents(
+        session,
+        principal_id=principal_id,
+    )
+    return AgentsResponseBody(
+        agents=[_build_agent_response(summary) for summary in summaries]
+    )
 
 
 @router.post(
@@ -144,6 +163,27 @@ async def publish_agent_version(
     )
 
 
+@router.delete("/{agent_id}", response_model=AgentResponseBody)
+async def delete_agent(
+    agent_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    principal_id: str = Depends(get_principal_id),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> AgentResponseBody:
+    """Soft-delete one agent owned by the caller. Idempotent."""
+    try:
+        deleted = await publishing_service.delete_agent(
+            session,
+            agent_id=agent_id,
+            principal_id=principal_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return _build_agent_response(deleted)
+
+
 @router.post(
     "/{agent_id}/sessions",
     response_model=SessionResponseBody,
@@ -184,3 +224,13 @@ def _build_agent_url(request: Request, agent_id: str) -> str:
     configured_base_url = request.app.state.settings.public_api_base_url
     base_url = configured_base_url or str(request.base_url).rstrip("/")
     return f"{base_url}{PUBLIC_API_PREFIX}/agents/{agent_id}"
+
+
+def _build_agent_response(summary: AgentSummary) -> AgentResponseBody:
+    return AgentResponseBody(
+        id=summary.id,
+        name=summary.name,
+        active_version_id=summary.active_version_id,
+        created_at=summary.created_at,
+        deleted_at=summary.deleted_at,
+    )

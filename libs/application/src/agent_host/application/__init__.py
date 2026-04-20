@@ -38,7 +38,7 @@ from .files import FileService
 from .inline_publishing import InlineAgentPublishingService
 from .messages import MessageEventSpec, MessageProcessingResult, MessageService
 from .organizations import AuthenticatedOrganizationApiKey, OrganizationService
-from .publishing import AgentPublishingService
+from .publishing import AgentPublishingService, AgentSummary
 from .session_execution import SessionExecutionService
 from .session_workflow import (
     SESSION_WORKFLOW_NAME,
@@ -57,6 +57,7 @@ __all__ = [
     "AgentAccessError",
     "AgentNotFoundError",
     "AgentPublishingService",
+    "AgentSummary",
     "FileAccessError",
     "FileService",
     "FileNotFoundError",

@@ -80,8 +80,10 @@
           {
             "group": "Agents",
             "pages": [
+              "api-reference/endpoint/list-agents",
               "api-reference/endpoint/create-agent",
-              "api-reference/endpoint/publish-agent-version"
+              "api-reference/endpoint/publish-agent-version",
+              "api-reference/endpoint/delete-agent"
             ]
           },
           {
