@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from agent_host.observability import posthog as posthog_module
+from agent_host.observability import reset_identity_cache
 
 from tests.helpers import (
     build_archive_bytes,
@@ -104,6 +105,81 @@ def test_bootstrap_identifies_user_and_org_in_posthog() -> None:
     assert len(login_events) == 1
     assert login_events[0]["distinct_id"] == user_id
     assert login_events[0]["groups"] == {"organization": org_id}
+
+
+def test_api_key_request_identifies_user_and_org_in_posthog() -> None:
+    archive_bytes = build_archive_bytes()
+    recorder = _RecordingPosthogClient()
+    original_client = posthog_module._client
+    posthog_module._client = recorder
+    reset_identity_cache()
+    try:
+        with build_test_client() as client:
+            user_token = install_test_supabase_user(
+                client.app,
+                token="header.owner.payload",
+                subject="sup_owner_123",
+                email="owner@example.test",
+                display_name="Owner",
+            )
+            bootstrap = client.post(
+                "/v1/me/bootstrap",
+                headers=_auth_headers(user_token),
+            )
+            organization_id = bootstrap.json()["organizations"][0]["id"]
+            user_id = bootstrap.json()["user_id"]
+            manual = client.post(
+                f"/v1/organizations/{organization_id}/api-keys",
+                headers=_auth_headers(user_token),
+                json={"label": "CI"},
+            )
+            api_key = manual.json()["api_key"]
+
+            recorder.identifies.clear()
+            recorder.group_identifies.clear()
+            reset_identity_cache()
+
+            first = client.post(
+                "/v1/source-snapshots",
+                headers=_auth_headers(api_key),
+                json=build_reserve_payload(archive_bytes),
+            )
+            second = client.post(
+                "/v1/source-snapshots",
+                headers=_auth_headers(api_key),
+                json=build_reserve_payload(archive_bytes),
+            )
+    finally:
+        posthog_module._client = original_client
+        reset_identity_cache()
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+
+    assert any(
+        call["distinct_id"] == user_id
+        and call.get("properties", {}).get("email") == "owner@example.test"
+        and call.get("properties", {}).get("name") == "Owner"
+        for call in recorder.identifies
+    ), recorder.identifies
+    assert any(
+        call["group_type"] == "organization"
+        and call["group_key"] == organization_id
+        and call["properties"].get("name")
+        and call["properties"].get("slug")
+        for call in recorder.group_identifies
+    ), recorder.group_identifies
+
+    user_identifies_for_this_user = [
+        call for call in recorder.identifies if call["distinct_id"] == user_id
+    ]
+    org_identifies_for_this_org = [
+        call
+        for call in recorder.group_identifies
+        if call["group_key"] == organization_id
+    ]
+    assert len(user_identifies_for_this_user) == 1, user_identifies_for_this_user
+    assert len(org_identifies_for_this_org) == 1, org_identifies_for_this_org
 
 
 def test_manual_and_managed_api_keys_follow_auth_split() -> None:
