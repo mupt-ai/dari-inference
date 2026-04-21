@@ -255,7 +255,6 @@ async def test_processing_persists_ordered_session_and_message_events() -> None:
     )
     message_snapshot = await service.get_message_event_snapshot(
         session,
-        session_id="sess_123",
         message_id=response.id,
         principal_id="org_123",
     )
@@ -342,7 +341,6 @@ async def test_append_processing_events_persists_non_terminal_events() -> None:
 
     message_snapshot = await service.get_message_event_snapshot(
         session,
-        session_id="sess_123",
         message_id=message_id,
         principal_id="org_123",
     )
