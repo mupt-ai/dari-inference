@@ -137,7 +137,6 @@ def test_create_agent_persists_ready_source_snapshot_and_active_version() -> Non
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -182,7 +181,6 @@ def test_create_agent_uses_configured_public_api_base_url_for_agent_url() -> Non
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -208,7 +206,6 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": initial_source_snapshot_id,
                 "runtime_metadata": {"language": "typescript"},
             },
@@ -225,7 +222,6 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "source_snapshot_id": next_source_snapshot_id,
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
             },
         )
 
@@ -290,7 +286,6 @@ def test_create_agent_rejects_pending_source_snapshot() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -322,46 +317,13 @@ def test_create_agent_rejects_invalid_manifest_env_key() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(
-                    sandbox=_MANIFEST_SANDBOX,
-                    env={"app_env": "test"},
-                ),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
 
         assert response.status_code == 400
-        assert response.json()["detail"] == (
-            "Manifest env key 'app_env' must match ^[A-Z_][A-Z0-9_]*$."
-        )
-
-
-def test_create_agent_rejects_manifest_prompt_field() -> None:
-    app = build_test_app()
-    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
-
-    with TestClient(app) as client:
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        response = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "name": "support-agent",
-                "manifest": {
-                    **build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
-                    "prompt": "prompts/system.md",
-                },
-                "source_snapshot_id": source_snapshot_id,
-            },
-        )
-
-        assert response.status_code == 400
-        assert response.json()["detail"] == (
-            "Manifest manifest contains unsupported fields: 'prompt'."
-        )
+        assert "env.app_env" in response.json()["detail"]
+        assert "^[A-Z_][A-Z0-9_]*$" in response.json()["detail"]
 
 
 def test_create_agent_rejects_llm_api_key_secret_in_secrets() -> None:
@@ -386,23 +348,13 @@ def test_create_agent_rejects_llm_api_key_secret_in_secrets() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(
-                    sandbox=_MANIFEST_SANDBOX,
-                    llm={
-                        "model": "gpt-4.1-mini",
-                        "base_url": "https://openai-compatible.example/v1",
-                        "api_key_secret": "COMPAT_API_KEY",
-                    },
-                    secrets=["COMPAT_API_KEY"],
-                ),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
 
         assert response.status_code == 400
-        assert response.json()["detail"] == (
-            "Manifest llm.api_key_secret must not also appear in secrets."
-        )
+        assert "llm.api_key_secret" in response.json()["detail"]
+        assert "secrets" in response.json()["detail"]
 
 
 def test_create_agent_rejects_llm_when_env_sets_openai_api_key() -> None:
@@ -427,23 +379,12 @@ def test_create_agent_rejects_llm_when_env_sets_openai_api_key() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(
-                    sandbox=_MANIFEST_SANDBOX,
-                    llm={
-                        "model": "gpt-4.1-mini",
-                        "base_url": "https://openai-compatible.example/v1",
-                        "api_key_secret": "COMPAT_API_KEY",
-                    },
-                    env={"OPENAI_API_KEY": "inline-value"},
-                ),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
 
         assert response.status_code == 400
-        assert response.json()["detail"] == (
-            "Manifest env must not set 'OPENAI_API_KEY' when llm is configured."
-        )
+        assert "OPENAI_API_KEY" in response.json()["detail"]
 
 
 def test_create_pi_agent_returns_422_when_prepared_runtime_build_fails() -> None:
@@ -476,9 +417,6 @@ def test_create_pi_agent_returns_422_when_prepared_runtime_build_fails() -> None
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(
-                    harness="pi", sandbox=_MANIFEST_SANDBOX
-                ),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -519,9 +457,6 @@ def test_create_pi_agent_returns_503_when_prepared_runtime_builder_is_unavailabl
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(
-                    harness="pi", sandbox=_MANIFEST_SANDBOX
-                ),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -544,13 +479,13 @@ def test_create_agent_rejects_non_pi_manifest() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(harness="other-sdk"),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
 
     assert response.status_code == 400
-    assert response.json()["detail"] == "Manifest harness must be one of 'pi'."
+    assert "harness" in response.json()["detail"]
+    assert "'pi'" in response.json()["detail"]
 
 
 def test_publish_unknown_agent_does_not_create_version() -> None:
@@ -567,7 +502,6 @@ def test_publish_unknown_agent_does_not_create_version() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "source_snapshot_id": source_snapshot_id,
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
             },
         )
 
@@ -584,7 +518,11 @@ def test_publish_unknown_agent_does_not_create_version() -> None:
 def test_publish_version_rejects_invalid_manifest_secret_name() -> None:
     app = build_test_app()
     archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
-    next_archive = build_archive_bytes(sandbox=_MANIFEST_SANDBOX, suffix=b"// v2\n")
+    next_archive = build_archive_bytes(
+        sandbox=_MANIFEST_SANDBOX,
+        secrets=["openai_api_key"],
+        suffix=b"// v2\n",
+    )
 
     with TestClient(app) as client:
         ensure_test_manifest_sandbox_credential(client.app)
@@ -597,7 +535,6 @@ def test_publish_version_rejects_invalid_manifest_secret_name() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -613,17 +550,12 @@ def test_publish_version_rejects_invalid_manifest_secret_name() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "source_snapshot_id": next_source_snapshot_id,
-                "manifest": build_manifest_payload(
-                    sandbox=_MANIFEST_SANDBOX,
-                    secrets=["openai_api_key"],
-                ),
             },
         )
 
     assert response.status_code == 400
-    assert response.json()["detail"] == (
-        "Manifest secret name 'openai_api_key' must match ^[A-Z_][A-Z0-9_]*$."
-    )
+    assert "secrets" in response.json()["detail"]
+    assert "^[A-Z_][A-Z0-9_]*$" in response.json()["detail"]
 
 
 def test_inline_source_payload_is_rejected() -> None:
@@ -636,7 +568,6 @@ def test_inline_source_payload_is_rejected() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(),
                 "source": {
                     "format": "tar.gz",
                     "sha256": hashlib.sha256(archive_bytes).hexdigest(),
@@ -715,7 +646,6 @@ def test_create_session_pins_version_active_at_creation_time() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": initial_source_snapshot_id,
             },
         )
@@ -736,7 +666,6 @@ def test_create_session_pins_version_active_at_creation_time() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "source_snapshot_id": next_source_snapshot_id,
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
             },
         )
         assert published.status_code == 201
@@ -790,7 +719,6 @@ def test_create_session_returns_403_for_non_owner() -> None:
             headers={"Authorization": "Bearer owner-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -832,7 +760,6 @@ def _create_agent_for_api_key(
         "/v1/agents",
         headers={"Authorization": f"Bearer {api_key}"},
         json={
-            "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
             "source_snapshot_id": source_snapshot_id,
         },
     )
@@ -990,7 +917,6 @@ def test_publish_version_on_deleted_agent_returns_404() -> None:
             headers={"Authorization": "Bearer owner-key"},
             json={
                 "source_snapshot_id": next_snapshot_id,
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
             },
         )
 

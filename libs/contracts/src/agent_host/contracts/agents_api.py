@@ -14,7 +14,6 @@ class CreateAgentPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = None
-    manifest: dict[str, Any]
     source_snapshot_id: str = Field(min_length=1)
     runtime_metadata: dict[str, Any] | None = None
 
@@ -24,7 +23,6 @@ class PublishAgentVersionPayload(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    manifest: dict[str, Any]
     source_snapshot_id: str = Field(min_length=1)
     runtime_metadata: dict[str, Any] | None = None
 

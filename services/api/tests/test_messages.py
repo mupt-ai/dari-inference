@@ -7,7 +7,6 @@ from unittest.mock import AsyncMock
 from app.temporal import DisabledTemporalClient
 from tests.helpers import (
     build_archive_bytes,
-    build_manifest_payload,
     build_test_client,
     create_ready_source_snapshot,
     ensure_test_manifest_sandbox_credential,
@@ -52,9 +51,6 @@ def _create_session(
         headers={"Authorization": f"Bearer {api_key}"},
         json={
             "name": "support-agent",
-            "manifest": build_manifest_payload(
-                harness=harness, sandbox=_MANIFEST_SANDBOX
-            ),
             "source_snapshot_id": source_snapshot_id,
         },
     )

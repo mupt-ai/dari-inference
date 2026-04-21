@@ -125,6 +125,7 @@ from .source_snapshots_api import (
     CreateSourceSnapshotPayload,
     CreateSourceSnapshotResponseBody,
     FinalizeSourceSnapshotResponseBody,
+    SourceSnapshotManifestResponseBody,
 )
 
 __all__ = [
@@ -231,5 +232,6 @@ __all__ = [
     "SessionWorkflowInput",
     "SessionWorkflowState",
     "SessionWorkflowWakeSignal",
+    "SourceSnapshotManifestResponseBody",
     "TextMessagePart",
 ]

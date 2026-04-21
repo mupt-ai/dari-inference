@@ -278,7 +278,6 @@ async def test_create_agent_publishes_version_with_manifest_sandbox() -> None:
             CreateAgentRequest(
                 name="support-agent",
                 source_snapshot_id=snapshot.id,
-                manifest=_build_manifest(),
                 runtime_metadata=None,
             ),
             principal_id=DEFAULT_ORG_ID,
@@ -343,7 +342,6 @@ async def test_create_agent_attributes_events_to_user_and_org(
             CreateAgentRequest(
                 name="support-agent",
                 source_snapshot_id=snapshot.id,
-                manifest=_build_manifest(),
                 runtime_metadata=None,
             ),
             principal_id=DEFAULT_ORG_ID,
@@ -403,7 +401,6 @@ async def test_create_agent_falls_back_to_principal_without_user_id(
             CreateAgentRequest(
                 name="support-agent",
                 source_snapshot_id=snapshot.id,
-                manifest=_build_manifest(),
                 runtime_metadata=None,
             ),
             principal_id=DEFAULT_ORG_ID,
@@ -457,7 +454,6 @@ async def test_publish_agent_version_with_manifest_sandbox() -> None:
             CreateAgentRequest(
                 name="support-agent",
                 source_snapshot_id=snapshot.id,
-                manifest=_build_manifest(),
             ),
             principal_id=DEFAULT_ORG_ID,
         )
@@ -475,7 +471,6 @@ async def test_publish_agent_version_with_manifest_sandbox() -> None:
             PublishAgentVersionRequest(
                 agent_id=created.agent_id,
                 source_snapshot_id=second_snapshot.id,
-                manifest=_build_manifest(),
             ),
             principal_id=DEFAULT_ORG_ID,
         )
@@ -545,7 +540,6 @@ async def test_create_agent_surfaces_prepared_runtime_failure() -> None:
                 CreateAgentRequest(
                     name="support-agent",
                     source_snapshot_id=snapshot.id,
-                    manifest=_build_manifest(),
                 ),
                 principal_id=DEFAULT_ORG_ID,
             )
@@ -580,7 +574,6 @@ async def test_create_agent_surfaces_prepared_runtime_platform_failure() -> None
                 CreateAgentRequest(
                     name="support-agent",
                     source_snapshot_id=snapshot.id,
-                    manifest=_build_manifest(),
                 ),
                 principal_id=DEFAULT_ORG_ID,
             )
@@ -691,58 +684,11 @@ async def test_create_agent_only_requests_managed_tool_runtimes_for_main_tools()
             organization_credential_resolver=resolver,
             prepared_runtime_builder=builder,
         )
-        manifest = AgentManifest.from_object(
-            {
-                "name": "support-agent",
-                "harness": "pi",
-                "instructions": {"system": "prompts/system.md"},
-                "runtime": {"dockerfile": "Dockerfile"},
-                "sandbox": {
-                    "provider": "e2b",
-                    "provider_api_key_secret": "E2B_API_KEY",
-                },
-                "built_in_tools": [],
-                "custom_tools": [
-                    {
-                        "name": "local_only",
-                        "source_name": "local_only",
-                        "source_path": "tools/local_only",
-                        "description": "Client-side tool.",
-                        "input_schema": "tools/local_only/input.schema.json",
-                        "runtime": "typescript",
-                        "handler": "tools/local_only/handler.ts:main",
-                        "execution_mode": "client",
-                    },
-                    {
-                        "name": "py_lookup",
-                        "source_name": "py_lookup",
-                        "source_path": "tools/py_lookup",
-                        "description": "Python lookup tool.",
-                        "input_schema": "tools/py_lookup/input.schema.json",
-                        "runtime": "python",
-                        "handler": "tools/py_lookup/handler.py:main",
-                        "execution_mode": "main",
-                    },
-                    {
-                        "name": "repo_search",
-                        "source_name": "repo_search",
-                        "source_path": "tools/repo_search",
-                        "description": "Search the checked-out repository.",
-                        "input_schema": "tools/repo_search/input.schema.json",
-                        "runtime": "typescript",
-                        "handler": "tools/repo_search/handler.ts:main",
-                        "execution_mode": "main",
-                    },
-                ],
-            }
-        )
-
         await service.create_agent(
             session,
             CreateAgentRequest(
                 name="support-agent",
                 source_snapshot_id=snapshot.id,
-                manifest=manifest,
             ),
             principal_id=DEFAULT_ORG_ID,
         )
@@ -755,7 +701,9 @@ async def test_create_agent_only_requests_managed_tool_runtimes_for_main_tools()
 
 
 @pytest.mark.asyncio
-async def test_create_agent_rejects_mismatched_manifest() -> None:
+async def test_create_agent_rejects_name_override_that_conflicts_with_manifest() -> (
+    None
+):
     session, engine, object_store = await build_session()
     try:
         archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
@@ -774,27 +722,12 @@ async def test_create_agent_rejects_mismatched_manifest() -> None:
             prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
         )
 
-        bogus_manifest = AgentManifest.from_object(
-            {
-                "name": "other-agent",
-                "harness": "pi",
-                "instructions": {"system": "prompts/system.md"},
-                "runtime": {"dockerfile": "Dockerfile"},
-                "sandbox": {
-                    "provider": "e2b",
-                    "provider_api_key_secret": "E2B_API_KEY",
-                },
-                "built_in_tools": [],
-                "custom_tools": [],
-            }
-        )
         with pytest.raises(ManifestValidationError):
             await service.create_agent(
                 session,
                 CreateAgentRequest(
                     name="other-agent",
                     source_snapshot_id=snapshot.id,
-                    manifest=bogus_manifest,
                 ),
                 principal_id=DEFAULT_ORG_ID,
             )
@@ -829,7 +762,6 @@ async def test_inline_publishing_creates_agent_from_manifest_sandbox_bundle() ->
         result = await inline_service.create_agent(
             CreateInlineAgentRequest(
                 name="support-agent",
-                manifest=_build_manifest(),
                 source=InlineSourceBundle(
                     archive_bytes=archive_bytes,
                     archive_sha256=hashlib.sha256(archive_bytes).hexdigest(),
@@ -844,7 +776,6 @@ async def test_inline_publishing_creates_agent_from_manifest_sandbox_bundle() ->
         published = await inline_service.publish_agent_version(
             PublishInlineAgentVersionRequest(
                 agent_id=result.agent_id,
-                manifest=_build_manifest(),
                 source=InlineSourceBundle(
                     archive_bytes=second,
                     archive_sha256=hashlib.sha256(second).hexdigest(),

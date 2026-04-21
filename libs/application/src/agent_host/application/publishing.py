@@ -118,24 +118,23 @@ class AgentPublishingService:
             properties={
                 "is_new_agent": True,
                 "source_snapshot_id": request.source_snapshot_id,
-                "harness": request.manifest.harness,
             },
         )
         try:
             snapshot = await self._require_ready_snapshot(
                 session, request.source_snapshot_id, principal_id=principal_id
             )
-            validated_bundle = await self._validate_manifest_against_snapshot(
-                snapshot, request.manifest
-            )
+            validated_bundle = await self._load_snapshot_bundle(snapshot)
             bundle = validated_bundle.bundle
-            self._validate_manifest_sandbox(request.manifest)
+            manifest = bundle.manifest
+            agent_name = _resolve_agent_name(request.name, manifest)
+            self._validate_manifest_sandbox(manifest)
             capture_event(
                 "publish.manifest_parsed",
                 distinct_id=event_user_id,
                 organization_id=principal_id,
                 properties=_manifest_properties(
-                    manifest=request.manifest,
+                    manifest=manifest,
                     is_new_agent=True,
                 ),
             )
@@ -156,30 +155,28 @@ class AgentPublishingService:
         snapshot_id = snapshot.id
         snapshot_object_key = snapshot.object_key
         source_metadata = self._build_source_metadata(snapshot)
-        manifest_json = request.manifest.to_dict()
+        manifest_json = manifest.to_dict()
         await session.rollback()
         prepared_runtime: PreparedRuntimeBuildResult | None = None
         try:
             provider_api_key = await self._resolve_manifest_sandbox_api_key(
                 principal_id=principal_id,
-                manifest=request.manifest,
+                manifest=manifest,
                 touch_last_used=True,
             )
             prepared_runtime = await self._build_prepared_runtime(
                 PreparedRuntimeBuildRequest(
                     version_id=version_id,
                     source_archive_bytes=validated_bundle.archive_bytes,
-                    dockerfile_path=_manifest_dockerfile(request.manifest),
-                    provider=request.manifest.sandbox.provider,
+                    dockerfile_path=_manifest_dockerfile(manifest),
+                    provider=manifest.sandbox.provider,
                     provider_api_key=provider_api_key,
-                    managed_tool_runtimes=_collect_managed_tool_runtimes(
-                        request.manifest
-                    ),
+                    managed_tool_runtimes=_collect_managed_tool_runtimes(manifest),
                 )
             )
             runtime_metadata = _finalize_runtime_metadata(
                 request.runtime_metadata,
-                manifest=request.manifest,
+                manifest=manifest,
                 system_prompt=bundle.system_prompt,
                 prepared_runtime=prepared_runtime,
             )
@@ -189,13 +186,13 @@ class AgentPublishingService:
                 organization_id=principal_id,
                 properties={
                     "is_new_agent": True,
-                    "sandbox_provider": request.manifest.sandbox.provider,
+                    "sandbox_provider": manifest.sandbox.provider,
                 },
             )
 
             agent = Agent(
                 id=agent_id,
-                name=request.name,
+                name=agent_name,
                 organization_id=principal_id,
             )
             version = Version(
@@ -217,7 +214,7 @@ class AgentPublishingService:
             await self._cleanup_failed_prepared_runtime(
                 principal_id=principal_id,
                 version_id=version_id,
-                manifest=request.manifest,
+                manifest=manifest,
                 prepared_runtime=prepared_runtime,
             )
             capture_event(
@@ -271,7 +268,6 @@ class AgentPublishingService:
                 "is_new_agent": False,
                 "agent_id": request.agent_id,
                 "source_snapshot_id": request.source_snapshot_id,
-                "harness": request.manifest.harness,
             },
         )
         try:
@@ -284,10 +280,9 @@ class AgentPublishingService:
             snapshot = await self._require_ready_snapshot(
                 session, request.source_snapshot_id, principal_id=principal_id
             )
-            validated_bundle = await self._validate_manifest_against_snapshot(
-                snapshot, request.manifest
-            )
+            validated_bundle = await self._load_snapshot_bundle(snapshot)
             bundle = validated_bundle.bundle
+            manifest = bundle.manifest
             _, prior_runtime_metadata = await self._get_active_version_data(
                 session, agent
             )
@@ -296,13 +291,13 @@ class AgentPublishingService:
                 if request.runtime_metadata is not None
                 else prior_runtime_metadata
             )
-            self._validate_manifest_sandbox(request.manifest)
+            self._validate_manifest_sandbox(manifest)
             capture_event(
                 "publish.manifest_parsed",
                 distinct_id=event_user_id,
                 organization_id=principal_id,
                 properties=_manifest_properties(
-                    manifest=request.manifest,
+                    manifest=manifest,
                     is_new_agent=False,
                     agent_id=request.agent_id,
                 ),
@@ -325,30 +320,28 @@ class AgentPublishingService:
         snapshot_id = snapshot.id
         snapshot_object_key = snapshot.object_key
         source_metadata = self._build_source_metadata(snapshot)
-        manifest_json = request.manifest.to_dict()
+        manifest_json = manifest.to_dict()
         await session.rollback()
         prepared_runtime: PreparedRuntimeBuildResult | None = None
         try:
             provider_api_key = await self._resolve_manifest_sandbox_api_key(
                 principal_id=principal_id,
-                manifest=request.manifest,
+                manifest=manifest,
                 touch_last_used=True,
             )
             prepared_runtime = await self._build_prepared_runtime(
                 PreparedRuntimeBuildRequest(
                     version_id=version_id,
                     source_archive_bytes=validated_bundle.archive_bytes,
-                    dockerfile_path=_manifest_dockerfile(request.manifest),
-                    provider=request.manifest.sandbox.provider,
+                    dockerfile_path=_manifest_dockerfile(manifest),
+                    provider=manifest.sandbox.provider,
                     provider_api_key=provider_api_key,
-                    managed_tool_runtimes=_collect_managed_tool_runtimes(
-                        request.manifest
-                    ),
+                    managed_tool_runtimes=_collect_managed_tool_runtimes(manifest),
                 )
             )
             runtime_metadata = _finalize_runtime_metadata(
                 requested_runtime_metadata,
-                manifest=request.manifest,
+                manifest=manifest,
                 system_prompt=bundle.system_prompt,
                 prepared_runtime=prepared_runtime,
             )
@@ -359,7 +352,7 @@ class AgentPublishingService:
                 properties={
                     "is_new_agent": False,
                     "agent_id": agent_id,
-                    "sandbox_provider": request.manifest.sandbox.provider,
+                    "sandbox_provider": manifest.sandbox.provider,
                 },
             )
             persisted_agent = await session.get(Agent, agent_id)
@@ -386,7 +379,7 @@ class AgentPublishingService:
             await self._cleanup_failed_prepared_runtime(
                 principal_id=principal_id,
                 version_id=version_id,
-                manifest=request.manifest,
+                manifest=manifest,
                 prepared_runtime=prepared_runtime,
             )
             capture_event(
@@ -526,10 +519,9 @@ class AgentPublishingService:
             version.runtime_metadata_json,
         )
 
-    async def _validate_manifest_against_snapshot(
+    async def _load_snapshot_bundle(
         self,
         snapshot: SourceSnapshot,
-        manifest: AgentManifest,
     ) -> _ValidatedSnapshotBundle:
         if self._object_store is None:
             raise RuntimeError("Source snapshot object store is not configured.")
@@ -543,12 +535,6 @@ class AgentPublishingService:
 
         archive_bytes_value = bytes(archive_bytes)
         bundle = load_bundle_details_from_archive_bytes(archive_bytes_value)
-        request_payload = manifest.to_dict()
-        archive_payload = bundle.manifest.to_dict()
-        if archive_payload != request_payload:
-            raise ManifestValidationError(
-                "Uploaded source snapshot bundle did not match the publish request manifest."
-            )
         return _ValidatedSnapshotBundle(
             bundle=bundle,
             archive_bytes=archive_bytes_value,
@@ -701,6 +687,20 @@ def _build_agent_summary(agent: Agent) -> AgentSummary:
         created_at=_normalize_utc(agent.created_at),
         deleted_at=_normalize_utc(agent.deleted_at),
     )
+
+
+def _resolve_agent_name(explicit_name: str | None, manifest: AgentManifest) -> str:
+    manifest_name = manifest.name
+    override = explicit_name.strip() if isinstance(explicit_name, str) else None
+    if override and manifest_name and override != manifest_name:
+        raise ManifestValidationError(
+            f"Request name {override!r} did not match manifest.name {manifest_name!r}."
+        )
+    if override:
+        return override
+    if manifest_name:
+        return manifest_name
+    raise ManifestValidationError("Agent name is required (set manifest.name).")
 
 
 def _manifest_properties(
