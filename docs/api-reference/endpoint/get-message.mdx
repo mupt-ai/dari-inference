@@ -1,6 +1,6 @@
 ---
 title: "Get Message"
-api: "GET https://api.dari.dev/v1/sessions/{session_id}/messages/{message_id}"
+api: "GET https://api.dari.dev/v1/messages/{message_id}"
 description: "Get the current state of a message"
 ---
 
@@ -9,10 +9,6 @@ Returns the current message record, including status, attempts, and terminal out
 This is the canonical polling resource for async message execution.
 
 ## Path Parameters
-
-<ParamField path="session_id" type="string" required>
-  Session ID.
-</ParamField>
 
 <ParamField path="message_id" type="string" required>
   Message ID.
@@ -56,7 +52,7 @@ This is the canonical polling resource for async message execution.
 
 <RequestExample>
 ```bash cURL
-curl https://api.dari.dev/v1/sessions/sess_123/messages/msg_123 \
+curl https://api.dari.dev/v1/messages/msg_123 \
   -H "Authorization: Bearer $DARI_API_KEY"
 ```
 </RequestExample>

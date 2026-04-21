@@ -60,21 +60,19 @@ async def list_messages(
 
 
 @router.get(
-    "/sessions/{session_id}/messages/{message_id}",
+    "/messages/{message_id}",
     response_model=MessageResponseBody,
 )
 async def get_message(
-    session_id: str,
     message_id: str,
     principal_id: str = Depends(get_principal_id),
     session: AsyncSession = Depends(get_db_session),
     message_service: MessageService = Depends(get_message_service),
 ) -> MessageResponseBody:
-    """Return one durable message resource for the session."""
+    """Return one durable message resource by ID."""
     try:
         record = await message_service.get_message(
             session,
-            session_id=session_id,
             message_id=message_id,
             principal_id=principal_id,
         )
@@ -88,9 +86,8 @@ async def get_message(
     return build_message_response(record)
 
 
-@router.get("/sessions/{session_id}/messages/{message_id}/events")
+@router.get("/messages/{message_id}/stream")
 async def stream_message_events(
-    session_id: str,
     message_id: str,
     request: Request,
     principal_id: str = Depends(get_principal_id),
@@ -102,7 +99,6 @@ async def stream_message_events(
         async with session_factory() as session:
             await message_service.get_message(
                 session,
-                session_id=session_id,
                 message_id=message_id,
                 principal_id=principal_id,
             )
@@ -124,7 +120,6 @@ async def stream_message_events(
             async with session_factory() as session:
                 snapshot = await message_service.get_message_event_snapshot(
                     session,
-                    session_id=session_id,
                     message_id=message_id,
                     principal_id=principal_id,
                     after_sequence=next_sequence,
