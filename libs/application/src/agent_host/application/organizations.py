@@ -41,6 +41,8 @@ from agent_host.observability import (
     capture as capture_event,
     group_identify,
     identify_user,
+    should_identify_organization,
+    should_identify_user,
 )
 
 from ._utils import _normalize_utc
@@ -122,6 +124,49 @@ class OrganizationService:
             display_name=user.display_name,
             organizations=tuple(organizations),
         )
+
+    async def sync_posthog_identity(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: str | None,
+        organization_id: str | None,
+    ) -> None:
+        """Refresh PostHog person / group properties for the caller.
+
+        Best-effort and TTL-cached per process so every authenticated request
+        can call this without hammering the DB or PostHog. Events captured
+        under these distinct IDs will then carry email / display name / org
+        name / slug in PostHog, instead of showing as bare prefixed IDs.
+        """
+        user_id = user_id if user_id and should_identify_user(user_id) else None
+        organization_id = (
+            organization_id
+            if organization_id and should_identify_organization(organization_id)
+            else None
+        )
+        if user_id is None and organization_id is None:
+            return
+        if user_id is not None:
+            user = await session.get(User, user_id)
+            if user is not None:
+                identify_user(
+                    user_id=user.id,
+                    email=user.email,
+                    display_name=user.display_name,
+                    organization_id=organization_id,
+                )
+        if organization_id is not None:
+            organization = await session.get(Organization, organization_id)
+            if organization is not None:
+                group_identify(
+                    group_type=ORGANIZATION_GROUP_TYPE,
+                    group_key=organization.id,
+                    properties={
+                        "name": organization.name,
+                        "slug": organization.slug,
+                    },
+                )
 
     async def require_user_id(
         self,

@@ -174,10 +174,15 @@ async def get_api_key_auth_context(
                 session,
                 plaintext_key=token,
             )
-    if resolved is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing or invalid API key",
+        if resolved is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Missing or invalid API key",
+            )
+        await organization_service.sync_posthog_identity(
+            session,
+            user_id=resolved.effective_user_id,
+            organization_id=resolved.organization_id,
         )
     return resolved
 

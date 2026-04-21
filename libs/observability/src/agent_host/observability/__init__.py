@@ -1,5 +1,10 @@
 """Observability helpers shared across Agent Host services."""
 
+from agent_host.observability.identity_cache import (
+    reset as reset_identity_cache,
+    should_identify_organization,
+    should_identify_user,
+)
 from agent_host.observability.posthog import (
     ORGANIZATION_GROUP_TYPE,
     capture,
@@ -19,5 +24,8 @@ __all__ = [
     "init_posthog",
     "init_sentry",
     "is_enabled",
+    "reset_identity_cache",
+    "should_identify_organization",
+    "should_identify_user",
     "shutdown_posthog",
 ]
