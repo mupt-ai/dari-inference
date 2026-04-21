@@ -40,7 +40,7 @@ def _send_user_message_event_and_get_message(
     assert accepted.status_code == 202
     message_id = accepted.json()["events"][0]["message_id"]
     message = client.get(
-        f"/v1/sessions/{session_id}/messages/{message_id}",
+        f"/v1/messages/{message_id}",
         headers=_auth_headers(api_key),
     )
     return accepted, message

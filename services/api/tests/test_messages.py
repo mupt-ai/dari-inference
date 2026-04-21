@@ -287,7 +287,7 @@ def test_get_message_returns_the_completed_message_record() -> None:
         message_id = event_response.json()["events"][0]["message_id"]
 
         response = client.get(
-            f"/v1/sessions/{session['id']}/messages/{message_id}",
+            f"/v1/messages/{message_id}",
             headers={"Authorization": "Bearer test-api-key"},
         )
         session_response = client.get(
@@ -303,32 +303,15 @@ def test_get_message_returns_the_completed_message_record() -> None:
     assert session_response.json()["last_message_status"] == "completed"
 
 
-def test_get_message_returns_404_for_unknown_or_mismatched_message() -> None:
+def test_get_message_returns_404_for_unknown_message() -> None:
     with build_test_client() as client:
-        first_session = _create_session(client)
-        second_session = _create_session(client)
-        event_response = _send_user_message_event(
-            client, session_id=first_session["id"]
-        )
-        message_id = event_response.json()["events"][0]["message_id"]
-
         missing = client.get(
-            f"/v1/sessions/{first_session['id']}/messages/msg_missing",
-            headers={"Authorization": "Bearer test-api-key"},
-        )
-        mismatched = client.get(
-            f"/v1/sessions/{second_session['id']}/messages/{message_id}",
+            "/v1/messages/msg_missing",
             headers={"Authorization": "Bearer test-api-key"},
         )
 
     assert missing.status_code == 404
-    assert missing.json()["detail"] == (
-        f"Unknown message 'msg_missing' for session '{first_session['id']}'."
-    )
-    assert mismatched.status_code == 404
-    assert mismatched.json()["detail"] == (
-        f"Unknown message '{message_id}' for session '{second_session['id']}'."
-    )
+    assert missing.json()["detail"] == "Unknown message 'msg_missing'."
 
 
 def test_list_session_events_returns_full_history() -> None:
@@ -453,7 +436,7 @@ def test_stream_message_events_replays_completed_history() -> None:
         message_id = event_response.json()["events"][0]["message_id"]
 
         response = client.get(
-            f"/v1/sessions/{session['id']}/messages/{message_id}/events",
+            f"/v1/messages/{message_id}/stream",
             headers={
                 "Authorization": "Bearer test-api-key",
                 "Accept": "text/event-stream",
@@ -500,7 +483,7 @@ def test_stream_message_events_resumes_after_last_event_id() -> None:
         message_id = event_response.json()["events"][0]["message_id"]
 
         response = client.get(
-            f"/v1/sessions/{session['id']}/messages/{message_id}/events",
+            f"/v1/messages/{message_id}/stream",
             headers={
                 "Authorization": "Bearer test-api-key",
                 "Accept": "text/event-stream",
@@ -528,7 +511,7 @@ def test_stream_message_events_returns_empty_after_terminal_event_cursor() -> No
         message_id = event_response.json()["events"][0]["message_id"]
 
         response = client.get(
-            f"/v1/sessions/{session['id']}/messages/{message_id}/events",
+            f"/v1/messages/{message_id}/stream",
             headers={
                 "Authorization": "Bearer test-api-key",
                 "Accept": "text/event-stream",

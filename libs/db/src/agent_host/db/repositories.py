@@ -162,6 +162,15 @@ async def get_message(
     )
 
 
+async def get_message_by_id(
+    session: AsyncSession,
+    *,
+    message_id: str,
+) -> Message | None:
+    """Load one message by primary key."""
+    return await session.get(Message, message_id)
+
+
 async def get_file_by_id(session: AsyncSession, file_id: str) -> File | None:
     """Load one uploaded file by primary key."""
     return await session.get(File, file_id)

@@ -20,6 +20,7 @@ from agent_host.db import (
     Session,
     SessionEvent,
     get_message,
+    get_message_by_id,
     get_next_message_sequence_number,
     get_next_session_event_sequence_number,
     lookup_file_for_principal,
@@ -167,14 +168,12 @@ class MessageService:
         self,
         session: AsyncSession,
         *,
-        session_id: str,
         message_id: str,
         principal_id: str,
     ) -> MessageResponse:
-        """Return one accessible message for a session."""
+        """Return one accessible message by ID."""
         record = await self._get_message_record(
             session,
-            session_id=session_id,
             message_id=message_id,
             principal_id=principal_id,
         )
@@ -239,7 +238,6 @@ class MessageService:
         self,
         session: AsyncSession,
         *,
-        session_id: str,
         message_id: str,
         principal_id: str,
         after_sequence: int = 0,
@@ -247,14 +245,13 @@ class MessageService:
         """Return one message status snapshot plus events after a sequence cursor."""
         record = await self._get_message_record(
             session,
-            session_id=session_id,
             message_id=message_id,
             principal_id=principal_id,
         )
         result = await session.execute(
             select(SessionEvent)
             .where(
-                SessionEvent.session_id == session_id,
+                SessionEvent.session_id == record.session_id,
                 SessionEvent.message_id == record.id,
                 SessionEvent.event_type != "user.message",
                 SessionEvent.sequence_number > after_sequence,
@@ -569,25 +566,18 @@ class MessageService:
         self,
         session: AsyncSession,
         *,
-        session_id: str,
         message_id: str,
         principal_id: str,
     ) -> Message:
+        record = await get_message_by_id(session, message_id=message_id)
+        if record is None:
+            raise MessageNotFoundError(f"Unknown message {message_id!r}.")
         await self._require_accessible_session(
             session,
-            session_id,
+            record.session_id,
             principal_id=principal_id,
             lock_for_update=False,
         )
-        record = await get_message(
-            session,
-            session_id=session_id,
-            message_id=message_id,
-        )
-        if record is None:
-            raise MessageNotFoundError(
-                f"Unknown message {message_id!r} for session {session_id!r}."
-            )
         return record
 
     async def _session_has_pending_work(

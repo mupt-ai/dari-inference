@@ -1,6 +1,6 @@
 ---
 title: "Stream Message Events"
-api: "GET https://api.dari.dev/v1/sessions/{session_id}/messages/{message_id}/events"
+api: "GET https://api.dari.dev/v1/messages/{message_id}/stream"
 description: "Attach to a message event stream over Server-Sent Events"
 ---
 
@@ -9,10 +9,6 @@ Attaches to an existing message and streams live execution events over Server-Se
 This endpoint does not create a message. Submit the message first with the async endpoint, then attach here to follow logs, output deltas, and terminal status in real time.
 
 ## Path Parameters
-
-<ParamField path="session_id" type="string" required>
-  Session ID.
-</ParamField>
 
 <ParamField path="message_id" type="string" required>
   Message ID.
@@ -46,7 +42,7 @@ Representative events:
 
 <RequestExample>
 ```bash cURL
-curl -N https://api.dari.dev/v1/sessions/sess_123/messages/msg_123/events \
+curl -N https://api.dari.dev/v1/messages/msg_123/stream \
   -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Accept: text/event-stream"
 ```
