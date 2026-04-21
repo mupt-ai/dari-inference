@@ -13,7 +13,8 @@ if [[ -z "${TERRAFORM_DEPLOYER_SERVICE_ACCOUNT:-}" ]]; then
 fi
 
 readonly MEMBER="serviceAccount:${TERRAFORM_DEPLOYER_SERVICE_ACCOUNT}"
-readonly ROLES_FILE="${REPO_ROOT:-$(git rev-parse --show-toplevel)}/terraform/modules/bootstrap/terraform_deployer_roles.txt"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly ROLES_FILE="${REPO_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}/terraform/modules/bootstrap/terraform_deployer_roles.txt"
 
 if [[ ! -f "${ROLES_FILE}" ]]; then
   echo "Bootstrap roles file not found at ${ROLES_FILE}" >&2
