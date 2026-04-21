@@ -6,9 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
+    ManifestValidationError,
     SourceSnapshotAccessError,
     SourceSnapshotInUseError,
     SourceSnapshotNotFoundError,
+    SourceSnapshotNotReadyError,
     SourceSnapshotService,
     build_create_source_snapshot_request,
 )
@@ -16,6 +18,7 @@ from agent_host.contracts import (
     CreateSourceSnapshotPayload,
     CreateSourceSnapshotResponseBody,
     FinalizeSourceSnapshotResponseBody,
+    SourceSnapshotManifestResponseBody,
 )
 from app.dependencies import (
     get_api_key_id,
@@ -93,6 +96,41 @@ async def finalize_source_snapshot(
         source_snapshot_id=finalized.source_snapshot_id,
         status=finalized.status.value,
         failure_reason=finalized.failure_reason,
+    )
+
+
+@router.get(
+    "/{source_snapshot_id}/manifest",
+    response_model=SourceSnapshotManifestResponseBody,
+)
+async def get_source_snapshot_manifest(
+    source_snapshot_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    principal_id: str = Depends(get_principal_id),
+    source_snapshot_service: SourceSnapshotService = Depends(
+        get_source_snapshot_service
+    ),
+) -> SourceSnapshotManifestResponseBody:
+    """Parse the uploaded bundle and return its normalized manifest."""
+    try:
+        manifest, system_prompt = await source_snapshot_service.load_snapshot_manifest(
+            session,
+            source_snapshot_id,
+            principal_id=principal_id,
+        )
+    except SourceSnapshotNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SourceSnapshotAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SourceSnapshotNotReadyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ManifestValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return SourceSnapshotManifestResponseBody(
+        source_snapshot_id=source_snapshot_id,
+        manifest=manifest,
+        system_prompt=system_prompt,
     )
 
 

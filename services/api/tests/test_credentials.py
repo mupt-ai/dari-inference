@@ -4,7 +4,6 @@ import asyncio
 
 from tests.helpers import (
     build_archive_bytes,
-    build_manifest_payload,
     build_test_client,
     create_ready_source_snapshot,
     ensure_test_manifest_sandbox_credential,
@@ -191,10 +190,6 @@ def test_sync_message_fails_when_manifest_declares_missing_credential() -> None:
             headers=_auth_headers(managed_key),
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(
-                    secrets=["OPENAI_API_KEY"],
-                    sandbox=_MANIFEST_SANDBOX,
-                ),
                 "source_snapshot_id": source_snapshot_id,
             },
         ).json()
@@ -261,10 +256,6 @@ def test_sync_message_uses_stored_credentials_and_updates_last_used_at() -> None
             headers=_auth_headers(managed_key),
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(
-                    secrets=["OPENAI_API_KEY"],
-                    sandbox=_MANIFEST_SANDBOX,
-                ),
                 "source_snapshot_id": source_snapshot_id,
             },
         ).json()
@@ -337,7 +328,6 @@ def test_sync_message_fails_when_manifest_declares_missing_llm_credential() -> N
             headers=_auth_headers(managed_key),
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(llm=llm, sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
             },
         ).json()
@@ -405,7 +395,6 @@ def test_sync_message_uses_stored_llm_credential_reference() -> None:
             headers=_auth_headers(managed_key),
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(llm=llm, sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
             },
         ).json()

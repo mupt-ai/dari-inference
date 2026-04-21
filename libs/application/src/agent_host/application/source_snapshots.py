@@ -28,10 +28,12 @@ from agent_host.domain import (
 )
 from agent_host.execution import SourceSnapshotObjectStore
 
+from .bundle_inspection import load_bundle_details_from_archive_bytes
 from .errors import (
     SourceSnapshotAccessError,
     SourceSnapshotInUseError,
     SourceSnapshotNotFoundError,
+    SourceSnapshotNotReadyError,
 )
 from .source_snapshot_metadata import normalize_source_snapshot_metadata
 
@@ -210,6 +212,33 @@ class SourceSnapshotService:
         return FinalizeSourceSnapshotResponse(
             source_snapshot_id=snapshot.id, status=snapshot.status
         )
+
+    async def load_snapshot_manifest(
+        self,
+        session: AsyncSession,
+        source_snapshot_id: str,
+        *,
+        principal_id: str,
+    ) -> tuple[dict[str, Any], str]:
+        """Parse the uploaded bundle and return its normalized manifest + prompt."""
+        snapshot = await self.get_source_snapshot(
+            session,
+            source_snapshot_id,
+            principal_id=principal_id,
+        )
+        if snapshot.status is not SourceSnapshotStatus.READY:
+            raise SourceSnapshotNotReadyError(
+                f"Snapshot {source_snapshot_id!r} is not ready for inspection."
+            )
+
+        archive_bytes = bytearray()
+        async for chunk in self._object_store.read_object_chunks(
+            bucket=snapshot.bucket,
+            object_key=snapshot.object_key,
+        ):
+            archive_bytes.extend(chunk)
+        bundle = load_bundle_details_from_archive_bytes(bytes(archive_bytes))
+        return bundle.manifest.to_dict(), bundle.system_prompt
 
     async def delete_source_snapshot(
         self,

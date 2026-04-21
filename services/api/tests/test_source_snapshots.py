@@ -9,7 +9,6 @@ from agent_host.db import SourceSnapshot
 from agent_host.execution import InMemorySourceSnapshotObjectStore
 from tests.helpers import (
     build_archive_bytes,
-    build_manifest_payload,
     build_test_app,
     ensure_test_manifest_sandbox_credential,
 )
@@ -161,6 +160,74 @@ def test_finalize_source_snapshot_reports_checksum_mismatch() -> None:
     }
 
 
+def test_get_source_snapshot_manifest_returns_parsed_manifest() -> None:
+    app = build_test_app()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+
+    with TestClient(app) as client:
+        created_payload = _create_ready_source_snapshot(
+            app=app,
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+
+        response = client.get(
+            f"/v1/source-snapshots/{created_payload['source_snapshot_id']}/manifest",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["source_snapshot_id"] == created_payload["source_snapshot_id"]
+    assert payload["manifest"]["name"] == "support-agent"
+    assert payload["manifest"]["harness"] == "pi"
+    assert payload["system_prompt"] == "You are a managed API test bundle.\n"
+
+
+def test_get_source_snapshot_manifest_reports_validation_errors() -> None:
+    app = build_test_app()
+    archive_bytes = build_archive_bytes(
+        sandbox=_MANIFEST_SANDBOX,
+        secrets=["openai_api_key"],
+    )
+
+    with TestClient(app) as client:
+        created_payload = _create_ready_source_snapshot(
+            app=app,
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+
+        response = client.get(
+            f"/v1/source-snapshots/{created_payload['source_snapshot_id']}/manifest",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+
+    assert response.status_code == 400
+    assert "secrets" in response.json()["detail"]
+
+
+def test_get_source_snapshot_manifest_rejects_pending_snapshot() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        created = client.post(
+            "/v1/source-snapshots",
+            headers={"Authorization": "Bearer test-api-key"},
+            json=_build_reserve_payload(b"123456"),
+        )
+        assert created.status_code == 201
+        created_payload = created.json()
+
+        response = client.get(
+            f"/v1/source-snapshots/{created_payload['source_snapshot_id']}/manifest",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+
+    assert response.status_code == 400
+    assert "not ready" in response.json()["detail"]
+
+
 def test_delete_source_snapshot_removes_unreferenced_ready_snapshot() -> None:
     app = build_test_app()
     archive_bytes = b"123456"
@@ -205,7 +272,6 @@ def test_delete_source_snapshot_rejects_referenced_ready_snapshot() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": created_payload["source_snapshot_id"],
             },
         )

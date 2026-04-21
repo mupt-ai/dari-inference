@@ -34,3 +34,11 @@ class FinalizeSourceSnapshotResponseBody(BaseModel):
     source_snapshot_id: str
     status: str
     failure_reason: str | None = None
+
+
+class SourceSnapshotManifestResponseBody(BaseModel):
+    """Parsed manifest + resolved system prompt for an uploaded snapshot."""
+
+    source_snapshot_id: str
+    manifest: dict[str, Any]
+    system_prompt: str

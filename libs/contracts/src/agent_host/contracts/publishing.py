@@ -6,21 +6,15 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from agent_host.domain import SourceSnapshotAuditMetadata, SourceSnapshotOrigin
-from .manifest import AgentManifest
 
 
 @dataclass(frozen=True, slots=True)
 class CreateAgentRequest:
     """Create an agent and its first version."""
 
-    name: str
     source_snapshot_id: str
-    manifest: AgentManifest
+    name: str | None = None
     runtime_metadata: dict[str, Any] | None = None
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.manifest, AgentManifest):
-            raise TypeError("manifest must be an AgentManifest.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,14 +35,9 @@ class InlineSourceBundle:
 class CreateInlineAgentRequest:
     """Create an agent from an inline source bundle."""
 
-    name: str
-    manifest: AgentManifest
     source: InlineSourceBundle
+    name: str | None = None
     runtime_metadata: dict[str, Any] | None = None
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.manifest, AgentManifest):
-            raise TypeError("manifest must be an AgentManifest.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,12 +55,7 @@ class PublishAgentVersionRequest:
 
     agent_id: str
     source_snapshot_id: str
-    manifest: AgentManifest
     runtime_metadata: dict[str, Any] | None = None
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.manifest, AgentManifest):
-            raise TypeError("manifest must be an AgentManifest.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,12 +64,7 @@ class PublishInlineAgentVersionRequest:
 
     agent_id: str
     source: InlineSourceBundle
-    manifest: AgentManifest
     runtime_metadata: dict[str, Any] | None = None
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.manifest, AgentManifest):
-            raise TypeError("manifest must be an AgentManifest.")
 
 
 @dataclass(frozen=True, slots=True)

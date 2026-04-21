@@ -7,7 +7,6 @@ from agent_host.db import Session as SessionRecord
 
 from tests.helpers import (
     build_archive_bytes,
-    build_manifest_payload,
     build_test_client,
     create_ready_source_snapshot,
     ensure_test_manifest_sandbox_credential,
@@ -31,7 +30,6 @@ def test_get_session_returns_the_stored_session_record() -> None:
             headers={"Authorization": "Bearer test-api-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -86,7 +84,6 @@ def test_create_session_persists_created_by_user_id() -> None:
             headers=_auth_headers(managed_key),
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -124,7 +121,6 @@ def test_get_session_returns_403_for_non_owner() -> None:
             headers={"Authorization": "Bearer owner-key"},
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -221,7 +217,6 @@ def test_create_session_accepts_storage_binding_id() -> None:
             headers=_auth_headers(managed_key),
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
@@ -296,7 +291,6 @@ def test_create_session_rejects_storage_binding_with_invalidated_credential() ->
             headers=_auth_headers(managed_key),
             json={
                 "name": "support-agent",
-                "manifest": build_manifest_payload(sandbox=_MANIFEST_SANDBOX),
                 "source_snapshot_id": source_snapshot_id,
             },
         )
