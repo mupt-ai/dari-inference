@@ -9,7 +9,7 @@ import type { InitializeRequest, RuntimeMetadata } from "../schemas.ts";
 const DEFAULT_MODEL_PROVIDER = "openai";
 const DEFAULT_MODEL_ID = "gpt-5.4";
 
-const AGENT_HOST_MANAGED_CWD = "/dari/agent-host";
+const AGENT_HOST_MANAGED_CWD = "/workspace";
 
 export interface BootstrapEnvironmentInput {
 	systemPrompt: string;
