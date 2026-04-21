@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install dari
+      - run: pip install dari-cli
       - run: dari deploy .
         env:
           DARI_API_KEY: ${{ secrets.DARI_API_KEY }}
