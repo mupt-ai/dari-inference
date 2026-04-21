@@ -42,5 +42,5 @@ jobs:
     secrets: inherit
     with:
       target_environment: prod
-      tf_working_dir: terraform/environments/prod
+      tf_working_dir: agent-host/terraform/environments/prod
       skip_if_backend_missing: false

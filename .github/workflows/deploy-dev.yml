@@ -6,15 +6,15 @@ on:
     branches:
       - main
     paths:
-      - "services/**"
-      - "libs/**"
-      - "tests/**"
-      - "terraform/**"
-      - "scripts/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "Dockerfile.db-migrate"
-      - ".dockerignore"
+      - "agent-host/services/**"
+      - "agent-host/libs/**"
+      - "agent-host/tests/**"
+      - "agent-host/terraform/**"
+      - "agent-host/scripts/**"
+      - "agent-host/pyproject.toml"
+      - "agent-host/uv.lock"
+      - "agent-host/Dockerfile.db-migrate"
+      - "agent-host/.dockerignore"
       - ".github/workflows/**"
 
 permissions:
@@ -28,5 +28,5 @@ jobs:
     secrets: inherit
     with:
       target_environment: dev
-      tf_working_dir: terraform/environments/dev
+      tf_working_dir: agent-host/terraform/environments/dev
       skip_if_backend_missing: true

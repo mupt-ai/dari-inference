@@ -4,46 +4,11 @@ default_install_hook_types:
   - pre-push
 
 repos:
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v6.0.0
-    hooks:
-      - id: check-merge-conflict
-      - id: check-yaml
-      - id: end-of-file-fixer
-      - id: trailing-whitespace
-
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.9
-    hooks:
-      - id: ruff
-        name: ruff (shared python)
-        files: ^(libs|tests)/.*\.py$
-        args:
-          - --config=pyproject.toml
-      - id: ruff-format
-        name: ruff-format (shared python)
-        files: ^(libs|tests)/.*\.py$
-        args:
-          - --check
-          - --config=pyproject.toml
-      - id: ruff
-        name: ruff (api)
-        files: ^services/api/(app|tests)/.*\.py$
-        args:
-          - --config=services/api/pyproject.toml
-      - id: ruff-format
-        name: ruff-format (api)
-        files: ^services/api/(app|tests)/.*\.py$
-        args:
-          - --check
-          - --config=services/api/pyproject.toml
-
   - repo: local
     hooks:
-      - id: api-deploy-lint
-        name: api deploy lint
-        entry: bash scripts/check_api_lint.sh
+      - id: agent-host
+        name: agent-host pre-commit
         language: system
-        pass_filenames: false
-        stages:
-          - pre-push
+        files: ^agent-host/
+        pass_filenames: true
+        entry: bash -c 'args=(); for f in "$@"; do args+=("${f#agent-host/}"); done; cd agent-host && exec pre-commit run --files "${args[@]}"' --

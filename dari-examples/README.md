@@ -1,0 +1,77 @@
+# dari-dev-examples
+
+Runnable example bundles for [Dari](https://dari.dev) — a control plane for
+durable agent APIs. Each example is a minimal, self-contained project you can
+validate, dry-run, and publish with the `dari` CLI.
+
+Full docs: https://docs.dari.dev
+
+## Setup
+
+### 1. Install the CLI
+
+```bash
+uv tool install dari-cli
+```
+
+### 2. Log in
+
+```bash
+dari auth login
+```
+
+This opens a browser, bootstraps a personal org on first login, and caches an
+org API key locally.
+
+### 3. Store runtime credentials
+
+Examples reference credentials from `dari.yml` via `llm.api_key_secret` and any
+declared `secrets:`. Upload values for the current org with:
+
+```bash
+dari credentials add OPENROUTER_API_KEY
+dari credentials list
+```
+
+## Examples
+
+- [`hello-pi/`](hello-pi) — minimal Pi-harness bundle with one custom tool
+
+## Running an example
+
+From the repo root:
+
+```bash
+# 1. Validate the manifest
+dari manifest validate hello-pi --json
+
+# 2. Package + render a publish request without uploading
+dari deploy hello-pi --dry-run
+```
+
+When you're ready to publish for real, drop `--dry-run`:
+
+```bash
+dari deploy hello-pi
+```
+
+The first deploy creates the agent and its initial active version. Subsequent
+deploys publish new versions behind the same stable agent URL.
+
+## Bundle shape
+
+Every example follows the same layout:
+
+```
+hello-pi/
+├── dari.yml                 # manifest
+├── Dockerfile               # runtime image
+├── prompts/system.md        # referenced from instructions.system
+└── tools/
+    └── repo_search/         # discovered custom tool
+        ├── tool.yml
+        ├── input.schema.json
+        └── handler.ts
+```
+
+See https://docs.dari.dev/manifest for the full manifest schema.
