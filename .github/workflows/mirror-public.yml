@@ -1,0 +1,51 @@
+name: Mirror public packages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: mirror-public
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - prefix: dari-cli
+            repo_name: dari-cli
+          - prefix: dari-examples
+            repo_name: dari-dev-examples
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/create-github-app-token@v2
+        id: app-token
+        with:
+          app-id: ${{ secrets.MIRROR_APP_ID }}
+          private-key: ${{ secrets.MIRROR_APP_PRIVATE_KEY }}
+          owner: mupt-ai
+          repositories: ${{ matrix.repo_name }}
+
+      - name: Split subtree and force-push to mirror
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          PREFIX: ${{ matrix.prefix }}
+          REPO: ${{ matrix.repo_name }}
+        run: |
+          set -euo pipefail
+          git config user.name  "mupt-ai-mirror-bot[bot]"
+          git config user.email "mupt-ai-mirror-bot[bot]@users.noreply.github.com"
+
+          SPLIT_SHA=$(git subtree split --prefix="$PREFIX" HEAD)
+          echo "Split SHA for $PREFIX: $SPLIT_SHA"
+
+          git push --force \
+            "https://x-access-token:${APP_TOKEN}@github.com/mupt-ai/${REPO}.git" \
+            "${SPLIT_SHA}:refs/heads/main"
