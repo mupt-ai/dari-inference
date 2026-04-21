@@ -4,9 +4,13 @@ description: "Publish a Pi agent and send it a message."
 icon: "rocket"
 ---
 
-Assumes `dari` is installed.
+## 1. Install the CLI
 
-## 1. Log in
+```bash
+pip install dari-cli
+```
+
+## 2. Log in
 
 ```bash
 dari auth login
@@ -14,7 +18,7 @@ dari auth login
 
 Opens a browser and caches an API key locally.
 
-## 2. Save your provider keys
+## 3. Save your provider keys
 
 Agent Host runs sandboxes on E2B and routes LLM calls through OpenRouter. Store both as named credentials — `dari credentials add` prompts for the value so secrets never hit your shell history:
 
@@ -29,7 +33,7 @@ Prefer piping? Use `--value-stdin`:
 echo "$MY_KEY" | dari credentials add OPENROUTER_API_KEY --value-stdin
 ```
 
-## 3. Add `dari.yml`
+## 4. Add `dari.yml`
 
 At your repo root:
 
@@ -52,7 +56,7 @@ llm:
 
 The `*_secret` fields reference the credential names you just stored. See the [Manifest Reference](/manifest) for tools, skills, and custom runtimes.
 
-## 4. Deploy
+## 5. Deploy
 
 ```bash
 dari deploy .
@@ -60,16 +64,38 @@ dari deploy .
 
 Returns an `agent_id` (e.g. `agt_123`).
 
-## 5. Send a message
+## 6. Send a message
 
 ```bash
 SESSION=$(curl -s -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
   -H "Authorization: Bearer $DARI_API_KEY" | jq -r .id)
 
-curl -X POST https://api.dari.dev/v1/sessions/$SESSION/events \
+MESSAGE=$(curl -s -X POST https://api.dari.dev/v1/sessions/$SESSION/events \
   -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"events":[{"type":"user.message","content":[{"type":"text","text":"hello"}]}]}'
+  -d '{"events":[{"type":"user.message","content":[{"type":"text","text":"hello"}]}]}' \
+  | jq -r '.events[0].message_id')
 ```
 
-Poll `GET /v1/sessions/{id}` for status, or `GET /v1/sessions/{id}/messages/{message_id}` for per-turn state.
+## 7. View the result
+
+Poll `GET /v1/messages/{message_id}` until `status` is `completed` (or `failed`):
+
+```bash
+curl -s https://api.dari.dev/v1/messages/$MESSAGE \
+  -H "Authorization: Bearer $DARI_API_KEY" | jq
+```
+
+The completed response includes the agent's reply under `output.parts`:
+
+```json
+{
+  "id": "msg_123",
+  "status": "completed",
+  "output": {
+    "parts": [{ "type": "text", "text": "Hi! How can I help?" }]
+  }
+}
+```
+
+Prefer live updates? Stream events over SSE from `GET /v1/messages/{message_id}/stream`.
