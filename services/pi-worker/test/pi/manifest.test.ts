@@ -83,24 +83,3 @@ test("buildInitialWorkflowInput includes native image content for image parts", 
 		},
 	]);
 });
-
-test("buildInitialWorkflowInput rejects image parts for text-only models", () => {
-	assert.throws(
-		() =>
-			buildInitialWorkflowInput(
-				[
-					{
-						type: "image",
-						file_id: "file_img",
-						filename: "diagram.png",
-						bucket: "files-bucket",
-						storage_key: "files/file_img",
-						workspace_path: ".dari/uploads/file_img/diagram.png",
-						mimeType: "image/png",
-					},
-				],
-				{ model: { id: "o3-mini", input: ["text"] } },
-			),
-		/do(es)? not support image input/,
-	);
-});

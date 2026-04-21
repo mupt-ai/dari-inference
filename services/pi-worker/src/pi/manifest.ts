@@ -15,10 +15,9 @@ import type {
 
 export function buildInitialWorkflowInput(
 	messageParts: MessagePart[],
-	environment: Record<string, unknown>,
+	_environment: Record<string, unknown>,
 ): PiWorkflowBootstrapMessage[] {
 	const content: PiWorkflowBootstrapContent[] = [];
-	const supportsImages = modelSupportsImageInput(environment.model);
 	for (const part of messageParts) {
 		switch (part.type) {
 			case "text":
@@ -33,11 +32,6 @@ export function buildInitialWorkflowInput(
 				});
 				break;
 			case "image":
-				if (!supportsImages) {
-					throw new Error(
-						`Managed PI runtime model ${resolveModelId(environment.model) ?? "unknown"} does not support image input.`,
-					);
-				}
 				content.push({
 					type: "text",
 					text: renderAttachmentReference(part, "image"),
@@ -110,20 +104,4 @@ function renderAttachmentReference(
 		lines.push("This image is also included as native image input.");
 	}
 	return lines.join("\n");
-}
-
-function modelSupportsImageInput(model: unknown): boolean {
-	if (!model || typeof model !== "object" || Array.isArray(model)) {
-		return false;
-	}
-	const input = (model as Record<string, unknown>).input;
-	return Array.isArray(input) && input.includes("image");
-}
-
-function resolveModelId(model: unknown): string | null {
-	if (!model || typeof model !== "object" || Array.isArray(model)) {
-		return null;
-	}
-	const id = (model as Record<string, unknown>).id;
-	return typeof id === "string" && id.length > 0 ? id : null;
 }
