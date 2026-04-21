@@ -249,13 +249,10 @@ def _convert_openai_responses_messages(
             }
         )
 
-    model_inputs = _coerce_str_list(model_json.get("input"))
-    supports_images = "image" in model_inputs
-
     for index, message in enumerate(_coerce_dict_list(context_json.get("messages"))):
         role = _string_or_none(message.get("role"))
         if role == "user":
-            converted = _convert_user_message(message, supports_images=supports_images)
+            converted = _convert_user_message(message)
             if converted is not None:
                 messages.append(converted)
             continue
@@ -265,10 +262,7 @@ def _convert_openai_responses_messages(
             continue
 
         if role == "toolResult":
-            converted = _convert_tool_result_message(
-                message,
-                supports_images=supports_images,
-            )
+            converted = _convert_tool_result_message(message)
             if converted is not None:
                 messages.append(converted)
 
@@ -277,8 +271,6 @@ def _convert_openai_responses_messages(
 
 def _convert_user_message(
     message: dict[str, object],
-    *,
-    supports_images: bool,
 ) -> dict[str, object] | None:
     content = message.get("content")
     if isinstance(content, str):
@@ -294,7 +286,7 @@ def _convert_user_message(
             text = _string_or_none(item.get("text"))
             if text:
                 parts.append({"type": "input_text", "text": text})
-        elif item_type == "image" and supports_images:
+        elif item_type == "image":
             mime_type = _string_or_none(item.get("mimeType"))
             data = _string_or_none(item.get("data"))
             if mime_type and data:
@@ -380,8 +372,6 @@ def _convert_assistant_message(
 
 def _convert_tool_result_message(
     message: dict[str, object],
-    *,
-    supports_images: bool,
 ) -> dict[str, object] | None:
     tool_call_id = _string_or_none(message.get("toolCallId"))
     if tool_call_id is None:
@@ -395,7 +385,7 @@ def _convert_tool_result_message(
             text = _string_or_none(block.get("text"))
             if text:
                 text_parts.append(text)
-        elif block_type == "image" and supports_images:
+        elif block_type == "image":
             mime_type = _string_or_none(block.get("mimeType"))
             data = _string_or_none(block.get("data"))
             if mime_type and data:
@@ -605,12 +595,6 @@ def _coerce_dict_list(value: object) -> list[dict[str, object]]:
     if not isinstance(value, list):
         return []
     return [item for item in value if isinstance(item, dict)]
-
-
-def _coerce_str_list(value: object) -> list[str]:
-    if not isinstance(value, list):
-        return []
-    return [item for item in value if isinstance(item, str)]
 
 
 def _coerce_str_dict(value: object) -> dict[str, str]:
