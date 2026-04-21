@@ -54,7 +54,7 @@ jobs:
           enable-cache: true
 
       - name: Run shared PR checks
-        run: bash scripts/run_predeploy_checks.sh
+        run: bash agent-host/scripts/run_predeploy_checks.sh
 
   detect-terraform-changes:
     name: detect-terraform-changes
@@ -76,7 +76,7 @@ jobs:
           changed_files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.sha }}")"
           printf '%s\n' "${changed_files}"
 
-          if printf '%s\n' "${changed_files}" | grep -Eq '^(terraform/|\.github/workflows/)'; then
+          if printf '%s\n' "${changed_files}" | grep -Eq '^(agent-host/terraform/|\.github/workflows/)'; then
             echo "terraform_or_workflow_changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "terraform_or_workflow_changed=false" >> "$GITHUB_OUTPUT"
@@ -96,7 +96,7 @@ jobs:
         uses: hashicorp/setup-terraform@v3
 
       - name: Terraform fmt
-        run: terraform fmt -check -recursive terraform
+        run: terraform fmt -check -recursive agent-host/terraform
 
   terraform-plan:
     name: terraform-plan (${{ matrix.environment }})
@@ -130,7 +130,7 @@ jobs:
       PROD_TEMPORAL_CLOUD_API_KEY: ${{ secrets.PROD_TEMPORAL_CLOUD_API_KEY }}
       PROD_E2B_API_KEY: ${{ secrets.PROD_E2B_API_KEY }}
       PROD_POSTHOG_API_KEY: ${{ secrets.PROD_POSTHOG_API_KEY }}
-      TF_WORKING_DIR: terraform/environments/${{ matrix.environment }}
+      TF_WORKING_DIR: agent-host/terraform/environments/${{ matrix.environment }}
 
     steps:
       - name: Check out repository
@@ -185,7 +185,7 @@ jobs:
       - name: Terraform init
         if: steps.backend.outputs.exists == 'true'
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: bash "${GITHUB_WORKSPACE}/scripts/terraform_init_with_retry.sh"
+        run: bash "${GITHUB_WORKSPACE}/agent-host/scripts/terraform_init_with_retry.sh"
 
       - name: Terraform validate
         if: steps.backend.outputs.exists == 'true'

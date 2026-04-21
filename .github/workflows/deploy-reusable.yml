@@ -61,7 +61,7 @@ jobs:
           enable-cache: true
 
       - name: Run shared deploy checks
-        run: bash scripts/run_predeploy_checks.sh
+        run: bash agent-host/scripts/run_predeploy_checks.sh
 
   check-backend:
     name: check-backend
@@ -146,17 +146,17 @@ jobs:
           TERRAFORM_DEPLOYER_SERVICE_ACCOUNT: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
           TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
         run: |
-          bash scripts/verify_bootstrap_iam.sh
+          bash agent-host/scripts/verify_bootstrap_iam.sh
 
       - name: Terraform init
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: bash "${GITHUB_WORKSPACE}/scripts/terraform_init_with_retry.sh"
+        run: bash "${GITHUB_WORKSPACE}/agent-host/scripts/terraform_init_with_retry.sh"
 
       - name: Preserve current runtime images
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: |
           if terraform show -json > tfstate.json 2>/dev/null; then
-            python "${GITHUB_WORKSPACE}/scripts/export_terraform_runtime_images.py" tfstate.json >> "$GITHUB_ENV"
+            python "${GITHUB_WORKSPACE}/agent-host/scripts/export_terraform_runtime_images.py" tfstate.json >> "$GITHUB_ENV"
           fi
 
       - name: Terraform validate
@@ -222,18 +222,18 @@ jobs:
 
       - name: Build and push migration image
         run: |
-          docker build -f Dockerfile.db-migrate -t "${{ steps.image.outputs.db_migration_image }}" .
+          docker build -f agent-host/Dockerfile.db-migrate -t "${{ steps.image.outputs.db_migration_image }}" agent-host
           docker push "${{ steps.image.outputs.db_migration_image }}"
 
       - name: Terraform init
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: bash "${GITHUB_WORKSPACE}/scripts/terraform_init_with_retry.sh"
+        run: bash "${GITHUB_WORKSPACE}/agent-host/scripts/terraform_init_with_retry.sh"
 
       - name: Preserve current runtime images
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: |
           if terraform show -json > tfstate.json 2>/dev/null; then
-            python "${GITHUB_WORKSPACE}/scripts/export_terraform_runtime_images.py" tfstate.json >> "$GITHUB_ENV"
+            python "${GITHUB_WORKSPACE}/agent-host/scripts/export_terraform_runtime_images.py" tfstate.json >> "$GITHUB_ENV"
           fi
 
       - name: Apply migration image
@@ -295,9 +295,9 @@ jobs:
         run: |
           docker build \
             --build-arg "GIT_SHA=${GITHUB_SHA}" \
-            -f services/api/Dockerfile \
+            -f agent-host/services/api/Dockerfile \
             -t "${{ steps.api-image.outputs.api_image }}" \
-            .
+            agent-host
           docker push "${{ steps.api-image.outputs.api_image }}"
 
       - name: Set session worker image name
@@ -312,10 +312,10 @@ jobs:
           docker buildx build \
             --secret id=github_token,env=GITHUB_TOKEN \
             --build-arg "GIT_SHA=${GITHUB_SHA}" \
-            -f services/worker/Dockerfile \
+            -f agent-host/services/worker/Dockerfile \
             -t "${{ steps.session-worker-image.outputs.session_worker_image }}" \
             --push \
-            .
+            agent-host
 
       - name: Set PI kernel worker image name
         id: pi-kernel-worker-image
@@ -329,10 +329,10 @@ jobs:
           docker buildx build \
             --secret id=github_token,env=GITHUB_TOKEN \
             --build-arg "GIT_SHA=${GITHUB_SHA}" \
-            -f services/pi-worker/Dockerfile \
+            -f agent-host/services/pi-worker/Dockerfile \
             -t "${{ steps.pi-kernel-worker-image.outputs.pi_kernel_worker_image }}" \
             --push \
-            .
+            agent-host
 
       - name: Ensure API service exists
         run: |
@@ -430,7 +430,7 @@ jobs:
 
       - name: Terraform init
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: bash "${GITHUB_WORKSPACE}/scripts/terraform_init_with_retry.sh"
+        run: bash "${GITHUB_WORKSPACE}/agent-host/scripts/terraform_init_with_retry.sh"
 
       - name: Resolve API base URL
         working-directory: ${{ env.TF_WORKING_DIR }}
