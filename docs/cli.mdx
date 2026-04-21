@@ -1,0 +1,99 @@
+---
+title: "CLI Reference"
+description: "All `dari` commands."
+icon: "terminal"
+---
+
+## Install
+
+```bash
+brew install mupt-ai/tap/dari
+```
+
+Or download a release archive from [GitHub Releases](https://github.com/mupt-ai/dari-cli/releases).
+
+Most commands require `dari auth login` first. The CLI talks to `https://api.dari.dev`.
+
+## init
+
+```bash
+dari init [directory]
+```
+
+Scaffolds a new Dari agent project in the target directory (defaults to `.`).
+
+| Flag | Description |
+| --- | --- |
+| `--name` | Project name for `dari.yml` (defaults to the directory name) |
+| `--skill` | Name of the example skill to create under `skills/` (default: `review`) |
+| `--force` | Overwrite existing files in the target directory |
+
+## auth
+
+```bash
+dari auth login      # browser login, caches org key locally
+dari auth logout     # clear local login state
+dari auth status     # show current login and org
+```
+
+## org
+
+```bash
+dari org list
+dari org create <name>
+dari org switch <organization>                        # slug or id
+dari org members
+dari org invite <email> [--role owner|admin|member]   # default: member
+```
+
+## deploy
+
+```bash
+dari deploy [repo_root]
+```
+
+Packages the checkout and publishes a new agent version.
+
+| Flag | Description |
+| --- | --- |
+| `--api-key` | Bearer token for the API (falls back to `$DARI_API_KEY` or the cached CLI login) |
+| `--agent-id` | Publish to a specific agent instead of resolving by name (falls back to `$DARI_AGENT_ID`) |
+| `--dry-run` | Validate and package without uploading |
+| `--quiet` | Suppress per-stage progress on stderr |
+
+## api-keys
+
+```bash
+dari api-keys list
+dari api-keys create --name <name>    # plaintext key returned once
+dari api-keys revoke <key_id>
+```
+
+## credentials
+
+Stored secrets that agent projects reference by name (e.g. `llm.api_key_secret: OPENROUTER_API_KEY`).
+
+```bash
+dari credentials list
+dari credentials add <name> [value]   # prompts if value omitted
+dari credentials add <name> --value-stdin < secret.txt
+dari credentials remove <name>
+```
+
+## agent
+
+```bash
+dari agent list                       # list deployed agents
+dari agent delete <agent_id> [--yes]  # soft-delete
+```
+
+## session
+
+Drive a conversation with a deployed agent.
+
+```bash
+dari session create --agent <agent_id>
+dari session get <session_id>
+dari session send <session_id> <text>          # or --stdin < message.txt
+dari session events <session_id> [--limit N]
+```
