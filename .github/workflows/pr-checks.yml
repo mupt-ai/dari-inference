@@ -90,6 +90,9 @@ jobs:
       terraform_or_workflow_changed: ${{ steps.filter.outputs.terraform_or_workflow }}
 
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
       - uses: dorny/paths-filter@v3
         id: filter
         with:
