@@ -17,8 +17,6 @@ from agent_host.db import Session, Version
 
 from ..organization_credentials import OrganizationCredentialResolver
 
-_OPENAI_API_KEY_NAME = "OPENAI_API_KEY"
-
 
 class InsecureTestCredentialCipher:
     """Deterministic non-KMS cipher used only in test environments."""
@@ -91,8 +89,53 @@ class SessionRuntimeEnvironmentResolver:
         self._session_factory = session_factory
         self._credential_resolver = credential_resolver
 
-    async def build_for_session(self, session_id: str) -> dict[str, str]:
-        """Resolve manifest env plus decrypted credentials for one session."""
+    async def build_sandbox_environment(self, session_id: str) -> dict[str, str]:
+        """Resolve manifest env plus decrypted sandbox secrets for one session.
+
+        The LLM provider key (``manifest.llm.api_key_secret``) is intentionally
+        excluded; it belongs to the provider-call path and is fetched via
+        ``resolve_llm_api_key``.
+        """
+        organization_id, manifest = await self._load_session_manifest(session_id)
+        env_values = dict(manifest.env)
+        if not manifest.secrets:
+            return env_values
+
+        try:
+            resolved_credentials = await self._credential_resolver.resolve_many(
+                organization_id,
+                list(manifest.secrets),
+                touch_last_used=True,
+            )
+        except (OrganizationCredentialNotFoundError, ValueError) as exc:
+            raise RuntimeEnvironmentResolutionError(str(exc)) from exc
+
+        env_values.update(
+            {name: resolved_credentials[name].value for name in manifest.secrets}
+        )
+        return env_values
+
+    async def resolve_llm_api_key(self, session_id: str) -> str:
+        """Resolve the LLM provider API key for one session."""
+        organization_id, manifest = await self._load_session_manifest(session_id)
+        if manifest.llm is None:
+            raise RuntimeEnvironmentResolutionError(
+                f"Session {session_id!r} has no llm configured in its manifest."
+            )
+
+        try:
+            credential = await self._credential_resolver.resolve_one(
+                organization_id,
+                manifest.llm.api_key_secret,
+                touch_last_used=True,
+            )
+        except (OrganizationCredentialNotFoundError, ValueError) as exc:
+            raise RuntimeEnvironmentResolutionError(str(exc)) from exc
+        return credential.value
+
+    async def _load_session_manifest(
+        self, session_id: str
+    ) -> tuple[str, AgentManifest]:
         async with self._session_factory() as session:
             session_record = await session.get(Session, session_id)
             if session_record is None:
@@ -104,37 +147,7 @@ class SessionRuntimeEnvironmentResolver:
                 raise RuntimeEnvironmentResolutionError(
                     f"Session {session_id!r} is pinned to a missing version."
                 )
-
-            manifest = _load_manifest(version)
-            env_values = dict(manifest.env)
-            secret_names = list(manifest.secrets)
-            llm_api_key_secret = (
-                None if manifest.llm is None else manifest.llm.api_key_secret
-            )
-            if llm_api_key_secret is not None:
-                secret_names.append(llm_api_key_secret)
-            organization_id = session_record.organization_id
-            if not secret_names:
-                return env_values
-
-        try:
-            resolved_credentials = await self._credential_resolver.resolve_many(
-                organization_id,
-                secret_names,
-                touch_last_used=True,
-            )
-        except (OrganizationCredentialNotFoundError, ValueError) as exc:
-            raise RuntimeEnvironmentResolutionError(str(exc)) from exc
-
-        environment = dict(env_values)
-        environment.update(
-            {name: resolved_credentials[name].value for name in manifest.secrets}
-        )
-        if llm_api_key_secret is not None:
-            environment[_OPENAI_API_KEY_NAME] = resolved_credentials[
-                llm_api_key_secret
-            ].value
-        return environment
+            return session_record.organization_id, _load_manifest(version)
 
 
 def _load_manifest(version: Version) -> AgentManifest:

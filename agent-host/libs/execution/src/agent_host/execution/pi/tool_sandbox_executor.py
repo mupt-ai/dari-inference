@@ -84,7 +84,7 @@ class PiToolSandboxExecutor:
             organization_id = resolved_tool_context.organization_id
             user_id = resolved_tool_context.created_by_user_id
             runtime_environment = (
-                await self._runtime_environment_resolver.build_for_session(
+                await self._runtime_environment_resolver.build_sandbox_environment(
                     resolved_tool_context.session_id
                 )
             )
@@ -142,7 +142,7 @@ class PiToolSandboxExecutor:
             prepared=prepared,
         )
         runtime_environment = (
-            await self._runtime_environment_resolver.build_for_session(
+            await self._runtime_environment_resolver.build_sandbox_environment(
                 resolved_tool_context.session_id
             )
         )
