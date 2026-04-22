@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, replace
 import shutil
 import subprocess
@@ -110,6 +111,109 @@ def _supports_local_typescript_runtime() -> bool:
     except OSError:
         return False
     return completed.returncode == 0
+
+
+def _custom_tool_output_path(sandbox, tool_call_id: str) -> str:
+    return (
+        f"{sandbox.workspace_root}/.dari/agent-resources/custom-tool-results/"
+        f"{tool_call_id}.json"
+    )
+
+
+def _command_result(
+    *,
+    exit_code: int,
+    stdout: str = "",
+    stderr: str = "",
+    error: str | None = None,
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        exit_code=exit_code,
+        stdout=stdout,
+        stderr=stderr,
+        error=error,
+    )
+
+
+def _is_cleanup_command(command: tuple[str, ...]) -> bool:
+    return (
+        len(command) == 3
+        and command[0] == "sh"
+        and command[1] == "-c"
+        and command[2].startswith("rm -f ")
+    )
+
+
+def _is_custom_tool_command(command: tuple[str, ...]) -> bool:
+    return command[0] == "python3" or (
+        len(command) == 3
+        and command[0] == "sh"
+        and command[1] == "-lc"
+        and "custom-tool-runners" in command[2]
+    )
+
+
+class ScriptedCustomToolSandbox:
+    def __init__(
+        self,
+        sandbox,
+        *,
+        tool_command_handler=None,
+        cleanup_failure_calls: tuple[int, ...] = (),
+    ) -> None:
+        self._sandbox = sandbox
+        self._tool_command_handler = tool_command_handler
+        self._cleanup_failure_calls = set(cleanup_failure_calls)
+        self._cleanup_calls = 0
+        self.sandbox_id = sandbox.sandbox_id
+        self.backend_name = sandbox.backend_name
+        self.bundle_root = sandbox.bundle_root
+        self.workspace_root = sandbox.workspace_root
+
+    async def run_command(
+        self,
+        *,
+        command: tuple[str, ...],
+        envs: dict[str, str],
+        timeout_seconds: float,
+        stdin_text: str | None = None,
+    ) -> SimpleNamespace:
+        if _is_cleanup_command(command):
+            self._cleanup_calls += 1
+            if self._cleanup_calls in self._cleanup_failure_calls:
+                raise RuntimeError("cleanup failed")
+        if self._tool_command_handler is not None and _is_custom_tool_command(command):
+            return await self._tool_command_handler(
+                self,
+                command=command,
+                envs=envs,
+                timeout_seconds=timeout_seconds,
+                stdin_text=stdin_text,
+            )
+        return await self._sandbox.run_command(
+            command=command,
+            envs=envs,
+            timeout_seconds=timeout_seconds,
+            stdin_text=stdin_text,
+        )
+
+    async def path_exists(self, path: str) -> bool:
+        return await self._sandbox.path_exists(path)
+
+    async def make_dir(self, path: str) -> bool:
+        return await self._sandbox.make_dir(path)
+
+    async def read_file(self, path: str) -> bytes:
+        return await self._sandbox.read_file(path)
+
+    async def write_file(self, path: str, data: bytes | str) -> None:
+        await self._sandbox.write_file(path, data)
+
+    async def close(self) -> None:
+        await self._sandbox.close()
+
+    async def pause(self) -> None:
+        await self._sandbox.pause()
 
 
 @pytest.mark.asyncio
@@ -560,6 +664,7 @@ async def test_pi_tool_sandbox_executor_runs_python_custom_tools_in_sandbox() ->
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
+    output_path = _custom_tool_output_path(sandbox, "tool_custom_python")
     custom_tool_bundle_root = _managed_source_bundle_root(sandbox)
     await sandbox.write_file(
         f"{custom_tool_bundle_root}/tools/repo_search/handler.py",
@@ -583,10 +688,12 @@ async def test_pi_tool_sandbox_executor_runs_python_custom_tools_in_sandbox() ->
                 args={"query": "needle"},
             ),
         )
+        output_exists = await sandbox.path_exists(output_path)
     finally:
         await sandbox.close()
 
     assert result.is_error is False
+    assert output_exists is False
     assert result.result == {
         "content": [
             {
@@ -702,6 +809,7 @@ async def test_pi_tool_sandbox_executor_runs_typescript_custom_tools_in_sandbox(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
+    output_path = _custom_tool_output_path(sandbox, "tool_custom_typescript")
     custom_tool_bundle_root = _managed_source_bundle_root(sandbox)
     await sandbox.write_file(
         f"{custom_tool_bundle_root}/tools/repo_search/handler.ts",
@@ -726,10 +834,12 @@ async def test_pi_tool_sandbox_executor_runs_typescript_custom_tools_in_sandbox(
                 args={"query": "needle"},
             ),
         )
+        output_exists = await sandbox.path_exists(output_path)
     finally:
         await sandbox.close()
 
     assert result.is_error is False
+    assert output_exists is False
     assert result.result == {
         "content": [
             {
@@ -740,6 +850,561 @@ async def test_pi_tool_sandbox_executor_runs_typescript_custom_tools_in_sandbox(
         "details": {
             "output": {"matches": ["needle"], "runtime": "typescript"},
         },
+    }
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_after_process_failure() -> (
+    None
+):
+    provider = LocalRuntimeSandboxProvider()
+    base_sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+
+    async def tool_command_handler(
+        sandbox,
+        *,
+        command: tuple[str, ...],
+        envs: dict[str, str],
+        timeout_seconds: float,
+        stdin_text: str | None = None,
+    ) -> SimpleNamespace:
+        del command, timeout_seconds, stdin_text
+        await sandbox.write_file(
+            envs["DARI_TOOL_OUTPUT_PATH"],
+            json.dumps({"result": {"stale": True}}),
+        )
+        return _command_result(exit_code=1, stderr="boom")
+
+    sandbox = ScriptedCustomToolSandbox(
+        base_sandbox,
+        tool_command_handler=tool_command_handler,
+    )
+    prepared = replace(
+        _build_prepared(),
+        managed_custom_tools=(
+            _build_managed_custom_tool(
+                runtime="python",
+                handler="tools/repo_search/handler.py:main",
+            ),
+        ),
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    output_path = _custom_tool_output_path(sandbox, "tool_custom_python_failure")
+
+    try:
+        result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_custom_python_failure",
+                tool_name="repo_search",
+                raw_arguments={"query": "needle"},
+                args={"query": "needle"},
+            ),
+        )
+        output_exists = await sandbox.path_exists(output_path)
+    finally:
+        await sandbox.close()
+
+    assert result.is_error is True
+    assert output_exists is False
+    assert result.result == {
+        "content": [{"type": "text", "text": "boom"}],
+        "details": {"error": "boom"},
+    }
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_when_output_is_missing() -> (
+    None
+):
+    provider = LocalRuntimeSandboxProvider()
+    base_sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+
+    async def tool_command_handler(
+        sandbox,
+        *,
+        command: tuple[str, ...],
+        envs: dict[str, str],
+        timeout_seconds: float,
+        stdin_text: str | None = None,
+    ) -> SimpleNamespace:
+        del sandbox, command, envs, timeout_seconds, stdin_text
+        return _command_result(exit_code=0)
+
+    sandbox = ScriptedCustomToolSandbox(
+        base_sandbox,
+        tool_command_handler=tool_command_handler,
+    )
+    prepared = replace(
+        _build_prepared(),
+        managed_custom_tools=(
+            _build_managed_custom_tool(
+                runtime="python",
+                handler="tools/repo_search/handler.py:main",
+            ),
+        ),
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    output_path = _custom_tool_output_path(sandbox, "tool_custom_python_missing_output")
+
+    try:
+        result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_custom_python_missing_output",
+                tool_name="repo_search",
+                raw_arguments={"query": "needle"},
+                args={"query": "needle"},
+            ),
+        )
+        output_exists = await sandbox.path_exists(output_path)
+    finally:
+        await sandbox.close()
+
+    assert result.is_error is True
+    assert output_exists is False
+    assert result.result == {
+        "content": [
+            {
+                "type": "text",
+                "text": (
+                    "Managed custom tool 'repo_search' completed without writing "
+                    "an output envelope."
+                ),
+            }
+        ],
+        "details": {
+            "error": (
+                "Managed custom tool 'repo_search' completed without writing "
+                "an output envelope."
+            )
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_when_output_is_invalid_json() -> (
+    None
+):
+    provider = LocalRuntimeSandboxProvider()
+    base_sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+
+    async def tool_command_handler(
+        sandbox,
+        *,
+        command: tuple[str, ...],
+        envs: dict[str, str],
+        timeout_seconds: float,
+        stdin_text: str | None = None,
+    ) -> SimpleNamespace:
+        del command, timeout_seconds, stdin_text
+        await sandbox.write_file(envs["DARI_TOOL_OUTPUT_PATH"], "not json")
+        return _command_result(exit_code=0)
+
+    sandbox = ScriptedCustomToolSandbox(
+        base_sandbox,
+        tool_command_handler=tool_command_handler,
+    )
+    prepared = replace(
+        _build_prepared(),
+        managed_custom_tools=(
+            _build_managed_custom_tool(
+                runtime="python",
+                handler="tools/repo_search/handler.py:main",
+            ),
+        ),
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    output_path = _custom_tool_output_path(
+        sandbox,
+        "tool_custom_python_invalid_json",
+    )
+
+    try:
+        result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_custom_python_invalid_json",
+                tool_name="repo_search",
+                raw_arguments={"query": "needle"},
+                args={"query": "needle"},
+            ),
+        )
+        output_exists = await sandbox.path_exists(output_path)
+    finally:
+        await sandbox.close()
+
+    assert result.is_error is True
+    assert output_exists is False
+    assert result.result == {
+        "content": [
+            {
+                "type": "text",
+                "text": (
+                    "Managed custom tool 'repo_search' wrote an invalid JSON "
+                    "output envelope."
+                ),
+            }
+        ],
+        "details": {
+            "error": (
+                "Managed custom tool 'repo_search' wrote an invalid JSON "
+                "output envelope."
+            )
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_when_output_envelope_is_invalid() -> (
+    None
+):
+    provider = LocalRuntimeSandboxProvider()
+    base_sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+
+    async def tool_command_handler(
+        sandbox,
+        *,
+        command: tuple[str, ...],
+        envs: dict[str, str],
+        timeout_seconds: float,
+        stdin_text: str | None = None,
+    ) -> SimpleNamespace:
+        del command, timeout_seconds, stdin_text
+        await sandbox.write_file(
+            envs["DARI_TOOL_OUTPUT_PATH"],
+            json.dumps({"unexpected": True}),
+        )
+        return _command_result(exit_code=0)
+
+    sandbox = ScriptedCustomToolSandbox(
+        base_sandbox,
+        tool_command_handler=tool_command_handler,
+    )
+    prepared = replace(
+        _build_prepared(),
+        managed_custom_tools=(
+            _build_managed_custom_tool(
+                runtime="python",
+                handler="tools/repo_search/handler.py:main",
+            ),
+        ),
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    output_path = _custom_tool_output_path(
+        sandbox,
+        "tool_custom_python_invalid_envelope",
+    )
+
+    try:
+        result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_custom_python_invalid_envelope",
+                tool_name="repo_search",
+                raw_arguments={"query": "needle"},
+                args={"query": "needle"},
+            ),
+        )
+        output_exists = await sandbox.path_exists(output_path)
+    finally:
+        await sandbox.close()
+
+    assert result.is_error is True
+    assert output_exists is False
+    assert result.result == {
+        "content": [
+            {
+                "type": "text",
+                "text": (
+                    "Managed custom tool 'repo_search' wrote an invalid output "
+                    "envelope."
+                ),
+            }
+        ],
+        "details": {
+            "error": (
+                "Managed custom tool 'repo_search' wrote an invalid output envelope."
+            )
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_retries_invalid_custom_tool_output_after_cleanup() -> (
+    None
+):
+    provider = LocalRuntimeSandboxProvider()
+    base_sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+    attempts = 0
+
+    async def tool_command_handler(
+        sandbox,
+        *,
+        command: tuple[str, ...],
+        envs: dict[str, str],
+        timeout_seconds: float,
+        stdin_text: str | None = None,
+    ) -> SimpleNamespace:
+        nonlocal attempts
+        del command, timeout_seconds, stdin_text
+        attempts += 1
+        if attempts == 1:
+            await sandbox.write_file(envs["DARI_TOOL_OUTPUT_PATH"], "not json")
+            return _command_result(exit_code=0)
+        await sandbox.write_file(
+            envs["DARI_TOOL_OUTPUT_PATH"],
+            json.dumps({"result": {"matches": ["needle"]}}),
+        )
+        return _command_result(exit_code=0)
+
+    sandbox = ScriptedCustomToolSandbox(
+        base_sandbox,
+        tool_command_handler=tool_command_handler,
+    )
+    prepared = replace(
+        _build_prepared(),
+        managed_custom_tools=(
+            replace(
+                _build_managed_custom_tool(
+                    runtime="python",
+                    handler="tools/repo_search/handler.py:main",
+                ),
+                retries=1,
+            ),
+        ),
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    output_path = _custom_tool_output_path(sandbox, "tool_custom_python_retry")
+
+    try:
+        result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_custom_python_retry",
+                tool_name="repo_search",
+                raw_arguments={"query": "needle"},
+                args={"query": "needle"},
+            ),
+        )
+        output_exists = await sandbox.path_exists(output_path)
+    finally:
+        await sandbox.close()
+
+    assert attempts == 2
+    assert result.is_error is False
+    assert output_exists is False
+    assert result.result == {
+        "content": [
+            {
+                "type": "text",
+                "text": '{"matches": ["needle"]}',
+            }
+        ],
+        "details": {"output": {"matches": ["needle"]}},
+    }
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_preserves_success_when_post_attempt_cleanup_fails() -> (
+    None
+):
+    provider = LocalRuntimeSandboxProvider()
+    base_sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+
+    async def tool_command_handler(
+        sandbox,
+        *,
+        command: tuple[str, ...],
+        envs: dict[str, str],
+        timeout_seconds: float,
+        stdin_text: str | None = None,
+    ) -> SimpleNamespace:
+        del command, timeout_seconds, stdin_text
+        await sandbox.write_file(
+            envs["DARI_TOOL_OUTPUT_PATH"],
+            json.dumps({"result": {"matches": ["needle"]}}),
+        )
+        return _command_result(exit_code=0)
+
+    sandbox = ScriptedCustomToolSandbox(
+        base_sandbox,
+        tool_command_handler=tool_command_handler,
+        cleanup_failure_calls=(2,),
+    )
+    prepared = replace(
+        _build_prepared(),
+        managed_custom_tools=(
+            _build_managed_custom_tool(
+                runtime="python",
+                handler="tools/repo_search/handler.py:main",
+            ),
+        ),
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    output_path = _custom_tool_output_path(
+        sandbox,
+        "tool_custom_python_cleanup_failure",
+    )
+
+    try:
+        result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_custom_python_cleanup_failure",
+                tool_name="repo_search",
+                raw_arguments={"query": "needle"},
+                args={"query": "needle"},
+            ),
+        )
+        output_exists = await sandbox.path_exists(output_path)
+    finally:
+        await sandbox.close()
+
+    assert result.is_error is False
+    assert output_exists is True
+    assert result.result == {
+        "content": [
+            {
+                "type": "text",
+                "text": '{"matches": ["needle"]}',
+            }
+        ],
+        "details": {"output": {"matches": ["needle"]}},
+    }
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_preserves_process_failure_when_post_attempt_cleanup_fails() -> (
+    None
+):
+    provider = LocalRuntimeSandboxProvider()
+    base_sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+
+    async def tool_command_handler(
+        sandbox,
+        *,
+        command: tuple[str, ...],
+        envs: dict[str, str],
+        timeout_seconds: float,
+        stdin_text: str | None = None,
+    ) -> SimpleNamespace:
+        del command, timeout_seconds, stdin_text
+        await sandbox.write_file(
+            envs["DARI_TOOL_OUTPUT_PATH"],
+            json.dumps({"result": {"stale": True}}),
+        )
+        return _command_result(exit_code=1, stderr="boom")
+
+    sandbox = ScriptedCustomToolSandbox(
+        base_sandbox,
+        tool_command_handler=tool_command_handler,
+        cleanup_failure_calls=(2,),
+    )
+    prepared = replace(
+        _build_prepared(),
+        managed_custom_tools=(
+            _build_managed_custom_tool(
+                runtime="python",
+                handler="tools/repo_search/handler.py:main",
+            ),
+        ),
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    output_path = _custom_tool_output_path(
+        sandbox,
+        "tool_custom_python_failure_cleanup_failure",
+    )
+
+    try:
+        result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_custom_python_failure_cleanup_failure",
+                tool_name="repo_search",
+                raw_arguments={"query": "needle"},
+                args={"query": "needle"},
+            ),
+        )
+        output_exists = await sandbox.path_exists(output_path)
+    finally:
+        await sandbox.close()
+
+    assert result.is_error is True
+    assert output_exists is True
+    assert result.result == {
+        "content": [{"type": "text", "text": "boom"}],
+        "details": {"error": "boom"},
     }
 
 
