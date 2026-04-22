@@ -652,6 +652,10 @@ class SourceSnapshot(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    publish_lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
 
     versions: Mapped[list["Version"]] = relationship(
         back_populates="source_snapshot",

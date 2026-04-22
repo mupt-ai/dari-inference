@@ -28,6 +28,7 @@ from agent_host.domain import (
 )
 from agent_host.execution import SourceSnapshotObjectStore
 
+from ._utils import _normalize_utc
 from .bundle_inspection import load_bundle_details_from_archive_bytes
 from .errors import (
     SourceSnapshotAccessError,
@@ -262,6 +263,15 @@ class SourceSnapshotService:
             raise SourceSnapshotInUseError(
                 f"Source snapshot {source_snapshot_id!r} is already referenced by "
                 f"version {referenced_version_id!r}."
+            )
+
+        lease_expires_at = _normalize_utc(snapshot.publish_lease_expires_at)
+        if lease_expires_at is not None and lease_expires_at > datetime.now(
+            tz=timezone.utc
+        ):
+            raise SourceSnapshotInUseError(
+                f"Source snapshot {source_snapshot_id!r} is currently being "
+                "published; retry after the publish completes."
             )
 
         await self._object_store.delete_object(

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import logging
 from typing import Any, Protocol
 
+from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
@@ -52,11 +54,18 @@ from .errors import (
     PreparedRuntimeBuildError,
     PreparedRuntimeBuildPlatformError,
     SourceSnapshotAccessError,
+    SourceSnapshotInUseError,
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
 )
 
 logger = logging.getLogger(__name__)
+
+# Leased window during which a snapshot is protected from concurrent deletes
+# while a publish is building its prepared runtime. Sized well above the
+# typical E2B template build (~1 min) so transient slowdowns don't expose the
+# DELETE race; self-heals if a publish process dies.
+PUBLISH_LEASE_DURATION = timedelta(minutes=15)
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +133,7 @@ class AgentPublishingService:
             snapshot = await self._require_ready_snapshot(
                 session, request.source_snapshot_id, principal_id=principal_id
             )
+            await self._acquire_publish_lease(session, snapshot.id)
             validated_bundle = await self._load_snapshot_bundle(snapshot)
             bundle = validated_bundle.bundle
             manifest = bundle.manifest
@@ -156,7 +166,6 @@ class AgentPublishingService:
         snapshot_object_key = snapshot.object_key
         source_metadata = self._build_source_metadata(snapshot)
         manifest_json = manifest.to_dict()
-        await session.rollback()
         prepared_runtime: PreparedRuntimeBuildResult | None = None
         try:
             provider_api_key = await self._resolve_manifest_sandbox_api_key(
@@ -206,11 +215,19 @@ class AgentPublishingService:
                 created_by_api_key_id=api_key_id,
             )
             session.add_all([agent, version])
-            await session.flush()
+            try:
+                await session.flush()
+            except IntegrityError as exc:
+                await session.rollback()
+                raise SourceSnapshotInUseError(
+                    f"Source snapshot {snapshot_id!r} was deleted before publish "
+                    "could commit; please retry with a fresh snapshot."
+                ) from exc
             agent.active_version_id = version.id
             await session.commit()
         except Exception as exc:
             await session.rollback()
+            await self._release_publish_lease(session, snapshot_id)
             await self._cleanup_failed_prepared_runtime(
                 principal_id=principal_id,
                 version_id=version_id,
@@ -280,6 +297,7 @@ class AgentPublishingService:
             snapshot = await self._require_ready_snapshot(
                 session, request.source_snapshot_id, principal_id=principal_id
             )
+            await self._acquire_publish_lease(session, snapshot.id)
             validated_bundle = await self._load_snapshot_bundle(snapshot)
             bundle = validated_bundle.bundle
             manifest = bundle.manifest
@@ -321,7 +339,6 @@ class AgentPublishingService:
         snapshot_object_key = snapshot.object_key
         source_metadata = self._build_source_metadata(snapshot)
         manifest_json = manifest.to_dict()
-        await session.rollback()
         prepared_runtime: PreparedRuntimeBuildResult | None = None
         try:
             provider_api_key = await self._resolve_manifest_sandbox_api_key(
@@ -371,11 +388,19 @@ class AgentPublishingService:
                 created_by_api_key_id=api_key_id,
             )
             session.add(version)
-            await session.flush()
+            try:
+                await session.flush()
+            except IntegrityError as exc:
+                await session.rollback()
+                raise SourceSnapshotInUseError(
+                    f"Source snapshot {snapshot_id!r} was deleted before publish "
+                    "could commit; please retry with a fresh snapshot."
+                ) from exc
             persisted_agent.active_version_id = version.id
             await session.commit()
         except Exception as exc:
             await session.rollback()
+            await self._release_publish_lease(session, snapshot_id)
             await self._cleanup_failed_prepared_runtime(
                 principal_id=principal_id,
                 version_id=version_id,
@@ -466,6 +491,46 @@ class AgentPublishingService:
             agent_id,
             principal_id=principal_id,
         )
+
+    @staticmethod
+    async def _acquire_publish_lease(
+        session: AsyncSession,
+        source_snapshot_id: str,
+    ) -> None:
+        """Mark a snapshot as actively being published to block concurrent deletes."""
+        expires_at = datetime.now(tz=UTC) + PUBLISH_LEASE_DURATION
+        result = await session.execute(
+            update(SourceSnapshot)
+            .where(SourceSnapshot.id == source_snapshot_id)
+            .values(publish_lease_expires_at=expires_at)
+        )
+        if result.rowcount == 0:
+            raise SourceSnapshotNotFoundError(
+                f"Source snapshot {source_snapshot_id!r} disappeared before publish "
+                "could acquire a lease."
+            )
+        await session.commit()
+
+    @staticmethod
+    async def _release_publish_lease(
+        session: AsyncSession,
+        source_snapshot_id: str,
+    ) -> None:
+        """Clear a publish lease on failure so retries and deletes proceed quickly."""
+        try:
+            await session.execute(
+                update(SourceSnapshot)
+                .where(SourceSnapshot.id == source_snapshot_id)
+                .values(publish_lease_expires_at=None)
+            )
+            await session.commit()
+        except Exception:
+            logger.warning(
+                "publish.release_lease_failed",
+                extra={"source_snapshot_id": source_snapshot_id},
+                exc_info=True,
+            )
+            await session.rollback()
 
     async def _require_ready_snapshot(
         self,
