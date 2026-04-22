@@ -8,7 +8,13 @@ A harness is the loop that drives an agent: reads messages, calls the model, exe
 
 ## Distributed by design
 
-Most harnesses run as a long-lived process on a sandbox — it stays pinned for the whole conversation, and if it dies the session dies with it. Dari pulls the loop out of the sandbox and drives it from the control plane, touching the sandbox only when a step needs it. Each step is a discrete task, so sessions are:
+Most harnesses run as a long-lived process on a sandbox — it stays pinned for the whole conversation, and if it dies the session dies with it. Dari pulls the loop out of the sandbox and drives it from the control plane, touching the sandbox only when a step needs it.
+
+<Frame>
+  <img src="/images/harness-architecture.png" alt="Traditional sandbox-bound harness vs Dari's control-plane-driven harness, where the loop runs in the control plane and dispatches per-step tasks to many sandboxes" />
+</Frame>
+
+Each step is a discrete task, so sessions are:
 
 - **Durable**: a restarted worker picks up where the previous one left off.
 - **Resumable**: sessions can idle between messages without a worker holding memory.
