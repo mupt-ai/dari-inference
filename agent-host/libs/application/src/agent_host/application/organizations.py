@@ -101,7 +101,6 @@ class OrganizationService:
             user_id=user.id,
             email=user.email,
             display_name=user.display_name,
-            organization_id=primary_org_id,
         )
         for org in organizations:
             group_identify(
@@ -154,7 +153,6 @@ class OrganizationService:
                     user_id=user.id,
                     email=user.email,
                     display_name=user.display_name,
-                    organization_id=organization_id,
                 )
         if organization_id is not None:
             organization = await session.get(Organization, organization_id)

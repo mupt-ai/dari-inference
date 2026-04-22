@@ -17,14 +17,14 @@ from tests.helpers import (
 @dataclass(slots=True)
 class _RecordingPosthogClient:
     captures: list[dict[str, Any]] = field(default_factory=list)
-    identifies: list[dict[str, Any]] = field(default_factory=list)
+    sets: list[dict[str, Any]] = field(default_factory=list)
     group_identifies: list[dict[str, Any]] = field(default_factory=list)
 
     def capture(self, **kwargs: Any) -> None:
         self.captures.append(kwargs)
 
-    def identify(self, **kwargs: Any) -> None:
-        self.identifies.append(kwargs)
+    def set(self, **kwargs: Any) -> None:
+        self.sets.append(kwargs)
 
     def group_identify(self, **kwargs: Any) -> None:
         self.group_identifies.append(kwargs)
@@ -91,8 +91,7 @@ def test_bootstrap_identifies_user_and_org_in_posthog() -> None:
         call["distinct_id"] == user_id
         and call.get("properties")
         == {"email": "tracked@example.test", "name": "Tracked User"}
-        and call.get("groups") == {"organization": org_id}
-        for call in recorder.identifies
+        for call in recorder.sets
     )
     assert any(
         call["group_type"] == "organization"
@@ -135,7 +134,7 @@ def test_api_key_request_identifies_user_and_org_in_posthog() -> None:
             )
             api_key = manual.json()["api_key"]
 
-            recorder.identifies.clear()
+            recorder.sets.clear()
             recorder.group_identifies.clear()
             reset_identity_cache()
 
@@ -160,8 +159,8 @@ def test_api_key_request_identifies_user_and_org_in_posthog() -> None:
         call["distinct_id"] == user_id
         and call.get("properties", {}).get("email") == "owner@example.test"
         and call.get("properties", {}).get("name") == "Owner"
-        for call in recorder.identifies
-    ), recorder.identifies
+        for call in recorder.sets
+    ), recorder.sets
     assert any(
         call["group_type"] == "organization"
         and call["group_key"] == organization_id
@@ -170,15 +169,15 @@ def test_api_key_request_identifies_user_and_org_in_posthog() -> None:
         for call in recorder.group_identifies
     ), recorder.group_identifies
 
-    user_identifies_for_this_user = [
-        call for call in recorder.identifies if call["distinct_id"] == user_id
+    user_sets_for_this_user = [
+        call for call in recorder.sets if call["distinct_id"] == user_id
     ]
     org_identifies_for_this_org = [
         call
         for call in recorder.group_identifies
         if call["group_key"] == organization_id
     ]
-    assert len(user_identifies_for_this_user) == 1, user_identifies_for_this_user
+    assert len(user_sets_for_this_user) == 1, user_sets_for_this_user
     assert len(org_identifies_for_this_org) == 1, org_identifies_for_this_org
 
 

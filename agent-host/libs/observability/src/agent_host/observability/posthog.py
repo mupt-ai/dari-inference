@@ -80,7 +80,6 @@ def identify_user(
     user_id: str,
     email: str | None = None,
     display_name: str | None = None,
-    organization_id: str | None = None,
 ) -> None:
     """Set person properties (email, name) on a user in PostHog."""
     if _client is None:
@@ -90,13 +89,14 @@ def identify_user(
         properties["email"] = email
     if display_name is not None:
         properties["name"] = display_name
+    if not properties:
+        return
+    # posthog-python 5.x replaced Client.identify() with Client.set(); emits a
+    # $set event that attaches these properties to the person record.
     try:
-        _client.identify(
+        _client.set(
             distinct_id=user_id,
-            properties=properties or None,
-            groups=(
-                {ORGANIZATION_GROUP_TYPE: organization_id} if organization_id else None
-            ),
+            properties=properties,
         )
     except Exception:
         logger.warning("telemetry.identify_failed", exc_info=True)
