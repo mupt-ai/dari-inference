@@ -20,14 +20,14 @@ from agent_host.observability.posthog import (
 @dataclass(slots=True)
 class _FakeClient:
     captures: list[dict[str, Any]] = field(default_factory=list)
-    identifies: list[dict[str, Any]] = field(default_factory=list)
+    sets: list[dict[str, Any]] = field(default_factory=list)
     group_identifies: list[dict[str, Any]] = field(default_factory=list)
 
     def capture(self, **kwargs: Any) -> None:
         self.captures.append(kwargs)
 
-    def identify(self, **kwargs: Any) -> None:
-        self.identifies.append(kwargs)
+    def set(self, **kwargs: Any) -> None:
+        self.sets.append(kwargs)
 
     def group_identify(self, **kwargs: Any) -> None:
         self.group_identifies.append(kwargs)
@@ -122,24 +122,21 @@ def test_identify_user_sets_email_and_display_name(fake_client: _FakeClient) -> 
         user_id="usr_alice",
         email="alice@example.com",
         display_name="Alice",
-        organization_id="org_acme",
     )
 
-    assert len(fake_client.identifies) == 1
-    payload = fake_client.identifies[0]
+    assert len(fake_client.sets) == 1
+    payload = fake_client.sets[0]
     assert payload["distinct_id"] == "usr_alice"
     assert payload["properties"] == {"email": "alice@example.com", "name": "Alice"}
-    assert payload["groups"] == {ORGANIZATION_GROUP_TYPE: "org_acme"}
 
 
-def test_identify_user_without_properties_passes_none(
+def test_identify_user_without_properties_is_noop(
     fake_client: _FakeClient,
 ) -> None:
+    """With nothing to set, skip the SDK call entirely — posthog set() would no-op anyway."""
     identify_user(user_id="usr_alice")
 
-    payload = fake_client.identifies[0]
-    assert payload["properties"] is None
-    assert payload["groups"] is None
+    assert fake_client.sets == []
 
 
 def test_identify_user_without_client_is_noop() -> None:
