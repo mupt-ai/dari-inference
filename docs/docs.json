@@ -32,6 +32,12 @@
             ]
           },
           {
+            "group": "Harnesses",
+            "pages": [
+              "harnesses"
+            ]
+          },
+          {
             "group": "Tools",
             "pages": [
               "tools/built-in",
@@ -45,9 +51,8 @@
             ]
           },
           {
-            "group": "Sandbox",
+            "group": "Sandboxes",
             "pages": [
-              "sandbox/introduction",
               "sandbox/e2b"
             ]
           },

@@ -1,0 +1,16 @@
+---
+title: "Harnesses"
+description: "The agent loop Dari runs on your behalf."
+icon: "gears"
+---
+
+A harness is the loop that actually drives an agent: reads messages, calls the model, executes tools, emits events. You pick one in `dari.yml` with `harness: <name>`, and Dari drives it step-by-step from the control plane so every session is durable and resumable.
+
+<CardGroup cols={2}>
+  <Card title="Pi" icon="circle-check" href="https://github.com/mupt-ai/pi-mono">
+    Supported today. We maintain a [distributed fork of Pi](https://github.com/mupt-ai/pi-mono) so sessions can be driven one step at a time from the control plane.
+  </Card>
+  <Card title="More harnesses" icon="hourglass-half">
+    In progress. Dari is designed so additional harnesses can plug in behind the same public API.
+  </Card>
+</CardGroup>
