@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 import json
 import re
 import shlex
@@ -409,26 +410,34 @@ class PiToolSandboxExecutor:
                 tool_call_id=request.tool_call_id,
             )
             await _clear_custom_tool_output_path(sandbox, output_path)
-            result = await sandbox.run_command(
-                command=runner_command,
-                envs={**runtime_environment, **runner_environment},
-                timeout_seconds=timeout_seconds,
-                stdin_text=json.dumps(request.args),
-            )
             try:
-                return await _normalize_custom_tool_result(
-                    sandbox=sandbox,
-                    result=result,
-                    output_path=output_path,
-                    custom_tool=custom_tool,
+                result = await sandbox.run_command(
+                    command=runner_command,
+                    envs={**runtime_environment, **runner_environment},
+                    timeout_seconds=timeout_seconds,
+                    stdin_text=json.dumps(request.args),
                 )
-            except RuntimeError as exc:
-                last_error = exc
-                if not _is_retryable_custom_tool_error(exc, result=result):
-                    raise
-                if attempt_index + 1 >= max_attempts:
-                    raise
-        assert last_error is not None
+                try:
+                    normalized_result = await _normalize_custom_tool_result(
+                        sandbox=sandbox,
+                        result=result,
+                        output_path=output_path,
+                        custom_tool=custom_tool,
+                    )
+                except RuntimeError as exc:
+                    last_error = exc
+                else:
+                    return normalized_result
+            finally:
+                await _delete_custom_tool_output_path_best_effort(sandbox, output_path)
+            if last_error is None:
+                raise RuntimeError("Managed custom tool execution failed unexpectedly.")
+            if not _is_retryable_custom_tool_error(last_error, result=result):
+                raise last_error
+            if attempt_index + 1 >= max_attempts:
+                raise last_error
+        if last_error is None:
+            raise RuntimeError("Managed custom tool execution failed unexpectedly.")
         raise last_error
 
     async def _prepare_custom_tool_runner(
@@ -526,6 +535,14 @@ async def _clear_custom_tool_output_path(sandbox, output_path: str) -> None:
         envs={},
         timeout_seconds=30,
     )
+
+
+async def _delete_custom_tool_output_path_best_effort(
+    sandbox,
+    output_path: str,
+) -> None:
+    with suppress(Exception):
+        await _clear_custom_tool_output_path(sandbox, output_path)
 
 
 async def _normalize_custom_tool_result(
