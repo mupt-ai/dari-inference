@@ -44,3 +44,25 @@ jobs:
       target_environment: prod
       tf_working_dir: agent-host/terraform/environments/prod
       skip_if_backend_missing: false
+
+  publish-docs:
+    name: publish-docs
+    needs: deploy
+    if: ${{ !github.event.release.prerelease && !github.event.release.draft }}
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fast-forward docs-prod to released tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          TAG_SHA="$(git rev-list -n 1 "refs/tags/${RELEASE_TAG}")"
+          git push origin "${TAG_SHA}:refs/heads/docs-prod"
