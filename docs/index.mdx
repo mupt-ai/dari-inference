@@ -1,21 +1,17 @@
 ---
 title: "Introduction"
-description: "Publish agents and operate them through durable sessions."
+description: "Ship your local agent as a hosted API in one command."
 icon: "flag-checkered"
 ---
 
-Dari is a control plane for durable agent APIs. Publish a Pi agent project with the `dari` CLI, then interact with it through a stable API for sessions, messages, and files.
+Dari takes an agent project and runs it as a hosted API. Describe the agent in `dari.yml`, run `dari deploy`, and you get a stable URL — with sandboxed execution, durable sessions, and replayable history out of the box.
 
-## Harnesses
+## How it works
 
-<CardGroup cols={2}>
-  <Card title="Pi" icon="circle-check" href="https://github.com/mupt-ai/pi-mono">
-    Supported today. We maintain a [distributed fork of Pi](https://github.com/mupt-ai/pi-mono) so sessions can be driven one step at a time from the control plane.
-  </Card>
-  <Card title="More harnesses" icon="hourglass-half">
-    In progress. Dari is designed so additional harnesses can plug in behind the same public API.
-  </Card>
-</CardGroup>
+1. **Describe your agent** in `dari.yml`: the harness, model, sandbox, and any tools or skills it needs.
+2. **`dari deploy`** publishes a new version behind a stable agent URL. Old versions stay addressable, so live sessions keep working.
+3. **Create a session** per conversation. Every message, tool call, and file is recorded and pinned to the version it started on.
+4. **Send messages** over HTTP. The agent runs in an isolated sandbox; events stream back in real time.
 
 ## Resources
 
