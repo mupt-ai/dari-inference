@@ -166,39 +166,21 @@ jobs:
     if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     outputs:
-      migration_changed: ${{ steps.diff.outputs.migration_changed }}
+      migration_changed: ${{ steps.filter.outputs.migrations }}
 
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      # On push the action diffs via the GitHub API (no checkout needed). On
+      # workflow_dispatch / release there's no base, so all filters resolve to
+      # true — matching the previous "run migrations when we can't tell" default.
+      - uses: dorny/paths-filter@v3
+        id: filter
         with:
-          fetch-depth: 0
-
-      - name: Detect migration-relevant changes
-        id: diff
-        env:
-          EVENT_BEFORE: ${{ github.event.before }}
-        run: |
-          set -euo pipefail
-
-          # For push events we diff against the prior commit on the branch. For
-          # release / workflow_dispatch / first push we don't have a reliable
-          # base sha, so default to running migrations.
-          if [ -z "${EVENT_BEFORE:-}" ] || [ "${EVENT_BEFORE}" = "0000000000000000000000000000000000000000" ]; then
-            echo "No prior commit available; running migrations." >> "$GITHUB_STEP_SUMMARY"
-            echo "migration_changed=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          changed_files="$(git diff --name-only "${EVENT_BEFORE}" "${GITHUB_SHA}")"
-          printf '%s\n' "${changed_files}"
-
-          if printf '%s\n' "${changed_files}" | grep -Eq '^(agent-host/libs/db/|agent-host/Dockerfile\.db-migrate|agent-host/pyproject\.toml|agent-host/uv\.lock)'; then
-            echo "migration_changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "migration_changed=false" >> "$GITHUB_OUTPUT"
-            echo "No migration-relevant paths changed; skipping migration build + job execution." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          filters: |
+            migrations:
+              - 'agent-host/libs/db/**'
+              - 'agent-host/Dockerfile.db-migrate'
+              - 'agent-host/pyproject.toml'
+              - 'agent-host/uv.lock'
 
   apply-db-migrations:
     name: apply-db-migrations
