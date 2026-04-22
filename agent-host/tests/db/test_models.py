@@ -113,6 +113,7 @@ def test_source_snapshot_table_has_expected_indexes() -> None:
         "created_at",
         "uploaded_at",
         "verified_at",
+        "publish_lease_expires_at",
     } == set(table.c.keys())
     assert {index.name for index in table.indexes} == {
         "ix_source_snapshots_created_by_api_key_id",

@@ -19,9 +19,13 @@ from agent_host.application import (
     ManifestValidationError,
     PreparedRuntimeBuildError,
     PreparedRuntimeBuildPlatformError as ApplicationPreparedRuntimeBuildPlatformError,
+    SourceSnapshotInUseError,
     SourceSnapshotService,
 )
-from agent_host.application.publishing import _merge_manifest_tool_profile
+from agent_host.application.publishing import (
+    PUBLISH_LEASE_DURATION,
+    _merge_manifest_tool_profile,
+)
 from agent_host.contracts import (
     AgentManifest,
     CreateAgentRequest,
@@ -867,3 +871,97 @@ def test_merge_tool_profile_preserves_existing_metadata() -> None:
     assert managed["tool_profile"] == {"builtin_tools": ["grep"]}
     assert merged["agent_host"]["other"] == {"untouched": True}
     assert existing["agent_host"]["managed_resources"].get("tool_profile") is None
+
+
+@pytest.mark.asyncio
+async def test_delete_source_snapshot_refuses_while_publish_lease_held() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        snapshot.publish_lease_expires_at = (
+            datetime.now(tz=UTC) + PUBLISH_LEASE_DURATION
+        )
+        await session.commit()
+
+        snapshot_service = SourceSnapshotService(
+            bucket="source-bucket", object_store=object_store
+        )
+        with pytest.raises(SourceSnapshotInUseError) as excinfo:
+            await snapshot_service.delete_source_snapshot(
+                session,
+                snapshot.id,
+                principal_id=DEFAULT_ORG_ID,
+            )
+        assert "currently being published" in str(excinfo.value)
+
+        # Expired lease should not block a delete (self-healing).
+        snapshot.publish_lease_expires_at = datetime.now(tz=UTC) - timedelta(minutes=1)
+        await session.commit()
+        await snapshot_service.delete_source_snapshot(
+            session,
+            snapshot.id,
+            principal_id=DEFAULT_ORG_ID,
+        )
+        assert await session.get(SourceSnapshot, snapshot.id) is None
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_converts_fk_violation_into_source_snapshot_in_use(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+
+        resolver = OrganizationCredentialResolver(
+            _SessionFactoryShim(session),
+            cipher=InsecureTestCredentialCipher(),
+        )
+        service = AgentPublishingService(
+            object_store=object_store,
+            organization_credential_resolver=resolver,
+            prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
+        )
+
+        # Simulate a delete committing between _build_prepared_runtime and flush:
+        # the flush observes the missing parent row and raises IntegrityError.
+        original_flush = session.flush
+        raised = {"done": False}
+
+        async def _flush_once_with_fk_violation(*args, **kwargs):  # noqa: ANN002, ANN003
+            if not raised["done"]:
+                raised["done"] = True
+                raise IntegrityError(
+                    "INSERT", params=None, orig=Exception("FK violation simulated")
+                )
+            return await original_flush(*args, **kwargs)
+
+        monkeypatch.setattr(session, "flush", _flush_once_with_fk_violation)
+
+        with pytest.raises(SourceSnapshotInUseError) as excinfo:
+            await service.create_agent(
+                session,
+                CreateAgentRequest(
+                    name="support-agent",
+                    source_snapshot_id=snapshot.id,
+                ),
+                principal_id=DEFAULT_ORG_ID,
+            )
+        assert "deleted before publish" in str(excinfo.value)
+    finally:
+        await session.close()
+        await engine.dispose()
