@@ -152,13 +152,6 @@ jobs:
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: bash "${GITHUB_WORKSPACE}/agent-host/scripts/terraform_init_with_retry.sh"
 
-      - name: Preserve current runtime images
-        working-directory: ${{ env.TF_WORKING_DIR }}
-        run: |
-          if terraform show -json > tfstate.json 2>/dev/null; then
-            python "${GITHUB_WORKSPACE}/agent-host/scripts/export_terraform_runtime_images.py" tfstate.json >> "$GITHUB_ENV"
-          fi
-
       - name: Terraform validate
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: terraform validate
@@ -167,39 +160,49 @@ jobs:
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: terraform apply -refresh=false -auto-approve
 
+  detect-migration-changes:
+    name: detect-migration-changes
+    needs: check-backend
+    if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    outputs:
+      migration_changed: ${{ steps.filter.outputs.migrations }}
+
+    steps:
+      # On push the action diffs via the GitHub API (no checkout needed). On
+      # workflow_dispatch / release there's no base, so all filters resolve to
+      # true — matching the previous "run migrations when we can't tell" default.
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            migrations:
+              - 'agent-host/libs/db/**'
+              - 'agent-host/Dockerfile.db-migrate'
+              - 'agent-host/pyproject.toml'
+              - 'agent-host/uv.lock'
+
   apply-db-migrations:
     name: apply-db-migrations
     needs:
       - check-backend
       - apply-terraform
-    if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
+      - detect-migration-changes
+    if: ${{ needs.detect-migration-changes.outputs.migration_changed == 'true' && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
     outputs:
       db_migration_image: ${{ steps.image.outputs.db_migration_image }}
 
     env:
-      TF_IN_AUTOMATION: "true"
-      TF_INPUT: "false"
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
       GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
       GCP_REGION: ${{ vars.GCP_REGION }}
-      TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID: ${{ vars.TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID }}
-      TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
-      TF_VAR_temporal_api_key: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
-      TF_VAR_sentry_dsn_api: ${{ secrets.SENTRY_DSN_API }}
-      TF_VAR_sentry_dsn_worker: ${{ secrets.SENTRY_DSN_WORKER }}
-      TF_VAR_sentry_dsn_pi_worker: ${{ secrets.SENTRY_DSN_PI_WORKER }}
-      TF_VAR_posthog_api_key: ${{ secrets.PROD_POSTHOG_API_KEY }}
-      TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
       DB_MIGRATION_JOB_NAME: agent-host-db-migrate
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
-      - name: Set up Terraform
-        uses: hashicorp/setup-terraform@v3
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
@@ -225,20 +228,13 @@ jobs:
           docker build -f agent-host/Dockerfile.db-migrate -t "${{ steps.image.outputs.db_migration_image }}" agent-host
           docker push "${{ steps.image.outputs.db_migration_image }}"
 
-      - name: Terraform init
-        working-directory: ${{ env.TF_WORKING_DIR }}
-        run: bash "${GITHUB_WORKSPACE}/agent-host/scripts/terraform_init_with_retry.sh"
-
-      - name: Preserve current runtime images
-        working-directory: ${{ env.TF_WORKING_DIR }}
+      - name: Update migration job image
         run: |
-          if terraform show -json > tfstate.json 2>/dev/null; then
-            python "${GITHUB_WORKSPACE}/agent-host/scripts/export_terraform_runtime_images.py" tfstate.json >> "$GITHUB_ENV"
-          fi
-
-      - name: Apply migration image
-        working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform apply -refresh=false -auto-approve -var="db_migration_image=${{ steps.image.outputs.db_migration_image }}"
+          gcloud run jobs update "${DB_MIGRATION_JOB_NAME}" \
+            --image "${{ steps.image.outputs.db_migration_image }}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet
 
       - name: Execute migration job
         run: gcloud run jobs execute "${DB_MIGRATION_JOB_NAME}" --region "${GCP_REGION}" --wait
@@ -247,8 +243,9 @@ jobs:
     name: deploy
     needs:
       - check-backend
+      - apply-terraform
       - apply-db-migrations
-    if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
+    if: ${{ always() && !cancelled() && needs.check-backend.result == 'success' && needs.apply-terraform.result == 'success' && needs.apply-db-migrations.result != 'failure' && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
     outputs:
@@ -387,7 +384,7 @@ jobs:
       - check-backend
       - deploy
       - apply-db-migrations
-    if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
+    if: ${{ always() && !cancelled() && needs.deploy.result == 'success' && needs.apply-db-migrations.result != 'failure' && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
 
