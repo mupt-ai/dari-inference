@@ -169,9 +169,12 @@ jobs:
       migration_changed: ${{ steps.filter.outputs.migrations }}
 
     steps:
-      # On push the action diffs via the GitHub API (no checkout needed). On
-      # workflow_dispatch / release there's no base, so all filters resolve to
-      # true — matching the previous "run migrations when we can't tell" default.
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # On workflow_dispatch / release there's no base, so all filters resolve
+      # to true — matching the previous "run migrations when we can't tell"
+      # default.
       - uses: dorny/paths-filter@v3
         id: filter
         with:
