@@ -134,6 +134,128 @@ test("stepWorkflowState builds terminal_turn_result for failed status with error
 	});
 });
 
+test("stepWorkflowState surfaces provider metadata on failed terminal result", async () => {
+	const store = buildSnapshotStore(buildSettings());
+	const ref = await seedSnapshot(store, "sess_failed_rich");
+	const pi = makePiStub({
+		state: { terminalStatus: "failed" },
+		nextAction: "finish",
+		terminalMessages: [
+			{
+				role: "assistant",
+				api: "openai-responses",
+				provider: "openai",
+				model: "gpt-5.4",
+				stopReason: "error",
+				errorMessage:
+					"OpenAI Responses request failed with 402: This request requires more credits.",
+			},
+		],
+	});
+
+	const result = await stepWorkflowState(makeRequest("sess_failed_rich", ref), store, pi);
+
+	assert.equal(result.terminal_turn_result?.status, "failed");
+	assert.deepEqual(result.terminal_turn_result?.output, {
+		error: {
+			message:
+				"OpenAI Responses request failed with 402: This request requires more credits.",
+			provider: "openai",
+			api: "openai-responses",
+			model: "gpt-5.4",
+			stop_reason: "error",
+			status_code: 402,
+		},
+	});
+});
+
+test("stepWorkflowState prefers the last error-bearing assistant message", async () => {
+	const store = buildSnapshotStore(buildSettings());
+	const ref = await seedSnapshot(store, "sess_failed_retry");
+	const pi = makePiStub({
+		state: { terminalStatus: "failed" },
+		nextAction: "finish",
+		terminalMessages: [
+			{
+				role: "assistant",
+				provider: "openai",
+				stopReason: "error",
+				errorMessage: "real upstream failure",
+			},
+			{ role: "assistant", content: [{ type: "text", text: "retry attempted" }] },
+		],
+	});
+
+	const result = await stepWorkflowState(makeRequest("sess_failed_retry", ref), store, pi);
+
+	assert.equal(
+		(result.terminal_turn_result?.output as any)?.error?.message,
+		"real upstream failure",
+	);
+	assert.equal(
+		(result.terminal_turn_result?.output as any)?.error?.provider,
+		"openai",
+	);
+});
+
+test("stepWorkflowState interleaves tool_call and tool_result parts in completed output", async () => {
+	const store = buildSnapshotStore(buildSettings());
+	const ref = await seedSnapshot(store, "sess_tool_parts");
+	const pi = makePiStub({
+		state: { terminalStatus: "completed" },
+		nextAction: "finish",
+		terminalMessages: [
+			{
+				role: "assistant",
+				content: [
+					{ type: "text", text: "running bash" },
+					{
+						type: "toolCall",
+						id: "call_1",
+						name: "bash",
+						arguments: { command: "ls" },
+					},
+				],
+			},
+			{
+				role: "toolResult",
+				toolCallId: "call_1",
+				toolName: "bash",
+				content: [{ type: "text", text: "file1\nfile2" }],
+				isError: false,
+			},
+			{
+				role: "assistant",
+				content: [{ type: "text", text: "done" }],
+			},
+		],
+	});
+
+	const result = await stepWorkflowState(makeRequest("sess_tool_parts", ref), store, pi);
+
+	assert.equal(result.terminal_turn_result?.status, "completed");
+	assert.deepEqual(result.terminal_turn_result?.output, {
+		parts: [
+			{ type: "text", text: "running bash" },
+			{
+				type: "tool_call",
+				id: "call_1",
+				name: "bash",
+				arguments: { command: "ls" },
+			},
+			{
+				type: "tool_result",
+				tool_call_id: "call_1",
+				tool_name: "bash",
+				content: [{ type: "text", text: "file1\nfile2" }],
+				is_error: false,
+			},
+			{ type: "text", text: "done" },
+		],
+	});
+	assert.equal(result.terminal_turn_result?.events.length, 2);
+});
+
 test("stepWorkflowState returns null terminal_turn_result when status is non-terminal", async () => {
 	const store = buildSnapshotStore(buildSettings());
 	const ref = await seedSnapshot(store, "sess_running");

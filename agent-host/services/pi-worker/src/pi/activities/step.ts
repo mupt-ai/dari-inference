@@ -30,11 +30,24 @@ export async function stepWorkflowState(
 		command,
 	);
 	const result = StepResultSchema.parse(rawResult);
+	const carriedTerminalMessages = Array.isArray(
+		(snapshotBundle as PiWorkflowSnapshotBundle).lastTerminalMessages,
+	)
+		? ((snapshotBundle as PiWorkflowSnapshotBundle).lastTerminalMessages as unknown[])
+		: undefined;
+	const effectiveTerminalMessages =
+		result.terminalMessages && result.terminalMessages.length > 0
+			? result.terminalMessages
+			: (carriedTerminalMessages ?? result.terminalMessages);
 	const nextBundle: PiWorkflowSnapshotBundle = {
 		environment: snapshotBundle.environment,
 		sessionLog: result.sessionLog ?? snapshotBundle.sessionLog,
 		workflowState: result.state,
 		schemaVersion: SNAPSHOT_SCHEMA_VERSION,
+		lastTerminalMessages:
+			result.terminalMessages && result.terminalMessages.length > 0
+				? result.terminalMessages
+				: carriedTerminalMessages,
 	};
 	const snapshotRef = await snapshotStore.writeSnapshot(state.session_id, nextBundle);
 	const toolRequests = buildToolRequests(result.toolExecutionRequests);
@@ -51,7 +64,7 @@ export async function stepWorkflowState(
 		tool_execution_requests: toolRequests,
 		prepared_provider_request: buildPreparedRequest(result.preparedProviderRequest),
 		prepared_compaction_request: buildPreparedRequest(result.preparedCompactionRequest),
-		terminal_turn_result: buildTerminalTurnResult(result),
+		terminal_turn_result: buildTerminalTurnResult(result, effectiveTerminalMessages),
 	};
 }
 
@@ -77,33 +90,124 @@ function buildPreparedRequest(
 	};
 }
 
-function buildTerminalTurnResult(result: StepResult) {
+type OutputPart =
+	| { type: "text"; text: string }
+	| {
+			type: "tool_call";
+			id: string;
+			name: string;
+			arguments: Record<string, unknown>;
+	  }
+	| {
+			type: "tool_result";
+			tool_call_id: string;
+			tool_name: string;
+			content: unknown;
+			is_error: boolean;
+	  };
+
+function buildTerminalTurnResult(result: StepResult, terminalMessages: unknown[] | undefined) {
 	const terminalStatus = result.state.terminalStatus;
 	if (terminalStatus !== "completed" && terminalStatus !== "failed") {
 		return null;
 	}
 
-	const assistantMessage = findLastAssistantMessage(result.terminalMessages);
+	const messages = terminalMessages ?? [];
+	const parts = extractTurnOutputParts(messages);
 	if (terminalStatus === "completed") {
-		const parts = extractTextOutputParts(assistantMessage);
 		return {
 			status: "completed",
 			output: { parts },
-			events: parts.map((part) => ({
-				event_type: "message.output.delta",
-				data: { type: "text_delta", text: part.text },
-			})),
+			events: parts.flatMap((part) =>
+				part.type === "text"
+					? [
+							{
+								event_type: "message.output.delta",
+								data: { type: "text_delta", text: part.text },
+							},
+						]
+					: [],
+			),
 		};
 	}
 
+	const errorAssistantMessage = findLastErrorAssistantMessage(messages);
+	const error = extractErrorDetails(errorAssistantMessage);
+	const output: Record<string, unknown> = { error };
+	if (parts.length > 0) {
+		output.parts = parts;
+	}
 	return {
 		status: "failed",
-		output: { error: { message: extractErrorMessage(assistantMessage) } },
+		output,
 		events: [],
 	};
 }
 
-function findLastAssistantMessage(messages: unknown[]) {
+function extractTurnOutputParts(messages: unknown[]): OutputPart[] {
+	const parts: OutputPart[] = [];
+	for (const message of messages) {
+		if (!message || typeof message !== "object") continue;
+		const role = (message as any).role;
+		if (role === "assistant") {
+			parts.push(...extractAssistantParts(message as Record<string, unknown>));
+		} else if (role === "toolResult") {
+			const toolResult = extractToolResultPart(message as Record<string, unknown>);
+			if (toolResult) parts.push(toolResult);
+		}
+	}
+	return parts;
+}
+
+function extractAssistantParts(assistantMessage: Record<string, unknown>): OutputPart[] {
+	const content = assistantMessage.content;
+	if (!Array.isArray(content)) return [];
+	return content.flatMap((item): OutputPart[] => {
+		if (!item || typeof item !== "object") return [];
+		const entry = item as Record<string, unknown>;
+		if (entry.type === "text" && typeof entry.text === "string") {
+			return [{ type: "text", text: entry.text }];
+		}
+		if (entry.type === "toolCall" && typeof entry.id === "string" && typeof entry.name === "string") {
+			const args =
+				entry.arguments && typeof entry.arguments === "object"
+					? (entry.arguments as Record<string, unknown>)
+					: {};
+			return [{ type: "tool_call", id: entry.id, name: entry.name, arguments: args }];
+		}
+		return [];
+	});
+}
+
+function extractToolResultPart(message: Record<string, unknown>): OutputPart | null {
+	const toolCallId = message.toolCallId;
+	const toolName = message.toolName;
+	if (typeof toolCallId !== "string" || typeof toolName !== "string") {
+		return null;
+	}
+	return {
+		type: "tool_result",
+		tool_call_id: toolCallId,
+		tool_name: toolName,
+		content: message.content,
+		is_error: Boolean(message.isError),
+	};
+}
+
+function findLastErrorAssistantMessage(messages: unknown[]) {
+	for (let index = messages.length - 1; index >= 0; index -= 1) {
+		const message = messages[index];
+		if (!message || typeof message !== "object") continue;
+		if ((message as any).role !== "assistant") continue;
+		const candidate = message as Record<string, unknown>;
+		if (
+			typeof candidate.errorMessage === "string" ||
+			candidate.stopReason === "error" ||
+			candidate.stopReason === "aborted"
+		) {
+			return candidate;
+		}
+	}
 	for (let index = messages.length - 1; index >= 0; index -= 1) {
 		const message = messages[index];
 		if (message && typeof message === "object" && (message as any).role === "assistant") {
@@ -113,21 +217,30 @@ function findLastAssistantMessage(messages: unknown[]) {
 	return null;
 }
 
-function extractTextOutputParts(assistantMessage: Record<string, unknown> | null) {
-	if (!assistantMessage || !Array.isArray(assistantMessage.content)) {
-		return [] as Array<{ type: "text"; text: string }>;
+function extractErrorDetails(
+	assistantMessage: Record<string, unknown> | null,
+): Record<string, unknown> {
+	const details: Record<string, unknown> = {
+		message: extractErrorMessage(assistantMessage),
+	};
+	if (!assistantMessage) return details;
+	if (typeof assistantMessage.provider === "string") {
+		details.provider = assistantMessage.provider;
 	}
-	return assistantMessage.content.flatMap((item) => {
-		if (
-			item &&
-			typeof item === "object" &&
-			(item as any).type === "text" &&
-			typeof (item as any).text === "string"
-		) {
-			return [{ type: "text" as const, text: String((item as any).text) }];
-		}
-		return [];
-	});
+	if (typeof assistantMessage.api === "string") {
+		details.api = assistantMessage.api;
+	}
+	if (typeof assistantMessage.model === "string") {
+		details.model = assistantMessage.model;
+	}
+	if (typeof assistantMessage.stopReason === "string") {
+		details.stop_reason = assistantMessage.stopReason;
+	}
+	const statusCode = parseStatusCode(assistantMessage.errorMessage);
+	if (statusCode !== null) {
+		details.status_code = statusCode;
+	}
+	return details;
 }
 
 function extractErrorMessage(
@@ -136,9 +249,25 @@ function extractErrorMessage(
 	if (assistantMessage && typeof assistantMessage.errorMessage === "string") {
 		return assistantMessage.errorMessage;
 	}
-	const parts = extractTextOutputParts(assistantMessage);
-	if (parts.length > 0) {
-		return parts[0].text;
+	if (assistantMessage && Array.isArray(assistantMessage.content)) {
+		for (const item of assistantMessage.content) {
+			if (
+				item &&
+				typeof item === "object" &&
+				(item as any).type === "text" &&
+				typeof (item as any).text === "string"
+			) {
+				return String((item as any).text);
+			}
+		}
 	}
 	return "Pi session execution failed.";
+}
+
+function parseStatusCode(errorMessage: unknown): number | null {
+	if (typeof errorMessage !== "string") return null;
+	const match = errorMessage.match(/\b(?:with|status(?:\s*code)?)\s+(\d{3})\b/i);
+	if (!match) return null;
+	const code = Number.parseInt(match[1], 10);
+	return Number.isFinite(code) ? code : null;
 }
