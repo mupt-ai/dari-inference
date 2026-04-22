@@ -483,6 +483,7 @@ resource "google_cloud_run_v2_service" "api" {
   lifecycle {
     ignore_changes = [
       template[0].containers[0].image,
+      scaling,
     ]
   }
 
@@ -733,7 +734,7 @@ resource "google_cloud_run_v2_worker_pool" "pi_worker" {
   name                = local.pi_kernel_worker_pool_name
   project             = var.project_id
   location            = var.region
-  launch_stage        = "BETA"
+  launch_stage        = "GA"
   deletion_protection = false
 
   scaling {
@@ -744,6 +745,7 @@ resource "google_cloud_run_v2_worker_pool" "pi_worker" {
   lifecycle {
     ignore_changes = [
       template[0].containers[0].image,
+      scaling[0].scaling_mode,
     ]
   }
 
@@ -849,7 +851,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
   name                = local.session_worker_pool_name
   project             = var.project_id
   location            = var.region
-  launch_stage        = "BETA"
+  launch_stage        = "GA"
   deletion_protection = false
 
   scaling {
@@ -860,6 +862,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
   lifecycle {
     ignore_changes = [
       template[0].containers[0].image,
+      scaling[0].scaling_mode,
     ]
   }
 
@@ -1047,6 +1050,12 @@ resource "google_cloud_run_v2_job" "db_migrate" {
   project             = var.project_id
   location            = var.region
   deletion_protection = false
+
+  lifecycle {
+    ignore_changes = [
+      template[0].template[0].containers[0].image,
+    ]
+  }
 
   template {
     template {
