@@ -56,6 +56,32 @@ jobs:
       - name: Run shared PR checks
         run: bash agent-host/scripts/run_predeploy_checks.sh
 
+  dari-cli:
+    name: dari-cli
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    defaults:
+      run:
+        working-directory: dari-cli
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: dari-cli/go.mod
+          cache: true
+          cache-dependency-path: dari-cli/go.sum
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test -race ./...
+
+      - name: go build
+        run: go build ./...
+
   detect-terraform-changes:
     name: detect-terraform-changes
     runs-on: blacksmith-4vcpu-ubuntu-2404
