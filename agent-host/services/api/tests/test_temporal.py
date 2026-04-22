@@ -152,7 +152,7 @@ async def test_in_memory_handler_reraises_programming_errors() -> None:
             return None
 
     session_factory = Mock(return_value=_FakeSession())
-    runtime_resolver = SimpleNamespace(build_for_session=AsyncMock())
+    runtime_resolver = SimpleNamespace(build_sandbox_environment=AsyncMock())
 
     handler = build_in_memory_session_signal_handler(
         session_factory=session_factory,  # type: ignore[arg-type]

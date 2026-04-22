@@ -25,7 +25,7 @@ from agent_host.execution.pi.tool_sandbox_executor import _custom_tool_process_e
 class FakeRuntimeEnvironmentResolver:
     calls: list[str]
 
-    async def build_for_session(self, session_id: str) -> dict[str, str]:
+    async def build_sandbox_environment(self, session_id: str) -> dict[str, str]:
         self.calls.append(session_id)
         return {"TEST_ENV": "1"}
 

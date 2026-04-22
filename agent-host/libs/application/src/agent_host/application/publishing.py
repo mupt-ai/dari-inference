@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 import logging
+from collections.abc import Sequence
 from typing import Any, Protocol
 
 from sqlalchemy import update
@@ -94,6 +95,14 @@ class _OrganizationCredentialResolver(Protocol):
         touch_last_used: bool = True,
     ) -> Any: ...
 
+    async def resolve_many(
+        self,
+        organization_id: str,
+        names: Sequence[str],
+        *,
+        touch_last_used: bool = True,
+    ) -> dict[str, Any]: ...
+
 
 class AgentPublishingService:
     """Create agents and publish immutable versions from ready snapshots."""
@@ -139,6 +148,9 @@ class AgentPublishingService:
             manifest = bundle.manifest
             agent_name = _resolve_agent_name(request.name, manifest)
             self._validate_manifest_sandbox(manifest)
+            await self._validate_manifest_credentials(
+                principal_id=principal_id, manifest=manifest
+            )
             capture_event(
                 "publish.manifest_parsed",
                 distinct_id=event_user_id,
@@ -310,6 +322,9 @@ class AgentPublishingService:
                 else prior_runtime_metadata
             )
             self._validate_manifest_sandbox(manifest)
+            await self._validate_manifest_credentials(
+                principal_id=principal_id, manifest=manifest
+            )
             capture_event(
                 "publish.manifest_parsed",
                 distinct_id=event_user_id,
@@ -566,6 +581,36 @@ class AgentPublishingService:
             raise ManifestValidationError(
                 "manifest.sandbox is required (provider + provider_api_key_secret)."
             )
+
+    async def _validate_manifest_credentials(
+        self,
+        *,
+        principal_id: str,
+        manifest: AgentManifest,
+    ) -> None:
+        """Verify LLM and sandbox-secret credentials exist before publish.
+
+        The sandbox provider key is validated separately when it is resolved
+        for the prepared-runtime build; this check covers the credentials
+        that are only read at session runtime (``manifest.llm.api_key_secret``
+        and every name in ``manifest.secrets``), so a typo surfaces at
+        deploy time rather than on the first session turn.
+        """
+        if self._organization_credential_resolver is None:
+            return
+        names: list[str] = list(manifest.secrets)
+        if manifest.llm is not None:
+            names.append(manifest.llm.api_key_secret)
+        if not names:
+            return
+        try:
+            await self._organization_credential_resolver.resolve_many(
+                principal_id,
+                names,
+                touch_last_used=False,
+            )
+        except (OrganizationCredentialNotFoundError, ValueError) as exc:
+            raise ManifestValidationError(str(exc)) from exc
 
     async def _get_active_version_data(
         self, session: AsyncSession, agent: Agent

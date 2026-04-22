@@ -157,7 +157,7 @@ def test_non_admin_members_cannot_manage_credentials() -> None:
     assert deleted.status_code == 403
 
 
-def test_sync_message_fails_when_manifest_declares_missing_credential() -> None:
+def test_publish_fails_when_manifest_declares_missing_credential() -> None:
     archive_bytes = build_archive_bytes(
         secrets=["OPENAI_API_KEY"],
         sandbox=_MANIFEST_SANDBOX,
@@ -185,34 +185,17 @@ def test_sync_message_fails_when_manifest_declares_missing_credential() -> None:
             api_key=managed_key,
         )
         ensure_test_manifest_sandbox_credential(client.app, api_key=managed_key)
-        agent = client.post(
+        response = client.post(
             "/v1/agents",
             headers=_auth_headers(managed_key),
             json={
                 "name": "support-agent",
                 "source_snapshot_id": source_snapshot_id,
             },
-        ).json()
-        session = client.post(
-            f"/v1/agents/{agent['id']}/sessions",
-            headers=_auth_headers(managed_key),
-        ).json()
-
-        accepted, message = _send_user_message_event_and_get_message(
-            client,
-            session_id=session["id"],
-            api_key=managed_key,
         )
 
-    assert accepted.status_code == 202
-    assert message.status_code == 200
-    payload = message.json()
-    assert payload["status"] == "failed"
-    assert payload["output"] == {
-        "error": {
-            "message": "Missing credentials for this organization: OPENAI_API_KEY"
-        }
-    }
+    assert response.status_code == 400
+    assert "OPENAI_API_KEY" in response.json()["detail"]
 
 
 def test_sync_message_uses_stored_credentials_and_updates_last_used_at() -> None:
@@ -293,7 +276,7 @@ def test_sync_message_uses_stored_credentials_and_updates_last_used_at() -> None
     assert last_used_at is not None
 
 
-def test_sync_message_fails_when_manifest_declares_missing_llm_credential() -> None:
+def test_publish_fails_when_manifest_declares_missing_llm_credential() -> None:
     llm = {
         "model": "gpt-4.1-mini",
         "base_url": "https://openai-compatible.example/v1",
@@ -323,33 +306,17 @@ def test_sync_message_fails_when_manifest_declares_missing_llm_credential() -> N
             api_key=managed_key,
         )
         ensure_test_manifest_sandbox_credential(client.app, api_key=managed_key)
-        agent = client.post(
+        response = client.post(
             "/v1/agents",
             headers=_auth_headers(managed_key),
             json={
                 "name": "support-agent",
                 "source_snapshot_id": source_snapshot_id,
             },
-        ).json()
-        session = client.post(
-            f"/v1/agents/{agent['id']}/sessions",
-            headers=_auth_headers(managed_key),
-        ).json()
-
-        accepted, message = _send_user_message_event_and_get_message(
-            client,
-            session_id=session["id"],
-            api_key=managed_key,
         )
 
-    assert accepted.status_code == 202
-    assert message.status_code == 200
-    assert message.json()["status"] == "failed"
-    assert message.json()["output"] == {
-        "error": {
-            "message": "Missing credentials for this organization: COMPAT_API_KEY"
-        }
-    }
+    assert response.status_code == 400
+    assert "COMPAT_API_KEY" in response.json()["detail"]
 
 
 def test_sync_message_uses_stored_llm_credential_reference() -> None:

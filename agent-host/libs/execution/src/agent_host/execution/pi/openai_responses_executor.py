@@ -22,10 +22,7 @@ from .openai_responses_mapper import (
     build_normalized_events,
     build_openai_responses_request,
 )
-from ..runtime.environment import (
-    _OPENAI_API_KEY_NAME,
-    SessionRuntimeEnvironmentResolver,
-)
+from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..storage import ObjectStore
 
 
@@ -63,12 +60,12 @@ class PiOpenAIResponsesExecutor:
     ) -> tuple[PiNormalizedAssistantEvent, ...]:
         """Run one prepared provider request and return normalized assistant events."""
         try:
-            runtime_environment = (
-                await self._runtime_environment_resolver.build_for_session(session_id)
+            api_key = await self._runtime_environment_resolver.resolve_llm_api_key(
+                session_id
             )
             return await self._execute_request(
                 provider_request,
-                runtime_environment=runtime_environment,
+                api_key=api_key,
             )
         except Exception as exc:
             return build_error_events(_format_openai_error(exc))
@@ -80,12 +77,12 @@ class PiOpenAIResponsesExecutor:
         compaction_request: PiPreparedCompactionRequest,
     ) -> PiCompactionResult:
         """Run one prepared compaction request and return the opaque result."""
-        runtime_environment = (
-            await self._runtime_environment_resolver.build_for_session(session_id)
+        api_key = await self._runtime_environment_resolver.resolve_llm_api_key(
+            session_id
         )
         response_json = await self._execute_raw_response_request(
             compaction_request,
-            runtime_environment=runtime_environment,
+            api_key=api_key,
         )
         return PiCompactionResult(result_json=response_json)
 
@@ -93,11 +90,11 @@ class PiOpenAIResponsesExecutor:
         self,
         provider_request: PiPreparedProviderRequest,
         *,
-        runtime_environment: dict[str, str],
+        api_key: str,
     ) -> tuple[PiNormalizedAssistantEvent, ...]:
         response_json = await self._execute_raw_response_request(
             provider_request,
-            runtime_environment=runtime_environment,
+            api_key=api_key,
         )
         return build_normalized_events(response_json)
 
@@ -105,7 +102,7 @@ class PiOpenAIResponsesExecutor:
         self,
         provider_request: PiPreparedProviderRequest | PiPreparedCompactionRequest,
         *,
-        runtime_environment: dict[str, str],
+        api_key: str,
     ) -> dict[str, object]:
         model_json = provider_request.model_json
         api = model_json.get("api")
@@ -115,10 +112,9 @@ class PiOpenAIResponsesExecutor:
                 f"api 'openai-responses', got {api!r}."
             )
 
-        api_key = runtime_environment.get(_OPENAI_API_KEY_NAME)
-        if api_key is None or not api_key:
+        if not api_key:
             raise RuntimeError(
-                f"{_OPENAI_API_KEY_NAME} is required for host-side PI provider execution."
+                "LLM API key is required for host-side PI provider execution."
             )
 
         request = build_openai_responses_request(

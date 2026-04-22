@@ -231,10 +231,12 @@ async def _process_in_memory_pi_message(
     message,
     runtime_environment_resolver: SessionRuntimeEnvironmentResolver,
 ) -> MessageProcessingResult:
-    await _load_session_manifest(session_factory, session_id)
+    manifest = await _load_session_manifest(session_factory, session_id)
 
     try:
-        await runtime_environment_resolver.build_for_session(session_id)
+        await runtime_environment_resolver.build_sandbox_environment(session_id)
+        if manifest.llm is not None:
+            await runtime_environment_resolver.resolve_llm_api_key(session_id)
     except Exception as exc:
         return MessageProcessingResult(
             status="failed",

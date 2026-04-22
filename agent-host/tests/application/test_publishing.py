@@ -126,6 +126,29 @@ async def seed_organization_credential(
     )
 
 
+async def _seed_credential(
+    session: AsyncSession,
+    *,
+    name: str,
+    value: str,
+    organization_id: str = DEFAULT_ORG_ID,
+) -> None:
+    cipher = InsecureTestCredentialCipher()
+    ciphertext = await cipher.encrypt(value)
+    session.add(
+        OrganizationCredential(
+            id=f"cred_{organization_id}_{name}",
+            organization_id=organization_id,
+            name=name,
+            ciphertext=ciphertext,
+            kms_key_name="test-kms-key",
+            value_fingerprint=hashlib.sha256(value.encode()).hexdigest(),
+            created_by_user_id=f"usr_{organization_id}",
+            updated_by_user_id=f"usr_{organization_id}",
+        )
+    )
+
+
 def _build_bundle_archive_bytes(
     manifest_yaml: bytes,
     dockerfile: bytes,
@@ -432,6 +455,145 @@ async def test_create_agent_rejects_manifest_without_sandbox() -> None:
                 "custom_tools": [],
             }
         )
+
+
+_MANIFEST_WITH_LLM_YAML = b"""\
+name: support-agent
+harness: pi
+instructions:
+  system: prompts/system.md
+runtime:
+  dockerfile: Dockerfile
+sandbox:
+  provider: e2b
+  provider_api_key_secret: E2B_API_KEY
+llm:
+  model: gpt-4o
+  base_url: https://api.openai.com/v1
+  api_key_secret: OPENAI_API_KEY
+"""
+
+
+_MANIFEST_WITH_SECRETS_YAML = b"""\
+name: support-agent
+harness: pi
+instructions:
+  system: prompts/system.md
+runtime:
+  dockerfile: Dockerfile
+sandbox:
+  provider: e2b
+  provider_api_key_secret: E2B_API_KEY
+secrets:
+  - CUSTOM_TOOL_TOKEN
+"""
+
+
+@pytest.mark.asyncio
+async def test_create_agent_rejects_missing_llm_api_key_secret() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(
+            _MANIFEST_WITH_LLM_YAML, b"FROM alpine\n"
+        )
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+
+        service = _build_publishing_service(session, object_store)
+
+        with pytest.raises(ManifestValidationError) as excinfo:
+            await service.create_agent(
+                session,
+                CreateAgentRequest(
+                    name="support-agent",
+                    source_snapshot_id=snapshot.id,
+                ),
+                principal_id=DEFAULT_ORG_ID,
+            )
+        assert "OPENAI_API_KEY" in str(excinfo.value)
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_rejects_missing_manifest_secret() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(
+            _MANIFEST_WITH_SECRETS_YAML, b"FROM alpine\n"
+        )
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+
+        service = _build_publishing_service(session, object_store)
+
+        with pytest.raises(ManifestValidationError) as excinfo:
+            await service.create_agent(
+                session,
+                CreateAgentRequest(
+                    name="support-agent",
+                    source_snapshot_id=snapshot.id,
+                ),
+                principal_id=DEFAULT_ORG_ID,
+            )
+        assert "CUSTOM_TOOL_TOKEN" in str(excinfo.value)
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_accepts_manifest_when_llm_and_secrets_are_declared() -> (
+    None
+):
+    session, engine, object_store = await build_session()
+    try:
+        await _seed_credential(session, name="OPENAI_API_KEY", value="sk-test")
+        await _seed_credential(session, name="CUSTOM_TOOL_TOKEN", value="ct-test")
+        await session.commit()
+
+        manifest_yaml = b"""\
+name: support-agent
+harness: pi
+instructions:
+  system: prompts/system.md
+runtime:
+  dockerfile: Dockerfile
+sandbox:
+  provider: e2b
+  provider_api_key_secret: E2B_API_KEY
+llm:
+  model: gpt-4o
+  base_url: https://api.openai.com/v1
+  api_key_secret: OPENAI_API_KEY
+secrets:
+  - CUSTOM_TOOL_TOKEN
+"""
+        archive_bytes = _build_bundle_archive_bytes(manifest_yaml, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+
+        service = _build_publishing_service(session, object_store)
+
+        created = await service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=snapshot.id,
+            ),
+            principal_id=DEFAULT_ORG_ID,
+        )
+        assert created.version_id
+    finally:
+        await session.close()
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

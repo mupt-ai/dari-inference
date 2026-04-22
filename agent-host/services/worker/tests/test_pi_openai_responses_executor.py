@@ -9,13 +9,13 @@ from agent_host.execution import InMemoryObjectStore, PiOpenAIResponsesExecutor
 
 
 class FakeRuntimeEnvironmentResolver:
-    def __init__(self, environment: dict[str, str]) -> None:
-        self._environment = environment
+    def __init__(self, api_key: str) -> None:
+        self._api_key = api_key
         self.calls: list[str] = []
 
-    async def build_for_session(self, session_id: str) -> dict[str, str]:
+    async def resolve_llm_api_key(self, session_id: str) -> str:
         self.calls.append(session_id)
-        return dict(self._environment)
+        return self._api_key
 
 
 class FakeOpenAIResponse:
@@ -119,7 +119,7 @@ async def test_execute_prepared_provider_request_builds_text_events_from_openai_
         },
     )
 
-    resolver = FakeRuntimeEnvironmentResolver({"OPENAI_API_KEY": "test-key"})
+    resolver = FakeRuntimeEnvironmentResolver("test-key")
     factory = FakeOpenAIClientFactory(
         response={
             "id": "resp_123",
@@ -240,9 +240,7 @@ async def test_execute_prepared_provider_request_builds_tool_use_events() -> Non
 
     executor = PiOpenAIResponsesExecutor(
         object_store=InMemoryObjectStore(),
-        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(
-            {"OPENAI_API_KEY": "test-key"}
-        ),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver("test-key"),
         client_factory=FakeOpenAIClientFactory(
             response={
                 "id": "resp_456",
@@ -366,9 +364,7 @@ async def test_execute_prepared_provider_request_replays_reasoning_without_statu
     )
     executor = PiOpenAIResponsesExecutor(
         object_store=InMemoryObjectStore(),
-        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(
-            {"OPENAI_API_KEY": "test-key"}
-        ),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver("test-key"),
         client_factory=factory,
     )
 
@@ -514,9 +510,7 @@ async def test_execute_prepared_provider_request_replays_empty_reasoning_summary
     )
     executor = PiOpenAIResponsesExecutor(
         object_store=InMemoryObjectStore(),
-        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(
-            {"OPENAI_API_KEY": "test-key"}
-        ),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver("test-key"),
         client_factory=factory,
     )
 
@@ -558,9 +552,7 @@ async def test_execute_prepared_provider_request_returns_error_event_when_provid
     )
     executor = PiOpenAIResponsesExecutor(
         object_store=InMemoryObjectStore(),
-        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(
-            {"OPENAI_API_KEY": "test-key"}
-        ),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver("test-key"),
         client_factory=FakeOpenAIClientFactory(
             error=APIStatusError(
                 "ignored by formatter",
@@ -664,9 +656,7 @@ async def test_execute_prepared_provider_request_loads_image_inputs_from_object_
     )
     executor = PiOpenAIResponsesExecutor(
         object_store=object_store,
-        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(
-            {"OPENAI_API_KEY": "test-key"}
-        ),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver("test-key"),
         client_factory=factory,
     )
 
