@@ -14,6 +14,13 @@ export interface PiWorkflowSnapshotBundle {
 	sessionLog: Record<string, unknown>;
 	workflowState: Record<string, unknown>;
 	schemaVersion: number;
+	/** Most recent non-empty terminalMessages observed during this turn.
+	 * Pi emits terminalMessages on the step that sets terminalStatus, but the
+	 * Python orchestrator only reads terminal_turn_result from the step that
+	 * emits nextAction=failed|completed — which is often a later step that no
+	 * longer carries terminalMessages. We persist it here so the final step
+	 * can read the real error details. */
+	lastTerminalMessages?: unknown[];
 }
 
 export interface SnapshotStore {
