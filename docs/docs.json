@@ -51,7 +51,7 @@
             ]
           },
           {
-            "group": "Sandboxes",
+            "group": "Sandboxes & Filesystems",
             "pages": [
               "sandbox/e2b"
             ]
@@ -67,8 +67,7 @@
           {
             "group": "Concepts",
             "pages": [
-              "concepts/bundle",
-              "concepts/filesystem"
+              "concepts/bundle"
             ]
           }
         ]
@@ -85,18 +84,7 @@
           {
             "group": "Agents",
             "pages": [
-              "api-reference/endpoint/list-agents",
-              "api-reference/endpoint/create-agent",
-              "api-reference/endpoint/publish-agent-version",
-              "api-reference/endpoint/delete-agent"
-            ]
-          },
-          {
-            "group": "Source Snapshots",
-            "pages": [
-              "api-reference/endpoint/create-source-snapshot",
-              "api-reference/endpoint/finalize-source-snapshot",
-              "api-reference/endpoint/delete-source-snapshot"
+              "api-reference/endpoint/list-agents"
             ]
           },
           {
@@ -104,9 +92,7 @@
             "pages": [
               "api-reference/endpoint/create-session",
               "api-reference/endpoint/get-session",
-              "api-reference/endpoint/send-session-events",
-              "api-reference/endpoint/list-session-events",
-              "api-reference/endpoint/stream-session-events"
+              "api-reference/endpoint/send-session-events"
             ]
           },
           {
