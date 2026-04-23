@@ -13,15 +13,15 @@ Full docs: https://docs.dari.dev.
 Add this repo as a plugin marketplace, then install the `dari` plugin:
 
 ```
-/plugin marketplace add mupt-ai/dari-dev-skill
-/plugin install dari@mupt-ai-dari-dev-skill
+/plugin marketplace add mupt-ai/dari-skill
+/plugin install dari@mupt-ai-dari-skill
 ```
 
 Or drop the skill directly (no marketplace):
 
 ```bash
-git clone https://github.com/mupt-ai/dari-dev-skill.git
-cp -r dari-dev-skill/skills/dari ~/.claude/skills/
+git clone https://github.com/mupt-ai/dari-skill.git
+cp -r dari-skill/skills/dari ~/.claude/skills/
 ```
 
 Restart Claude Code. The skill auto-loads; trigger it by asking about deploying a Dari agent.
@@ -31,14 +31,14 @@ Restart Claude Code. The skill auto-loads; trigger it by asking about deploying 
 Add as a Codex plugin marketplace, then enable `dari` from `/plugins`:
 
 ```
-codex plugin marketplace add mupt-ai/dari-dev-skill
+codex plugin marketplace add mupt-ai/dari-skill
 ```
 
 Or drop the skill directly:
 
 ```bash
 mkdir -p ~/.agents/skills/dari
-curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-dev-skill/main/skills/dari/SKILL.md \
+curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-skill/main/skills/dari/SKILL.md \
   -o ~/.agents/skills/dari/SKILL.md
 ```
 
