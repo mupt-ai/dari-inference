@@ -568,9 +568,10 @@ class OrganizationService:
         session: AsyncSession,
         user: User,
     ) -> Organization:
+        base_name = user.display_name or user.email.split("@", 1)[0]
         return await self._create_organization_record(
             session,
-            name=user.email,
+            name=f"{base_name} Personal",
             created_by_user_id=user.id,
             membership_role=OrganizationRole.OWNER,
             membership_user_id=user.id,
