@@ -1,4 +1,4 @@
-# dari-dev-skill
+# dari-skill
 
 A skill that teaches AI coding tools (Claude Code, Codex) how to use [Dari](https://dari.dev) — install the CLI, authenticate, store credentials, write `dari.yml`, and deploy.
 

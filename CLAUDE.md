@@ -13,9 +13,9 @@ side here; each is its own build with its own tooling:
 - `dari-cli/` — public Go CLI (`module github.com/mupt-ai/dari-cli`). Mirrored
   to `mupt-ai/dari-cli` on every push to `main` via
   `.github/workflows/mirror-public.yml`. Treat this directory as public code.
-- `dari-examples/` — minimal runnable agent bundles (`hello-pi/`, etc.).
+- `dari-dev-examples/` — minimal runnable agent bundles (`hello-pi/`, etc.).
   Mirrored to `mupt-ai/dari-dev-examples` the same way. Also public.
-- `dari-dev-skill/` — public skill for AI coding tools (Claude Code, Codex)
+- `dari-skill/` — public skill for AI coding tools (Claude Code, Codex)
   that walks users through deploying a Dari agent. Mirrored to
   `mupt-ai/dari-skill` the same way. Also public.
 - `docs/` — Mintlify site published at `https://docs.dari.dev`. Entry points
@@ -28,7 +28,7 @@ checkout. The two subprojects share a repo but not a build.
 
 ## Public-mirror caveat
 
-`dari-cli/`, `dari-examples/`, and `dari-dev-skill/` are force-pushed
+`dari-cli/`, `dari-dev-examples/`, and `dari-skill/` are force-pushed
 (`git subtree split` → `refs/heads/main`) to public GitHub repos every time
 `main` advances. Anything committed under those prefixes becomes public
 immediately — no secrets, no internal-only docs, no references to
@@ -57,7 +57,7 @@ The root `.pre-commit-config.yaml` has one hook: for any changed file under
 `agent-host/`, it `cd`s into `agent-host/` and delegates to that subproject's
 own `pre-commit` config. Running `pre-commit install` once at the repo root is
 enough — **do not** additionally install hooks inside `agent-host/`, and do
-not add sibling hooks here for `dari-cli/` or `dari-examples/` unless
+not add sibling hooks here for `dari-cli/` or `dari-dev-examples/` unless
 explicitly requested. The dari-cli subproject runs its own checks through the
 `dari-cli` job in `.github/workflows/pr-checks.yml`.
 
