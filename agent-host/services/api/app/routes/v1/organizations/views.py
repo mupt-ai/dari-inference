@@ -6,7 +6,6 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
-    AgentPublishingService,
     OrganizationAccessError,
     OrganizationApiKeyNotFoundError,
     OrganizationInvitationError,
@@ -15,7 +14,6 @@ from agent_host.application import (
     OrganizationService,
 )
 from agent_host.contracts import (
-    AgentsResponseBody,
     CreateOrganizationApiKeyPayload,
     CreateOrganizationApiKeyRequest,
     CreateOrganizationPayload,
@@ -36,12 +34,10 @@ from agent_host.contracts import (
     OrganizationSummary,
 )
 from app.dependencies import (
-    get_agent_publishing_service,
     get_current_user_id,
     get_db_session,
     get_organization_service,
 )
-from app.routes.v1.agents.views import list_agents_for_principal
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
 
@@ -270,29 +266,6 @@ async def ensure_managed_cli_key(
     except OrganizationAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return _build_issued_api_key_response(issued)
-
-
-@router.get(
-    "/{organization_id}/agents",
-    response_model=AgentsResponseBody,
-)
-async def list_organization_agents(
-    organization_id: str,
-    session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
-    organization_service: OrganizationService = Depends(get_organization_service),
-    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
-) -> AgentsResponseBody:
-    """List non-deleted agents in one organization the user belongs to."""
-    memberships = await organization_service.list_organizations(session, user_id)
-    if not any(org.id == organization_id for org in memberships):
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                f"User {user_id!r} cannot access organization {organization_id!r}."
-            ),
-        )
-    return await list_agents_for_principal(session, organization_id, publishing_service)
 
 
 def _build_organization_response(item: OrganizationSummary) -> OrganizationResponseBody:
