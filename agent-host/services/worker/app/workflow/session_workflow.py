@@ -92,9 +92,7 @@ CONTINUE_AS_NEW_PATCH_ID = "session_workflow_continue_as_new"
 def _is_non_retryable_failure(exc: BaseException) -> bool:
     """True iff the cause chain contains ``ApplicationError(non_retryable=True)``."""
     current: BaseException | None = exc
-    seen: set[int] = set()
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
+    while current is not None:
         if isinstance(current, ApplicationError) and current.non_retryable:
             return True
         current = current.__cause__
@@ -110,10 +108,8 @@ def _extract_failure_error(exc: BaseException) -> dict[str, object]:
     message from the activity) and surface that as the user-visible ``message``.
     """
     chain: list[BaseException] = []
-    seen: set[int] = set()
     current: BaseException | None = exc
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
+    while current is not None:
         chain.append(current)
         current = current.__cause__
 
