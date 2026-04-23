@@ -2,14 +2,14 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-`dari-dev-skill` is the public skill shipped for AI coding tools (Claude Code and Codex) so they can guide users through deploying agents on [Dari](https://dari.dev). End-user docs live at https://docs.dari.dev.
+`dari-skill` is the public skill shipped for AI coding tools (Claude Code and Codex) so they can guide users through deploying agents on [Dari](https://dari.dev). End-user docs live at https://docs.dari.dev.
 
 **This directory is public.** On every push to `main` of the monorepo, it is force-pushed to `mupt-ai/dari-skill` via a subtree split (`.github/workflows/mirror-public.yml`). Do not reference internal paths, backend internals, or secrets here.
 
 ## Layout
 
 ```
-dari-dev-skill/
+dari-skill/
 ├── .claude-plugin/plugin.json   # Claude Code plugin manifest
 ├── .codex-plugin/plugin.json    # Codex plugin manifest
 ├── skills/dari/SKILL.md         # canonical skill — consumed by both plugin routes
@@ -33,7 +33,7 @@ Drop the updated skill into your own Claude Code install and round-trip it:
 
 ```bash
 rm -rf ~/.claude/skills/dari
-cp -r dari-dev-skill/skills/dari ~/.claude/skills/
+cp -r dari-skill/skills/dari ~/.claude/skills/
 ```
 
 Restart Claude Code. In a fresh conversation, ask "help me deploy an agent to dari" — the skill should fire via description match and walk through the numbered steps.

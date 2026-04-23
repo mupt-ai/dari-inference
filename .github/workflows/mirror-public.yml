@@ -18,9 +18,9 @@ jobs:
         include:
           - prefix: dari-cli
             repo_name: dari-cli
-          - prefix: dari-examples
+          - prefix: dari-dev-examples
             repo_name: dari-dev-examples
-          - prefix: dari-dev-skill
+          - prefix: dari-skill
             repo_name: dari-skill
     steps:
       - uses: actions/checkout@v4

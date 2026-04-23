@@ -11,7 +11,7 @@ cd "${REPO_ROOT}"
 uv sync --group dev --frozen
 
 # Run pre-commit from the monorepo root so the delegator config scopes hooks
-# to agent-host/ files (otherwise unfiltered hooks walk dari-cli/, dari-examples/).
+# to agent-host/ files (otherwise unfiltered hooks walk dari-cli/, dari-dev-examples/).
 # PATH puts agent-host's venv pre-commit first so the delegator's inner
 # `pre-commit run --files ...` call resolves too.
 (
