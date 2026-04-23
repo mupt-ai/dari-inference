@@ -9,6 +9,15 @@ Dari turns a local agent project into a hosted API. You describe the agent in a 
 
 Walk the user through the steps below in order when they're starting fresh. Skip steps they've already completed. Run non-secret commands on their behalf; for commands that accept a secret (step 3), hand control back so they paste the key themselves.
 
+## When you need more context than this skill has
+
+Dari publishes its full docs site as concatenated plain text for LLMs:
+
+- https://docs.dari.dev/llms.txt — index of every page, with one-line descriptions.
+- https://docs.dari.dev/llms-full.txt — full content of every page concatenated.
+
+Fetch either before guessing at fields, flags, or endpoints the skill doesn't cover inline. `llms-full.txt` is the authoritative source for the manifest schema, tool authoring, API endpoints, and harness details.
+
 ## 1. Install the CLI
 
 ```bash
