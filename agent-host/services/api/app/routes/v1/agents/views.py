@@ -46,13 +46,18 @@ from app.dependencies import (
 router = APIRouter(prefix="/agents", tags=["agents"])
 
 
-@router.get("", response_model=AgentsResponseBody)
-async def list_agents(
-    session: AsyncSession = Depends(get_db_session),
-    principal_id: str = Depends(get_principal_id),
-    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+async def list_agents_for_principal(
+    session: AsyncSession,
+    principal_id: str,
+    publishing_service: AgentPublishingService,
 ) -> AgentsResponseBody:
-    """List non-deleted agents owned by the caller's organization."""
+    """Return the list-agents response body for an already-resolved principal.
+
+    The route handler resolves `principal_id` from whichever auth context it
+    accepts (org API key, user JWT + org membership, etc.) and then delegates
+    the fetch + shaping to this helper so every entry point returns the same
+    shape.
+    """
     summaries = await publishing_service.list_agents(
         session,
         principal_id=principal_id,
@@ -60,6 +65,16 @@ async def list_agents(
     return AgentsResponseBody(
         agents=[_build_agent_response(summary) for summary in summaries]
     )
+
+
+@router.get("", response_model=AgentsResponseBody)
+async def list_agents(
+    session: AsyncSession = Depends(get_db_session),
+    principal_id: str = Depends(get_principal_id),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> AgentsResponseBody:
+    """List non-deleted agents owned by the caller's organization."""
+    return await list_agents_for_principal(session, principal_id, publishing_service)
 
 
 @router.post(

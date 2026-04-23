@@ -1,0 +1,37 @@
+import { Navigate, Route, Routes } from "react-router-dom";
+
+import { useAuthState } from "@/lib/auth";
+import AgentsIndex from "@/routes/AgentsIndex";
+import AppLayout from "@/routes/AppLayout";
+import AuthCallback from "@/routes/AuthCallback";
+import Login from "@/routes/Login";
+
+export default function App() {
+  const auth = useAuthState();
+
+  if (auth.status === "loading") {
+    return (
+      <div className="flex h-screen items-center justify-center text-muted-foreground">
+        loading…
+      </div>
+    );
+  }
+
+  return (
+    <Routes>
+      <Route path="/auth/callback" element={<AuthCallback />} />
+      {auth.status === "signed_out" ? (
+        <>
+          <Route path="/login" element={<Login />} />
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </>
+      ) : (
+        <Route element={<AppLayout session={auth.session} />}>
+          <Route index element={<Navigate to="/agents" replace />} />
+          <Route path="/agents" element={<AgentsIndex />} />
+          <Route path="*" element={<Navigate to="/agents" replace />} />
+        </Route>
+      )}
+    </Routes>
+  );
+}

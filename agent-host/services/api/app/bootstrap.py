@@ -164,7 +164,7 @@ async def initialize_database_if_needed(
 
 def build_object_store(settings: Settings) -> InMemoryObjectStore | GcsObjectStore:
     if settings.source_snapshot_store_backend == "memory":
-        return InMemoryObjectStore()
+        return InMemoryObjectStore(upload_base_url=settings.public_api_base_url)
     return GcsObjectStore(
         client=storage.Client(),
         upload_url_ttl=timedelta(

@@ -75,11 +75,19 @@ class ObjectStore(Protocol):
 
 
 class InMemoryObjectStore:
-    """Test-only in-memory object store."""
+    """Test-only in-memory object store.
 
-    def __init__(self) -> None:
+    When ``upload_base_url`` is provided, ``create_signed_upload`` returns
+    real HTTP URLs (e.g. ``http://localhost:28081/_dev/object-upload/<token>``)
+    instead of the opaque ``memory://`` scheme. That lets external HTTP
+    clients (like the dari CLI) complete the signed-URL PUT against an
+    endpoint the API service exposes for local development.
+    """
+
+    def __init__(self, *, upload_base_url: str | None = None) -> None:
         self._objects: dict[tuple[str, str], bytes] = {}
         self._uploads: dict[str, tuple[str, str]] = {}
+        self._upload_base_url = upload_base_url.rstrip("/") if upload_base_url else None
 
     async def create_signed_upload(
         self,
@@ -94,19 +102,44 @@ class InMemoryObjectStore:
 
         token = uuid4().hex
         self._uploads[token] = (bucket, object_key)
+        if self._upload_base_url is not None:
+            upload_url = f"{self._upload_base_url}/_dev/object-upload/{token}"
+        else:
+            upload_url = f"memory://upload/{token}"
         return SignedUpload(
-            upload_url=f"memory://upload/{token}",
+            upload_url=upload_url,
             upload_headers={},
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=15),
         )
 
     async def upload_bytes(self, upload_url: str, payload: bytes) -> None:
-        token = upload_url.removeprefix("memory://upload/")
-        if not token or token not in self._uploads:
+        token = self._extract_token(upload_url)
+        if token is None or token not in self._uploads:
             raise KeyError(f"Unknown upload URL {upload_url!r}.")
 
         bucket, object_key = self._uploads[token]
         self._objects[(bucket, object_key)] = payload
+
+    async def accept_upload_token(self, token: str, payload: bytes) -> None:
+        """Store one upload by its raw token.
+
+        Used by the dev HTTP upload handler so it doesn't have to reconstruct
+        the full signed URL just to call ``upload_bytes``.
+        """
+        if not token or token not in self._uploads:
+            raise KeyError(f"Unknown upload token {token!r}.")
+        bucket, object_key = self._uploads[token]
+        self._objects[(bucket, object_key)] = payload
+
+    @staticmethod
+    def _extract_token(upload_url: str) -> str | None:
+        if upload_url.startswith("memory://upload/"):
+            return upload_url.removeprefix("memory://upload/") or None
+        marker = "/_dev/object-upload/"
+        idx = upload_url.find(marker)
+        if idx == -1:
+            return None
+        return upload_url[idx + len(marker) :] or None
 
     async def get_object_metadata(
         self, *, bucket: str, object_key: str

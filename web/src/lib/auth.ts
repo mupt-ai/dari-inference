@@ -1,0 +1,80 @@
+import { useEffect, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
+
+import { apiFetch } from "@/lib/api";
+import { getSupabaseClient } from "@/lib/supabase";
+
+export type Organization = {
+  id: string;
+  name: string;
+  slug: string;
+  role: string;
+  created_at: string;
+};
+
+export type BootstrappedUser = {
+  user_id: string;
+  email: string;
+  display_name: string | null;
+  organizations: Organization[];
+};
+
+export async function bootstrapUser(): Promise<BootstrappedUser> {
+  return apiFetch<BootstrappedUser>("/v1/me/bootstrap", { method: "POST" });
+}
+
+type OrganizationsResponse = {
+  organizations: Organization[];
+};
+
+export async function listOrganizations(): Promise<Organization[]> {
+  const resp = await apiFetch<OrganizationsResponse>("/v1/organizations");
+  return resp.organizations;
+}
+
+export async function createOrganization(name: string): Promise<Organization> {
+  return apiFetch<Organization>("/v1/organizations", {
+    method: "POST",
+    body: { name },
+  });
+}
+
+export type AuthState =
+  | { status: "loading" }
+  | { status: "signed_out" }
+  | { status: "signed_in"; session: Session };
+
+export function useAuthState(): AuthState {
+  const [state, setState] = useState<AuthState>({ status: "loading" });
+
+  useEffect(() => {
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+
+    (async () => {
+      const client = await getSupabaseClient();
+      const { data } = await client.auth.getSession();
+      if (cancelled) return;
+      setState(
+        data.session
+          ? { status: "signed_in", session: data.session }
+          : { status: "signed_out" }
+      );
+      const sub = client.auth.onAuthStateChange((_event, session) => {
+        setState(
+          session
+            ? { status: "signed_in", session }
+            : { status: "signed_out" }
+        );
+      });
+      unsubscribe = () => sub.data.subscription.unsubscribe();
+    })();
+
+    return () => {
+      cancelled = true;
+      if (unsubscribe) unsubscribe();
+    };
+  }, []);
+
+  return state;
+}
