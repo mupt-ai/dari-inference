@@ -946,6 +946,165 @@ async def test_sandbox_suspend_failure_is_logged_and_swallowed() -> None:
     assert call_args[0] == "session_sandbox_suspend_failed"
 
 
+@pytest.mark.asyncio
+async def test_complete_processed_message_non_retryable_is_logged_and_skipped() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message("msg_1")
+    prepared = _build_prepared(message.message_id)
+    provisioned = prepared.with_session_sandbox_id("ssbx_123")
+    initialized = PiWorkflowKernelInitializeResult(
+        state=_build_kernel_state(),
+        next_command_json={"type": "prepare_prompt"},
+    )
+    terminal_step = PiWorkflowKernelStepResult(
+        state=_build_kernel_state(),
+        next_action="completed",
+        terminal_turn_result=SessionTurnResult(status="completed", output={}),
+    )
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        del args
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return prepared
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            return provisioned
+        if name == INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME:
+            return initialized
+        if name == PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME:
+            return None
+        if name == STEP_PI_WORKFLOW_STATE_ACTIVITY_NAME:
+            return terminal_step
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            raise ApplicationError(
+                "Unknown session 'sess_123'.",
+                type="SessionNotFoundError",
+                non_retryable=True,
+            )
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            return None
+        raise AssertionError(f"Unexpected activity {name!r} (kwargs={kwargs})")
+
+    logger_mock = MagicMock()
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        del args, kwargs
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+        patch.object(workflow_module.workflow, "logger", logger_mock),
+    ):
+        result = await workflow_instance.run(
+            SessionWorkflowInput(
+                session_id="sess_123",
+                idle_timeout_seconds=1,
+                pi_kernel_task_queue="dari-pi-kernel-test",
+                continue_as_new_after_messages=100,
+            )
+        )
+
+    assert result == "idle_timeout"
+    logger_mock.warning.assert_called_once()
+    call_args, _ = logger_mock.warning.call_args
+    assert call_args[0] == "complete_processed_message_user_error"
+
+
+@pytest.mark.asyncio
+async def test_complete_processed_message_retryable_failure_propagates() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message("msg_1")
+    prepared = _build_prepared(message.message_id)
+    provisioned = prepared.with_session_sandbox_id("ssbx_123")
+    initialized = PiWorkflowKernelInitializeResult(
+        state=_build_kernel_state(),
+        next_command_json={"type": "prepare_prompt"},
+    )
+    terminal_step = PiWorkflowKernelStepResult(
+        state=_build_kernel_state(),
+        next_action="completed",
+        terminal_turn_result=SessionTurnResult(status="completed", output={}),
+    )
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        del args, kwargs
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return prepared
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            return provisioned
+        if name == INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME:
+            return initialized
+        if name == PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME:
+            return None
+        if name == STEP_PI_WORKFLOW_STATE_ACTIVITY_NAME:
+            return terminal_step
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            raise ApplicationError("db unreachable", non_retryable=False)
+        return None
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        del args, kwargs
+        workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+        return None
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+        patch.object(workflow_module.workflow, "logger", MagicMock()),
+        pytest.raises(ApplicationError, match="db unreachable"),
+    ):
+        await workflow_instance.run(
+            SessionWorkflowInput(
+                session_id="sess_123",
+                idle_timeout_seconds=1,
+                pi_kernel_task_queue="dari-pi-kernel-test",
+                continue_as_new_after_messages=100,
+            )
+        )
+
+
+def test_is_non_retryable_failure_walks_cause_chain() -> None:
+    inner = ApplicationError("user fault", non_retryable=True)
+    outer = RuntimeError("Activity task failed")
+    outer.__cause__ = inner
+    assert workflow_module._is_non_retryable_failure(outer) is True
+    assert (
+        workflow_module._is_non_retryable_failure(
+            ApplicationError("transient", non_retryable=False)
+        )
+        is False
+    )
+    assert workflow_module._is_non_retryable_failure(TypeError("programmer")) is False
+
+
 def test_extract_failure_error_unwraps_activity_cause_chain() -> None:
     inner = ApplicationError(
         "Managed PI runtime model anthropic/claude-sonnet-4.6 "

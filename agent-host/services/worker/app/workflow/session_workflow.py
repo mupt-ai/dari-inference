@@ -89,6 +89,16 @@ _TEMPORAL_TYPE_HINT_IMPORTS = (
 CONTINUE_AS_NEW_PATCH_ID = "session_workflow_continue_as_new"
 
 
+def _is_non_retryable_failure(exc: BaseException) -> bool:
+    """True iff the cause chain contains ``ApplicationError(non_retryable=True)``."""
+    current: BaseException | None = exc
+    while current is not None:
+        if isinstance(current, ApplicationError) and current.non_retryable:
+            return True
+        current = current.__cause__
+    return False
+
+
 def _extract_failure_error(exc: BaseException) -> dict[str, object]:
     """Unwrap a Temporal failure cause chain into a user-facing error payload.
 
@@ -98,10 +108,8 @@ def _extract_failure_error(exc: BaseException) -> dict[str, object]:
     message from the activity) and surface that as the user-visible ``message``.
     """
     chain: list[BaseException] = []
-    seen: set[int] = set()
     current: BaseException | None = exc
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
+    while current is not None:
         chain.append(current)
         current = current.__cause__
 
@@ -261,13 +269,28 @@ class SessionWorkflow:
                 session_id=message.session_id,
                 message_id=message.message_id,
             )
-            await workflow.execute_activity(
-                COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
-                args=[message.session_id, message.message_id, result],
-                start_to_close_timeout=CLAIM_ACTIVITY_TIMEOUT,
-                schedule_to_close_timeout=CLAIM_SCHEDULE_TIMEOUT,
-                retry_policy=DB_ACTIVITY_RETRY_POLICY,
-            )
+            try:
+                await workflow.execute_activity(
+                    COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+                    args=[message.session_id, message.message_id, result],
+                    start_to_close_timeout=CLAIM_ACTIVITY_TIMEOUT,
+                    schedule_to_close_timeout=CLAIM_SCHEDULE_TIMEOUT,
+                    retry_policy=DB_ACTIVITY_RETRY_POLICY,
+                )
+            except (ActivityError, ApplicationError) as exc:
+                if not _is_non_retryable_failure(exc):
+                    raise
+                # Session/message state was torn down under us (e.g. the user
+                # deleted the session mid-run). Drop the message and let the
+                # drain loop continue; subsequent claims will return None.
+                workflow.logger.warning(
+                    "complete_processed_message_user_error",
+                    extra={
+                        "session_id": message.session_id,
+                        "message_id": message.message_id,
+                        "error": _extract_failure_error(exc),
+                    },
+                )
             self._processed_message_count += 1
             self._current_message_id = None
 

@@ -1,4 +1,4 @@
-"""Temporal worker interceptor that forwards activity errors to Sentry."""
+"""Temporal worker interceptors for user-error translation and Sentry."""
 
 from __future__ import annotations
 
@@ -12,6 +12,27 @@ from temporalio.worker import (
     ExecuteActivityInput,
     Interceptor,
 )
+
+from agent_host.application import ExpectedUserError
+
+
+class UserErrorTranslationInterceptor(ActivityInboundInterceptor):
+    """Turn ``ExpectedUserError`` into a non-retryable ``ApplicationError``.
+
+    Why: errors that trace back to the user's manifest, credentials, or
+    session state should surface as a failed turn the user can see, not as
+    retried activity attempts that also page on-call through Sentry.
+    """
+
+    async def execute_activity(self, input: ExecuteActivityInput) -> Any:
+        try:
+            return await super().execute_activity(input)
+        except ExpectedUserError as exc:
+            raise ApplicationError(
+                str(exc),
+                type=type(exc).__name__,
+                non_retryable=True,
+            ) from exc
 
 
 class SentryActivityInterceptor(ActivityInboundInterceptor):
@@ -39,16 +60,21 @@ class SentryActivityInterceptor(ActivityInboundInterceptor):
 
 
 class SentryWorkerInterceptor(Interceptor):
-    """Worker-level interceptor installing the Sentry activity wrapper."""
+    """Worker-level interceptor chaining user-error translation and Sentry."""
 
     def intercept_activity(
         self, next: ActivityInboundInterceptor
     ) -> ActivityInboundInterceptor:
-        return SentryActivityInterceptor(next)
+        # Sentry wraps translation so its filter sees the translated
+        # ApplicationError(non_retryable=True) and skips user-attributable noise.
+        return SentryActivityInterceptor(UserErrorTranslationInterceptor(next))
 
 
 def _should_report(exc: BaseException, attempt: int) -> bool:
-    """Skip Sentry noise for retryable failures except on the final attempt."""
-    if isinstance(exc, ApplicationError) and not exc.non_retryable and attempt < 3:
-        return False
+    """Skip Sentry noise for retry-in-flight and user-attributable failures."""
+    if isinstance(exc, ApplicationError):
+        if exc.non_retryable:
+            return False
+        if attempt < 3:
+            return False
     return True

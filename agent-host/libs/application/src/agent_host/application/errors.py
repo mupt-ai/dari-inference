@@ -1,6 +1,16 @@
 """Application-layer exceptions."""
 
 
+class ExpectedUserError(Exception):
+    """Marker for errors caused by user input or configuration.
+
+    Why: the worker activity interceptor translates any subclass into a
+    non-retryable Temporal ApplicationError and suppresses Sentry paging,
+    so the failure surfaces as a user-visible failed turn instead of
+    burning retries and on-call noise.
+    """
+
+
 class SourceSnapshotNotFoundError(LookupError):
     """Raised when a source snapshot does not exist."""
 
@@ -49,7 +59,7 @@ class OrganizationApiKeyNotFoundError(LookupError):
     """Raised when an organization API key does not exist."""
 
 
-class OrganizationCredentialNotFoundError(LookupError):
+class OrganizationCredentialNotFoundError(LookupError, ExpectedUserError):
     """Raised when an organization credential does not exist."""
 
 
@@ -65,7 +75,7 @@ class StorageBindingValidationError(ValueError):
     """Raised when storage binding input or compatibility checks fail."""
 
 
-class RuntimeEnvironmentResolutionError(RuntimeError):
+class RuntimeEnvironmentResolutionError(RuntimeError, ExpectedUserError):
     """Raised when runtime environment preparation cannot complete."""
 
 
@@ -77,7 +87,7 @@ class PreparedRuntimeBuildPlatformError(RuntimeError):
     """Raised when the platform cannot complete prepared runtime creation."""
 
 
-class ManifestValidationError(ValueError):
+class ManifestValidationError(ValueError, ExpectedUserError):
     """Raised when an agent manifest fails publish-time validation."""
 
 
@@ -93,7 +103,7 @@ class FileAccessError(PermissionError):
     """Raised when a principal cannot access an uploaded file."""
 
 
-class SessionNotFoundError(LookupError):
+class SessionNotFoundError(LookupError, ExpectedUserError):
     """Raised when a session does not exist."""
 
 

@@ -35,6 +35,7 @@ from agent_host.execution import (
     build_managed_skills,
 )
 
+from .errors import ManifestValidationError, SessionNotFoundError
 from .messages import MessageEventSpec
 from .messages import MessageProcessingResult, MessageService
 
@@ -91,7 +92,7 @@ class SessionExecutionService:
         async with self._session_factory() as session:
             session_record = await session.get(Session, session_id)
             if session_record is None:
-                raise RuntimeError(f"Unknown session {session_id!r}.")
+                raise SessionNotFoundError(f"Unknown session {session_id!r}.")
 
             version = await session.get(Version, session_record.version_id)
             if version is None:
@@ -125,7 +126,10 @@ class SessionExecutionService:
                     object_key=runtime_state.snapshot_object_key,
                 )
 
-            manifest = AgentManifest.from_stored_object(version.manifest_json)
+            try:
+                manifest = AgentManifest.from_stored_object(version.manifest_json)
+            except ValueError as exc:
+                raise ManifestValidationError(str(exc)) from exc
             source_archive_bytes = await self._read_source_bundle_bytes(
                 session=session,
                 version=version,
@@ -236,7 +240,7 @@ class SessionExecutionService:
                 with_for_update=True,
             )
             if session_record is None:
-                raise RuntimeError(f"Unknown session {session_id!r}.")
+                raise SessionNotFoundError(f"Unknown session {session_id!r}.")
 
             runtime_state = await session.get(
                 SessionRuntimeState,
