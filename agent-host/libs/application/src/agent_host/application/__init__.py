@@ -3,6 +3,7 @@
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
+    ExpectedUserError,
     FileAccessError,
     FileNotFoundError,
     FileTooLargeError,
@@ -58,6 +59,7 @@ __all__ = [
     "AgentNotFoundError",
     "AgentPublishingService",
     "AgentSummary",
+    "ExpectedUserError",
     "FileAccessError",
     "FileService",
     "FileNotFoundError",
