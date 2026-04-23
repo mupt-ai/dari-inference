@@ -15,6 +15,9 @@ side here; each is its own build with its own tooling:
   `.github/workflows/mirror-public.yml`. Treat this directory as public code.
 - `dari-examples/` — minimal runnable agent bundles (`hello-pi/`, etc.).
   Mirrored to `mupt-ai/dari-dev-examples` the same way. Also public.
+- `dari-dev-skill/` — public skill for AI coding tools (Claude Code, Codex)
+  that walks users through deploying a Dari agent. Mirrored to
+  `mupt-ai/dari-dev-skill` the same way. Also public.
 - `docs/` — Mintlify site published at `https://docs.dari.dev`. Entry points
   are `docs/docs.json` (navigation) and `docs/manifest.mdx` (canonical
   `dari.yml` schema).
@@ -25,12 +28,12 @@ checkout. The two subprojects share a repo but not a build.
 
 ## Public-mirror caveat
 
-`dari-cli/` and `dari-examples/` are force-pushed (`git subtree split` →
-`refs/heads/main`) to public GitHub repos every time `main` advances. Anything
-committed under those prefixes becomes public immediately — no secrets, no
-internal-only docs, no references to `agent-host/` internals. History is
-rewritten on each push, so external forks/PRs against those mirrors won't
-survive.
+`dari-cli/`, `dari-examples/`, and `dari-dev-skill/` are force-pushed
+(`git subtree split` → `refs/heads/main`) to public GitHub repos every time
+`main` advances. Anything committed under those prefixes becomes public
+immediately — no secrets, no internal-only docs, no references to
+`agent-host/` internals. History is rewritten on each push, so external
+forks/PRs against those mirrors won't survive.
 
 ## Common commands
 
