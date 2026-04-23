@@ -83,6 +83,28 @@ jobs:
       - name: go build
         run: go build ./...
 
+  web:
+    name: web
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: bun install
+        run: bun install --frozen-lockfile
+
+      - name: typecheck
+        run: bun run typecheck
+
+      - name: build
+        run: bun run build
+
   detect-terraform-changes:
     name: detect-terraform-changes
     runs-on: blacksmith-4vcpu-ubuntu-2404

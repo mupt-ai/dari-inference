@@ -38,7 +38,7 @@ services:
 
   db-migrate:
     build:
-      context: .
+      context: ./agent-host
       dockerfile: Dockerfile.db-migrate
     environment:
       DATABASE_HOST: postgres
@@ -53,7 +53,7 @@ services:
 
   api:
     build:
-      context: .
+      context: ./agent-host
       dockerfile: services/api/Dockerfile.dev
     depends_on:
       db-migrate:
@@ -79,23 +79,25 @@ services:
       SOURCE_SNAPSHOT_STORE_BACKEND: memory
       SOURCE_SNAPSHOT_BUCKET: local-source-snapshots
       FILE_BUCKET: local-files
-      RUNTIME_IMAGE_BUILDER_BACKEND: memory
+      PUBLIC_API_BASE_URL: http://localhost:${API_HOST_PORT:-28081}
+      PREPARED_RUNTIME_BUILDER_BACKEND: memory
       CREDENTIALS_CIPHER_BACKEND: insecure
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:5173}
       SENTRY_DSN: ${SENTRY_DSN:-}
       DARI_ENV: ${DARI_ENV:-local}
       WATCHFILES_FORCE_POLLING: "true"
     ports:
-      - "127.0.0.1:${API_HOST_PORT:-}:8080"
+      - "127.0.0.1:${API_HOST_PORT:-28081}:8080"
     volumes:
-      - ./services/api/app:/app/services/api/app
-      - ./libs:/app/libs
+      - ./agent-host/services/api/app:/app/services/api/app
+      - ./agent-host/libs:/app/libs
     restart: unless-stopped
 
   session-worker:
     build:
-      context: .
+      context: ./agent-host
       dockerfile: services/worker/Dockerfile.dev
     depends_on:
       db-migrate:
@@ -123,16 +125,16 @@ services:
     ports:
       - "127.0.0.1:${SESSION_WORKER_HEALTH_HOST_PORT:-8082}:8080"
     volumes:
-      - ./services/worker/app:/app/services/worker/app
-      - ./libs:/app/libs
+      - ./agent-host/services/worker/app:/app/services/worker/app
+      - ./agent-host/libs:/app/libs
     restart: unless-stopped
 
   pi-kernel-worker:
     build:
-      context: .
+      context: ./agent-host
       dockerfile: services/pi-worker/Dockerfile.dev
       additional_contexts:
-        pi_mono: ${PI_MONO_PATH:-.}
+        pi_mono: ${PI_MONO_PATH:-./agent-host}
       secrets:
         - source: github_token
           target: github_token
@@ -150,11 +152,35 @@ services:
     ports:
       - "127.0.0.1:${PI_KERNEL_WORKER_HEALTH_HOST_PORT:-8083}:8080"
     volumes:
-      - ./services/pi-worker/src:/app/src
+      - ./agent-host/services/pi-worker/src:/app/src
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile.dev
+    depends_on:
+      - api
+    environment:
+      VITE_API_URL: http://localhost:${API_HOST_PORT:-28081}
+    ports:
+      - "127.0.0.1:${WEB_HOST_PORT:-5173}:5173"
+    volumes:
+      - ./web/src:/app/src
+      - ./web/public:/app/public
+      - ./web/index.html:/app/index.html
+      - ./web/tailwind.config.ts:/app/tailwind.config.ts
+      - ./web/postcss.config.js:/app/postcss.config.js
+      - ./web/vite.config.ts:/app/vite.config.ts
+      - ./web/tsconfig.json:/app/tsconfig.json
+      - ./web/tsconfig.app.json:/app/tsconfig.app.json
+      - ./web/tsconfig.node.json:/app/tsconfig.node.json
+      - web-node-modules:/app/node_modules
     restart: unless-stopped
 
 volumes:
   agent-host-postgres-data:
+  web-node-modules:
 
 secrets:
   github_token:

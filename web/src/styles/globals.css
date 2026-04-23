@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+.dark {
+  --background: 0 0% 0%;
+  --foreground: 0 0% 93%;
+
+  --card: 240 4% 5%;
+  --card-foreground: 0 0% 93%;
+
+  --muted: 240 4% 7%;
+  --muted-foreground: 0 0% 60%;
+
+  --border: 240 4% 13%;
+  --input: 240 4% 13%;
+  --ring: 0 0% 100%;
+
+  --primary: 0 0% 100%;
+  --primary-foreground: 0 0% 0%;
+
+  --secondary: 240 4% 9%;
+  --secondary-foreground: 0 0% 93%;
+
+  --accent: 240 4% 12%;
+  --accent-foreground: 0 0% 93%;
+
+  --destructive: 0 72% 45%;
+  --destructive-foreground: 0 0% 98%;
+}
+
+* {
+  border-color: hsl(var(--border));
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-family:
+    "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: hsl(var(--foreground));
+  color: hsl(var(--background));
+}
