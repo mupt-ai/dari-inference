@@ -1,9 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, NavLink, Outlet } from "react-router-dom";
+import { Link, NavLink, Outlet, useMatch } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 
 import OrgSwitcher from "@/components/OrgSwitcher";
 import UserMenu from "@/components/UserMenu";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
 import {
   bootstrapUser,
   createOrganization,
@@ -12,7 +27,6 @@ import {
   type Organization,
 } from "@/lib/auth";
 import { signOut } from "@/lib/supabase";
-import { cn } from "@/lib/utils";
 
 export type AppContext = {
   user: BootstrappedUser;
@@ -126,9 +140,9 @@ export default function AppLayout({ session }: { session: Session }) {
   };
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-border">
-        <div className="flex h-14 shrink-0 items-center border-b border-border px-4">
+    <SidebarProvider>
+      <Sidebar className="border-r border-border">
+        <SidebarHeader className="flex h-14 shrink-0 flex-row items-center border-b border-border px-4">
           <Link
             to="/agents"
             className="flex items-center gap-2 text-sm font-medium tracking-tight"
@@ -138,76 +152,50 @@ export default function AppLayout({ session }: { session: Session }) {
             </span>
             dari.dev
           </Link>
-        </div>
-
-        <nav className="flex flex-1 flex-col gap-4 p-2 text-sm">
-          <SidebarSection title="Dashboard">
-            <SidebarLink to="/agents">Agents</SidebarLink>
-          </SidebarSection>
-        </nav>
-
-        <div className="border-t border-border p-3">
+        </SidebarHeader>
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupLabel>Dashboard</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarNavItem to="/agents" label="Agents" />
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </SidebarContent>
+        <SidebarFooter className="border-t border-border p-3">
           <OrgSwitcher
             organizations={organizations}
             currentOrgId={currentOrgId}
             onSwitch={handleSwitchOrg}
             onCreate={handleCreateOrg}
           />
-        </div>
-      </aside>
-
-      <div className="flex flex-1 flex-col overflow-hidden">
-        <header className="flex h-14 shrink-0 items-center justify-end border-b border-border px-4">
+        </SidebarFooter>
+      </Sidebar>
+      <SidebarInset>
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-border px-4">
+          <SidebarTrigger />
           <UserMenu
             email={session.user.email ?? ""}
             displayName={user.display_name}
             onSignOut={() => signOut()}
           />
         </header>
-
         <main className="flex-1 overflow-auto">
           <Outlet context={ctx} />
         </main>
-      </div>
-    </div>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }
 
-function SidebarSection({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
+function SidebarNavItem({ to, label }: { to: string; label: string }) {
+  const match = useMatch({ path: to, end: false });
   return (
-    <div className="flex flex-col gap-0.5">
-      <div className="px-2 pb-1 text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
-        {title}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function SidebarLink({
-  to,
-  children,
-}: {
-  to: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <NavLink
-      to={to}
-      className={({ isActive }) =>
-        cn(
-          "px-2 py-1.5 text-muted-foreground hover:bg-accent hover:text-foreground",
-          isActive && "bg-accent text-foreground"
-        )
-      }
-    >
-      {children}
-    </NavLink>
+    <SidebarMenuItem>
+      <SidebarMenuButton asChild isActive={Boolean(match)}>
+        <NavLink to={to}>{label}</NavLink>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
   );
 }
