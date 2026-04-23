@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `dari-dev-skill` is the public skill shipped for AI coding tools (Claude Code and Codex) so they can guide users through deploying agents on [Dari](https://dari.dev). End-user docs live at https://docs.dari.dev.
 
-**This directory is public.** On every push to `main` of the monorepo, it is force-pushed to `mupt-ai/dari-dev-skill` via a subtree split (`.github/workflows/mirror-public.yml`). Do not reference internal paths, backend internals, or secrets here.
+**This directory is public.** On every push to `main` of the monorepo, it is force-pushed to `mupt-ai/dari-skill` via a subtree split (`.github/workflows/mirror-public.yml`). Do not reference internal paths, backend internals, or secrets here.
 
 ## Layout
 

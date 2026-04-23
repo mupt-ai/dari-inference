@@ -21,7 +21,7 @@ jobs:
           - prefix: dari-examples
             repo_name: dari-dev-examples
           - prefix: dari-dev-skill
-            repo_name: dari-dev-skill
+            repo_name: dari-skill
     steps:
       - uses: actions/checkout@v4
         with:

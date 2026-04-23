@@ -17,7 +17,7 @@ side here; each is its own build with its own tooling:
   Mirrored to `mupt-ai/dari-dev-examples` the same way. Also public.
 - `dari-dev-skill/` — public skill for AI coding tools (Claude Code, Codex)
   that walks users through deploying a Dari agent. Mirrored to
-  `mupt-ai/dari-dev-skill` the same way. Also public.
+  `mupt-ai/dari-skill` the same way. Also public.
 - `docs/` — Mintlify site published at `https://docs.dari.dev`. Entry points
   are `docs/docs.json` (navigation) and `docs/manifest.mdx` (canonical
   `dari.yml` schema).

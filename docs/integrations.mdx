@@ -6,22 +6,22 @@ icon: "plug"
 
 We publish a skill — the same `SKILL.md` format Anthropic introduced — that teaches your AI coding tool how to use Dari end-to-end: install the CLI, authenticate, store credentials, author `dari.yml`, and deploy.
 
-Source: [`mupt-ai/dari-dev-skill`](https://github.com/mupt-ai/dari-dev-skill).
+Source: [`mupt-ai/dari-skill`](https://github.com/mupt-ai/dari-skill).
 
 ## Claude Code
 
 Add the repo as a plugin marketplace, then install the `dari` plugin:
 
 ```
-/plugin marketplace add mupt-ai/dari-dev-skill
-/plugin install dari@mupt-ai-dari-dev-skill
+/plugin marketplace add mupt-ai/dari-skill
+/plugin install dari@mupt-ai-dari-skill
 ```
 
 Or drop the skill directly (no marketplace):
 
 ```bash
-git clone https://github.com/mupt-ai/dari-dev-skill.git
-cp -r dari-dev-skill/skills/dari ~/.claude/skills/
+git clone https://github.com/mupt-ai/dari-skill.git
+cp -r dari-skill/skills/dari ~/.claude/skills/
 ```
 
 Restart Claude Code. Trigger the skill by asking about deploying a Dari agent.
@@ -31,14 +31,14 @@ Restart Claude Code. Trigger the skill by asking about deploying a Dari agent.
 Add as a Codex plugin marketplace, then enable `dari` from `/plugins`:
 
 ```
-codex plugin marketplace add mupt-ai/dari-dev-skill
+codex plugin marketplace add mupt-ai/dari-skill
 ```
 
 Or drop the skill directly into your user-level skills directory:
 
 ```bash
 mkdir -p ~/.agents/skills/dari
-curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-dev-skill/main/skills/dari/SKILL.md \
+curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-skill/main/skills/dari/SKILL.md \
   -o ~/.agents/skills/dari/SKILL.md
 ```
 
