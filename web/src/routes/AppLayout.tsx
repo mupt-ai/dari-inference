@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ComponentType } from "react";
 import { Link, NavLink, Outlet, useMatch } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
+import { Bot } from "lucide-react";
 
 import OrgSwitcher from "@/components/OrgSwitcher";
 import UserMenu from "@/components/UserMenu";
@@ -158,7 +159,7 @@ export default function AppLayout({ session }: { session: Session }) {
             <SidebarGroupLabel>Dashboard</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
-                <SidebarNavItem to="/agents" label="Agents" />
+                <SidebarNavItem to="/agents" label="Agents" icon={Bot} />
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
@@ -173,8 +174,8 @@ export default function AppLayout({ session }: { session: Session }) {
         </SidebarFooter>
       </Sidebar>
       <SidebarInset>
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-border px-4">
-          <SidebarTrigger />
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-border px-6">
+          <SidebarTrigger className="-ml-2" />
           <UserMenu
             email={session.user.email ?? ""}
             displayName={user.display_name}
@@ -189,12 +190,29 @@ export default function AppLayout({ session }: { session: Session }) {
   );
 }
 
-function SidebarNavItem({ to, label }: { to: string; label: string }) {
+type IconComponent = ComponentType<{ className?: string }>;
+
+function SidebarNavItem({
+  to,
+  label,
+  icon: Icon,
+}: {
+  to: string;
+  label: string;
+  icon?: IconComponent;
+}) {
   const match = useMatch({ path: to, end: false });
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild isActive={Boolean(match)}>
-        <NavLink to={to}>{label}</NavLink>
+      <SidebarMenuButton
+        asChild
+        isActive={Boolean(match)}
+        className="data-[active=true]:text-brand"
+      >
+        <NavLink to={to}>
+          {Icon && <Icon className="h-4 w-4" />}
+          <span>{label}</span>
+        </NavLink>
       </SidebarMenuButton>
     </SidebarMenuItem>
   );

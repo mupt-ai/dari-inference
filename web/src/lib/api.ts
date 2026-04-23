@@ -57,7 +57,7 @@ export async function apiFetch<T>(
   let token = await currentAccessToken();
   let resp = await doRequest(token);
 
-  if ((resp.status === 401 || resp.status === 403) && token) {
+  if (resp.status === 401 && token) {
     const refreshed = await refreshAccessToken();
     if (refreshed && refreshed !== token) {
       token = refreshed;

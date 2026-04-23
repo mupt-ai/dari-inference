@@ -22,7 +22,7 @@ export default function AuthCallback() {
           return;
         }
         if (data.session) {
-          navigate("/examples", { replace: true });
+          navigate("/", { replace: true });
         } else {
           navigate("/login", { replace: true });
         }

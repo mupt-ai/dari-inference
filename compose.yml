@@ -166,15 +166,12 @@ services:
     ports:
       - "127.0.0.1:${WEB_HOST_PORT:-5173}:5173"
     volumes:
-      - ./web/src:/app/src
-      - ./web/public:/app/public
-      - ./web/index.html:/app/index.html
-      - ./web/tailwind.config.ts:/app/tailwind.config.ts
-      - ./web/postcss.config.js:/app/postcss.config.js
-      - ./web/vite.config.ts:/app/vite.config.ts
-      - ./web/tsconfig.json:/app/tsconfig.json
-      - ./web/tsconfig.app.json:/app/tsconfig.app.json
-      - ./web/tsconfig.node.json:/app/tsconfig.node.json
+      # Mount the whole source dir rather than file-by-file — per-file
+      # bind mounts silently drop on Docker Desktop / OrbStack when the
+      # host file is rewritten, which breaks Tailwind + TS config.
+      - ./web:/app
+      # Shield node_modules from the host mirror so the image's install
+      # wins and host-side bun installs don't corrupt the container.
       - web-node-modules:/app/node_modules
     restart: unless-stopped
 

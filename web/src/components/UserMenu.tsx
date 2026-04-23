@@ -36,7 +36,7 @@ export default function UserMenu({ email, displayName, onSignOut }: Props) {
         aria-haspopup="menu"
         aria-expanded={open}
         className={cn(
-          "flex h-9 w-9 items-center justify-center border border-border bg-card text-sm font-medium",
+          "flex h-9 w-9 items-center justify-center border border-border bg-card text-sm font-medium text-brand",
           "hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         )}
       >
@@ -49,7 +49,7 @@ export default function UserMenu({ email, displayName, onSignOut }: Props) {
           className="absolute right-0 top-full z-20 mt-2 w-72 border border-border bg-card shadow-lg"
         >
           <div className="flex items-center gap-3 border-b border-border p-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-border bg-background text-base font-medium">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-border bg-background text-base font-medium text-brand">
               {initial}
             </div>
             <div className="min-w-0">

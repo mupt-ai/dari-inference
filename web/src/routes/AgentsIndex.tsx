@@ -74,9 +74,12 @@ export default function AgentsIndex() {
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {agents?.map((agent) => (
-            <Card key={agent.id}>
+            <Card
+              key={agent.id}
+              className="cursor-pointer transition-colors hover:border-brand-dark hover:[&_[data-card-title]]:text-brand-dark"
+            >
               <CardHeader>
-                <CardTitle>{agent.name}</CardTitle>
+                <CardTitle data-card-title>{agent.name}</CardTitle>
                 <CardDescription>
                   created {formatDate(agent.created_at)}
                 </CardDescription>
