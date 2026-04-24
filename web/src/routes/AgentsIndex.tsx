@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
+import { Check, Copy } from "lucide-react";
 
 import {
   Card,
@@ -10,6 +11,9 @@ import {
 } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
 import type { AppContext } from "@/routes/AppLayout";
+
+const STARTER_PROMPT =
+  "Using dari.dev/llms.txt, build and deploy me a customer support agent.";
 
 type Agent = {
   id: string;
@@ -62,15 +66,7 @@ export default function AgentsIndex() {
       {agents === null && !error ? (
         <div className="text-sm text-muted-foreground">loading…</div>
       ) : agents && agents.length === 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>No agents yet</CardTitle>
-            <CardDescription>
-              Publish one with the CLI:{" "}
-              <code className="text-foreground">dari deploy</code>
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <EmptyState />
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {agents?.map((agent) => (
@@ -101,6 +97,45 @@ export default function AgentsIndex() {
         </div>
       )}
     </div>
+  );
+}
+
+function EmptyState() {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    await navigator.clipboard.writeText(STARTER_PROMPT);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <Card>
+      <CardHeader className="pb-4">
+        <CardTitle>Deploy your first agent</CardTitle>
+        <CardDescription>
+          Paste this prompt into Claude Code, Codex, or whatever you use.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="group flex w-full items-center gap-3 rounded-md border border-border bg-muted/40 p-4 text-left transition-colors hover:border-brand-dark hover:bg-muted/60"
+        >
+          <code className="flex-1 text-sm text-foreground">
+            {STARTER_PROMPT}
+          </code>
+          <span className="shrink-0 text-muted-foreground group-hover:text-foreground">
+            {copied ? (
+              <Check className="h-4 w-4 text-brand" />
+            ) : (
+              <Copy className="h-4 w-4" />
+            )}
+          </span>
+        </button>
+      </CardContent>
+    </Card>
   );
 }
 
