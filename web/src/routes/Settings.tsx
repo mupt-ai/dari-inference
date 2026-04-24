@@ -17,7 +17,14 @@ export default function Settings() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const canDelete = ctx.organizations.length > 1;
+  const isPersonal = ctx.currentOrg.is_personal;
+  const isOnlyOrg = ctx.organizations.length <= 1;
+  const canDelete = !isPersonal && !isOnlyOrg;
+  const disabledReason = isPersonal
+    ? "Personal organizations can't be deleted."
+    : isOnlyOrg
+      ? "You can't delete your only organization."
+      : null;
 
   const handleConfirm = async () => {
     setDeleting(true);
@@ -96,9 +103,9 @@ export default function Settings() {
             >
               Delete organization
             </button>
-            {!canDelete && (
+            {disabledReason && (
               <p className="text-xs text-muted-foreground">
-                You can't delete your only organization.
+                {disabledReason}
               </p>
             )}
           </CardContent>

@@ -10,6 +10,7 @@ export type Organization = {
   slug: string;
   role: string;
   created_at: string;
+  is_personal: boolean;
 };
 
 export type BootstrappedUser = {

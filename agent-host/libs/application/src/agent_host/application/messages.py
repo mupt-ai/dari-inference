@@ -554,7 +554,7 @@ class MessageService:
         session: AsyncSession,
         session_record: Session,
     ) -> None:
-        agent = await session.get(Agent, session_record.agent_id)
+        agent = await session.get(Agent, session_record.agent_id, with_for_update=True)
         if agent is None or agent.deleted_at is not None:
             raise AgentDeletedError(
                 f"Agent {session_record.agent_id!r} has been deleted; "

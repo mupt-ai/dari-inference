@@ -173,6 +173,104 @@ def test_send_session_events_returns_409_after_agent_deleted() -> None:
     assert "deleted" in response.json()["detail"]
 
 
+def test_delete_organization_agent_via_jwt_route() -> None:
+    """JWT-authed `DELETE /v1/organizations/{id}/agents/{id}` removes the agent."""
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.jwtagentdel",
+            subject="sup_owner_jwtagentdel",
+            email="jwtagentdel@example.test",
+            display_name="JWT Agent Delete Owner",
+        )
+        bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+        assert bootstrap.status_code == 200
+        created_org = client.post(
+            "/v1/organizations",
+            headers={"Authorization": f"Bearer {user_token}"},
+            json={"name": "Extra for jwt agent delete"},
+        )
+        assert created_org.status_code == 201
+        organization_id = created_org.json()["id"]
+
+        managed_key = client.post(
+            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
+            headers={"Authorization": f"Bearer {user_token}"},
+            json={"device_name": "test-machine"},
+        ).json()["api_key"]
+
+        session = _create_session(client, api_key=managed_key)
+        agent_id = session["agent_id"]
+
+        deleted = client.delete(
+            f"/v1/organizations/{organization_id}/agents/{agent_id}",
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+        assert deleted.status_code == 200
+        assert deleted.json()["id"] == agent_id
+        assert deleted.json()["deleted_at"] is not None
+
+        listed = client.get(
+            f"/v1/organizations/{organization_id}/agents",
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+        assert listed.status_code == 200
+        assert all(a["id"] != agent_id for a in listed.json()["agents"])
+
+
+def test_delete_organization_agent_via_jwt_route_rejects_non_member() -> None:
+    """A user with no membership on the org gets 403 on the delete-agent route."""
+    with build_test_client() as client:
+        owner_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.nonmember",
+            subject="sup_owner_nonmember",
+            email="nonmember-owner@example.test",
+            display_name="NonMember Owner",
+        )
+        bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert bootstrap.status_code == 200
+        created_org = client.post(
+            "/v1/organizations",
+            headers={"Authorization": f"Bearer {owner_token}"},
+            json={"name": "Extra for non-member"},
+        )
+        assert created_org.status_code == 201
+        organization_id = created_org.json()["id"]
+
+        managed_key = client.post(
+            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
+            headers={"Authorization": f"Bearer {owner_token}"},
+            json={"device_name": "test-machine"},
+        ).json()["api_key"]
+
+        session = _create_session(client, api_key=managed_key)
+
+        outsider_token = install_test_supabase_user(
+            client.app,
+            token="header.outsider.nonmember",
+            subject="sup_outsider_nonmember",
+            email="outsider@example.test",
+            display_name="Outsider",
+        )
+        client.post(
+            "/v1/me/bootstrap",
+            headers={"Authorization": f"Bearer {outsider_token}"},
+        )
+
+        resp = client.delete(
+            f"/v1/organizations/{organization_id}/agents/{session['agent_id']}",
+            headers={"Authorization": f"Bearer {outsider_token}"},
+        )
+        assert resp.status_code == 403
+
+
 def test_send_session_events_returns_after_organization_deleted() -> None:
     """Deleting the org cascades to its agents and blocks future messages."""
     with build_test_client() as client:

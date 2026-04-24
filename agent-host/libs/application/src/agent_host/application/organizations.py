@@ -220,7 +220,7 @@ class OrganizationService:
         in the same transaction so their hosted sessions stop accepting new
         messages.
         """
-        membership = await _require_admin_membership(
+        organization, membership = await _require_admin_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
@@ -230,11 +230,6 @@ class OrganizationService:
             raise OrganizationPermissionError(
                 f"User {user_id!r} cannot delete organization {organization_id!r}."
             )
-        organization = await self._require_organization(
-            session,
-            organization_id,
-            include_deleted=True,
-        )
         if organization.personal_owner_user_id is not None:
             raise OrganizationPermissionError(
                 "Personal organizations cannot be deleted."
@@ -725,15 +720,9 @@ class OrganizationService:
         self,
         session: AsyncSession,
         organization_id: str,
-        *,
-        include_deleted: bool = False,
     ) -> Organization:
         organization = await session.get(Organization, organization_id)
-        if organization is None:
-            raise OrganizationNotFoundError(
-                f"Unknown organization {organization_id!r}."
-            )
-        if not include_deleted and organization.deleted_at is not None:
+        if organization is None or organization.deleted_at is not None:
             raise OrganizationNotFoundError(
                 f"Unknown organization {organization_id!r}."
             )
@@ -768,6 +757,7 @@ class OrganizationService:
             slug=organization.slug,
             role=role,
             created_at=_normalize_utc(organization.created_at),
+            is_personal=organization.personal_owner_user_id is not None,
         )
 
     @staticmethod
@@ -864,7 +854,7 @@ async def _require_admin_membership(
     organization_id: str,
     user_id: str,
     include_deleted: bool = False,
-) -> OrganizationMembership:
+) -> tuple[Organization, OrganizationMembership]:
     organization = await session.get(Organization, organization_id)
     if organization is None:
         raise OrganizationNotFoundError(f"Unknown organization {organization_id!r}.")
@@ -883,4 +873,4 @@ async def _require_admin_membership(
         raise OrganizationPermissionError(
             f"User {user_id!r} cannot manage organization {organization_id!r}."
         )
-    return membership
+    return organization, membership

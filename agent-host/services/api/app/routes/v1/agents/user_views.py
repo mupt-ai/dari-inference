@@ -26,7 +26,7 @@ from app.dependencies import (
     get_db_session,
     get_organization_service,
 )
-from app.routes.v1.agents.views import _build_agent_response, list_agents_for_principal
+from app.routes.v1.agents.views import build_agent_response, list_agents_for_principal
 
 router = APIRouter(prefix="/organizations", tags=["agents"])
 
@@ -85,4 +85,4 @@ async def delete_organization_agent(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return _build_agent_response(deleted)
+    return build_agent_response(deleted)

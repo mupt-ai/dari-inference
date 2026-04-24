@@ -301,6 +301,7 @@ def _build_organization_response(item: OrganizationSummary) -> OrganizationRespo
         slug=item.slug,
         role=item.role,
         created_at=item.created_at,
+        is_personal=item.is_personal,
     )
 
 

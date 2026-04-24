@@ -312,6 +312,7 @@ def test_bootstrap_accepts_pending_email_invitation() -> None:
             "slug": teammate_bootstrap.json()["organizations"][0]["slug"],
             "role": "admin",
             "created_at": teammate_bootstrap.json()["organizations"][0]["created_at"],
+            "is_personal": True,
         }
     ]
 
@@ -488,6 +489,51 @@ def test_delete_organization_blocks_new_agents_via_managed_key() -> None:
         assert listed.status_code == 200
         # No agents were ever created in the fresh fallback org.
         assert listed.json()["agents"] == []
+
+
+def test_delete_organization_forbidden_for_non_owner_admin() -> None:
+    """Admin-but-not-owner on an extra org cannot delete it."""
+    with build_test_client() as client:
+        owner_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.nonowner",
+            subject="sup_owner_nonowner",
+            email="nonowner-owner@example.test",
+            display_name="NonOwner Owner",
+        )
+        client.post("/v1/me/bootstrap", headers=_auth_headers(owner_token))
+        created = client.post(
+            "/v1/organizations",
+            headers=_auth_headers(owner_token),
+            json={"name": "Extra for non-owner"},
+        )
+        assert created.status_code == 201
+        extra_id = created.json()["id"]
+
+        invitation = client.post(
+            f"/v1/organizations/{extra_id}/invitations",
+            headers=_auth_headers(owner_token),
+            json={"email": "admin@example.test", "role": "admin"},
+        )
+        assert invitation.status_code == 201
+
+        admin_token = install_test_supabase_user(
+            client.app,
+            token="header.admin.nonowner",
+            subject="sup_admin_nonowner",
+            email="admin@example.test",
+            display_name="Admin",
+        )
+        admin_bootstrap = client.post(
+            "/v1/me/bootstrap", headers=_auth_headers(admin_token)
+        )
+        assert admin_bootstrap.status_code == 200
+
+        resp = client.delete(
+            f"/v1/organizations/{extra_id}",
+            headers=_auth_headers(admin_token),
+        )
+        assert resp.status_code == 403
 
 
 def test_delete_personal_organization_is_forbidden() -> None:
