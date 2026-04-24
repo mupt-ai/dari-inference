@@ -191,14 +191,6 @@ class ManifestSandbox:
         dockerfile = _parse_sandbox_dockerfile(value.get("dockerfile"))
         env = _parse_sandbox_env(value.get("env"))
         secrets = _parse_sandbox_secrets(value.get("secrets"))
-        # Refuse to leak the sandbox provider key into the sandbox itself via
-        # secrets:. Anything else (env vs secret name overlap, OPENAI_API_KEY
-        # as a literal, etc.) is the user's call.
-        if provider_api_key_secret in secrets:
-            raise ValueError(
-                "Manifest sandbox.provider_api_key_secret must not also appear "
-                "in sandbox.secrets."
-            )
         resources = ManifestSandboxResources.from_object(value.get("resources"))
         return cls(
             provider=provider,
@@ -499,7 +491,6 @@ class AgentManifest:
         _reject_duplicate_custom_tool_paths(custom_tools)
         _reject_duplicate_skill_names(skills)
         _reject_duplicate_skill_paths(skills)
-        _validate_llm_references(llm=llm, sandbox=sandbox)
 
         return cls(
             name=name,
@@ -702,19 +693,6 @@ def _parse_sandbox_secrets(value: Any) -> tuple[str, ...]:
         seen.add(name)
         resolved.append(name)
     return tuple(resolved)
-
-
-def _validate_llm_references(
-    *,
-    llm: ManifestLlm | None,
-    sandbox: ManifestSandbox | None,
-) -> None:
-    if llm is None or sandbox is None:
-        return
-    if llm.api_key_secret in sandbox.secrets:
-        raise ValueError(
-            "Manifest llm.api_key_secret must not also appear in sandbox.secrets."
-        )
 
 
 def _reject_unknown_keys(

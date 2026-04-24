@@ -245,15 +245,13 @@ description: Walk a support ticket through initial triage and tagging.
 - The declared `name`, the frontmatter `name`, and the directory name must all agree.
 - `description` is required and is capped at 1024 characters.
 
-## Cross-field rules
+## Credential references
 
 <Warning>
 `llm.api_key_secret` and `sandbox.provider_api_key_secret` are credential *references*. Never put raw keys in `dari.yml`.
 </Warning>
 
-- `llm.api_key_secret` must not appear in `sandbox.secrets` (that would leak your LLM key into the sandbox).
-- `sandbox.provider_api_key_secret` must not appear in `sandbox.secrets` (that would leak the sandbox provider key into the sandbox it's provisioning).
-- All secret and env names must match `^[A-Z_][A-Z0-9_]*$`.
+All secret and env names must match `^[A-Z_][A-Z0-9_]*$`. Beyond that, the manifest does not enforce what you wire where — if you want to reference the same stored credential from both `llm.api_key_secret` and `sandbox.secrets` (e.g. to let a custom tool handler call the same LLM), go ahead.
 
 ## End-to-end example
 
@@ -323,7 +321,6 @@ description: Walk a support ticket through initial triage and tagging.
 
 <Warning>
 - Putting a raw API key in `dari.yml`. Use a stored-credential reference instead.
-- Listing `llm.api_key_secret` or `sandbox.provider_api_key_secret` under `sandbox.secrets`.
 - Using an invented built-in name. Supported names: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`.
 - Omitting `sandbox`. It is required, not optional.
 - Pointing `sandbox.dockerfile` at a path that doesn't exist in the bundle, or one that escapes the bundle root (`..`, absolute paths).

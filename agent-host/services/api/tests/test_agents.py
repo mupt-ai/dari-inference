@@ -326,37 +326,6 @@ def test_create_agent_rejects_invalid_manifest_env_key() -> None:
         assert "^[A-Z_][A-Z0-9_]*$" in response.json()["detail"]
 
 
-def test_create_agent_rejects_llm_api_key_secret_in_secrets() -> None:
-    app = build_test_app()
-    archive_bytes = build_archive_bytes(
-        sandbox=_MANIFEST_SANDBOX,
-        llm={
-            "model": "gpt-4.1-mini",
-            "base_url": "https://openai-compatible.example/v1",
-            "api_key_secret": "COMPAT_API_KEY",
-        },
-        secrets=["COMPAT_API_KEY"],
-    )
-
-    with TestClient(app) as client:
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        response = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "name": "support-agent",
-                "source_snapshot_id": source_snapshot_id,
-            },
-        )
-
-        assert response.status_code == 400
-        assert "llm.api_key_secret" in response.json()["detail"]
-        assert "secrets" in response.json()["detail"]
-
-
 def test_create_pi_agent_returns_422_when_prepared_runtime_build_fails() -> None:
     class FailingPreparedRuntimeBuilder:
         async def build_prepared_runtime(self, request) -> None:  # noqa: ANN001

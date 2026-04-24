@@ -157,7 +157,6 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
     instructions = _parse_instructions(data.get("instructions"), repo_root, issues)
     sandbox = _parse_sandbox(data.get("sandbox"), repo_root, issues)
     llm = _parse_llm(data.get("llm"), issues)
-    _report_llm_overlap(llm, sandbox, issues)
     root_tools = _parse_root_tools(data.get("tools"), issues)
     root_skills = _parse_root_skills(data.get("skills"), issues)
     discovered = _discover_tools(repo_root, issues)
@@ -353,10 +352,6 @@ def _parse_sandbox(
     dockerfile = _parse_sandbox_dockerfile(value.get("dockerfile"), repo_root, issues)
     env = _parse_sandbox_env(value.get("env"), issues)
     secrets = _parse_sandbox_secrets(value.get("secrets"), issues)
-    if provider_api_key_secret and provider_api_key_secret in secrets:
-        issues.append(
-            "sandbox.provider_api_key_secret: must not also appear in sandbox.secrets"
-        )
     resources = _parse_sandbox_resources(value.get("resources"), issues)
     if (
         provider is None
@@ -1054,17 +1049,6 @@ def _parse_sandbox_secrets(value: Any, issues: list[str]) -> list[str]:
         seen.add(name)
         secrets.append(name)
     return secrets
-
-
-def _report_llm_overlap(
-    llm: ManifestLlm | None,
-    sandbox: ManifestSandbox | None,
-    issues: list[str],
-) -> None:
-    if llm is None or sandbox is None:
-        return
-    if llm.api_key_secret in sandbox.secrets:
-        issues.append("llm.api_key_secret: must not also appear in sandbox.secrets")
 
 
 def _coerce_env_name(value: Any, field_name: str, issues: list[str]) -> str:

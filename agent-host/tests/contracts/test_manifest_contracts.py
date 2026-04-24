@@ -204,53 +204,6 @@ def test_agent_manifest_rejects_non_positive_resource_cpu() -> None:
         )
 
 
-def test_agent_manifest_rejects_llm_api_key_in_sandbox_secrets() -> None:
-    with pytest.raises(
-        ValueError,
-        match="llm.api_key_secret must not also appear in sandbox.secrets",
-    ):
-        AgentManifest.from_mapping(
-            {
-                "name": "support-agent",
-                "harness": "pi",
-                "instructions": {"system": "prompts/system.md"},
-                "built_in_tools": [],
-                "custom_tools": [],
-                "sandbox": {
-                    "provider": "e2b",
-                    "provider_api_key_secret": "E2B_API_KEY",
-                    "secrets": ["OPENROUTER_API_KEY"],
-                },
-                "llm": {
-                    "model": "anthropic/claude-sonnet-4.6",
-                    "base_url": "https://openrouter.ai/api/v1",
-                    "api_key_secret": "OPENROUTER_API_KEY",
-                },
-            }
-        )
-
-
-def test_agent_manifest_rejects_sandbox_provider_secret_in_sandbox_secrets() -> None:
-    with pytest.raises(
-        ValueError,
-        match="sandbox.provider_api_key_secret must not also appear in sandbox.secrets",
-    ):
-        AgentManifest.from_mapping(
-            {
-                "name": "support-agent",
-                "harness": "pi",
-                "instructions": {"system": "prompts/system.md"},
-                "built_in_tools": [],
-                "custom_tools": [],
-                "sandbox": {
-                    "provider": "e2b",
-                    "provider_api_key_secret": "E2B_API_KEY",
-                    "secrets": ["E2B_API_KEY"],
-                },
-            }
-        )
-
-
 def test_agent_manifest_accepts_non_default_sandbox_dockerfile_path() -> None:
     manifest = AgentManifest.from_mapping(
         {
