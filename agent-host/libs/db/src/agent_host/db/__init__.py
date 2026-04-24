@@ -3,6 +3,9 @@
 from .base import Base, metadata
 from .models import (
     Agent,
+    COST_EVENT_KIND_VALUES,
+    COST_EVENT_PROVIDER_VALUES,
+    CostEvent,
     File,
     MESSAGE_STATUS_VALUES,
     SESSION_STATUS_VALUES,
@@ -50,6 +53,9 @@ __all__ = [
     "AccessLookup",
     "Agent",
     "Base",
+    "COST_EVENT_KIND_VALUES",
+    "COST_EVENT_PROVIDER_VALUES",
+    "CostEvent",
     "DbSettings",
     "File",
     "MESSAGE_STATUS_VALUES",

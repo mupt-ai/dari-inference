@@ -10,6 +10,7 @@ from app.routes.v1.agents import (
     router as agents_router,
     user_router as agents_user_router,
 )
+from app.routes.v1.costs import router as costs_router
 from app.routes.v1.credentials import router as credentials_router
 from app.routes.v1.files import router as files_router
 from app.routes.v1.messages import router as messages_router
@@ -29,3 +30,4 @@ router.include_router(source_snapshots_router)
 router.include_router(sessions_router)
 router.include_router(messages_router)
 router.include_router(files_router)
+router.include_router(costs_router)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 
 from google.cloud import kms, storage
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -12,6 +13,9 @@ from agent_host.application import MessageService, SessionExecutionService
 from agent_host.db import build_async_engine, build_async_session_factory
 from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import (
+    CostEventRepository,
+    DatabaseCostTracker,
+    E2BPricing,
     E2BSessionSandboxBackend,
     FileSystemObjectStore,
     GcsObjectStore,
@@ -19,6 +23,8 @@ from agent_host.execution import (
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
     LocalSessionSandboxBackend,
+    ManagedCredentialResolver,
+    ManagedKeyConfig,
     OrganizationCredentialResolver,
     PiOpenAIResponsesExecutor,
     PiToolSandboxExecutor,
@@ -44,9 +50,17 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
         session_factory,
         cipher=credential_cipher,
     )
+    managed_keys = ManagedKeyConfig(
+        openrouter_api_key=settings.dari_managed_openrouter_api_key,
+        e2b_api_key=settings.dari_managed_e2b_api_key,
+    )
+    managed_credential_resolver = ManagedCredentialResolver(
+        organization_credential_resolver,
+        managed_keys,
+    )
     runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
         session_factory,
-        credential_resolver=organization_credential_resolver,
+        credential_resolver=managed_credential_resolver,
     )
     object_store = build_object_store(settings)
     execution_service = SessionExecutionService(
@@ -54,11 +68,15 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
         message_service=MessageService(),
         object_store=object_store,
     )
+    cost_tracker = DatabaseCostTracker(
+        CostEventRepository(session_factory),
+        e2b_pricing=_build_e2b_pricing(settings),
+    )
     session_sandbox_manager = SessionSandboxManager(
         session_factory,
         object_store=object_store,
         source_snapshot_bucket=settings.source_snapshot_bucket,
-        credential_resolver=organization_credential_resolver,
+        credential_resolver=managed_credential_resolver,
         backend_registry=SessionSandboxBackendRegistry(
             {
                 ExecutionBackendProvider.E2B: (
@@ -71,11 +89,14 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
             }
         ),
         sandbox_timeout_seconds=settings.sandbox_timeout_seconds,
+        cost_tracker=cost_tracker,
     )
     pi_openai_responses_executor = PiOpenAIResponsesExecutor(
         object_store=object_store,
         runtime_environment_resolver=runtime_environment_resolver,
         timeout_seconds=settings.pi_runner_timeout_seconds,
+        cost_tracker=cost_tracker,
+        session_factory=session_factory,
     )
     pi_tool_sandbox_executor = PiToolSandboxExecutor(
         session_sandbox_manager=session_sandbox_manager,
@@ -92,6 +113,26 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
             session_sandbox_manager=session_sandbox_manager,
         ),
     )
+
+
+def _build_e2b_pricing(settings: Settings) -> E2BPricing:
+    return E2BPricing(
+        vcpu_usd_per_second=_parse_decimal_setting(
+            settings.dari_managed_e2b_vcpu_usd_per_second,
+            fallback=E2BPricing().vcpu_usd_per_second,
+        ),
+        memory_gb_usd_per_second=_parse_decimal_setting(
+            settings.dari_managed_e2b_memory_gb_usd_per_second,
+            fallback=E2BPricing().memory_gb_usd_per_second,
+        ),
+    )
+
+
+def _parse_decimal_setting(value: str, *, fallback: Decimal) -> Decimal:
+    try:
+        return Decimal(value)
+    except InvalidOperation:
+        return fallback
 
 
 def build_credential_cipher(

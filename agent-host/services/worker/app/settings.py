@@ -116,6 +116,22 @@ class Settings(BaseSettings):
         default="https://us.i.posthog.com",
         validation_alias="POSTHOG_HOST",
     )
+    dari_managed_openrouter_api_key: str | None = Field(
+        default=None,
+        validation_alias="DARI_MANAGED_OPENROUTER_API_KEY",
+    )
+    dari_managed_e2b_api_key: str | None = Field(
+        default=None,
+        validation_alias="DARI_MANAGED_E2B_API_KEY",
+    )
+    dari_managed_e2b_vcpu_usd_per_second: str = Field(
+        default="0.000014",
+        validation_alias="DARI_MANAGED_E2B_VCPU_USD_PER_SECOND",
+    )
+    dari_managed_e2b_memory_gb_usd_per_second: str = Field(
+        default="0.0000045",
+        validation_alias="DARI_MANAGED_E2B_MEMORY_GB_USD_PER_SECOND",
+    )
 
     @field_validator("log_level", mode="before")
     @classmethod

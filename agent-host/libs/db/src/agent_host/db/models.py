@@ -15,6 +15,7 @@ from sqlalchemy import (
     Index,
     Integer,
     JSON,
+    Numeric,
     Text,
     UniqueConstraint,
     func,
@@ -1146,4 +1147,133 @@ class File(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
+    )
+
+
+COST_EVENT_KIND_VALUES = ("openrouter_llm_call", "e2b_sandbox_runtime")
+COST_EVENT_KIND_SQL = ", ".join(f"'{kind}'" for kind in COST_EVENT_KIND_VALUES)
+COST_EVENT_PROVIDER_VALUES = ("openrouter", "e2b")
+COST_EVENT_PROVIDER_SQL = ", ".join(
+    f"'{provider}'" for provider in COST_EVENT_PROVIDER_VALUES
+)
+COST_DECIMAL = Numeric(20, 10)
+
+
+class CostEvent(Base):
+    """Granular, append-only cost row for one managed or user-billed unit."""
+
+    __tablename__ = "cost_events"
+    __table_args__ = (
+        CheckConstraint(
+            f"event_kind IN ({COST_EVENT_KIND_SQL})",
+            name="ck_cost_events_event_kind_valid",
+        ),
+        CheckConstraint(
+            f"provider IN ({COST_EVENT_PROVIDER_SQL})",
+            name="ck_cost_events_provider_valid",
+        ),
+        Index(
+            "ix_cost_events_organization_id_created_at",
+            "organization_id",
+            "created_at",
+        ),
+        Index("ix_cost_events_session_id", "session_id"),
+        Index("ix_cost_events_message_id", "message_id"),
+        Index("ix_cost_events_event_kind", "event_kind"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_cost_events_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    agent_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "agents.id",
+            name="fk_cost_events_agent_id_agents",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
+    version_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "versions.id",
+            name="fk_cost_events_version_id_versions",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
+    session_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "sessions.id",
+            name="fk_cost_events_session_id_sessions",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+    )
+    message_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "messages.id",
+            name="fk_cost_events_message_id_messages",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+    )
+    event_kind: Mapped[str] = mapped_column(Text, nullable=False)
+    provider: Mapped[str] = mapped_column(Text, nullable=False)
+    managed: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("true"),
+    )
+    provider_request_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    input_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    cached_input_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    reasoning_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    input_cost_usd: Mapped[Any | None] = mapped_column(COST_DECIMAL, nullable=True)
+    cached_input_cost_usd: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL,
+        nullable=True,
+    )
+    reasoning_cost_usd: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL,
+        nullable=True,
+    )
+    output_cost_usd: Mapped[Any | None] = mapped_column(COST_DECIMAL, nullable=True)
+    total_cost_usd: Mapped[Any] = mapped_column(COST_DECIMAL, nullable=False)
+    cpu_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    memory_mb: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    vcpu_cost_usd: Mapped[Any | None] = mapped_column(COST_DECIMAL, nullable=True)
+    memory_cost_usd: Mapped[Any | None] = mapped_column(COST_DECIMAL, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    ended_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    metadata_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
     )

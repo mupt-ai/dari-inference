@@ -13,6 +13,7 @@ import jwt
 from agent_host.application import (
     AgentPublishingService,
     AuthenticatedOrganizationApiKey,
+    CostEventService,
     FileService,
     MessageService,
     OrganizationCredentialService,
@@ -250,6 +251,14 @@ def get_message_service(request: Request) -> MessageService:
     service = getattr(request.app.state, "message_service", None)
     if service is None:
         raise RuntimeError("Message service is not configured.")
+    return service
+
+
+def get_cost_event_service(request: Request) -> CostEventService:
+    """Return the shared cost-event application service."""
+    service = getattr(request.app.state, "cost_event_service", None)
+    if service is None:
+        raise RuntimeError("Cost event service is not configured.")
     return service
 
 

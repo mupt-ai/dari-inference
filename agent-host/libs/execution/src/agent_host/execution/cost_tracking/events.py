@@ -1,0 +1,63 @@
+"""Value objects describing one recorded unit of cost."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from decimal import Decimal
+from enum import StrEnum
+from typing import Any
+
+
+class CostEventProvider(StrEnum):
+    """Upstream service we attribute the cost to."""
+
+    OPENROUTER = "openrouter"
+    E2B = "e2b"
+
+
+class CostEventKind(StrEnum):
+    """The fine-grained unit of cost being recorded."""
+
+    OPENROUTER_LLM_CALL = "openrouter_llm_call"
+    E2B_SANDBOX_RUNTIME = "e2b_sandbox_runtime"
+
+
+@dataclass(frozen=True, slots=True)
+class CostAttribution:
+    """Durable references needed to bill a cost event back to an org/session."""
+
+    organization_id: str
+    agent_id: str | None = None
+    version_id: str | None = None
+    session_id: str | None = None
+    message_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CostEvent:
+    """One granular cost row. Mirrors the `cost_events` table."""
+
+    attribution: CostAttribution
+    kind: CostEventKind
+    provider: CostEventProvider
+    total_cost_usd: Decimal
+    managed: bool = True
+    provider_request_id: str | None = None
+    model: str | None = None
+    input_tokens: int | None = None
+    cached_input_tokens: int | None = None
+    reasoning_tokens: int | None = None
+    output_tokens: int | None = None
+    input_cost_usd: Decimal | None = None
+    cached_input_cost_usd: Decimal | None = None
+    reasoning_cost_usd: Decimal | None = None
+    output_cost_usd: Decimal | None = None
+    cpu_count: int | None = None
+    memory_mb: int | None = None
+    duration_ms: int | None = None
+    vcpu_cost_usd: Decimal | None = None
+    memory_cost_usd: Decimal | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    metadata_json: dict[str, Any] = field(default_factory=dict)

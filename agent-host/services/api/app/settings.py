@@ -214,6 +214,14 @@ class Settings(BaseSettings):
         default="https://us.i.posthog.com",
         validation_alias="POSTHOG_HOST",
     )
+    dari_managed_openrouter_api_key: str | None = Field(
+        default=None,
+        validation_alias="DARI_MANAGED_OPENROUTER_API_KEY",
+    )
+    dari_managed_e2b_api_key: str | None = Field(
+        default=None,
+        validation_alias="DARI_MANAGED_E2B_API_KEY",
+    )
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod

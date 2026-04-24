@@ -5,10 +5,12 @@ from __future__ import annotations
 from base64 import b64encode
 from collections.abc import Callable
 from copy import deepcopy
+from datetime import UTC, datetime
 from inspect import isawaitable
-from typing import Protocol
+from typing import Any, Protocol
 
 from openai import APIStatusError, AsyncOpenAI
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.contracts import (
     PiCompactionResult,
@@ -16,14 +18,19 @@ from agent_host.contracts import (
     PiPreparedCompactionRequest,
     PiPreparedProviderRequest,
 )
+from agent_host.db import Session, Version
 
 from .openai_responses_mapper import (
     build_error_events,
     build_normalized_events,
     build_openai_responses_request,
 )
+from ..cost_tracking import CostAttribution, CostTracker
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..storage import ObjectStore
+
+
+OPENROUTER_URL_MARKER = "openrouter.ai"
 
 
 class _ResponsesClient(Protocol):
@@ -46,27 +53,46 @@ class PiOpenAIResponsesExecutor:
         runtime_environment_resolver: SessionRuntimeEnvironmentResolver,
         client_factory: Callable[..., _OpenAIClient] | None = None,
         timeout_seconds: float = 1800,
+        cost_tracker: CostTracker | None = None,
+        session_factory: async_sessionmaker[AsyncSession] | None = None,
     ) -> None:
         self._object_store = object_store
         self._runtime_environment_resolver = runtime_environment_resolver
         self._client_factory = client_factory
         self._timeout_seconds = timeout_seconds
+        self._cost_tracker = cost_tracker
+        self._session_factory = session_factory
 
     async def execute_prepared_provider_request(
         self,
         *,
         session_id: str,
         provider_request: PiPreparedProviderRequest,
+        message_id: str | None = None,
     ) -> tuple[PiNormalizedAssistantEvent, ...]:
         """Run one prepared provider request and return normalized assistant events."""
         try:
-            api_key = await self._runtime_environment_resolver.resolve_llm_api_key(
-                session_id
+            credential = (
+                await self._runtime_environment_resolver.resolve_llm_credential(
+                    session_id
+                )
             )
-            return await self._execute_request(
+            started_at = datetime.now(tz=UTC)
+            response_json = await self._execute_raw_response_request(
                 provider_request,
-                api_key=api_key,
+                api_key=credential.value,
             )
+            ended_at = datetime.now(tz=UTC)
+            await self._record_llm_cost(
+                session_id=session_id,
+                message_id=message_id,
+                provider_request=provider_request,
+                response_json=response_json,
+                managed=credential.managed,
+                started_at=started_at,
+                ended_at=ended_at,
+            )
+            return build_normalized_events(response_json)
         except Exception as exc:
             return build_error_events(_format_openai_error(exc))
 
@@ -75,28 +101,28 @@ class PiOpenAIResponsesExecutor:
         *,
         session_id: str,
         compaction_request: PiPreparedCompactionRequest,
+        message_id: str | None = None,
     ) -> PiCompactionResult:
         """Run one prepared compaction request and return the opaque result."""
-        api_key = await self._runtime_environment_resolver.resolve_llm_api_key(
+        credential = await self._runtime_environment_resolver.resolve_llm_credential(
             session_id
         )
+        started_at = datetime.now(tz=UTC)
         response_json = await self._execute_raw_response_request(
             compaction_request,
-            api_key=api_key,
+            api_key=credential.value,
+        )
+        ended_at = datetime.now(tz=UTC)
+        await self._record_llm_cost(
+            session_id=session_id,
+            message_id=message_id,
+            provider_request=compaction_request,
+            response_json=response_json,
+            managed=credential.managed,
+            started_at=started_at,
+            ended_at=ended_at,
         )
         return PiCompactionResult(result_json=response_json)
-
-    async def _execute_request(
-        self,
-        provider_request: PiPreparedProviderRequest,
-        *,
-        api_key: str,
-    ) -> tuple[PiNormalizedAssistantEvent, ...]:
-        response_json = await self._execute_raw_response_request(
-            provider_request,
-            api_key=api_key,
-        )
-        return build_normalized_events(response_json)
 
     async def _execute_raw_response_request(
         self,
@@ -120,10 +146,14 @@ class PiOpenAIResponsesExecutor:
         request = build_openai_responses_request(
             await self._hydrate_image_inputs(provider_request)
         )
+        create_params = dict(request.create_params)
+        extra_body = _openrouter_extra_body(request.base_url)
+        if extra_body is not None:
+            create_params["extra_body"] = extra_body
         client = self._build_client(api_key=api_key, base_url=request.base_url)
         try:
             response = await client.responses.create(
-                **request.create_params,
+                **create_params,
                 extra_headers=request.extra_headers or None,
                 timeout=self._timeout_seconds,
             )
@@ -240,6 +270,56 @@ class PiOpenAIResponsesExecutor:
             chunks.append(chunk)
         return b"".join(chunks)
 
+    async def _record_llm_cost(
+        self,
+        *,
+        session_id: str,
+        message_id: str | None,
+        provider_request: PiPreparedProviderRequest | PiPreparedCompactionRequest,
+        response_json: dict[str, object],
+        managed: bool,
+        started_at: datetime,
+        ended_at: datetime,
+    ) -> None:
+        if self._cost_tracker is None or self._session_factory is None:
+            return
+        attribution = await self._load_attribution(
+            session_id=session_id,
+            message_id=message_id,
+        )
+        if attribution is None:
+            return
+        model_id = _string_or_none(provider_request.model_json.get("id"))
+        await self._cost_tracker.record_openrouter_llm_call(
+            attribution=attribution,
+            response_json=response_json,
+            model_id=model_id,
+            managed=managed,
+            started_at=started_at,
+            ended_at=ended_at,
+        )
+
+    async def _load_attribution(
+        self,
+        *,
+        session_id: str,
+        message_id: str | None,
+    ) -> CostAttribution | None:
+        if self._session_factory is None:
+            return None
+        async with self._session_factory() as db_session:
+            session_record = await db_session.get(Session, session_id)
+            if session_record is None:
+                return None
+            version_record = await db_session.get(Version, session_record.version_id)
+            return CostAttribution(
+                organization_id=session_record.organization_id,
+                agent_id=session_record.agent_id,
+                version_id=(version_record.id if version_record is not None else None),
+                session_id=session_id,
+                message_id=message_id,
+            )
+
 
 async def _close_client(client: object) -> None:
     close = getattr(client, "close", None)
@@ -293,3 +373,16 @@ def _string_or_none(value: object) -> str | None:
     if isinstance(value, str) and value:
         return value
     return None
+
+
+def _openrouter_extra_body(base_url: str | None) -> dict[str, Any] | None:
+    """Return the OpenRouter-specific request body tweak, or None.
+
+    OpenRouter only returns authoritative cost data in ``usage.cost`` when
+    the caller sets ``usage.include = true`` in the request body.
+    """
+    if base_url is None:
+        return None
+    if OPENROUTER_URL_MARKER not in base_url:
+        return None
+    return {"usage": {"include": True}}

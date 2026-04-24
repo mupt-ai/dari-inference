@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from dataclasses import dataclass
 
 from google.cloud import kms
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -15,7 +16,16 @@ from agent_host.application import (
 from agent_host.contracts import AgentManifest
 from agent_host.db import Session, Version
 
+from ..managed_keys import ManagedCredentialResolver
 from ..organization_credentials import OrganizationCredentialResolver
+
+
+@dataclass(frozen=True, slots=True)
+class _ResolvedRuntimeCredential:
+    """Runtime-only LLM credential plus provenance."""
+
+    value: str
+    managed: bool
 
 
 class InsecureTestCredentialCipher:
@@ -84,7 +94,7 @@ class SessionRuntimeEnvironmentResolver:
         self,
         session_factory: async_sessionmaker[AsyncSession],
         *,
-        credential_resolver: OrganizationCredentialResolver,
+        credential_resolver: ManagedCredentialResolver | OrganizationCredentialResolver,
     ) -> None:
         self._session_factory = session_factory
         self._credential_resolver = credential_resolver
@@ -121,7 +131,14 @@ class SessionRuntimeEnvironmentResolver:
         return env_values
 
     async def resolve_llm_api_key(self, session_id: str) -> str:
-        """Resolve the LLM provider API key for one session."""
+        """Resolve the LLM provider API key value for one session."""
+        resolved = await self.resolve_llm_credential(session_id)
+        return resolved.value
+
+    async def resolve_llm_credential(
+        self, session_id: str
+    ) -> _ResolvedRuntimeCredential:
+        """Resolve the LLM provider API key plus managed/user provenance."""
         organization_id, manifest = await self._load_session_manifest(session_id)
         if manifest.llm is None:
             raise RuntimeEnvironmentResolutionError(
@@ -136,7 +153,11 @@ class SessionRuntimeEnvironmentResolver:
             )
         except (OrganizationCredentialNotFoundError, ValueError) as exc:
             raise RuntimeEnvironmentResolutionError(str(exc)) from exc
-        return credential.value
+        managed = getattr(credential, "managed", False) is True
+        return _ResolvedRuntimeCredential(
+            value=credential.value,
+            managed=managed,
+        )
 
     async def _load_session_manifest(
         self, session_id: str

@@ -1,21 +1,86 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
 import httpx
 import pytest
 from openai import APIStatusError
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import StaticPool
 
 from agent_host.contracts import PiPreparedProviderRequest
+from agent_host.db import (
+    Agent,
+    Organization,
+    Session as SessionModel,
+    User,
+    Version,
+    metadata,
+)
+from agent_host.domain import SessionStatus
 from agent_host.execution import InMemoryObjectStore, PiOpenAIResponsesExecutor
+from agent_host.execution.cost_tracking import CostAttribution
+
+
+@dataclass(frozen=True, slots=True)
+class _FakeResolvedCredential:
+    value: str
+    managed: bool
 
 
 class FakeRuntimeEnvironmentResolver:
-    def __init__(self, api_key: str) -> None:
+    def __init__(self, api_key: str, *, managed: bool = False) -> None:
         self._api_key = api_key
+        self._managed = managed
         self.calls: list[str] = []
 
     async def resolve_llm_api_key(self, session_id: str) -> str:
         self.calls.append(session_id)
         return self._api_key
+
+    async def resolve_llm_credential(self, session_id: str) -> _FakeResolvedCredential:
+        self.calls.append(session_id)
+        return _FakeResolvedCredential(value=self._api_key, managed=self._managed)
+
+
+class RecordingCostTracker:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    async def record_openrouter_llm_call(
+        self,
+        *,
+        attribution: CostAttribution,
+        response_json: dict[str, Any] | None,
+        model_id: str | None,
+        managed: bool,
+        started_at: datetime | None = None,
+        ended_at: datetime | None = None,
+    ) -> str | None:
+        self.calls.append(
+            {
+                "attribution": attribution,
+                "response_json": response_json,
+                "model_id": model_id,
+                "managed": managed,
+                "started_at": started_at,
+                "ended_at": ended_at,
+            }
+        )
+        return "cost_fake"
+
+    async def record_e2b_sandbox_runtime(
+        self,
+        **kwargs: object,
+    ) -> str | None:
+        del kwargs
+        return None
 
 
 class FakeOpenAIResponse:
@@ -686,3 +751,168 @@ async def test_execute_prepared_provider_request_loads_image_inputs_from_object_
             "timeout": 1800,
         }
     ]
+
+
+async def _build_seeded_session_factory() -> async_sessionmaker[AsyncSession]:
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
+    )
+    async with engine.begin() as connection:
+        await connection.run_sync(metadata.create_all)
+    factory: async_sessionmaker[AsyncSession] = async_sessionmaker(
+        engine,
+        expire_on_commit=False,
+    )
+    async with factory() as session:
+        user = User(id="user_1", supabase_user_id="sub_1", email="u@example.com")
+        organization = Organization(
+            id="org_1",
+            name="Example",
+            slug="example",
+            created_by_user_id=user.id,
+        )
+        agent = Agent(id="agt_1", name="Agent", organization_id=organization.id)
+        version = Version(
+            id="ver_1",
+            agent=agent,
+            manifest_json={},
+            source_bundle_key="bundle",
+        )
+        session_record = SessionModel(
+            id="sess_cost_1",
+            organization_id=organization.id,
+            agent_id=agent.id,
+            version_id=version.id,
+            status=SessionStatus.IDLE.value,
+        )
+        session.add_all([user, organization, agent, version, session_record])
+        await session.commit()
+    return factory
+
+
+@pytest.mark.asyncio
+async def test_execute_prepared_provider_request_records_cost_via_openrouter() -> None:
+    provider_request = PiPreparedProviderRequest(
+        model_json={
+            "id": "anthropic/claude-sonnet-4.6",
+            "api": "openai-responses",
+            "provider": "openrouter",
+            "baseUrl": "https://openrouter.ai/api/v1",
+            "reasoning": False,
+            "input": ["text"],
+        },
+        context_json={
+            "systemPrompt": "hi",
+            "messages": [{"role": "user", "content": "ping"}],
+        },
+        options_json={},
+    )
+    factory = FakeOpenAIClientFactory(
+        response={
+            "id": "gen-cost-1",
+            "status": "completed",
+            "model": "anthropic/claude-sonnet-4.6",
+            "usage": {
+                "input_tokens": 10,
+                "output_tokens": 3,
+                "input_tokens_details": {"cached_tokens": 1},
+                "cost": 0.00042,
+                "cost_details": {
+                    "prompt_cost": 0.0003,
+                    "completion_cost": 0.00012,
+                },
+            },
+            "output": [
+                {
+                    "type": "message",
+                    "id": "msg_abc",
+                    "content": [
+                        {
+                            "type": "output_text",
+                            "text": "pong",
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    tracker = RecordingCostTracker()
+    session_factory = await _build_seeded_session_factory()
+    executor = PiOpenAIResponsesExecutor(
+        object_store=InMemoryObjectStore(),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(
+            "managed-or-key",
+            managed=True,
+        ),
+        client_factory=factory,
+        cost_tracker=tracker,
+        session_factory=session_factory,
+    )
+
+    await executor.execute_prepared_provider_request(
+        session_id="sess_cost_1",
+        provider_request=provider_request,
+        message_id="msg_cost_1",
+    )
+
+    # The executor injects `extra_body={"usage": {"include": True}}` when
+    # routing through OpenRouter. Without it the response omits `usage.cost`.
+    assert factory.client.responses.calls[0]["extra_body"] == {
+        "usage": {"include": True}
+    }
+    assert len(tracker.calls) == 1
+    call = tracker.calls[0]
+    assert call["managed"] is True
+    assert call["model_id"] == "anthropic/claude-sonnet-4.6"
+    assert call["response_json"]["usage"]["cost"] == 0.00042
+    attribution = call["attribution"]
+    assert attribution.organization_id == "org_1"
+    assert attribution.agent_id == "agt_1"
+    assert attribution.version_id == "ver_1"
+    assert attribution.session_id == "sess_cost_1"
+    assert attribution.message_id == "msg_cost_1"
+
+
+@pytest.mark.asyncio
+async def test_execute_prepared_provider_request_skips_extra_body_for_direct_openai() -> (
+    None
+):
+    provider_request = PiPreparedProviderRequest(
+        model_json={
+            "id": "gpt-4o",
+            "api": "openai-responses",
+            "provider": "openai",
+            "baseUrl": "https://api.openai.com/v1",
+            "reasoning": False,
+            "input": ["text"],
+        },
+        context_json={
+            "systemPrompt": "hi",
+            "messages": [{"role": "user", "content": "ping"}],
+        },
+        options_json={},
+    )
+    factory = FakeOpenAIClientFactory(
+        response={
+            "id": "resp_1",
+            "status": "completed",
+            "output": [
+                {
+                    "type": "message",
+                    "id": "msg_1",
+                    "content": [{"type": "output_text", "text": "pong"}],
+                }
+            ],
+        }
+    )
+    executor = PiOpenAIResponsesExecutor(
+        object_store=InMemoryObjectStore(),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver("user-key"),
+        client_factory=factory,
+    )
+    await executor.execute_prepared_provider_request(
+        session_id="sess_1",
+        provider_request=provider_request,
+    )
+    assert "extra_body" not in factory.client.responses.calls[0]

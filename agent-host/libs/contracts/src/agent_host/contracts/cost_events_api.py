@@ -1,0 +1,45 @@
+"""HTTP transport schemas for cost-summary endpoints."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+
+class CostLlmTotalsBody(BaseModel):
+    """Aggregate LLM spend + tokens for one scope."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_count: int
+    total_cost_usd: Decimal
+    input_tokens: int
+    cached_input_tokens: int
+    reasoning_tokens: int
+    output_tokens: int
+
+
+class CostSandboxTotalsBody(BaseModel):
+    """Aggregate sandbox runtime spend for one scope."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_count: int
+    total_cost_usd: Decimal
+    duration_ms: int
+
+
+class CostSummaryResponseBody(BaseModel):
+    """HTTP body for one scope-level cost summary."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    scope_kind: Literal["organization", "agent", "session"]
+    scope_id: str
+    event_count: int
+    total_cost_usd: Decimal
+    llm: CostLlmTotalsBody
+    sandbox: CostSandboxTotalsBody
+    cost_by_provider: dict[str, Decimal]
