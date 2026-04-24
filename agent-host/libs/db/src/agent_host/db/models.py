@@ -1183,14 +1183,17 @@ class CostEvent(Base):
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
-    organization_id: Mapped[str] = mapped_column(
+    # All FKs use ON DELETE SET NULL so deleting an org / agent / session
+    # preserves the billing row for retrospective accounting. The original
+    # attribution can be reconstructed from `metadata_json` if needed.
+    organization_id: Mapped[str | None] = mapped_column(
         Text,
         ForeignKey(
             "organizations.id",
             name="fk_cost_events_organization_id_organizations",
-            ondelete="RESTRICT",
+            ondelete="SET NULL",
         ),
-        nullable=False,
+        nullable=True,
         index=True,
     )
     agent_id: Mapped[str | None] = mapped_column(
@@ -1198,7 +1201,7 @@ class CostEvent(Base):
         ForeignKey(
             "agents.id",
             name="fk_cost_events_agent_id_agents",
-            ondelete="RESTRICT",
+            ondelete="SET NULL",
         ),
         nullable=True,
         index=True,
@@ -1208,7 +1211,7 @@ class CostEvent(Base):
         ForeignKey(
             "versions.id",
             name="fk_cost_events_version_id_versions",
-            ondelete="RESTRICT",
+            ondelete="SET NULL",
         ),
         nullable=True,
         index=True,
@@ -1218,7 +1221,7 @@ class CostEvent(Base):
         ForeignKey(
             "sessions.id",
             name="fk_cost_events_session_id_sessions",
-            ondelete="RESTRICT",
+            ondelete="SET NULL",
         ),
         nullable=True,
     )
@@ -1227,7 +1230,7 @@ class CostEvent(Base):
         ForeignKey(
             "messages.id",
             name="fk_cost_events_message_id_messages",
-            ondelete="RESTRICT",
+            ondelete="SET NULL",
         ),
         nullable=True,
     )

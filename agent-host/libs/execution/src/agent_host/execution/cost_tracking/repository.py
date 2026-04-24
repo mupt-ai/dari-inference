@@ -24,7 +24,14 @@ class CostEventRepository:
         self._session_factory = session_factory
 
     async def record(self, event: CostEvent) -> str:
-        """Persist one cost event and return its generated id."""
+        """Persist one cost event and return its generated id.
+
+        Commits in its own session, independent of any caller transaction:
+        if the surrounding unit of work rolls back, the cost row stays.
+        That's deliberate — we already paid the upstream vendor, so the
+        billing record must survive even when the turn that triggered it
+        fails afterwards.
+        """
         event_id = generate_prefixed_id("cost")
         row = CostEventRow(
             id=event_id,

@@ -45,6 +45,7 @@ class StoredOrganizationCredential:
 
     name: str
     value: str
+    managed: bool = False
 
 
 class OrganizationCredentialService:

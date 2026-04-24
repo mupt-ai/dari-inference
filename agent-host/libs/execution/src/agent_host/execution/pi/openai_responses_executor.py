@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from base64 import b64encode
 from collections.abc import Callable
 from copy import deepcopy
@@ -28,6 +29,9 @@ from .openai_responses_mapper import (
 from ..cost_tracking import CostAttribution, CostTracker
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..storage import ObjectStore
+
+
+logger = logging.getLogger(__name__)
 
 
 OPENROUTER_URL_MARKER = "openrouter.ai"
@@ -62,6 +66,11 @@ class PiOpenAIResponsesExecutor:
         self._timeout_seconds = timeout_seconds
         self._cost_tracker = cost_tracker
         self._session_factory = session_factory
+        # Attribution is immutable for a session's lifetime, so we cache the
+        # session_id → (org, agent, version) lookup to avoid two extra DB
+        # round-trips on every LLM completion. Concurrent misses are safe —
+        # both populate the same value.
+        self._attribution_cache: dict[str, CostAttribution] = {}
 
     async def execute_prepared_provider_request(
         self,
@@ -283,11 +292,15 @@ class PiOpenAIResponsesExecutor:
     ) -> None:
         if self._cost_tracker is None or self._session_factory is None:
             return
-        attribution = await self._load_attribution(
+        attribution = await self._resolve_attribution(
             session_id=session_id,
             message_id=message_id,
         )
         if attribution is None:
+            logger.warning(
+                "cost_tracking.attribution_missing",
+                extra={"session_id": session_id, "message_id": message_id},
+            )
             return
         model_id = _string_or_none(provider_request.model_json.get("id"))
         await self._cost_tracker.record_openrouter_llm_call(
@@ -299,11 +312,31 @@ class PiOpenAIResponsesExecutor:
             ended_at=ended_at,
         )
 
-    async def _load_attribution(
+    async def _resolve_attribution(
         self,
         *,
         session_id: str,
         message_id: str | None,
+    ) -> CostAttribution | None:
+        cached = self._attribution_cache.get(session_id)
+        if cached is None:
+            cached = await self._load_attribution_from_db(session_id)
+            if cached is None:
+                return None
+            self._attribution_cache[session_id] = cached
+        if message_id == cached.message_id:
+            return cached
+        return CostAttribution(
+            organization_id=cached.organization_id,
+            agent_id=cached.agent_id,
+            version_id=cached.version_id,
+            session_id=cached.session_id,
+            message_id=message_id,
+        )
+
+    async def _load_attribution_from_db(
+        self,
+        session_id: str,
     ) -> CostAttribution | None:
         if self._session_factory is None:
             return None
@@ -317,7 +350,6 @@ class PiOpenAIResponsesExecutor:
                 agent_id=session_record.agent_id,
                 version_id=(version_record.id if version_record is not None else None),
                 session_id=session_id,
-                message_id=message_id,
             )
 
 

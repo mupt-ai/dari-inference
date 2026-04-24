@@ -6,6 +6,10 @@ from functools import lru_cache
 import logging
 from typing import Literal
 
+from agent_host.execution.cost_tracking.pricing.e2b import (
+    DEFAULT_E2B_MEMORY_GB_USD_PER_SECOND,
+    DEFAULT_E2B_VCPU_USD_PER_SECOND,
+)
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -125,11 +129,11 @@ class Settings(BaseSettings):
         validation_alias="DARI_MANAGED_E2B_API_KEY",
     )
     dari_managed_e2b_vcpu_usd_per_second: str = Field(
-        default="0.000014",
+        default=str(DEFAULT_E2B_VCPU_USD_PER_SECOND),
         validation_alias="DARI_MANAGED_E2B_VCPU_USD_PER_SECOND",
     )
     dari_managed_e2b_memory_gb_usd_per_second: str = Field(
-        default="0.0000045",
+        default=str(DEFAULT_E2B_MEMORY_GB_USD_PER_SECOND),
         validation_alias="DARI_MANAGED_E2B_MEMORY_GB_USD_PER_SECOND",
     )
 

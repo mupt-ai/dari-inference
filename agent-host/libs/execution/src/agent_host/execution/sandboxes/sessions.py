@@ -827,7 +827,7 @@ class SessionSandboxManager:
         return ResolvedSandboxCredentials(
             provider=manifest.sandbox.provider,
             api_key=credential.value,
-            managed=getattr(credential, "managed", False) is True,
+            managed=credential.managed,
         )
 
     async def _load_session_sandbox_record(

@@ -153,10 +153,9 @@ class SessionRuntimeEnvironmentResolver:
             )
         except (OrganizationCredentialNotFoundError, ValueError) as exc:
             raise RuntimeEnvironmentResolutionError(str(exc)) from exc
-        managed = getattr(credential, "managed", False) is True
         return _ResolvedRuntimeCredential(
             value=credential.value,
-            managed=managed,
+            managed=credential.managed,
         )
 
     async def _load_session_manifest(
