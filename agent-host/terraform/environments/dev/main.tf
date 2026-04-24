@@ -80,3 +80,12 @@ module "temporal_cloud_namespace" {
   regions                  = var.temporal_namespace_regions
   retention_days           = var.temporal_namespace_retention_days
 }
+
+module "web_frontend" {
+  source = "../../modules/web_frontend_stack"
+
+  project_id   = var.project_id
+  region       = var.region
+  environment  = var.environment
+  web_hostname = var.web_hostname
+}
