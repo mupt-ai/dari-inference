@@ -5,7 +5,7 @@ import pytest
 from agent_host.contracts import AgentManifest
 
 
-def test_agent_manifest_allows_omitted_runtime_block() -> None:
+def test_agent_manifest_allows_omitted_sandbox_dockerfile() -> None:
     manifest = AgentManifest.from_mapping(
         {
             "name": "support-agent",
@@ -20,7 +20,37 @@ def test_agent_manifest_allows_omitted_runtime_block() -> None:
         }
     )
 
-    assert manifest.runtime is None or manifest.runtime.dockerfile is None
+    assert manifest.sandbox is not None
+    assert manifest.sandbox.dockerfile is None
+
+
+def test_agent_manifest_round_trips_sandbox_fields() -> None:
+    manifest = AgentManifest.from_mapping(
+        {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "built_in_tools": [],
+            "custom_tools": [],
+            "sandbox": {
+                "provider": "e2b",
+                "provider_api_key_secret": "E2B_API_KEY",
+                "dockerfile": "Dockerfile",
+                "env": {"APP_ENV": "production"},
+                "secrets": ["INTERNAL_API_TOKEN"],
+                "resources": {"cpu": 4, "memory_mb": 8192},
+            },
+        }
+    )
+
+    assert manifest.to_dict()["sandbox"] == {
+        "provider": "e2b",
+        "provider_api_key_secret": "E2B_API_KEY",
+        "dockerfile": "Dockerfile",
+        "env": {"APP_ENV": "production"},
+        "secrets": ["INTERNAL_API_TOKEN"],
+        "resources": {"cpu": 4, "memory_mb": 8192},
+    }
 
 
 def test_agent_manifest_round_trips_normalized_skill_fields() -> None:
@@ -29,12 +59,12 @@ def test_agent_manifest_round_trips_normalized_skill_fields() -> None:
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
-            "runtime": {"dockerfile": "Dockerfile"},
             "built_in_tools": [],
             "custom_tools": [],
             "sandbox": {
                 "provider": "e2b",
                 "provider_api_key_secret": "E2B_API_KEY",
+                "dockerfile": "Dockerfile",
             },
             "skills": [
                 {
@@ -75,12 +105,12 @@ def test_agent_manifest_rejects_removed_speculative_skill_fields(
                 "name": "support-agent",
                 "harness": "pi",
                 "instructions": {"system": "prompts/system.md"},
-                "runtime": {"dockerfile": "Dockerfile"},
                 "built_in_tools": [],
                 "custom_tools": [],
                 "sandbox": {
                     "provider": "e2b",
                     "provider_api_key_secret": "E2B_API_KEY",
+                    "dockerfile": "Dockerfile",
                 },
                 "skills": [
                     {
@@ -97,5 +127,161 @@ def test_agent_manifest_rejects_removed_speculative_skill_fields(
                         ),
                     }
                 ],
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("runtime", {"dockerfile": "Dockerfile"}),
+        ("env", {"APP_ENV": "production"}),
+        ("secrets", ["INTERNAL_API_TOKEN"]),
+    ],
+)
+def test_agent_manifest_rejects_removed_top_level_fields(
+    field: str, value: object
+) -> None:
+    with pytest.raises(
+        ValueError,
+        match=f"Manifest manifest contains unsupported fields: '{field}'",
+    ):
+        AgentManifest.from_mapping(
+            {
+                "name": "support-agent",
+                "harness": "pi",
+                "instructions": {"system": "prompts/system.md"},
+                field: value,
+                "built_in_tools": [],
+                "custom_tools": [],
+                "sandbox": {
+                    "provider": "e2b",
+                    "provider_api_key_secret": "E2B_API_KEY",
+                },
+            }
+        )
+
+
+def test_agent_manifest_rejects_unknown_resources_field() -> None:
+    with pytest.raises(
+        ValueError,
+        match="Manifest sandbox.resources contains unsupported fields: 'disk_mb'",
+    ):
+        AgentManifest.from_mapping(
+            {
+                "name": "support-agent",
+                "harness": "pi",
+                "instructions": {"system": "prompts/system.md"},
+                "built_in_tools": [],
+                "custom_tools": [],
+                "sandbox": {
+                    "provider": "e2b",
+                    "provider_api_key_secret": "E2B_API_KEY",
+                    "resources": {"cpu": 2, "disk_mb": 8192},
+                },
+            }
+        )
+
+
+def test_agent_manifest_rejects_non_positive_resource_cpu() -> None:
+    with pytest.raises(
+        ValueError,
+        match="Manifest sandbox.resources.cpu must be a positive integer",
+    ):
+        AgentManifest.from_mapping(
+            {
+                "name": "support-agent",
+                "harness": "pi",
+                "instructions": {"system": "prompts/system.md"},
+                "built_in_tools": [],
+                "custom_tools": [],
+                "sandbox": {
+                    "provider": "e2b",
+                    "provider_api_key_secret": "E2B_API_KEY",
+                    "resources": {"cpu": 0},
+                },
+            }
+        )
+
+
+def test_agent_manifest_accepts_non_default_sandbox_dockerfile_path() -> None:
+    manifest = AgentManifest.from_mapping(
+        {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "built_in_tools": [],
+            "custom_tools": [],
+            "sandbox": {
+                "provider": "e2b",
+                "provider_api_key_secret": "E2B_API_KEY",
+                "dockerfile": "docker/Dockerfile.prod",
+            },
+        }
+    )
+
+    assert manifest.sandbox is not None
+    assert manifest.sandbox.dockerfile == "docker/Dockerfile.prod"
+
+
+def test_agent_manifest_rejects_sandbox_dockerfile_escaping_bundle() -> None:
+    with pytest.raises(
+        ValueError,
+        match="sandbox.dockerfile must not contain",
+    ):
+        AgentManifest.from_mapping(
+            {
+                "name": "support-agent",
+                "harness": "pi",
+                "instructions": {"system": "prompts/system.md"},
+                "built_in_tools": [],
+                "custom_tools": [],
+                "sandbox": {
+                    "provider": "e2b",
+                    "provider_api_key_secret": "E2B_API_KEY",
+                    "dockerfile": "../outside/Dockerfile",
+                },
+            }
+        )
+
+
+def test_agent_manifest_rejects_absolute_sandbox_dockerfile_path() -> None:
+    with pytest.raises(
+        ValueError,
+        match="sandbox.dockerfile must be a relative path",
+    ):
+        AgentManifest.from_mapping(
+            {
+                "name": "support-agent",
+                "harness": "pi",
+                "instructions": {"system": "prompts/system.md"},
+                "built_in_tools": [],
+                "custom_tools": [],
+                "sandbox": {
+                    "provider": "e2b",
+                    "provider_api_key_secret": "E2B_API_KEY",
+                    "dockerfile": "/etc/Dockerfile",
+                },
+            }
+        )
+
+
+def test_from_stored_object_rejects_legacy_top_level_runtime() -> None:
+    with pytest.raises(
+        ValueError,
+        match="contains unsupported fields: 'runtime'",
+    ):
+        AgentManifest.from_stored_object(
+            {
+                "name": "support-agent",
+                "harness": "pi",
+                "instructions": {"system": "prompts/system.md"},
+                "runtime": {"dockerfile": "Dockerfile"},
+                "built_in_tools": [],
+                "custom_tools": [],
+                "sandbox": {
+                    "provider": "e2b",
+                    "provider_api_key_secret": "E2B_API_KEY",
+                },
             }
         )

@@ -19,18 +19,22 @@ ROOT_FIELDS = {
     "name",
     "harness",
     "instructions",
-    "runtime",
     "sandbox",
     "llm",
     "built_in_tools",
     "custom_tools",
     "skills",
-    "secrets",
-    "env",
 }
 INSTRUCTIONS_FIELDS = {"system"}
-RUNTIME_FIELDS = {"dockerfile"}
-SANDBOX_FIELDS = {"provider", "provider_api_key_secret"}
+SANDBOX_FIELDS = {
+    "provider",
+    "provider_api_key_secret",
+    "dockerfile",
+    "env",
+    "secrets",
+    "resources",
+}
+SANDBOX_RESOURCES_FIELDS = {"cpu", "memory_mb"}
 LLM_FIELDS = {"model", "base_url", "api_key_secret"}
 BUILT_IN_TOOL_FIELDS = {"name", "execution_mode"}
 CUSTOM_TOOL_FIELDS = {
@@ -55,7 +59,6 @@ SKILL_FIELDS = {
 }
 EXECUTION_MODES = ("client", "main")
 BUILT_IN_EXECUTION_MODES = ("main",)
-OPENAI_API_KEY_ENV_NAME = "OPENAI_API_KEY"
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +68,7 @@ class BundleInstructions:
     system: str
 
     @classmethod
-    def from_object(cls, value: object) -> BundleInstructions:
+    def from_object(cls, value: Any) -> BundleInstructions:
         if not isinstance(value, Mapping):
             raise ValueError("Manifest instructions must be a mapping.")
         _reject_unknown_keys(value, INSTRUCTIONS_FIELDS, context="instructions")
@@ -80,39 +83,6 @@ class BundleInstructions:
 
 
 @dataclass(frozen=True, slots=True)
-class ManifestRuntime:
-    """Runtime metadata preserved with one published version."""
-
-    dockerfile: str | None = None
-
-    @classmethod
-    def from_object(cls, value: object) -> ManifestRuntime | None:
-        if value is None:
-            return None
-        if not isinstance(value, Mapping):
-            raise ValueError("Manifest runtime must be a mapping.")
-        _reject_unknown_keys(value, RUNTIME_FIELDS, context="runtime")
-        dockerfile_raw = value.get("dockerfile")
-        if dockerfile_raw is None:
-            return cls()
-        dockerfile = _require_non_empty_string(
-            dockerfile_raw,
-            label="runtime.dockerfile",
-        )
-        if dockerfile != "Dockerfile":
-            raise ValueError(
-                "Manifest runtime.dockerfile must be exactly 'Dockerfile'."
-            )
-        return cls(dockerfile="Dockerfile")
-
-    def to_dict(self) -> dict[str, Any]:
-        payload: dict[str, Any] = {}
-        if self.dockerfile is not None:
-            payload["dockerfile"] = self.dockerfile
-        return payload
-
-
-@dataclass(frozen=True, slots=True)
 class ManifestLlm:
     """Provider-compatible LLM settings for one managed bundle."""
 
@@ -121,7 +91,7 @@ class ManifestLlm:
     api_key_secret: str
 
     @classmethod
-    def from_object(cls, value: object) -> ManifestLlm | None:
+    def from_object(cls, value: Any) -> ManifestLlm | None:
         if value is None:
             return None
         if not isinstance(value, Mapping):
@@ -147,14 +117,52 @@ class ManifestLlm:
 
 
 @dataclass(frozen=True, slots=True)
+class ManifestSandboxResources:
+    """Optional per-sandbox resource limits applied at template build."""
+
+    cpu: int | None = None
+    memory_mb: int | None = None
+
+    @classmethod
+    def from_object(cls, value: Any) -> ManifestSandboxResources | None:
+        if value is None:
+            return None
+        if not isinstance(value, Mapping):
+            raise ValueError("Manifest sandbox.resources must be a mapping.")
+        _reject_unknown_keys(
+            value, SANDBOX_RESOURCES_FIELDS, context="sandbox.resources"
+        )
+        cpu = _optional_positive_int(value.get("cpu"), label="sandbox.resources.cpu")
+        memory_mb = _optional_positive_int(
+            value.get("memory_mb"),
+            label="sandbox.resources.memory_mb",
+        )
+        if cpu is None and memory_mb is None:
+            return None
+        return cls(cpu=cpu, memory_mb=memory_mb)
+
+    def to_dict(self) -> dict[str, int]:
+        payload: dict[str, int] = {}
+        if self.cpu is not None:
+            payload["cpu"] = self.cpu
+        if self.memory_mb is not None:
+            payload["memory_mb"] = self.memory_mb
+        return payload
+
+
+@dataclass(frozen=True, slots=True)
 class ManifestSandbox:
-    """Sandbox provider settings for one managed bundle."""
+    """Sandbox provider, image, env/secret bindings, and resource limits."""
 
     provider: ExecutionBackendProvider
     provider_api_key_secret: str
+    dockerfile: str | None = None
+    env: dict[str, str] = field(default_factory=dict)
+    secrets: tuple[str, ...] = ()
+    resources: ManifestSandboxResources | None = None
 
     @classmethod
-    def from_object(cls, value: object) -> "ManifestSandbox | None":
+    def from_object(cls, value: Any) -> ManifestSandbox | None:
         if value is None:
             return None
         if not isinstance(value, Mapping):
@@ -176,19 +184,37 @@ class ManifestSandbox:
             raise ValueError(
                 f"Manifest sandbox.provider {provider.value!r} is not supported yet."
             )
+        provider_api_key_secret = _require_environment_variable_name(
+            value.get("provider_api_key_secret"),
+            label="sandbox.provider_api_key_secret",
+        )
+        dockerfile = _parse_sandbox_dockerfile(value.get("dockerfile"))
+        env = _parse_sandbox_env(value.get("env"))
+        secrets = _parse_sandbox_secrets(value.get("secrets"))
+        resources = ManifestSandboxResources.from_object(value.get("resources"))
         return cls(
             provider=provider,
-            provider_api_key_secret=_require_environment_variable_name(
-                value.get("provider_api_key_secret"),
-                label="sandbox.provider_api_key_secret",
-            ),
+            provider_api_key_secret=provider_api_key_secret,
+            dockerfile=dockerfile,
+            env=env,
+            secrets=secrets,
+            resources=resources,
         )
 
-    def to_dict(self) -> dict[str, str]:
-        return {
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
             "provider": self.provider.value,
             "provider_api_key_secret": self.provider_api_key_secret,
         }
+        if self.dockerfile is not None:
+            payload["dockerfile"] = self.dockerfile
+        if self.env:
+            payload["env"] = dict(self.env)
+        if self.secrets:
+            payload["secrets"] = list(self.secrets)
+        if self.resources is not None:
+            payload["resources"] = self.resources.to_dict()
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,7 +225,7 @@ class BuiltInTool:
     execution_mode: Literal["main"]
 
     @classmethod
-    def from_object(cls, value: object, *, label: str) -> BuiltInTool:
+    def from_object(cls, value: Any, *, label: str) -> BuiltInTool:
         if not isinstance(value, Mapping):
             raise ValueError(f"Manifest {label} must be an object.")
         _reject_unknown_keys(value, BUILT_IN_TOOL_FIELDS, context=label)
@@ -236,7 +262,7 @@ class CustomTool:
     timeout_seconds: int | None = None
 
     @classmethod
-    def from_object(cls, value: object, *, label: str) -> CustomTool:
+    def from_object(cls, value: Any, *, label: str) -> CustomTool:
         if not isinstance(value, Mapping):
             raise ValueError(f"Manifest {label} must be an object.")
         _reject_unknown_keys(value, CUSTOM_TOOL_FIELDS, context=label)
@@ -364,7 +390,7 @@ class BundleSkill:
     disable_model_invocation: bool | None = None
 
     @classmethod
-    def from_object(cls, value: object, *, label: str) -> BundleSkill:
+    def from_object(cls, value: Any, *, label: str) -> BundleSkill:
         if not isinstance(value, Mapping):
             raise ValueError(f"Manifest {label} must be an object.")
         _reject_unknown_keys(value, SKILL_FIELDS, context=label)
@@ -426,17 +452,14 @@ class AgentManifest:
     name: str | None = None
     harness: str | None = None
     instructions: BundleInstructions | None = None
-    runtime: ManifestRuntime | None = None
     sandbox: ManifestSandbox | None = None
     llm: ManifestLlm | None = None
     built_in_tools: tuple[BuiltInTool, ...] = ()
     custom_tools: tuple[CustomTool, ...] = ()
     skills: tuple[BundleSkill, ...] = ()
-    secrets: tuple[str, ...] = ()
-    env: dict[str, str] = field(default_factory=dict)
 
     @classmethod
-    def from_object(cls, value: object) -> AgentManifest:
+    def from_object(cls, value: Any) -> AgentManifest:
         if not isinstance(value, Mapping):
             raise ValueError("Manifest must be a mapping.")
         return cls.from_mapping(value)
@@ -453,7 +476,6 @@ class AgentManifest:
                 + "."
             )
         instructions = BundleInstructions.from_object(value.get("instructions"))
-        runtime = ManifestRuntime.from_object(value.get("runtime"))
         sandbox = ManifestSandbox.from_object(value.get("sandbox"))
         llm = ManifestLlm.from_object(value.get("llm"))
         if sandbox is None:
@@ -470,32 +492,19 @@ class AgentManifest:
         _reject_duplicate_skill_names(skills)
         _reject_duplicate_skill_paths(skills)
 
-        env = _parse_manifest_env(value.get("env"))
-        secrets = _parse_manifest_secrets(value.get("secrets"))
-        overlap = sorted(set(env) & set(secrets))
-        if overlap:
-            raise ValueError(
-                "Manifest secret names must not overlap env keys: " + ", ".join(overlap)
-            )
-        _validate_llm_references(llm=llm, secrets=secrets, env=env)
-        _validate_sandbox_references(sandbox=sandbox, secrets=secrets)
-
         return cls(
             name=name,
             harness=harness,
             instructions=instructions,
-            runtime=runtime,
             sandbox=sandbox,
             llm=llm,
             built_in_tools=built_in_tools,
             custom_tools=custom_tools,
             skills=skills,
-            secrets=secrets,
-            env=env,
         )
 
     @classmethod
-    def from_stored_object(cls, value: object) -> AgentManifest:
+    def from_stored_object(cls, value: Any) -> AgentManifest:
         if not isinstance(value, Mapping):
             raise ValueError("Manifest must be a mapping.")
         mapping = {
@@ -510,7 +519,6 @@ class AgentManifest:
             "instructions": (
                 None if self.instructions is None else self.instructions.to_dict()
             ),
-            "runtime": None if self.runtime is None else self.runtime.to_dict(),
             "built_in_tools": [tool.to_dict() for tool in self.built_in_tools],
             "custom_tools": [tool.to_dict() for tool in self.custom_tools],
             "skills": [skill.to_dict() for skill in self.skills],
@@ -519,14 +527,10 @@ class AgentManifest:
             payload["sandbox"] = self.sandbox.to_dict()
         if self.llm is not None:
             payload["llm"] = self.llm.to_dict()
-        if self.secrets:
-            payload["secrets"] = list(self.secrets)
-        if self.env:
-            payload["env"] = dict(self.env)
         return payload
 
 
-def _parse_built_in_tools(value: object) -> tuple[BuiltInTool, ...]:
+def _parse_built_in_tools(value: Any) -> tuple[BuiltInTool, ...]:
     if value is None:
         raise ValueError("Manifest built_in_tools is required.")
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
@@ -537,7 +541,7 @@ def _parse_built_in_tools(value: object) -> tuple[BuiltInTool, ...]:
     )
 
 
-def _parse_custom_tools(value: object) -> tuple[CustomTool, ...]:
+def _parse_custom_tools(value: Any) -> tuple[CustomTool, ...]:
     if value is None:
         raise ValueError("Manifest custom_tools is required.")
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
@@ -548,7 +552,7 @@ def _parse_custom_tools(value: object) -> tuple[CustomTool, ...]:
     )
 
 
-def _parse_skills(value: object) -> tuple[BundleSkill, ...]:
+def _parse_skills(value: Any) -> tuple[BundleSkill, ...]:
     if value is None:
         return ()
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
@@ -598,13 +602,13 @@ def _reject_duplicate_skill_paths(skills: Sequence[BundleSkill]) -> None:
         seen.add(skill.source_path)
 
 
-def _require_non_empty_string(value: object, *, label: str) -> str:
+def _require_non_empty_string(value: Any, *, label: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"Manifest {label} must be a non-empty string.")
     return value.strip()
 
 
-def _require_environment_variable_name(value: object, *, label: str) -> str:
+def _require_environment_variable_name(value: Any, *, label: str) -> str:
     return _normalize_environment_variable_name(
         value,
         non_string_error=f"Manifest {label} must be a string.",
@@ -614,7 +618,7 @@ def _require_environment_variable_name(value: object, *, label: str) -> str:
     )
 
 
-def _optional_positive_int(value: object, *, label: str) -> int | None:
+def _optional_positive_int(value: Any, *, label: str) -> int | None:
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -622,7 +626,7 @@ def _optional_positive_int(value: object, *, label: str) -> int | None:
     return value
 
 
-def _optional_bool(value: object, *, label: str) -> bool | None:
+def _optional_bool(value: Any, *, label: str) -> bool | None:
     if value is None:
         return None
     if not isinstance(value, bool):
@@ -630,85 +634,65 @@ def _optional_bool(value: object, *, label: str) -> bool | None:
     return value
 
 
-def _parse_manifest_env(value: object) -> dict[str, str]:
+def _parse_sandbox_dockerfile(value: Any) -> str | None:
+    if value is None:
+        return None
+    raw = _require_non_empty_string(value, label="sandbox.dockerfile")
+    return _normalize_relative_path(raw, label="sandbox.dockerfile")
+
+
+def _parse_sandbox_env(value: Any) -> dict[str, str]:
     if value is None:
         return {}
     if not isinstance(value, Mapping):
-        raise ValueError("Manifest env must be a mapping of string values.")
+        raise ValueError("Manifest sandbox.env must be a mapping of string values.")
 
     resolved: dict[str, str] = {}
     for raw_name, raw_value in value.items():
         if not isinstance(raw_name, str):
-            raise ValueError("Manifest env keys must be strings.")
+            raise ValueError("Manifest sandbox.env keys must be strings.")
         name = _normalize_environment_variable_name(
             raw_name,
-            non_string_error="Manifest env keys must be strings.",
+            non_string_error="Manifest sandbox.env keys must be strings.",
             invalid_error=lambda invalid_value: (
-                f"Manifest env key {invalid_value!r} must match ^[A-Z_][A-Z0-9_]*$."
+                f"Manifest sandbox.env key {invalid_value!r} must match ^[A-Z_][A-Z0-9_]*$."
             ),
         )
         if not isinstance(raw_value, str):
-            raise ValueError(f"Manifest env value for {name!r} must be a string.")
+            raise ValueError(
+                f"Manifest sandbox.env value for {name!r} must be a string."
+            )
         if name in resolved:
-            raise ValueError(f"Manifest env declares duplicate key {name!r}.")
+            raise ValueError(f"Manifest sandbox.env declares duplicate key {name!r}.")
         resolved[name] = raw_value
     return resolved
 
 
-def _parse_manifest_secrets(value: object) -> tuple[str, ...]:
+def _parse_sandbox_secrets(value: Any) -> tuple[str, ...]:
     if value is None:
         return ()
     if not isinstance(value, list):
-        raise ValueError("Manifest secrets must be a list of env-var-safe names.")
+        raise ValueError(
+            "Manifest sandbox.secrets must be a list of env-var-safe names."
+        )
 
     resolved: list[str] = []
     seen: set[str] = set()
     for raw_name in value:
         name = _normalize_environment_variable_name(
             raw_name,
-            non_string_error="Manifest secret names must be strings.",
+            non_string_error="Manifest sandbox.secrets entries must be strings.",
             invalid_error=lambda invalid_value: (
-                f"Manifest secret name {invalid_value!r} must match ^[A-Z_][A-Z0-9_]*$."
+                f"Manifest sandbox.secrets entry {invalid_value!r} must match ^[A-Z_][A-Z0-9_]*$."
             ),
         )
         if name in seen:
-            raise ValueError(f"Manifest declares duplicate secret name {name!r}.")
+            raise ValueError(
+                f"Manifest sandbox.secrets declares duplicate entry {name!r}."
+            )
         seen.add(name)
         resolved.append(name)
     return tuple(resolved)
-
-
-def _validate_llm_references(
-    *,
-    llm: ManifestLlm | None,
-    secrets: Sequence[str],
-    env: Mapping[str, str],
-) -> None:
-    if llm is None:
-        return
-    if llm.api_key_secret in secrets:
-        raise ValueError("Manifest llm.api_key_secret must not also appear in secrets.")
-    if OPENAI_API_KEY_ENV_NAME in secrets:
-        raise ValueError(
-            "Manifest secrets must not include 'OPENAI_API_KEY' when llm is configured."
-        )
-    if OPENAI_API_KEY_ENV_NAME in env:
-        raise ValueError(
-            "Manifest env must not set 'OPENAI_API_KEY' when llm is configured."
-        )
-
-
-def _validate_sandbox_references(
-    *,
-    sandbox: ManifestSandbox | None,
-    secrets: Sequence[str],
-) -> None:
-    if sandbox is None:
-        return
-    if sandbox.provider_api_key_secret in secrets:
-        raise ValueError(
-            "Manifest sandbox.provider_api_key_secret must not also appear in secrets."
-        )
 
 
 def _reject_unknown_keys(
@@ -751,7 +735,7 @@ def _ensure_descends_from_source_path(
 
 
 def _normalize_handler_reference(
-    value: object,
+    value: Any,
     *,
     label: str,
     source_path: str,

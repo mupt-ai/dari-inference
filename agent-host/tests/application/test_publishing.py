@@ -3,8 +3,10 @@ from __future__ import annotations
 import hashlib
 import io
 import tarfile
+from typing import Any
 
 import pytest
+import yaml
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -44,6 +46,7 @@ from agent_host.db import (
 )
 from agent_host.domain import (
     ArchiveFormat,
+    ExecutionBackendProvider,
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
 )
@@ -53,6 +56,7 @@ from agent_host.execution import (
     InMemoryPreparedRuntimeBuilder,
     OrganizationCredentialResolver,
     PreparedRuntimeBuildFailure,
+    PreparedRuntimeBuildRequest,
     PreparedRuntimeBuildResult,
     PreparedRuntimeBuildPlatformError,
     PreparedRuntimeBuilder,
@@ -172,17 +176,27 @@ def _build_bundle_archive_bytes(
     return buffer.getvalue()
 
 
-MANIFEST_YAML = b"""\
-name: support-agent
-harness: pi
-instructions:
-  system: prompts/system.md
-runtime:
-  dockerfile: Dockerfile
-sandbox:
-  provider: e2b
-  provider_api_key_secret: E2B_API_KEY
-"""
+def _manifest_yaml(**overrides: Any) -> bytes:
+    """Render a default publish-path manifest with optional per-test overrides.
+
+    Overrides replace top-level keys; pass ``sandbox={...}`` to swap the
+    sandbox block entirely. Returns UTF-8 YAML bytes ready for bundling.
+    """
+    payload: dict[str, Any] = {
+        "name": "support-agent",
+        "harness": "pi",
+        "instructions": {"system": "prompts/system.md"},
+        "sandbox": {
+            "provider": "e2b",
+            "provider_api_key_secret": "E2B_API_KEY",
+            "dockerfile": "Dockerfile",
+        },
+    }
+    payload.update(overrides)
+    return yaml.safe_dump(payload, sort_keys=False).encode("utf-8")
+
+
+MANIFEST_YAML = _manifest_yaml()
 
 
 async def _ingest_snapshot(
@@ -230,10 +244,10 @@ def _build_manifest() -> AgentManifest:
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
-            "runtime": {"dockerfile": "Dockerfile"},
             "sandbox": {
                 "provider": "e2b",
                 "provider_api_key_secret": "E2B_API_KEY",
+                "dockerfile": "Dockerfile",
             },
             "built_in_tools": [],
             "custom_tools": [],
@@ -278,6 +292,74 @@ class _SessionFactoryContext:
 
     async def __aexit__(self, exc_type, exc, tb) -> None:  # noqa: ANN001
         return None
+
+
+class _CapturingPreparedRuntimeBuilder:
+    """In-memory prepared runtime builder that retains the last build request."""
+
+    def __init__(self) -> None:
+        self._delegate = InMemoryPreparedRuntimeBuilder()
+        self.requests: list[PreparedRuntimeBuildRequest] = []
+
+    async def build_prepared_runtime(
+        self,
+        request: PreparedRuntimeBuildRequest,
+    ) -> PreparedRuntimeBuildResult:
+        self.requests.append(request)
+        return await self._delegate.build_prepared_runtime(request)
+
+    async def delete_prepared_runtime(self, request) -> None:  # type: ignore[no-untyped-def]
+        await self._delegate.delete_prepared_runtime(request)
+
+
+@pytest.mark.asyncio
+async def test_create_agent_plumbs_sandbox_resources_into_build_request() -> None:
+    manifest_yaml = _manifest_yaml(
+        sandbox={
+            "provider": "e2b",
+            "provider_api_key_secret": "E2B_API_KEY",
+            "dockerfile": "Dockerfile",
+            "resources": {"cpu": 4, "memory_mb": 8192},
+        }
+    )
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(manifest_yaml, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+
+        resolver = OrganizationCredentialResolver(
+            _SessionFactoryShim(session),
+            cipher=InsecureTestCredentialCipher(),
+        )
+        builder = _CapturingPreparedRuntimeBuilder()
+        service = AgentPublishingService(
+            object_store=object_store,
+            organization_credential_resolver=resolver,
+            prepared_runtime_builder=builder,
+        )
+
+        await service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=snapshot.id,
+                runtime_metadata=None,
+            ),
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+        assert len(builder.requests) == 1
+        request = builder.requests[0]
+        assert request.cpu_count == 4
+        assert request.memory_mb == 8192
+        assert request.dockerfile_path == "Dockerfile"
+        assert request.provider is ExecutionBackendProvider.E2B
+    finally:
+        await session.close()
+        await engine.dispose()
 
 
 @pytest.mark.asyncio
@@ -451,43 +533,29 @@ async def test_create_agent_rejects_manifest_without_sandbox() -> None:
                 "name": "support-agent",
                 "harness": "pi",
                 "instructions": {"system": "prompts/system.md"},
-                "runtime": {"dockerfile": "Dockerfile"},
                 "built_in_tools": [],
                 "custom_tools": [],
             }
         )
 
 
-_MANIFEST_WITH_LLM_YAML = b"""\
-name: support-agent
-harness: pi
-instructions:
-  system: prompts/system.md
-runtime:
-  dockerfile: Dockerfile
-sandbox:
-  provider: e2b
-  provider_api_key_secret: E2B_API_KEY
-llm:
-  model: gpt-4o
-  base_url: https://api.openai.com/v1
-  api_key_secret: OPENAI_API_KEY
-"""
+_MANIFEST_WITH_LLM_YAML = _manifest_yaml(
+    llm={
+        "model": "gpt-4o",
+        "base_url": "https://api.openai.com/v1",
+        "api_key_secret": "OPENAI_API_KEY",
+    },
+)
 
 
-_MANIFEST_WITH_SECRETS_YAML = b"""\
-name: support-agent
-harness: pi
-instructions:
-  system: prompts/system.md
-runtime:
-  dockerfile: Dockerfile
-sandbox:
-  provider: e2b
-  provider_api_key_secret: E2B_API_KEY
-secrets:
-  - CUSTOM_TOOL_TOKEN
-"""
+_MANIFEST_WITH_SECRETS_YAML = _manifest_yaml(
+    sandbox={
+        "provider": "e2b",
+        "provider_api_key_secret": "E2B_API_KEY",
+        "dockerfile": "Dockerfile",
+        "secrets": ["CUSTOM_TOOL_TOKEN"],
+    },
+)
 
 
 @pytest.mark.asyncio
@@ -558,23 +626,19 @@ async def test_create_agent_accepts_manifest_when_llm_and_secrets_are_declared()
         await _seed_credential(session, name="CUSTOM_TOOL_TOKEN", value="ct-test")
         await session.commit()
 
-        manifest_yaml = b"""\
-name: support-agent
-harness: pi
-instructions:
-  system: prompts/system.md
-runtime:
-  dockerfile: Dockerfile
-sandbox:
-  provider: e2b
-  provider_api_key_secret: E2B_API_KEY
-llm:
-  model: gpt-4o
-  base_url: https://api.openai.com/v1
-  api_key_secret: OPENAI_API_KEY
-secrets:
-  - CUSTOM_TOOL_TOKEN
-"""
+        manifest_yaml = _manifest_yaml(
+            sandbox={
+                "provider": "e2b",
+                "provider_api_key_secret": "E2B_API_KEY",
+                "dockerfile": "Dockerfile",
+                "secrets": ["CUSTOM_TOOL_TOKEN"],
+            },
+            llm={
+                "model": "gpt-4o",
+                "base_url": "https://api.openai.com/v1",
+                "api_key_secret": "OPENAI_API_KEY",
+            },
+        )
         archive_bytes = _build_bundle_archive_bytes(manifest_yaml, b"FROM alpine\n")
         snapshot = await _ingest_snapshot(
             session, object_store=object_store, archive_bytes=archive_bytes
@@ -755,29 +819,12 @@ async def test_create_agent_only_requests_managed_tool_runtimes_for_main_tools()
 ):
     session, engine, object_store = await build_session()
     try:
-        manifest_yaml = (
-            "\n".join(
-                [
-                    "name: support-agent",
-                    "harness: pi",
-                    "instructions:",
-                    "  system: prompts/system.md",
-                    "runtime:",
-                    "  dockerfile: Dockerfile",
-                    "sandbox:",
-                    "  provider: e2b",
-                    "  provider_api_key_secret: E2B_API_KEY",
-                    "tools:",
-                    "  - name: repo_search",
-                    "    path: tools/repo_search",
-                    "    kind: main",
-                    "  - name: py_lookup",
-                    "    path: tools/py_lookup",
-                    "    kind: main",
-                ]
-            )
-            + "\n"
-        ).encode("utf-8")
+        manifest_yaml = _manifest_yaml(
+            tools=[
+                {"name": "repo_search", "path": "tools/repo_search", "kind": "main"},
+                {"name": "py_lookup", "path": "tools/py_lookup", "kind": "main"},
+            ],
+        )
         archive_bytes = _build_bundle_archive_bytes(
             manifest_yaml,
             b"FROM node:20-bookworm\n",
@@ -965,10 +1012,10 @@ def _manifest_with_built_in_tools(
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
-            "runtime": {"dockerfile": "Dockerfile"},
             "sandbox": {
                 "provider": "e2b",
                 "provider_api_key_secret": "E2B_API_KEY",
+                "dockerfile": "Dockerfile",
             },
             "built_in_tools": entries,
             "custom_tools": [],

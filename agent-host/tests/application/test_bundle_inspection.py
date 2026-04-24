@@ -1,69 +1,176 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml
 
 from agent_host.application.bundle_inspection import load_bundle_from_directory
 from agent_host.application.errors import ManifestValidationError
 
 
+def _default_manifest() -> dict[str, Any]:
+    return {
+        "name": "support-agent",
+        "harness": "pi",
+        "instructions": {"system": "prompts/system.md"},
+        "sandbox": {
+            "provider": "e2b",
+            "provider_api_key_secret": "E2B_API_KEY",
+            "dockerfile": "Dockerfile",
+        },
+        "skills": [{"name": "review", "path": "skills/review"}],
+    }
+
+
+def _default_skill_frontmatter() -> dict[str, Any]:
+    return {"name": "review", "description": "Review code changes."}
+
+
+def _render_skill(
+    frontmatter: dict[str, Any] | None,
+    body: str = "Review the current code changes.\n",
+) -> str:
+    if frontmatter is None:
+        return body
+    return "---\n" + yaml.safe_dump(frontmatter, sort_keys=False) + "---\n\n" + body
+
+
 def _write_bundle(
     root: Path,
     *,
-    manifest_text: str,
-    skill_text: str,
+    manifest: dict[str, Any] | None = None,
+    skill_frontmatter: dict[str, Any] | None = None,
+    skill_body: str = "Review the current code changes.\n",
+    skill_text: str | None = None,
     skill_path: str = "skills/review",
     include_dockerfile: bool = True,
 ) -> None:
+    """Write a minimal repo-layout bundle under `root`.
+
+    `manifest` is a structured dict; it is emitted as YAML. If omitted, the
+    default manifest is used. Callers that need a malformed manifest can
+    override fields explicitly (including passing unknown keys).
+
+    `skill_frontmatter` is a structured dict of SKILL.md frontmatter keys;
+    pass `skill_text` instead for cases that intentionally malform the skill
+    file (no frontmatter, etc.).
+    """
+    manifest_payload = _default_manifest() if manifest is None else manifest
+    frontmatter = (
+        _default_skill_frontmatter()
+        if skill_frontmatter is None and skill_text is None
+        else skill_frontmatter
+    )
+
     (root / "prompts").mkdir(parents=True, exist_ok=True)
     (root / skill_path).mkdir(parents=True, exist_ok=True)
     if include_dockerfile:
         (root / "Dockerfile").write_text("FROM node:20-bookworm\n", encoding="utf-8")
     (root / "prompts" / "system.md").write_text("System prompt.\n", encoding="utf-8")
-    (root / skill_path / "SKILL.md").write_text(skill_text, encoding="utf-8")
-    (root / "dari.yml").write_text(manifest_text, encoding="utf-8")
-
-
-def test_load_bundle_from_directory_accepts_omitted_runtime_block(
-    tmp_path: Path,
-) -> None:
-    _write_bundle(
-        tmp_path,
-        manifest_text=(
-            "\n".join(
-                [
-                    "name: support-agent",
-                    "harness: pi",
-                    "instructions:",
-                    "  system: prompts/system.md",
-                    "skills:",
-                    "  - name: review",
-                    "    path: skills/review",
-                ]
-            )
-            + "\n"
-        ),
-        skill_text=(
-            "\n".join(
-                [
-                    "---",
-                    "name: review",
-                    "description: Review code changes.",
-                    "---",
-                    "",
-                    "Review.",
-                ]
-            )
-            + "\n"
-        ),
-        include_dockerfile=False,
+    skill_file_text = (
+        skill_text if skill_text is not None else _render_skill(frontmatter, skill_body)
+    )
+    (root / skill_path / "SKILL.md").write_text(skill_file_text, encoding="utf-8")
+    (root / "dari.yml").write_text(
+        yaml.safe_dump(manifest_payload, sort_keys=False), encoding="utf-8"
     )
 
-    manifest = load_bundle_from_directory(tmp_path)
 
-    assert manifest.runtime is not None
-    assert manifest.runtime.dockerfile is None
+def test_load_bundle_from_directory_accepts_omitted_sandbox_dockerfile(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["sandbox"].pop("dockerfile")
+    _write_bundle(tmp_path, manifest=manifest, include_dockerfile=False)
+
+    loaded = load_bundle_from_directory(tmp_path)
+
+    assert loaded.sandbox is not None
+    assert loaded.sandbox.dockerfile is None
+
+
+def test_load_bundle_from_directory_accepts_sandbox_resources(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["sandbox"].update(
+        {
+            "env": {"APP_ENV": "production"},
+            "secrets": ["INTERNAL_API_TOKEN"],
+            "resources": {"cpu": 4, "memory_mb": 8192},
+        }
+    )
+    _write_bundle(tmp_path, manifest=manifest)
+
+    loaded = load_bundle_from_directory(tmp_path)
+
+    assert loaded.sandbox is not None
+    assert loaded.sandbox.dockerfile == "Dockerfile"
+    assert loaded.sandbox.env == {"APP_ENV": "production"}
+    assert loaded.sandbox.secrets == ("INTERNAL_API_TOKEN",)
+    assert loaded.sandbox.resources is not None
+    assert loaded.sandbox.resources.cpu == 4
+    assert loaded.sandbox.resources.memory_mb == 8192
+
+
+def test_load_bundle_from_directory_accepts_non_default_dockerfile_path(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["sandbox"]["dockerfile"] = "docker/Dockerfile.prod"
+    _write_bundle(tmp_path, manifest=manifest, include_dockerfile=False)
+    (tmp_path / "docker").mkdir()
+    (tmp_path / "docker" / "Dockerfile.prod").write_text(
+        "FROM node:20-bookworm\n", encoding="utf-8"
+    )
+
+    loaded = load_bundle_from_directory(tmp_path)
+
+    assert loaded.sandbox is not None
+    assert loaded.sandbox.dockerfile == "docker/Dockerfile.prod"
+
+
+def test_load_bundle_from_directory_rejects_dockerfile_path_outside_bundle(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["sandbox"]["dockerfile"] = "../outside/Dockerfile"
+    _write_bundle(tmp_path, manifest=manifest, include_dockerfile=False)
+
+    with pytest.raises(ManifestValidationError, match="sandbox.dockerfile"):
+        load_bundle_from_directory(tmp_path)
+
+
+def test_load_bundle_from_directory_rejects_missing_dockerfile_file(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["sandbox"]["dockerfile"] = "missing/Dockerfile"
+    _write_bundle(tmp_path, manifest=manifest, include_dockerfile=False)
+
+    with pytest.raises(ManifestValidationError, match="does not exist in the bundle"):
+        load_bundle_from_directory(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("runtime", {"dockerfile": "Dockerfile"}),
+        ("env", {"APP_ENV": "production"}),
+        ("secrets", ["INTERNAL_API_TOKEN"]),
+    ],
+)
+def test_load_bundle_from_directory_rejects_removed_top_level_fields(
+    tmp_path: Path, field: str, value: Any
+) -> None:
+    manifest = _default_manifest()
+    manifest[field] = value
+    _write_bundle(tmp_path, manifest=manifest)
+
+    with pytest.raises(ManifestValidationError, match=f"{field}: unsupported field"):
+        load_bundle_from_directory(tmp_path)
 
 
 def test_load_bundle_from_directory_normalizes_declared_skills(
@@ -71,38 +178,12 @@ def test_load_bundle_from_directory_normalizes_declared_skills(
 ) -> None:
     _write_bundle(
         tmp_path,
-        manifest_text=(
-            "\n".join(
-                [
-                    "name: support-agent",
-                    "harness: pi",
-                    "instructions:",
-                    "  system: prompts/system.md",
-                    "runtime:",
-                    "  dockerfile: Dockerfile",
-                    "skills:",
-                    "  - name: review",
-                    "    path: skills/review",
-                ]
-            )
-            + "\n"
-        ),
-        skill_text=(
-            "\n".join(
-                [
-                    "---",
-                    "name: review",
-                    "description: Review code changes.",
-                    "disable-model-invocation: true",
-                    "metadata:",
-                    "  topic: review",
-                    "---",
-                    "",
-                    "Review the current code changes.",
-                ]
-            )
-            + "\n"
-        ),
+        skill_frontmatter={
+            "name": "review",
+            "description": "Review code changes.",
+            "disable-model-invocation": True,
+            "metadata": {"topic": "review"},
+        },
     )
 
     manifest = load_bundle_from_directory(tmp_path)
@@ -123,34 +204,7 @@ def test_load_bundle_from_directory_uses_directory_name_when_skill_name_missing(
 ) -> None:
     _write_bundle(
         tmp_path,
-        manifest_text=(
-            "\n".join(
-                [
-                    "name: support-agent",
-                    "harness: pi",
-                    "instructions:",
-                    "  system: prompts/system.md",
-                    "runtime:",
-                    "  dockerfile: Dockerfile",
-                    "skills:",
-                    "  - name: review",
-                    "    path: skills/review",
-                ]
-            )
-            + "\n"
-        ),
-        skill_text=(
-            "\n".join(
-                [
-                    "---",
-                    "description: Review code changes.",
-                    "---",
-                    "",
-                    "Review the current code changes.",
-                ]
-            )
-            + "\n"
-        ),
+        skill_frontmatter={"description": "Review code changes."},
     )
 
     manifest = load_bundle_from_directory(tmp_path)
@@ -170,37 +224,12 @@ def test_load_bundle_from_directory_ignores_unknown_skill_frontmatter_keys(
 ) -> None:
     _write_bundle(
         tmp_path,
-        manifest_text=(
-            "\n".join(
-                [
-                    "name: support-agent",
-                    "harness: pi",
-                    "instructions:",
-                    "  system: prompts/system.md",
-                    "runtime:",
-                    "  dockerfile: Dockerfile",
-                    "skills:",
-                    "  - name: review",
-                    "    path: skills/review",
-                ]
-            )
-            + "\n"
-        ),
-        skill_text=(
-            "\n".join(
-                [
-                    "---",
-                    "name: review",
-                    "description: Review code changes.",
-                    "disable_model_invocation: true",
-                    "allowed-tools: read",
-                    "---",
-                    "",
-                    "Review the current code changes.",
-                ]
-            )
-            + "\n"
-        ),
+        skill_frontmatter={
+            "name": "review",
+            "description": "Review code changes.",
+            "disable_model_invocation": True,
+            "allowed-tools": "read",
+        },
     )
 
     manifest = load_bundle_from_directory(tmp_path)
@@ -216,25 +245,19 @@ def test_load_bundle_from_directory_ignores_unknown_skill_frontmatter_keys(
 
 
 @pytest.mark.parametrize(
-    ("manifest_lines", "error_fragment"),
+    ("skills_block", "error_fragment"),
     [
         (
             [
-                "skills:",
-                "  - name: review",
-                "    path: skills/review",
-                "  - name: review",
-                "    path: skills/other-review",
+                {"name": "review", "path": "skills/review"},
+                {"name": "review", "path": "skills/other-review"},
             ],
             "duplicate declared skill name",
         ),
         (
             [
-                "skills:",
-                "  - name: review",
-                "    path: skills/review",
-                "  - name: review-two",
-                "    path: skills/review",
+                {"name": "review", "path": "skills/review"},
+                {"name": "review-two", "path": "skills/review"},
             ],
             "duplicate declared skill path",
         ),
@@ -242,39 +265,12 @@ def test_load_bundle_from_directory_ignores_unknown_skill_frontmatter_keys(
 )
 def test_load_bundle_from_directory_rejects_duplicate_declared_skills(
     tmp_path: Path,
-    manifest_lines: list[str],
+    skills_block: list[dict[str, str]],
     error_fragment: str,
 ) -> None:
-    _write_bundle(
-        tmp_path,
-        manifest_text=(
-            "\n".join(
-                [
-                    "name: support-agent",
-                    "harness: pi",
-                    "instructions:",
-                    "  system: prompts/system.md",
-                    "runtime:",
-                    "  dockerfile: Dockerfile",
-                    *manifest_lines,
-                ]
-            )
-            + "\n"
-        ),
-        skill_text=(
-            "\n".join(
-                [
-                    "---",
-                    "name: review",
-                    "description: Review code changes.",
-                    "---",
-                    "",
-                    "Review the current code changes.",
-                ]
-            )
-            + "\n"
-        ),
-    )
+    manifest = _default_manifest()
+    manifest["skills"] = skills_block
+    _write_bundle(tmp_path, manifest=manifest)
 
     with pytest.raises(ManifestValidationError, match=error_fragment):
         load_bundle_from_directory(tmp_path)
@@ -285,35 +281,7 @@ def test_load_bundle_from_directory_rejects_skill_name_mismatch(
 ) -> None:
     _write_bundle(
         tmp_path,
-        manifest_text=(
-            "\n".join(
-                [
-                    "name: support-agent",
-                    "harness: pi",
-                    "instructions:",
-                    "  system: prompts/system.md",
-                    "runtime:",
-                    "  dockerfile: Dockerfile",
-                    "skills:",
-                    "  - name: review",
-                    "    path: skills/review",
-                ]
-            )
-            + "\n"
-        ),
-        skill_text=(
-            "\n".join(
-                [
-                    "---",
-                    "name: reviewer",
-                    "description: Review code changes.",
-                    "---",
-                    "",
-                    "Review the current code changes.",
-                ]
-            )
-            + "\n"
-        ),
+        skill_frontmatter={"name": "reviewer", "description": "Review code changes."},
     )
 
     with pytest.raises(
@@ -325,37 +293,12 @@ def test_load_bundle_from_directory_rejects_skill_name_mismatch(
 def test_load_bundle_from_directory_rejects_skill_name_that_mismatches_directory(
     tmp_path: Path,
 ) -> None:
+    manifest = _default_manifest()
+    manifest["skills"] = [{"name": "reviewer", "path": "skills/review"}]
     _write_bundle(
         tmp_path,
-        manifest_text=(
-            "\n".join(
-                [
-                    "name: support-agent",
-                    "harness: pi",
-                    "instructions:",
-                    "  system: prompts/system.md",
-                    "runtime:",
-                    "  dockerfile: Dockerfile",
-                    "skills:",
-                    "  - name: reviewer",
-                    "    path: skills/review",
-                ]
-            )
-            + "\n"
-        ),
-        skill_text=(
-            "\n".join(
-                [
-                    "---",
-                    "name: reviewer",
-                    "description: Review code changes.",
-                    "---",
-                    "",
-                    "Review the current code changes.",
-                ]
-            )
-            + "\n"
-        ),
+        manifest=manifest,
+        skill_frontmatter={"name": "reviewer", "description": "Review code changes."},
     )
 
     with pytest.raises(
@@ -367,26 +310,7 @@ def test_load_bundle_from_directory_rejects_skill_name_that_mismatches_directory
 def test_load_bundle_from_directory_requires_skill_description(
     tmp_path: Path,
 ) -> None:
-    _write_bundle(
-        tmp_path,
-        manifest_text=(
-            "\n".join(
-                [
-                    "name: support-agent",
-                    "harness: pi",
-                    "instructions:",
-                    "  system: prompts/system.md",
-                    "runtime:",
-                    "  dockerfile: Dockerfile",
-                    "skills:",
-                    "  - name: review",
-                    "    path: skills/review",
-                ]
-            )
-            + "\n"
-        ),
-        skill_text="Review the current code changes.\n",
-    )
+    _write_bundle(tmp_path, skill_text="Review the current code changes.\n")
 
     with pytest.raises(ManifestValidationError, match="description is required"):
         load_bundle_from_directory(tmp_path)
@@ -395,36 +319,12 @@ def test_load_bundle_from_directory_requires_skill_description(
 def test_load_bundle_from_directory_rejects_invalid_skill_name(
     tmp_path: Path,
 ) -> None:
+    manifest = _default_manifest()
+    manifest["skills"] = [{"name": "review--bad", "path": "skills/review--bad"}]
     _write_bundle(
         tmp_path,
-        manifest_text=(
-            "\n".join(
-                [
-                    "name: support-agent",
-                    "harness: pi",
-                    "instructions:",
-                    "  system: prompts/system.md",
-                    "runtime:",
-                    "  dockerfile: Dockerfile",
-                    "skills:",
-                    "  - name: review--bad",
-                    "    path: skills/review--bad",
-                ]
-            )
-            + "\n"
-        ),
-        skill_text=(
-            "\n".join(
-                [
-                    "---",
-                    "description: Review code changes.",
-                    "---",
-                    "",
-                    "Review the current code changes.",
-                ]
-            )
-            + "\n"
-        ),
+        manifest=manifest,
+        skill_frontmatter={"description": "Review code changes."},
         skill_path="skills/review--bad",
     )
 
@@ -440,35 +340,7 @@ def test_load_bundle_from_directory_rejects_overlong_skill_description(
 ) -> None:
     _write_bundle(
         tmp_path,
-        manifest_text=(
-            "\n".join(
-                [
-                    "name: support-agent",
-                    "harness: pi",
-                    "instructions:",
-                    "  system: prompts/system.md",
-                    "runtime:",
-                    "  dockerfile: Dockerfile",
-                    "skills:",
-                    "  - name: review",
-                    "    path: skills/review",
-                ]
-            )
-            + "\n"
-        ),
-        skill_text=(
-            "\n".join(
-                [
-                    "---",
-                    "name: review",
-                    f"description: {'a' * 1025}",
-                    "---",
-                    "",
-                    "Review the current code changes.",
-                ]
-            )
-            + "\n"
-        ),
+        skill_frontmatter={"name": "review", "description": "a" * 1025},
     )
 
     with pytest.raises(

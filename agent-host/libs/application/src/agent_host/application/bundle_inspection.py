@@ -18,8 +18,8 @@ from agent_host.contracts import (
     BuiltInTool,
     CustomTool,
     ManifestLlm,
-    ManifestRuntime,
     ManifestSandbox,
+    ManifestSandboxResources,
 )
 from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import extract_source_snapshot_archive
@@ -32,17 +32,21 @@ TOP_LEVEL_FIELDS = {
     "name",
     "harness",
     "instructions",
-    "runtime",
     "sandbox",
     "llm",
     "tools",
     "skills",
-    "secrets",
-    "env",
 }
 INSTRUCTIONS_FIELDS = {"system"}
-RUNTIME_FIELDS = {"dockerfile"}
-SANDBOX_FIELDS = {"provider", "provider_api_key_secret"}
+SANDBOX_FIELDS = {
+    "provider",
+    "provider_api_key_secret",
+    "dockerfile",
+    "env",
+    "secrets",
+    "resources",
+}
+SANDBOX_RESOURCES_FIELDS = {"cpu", "memory_mb"}
 LLM_FIELDS = {"model", "base_url", "api_key_secret"}
 ROOT_TOOL_FIELDS = {"name", "path", "kind"}
 ROOT_SKILL_FIELDS = {"name", "path"}
@@ -57,7 +61,6 @@ TOOL_FIELDS = {
     "timeout_seconds",
 }
 ROOT_TOOL_KINDS = ("main",)
-OPENAI_API_KEY_ENV_NAME = "OPENAI_API_KEY"
 SKILL_FRONTMATTER_FIELDS = {
     "name",
     "description",
@@ -153,14 +156,8 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
     name = _require_non_empty_string(data, "name", issues)
     harness = _require_harness(data, issues)
     instructions = _parse_instructions(data.get("instructions"), repo_root, issues)
-    runtime = _parse_runtime(data.get("runtime"), repo_root, issues)
-    sandbox = _parse_sandbox(data.get("sandbox"), issues)
+    sandbox = _parse_sandbox(data.get("sandbox"), repo_root, issues)
     llm = _parse_llm(data.get("llm"), issues)
-    env = _parse_env(data.get("env"), issues)
-    secrets = _parse_secrets(data.get("secrets"), issues)
-    _report_secret_env_overlap(secrets, env, issues)
-    _report_llm_overlap(llm, secrets, env, issues)
-    _report_sandbox_overlap(sandbox, secrets, issues)
     root_tools = _parse_root_tools(data.get("tools"), issues)
     root_skills = _parse_root_skills(data.get("skills"), issues)
     discovered = _discover_tools(repo_root, issues)
@@ -191,14 +188,11 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
             name=name,
             harness=harness,
             instructions=instructions,
-            runtime=runtime,
             sandbox=sandbox,
             llm=llm,
             built_in_tools=tuple(built_in_tools),
             custom_tools=tuple(custom_tools),
             skills=tuple(skills),
-            secrets=tuple(secrets),
-            env=env or {},
         ),
         system_prompt=system_prompt,
         agents_md=agents_md,
@@ -247,7 +241,7 @@ def _require_non_empty_string(
 
 
 def _coerce_non_empty_string(
-    value: object,
+    value: Any,
     field_name: str,
     issues: list[str],
 ) -> str:
@@ -274,7 +268,7 @@ def _require_harness(
 
 
 def _parse_instructions(
-    value: object,
+    value: Any,
     repo_root: Path,
     issues: list[str],
 ) -> BundleInstructions | None:
@@ -303,35 +297,7 @@ def _parse_instructions(
     return BundleInstructions(system=system_path)
 
 
-def _parse_runtime(
-    value: object,
-    repo_root: Path,
-    issues: list[str],
-) -> ManifestRuntime:
-    if value is None:
-        return ManifestRuntime()
-    if not isinstance(value, Mapping):
-        issues.append("runtime: expected a mapping")
-        return ManifestRuntime()
-    _report_unknown_keys(value, RUNTIME_FIELDS, issues, prefix="runtime")
-    if "dockerfile" not in value or value.get("dockerfile") is None:
-        return ManifestRuntime()
-    dockerfile = _coerce_non_empty_string(
-        value.get("dockerfile"),
-        "runtime.dockerfile",
-        issues,
-    )
-    if not dockerfile:
-        return ManifestRuntime()
-    if dockerfile != "Dockerfile":
-        issues.append("runtime.dockerfile: expected exactly 'Dockerfile'")
-    if not (repo_root / "Dockerfile").is_file():
-        issues.append("runtime.dockerfile: file does not exist at repo root")
-        return ManifestRuntime()
-    return ManifestRuntime(dockerfile="Dockerfile")
-
-
-def _parse_llm(value: object, issues: list[str]) -> ManifestLlm | None:
+def _parse_llm(value: Any, issues: list[str]) -> ManifestLlm | None:
     if value is None:
         return None
     if not isinstance(value, Mapping):
@@ -354,7 +320,11 @@ def _parse_llm(value: object, issues: list[str]) -> ManifestLlm | None:
     )
 
 
-def _parse_sandbox(value: object, issues: list[str]) -> ManifestSandbox | None:
+def _parse_sandbox(
+    value: Any,
+    repo_root: Path,
+    issues: list[str],
+) -> ManifestSandbox | None:
     if value is None:
         return None
     if not isinstance(value, Mapping):
@@ -382,17 +352,68 @@ def _parse_sandbox(value: object, issues: list[str]) -> ManifestSandbox | None:
         "sandbox.provider_api_key_secret",
         issues,
     )
-    if issues and (
+    dockerfile = _parse_sandbox_dockerfile(value.get("dockerfile"), repo_root, issues)
+    env = _parse_sandbox_env(value.get("env"), issues)
+    secrets = _parse_sandbox_secrets(value.get("secrets"), issues)
+    resources = _parse_sandbox_resources(value.get("resources"), issues)
+    if (
         provider is None
         or provider is not ExecutionBackendProvider.E2B
         or not provider_api_key_secret
     ):
         return None
-    assert provider is ExecutionBackendProvider.E2B
     return ManifestSandbox(
         provider=provider,
         provider_api_key_secret=provider_api_key_secret,
+        dockerfile=dockerfile,
+        env=env,
+        secrets=tuple(secrets),
+        resources=resources,
     )
+
+
+def _parse_sandbox_dockerfile(
+    value: Any,
+    repo_root: Path,
+    issues: list[str],
+) -> str | None:
+    if value is None:
+        return None
+    raw = _coerce_non_empty_string(value, "sandbox.dockerfile", issues)
+    if not raw:
+        return None
+    dockerfile_path = _normalize_relative_path(
+        raw, label="sandbox.dockerfile", issues=issues
+    )
+    if dockerfile_path is None:
+        return None
+    if not (repo_root / dockerfile_path).is_file():
+        issues.append(
+            f"sandbox.dockerfile: file {dockerfile_path!r} does not exist in the bundle"
+        )
+        return None
+    return dockerfile_path
+
+
+def _parse_sandbox_resources(
+    value: Any,
+    issues: list[str],
+) -> ManifestSandboxResources | None:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        issues.append("sandbox.resources: expected a mapping")
+        return None
+    _report_unknown_keys(
+        value, SANDBOX_RESOURCES_FIELDS, issues, prefix="sandbox.resources"
+    )
+    cpu = _optional_positive_int("sandbox.resources.cpu", value.get("cpu"), issues)
+    memory_mb = _optional_positive_int(
+        "sandbox.resources.memory_mb", value.get("memory_mb"), issues
+    )
+    if cpu is None and memory_mb is None:
+        return None
+    return ManifestSandboxResources(cpu=cpu, memory_mb=memory_mb)
 
 
 def _load_instruction_text(
@@ -426,7 +447,7 @@ def _load_agents_md(*, repo_root: Path, issues: list[str]) -> str | None:
         return None
 
 
-def _parse_root_tools(value: object, issues: list[str]) -> tuple[RootToolOverride, ...]:
+def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, ...]:
     if value is None:
         return ()
     if not isinstance(value, list):
@@ -470,7 +491,7 @@ def _parse_root_tools(value: object, issues: list[str]) -> tuple[RootToolOverrid
 
 
 def _parse_root_skills(
-    value: object,
+    value: Any,
     issues: list[str],
 ) -> tuple[RootSkillOverride, ...]:
     if value is None:
@@ -887,7 +908,7 @@ def _validate_json_schema_file(
 
 
 def _normalize_relative_path(
-    value: object,
+    value: Any,
     *,
     label: str,
     issues: list[str],
@@ -940,7 +961,7 @@ def _parse_markdown_frontmatter(
 
 
 def _parse_skill_name(
-    value: object,
+    value: Any,
     default_name: str,
     issues: list[str],
     relative_dir: str,
@@ -966,7 +987,7 @@ def _parse_skill_name(
 
 
 def _parse_optional_bool(
-    value: object,
+    value: Any,
     *,
     field_name: str,
     issues: list[str],
@@ -980,7 +1001,7 @@ def _parse_optional_bool(
 
 
 def _optional_positive_int(
-    field_name: str, value: object, issues: list[str]
+    field_name: str, value: Any, issues: list[str]
 ) -> int | None:
     if value is None:
         return None
@@ -990,37 +1011,38 @@ def _optional_positive_int(
     return value
 
 
-def _parse_env(value: Any, issues: list[str]) -> dict[str, str] | None:
+def _parse_sandbox_env(value: Any, issues: list[str]) -> dict[str, str]:
     if value is None:
-        return None
+        return {}
     if not isinstance(value, dict):
-        issues.append("env: expected a mapping")
-        return None
+        issues.append("sandbox.env: expected a mapping")
+        return {}
 
     env: dict[str, str] = {}
     for raw_name, raw_value in value.items():
         if not isinstance(raw_name, str):
-            issues.append("env: expected string keys")
+            issues.append("sandbox.env: expected string keys")
             continue
         name = raw_name.strip()
         if not ENVIRONMENT_VARIABLE_NAME_PATTERN.fullmatch(name):
             issues.append(
-                f"env.{raw_name}: expected a name matching ^[A-Z_][A-Z0-9_]*$"
+                f"sandbox.env.{raw_name}: expected a name matching ^[A-Z_][A-Z0-9_]*$"
             )
             continue
         if not isinstance(raw_value, str):
-            issues.append(f"env.{raw_name}: expected a string value")
+            issues.append(f"sandbox.env.{raw_name}: expected a string value")
             continue
         env[name] = raw_value
     return env
 
 
-def _parse_secrets(value: Any, issues: list[str]) -> list[str]:
+def _parse_sandbox_secrets(value: Any, issues: list[str]) -> list[str]:
     if value is None:
         return []
     if not isinstance(value, list):
         issues.append(
-            "secrets: expected a list of secret names; secret values must not live in the manifest"
+            "sandbox.secrets: expected a list of secret names; "
+            "secret values must not live in the manifest"
         )
         return []
 
@@ -1031,62 +1053,19 @@ def _parse_secrets(value: Any, issues: list[str]) -> list[str]:
             item.strip()
         ):
             issues.append(
-                f"secrets[{index}]: expected a secret name matching ^[A-Z_][A-Z0-9_]*$"
+                f"sandbox.secrets[{index}]: expected a secret name matching ^[A-Z_][A-Z0-9_]*$"
             )
             continue
         name = item.strip()
         if name in seen:
-            issues.append(f"secrets[{index}]: duplicate secret name {name!r}")
+            issues.append(f"sandbox.secrets[{index}]: duplicate secret name {name!r}")
             continue
         seen.add(name)
         secrets.append(name)
     return secrets
 
 
-def _report_llm_overlap(
-    llm: ManifestLlm | None,
-    secrets: list[str],
-    env: Mapping[str, str] | None,
-    issues: list[str],
-) -> None:
-    if llm is None:
-        return
-    if llm.api_key_secret in secrets:
-        issues.append("llm.api_key_secret: must not also appear in secrets")
-    if OPENAI_API_KEY_ENV_NAME in secrets:
-        issues.append("secrets: must not include OPENAI_API_KEY when llm is configured")
-    if env and OPENAI_API_KEY_ENV_NAME in env:
-        issues.append("env.OPENAI_API_KEY: must not be set when llm is configured")
-
-
-def _report_sandbox_overlap(
-    sandbox: ManifestSandbox | None,
-    secrets: list[str],
-    issues: list[str],
-) -> None:
-    if sandbox is None:
-        return
-    if sandbox.provider_api_key_secret in secrets:
-        issues.append(
-            "sandbox.provider_api_key_secret: must not also appear in secrets"
-        )
-
-
-def _report_secret_env_overlap(
-    secrets: list[str],
-    env: Mapping[str, str] | None,
-    issues: list[str],
-) -> None:
-    if not env:
-        return
-    overlap = sorted(set(secrets) & set(env))
-    if overlap:
-        issues.append(
-            "secrets: secret names must not overlap env keys: " + ", ".join(overlap)
-        )
-
-
-def _coerce_env_name(value: object, field_name: str, issues: list[str]) -> str:
+def _coerce_env_name(value: Any, field_name: str, issues: list[str]) -> str:
     if not isinstance(value, str) or not value.strip():
         issues.append(f"{field_name}: expected a non-empty string")
         return ""

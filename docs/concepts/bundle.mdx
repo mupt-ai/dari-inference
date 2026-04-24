@@ -18,7 +18,7 @@ rules on known paths:
 - `tools/<name>/tool.yml` for each custom tool
 - `skills/<name>/SKILL.md` for each declared skill
 - `prompts/system.md` (or whatever `instructions.system` points at)
-- `Dockerfile` at the root, if `runtime.dockerfile` is set
+- `Dockerfile` at the root, if `sandbox.dockerfile` is set
 
 Everything else in the tree is passed through as-is. There is no
 `.dariignore` and no implicit filtering.
@@ -38,10 +38,11 @@ directory.
 
 This holds for both runtime modes:
 
-- **Default base image** (no `runtime` block) — Dari uses
+- **Default base image** (no `sandbox.dockerfile`) — Dari uses
   `e2bdev/base:latest` and layers the bundle copy on top.
-- **Custom Dockerfile** — your image is built first, then Dari copies
-  the bundle to `/bundle` and sets `WORKDIR /bundle` on top of it.
+- **Custom Dockerfile** (`sandbox.dockerfile: Dockerfile`) — your image is
+  built first, then Dari copies the bundle to `/bundle` and sets
+  `WORKDIR /bundle` on top of it.
 
 ## How the agent sees it
 

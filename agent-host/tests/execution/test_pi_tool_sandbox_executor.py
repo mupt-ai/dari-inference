@@ -374,8 +374,13 @@ async def test_pi_tool_sandbox_executor_edits_and_runs_bash() -> None:
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
 
+    # Use absolute path in the bash command so the test does not depend on
+    # `bash -lc`'s working directory, which profile scripts on some Linux
+    # images can change out from under us.
+    script_path = f"{sandbox.workspace_root}/script.txt"
+    bash_command = f"printf '%s\\n' \"$TEST_ENV\" && cat {script_path}"
     try:
-        await sandbox.write_file(f"{sandbox.workspace_root}/script.txt", "alpha beta")
+        await sandbox.write_file(script_path, "alpha beta")
         edit_result = await executor.execute_tool_call(
             prepared=prepared,
             request=PiToolExecutionRequest(
@@ -398,10 +403,8 @@ async def test_pi_tool_sandbox_executor_edits_and_runs_bash() -> None:
             request=PiToolExecutionRequest(
                 tool_call_id="tool_bash",
                 tool_name="bash",
-                raw_arguments={
-                    "command": "printf '%s\\n' \"$TEST_ENV\" && cat script.txt"
-                },
-                args={"command": "printf '%s\\n' \"$TEST_ENV\" && cat script.txt"},
+                raw_arguments={"command": bash_command},
+                args={"command": bash_command},
             ),
         )
     finally:
@@ -420,7 +423,7 @@ async def test_pi_tool_sandbox_executor_edits_and_runs_bash() -> None:
     assert bash_result.result == {
         "content": [{"type": "text", "text": "1\ngamma beta"}],
         "details": {
-            "command": "printf '%s\\n' \"$TEST_ENV\" && cat script.txt",
+            "command": bash_command,
             "exitCode": 0,
             "stdout": "1\ngamma beta",
             "stderr": "",

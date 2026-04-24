@@ -47,8 +47,8 @@ from .manifest import (
     BuiltInTool,
     CustomTool,
     ManifestLlm,
-    ManifestRuntime,
     ManifestSandbox,
+    ManifestSandboxResources,
 )
 from .organizations import (
     BootstrapUserRequest,
@@ -175,8 +175,8 @@ __all__ = [
     "BuiltInTool",
     "CustomTool",
     "ManifestLlm",
-    "ManifestRuntime",
     "ManifestSandbox",
+    "ManifestSandboxResources",
     "SendSessionEventsPayload",
     "SessionEventRecord",
     "SessionEventResponseBody",

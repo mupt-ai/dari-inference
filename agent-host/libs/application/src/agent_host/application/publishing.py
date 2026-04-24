@@ -186,13 +186,11 @@ class AgentPublishingService:
                 touch_last_used=True,
             )
             prepared_runtime = await self._build_prepared_runtime(
-                PreparedRuntimeBuildRequest(
+                _build_prepared_runtime_request(
                     version_id=version_id,
                     source_archive_bytes=validated_bundle.archive_bytes,
-                    dockerfile_path=_manifest_dockerfile(manifest),
-                    provider=manifest.sandbox.provider,
+                    manifest=manifest,
                     provider_api_key=provider_api_key,
-                    managed_tool_runtimes=_collect_managed_tool_runtimes(manifest),
                 )
             )
             runtime_metadata = _finalize_runtime_metadata(
@@ -363,13 +361,11 @@ class AgentPublishingService:
                 touch_last_used=True,
             )
             prepared_runtime = await self._build_prepared_runtime(
-                PreparedRuntimeBuildRequest(
+                _build_prepared_runtime_request(
                     version_id=version_id,
                     source_archive_bytes=validated_bundle.archive_bytes,
-                    dockerfile_path=_manifest_dockerfile(manifest),
-                    provider=manifest.sandbox.provider,
+                    manifest=manifest,
                     provider_api_key=provider_api_key,
-                    managed_tool_runtimes=_collect_managed_tool_runtimes(manifest),
                 )
             )
             runtime_metadata = _finalize_runtime_metadata(
@@ -595,12 +591,15 @@ class AgentPublishingService:
         The sandbox provider key is validated separately when it is resolved
         for the prepared-runtime build; this check covers the credentials
         that are only read at session runtime (``manifest.llm.api_key_secret``
-        and every name in ``manifest.secrets``), so a typo surfaces at
+        and every name in ``manifest.sandbox.secrets``), so a typo surfaces at
         deploy time rather than on the first session turn.
         """
         if self._organization_credential_resolver is None:
             return
-        names: list[str] = list(manifest.secrets)
+        sandbox_secrets: tuple[str, ...] = (
+            manifest.sandbox.secrets if manifest.sandbox is not None else ()
+        )
+        names: list[str] = list(sandbox_secrets)
         if manifest.llm is not None:
             names.append(manifest.llm.api_key_secret)
         if not names:
@@ -833,10 +832,25 @@ def _manifest_properties(
     return properties
 
 
-def _manifest_dockerfile(manifest: AgentManifest) -> str | None:
-    if manifest.runtime is None:
-        return None
-    return manifest.runtime.dockerfile
+def _build_prepared_runtime_request(
+    *,
+    version_id: str,
+    source_archive_bytes: bytes,
+    manifest: AgentManifest,
+    provider_api_key: str,
+) -> PreparedRuntimeBuildRequest:
+    assert manifest.sandbox is not None
+    resources = manifest.sandbox.resources
+    return PreparedRuntimeBuildRequest(
+        version_id=version_id,
+        source_archive_bytes=source_archive_bytes,
+        dockerfile_path=manifest.sandbox.dockerfile,
+        provider=manifest.sandbox.provider,
+        provider_api_key=provider_api_key,
+        managed_tool_runtimes=_collect_managed_tool_runtimes(manifest),
+        cpu_count=None if resources is None else resources.cpu,
+        memory_mb=None if resources is None else resources.memory_mb,
+    )
 
 
 def _collect_managed_tool_runtimes(manifest: AgentManifest) -> tuple[str, ...]:
