@@ -98,6 +98,7 @@ class LoadedBundle:
 
     manifest: AgentManifest
     system_prompt: str
+    agents_md: str | None = None
 
 
 @dataclass(frozen=True)
@@ -176,6 +177,7 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
     system_prompt = _load_instruction_text(
         instructions, repo_root=repo_root, issues=issues
     )
+    agents_md = _load_agents_md(repo_root=repo_root, issues=issues)
 
     if issues:
         raise ManifestValidationError(
@@ -199,6 +201,7 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
             env=env or {},
         ),
         system_prompt=system_prompt,
+        agents_md=agents_md,
     )
 
 
@@ -409,6 +412,17 @@ def _load_instruction_text(
         return None
     except UnicodeDecodeError:
         issues.append("instructions.system: file must be valid UTF-8 text")
+        return None
+
+
+def _load_agents_md(*, repo_root: Path, issues: list[str]) -> str | None:
+    agents_path = repo_root / "AGENTS.md"
+    if not agents_path.exists():
+        return None
+    try:
+        return agents_path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        issues.append("AGENTS.md: file must be valid UTF-8 text")
         return None
 
 
