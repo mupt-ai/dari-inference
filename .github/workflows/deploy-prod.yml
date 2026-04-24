@@ -45,6 +45,44 @@ jobs:
       tf_working_dir: agent-host/terraform/environments/prod
       skip_if_backend_missing: false
 
+  release-dari-cli:
+    name: release-dari-cli
+    needs: verify-tag-source
+    if: ${{ !github.event.release.prerelease && !github.event.release.draft }}
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+
+    steps:
+      - name: Check out repository at release tag
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: refs/tags/${{ github.event.release.tag_name }}
+          persist-credentials: false
+
+      - uses: actions/create-github-app-token@v2
+        id: app-token
+        with:
+          app-id: ${{ secrets.MIRROR_APP_ID }}
+          private-key: ${{ secrets.MIRROR_APP_PRIVATE_KEY }}
+          owner: mupt-ai
+          repositories: dari-cli
+
+      - name: Push dari-cli tag to mirror
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          git config user.name  "mupt-ai-mirror-bot[bot]"
+          git config user.email "mupt-ai-mirror-bot[bot]@users.noreply.github.com"
+
+          SPLIT_SHA=$(git subtree split --prefix=dari-cli HEAD)
+          echo "Split SHA for dari-cli at ${RELEASE_TAG}: ${SPLIT_SHA}"
+
+          git push \
+            "https://x-access-token:${APP_TOKEN}@github.com/mupt-ai/dari-cli.git" \
+            "${SPLIT_SHA}:refs/tags/${RELEASE_TAG}"
+
   publish-docs:
     name: publish-docs
     needs: deploy
