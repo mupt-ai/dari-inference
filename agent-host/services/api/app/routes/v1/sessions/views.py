@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.responses import StreamingResponse
 
 from agent_host.application import (
+    AgentDeletedError,
     FileAccessError,
     FileNotFoundError,
     MessageService,
@@ -114,6 +115,8 @@ async def send_session_events(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except SessionAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except AgentDeletedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except FileAccessError as exc:

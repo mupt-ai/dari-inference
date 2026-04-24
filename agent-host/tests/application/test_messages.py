@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
+    AgentDeletedError,
     MessageEventSpec,
     MessageProcessingResult,
     MessageService,
@@ -188,6 +189,28 @@ async def test_send_session_events_rejects_non_owner() -> None:
             events=[
                 UserMessageEventRequest(content=[{"type": "text", "text": "hello"}])
             ],
+        )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_send_session_events_rejects_deleted_agent() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    agent = await session.get(Agent, "agt_123")
+    assert agent is not None
+    agent.deleted_at = datetime.now(timezone.utc)
+    await session.commit()
+    service = MessageService()
+
+    with pytest.raises(AgentDeletedError):
+        await service.send_session_events(
+            session,
+            session_id="sess_123",
+            principal_id="org_123",
+            events=[UserMessageEventRequest(content=[{"type": "text", "text": "hi"}])],
         )
 
     await session.close()

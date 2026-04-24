@@ -78,6 +78,32 @@ async def create_organization(
     return _build_organization_response(created)
 
 
+@router.delete(
+    "/{organization_id}",
+    response_model=OrganizationResponseBody,
+)
+async def delete_organization(
+    organization_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> OrganizationResponseBody:
+    """Soft-delete one organization. Owner only. Idempotent."""
+    try:
+        deleted = await organization_service.delete_organization(
+            session,
+            organization_id,
+            user_id=user_id,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except OrganizationPermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return _build_organization_response(deleted)
+
+
 @router.get(
     "/{organization_id}/members",
     response_model=OrganizationMembersResponseBody,

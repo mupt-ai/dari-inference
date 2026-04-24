@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import hashlib
 import secrets
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
@@ -24,6 +24,7 @@ from agent_host.contracts import (
     OrganizationSummary,
 )
 from agent_host.db import (
+    Agent,
     Organization,
     OrganizationApiKey,
     OrganizationInvitation,
@@ -195,13 +196,62 @@ class OrganizationService:
                 Organization,
                 Organization.id == OrganizationMembership.organization_id,
             )
-            .where(OrganizationMembership.user_id == user_id)
+            .where(
+                OrganizationMembership.user_id == user_id,
+                Organization.deleted_at.is_(None),
+            )
             .order_by(Organization.created_at.asc(), Organization.id.asc())
         )
         return [
             self._build_organization_summary(organization, membership.role)
             for membership, organization in result.all()
         ]
+
+    async def delete_organization(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+    ) -> OrganizationSummary:
+        """Soft-delete one organization. Owner only. Idempotent.
+
+        Cascades: all non-deleted agents in the organization are soft-deleted
+        in the same transaction so their hosted sessions stop accepting new
+        messages.
+        """
+        membership = await _require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+            include_deleted=True,
+        )
+        if membership.role != OrganizationRole.OWNER:
+            raise OrganizationPermissionError(
+                f"User {user_id!r} cannot delete organization {organization_id!r}."
+            )
+        organization = await self._require_organization(
+            session,
+            organization_id,
+            include_deleted=True,
+        )
+        if organization.personal_owner_user_id is not None:
+            raise OrganizationPermissionError(
+                "Personal organizations cannot be deleted."
+            )
+        now = datetime.now(tz=UTC)
+        if organization.deleted_at is None:
+            organization.deleted_at = now
+            await session.execute(
+                update(Agent)
+                .where(
+                    Agent.organization_id == organization_id,
+                    Agent.deleted_at.is_(None),
+                )
+                .values(deleted_at=now)
+            )
+            await session.commit()
+        return self._build_organization_summary(organization, membership.role)
 
     async def create_organization(
         self,
@@ -446,6 +496,9 @@ class OrganizationService:
             return None
         if record.expires_at is not None and _normalize_utc(record.expires_at) <= now:
             return None
+        organization = await session.get(Organization, record.organization_id)
+        if organization is None or organization.deleted_at is not None:
+            return None
         record.last_used_at = now
         await session.commit()
         return AuthenticatedOrganizationApiKey(
@@ -672,9 +725,15 @@ class OrganizationService:
         self,
         session: AsyncSession,
         organization_id: str,
+        *,
+        include_deleted: bool = False,
     ) -> Organization:
         organization = await session.get(Organization, organization_id)
         if organization is None:
+            raise OrganizationNotFoundError(
+                f"Unknown organization {organization_id!r}."
+            )
+        if not include_deleted and organization.deleted_at is not None:
             raise OrganizationNotFoundError(
                 f"Unknown organization {organization_id!r}."
             )
@@ -804,9 +863,12 @@ async def _require_admin_membership(
     *,
     organization_id: str,
     user_id: str,
+    include_deleted: bool = False,
 ) -> OrganizationMembership:
     organization = await session.get(Organization, organization_id)
     if organization is None:
+        raise OrganizationNotFoundError(f"Unknown organization {organization_id!r}.")
+    if not include_deleted and organization.deleted_at is not None:
         raise OrganizationNotFoundError(f"Unknown organization {organization_id!r}.")
 
     membership = await session.get(

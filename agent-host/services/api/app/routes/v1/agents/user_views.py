@@ -12,8 +12,13 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.application import AgentPublishingService, OrganizationService
-from agent_host.contracts import AgentsResponseBody
+from agent_host.application import (
+    AgentAccessError,
+    AgentNotFoundError,
+    AgentPublishingService,
+    OrganizationService,
+)
+from agent_host.contracts import AgentResponseBody, AgentsResponseBody
 
 from app.dependencies import (
     get_agent_publishing_service,
@@ -21,7 +26,7 @@ from app.dependencies import (
     get_db_session,
     get_organization_service,
 )
-from app.routes.v1.agents.views import list_agents_for_principal
+from app.routes.v1.agents.views import _build_agent_response, list_agents_for_principal
 
 router = APIRouter(prefix="/organizations", tags=["agents"])
 
@@ -47,3 +52,37 @@ async def list_organization_agents(
             ),
         )
     return await list_agents_for_principal(session, organization_id, publishing_service)
+
+
+@router.delete(
+    "/{organization_id}/agents/{agent_id}",
+    response_model=AgentResponseBody,
+)
+async def delete_organization_agent(
+    organization_id: str,
+    agent_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> AgentResponseBody:
+    """Soft-delete one agent, authorized by the caller's org membership."""
+    memberships = await organization_service.list_organizations(session, user_id)
+    if not any(org.id == organization_id for org in memberships):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"User {user_id!r} cannot access organization {organization_id!r}."
+            ),
+        )
+    try:
+        deleted = await publishing_service.delete_agent(
+            session,
+            agent_id=agent_id,
+            principal_id=organization_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return _build_agent_response(deleted)

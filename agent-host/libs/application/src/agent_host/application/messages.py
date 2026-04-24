@@ -16,6 +16,7 @@ from agent_host.contracts import (
     UserMessageEventRequest,
 )
 from agent_host.db import (
+    Agent,
     Message,
     Session,
     SessionEvent,
@@ -30,6 +31,7 @@ from agent_host.domain import MessageStatus, SessionStatus, generate_prefixed_id
 
 from ._utils import _normalize_utc
 from .errors import (
+    AgentDeletedError,
     FileAccessError,
     FileNotFoundError,
     MessageNotFoundError,
@@ -91,6 +93,7 @@ class MessageService:
             principal_id=principal_id,
             lock_for_update=True,
         )
+        await self._require_active_agent(session, session_record)
 
         persisted_events: list[SessionEventRecord] = []
         for event in events:
@@ -545,6 +548,18 @@ class MessageService:
         raise SessionAccessError(
             f"Organization {principal_id!r} cannot access session {session_id!r}."
         )
+
+    async def _require_active_agent(
+        self,
+        session: AsyncSession,
+        session_record: Session,
+    ) -> None:
+        agent = await session.get(Agent, session_record.agent_id)
+        if agent is None or agent.deleted_at is not None:
+            raise AgentDeletedError(
+                f"Agent {session_record.agent_id!r} has been deleted; "
+                f"session {session_record.id!r} is read-only."
+            )
 
     async def _require_session_by_id(
         self,
