@@ -381,6 +381,104 @@ jobs:
             --project "${GCP_PROJECT_ID}" \
             --quiet
 
+  deploy-web:
+    name: deploy-web
+    needs:
+      - check-backend
+      - apply-terraform
+    if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    environment: ${{ inputs.target_environment }}
+
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+      TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
+      TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
+          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Terraform init (read outputs)
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: bash "${GITHUB_WORKSPACE}/agent-host/scripts/terraform_init_with_retry.sh"
+
+      - name: Resolve frontend deploy targets
+        id: targets
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          set -euo pipefail
+          BUCKET=$(terraform output -raw web_frontend_bucket_name)
+          API_BASE_URL=$(terraform output -raw api_base_url)
+          URL_MAP=$(terraform output -raw web_frontend_url_map_name)
+          echo "bucket=${BUCKET}" >> "$GITHUB_OUTPUT"
+          echo "api_base_url=${API_BASE_URL}" >> "$GITHUB_OUTPUT"
+          echo "url_map=${URL_MAP}" >> "$GITHUB_OUTPUT"
+
+      - name: Install web dependencies
+        working-directory: web
+        run: bun install --frozen-lockfile
+
+      - name: Build web bundle
+        working-directory: web
+        env:
+          VITE_API_URL: ${{ steps.targets.outputs.api_base_url }}
+        run: bun run build
+
+      # Vite emits content-hashed filenames under `dist/assets/`, so those are
+      # safe to mark immutable. `index.html` and any non-fingerprinted root
+      # asset must NOT be cached aggressively or browsers will keep loading
+      # references to deleted asset hashes after a deploy.
+      - name: Sync build output to GCS bucket
+        env:
+          BUCKET: ${{ steps.targets.outputs.bucket }}
+        run: |
+          set -euo pipefail
+          gcloud storage rsync web/dist "gs://${BUCKET}" \
+            --recursive \
+            --delete-unmatched-destination-objects
+
+          gcloud storage objects update "gs://${BUCKET}/assets/**" \
+            --cache-control="public, max-age=31536000, immutable"
+
+          gcloud storage objects update "gs://${BUCKET}/index.html" \
+            --cache-control="no-cache, must-revalidate"
+
+      - name: Invalidate CDN cache for entry HTML
+        env:
+          URL_MAP: ${{ steps.targets.outputs.url_map }}
+        run: |
+          set -euo pipefail
+          gcloud compute url-maps invalidate-cdn-cache "${URL_MAP}" \
+            --path "/" \
+            --project "${GCP_PROJECT_ID}" \
+            --async
+          gcloud compute url-maps invalidate-cdn-cache "${URL_MAP}" \
+            --path "/index.html" \
+            --project "${GCP_PROJECT_ID}" \
+            --async
+
   verify:
     name: verify
     needs:

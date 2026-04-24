@@ -158,6 +158,32 @@ variable "api_hostname" {
   default     = null
 }
 
+# ------------------------------------------------------------------------
+# Shared front-door inputs: the API and static web frontend share one global
+# HTTPS load balancer with host-based routing. These inputs wire a backend
+# bucket + managed SSL cert owned by `web_frontend_stack` into this stack's
+# URL map + HTTPS proxy. All three must be set together (or all null to skip
+# the web host rule).
+# ------------------------------------------------------------------------
+
+variable "web_hostname" {
+  description = "Optional public hostname for the static web frontend (e.g. app.dari.dev). When set, added as a host_rule on the shared LB's URL map pointing at var.web_backend_bucket_id."
+  type        = string
+  default     = null
+}
+
+variable "web_backend_bucket_id" {
+  description = "Backend bucket resource ID (from web_frontend_stack) to serve traffic for var.web_hostname."
+  type        = string
+  default     = null
+}
+
+variable "web_ssl_certificate_id" {
+  description = "Managed SSL certificate resource ID (from web_frontend_stack) for var.web_hostname. Attached alongside the API cert on the shared HTTPS proxy."
+  type        = string
+  default     = null
+}
+
 variable "network_cidr" {
   description = "CIDR range for the primary subnet."
   type        = string

@@ -52,8 +52,18 @@ output "api_hostname" {
 }
 
 output "api_load_balancer_ip_address" {
-  description = "Reserved global IPv4 address for the API load balancer."
+  description = "Reserved global IPv4 address for the shared front-door load balancer (API + web)."
   value       = try(google_compute_global_address.api_lb[0].address, null)
+}
+
+output "web_load_balancer_ip_address" {
+  description = "Reserved global IPv4 address the web frontend hostname should point at. Same IP as the API LB — both share one front-door. Null when var.web_hostname is unset."
+  value       = var.web_hostname == null ? null : try(google_compute_global_address.api_lb[0].address, null)
+}
+
+output "web_url_map_name" {
+  description = "Name of the shared URL map that hosts the web host_rule. Used by CI to invalidate CDN cache on deploy."
+  value       = var.web_hostname == null ? null : try(google_compute_url_map.api_lb[0].name, null)
 }
 
 output "db_migration_job_name" {
