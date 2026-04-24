@@ -431,9 +431,10 @@ jobs:
           set -euo pipefail
           BUCKET=$(terraform output -raw web_frontend_bucket_name)
           API_BASE_URL=$(terraform output -raw api_base_url)
+          URL_MAP=$(terraform output -raw web_frontend_url_map_name)
           echo "bucket=${BUCKET}" >> "$GITHUB_OUTPUT"
           echo "api_base_url=${API_BASE_URL}" >> "$GITHUB_OUTPUT"
-          echo "url_map=agent-host-web-${TARGET_ENVIRONMENT}-lb-url-map" >> "$GITHUB_OUTPUT"
+          echo "url_map=${URL_MAP}" >> "$GITHUB_OUTPUT"
 
       - name: Install web dependencies
         working-directory: web

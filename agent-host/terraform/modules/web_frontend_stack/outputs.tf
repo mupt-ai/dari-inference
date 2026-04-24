@@ -4,13 +4,8 @@ output "bucket_name" {
 }
 
 output "web_hostname" {
-  description = "Configured public hostname for the frontend (null when the load balancer is not provisioned)."
+  description = "Configured public hostname for the frontend (null when the backend bucket is not provisioned)."
   value       = var.web_hostname
-}
-
-output "web_load_balancer_ip_address" {
-  description = "Reserved global IPv4 address for the frontend load balancer. Point an A record at this from your DNS provider."
-  value       = try(google_compute_global_address.web_lb[0].address, null)
 }
 
 output "web_base_url" {
@@ -18,7 +13,14 @@ output "web_base_url" {
   value       = var.web_hostname == null ? null : "https://${var.web_hostname}"
 }
 
-output "managed_ssl_certificate_name" {
-  description = "Name of the Google-managed SSL certificate for the frontend hostname."
-  value       = try(google_compute_managed_ssl_certificate.web_lb[0].name, null)
+# Plugs into the shared front-door URL map's host_rule in `agent_host_stack`.
+output "backend_bucket_id" {
+  description = "Backend bucket resource ID to attach to the shared LB's URL map. Null when the frontend is not provisioned."
+  value       = try(google_compute_backend_bucket.web_lb[0].id, null)
+}
+
+# Attached to the shared front-door HTTPS proxy alongside the API cert.
+output "ssl_certificate_id" {
+  description = "Managed SSL certificate resource ID for the frontend hostname, to attach to the shared LB's HTTPS proxy. Null when the frontend is not provisioned."
+  value       = try(google_compute_managed_ssl_certificate.web_lb[0].id, null)
 }

@@ -1172,12 +1172,34 @@ resource "google_compute_managed_ssl_certificate" "api_lb" {
   }
 }
 
+# Shared front-door URL map. The API is the default backend; when a web
+# frontend is wired in (var.web_backend_bucket_id), the web hostname gets
+# its own host_rule → path_matcher → backend bucket.
+#
+# Despite the `api_lb_*` naming (kept to avoid resource-address churn), this
+# URL map may route traffic for both api and app hostnames.
 resource "google_compute_url_map" "api_lb" {
   count = var.api_hostname == null ? 0 : 1
 
   name            = local.api_lb_url_map_name
   project         = var.project_id
   default_service = google_compute_backend_service.api_lb[0].id
+
+  dynamic "host_rule" {
+    for_each = var.web_backend_bucket_id == null ? [] : [1]
+    content {
+      hosts        = [var.web_hostname]
+      path_matcher = "web"
+    }
+  }
+
+  dynamic "path_matcher" {
+    for_each = var.web_backend_bucket_id == null ? [] : [1]
+    content {
+      name            = "web"
+      default_service = var.web_backend_bucket_id
+    }
+  }
 }
 
 resource "google_compute_url_map" "api_lb_http_redirect" {
@@ -1193,13 +1215,19 @@ resource "google_compute_url_map" "api_lb_http_redirect" {
   }
 }
 
+# Shared HTTPS proxy. Attaches the API cert plus — when set — the frontend
+# cert owned by `web_frontend_stack`. A target HTTPS proxy can hold up to
+# ~15 certs; SNI picks the right one per SNI hostname.
 resource "google_compute_target_https_proxy" "api_lb" {
   count = var.api_hostname == null ? 0 : 1
 
-  name             = local.api_lb_https_proxy_name
-  project          = var.project_id
-  url_map          = google_compute_url_map.api_lb[0].id
-  ssl_certificates = [google_compute_managed_ssl_certificate.api_lb[0].id]
+  name    = local.api_lb_https_proxy_name
+  project = var.project_id
+  url_map = google_compute_url_map.api_lb[0].id
+  ssl_certificates = concat(
+    [google_compute_managed_ssl_certificate.api_lb[0].id],
+    var.web_ssl_certificate_id == null ? [] : [var.web_ssl_certificate_id],
+  )
 }
 
 resource "google_compute_target_http_proxy" "api_lb_http_redirect" {

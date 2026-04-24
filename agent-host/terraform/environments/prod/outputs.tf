@@ -106,10 +106,15 @@ output "web_frontend_hostname" {
   value = module.web_frontend.web_hostname
 }
 
+# Same IP as api_load_balancer_ip_address — the API and web share one front door.
 output "web_frontend_load_balancer_ip_address" {
-  value = module.web_frontend.web_load_balancer_ip_address
+  value = module.agent_host_stack.web_load_balancer_ip_address
 }
 
 output "web_frontend_base_url" {
   value = module.web_frontend.web_base_url
+}
+
+output "web_frontend_url_map_name" {
+  value = module.agent_host_stack.web_url_map_name
 }

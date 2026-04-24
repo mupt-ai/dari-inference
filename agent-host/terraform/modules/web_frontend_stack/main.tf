@@ -15,17 +15,10 @@ provider "google" {
 }
 
 locals {
-  bucket_name           = "${var.project_id}-web-frontend"
-  lb_prefix             = "agent-host-web-${var.environment}-lb"
-  lb_ip_name            = "${local.lb_prefix}-ip"
-  lb_backend_name       = "${local.lb_prefix}-backend"
-  lb_certificate_name   = "${local.lb_prefix}-cert"
-  lb_url_map_name       = "${local.lb_prefix}-url-map"
-  lb_http_redirect_name = "${local.lb_prefix}-http-redirect"
-  lb_https_proxy_name   = "${local.lb_prefix}-https-proxy"
-  lb_http_proxy_name    = "${local.lb_prefix}-http-proxy"
-  lb_https_rule_name    = "${local.lb_prefix}-https-forwarding-rule"
-  lb_http_rule_name     = "${local.lb_prefix}-http-forwarding-rule"
+  bucket_name         = "${var.project_id}-web-frontend"
+  lb_prefix           = "agent-host-web-${var.environment}-lb"
+  lb_backend_name     = "${local.lb_prefix}-backend"
+  lb_certificate_name = "${local.lb_prefix}-cert"
 }
 
 resource "google_project_service" "compute" {
@@ -80,21 +73,12 @@ resource "google_storage_bucket" "web" {
   depends_on = [google_project_service.storage]
 }
 
-# Public read access so the load balancer's serverless backend bucket (and
-# the bucket's own website endpoint) can serve objects to the world.
+# Public read access so the shared load balancer's backend bucket (and the
+# bucket's own website endpoint) can serve objects to the world.
 resource "google_storage_bucket_iam_member" "public_read" {
   bucket = google_storage_bucket.web.name
   role   = "roles/storage.objectViewer"
   member = "allUsers"
-}
-
-resource "google_compute_global_address" "web_lb" {
-  count = var.web_hostname == null ? 0 : 1
-
-  name    = local.lb_ip_name
-  project = var.project_id
-
-  depends_on = [google_project_service.compute]
 }
 
 # Backend bucket fronts the GCS bucket through Cloud CDN. Cache settings:
@@ -102,6 +86,10 @@ resource "google_compute_global_address" "web_lb" {
 # bundles are immutable per build; `index.html` itself MUST NOT be cached for
 # long or stale shells will keep loading deleted asset hashes after a deploy.
 # The CI step that uploads sets per-object Cache-Control to back this up.
+#
+# This backend bucket is attached to the shared front-door URL map owned by
+# `agent_host_stack` via a host_rule for `var.web_hostname`. The SSL cert
+# below is attached to the same LB's HTTPS proxy.
 resource "google_compute_backend_bucket" "web_lb" {
   count = var.web_hostname == null ? 0 : 1
 
@@ -125,6 +113,8 @@ resource "google_compute_backend_bucket" "web_lb" {
       ttl  = 60
     }
   }
+
+  depends_on = [google_project_service.compute]
 }
 
 resource "google_compute_managed_ssl_certificate" "web_lb" {
@@ -136,66 +126,4 @@ resource "google_compute_managed_ssl_certificate" "web_lb" {
   managed {
     domains = [var.web_hostname]
   }
-}
-
-resource "google_compute_url_map" "web_lb" {
-  count = var.web_hostname == null ? 0 : 1
-
-  name            = local.lb_url_map_name
-  project         = var.project_id
-  default_service = google_compute_backend_bucket.web_lb[0].id
-}
-
-resource "google_compute_url_map" "web_lb_http_redirect" {
-  count = var.web_hostname == null ? 0 : 1
-
-  name    = local.lb_http_redirect_name
-  project = var.project_id
-
-  default_url_redirect {
-    https_redirect         = true
-    redirect_response_code = "MOVED_PERMANENTLY_DEFAULT"
-    strip_query            = false
-  }
-}
-
-resource "google_compute_target_https_proxy" "web_lb" {
-  count = var.web_hostname == null ? 0 : 1
-
-  name             = local.lb_https_proxy_name
-  project          = var.project_id
-  url_map          = google_compute_url_map.web_lb[0].id
-  ssl_certificates = [google_compute_managed_ssl_certificate.web_lb[0].id]
-}
-
-resource "google_compute_target_http_proxy" "web_lb_http_redirect" {
-  count = var.web_hostname == null ? 0 : 1
-
-  name    = local.lb_http_proxy_name
-  project = var.project_id
-  url_map = google_compute_url_map.web_lb_http_redirect[0].id
-}
-
-resource "google_compute_global_forwarding_rule" "web_lb_https" {
-  count = var.web_hostname == null ? 0 : 1
-
-  name                  = local.lb_https_rule_name
-  project               = var.project_id
-  ip_address            = google_compute_global_address.web_lb[0].id
-  ip_protocol           = "TCP"
-  load_balancing_scheme = "EXTERNAL"
-  port_range            = "443"
-  target                = google_compute_target_https_proxy.web_lb[0].id
-}
-
-resource "google_compute_global_forwarding_rule" "web_lb_http_redirect" {
-  count = var.web_hostname == null ? 0 : 1
-
-  name                  = local.lb_http_rule_name
-  project               = var.project_id
-  ip_address            = google_compute_global_address.web_lb[0].id
-  ip_protocol           = "TCP"
-  load_balancing_scheme = "EXTERNAL"
-  port_range            = "80"
-  target                = google_compute_target_http_proxy.web_lb_http_redirect[0].id
 }
