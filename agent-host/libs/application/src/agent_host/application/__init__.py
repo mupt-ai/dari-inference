@@ -2,6 +2,7 @@
 
 from .errors import (
     AgentAccessError,
+    AgentDeletedError,
     AgentNotFoundError,
     ExpectedUserError,
     FileAccessError,
@@ -56,6 +57,7 @@ from .storage_bindings import StorageBindingService
 
 __all__ = [
     "AgentAccessError",
+    "AgentDeletedError",
     "AgentNotFoundError",
     "AgentPublishingService",
     "AgentSummary",

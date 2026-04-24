@@ -123,6 +123,10 @@ class Organization(Base):
         nullable=False,
         server_default=func.now(),
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
 
     created_by_user: Mapped[User] = relationship(
         back_populates="created_organizations",

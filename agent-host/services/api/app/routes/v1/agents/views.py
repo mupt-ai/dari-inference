@@ -63,7 +63,7 @@ async def list_agents_for_principal(
         principal_id=principal_id,
     )
     return AgentsResponseBody(
-        agents=[_build_agent_response(summary) for summary in summaries]
+        agents=[build_agent_response(summary) for summary in summaries]
     )
 
 
@@ -196,7 +196,7 @@ async def delete_agent(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return _build_agent_response(deleted)
+    return build_agent_response(deleted)
 
 
 @router.post(
@@ -243,7 +243,7 @@ def _build_agent_url(request: Request, agent_id: str) -> str:
     return f"{base_url}{PUBLIC_API_PREFIX}/agents/{agent_id}"
 
 
-def _build_agent_response(summary: AgentSummary) -> AgentResponseBody:
+def build_agent_response(summary: AgentSummary) -> AgentResponseBody:
     return AgentResponseBody(
         id=summary.id,
         name=summary.name,

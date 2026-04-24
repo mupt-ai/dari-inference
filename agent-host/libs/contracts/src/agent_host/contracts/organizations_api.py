@@ -25,6 +25,7 @@ class OrganizationResponseBody(BaseModel):
     slug: str
     role: OrganizationRole
     created_at: datetime
+    is_personal: bool = False
 
 
 class OrganizationsResponseBody(BaseModel):

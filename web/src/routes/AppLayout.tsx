@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ComponentType } from "react";
 import { Link, NavLink, Outlet, useMatch } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
-import { Bot } from "lucide-react";
+import { Bot, Settings as SettingsIcon } from "lucide-react";
 
 import OrgSwitcher from "@/components/OrgSwitcher";
 import UserMenu from "@/components/UserMenu";
@@ -23,6 +23,7 @@ import {
 import {
   bootstrapUser,
   createOrganization,
+  deleteOrganization,
   listOrganizations,
   type BootstrappedUser,
   type Organization,
@@ -34,6 +35,7 @@ export type AppContext = {
   currentOrg: Organization;
   organizations: Organization[];
   onSwitchOrg: (organizationId: string) => void;
+  onDeleteOrg: (organizationId: string) => Promise<void>;
 };
 
 const CURRENT_ORG_KEY = "dari.currentOrgId";
@@ -103,6 +105,21 @@ export default function AppLayout({ session }: { session: Session }) {
     [handleOrganizationsChanged]
   );
 
+  const handleDeleteOrg = useCallback(
+    async (organizationId: string) => {
+      await deleteOrganization(organizationId);
+      const orgs = await listOrganizations();
+      setOrganizations(orgs);
+      setCurrentOrgId((prev) => {
+        if (prev !== organizationId) return prev;
+        const next = orgs[0]?.id ?? null;
+        writeStoredOrgId(next);
+        return next;
+      });
+    },
+    []
+  );
+
   if (error) {
     return (
       <div className="flex h-screen items-center justify-center px-6">
@@ -138,6 +155,7 @@ export default function AppLayout({ session }: { session: Session }) {
     currentOrg,
     organizations,
     onSwitchOrg: handleSwitchOrg,
+    onDeleteOrg: handleDeleteOrg,
   };
 
   return (
@@ -160,6 +178,18 @@ export default function AppLayout({ session }: { session: Session }) {
             <SidebarGroupContent>
               <SidebarMenu>
                 <SidebarNavItem to="/agents" label="Agents" icon={Bot} />
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+          <SidebarGroup>
+            <SidebarGroupLabel>Organization</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarNavItem
+                  to="/settings"
+                  label="Settings"
+                  icon={SettingsIcon}
+                />
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

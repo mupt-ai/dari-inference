@@ -105,7 +105,7 @@ export default function OrgSwitcher({
                       isCurrent && "bg-accent/40"
                     )}
                   >
-                    <span className="flex-1 truncate">{org.name}</span>
+                    <span className="min-w-0 flex-1 truncate">{org.name}</span>
                     {isCurrent && (
                       <svg
                         aria-hidden

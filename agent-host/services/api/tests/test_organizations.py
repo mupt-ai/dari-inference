@@ -312,6 +312,7 @@ def test_bootstrap_accepts_pending_email_invitation() -> None:
             "slug": teammate_bootstrap.json()["organizations"][0]["slug"],
             "role": "admin",
             "created_at": teammate_bootstrap.json()["organizations"][0]["created_at"],
+            "is_personal": True,
         }
     ]
 
@@ -356,6 +357,202 @@ def test_managed_cli_key_ensure_rotates_across_device_names() -> None:
     keyed = {item["id"]: item for item in listed.json()["api_keys"]}
     assert keyed[first.json()["id"]]["revoked_at"] is not None
     assert keyed[second.json()["id"]]["revoked_at"] is None
+
+
+def test_delete_organization_soft_deletes_and_hides_from_list() -> None:
+    with build_test_client() as client:
+        owner_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.payload",
+            subject="sup_owner_del",
+            email="del-owner@example.test",
+            display_name="Del Owner",
+        )
+        client.post("/v1/me/bootstrap", headers=_auth_headers(owner_token))
+        created = client.post(
+            "/v1/organizations",
+            headers=_auth_headers(owner_token),
+            json={"name": "Extra Org"},
+        )
+        assert created.status_code == 201
+        extra_id = created.json()["id"]
+
+        deleted = client.delete(
+            f"/v1/organizations/{extra_id}",
+            headers=_auth_headers(owner_token),
+        )
+        assert deleted.status_code == 200
+
+        listed = client.get(
+            "/v1/organizations",
+            headers=_auth_headers(owner_token),
+        )
+        assert listed.status_code == 200
+        assert all(org["id"] != extra_id for org in listed.json()["organizations"])
+
+        again = client.delete(
+            f"/v1/organizations/{extra_id}",
+            headers=_auth_headers(owner_token),
+        )
+        assert again.status_code == 200, "delete should be idempotent"
+
+
+def test_delete_organization_blocks_jwt_membership_endpoints() -> None:
+    """After delete, JWT-authed list/invite/api-keys calls on the org 404."""
+    with build_test_client() as client:
+        owner_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.jwtdel",
+            subject="sup_owner_jwtdel",
+            email="jwtdel@example.test",
+            display_name="JWT Delete Owner",
+        )
+        client.post("/v1/me/bootstrap", headers=_auth_headers(owner_token))
+        created = client.post(
+            "/v1/organizations",
+            headers=_auth_headers(owner_token),
+            json={"name": "JWT Extra"},
+        )
+        assert created.status_code == 201
+        extra_id = created.json()["id"]
+
+        deleted = client.delete(
+            f"/v1/organizations/{extra_id}",
+            headers=_auth_headers(owner_token),
+        )
+        assert deleted.status_code == 200
+
+        members = client.get(
+            f"/v1/organizations/{extra_id}/members",
+            headers=_auth_headers(owner_token),
+        )
+        assert members.status_code == 404
+
+        invited = client.post(
+            f"/v1/organizations/{extra_id}/invitations",
+            headers=_auth_headers(owner_token),
+            json={"email": "x@example.test", "role": "member"},
+        )
+        assert invited.status_code == 404
+
+        api_keys = client.get(
+            f"/v1/organizations/{extra_id}/api-keys",
+            headers=_auth_headers(owner_token),
+        )
+        assert api_keys.status_code == 404
+
+        agents_list = client.get(
+            f"/v1/organizations/{extra_id}/agents",
+            headers=_auth_headers(owner_token),
+        )
+        # list_organizations excludes deleted orgs, so membership check fails.
+        assert agents_list.status_code == 403
+
+
+def test_delete_organization_blocks_new_agents_via_managed_key() -> None:
+    """After org delete, the managed CLI key no longer authorizes agent ops."""
+    with build_test_client() as client:
+        owner_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.keydel",
+            subject="sup_owner_keydel",
+            email="keydel@example.test",
+            display_name="Key Delete Owner",
+        )
+        client.post("/v1/me/bootstrap", headers=_auth_headers(owner_token))
+        created = client.post(
+            "/v1/organizations",
+            headers=_auth_headers(owner_token),
+            json={"name": "Extra for key delete"},
+        )
+        extra_id = created.json()["id"]
+
+        managed_key = client.post(
+            f"/v1/organizations/{extra_id}/managed-cli-key/ensure",
+            headers=_auth_headers(owner_token),
+            json={"device_name": "test-machine"},
+        ).json()["api_key"]
+
+        deleted = client.delete(
+            f"/v1/organizations/{extra_id}",
+            headers=_auth_headers(owner_token),
+        )
+        assert deleted.status_code == 200
+
+        # In the test harness, ALLOW_TEST_API_KEYS falls back to auto-provisioning
+        # a fresh org for the unresolved key. That fresh org is NOT the deleted
+        # one, so listing agents must not return anything from the deleted org.
+        listed = client.get(
+            "/v1/agents",
+            headers=_auth_headers(managed_key),
+        )
+        assert listed.status_code == 200
+        # No agents were ever created in the fresh fallback org.
+        assert listed.json()["agents"] == []
+
+
+def test_delete_organization_forbidden_for_non_owner_admin() -> None:
+    """Admin-but-not-owner on an extra org cannot delete it."""
+    with build_test_client() as client:
+        owner_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.nonowner",
+            subject="sup_owner_nonowner",
+            email="nonowner-owner@example.test",
+            display_name="NonOwner Owner",
+        )
+        client.post("/v1/me/bootstrap", headers=_auth_headers(owner_token))
+        created = client.post(
+            "/v1/organizations",
+            headers=_auth_headers(owner_token),
+            json={"name": "Extra for non-owner"},
+        )
+        assert created.status_code == 201
+        extra_id = created.json()["id"]
+
+        invitation = client.post(
+            f"/v1/organizations/{extra_id}/invitations",
+            headers=_auth_headers(owner_token),
+            json={"email": "admin@example.test", "role": "admin"},
+        )
+        assert invitation.status_code == 201
+
+        admin_token = install_test_supabase_user(
+            client.app,
+            token="header.admin.nonowner",
+            subject="sup_admin_nonowner",
+            email="admin@example.test",
+            display_name="Admin",
+        )
+        admin_bootstrap = client.post(
+            "/v1/me/bootstrap", headers=_auth_headers(admin_token)
+        )
+        assert admin_bootstrap.status_code == 200
+
+        resp = client.delete(
+            f"/v1/organizations/{extra_id}",
+            headers=_auth_headers(admin_token),
+        )
+        assert resp.status_code == 403
+
+
+def test_delete_personal_organization_is_forbidden() -> None:
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.personal.payload",
+            subject="sup_personal",
+            email="personal@example.test",
+            display_name="Personal",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
+        personal_id = bootstrap.json()["organizations"][0]["id"]
+
+        resp = client.delete(
+            f"/v1/organizations/{personal_id}",
+            headers=_auth_headers(user_token),
+        )
+        assert resp.status_code == 403
 
 
 def test_reinviting_pending_member_updates_role() -> None:

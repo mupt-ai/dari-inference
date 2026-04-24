@@ -26,6 +26,7 @@ class OrganizationSummary:
     slug: str
     role: OrganizationRole
     created_at: datetime
+    is_personal: bool = False
 
 
 @dataclass(frozen=True, slots=True)

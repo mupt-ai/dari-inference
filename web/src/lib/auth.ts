@@ -10,6 +10,7 @@ export type Organization = {
   slug: string;
   role: string;
   created_at: string;
+  is_personal: boolean;
 };
 
 export type BootstrappedUser = {
@@ -37,6 +38,24 @@ export async function createOrganization(name: string): Promise<Organization> {
     method: "POST",
     body: { name },
   });
+}
+
+export async function deleteOrganization(
+  organizationId: string
+): Promise<Organization> {
+  return apiFetch<Organization>(`/v1/organizations/${organizationId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function deleteAgent(
+  organizationId: string,
+  agentId: string
+): Promise<{ id: string; name: string; deleted_at: string | null }> {
+  return apiFetch<{ id: string; name: string; deleted_at: string | null }>(
+    `/v1/organizations/${organizationId}/agents/${agentId}`,
+    { method: "DELETE" }
+  );
 }
 
 export type AuthState =
