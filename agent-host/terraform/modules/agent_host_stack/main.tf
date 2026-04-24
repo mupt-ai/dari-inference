@@ -56,9 +56,14 @@ locals {
   api_lb_https_rule_name           = "${local.api_lb_prefix}-https-forwarding-rule"
   api_lb_http_rule_name            = "${local.api_lb_prefix}-http-forwarding-rule"
   public_api_base_url              = var.api_hostname == null ? null : "https://${var.api_hostname}"
-  supabase_configured              = var.supabase_url != null && var.supabase_publishable_key != null
-  temporal_task_queue              = coalesce(var.temporal_task_queue, "dari-sessions-${var.environment}")
-  pi_kernel_temporal_task_queue    = coalesce(var.pi_kernel_temporal_task_queue, "dari-pi-kernel-${var.environment}")
+  web_origin                       = var.web_hostname == null ? null : "https://${var.web_hostname}"
+  effective_cors_allow_origins = distinct(concat(
+    local.web_origin == null ? [] : [local.web_origin],
+    var.additional_cors_allow_origins,
+  ))
+  supabase_configured           = var.supabase_url != null && var.supabase_publishable_key != null
+  temporal_task_queue           = coalesce(var.temporal_task_queue, "dari-sessions-${var.environment}")
+  pi_kernel_temporal_task_queue = coalesce(var.pi_kernel_temporal_task_queue, "dari-pi-kernel-${var.environment}")
   temporal_runtime_configured = (
     var.temporal_address != null
     && var.temporal_namespace != null
@@ -535,6 +540,15 @@ resource "google_cloud_run_v2_service" "api" {
 
         content {
           name  = "PUBLIC_API_BASE_URL"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = length(local.effective_cors_allow_origins) == 0 ? [] : [join(",", local.effective_cors_allow_origins)]
+
+        content {
+          name  = "CORS_ALLOW_ORIGINS"
           value = env.value
         }
       }
