@@ -94,11 +94,15 @@ async def test_e2b_prepared_runtime_builder_uses_manifest_sandbox_provider_api_k
         source_archive_bytes: bytes,
         dockerfile_path: str | None,
         prepared_ref: str,
+        cpu_count: int | None,
+        memory_mb: int | None,
     ) -> SimpleNamespace:
         observed["api_key"] = api_key
         observed["source_archive_bytes"] = source_archive_bytes
         observed["dockerfile_path"] = dockerfile_path
         observed["prepared_ref"] = prepared_ref
+        observed["cpu_count"] = cpu_count
+        observed["memory_mb"] = memory_mb
         return SimpleNamespace(template_id="tpl_manifest", name=prepared_ref)
 
     builder = E2BPreparedRuntimeBuilder(
@@ -120,9 +124,49 @@ async def test_e2b_prepared_runtime_builder_uses_manifest_sandbox_provider_api_k
     assert observed["source_archive_bytes"] == archive_bytes
     assert observed["dockerfile_path"] == "Dockerfile"
     assert observed["prepared_ref"] == "dari-abc-manifest-e2b"
+    assert observed["cpu_count"] is None
+    assert observed["memory_mb"] is None
     assert result.provider is ExecutionBackendProvider.E2B
     assert result.prepared_ref == "dari-abc-manifest-e2b"
     assert result.metadata_json == {"template_id": "tpl_manifest"}
+
+
+@pytest.mark.asyncio
+async def test_e2b_prepared_runtime_builder_forwards_cpu_and_memory_limits() -> None:
+    observed: dict[str, object] = {}
+
+    async def build_template_from_archive(
+        api_key: str,
+        source_archive_bytes: bytes,
+        dockerfile_path: str | None,
+        prepared_ref: str,
+        cpu_count: int | None,
+        memory_mb: int | None,
+    ) -> SimpleNamespace:
+        observed["cpu_count"] = cpu_count
+        observed["memory_mb"] = memory_mb
+        del api_key, source_archive_bytes, dockerfile_path, prepared_ref
+        return SimpleNamespace(template_id="tpl_manifest")
+
+    builder = E2BPreparedRuntimeBuilder(
+        build_template_from_archive=build_template_from_archive,
+    )
+
+    archive_bytes = _build_archive({"Dockerfile": b"FROM alpine"})
+    await builder.build_prepared_runtime(
+        PreparedRuntimeBuildRequest(
+            version_id="ver_abc",
+            source_archive_bytes=archive_bytes,
+            dockerfile_path="Dockerfile",
+            provider=ExecutionBackendProvider.E2B,
+            provider_api_key="manifest-e2b-key",
+            cpu_count=4,
+            memory_mb=8192,
+        )
+    )
+
+    assert observed["cpu_count"] == 4
+    assert observed["memory_mb"] == 8192
 
 
 @pytest.mark.asyncio
@@ -136,11 +180,15 @@ async def test_e2b_prepared_runtime_builder_augments_archive_for_managed_typescr
         source_archive_bytes: bytes,
         dockerfile_path: str | None,
         prepared_ref: str,
+        cpu_count: int | None,
+        memory_mb: int | None,
     ) -> SimpleNamespace:
         observed["api_key"] = api_key
         observed["source_archive_bytes"] = source_archive_bytes
         observed["dockerfile_path"] = dockerfile_path
         observed["prepared_ref"] = prepared_ref
+        observed["cpu_count"] = cpu_count
+        observed["memory_mb"] = memory_mb
         return SimpleNamespace(template_id="tpl_manifest", name=prepared_ref)
 
     builder = E2BPreparedRuntimeBuilder(
@@ -185,8 +233,17 @@ async def test_e2b_prepared_runtime_builder_surfaces_managed_typescript_build_er
         source_archive_bytes: bytes,
         dockerfile_path: str | None,
         prepared_ref: str,
+        cpu_count: int | None,
+        memory_mb: int | None,
     ) -> SimpleNamespace:
-        del api_key, source_archive_bytes, dockerfile_path, prepared_ref
+        del (
+            api_key,
+            source_archive_bytes,
+            dockerfile_path,
+            prepared_ref,
+            cpu_count,
+            memory_mb,
+        )
         raise RuntimeError(
             "build failed\n"
             "DARI_MANAGED_TYPESCRIPT_RUNTIME_ERROR: final runtime image must provide npm to install managed TypeScript tools.\n"
@@ -229,11 +286,15 @@ async def test_e2b_prepared_runtime_builder_uses_base_image_when_dockerfile_omit
         source_archive_bytes: bytes,
         dockerfile_path: str | None,
         prepared_ref: str,
+        cpu_count: int | None,
+        memory_mb: int | None,
     ) -> SimpleNamespace:
         observed["api_key"] = api_key
         observed["source_archive_bytes"] = source_archive_bytes
         observed["dockerfile_path"] = dockerfile_path
         observed["prepared_ref"] = prepared_ref
+        observed["cpu_count"] = cpu_count
+        observed["memory_mb"] = memory_mb
         return SimpleNamespace(template_id="tpl_manifest", name=prepared_ref)
 
     builder = E2BPreparedRuntimeBuilder(

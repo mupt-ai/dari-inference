@@ -43,6 +43,7 @@ from agent_host.db import (
 )
 from agent_host.domain import (
     ArchiveFormat,
+    ExecutionBackendProvider,
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
 )
@@ -52,6 +53,7 @@ from agent_host.execution import (
     InMemoryPreparedRuntimeBuilder,
     OrganizationCredentialResolver,
     PreparedRuntimeBuildFailure,
+    PreparedRuntimeBuildRequest,
     PreparedRuntimeBuildResult,
     PreparedRuntimeBuildPlatformError,
     PreparedRuntimeBuilder,
@@ -176,11 +178,10 @@ name: support-agent
 harness: pi
 instructions:
   system: prompts/system.md
-runtime:
-  dockerfile: Dockerfile
 sandbox:
   provider: e2b
   provider_api_key_secret: E2B_API_KEY
+  dockerfile: Dockerfile
 """
 
 
@@ -229,10 +230,10 @@ def _build_manifest() -> AgentManifest:
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
-            "runtime": {"dockerfile": "Dockerfile"},
             "sandbox": {
                 "provider": "e2b",
                 "provider_api_key_secret": "E2B_API_KEY",
+                "dockerfile": "Dockerfile",
             },
             "built_in_tools": [],
             "custom_tools": [],
@@ -277,6 +278,79 @@ class _SessionFactoryContext:
 
     async def __aexit__(self, exc_type, exc, tb) -> None:  # noqa: ANN001
         return None
+
+
+class _CapturingPreparedRuntimeBuilder:
+    """In-memory prepared runtime builder that retains the last build request."""
+
+    def __init__(self) -> None:
+        self._delegate = InMemoryPreparedRuntimeBuilder()
+        self.requests: list[PreparedRuntimeBuildRequest] = []
+
+    async def build_prepared_runtime(
+        self,
+        request: PreparedRuntimeBuildRequest,
+    ) -> PreparedRuntimeBuildResult:
+        self.requests.append(request)
+        return await self._delegate.build_prepared_runtime(request)
+
+    async def delete_prepared_runtime(self, request) -> None:  # type: ignore[no-untyped-def]
+        await self._delegate.delete_prepared_runtime(request)
+
+
+@pytest.mark.asyncio
+async def test_create_agent_plumbs_sandbox_resources_into_build_request() -> None:
+    manifest_yaml = b"""\
+name: support-agent
+harness: pi
+instructions:
+  system: prompts/system.md
+sandbox:
+  provider: e2b
+  provider_api_key_secret: E2B_API_KEY
+  dockerfile: Dockerfile
+  resources:
+    cpu: 4
+    memory_mb: 8192
+"""
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(manifest_yaml, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+
+        resolver = OrganizationCredentialResolver(
+            _SessionFactoryShim(session),
+            cipher=InsecureTestCredentialCipher(),
+        )
+        builder = _CapturingPreparedRuntimeBuilder()
+        service = AgentPublishingService(
+            object_store=object_store,
+            organization_credential_resolver=resolver,
+            prepared_runtime_builder=builder,
+        )
+
+        await service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=snapshot.id,
+                runtime_metadata=None,
+            ),
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+        assert len(builder.requests) == 1
+        request = builder.requests[0]
+        assert request.cpu_count == 4
+        assert request.memory_mb == 8192
+        assert request.dockerfile_path == "Dockerfile"
+        assert request.provider is ExecutionBackendProvider.E2B
+    finally:
+        await session.close()
+        await engine.dispose()
 
 
 @pytest.mark.asyncio
@@ -450,7 +524,6 @@ async def test_create_agent_rejects_manifest_without_sandbox() -> None:
                 "name": "support-agent",
                 "harness": "pi",
                 "instructions": {"system": "prompts/system.md"},
-                "runtime": {"dockerfile": "Dockerfile"},
                 "built_in_tools": [],
                 "custom_tools": [],
             }
@@ -462,11 +535,10 @@ name: support-agent
 harness: pi
 instructions:
   system: prompts/system.md
-runtime:
-  dockerfile: Dockerfile
 sandbox:
   provider: e2b
   provider_api_key_secret: E2B_API_KEY
+  dockerfile: Dockerfile
 llm:
   model: gpt-4o
   base_url: https://api.openai.com/v1
@@ -479,13 +551,12 @@ name: support-agent
 harness: pi
 instructions:
   system: prompts/system.md
-runtime:
-  dockerfile: Dockerfile
 sandbox:
   provider: e2b
   provider_api_key_secret: E2B_API_KEY
-secrets:
-  - CUSTOM_TOOL_TOKEN
+  dockerfile: Dockerfile
+  secrets:
+    - CUSTOM_TOOL_TOKEN
 """
 
 
@@ -562,17 +633,16 @@ name: support-agent
 harness: pi
 instructions:
   system: prompts/system.md
-runtime:
-  dockerfile: Dockerfile
 sandbox:
   provider: e2b
   provider_api_key_secret: E2B_API_KEY
+  dockerfile: Dockerfile
+  secrets:
+    - CUSTOM_TOOL_TOKEN
 llm:
   model: gpt-4o
   base_url: https://api.openai.com/v1
   api_key_secret: OPENAI_API_KEY
-secrets:
-  - CUSTOM_TOOL_TOKEN
 """
         archive_bytes = _build_bundle_archive_bytes(manifest_yaml, b"FROM alpine\n")
         snapshot = await _ingest_snapshot(
@@ -761,11 +831,10 @@ async def test_create_agent_only_requests_managed_tool_runtimes_for_main_tools()
                     "harness: pi",
                     "instructions:",
                     "  system: prompts/system.md",
-                    "runtime:",
-                    "  dockerfile: Dockerfile",
                     "sandbox:",
                     "  provider: e2b",
                     "  provider_api_key_secret: E2B_API_KEY",
+                    "  dockerfile: Dockerfile",
                     "tools:",
                     "  - name: repo_search",
                     "    path: tools/repo_search",
@@ -964,10 +1033,10 @@ def _manifest_with_built_in_tools(
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
-            "runtime": {"dockerfile": "Dockerfile"},
             "sandbox": {
                 "provider": "e2b",
                 "provider_api_key_secret": "E2B_API_KEY",
+                "dockerfile": "Dockerfile",
             },
             "built_in_tools": entries,
             "custom_tools": [],

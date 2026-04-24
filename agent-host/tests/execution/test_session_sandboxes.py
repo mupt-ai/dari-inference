@@ -84,14 +84,15 @@ def _build_bundle_archive_bytes(files: dict[str, bytes]) -> bytes:
 
 def _build_stored_manifest_json(
     *,
-    sandbox: dict[str, str],
+    sandbox: dict[str, object],
 ) -> dict[str, object]:
+    sandbox_with_dockerfile = dict(sandbox)
+    sandbox_with_dockerfile.setdefault("dockerfile", "Dockerfile")
     return {
         "name": "support-agent",
         "harness": "pi",
         "instructions": {"system": "prompts/system.md"},
-        "runtime": {"dockerfile": "Dockerfile"},
-        "sandbox": sandbox,
+        "sandbox": sandbox_with_dockerfile,
         "built_in_tools": [],
         "custom_tools": [],
     }

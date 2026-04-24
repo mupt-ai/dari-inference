@@ -25,7 +25,7 @@ def _write_bundle(
     (root / "dari.yml").write_text(manifest_text, encoding="utf-8")
 
 
-def test_load_bundle_from_directory_accepts_omitted_runtime_block(
+def test_load_bundle_from_directory_accepts_omitted_sandbox_dockerfile(
     tmp_path: Path,
 ) -> None:
     _write_bundle(
@@ -37,6 +37,9 @@ def test_load_bundle_from_directory_accepts_omitted_runtime_block(
                     "harness: pi",
                     "instructions:",
                     "  system: prompts/system.md",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
                     "skills:",
                     "  - name: review",
                     "    path: skills/review",
@@ -62,8 +65,160 @@ def test_load_bundle_from_directory_accepts_omitted_runtime_block(
 
     manifest = load_bundle_from_directory(tmp_path)
 
-    assert manifest.runtime is not None
-    assert manifest.runtime.dockerfile is None
+    assert manifest.sandbox is not None
+    assert manifest.sandbox.dockerfile is None
+
+
+def test_load_bundle_from_directory_accepts_sandbox_resources(
+    tmp_path: Path,
+) -> None:
+    _write_bundle(
+        tmp_path,
+        manifest_text=(
+            "\n".join(
+                [
+                    "name: support-agent",
+                    "harness: pi",
+                    "instructions:",
+                    "  system: prompts/system.md",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
+                    "  dockerfile: Dockerfile",
+                    "  env:",
+                    "    APP_ENV: production",
+                    "  secrets:",
+                    "    - INTERNAL_API_TOKEN",
+                    "  resources:",
+                    "    cpu: 4",
+                    "    memory_mb: 8192",
+                    "skills:",
+                    "  - name: review",
+                    "    path: skills/review",
+                ]
+            )
+            + "\n"
+        ),
+        skill_text=(
+            "\n".join(
+                [
+                    "---",
+                    "name: review",
+                    "description: Review code changes.",
+                    "---",
+                    "",
+                    "Review.",
+                ]
+            )
+            + "\n"
+        ),
+    )
+
+    manifest = load_bundle_from_directory(tmp_path)
+
+    assert manifest.sandbox is not None
+    assert manifest.sandbox.dockerfile == "Dockerfile"
+    assert manifest.sandbox.env == {"APP_ENV": "production"}
+    assert manifest.sandbox.secrets == ("INTERNAL_API_TOKEN",)
+    assert manifest.sandbox.resources is not None
+    assert manifest.sandbox.resources.cpu == 4
+    assert manifest.sandbox.resources.memory_mb == 8192
+
+
+def test_load_bundle_from_directory_rejects_top_level_runtime(
+    tmp_path: Path,
+) -> None:
+    _write_bundle(
+        tmp_path,
+        manifest_text=(
+            "\n".join(
+                [
+                    "name: support-agent",
+                    "harness: pi",
+                    "instructions:",
+                    "  system: prompts/system.md",
+                    "runtime:",
+                    "  dockerfile: Dockerfile",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
+                    "skills:",
+                    "  - name: review",
+                    "    path: skills/review",
+                ]
+            )
+            + "\n"
+        ),
+        skill_text=(
+            "\n".join(
+                [
+                    "---",
+                    "name: review",
+                    "description: Review code changes.",
+                    "---",
+                    "",
+                    "Review.",
+                ]
+            )
+            + "\n"
+        ),
+    )
+
+    with pytest.raises(
+        ManifestValidationError,
+        match="top-level 'runtime' is no longer supported",
+    ):
+        load_bundle_from_directory(tmp_path)
+
+
+def test_load_bundle_from_directory_rejects_top_level_env_and_secrets(
+    tmp_path: Path,
+) -> None:
+    _write_bundle(
+        tmp_path,
+        manifest_text=(
+            "\n".join(
+                [
+                    "name: support-agent",
+                    "harness: pi",
+                    "instructions:",
+                    "  system: prompts/system.md",
+                    "env:",
+                    "  APP_ENV: production",
+                    "secrets:",
+                    "  - INTERNAL_API_TOKEN",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
+                    "  dockerfile: Dockerfile",
+                    "skills:",
+                    "  - name: review",
+                    "    path: skills/review",
+                ]
+            )
+            + "\n"
+        ),
+        skill_text=(
+            "\n".join(
+                [
+                    "---",
+                    "name: review",
+                    "description: Review code changes.",
+                    "---",
+                    "",
+                    "Review.",
+                ]
+            )
+            + "\n"
+        ),
+    )
+
+    with pytest.raises(ManifestValidationError) as exc_info:
+        load_bundle_from_directory(tmp_path)
+
+    message = str(exc_info.value)
+    assert "top-level 'env' is no longer supported" in message
+    assert "top-level 'secrets' is no longer supported" in message
 
 
 def test_load_bundle_from_directory_normalizes_declared_skills(
@@ -78,7 +233,9 @@ def test_load_bundle_from_directory_normalizes_declared_skills(
                     "harness: pi",
                     "instructions:",
                     "  system: prompts/system.md",
-                    "runtime:",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
                     "  dockerfile: Dockerfile",
                     "skills:",
                     "  - name: review",
@@ -130,7 +287,9 @@ def test_load_bundle_from_directory_uses_directory_name_when_skill_name_missing(
                     "harness: pi",
                     "instructions:",
                     "  system: prompts/system.md",
-                    "runtime:",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
                     "  dockerfile: Dockerfile",
                     "skills:",
                     "  - name: review",
@@ -177,7 +336,9 @@ def test_load_bundle_from_directory_ignores_unknown_skill_frontmatter_keys(
                     "harness: pi",
                     "instructions:",
                     "  system: prompts/system.md",
-                    "runtime:",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
                     "  dockerfile: Dockerfile",
                     "skills:",
                     "  - name: review",
@@ -254,7 +415,9 @@ def test_load_bundle_from_directory_rejects_duplicate_declared_skills(
                     "harness: pi",
                     "instructions:",
                     "  system: prompts/system.md",
-                    "runtime:",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
                     "  dockerfile: Dockerfile",
                     *manifest_lines,
                 ]
@@ -292,7 +455,9 @@ def test_load_bundle_from_directory_rejects_skill_name_mismatch(
                     "harness: pi",
                     "instructions:",
                     "  system: prompts/system.md",
-                    "runtime:",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
                     "  dockerfile: Dockerfile",
                     "skills:",
                     "  - name: review",
@@ -334,7 +499,9 @@ def test_load_bundle_from_directory_rejects_skill_name_that_mismatches_directory
                     "harness: pi",
                     "instructions:",
                     "  system: prompts/system.md",
-                    "runtime:",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
                     "  dockerfile: Dockerfile",
                     "skills:",
                     "  - name: reviewer",
@@ -376,7 +543,9 @@ def test_load_bundle_from_directory_requires_skill_description(
                     "harness: pi",
                     "instructions:",
                     "  system: prompts/system.md",
-                    "runtime:",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
                     "  dockerfile: Dockerfile",
                     "skills:",
                     "  - name: review",
@@ -404,7 +573,9 @@ def test_load_bundle_from_directory_rejects_invalid_skill_name(
                     "harness: pi",
                     "instructions:",
                     "  system: prompts/system.md",
-                    "runtime:",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
                     "  dockerfile: Dockerfile",
                     "skills:",
                     "  - name: review--bad",
@@ -447,7 +618,9 @@ def test_load_bundle_from_directory_rejects_overlong_skill_description(
                     "harness: pi",
                     "instructions:",
                     "  system: prompts/system.md",
-                    "runtime:",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
                     "  dockerfile: Dockerfile",
                     "skills:",
                     "  - name: review",

@@ -18,7 +18,7 @@ Every example must follow the same layout so the `dari` CLI can package it:
 ```
 <example>/
 ├── dari.yml                 # manifest (name, harness, instructions, sandbox, llm, tools)
-├── Dockerfile               # only needed when dari.yml declares a `runtime:` block
+├── Dockerfile               # only needed when dari.yml sets `sandbox.dockerfile`
 ├── prompts/                 # files referenced by instructions.* in dari.yml
 └── tools/<name>/            # one directory per custom tool
     ├── tool.yml

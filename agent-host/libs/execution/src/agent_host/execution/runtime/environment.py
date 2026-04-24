@@ -90,28 +90,33 @@ class SessionRuntimeEnvironmentResolver:
         self._credential_resolver = credential_resolver
 
     async def build_sandbox_environment(self, session_id: str) -> dict[str, str]:
-        """Resolve manifest env plus decrypted sandbox secrets for one session.
+        """Resolve sandbox env plus decrypted sandbox secrets for one session.
 
         The LLM provider key (``manifest.llm.api_key_secret``) is intentionally
         excluded; it belongs to the provider-call path and is fetched via
         ``resolve_llm_api_key``.
         """
         organization_id, manifest = await self._load_session_manifest(session_id)
-        env_values = dict(manifest.env)
-        if not manifest.secrets:
+        if manifest.sandbox is None:
+            raise RuntimeEnvironmentResolutionError(
+                f"Session {session_id!r} manifest is missing its sandbox block."
+            )
+        env_values = dict(manifest.sandbox.env)
+        sandbox_secrets = manifest.sandbox.secrets
+        if not sandbox_secrets:
             return env_values
 
         try:
             resolved_credentials = await self._credential_resolver.resolve_many(
                 organization_id,
-                list(manifest.secrets),
+                list(sandbox_secrets),
                 touch_last_used=True,
             )
         except (OrganizationCredentialNotFoundError, ValueError) as exc:
             raise RuntimeEnvironmentResolutionError(str(exc)) from exc
 
         env_values.update(
-            {name: resolved_credentials[name].value for name in manifest.secrets}
+            {name: resolved_credentials[name].value for name in sandbox_secrets}
         )
         return env_values
 

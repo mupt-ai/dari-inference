@@ -30,19 +30,38 @@ reconnection.
 
 ## Base image
 
-If you omit the `runtime` block in `dari.yml`, Dari uses the default E2B base
+If you omit `sandbox.dockerfile` in `dari.yml`, Dari uses the default E2B base
 image (`e2bdev/base:latest`) and copies your bundle to `/bundle` inside the
 sandbox.
 
 To install extra system packages or use a different base distro, add a
-`Dockerfile` at the repo root and reference it:
+`Dockerfile` at the repo root and reference it from the sandbox block:
 
 ```yaml
-runtime:
+sandbox:
+  provider: e2b
+  provider_api_key_secret: E2B_API_KEY
   dockerfile: Dockerfile
 ```
 
-See the [manifest reference](/manifest#runtime) for the full contract.
+See the [manifest reference](/manifest#sandbox) for the full contract.
+
+## Resource limits
+
+`sandbox.resources` lets you override the E2B template's CPU and memory
+allocation for every session spawned from your agent:
+
+```yaml
+sandbox:
+  provider: e2b
+  provider_api_key_secret: E2B_API_KEY
+  resources:
+    cpu: 4
+    memory_mb: 8192
+```
+
+Both fields are optional; E2B defaults apply when they are omitted (2 CPUs,
+1024 MB).
 
 ## Getting an API key
 

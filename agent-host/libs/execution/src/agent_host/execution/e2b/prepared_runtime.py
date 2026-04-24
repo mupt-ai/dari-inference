@@ -47,7 +47,11 @@ class E2BPreparedRuntimeBuilder:
         self,
         *,
         build_template_from_archive: (
-            Callable[[str, bytes, str | None, str], Awaitable[Any]] | None
+            Callable[
+                [str, bytes, str | None, str, int | None, int | None],
+                Awaitable[Any],
+            ]
+            | None
         ) = None,
         lookup_template_id: Callable[[str, str], str | None] | None = None,
         delete_template: Callable[[str, str], None] | None = None,
@@ -79,6 +83,8 @@ class E2BPreparedRuntimeBuilder:
                 dockerfile_path=request.dockerfile_path,
                 prepared_ref=prepared_ref,
                 managed_tool_runtimes=request.managed_tool_runtimes,
+                cpu_count=request.cpu_count,
+                memory_mb=request.memory_mb,
             )
         except Exception as exc:
             raise self._normalize_build_exception(exc) from exc
@@ -123,6 +129,8 @@ class E2BPreparedRuntimeBuilder:
         dockerfile_path: str | None,
         prepared_ref: str,
         managed_tool_runtimes: tuple[str, ...],
+        cpu_count: int | None,
+        memory_mb: int | None,
     ) -> Any:
         if self._build_template_from_archive_fn is not None and (
             _MANAGED_TYPESCRIPT_RUNTIME not in managed_tool_runtimes
@@ -133,6 +141,8 @@ class E2BPreparedRuntimeBuilder:
                 source_archive_bytes,
                 dockerfile_path,
                 prepared_ref,
+                cpu_count,
+                memory_mb,
             )
 
         with TemporaryDirectory(prefix="agent-host-manifest-template-") as temp_dir:
@@ -147,10 +157,12 @@ class E2BPreparedRuntimeBuilder:
                     bundle_root=bundle_root,
                     managed_tool_runtimes=managed_tool_runtimes,
                 )
-                return await AsyncTemplate.build(
+                return await _build_with_resources(
                     template,
                     alias=prepared_ref,
                     api_key=api_key,
+                    cpu_count=cpu_count,
+                    memory_mb=memory_mb,
                 )
 
             effective_dockerfile_path = dockerfile_path
@@ -169,16 +181,20 @@ class E2BPreparedRuntimeBuilder:
                         rebuilt_archive.archive_path.read_bytes(),
                         effective_dockerfile_path,
                         prepared_ref,
+                        cpu_count,
+                        memory_mb,
                     )
 
             dockerfile = bundle_root / effective_dockerfile_path
             template = AsyncTemplate(file_context_path=bundle_root).from_dockerfile(
                 str(dockerfile)
             )
-            return await AsyncTemplate.build(
+            return await _build_with_resources(
                 template,
                 alias=prepared_ref,
                 api_key=api_key,
+                cpu_count=cpu_count,
+                memory_mb=memory_mb,
             )
 
     def _lookup_template_id(
@@ -355,3 +371,45 @@ def _extract_template_id(metadata_json: dict[str, Any] | None) -> str | None:
     if not isinstance(raw_template_id, str) or not raw_template_id.strip():
         return None
     return raw_template_id
+
+
+async def _build_with_resources(
+    template: Any,
+    *,
+    alias: str,
+    api_key: str,
+    cpu_count: int | None,
+    memory_mb: int | None,
+) -> Any:
+    """Invoke AsyncTemplate.build, forwarding only the resource knobs that are set.
+
+    The E2B SDK defaults (2 cpu / 1024 mb) should stand when the manifest leaves
+    resources unset, so avoid passing None through.
+    """
+    if cpu_count is not None and memory_mb is not None:
+        return await AsyncTemplate.build(
+            template,
+            alias=alias,
+            api_key=api_key,
+            cpu_count=cpu_count,
+            memory_mb=memory_mb,
+        )
+    if cpu_count is not None:
+        return await AsyncTemplate.build(
+            template,
+            alias=alias,
+            api_key=api_key,
+            cpu_count=cpu_count,
+        )
+    if memory_mb is not None:
+        return await AsyncTemplate.build(
+            template,
+            alias=alias,
+            api_key=api_key,
+            memory_mb=memory_mb,
+        )
+    return await AsyncTemplate.build(
+        template,
+        alias=alias,
+        api_key=api_key,
+    )

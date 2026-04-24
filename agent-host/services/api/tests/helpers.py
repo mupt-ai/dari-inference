@@ -108,8 +108,6 @@ def build_archive_bytes(
         f"harness: {harness}",
         "instructions:",
         "  system: prompts/system.md",
-        "runtime:",
-        "  dockerfile: Dockerfile",
     ]
     if sandbox:
         manifest_lines.extend(
@@ -117,8 +115,17 @@ def build_archive_bytes(
                 "sandbox:",
                 f"  provider: {sandbox['provider']}",
                 f"  provider_api_key_secret: {sandbox['provider_api_key_secret']}",
+                "  dockerfile: Dockerfile",
             ]
         )
+        if env:
+            manifest_lines.append("  env:")
+            for key, value in env.items():
+                manifest_lines.append(f"    {key}: {value}")
+        if secrets:
+            manifest_lines.append("  secrets:")
+            for name in secrets:
+                manifest_lines.append(f"    - {name}")
     if llm:
         manifest_lines.extend(
             [
@@ -139,14 +146,6 @@ def build_archive_bytes(
             "    path: skills/review",
         ]
     )
-    if env:
-        manifest_lines.append("env:")
-        for key, value in env.items():
-            manifest_lines.append(f"  {key}: {value}")
-    if secrets:
-        manifest_lines.append("secrets:")
-        for name in secrets:
-            manifest_lines.append(f"  - {name}")
     with tarfile.open(
         fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
     ) as archive:
@@ -201,7 +200,6 @@ def build_manifest_payload(**overrides: Any) -> dict[str, object]:
         "name": "support-agent",
         "harness": "pi",
         "instructions": {"system": "prompts/system.md"},
-        "runtime": {"dockerfile": "Dockerfile"},
         "llm": None,
         "built_in_tools": [],
         "custom_tools": [
@@ -228,6 +226,11 @@ def build_manifest_payload(**overrides: Any) -> dict[str, object]:
     payload.update(overrides)
     if payload.get("llm") is None:
         payload.pop("llm", None)
+    sandbox_block = payload.get("sandbox")
+    if isinstance(sandbox_block, dict) and "dockerfile" not in sandbox_block:
+        sandbox_block = dict(sandbox_block)
+        sandbox_block["dockerfile"] = "Dockerfile"
+        payload["sandbox"] = sandbox_block
     return payload
 
 

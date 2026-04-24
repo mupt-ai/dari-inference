@@ -178,12 +178,12 @@ async def _seed_session_context(
                 "name": "support-agent",
                 "harness": "pi",
                 "instructions": {"system": "prompts/system.md"},
-                "runtime": {"dockerfile": "Dockerfile"},
                 "built_in_tools": [],
                 "custom_tools": [],
                 "sandbox": {
                     "provider": "e2b",
                     "provider_api_key_secret": "E2B_API_KEY",
+                    "dockerfile": "Dockerfile",
                 },
             },
             source_bundle_key="bundles/agent.tar.gz",
@@ -280,7 +280,9 @@ def _build_bundle_archive_with_skills() -> bytes:
                         "harness: pi",
                         "instructions:",
                         "  system: prompts/system.md",
-                        "runtime:",
+                        "sandbox:",
+                        "  provider: e2b",
+                        "  provider_api_key_secret: E2B_API_KEY",
                         "  dockerfile: Dockerfile",
                         "skills:",
                         "  - name: review",
@@ -328,7 +330,9 @@ def _build_bundle_archive_with_custom_tool() -> bytes:
                         "harness: pi",
                         "instructions:",
                         "  system: prompts/system.md",
-                        "runtime:",
+                        "sandbox:",
+                        "  provider: e2b",
+                        "  provider_api_key_secret: E2B_API_KEY",
                         "  dockerfile: Dockerfile",
                         "tools:",
                         "  - name: repo_search",
@@ -428,7 +432,6 @@ async def test_prepare_session_execution_includes_llm_config_json(
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
-            "runtime": {"dockerfile": "Dockerfile"},
             "llm": {
                 "model": "gpt-4.1-mini",
                 "base_url": "https://openai-compatible.example/v1",
@@ -439,6 +442,7 @@ async def test_prepare_session_execution_includes_llm_config_json(
             "sandbox": {
                 "provider": "e2b",
                 "provider_api_key_secret": "E2B_API_KEY",
+                "dockerfile": "Dockerfile",
             },
         }
         await session.commit()
@@ -474,12 +478,12 @@ async def test_prepare_session_execution_builds_managed_skills_payload(
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
-            "runtime": {"dockerfile": "Dockerfile"},
             "built_in_tools": [],
             "custom_tools": [],
             "sandbox": {
                 "provider": "e2b",
                 "provider_api_key_secret": "E2B_API_KEY",
+                "dockerfile": "Dockerfile",
             },
             "skills": [
                 {
@@ -550,11 +554,11 @@ async def test_prepare_session_execution_builds_managed_custom_tool_payload(
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
-            "runtime": {"dockerfile": "Dockerfile"},
             "built_in_tools": [],
             "sandbox": {
                 "provider": "e2b",
                 "provider_api_key_secret": "E2B_API_KEY",
+                "dockerfile": "Dockerfile",
             },
             "custom_tools": [
                 {

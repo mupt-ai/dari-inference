@@ -76,7 +76,6 @@ def _build_version(*, execution_mode: str) -> Version:
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
-            "runtime": {"dockerfile": "Dockerfile"},
             "built_in_tools": [],
             "custom_tools": [
                 {
@@ -93,6 +92,7 @@ def _build_version(*, execution_mode: str) -> Version:
             "sandbox": {
                 "provider": "e2b",
                 "provider_api_key_secret": "E2B_API_KEY",
+                "dockerfile": "Dockerfile",
             },
         },
         source_bundle_key="bundles/agent.tar.gz",
@@ -113,7 +113,7 @@ async def _write_source_bundle(
         _add_bundle_file(
             bundle,
             "dari.yml",
-            "name: support-agent\nharness: pi\ninstructions:\n  system: prompts/system.md\nruntime:\n  dockerfile: Dockerfile\n",
+            "name: support-agent\nharness: pi\ninstructions:\n  system: prompts/system.md\nsandbox:\n  provider: e2b\n  provider_api_key_secret: E2B_API_KEY\n  dockerfile: Dockerfile\n",
         )
         _add_bundle_file(bundle, "Dockerfile", "FROM python:3.12-bookworm\n")
         _add_bundle_file(
