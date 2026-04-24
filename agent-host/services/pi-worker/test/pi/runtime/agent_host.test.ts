@@ -22,20 +22,19 @@ test("buildBootstrapEnvironmentInput defaults to openai gpt-5.4 and the builtin 
 	assert.equal((input.model as { id: string }).id, "gpt-5.4");
 	assert.deepEqual(input.builtinTools, ["read", "bash", "edit", "write"]);
 	assert.equal(input.systemPrompt.startsWith("You are an expert AI agent"), true);
+	assert.equal(input.appendSystemPrompt, undefined);
 	assert.deepEqual(input.skills, []);
 	assert.deepEqual(input.customTools, []);
 	assert.deepEqual(input.agentsFiles, []);
-	assert.deepEqual(input.promptTemplates, []);
 });
 
-test("buildBootstrapEnvironmentInput honours the manifest-declared builtin tools and system prompt", () => {
+test("buildBootstrapEnvironmentInput lists the manifest-declared builtin tools in the base prompt", () => {
 	const input = buildBootstrapEnvironmentInput(
 		baseRequest({
 			version_runtime_metadata_json: {
 				agent_host: {
 					execution_backend: "sandbox",
 					managed_resources: {
-						system_prompt: "Manifest-declared prompt.",
 						tool_profile: { builtin_tools: ["grep", "ls"] },
 					},
 				},
@@ -44,7 +43,46 @@ test("buildBootstrapEnvironmentInput honours the manifest-declared builtin tools
 	);
 
 	assert.deepEqual(input.builtinTools, ["grep", "ls"]);
-	assert.equal(input.systemPrompt.endsWith("Manifest-declared prompt."), true);
+	assert.match(input.systemPrompt, /Available tools:/);
+	assert.match(input.systemPrompt, /- grep: /);
+	assert.match(input.systemPrompt, /- ls: /);
+	assert.doesNotMatch(input.systemPrompt, /- bash: /);
+});
+
+test("buildBootstrapEnvironmentInput appends the manifest system prompt via appendSystemPrompt", () => {
+	const input = buildBootstrapEnvironmentInput(
+		baseRequest({
+			version_runtime_metadata_json: {
+				agent_host: {
+					managed_resources: {
+						system_prompt: "Manifest-declared prompt.",
+					},
+				},
+			},
+		}),
+	);
+
+	assert.equal(input.systemPrompt.startsWith("You are an expert AI agent"), true);
+	assert.doesNotMatch(input.systemPrompt, /Manifest-declared prompt\./);
+	assert.deepEqual(input.appendSystemPrompt, ["Manifest-declared prompt."]);
+});
+
+test("buildBootstrapEnvironmentInput surfaces AGENTS.md from managed resources", () => {
+	const input = buildBootstrapEnvironmentInput(
+		baseRequest({
+			version_runtime_metadata_json: {
+				agent_host: {
+					managed_resources: {
+						agents_md: "# Conventions\nBe kind.\n",
+					},
+				},
+			},
+		}),
+	);
+
+	assert.deepEqual(input.agentsFiles, [
+		{ path: "AGENTS.md", content: "# Conventions\nBe kind.\n" },
+	]);
 });
 
 test("buildBootstrapEnvironmentInput maps managed custom tools to pi snapshot shape", () => {
@@ -101,32 +139,5 @@ test("buildBootstrapEnvironmentInput passes managed skills through verbatim", ()
 			content: "Use checklist.md before you summarize.",
 			disableModelInvocation: true,
 		},
-	]);
-});
-
-test("buildBootstrapEnvironmentInput splits managed-resource files into agents files and prompt templates", () => {
-	const input = buildBootstrapEnvironmentInput(
-		baseRequest({
-			version_runtime_metadata_json: {
-				agent_host: {
-					managed_resources: {
-						files: [
-							{ path: "AGENTS.md", content: "agents content" },
-							{ path: "prompts/review.md", content: "review template" },
-							{ path: "prompts/plan.txt", content: "plan template" },
-							{ path: "other.md", content: "ignored" },
-						],
-					},
-				},
-			},
-		}),
-	);
-
-	assert.deepEqual(input.agentsFiles, [
-		{ path: "AGENTS.md", content: "agents content" },
-	]);
-	assert.deepEqual(input.promptTemplates, [
-		{ name: "review", content: "review template" },
-		{ name: "plan", content: "plan template" },
 	]);
 });

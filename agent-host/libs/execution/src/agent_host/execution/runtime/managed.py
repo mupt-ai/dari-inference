@@ -4,21 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import Any, Literal
 
 DEFAULT_MANAGED_BUILTIN_TOOLS = ("read", "bash", "edit", "write")
 SUPPORTED_MANAGED_BUILTIN_TOOLS = frozenset(
     {"read", "bash", "edit", "write", "grep", "find", "ls"}
 )
-
-
-@dataclass(frozen=True, slots=True)
-class ManagedResourceFile:
-    """One immutable managed runtime file materialized into the sandbox."""
-
-    relative_path: str
-    content: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,9 +24,9 @@ class ManagedRuntimeConfig:
     """Agent Host-owned runtime config consumed by the managed Pi harness."""
 
     execution_backend: Literal["sandbox", "worker"] = "sandbox"
-    resource_files: tuple[ManagedResourceFile, ...] = ()
     tool_profile: ManagedToolProfile = ManagedToolProfile()
     system_prompt: str | None = None
+    agents_md: str | None = None
 
 
 def parse_managed_runtime_config(
@@ -62,14 +53,16 @@ def parse_managed_runtime_config(
             "runtime_metadata.agent_host.managed_resources must be an object."
         )
 
-    resource_files = _parse_resource_files(raw_resources.get("files"))
     tool_profile = _parse_tool_profile(raw_resources.get("tool_profile"))
-    system_prompt = _parse_system_prompt(raw_resources.get("system_prompt"))
+    system_prompt = _parse_managed_string(
+        raw_resources.get("system_prompt"), key="system_prompt"
+    )
+    agents_md = _parse_managed_string(raw_resources.get("agents_md"), key="agents_md")
     return ManagedRuntimeConfig(
         execution_backend=execution_backend,
-        resource_files=resource_files,
         tool_profile=tool_profile,
         system_prompt=system_prompt,
+        agents_md=agents_md,
     )
 
 
@@ -85,59 +78,21 @@ def build_managed_runtime_manifest(
     }
     if config.system_prompt is not None:
         manifest["systemPrompt"] = config.system_prompt
+    if config.agents_md is not None:
+        manifest["agentsMd"] = config.agents_md
     return manifest
 
 
 def _parse_execution_backend(value: object) -> Literal["sandbox", "worker"]:
     if value is None:
         return "sandbox"
-    if value in {"sandbox", "worker"}:
-        return value
+    if value == "sandbox":
+        return "sandbox"
+    if value == "worker":
+        return "worker"
     raise RuntimeError(
         "runtime_metadata.agent_host.execution_backend must be 'sandbox' or 'worker'."
     )
-
-
-def _parse_resource_files(value: object) -> tuple[ManagedResourceFile, ...]:
-    if value is None:
-        return ()
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
-        raise RuntimeError(
-            "runtime_metadata.agent_host.managed_resources.files must be a list."
-        )
-
-    parsed: list[ManagedResourceFile] = []
-    seen_paths: set[str] = set()
-    for item in value:
-        if not isinstance(item, Mapping):
-            raise RuntimeError(
-                "runtime_metadata.agent_host.managed_resources.files entries must be objects."
-            )
-        raw_path = item.get("path")
-        raw_content = item.get("content")
-        if not isinstance(raw_path, str) or not raw_path.strip():
-            raise RuntimeError(
-                "runtime_metadata.agent_host.managed_resources.files entries must have a non-empty string path."
-            )
-        if not isinstance(raw_content, str):
-            raise RuntimeError(
-                "runtime_metadata.agent_host.managed_resources.files entries must have string content."
-            )
-
-        relative_path = _normalize_relative_path(raw_path)
-        if relative_path in seen_paths:
-            raise RuntimeError(
-                "runtime_metadata.agent_host.managed_resources.files declares a duplicate path: "
-                f"{relative_path!r}."
-            )
-        seen_paths.add(relative_path)
-        parsed.append(
-            ManagedResourceFile(
-                relative_path=relative_path,
-                content=raw_content,
-            )
-        )
-    return tuple(parsed)
 
 
 def _parse_tool_profile(value: object) -> ManagedToolProfile:
@@ -187,29 +142,11 @@ def _parse_tool_profile(value: object) -> ManagedToolProfile:
     return ManagedToolProfile(builtin_tools=tuple(parsed_tools))
 
 
-def _parse_system_prompt(value: object) -> str | None:
+def _parse_managed_string(value: object, *, key: str) -> str | None:
     if value is None:
         return None
     if not isinstance(value, str):
         raise RuntimeError(
-            "runtime_metadata.agent_host.managed_resources.system_prompt must be a string."
+            f"runtime_metadata.agent_host.managed_resources.{key} must be a string."
         )
     return value
-
-
-def _normalize_relative_path(raw_path: str) -> str:
-    candidate = PurePosixPath(raw_path.strip())
-    if candidate.is_absolute():
-        raise RuntimeError(
-            "runtime_metadata.agent_host.managed_resources.files paths must be relative."
-        )
-    parts = candidate.parts
-    if not parts:
-        raise RuntimeError(
-            "runtime_metadata.agent_host.managed_resources.files paths must not be empty."
-        )
-    if any(part in {"", ".", ".."} for part in parts):
-        raise RuntimeError(
-            "runtime_metadata.agent_host.managed_resources.files paths must not contain '.' or '..' segments."
-        )
-    return str(candidate)
