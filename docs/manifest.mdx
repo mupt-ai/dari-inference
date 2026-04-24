@@ -64,7 +64,7 @@ sandbox:
 | --- | --- | --- |
 | `provider` | yes | Only `e2b` is accepted today. |
 | `provider_api_key_secret` | yes | Name of a stored org credential holding your E2B API key. Must match `^[A-Z_][A-Z0-9_]*$`. Never put the raw key here. |
-| `dockerfile` | no | Custom container build. Must be the literal string `Dockerfile`, and a file named `Dockerfile` must exist at the repo root. Omit to run on the default E2B base image (`e2bdev/base:latest`) with your bundle copied to `/bundle`. |
+| `dockerfile` | no | Repo-relative path to a Dockerfile inside the bundle. Defaults to the standard `Dockerfile` at the repo root, but any in-bundle path is accepted (e.g. `docker/Dockerfile.prod`). Must resolve to a real file; `..` and absolute paths are rejected. Omit to run on the default E2B base image (`e2bdev/base:latest`) with your bundle copied to `/bundle`. |
 | `env` | no | Non-secret environment variables. Keys must match `^[A-Z_][A-Z0-9_]*$`; values are strings. Never put secret values here. |
 | `secrets` | no | Names of stored credentials to inject at runtime. Each name must match `^[A-Z_][A-Z0-9_]*$` and resolve to a stored org credential. |
 | `resources` | no | Per-sandbox resource limits. See below. |
@@ -328,7 +328,7 @@ description: Walk a support ticket through initial triage and tagging.
 - Listing `llm.api_key_secret` or `sandbox.provider_api_key_secret` under `sandbox.secrets`.
 - Using an invented built-in name. Supported names: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`.
 - Omitting `sandbox`. It is required, not optional.
-- Setting `sandbox.dockerfile` to anything other than `Dockerfile`.
+- Pointing `sandbox.dockerfile` at a path that doesn't exist in the bundle, or one that escapes the bundle root (`..`, absolute paths).
 - Declaring top-level `runtime:`, `env:`, or `secrets:`. All three now live under the `sandbox` block.
 - A `handler` or schema path that escapes its `tools/<name>/` directory.
 - A skill whose frontmatter `name` differs from the directory name.

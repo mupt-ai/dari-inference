@@ -48,7 +48,6 @@ SANDBOX_FIELDS = {
 }
 SANDBOX_RESOURCES_FIELDS = {"cpu", "memory_mb"}
 LLM_FIELDS = {"model", "base_url", "api_key_secret"}
-_REQUIRED_DOCKERFILE_NAME = "Dockerfile"
 ROOT_TOOL_FIELDS = {"name", "path", "kind"}
 ROOT_SKILL_FIELDS = {"name", "path"}
 TOOL_FIELDS = {
@@ -385,18 +384,20 @@ def _parse_sandbox_dockerfile(
 ) -> str | None:
     if value is None:
         return None
-    dockerfile = _coerce_non_empty_string(value, "sandbox.dockerfile", issues)
-    if not dockerfile:
+    raw = _coerce_non_empty_string(value, "sandbox.dockerfile", issues)
+    if not raw:
         return None
-    if dockerfile != _REQUIRED_DOCKERFILE_NAME:
+    dockerfile_path = _normalize_relative_path(
+        raw, label="sandbox.dockerfile", issues=issues
+    )
+    if dockerfile_path is None:
+        return None
+    if not (repo_root / dockerfile_path).is_file():
         issues.append(
-            f"sandbox.dockerfile: expected exactly {_REQUIRED_DOCKERFILE_NAME!r}"
+            f"sandbox.dockerfile: file {dockerfile_path!r} does not exist in the bundle"
         )
         return None
-    if not (repo_root / _REQUIRED_DOCKERFILE_NAME).is_file():
-        issues.append("sandbox.dockerfile: file does not exist at repo root")
-        return None
-    return _REQUIRED_DOCKERFILE_NAME
+    return dockerfile_path
 
 
 def _parse_sandbox_resources(

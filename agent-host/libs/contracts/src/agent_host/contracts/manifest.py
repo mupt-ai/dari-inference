@@ -60,7 +60,6 @@ SKILL_FIELDS = {
 EXECUTION_MODES = ("client", "main")
 BUILT_IN_EXECUTION_MODES = ("main",)
 OPENAI_API_KEY_ENV_NAME = "OPENAI_API_KEY"
-_REQUIRED_DOCKERFILE_NAME = "Dockerfile"
 
 
 @dataclass(frozen=True, slots=True)
@@ -652,12 +651,8 @@ def _optional_bool(value: object, *, label: str) -> bool | None:
 def _parse_sandbox_dockerfile(value: object) -> str | None:
     if value is None:
         return None
-    dockerfile = _require_non_empty_string(value, label="sandbox.dockerfile")
-    if dockerfile != _REQUIRED_DOCKERFILE_NAME:
-        raise ValueError(
-            f"Manifest sandbox.dockerfile must be exactly {_REQUIRED_DOCKERFILE_NAME!r}."
-        )
-    return dockerfile
+    raw = _require_non_empty_string(value, label="sandbox.dockerfile")
+    return _normalize_relative_path(raw, label="sandbox.dockerfile")
 
 
 def _parse_sandbox_env(value: object) -> dict[str, str]:

@@ -125,6 +125,147 @@ def test_load_bundle_from_directory_accepts_sandbox_resources(
     assert manifest.sandbox.resources.memory_mb == 8192
 
 
+def test_load_bundle_from_directory_accepts_non_default_dockerfile_path(
+    tmp_path: Path,
+) -> None:
+    _write_bundle(
+        tmp_path,
+        manifest_text=(
+            "\n".join(
+                [
+                    "name: support-agent",
+                    "harness: pi",
+                    "instructions:",
+                    "  system: prompts/system.md",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
+                    "  dockerfile: docker/Dockerfile.prod",
+                    "skills:",
+                    "  - name: review",
+                    "    path: skills/review",
+                ]
+            )
+            + "\n"
+        ),
+        skill_text=(
+            "\n".join(
+                [
+                    "---",
+                    "name: review",
+                    "description: Review code changes.",
+                    "---",
+                    "",
+                    "Review.",
+                ]
+            )
+            + "\n"
+        ),
+        include_dockerfile=False,
+    )
+    (tmp_path / "docker").mkdir()
+    (tmp_path / "docker" / "Dockerfile.prod").write_text(
+        "FROM node:20-bookworm\n", encoding="utf-8"
+    )
+
+    manifest = load_bundle_from_directory(tmp_path)
+
+    assert manifest.sandbox is not None
+    assert manifest.sandbox.dockerfile == "docker/Dockerfile.prod"
+
+
+def test_load_bundle_from_directory_rejects_dockerfile_path_outside_bundle(
+    tmp_path: Path,
+) -> None:
+    _write_bundle(
+        tmp_path,
+        manifest_text=(
+            "\n".join(
+                [
+                    "name: support-agent",
+                    "harness: pi",
+                    "instructions:",
+                    "  system: prompts/system.md",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
+                    "  dockerfile: ../outside/Dockerfile",
+                    "skills:",
+                    "  - name: review",
+                    "    path: skills/review",
+                ]
+            )
+            + "\n"
+        ),
+        skill_text=(
+            "\n".join(
+                [
+                    "---",
+                    "name: review",
+                    "description: Review code changes.",
+                    "---",
+                    "",
+                    "Review.",
+                ]
+            )
+            + "\n"
+        ),
+        include_dockerfile=False,
+    )
+
+    with pytest.raises(
+        ManifestValidationError,
+        match="sandbox.dockerfile",
+    ):
+        load_bundle_from_directory(tmp_path)
+
+
+def test_load_bundle_from_directory_rejects_missing_dockerfile_file(
+    tmp_path: Path,
+) -> None:
+    _write_bundle(
+        tmp_path,
+        manifest_text=(
+            "\n".join(
+                [
+                    "name: support-agent",
+                    "harness: pi",
+                    "instructions:",
+                    "  system: prompts/system.md",
+                    "sandbox:",
+                    "  provider: e2b",
+                    "  provider_api_key_secret: E2B_API_KEY",
+                    "  dockerfile: missing/Dockerfile",
+                    "skills:",
+                    "  - name: review",
+                    "    path: skills/review",
+                ]
+            )
+            + "\n"
+        ),
+        skill_text=(
+            "\n".join(
+                [
+                    "---",
+                    "name: review",
+                    "description: Review code changes.",
+                    "---",
+                    "",
+                    "Review.",
+                ]
+            )
+            + "\n"
+        ),
+        include_dockerfile=False,
+    )
+
+    with pytest.raises(
+        ManifestValidationError,
+        match="does not exist in the bundle",
+    ):
+        load_bundle_from_directory(tmp_path)
+
+
 def test_load_bundle_from_directory_rejects_top_level_runtime(
     tmp_path: Path,
 ) -> None:

@@ -309,6 +309,68 @@ def test_agent_manifest_rejects_sandbox_provider_secret_in_sandbox_secrets() -> 
         )
 
 
+def test_agent_manifest_accepts_non_default_sandbox_dockerfile_path() -> None:
+    manifest = AgentManifest.from_mapping(
+        {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "built_in_tools": [],
+            "custom_tools": [],
+            "sandbox": {
+                "provider": "e2b",
+                "provider_api_key_secret": "E2B_API_KEY",
+                "dockerfile": "docker/Dockerfile.prod",
+            },
+        }
+    )
+
+    assert manifest.sandbox is not None
+    assert manifest.sandbox.dockerfile == "docker/Dockerfile.prod"
+
+
+def test_agent_manifest_rejects_sandbox_dockerfile_escaping_bundle() -> None:
+    with pytest.raises(
+        ValueError,
+        match="sandbox.dockerfile must not contain",
+    ):
+        AgentManifest.from_mapping(
+            {
+                "name": "support-agent",
+                "harness": "pi",
+                "instructions": {"system": "prompts/system.md"},
+                "built_in_tools": [],
+                "custom_tools": [],
+                "sandbox": {
+                    "provider": "e2b",
+                    "provider_api_key_secret": "E2B_API_KEY",
+                    "dockerfile": "../outside/Dockerfile",
+                },
+            }
+        )
+
+
+def test_agent_manifest_rejects_absolute_sandbox_dockerfile_path() -> None:
+    with pytest.raises(
+        ValueError,
+        match="sandbox.dockerfile must be a relative path",
+    ):
+        AgentManifest.from_mapping(
+            {
+                "name": "support-agent",
+                "harness": "pi",
+                "instructions": {"system": "prompts/system.md"},
+                "built_in_tools": [],
+                "custom_tools": [],
+                "sandbox": {
+                    "provider": "e2b",
+                    "provider_api_key_secret": "E2B_API_KEY",
+                    "dockerfile": "/etc/Dockerfile",
+                },
+            }
+        )
+
+
 def test_agent_manifest_rejects_sandbox_env_secret_overlap() -> None:
     with pytest.raises(
         ValueError,
