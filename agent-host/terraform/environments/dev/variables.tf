@@ -82,6 +82,12 @@ variable "api_hostname" {
   default     = "dev-api.dari.dev"
 }
 
+variable "web_hostname" {
+  description = "Public hostname for the dev web frontend load balancer. Set to null to skip provisioning the load balancer + managed SSL cert."
+  type        = string
+  default     = "dev-app.dari.dev"
+}
+
 variable "temporal_cloud_enabled" {
   description = "Whether to manage the dev Temporal Cloud namespace."
   type        = bool

@@ -24,6 +24,9 @@ module "agent_host_stack" {
   source = "../../modules/agent_host_stack"
 
   api_hostname                       = var.api_hostname
+  web_hostname                       = var.web_hostname
+  web_backend_bucket_id              = module.web_frontend.backend_bucket_id
+  web_ssl_certificate_id             = module.web_frontend.ssl_certificate_id
   db_migration_image                 = var.db_migration_image
   cloud_run_image                    = var.cloud_run_image
   cloud_run_max_instances            = var.cloud_run_max_instances
@@ -81,4 +84,13 @@ module "temporal_cloud_namespace" {
   namespace_name           = coalesce(var.temporal_namespace_name, var.project_id)
   regions                  = var.temporal_namespace_regions
   retention_days           = var.temporal_namespace_retention_days
+}
+
+module "web_frontend" {
+  source = "../../modules/web_frontend_stack"
+
+  project_id   = var.project_id
+  region       = var.region
+  environment  = var.environment
+  web_hostname = var.web_hostname
 }

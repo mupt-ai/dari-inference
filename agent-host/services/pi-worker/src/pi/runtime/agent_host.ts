@@ -1,18 +1,26 @@
-import { getModel } from "@mariozechner/pi-ai";
+import { allToolDefinitions, getModel } from "@mupt-ai/pi-coding-agent";
 
-import {
-	buildAgentHostSystemPrompt,
-	buildManagedRuntimeConfigPayload,
-} from "./managed_config.ts";
-import type { InitializeRequest, RuntimeMetadata } from "../schemas.ts";
+import { buildManagedRuntimeConfigPayload } from "./managed_config.ts";
+import type { InitializeRequest } from "../schemas.ts";
 
 const DEFAULT_MODEL_PROVIDER = "openai";
 const DEFAULT_MODEL_ID = "gpt-5.4";
 
 const AGENT_HOST_MANAGED_CWD = "/workspace";
 
+const AGENT_HOST_INTRO =
+	"You are an expert AI agent running inside Agent Host, a managed agent runtime. " +
+	"You help the user by reading files, running commands, editing code, and writing new files.";
+
+const BASE_GUIDELINES: readonly string[] = [
+	"Treat managed resource files as immutable version-owned inputs and use the workspace for mutable task state.",
+	"Be concise in your responses.",
+	"Show file paths clearly when working with files.",
+];
+
 export interface BootstrapEnvironmentInput {
 	systemPrompt: string;
+	appendSystemPrompt?: string[];
 	builtinTools: string[];
 	customTools: Array<{
 		name: string;
@@ -29,7 +37,6 @@ export interface BootstrapEnvironmentInput {
 		disableModelInvocation?: boolean;
 	}>;
 	agentsFiles: Array<{ path: string; content: string }>;
-	promptTemplates: Array<{ name: string; content: string; description?: string }>;
 	cwd: string;
 	model?: unknown;
 }
@@ -37,8 +44,9 @@ export interface BootstrapEnvironmentInput {
 export function buildBootstrapEnvironmentInput(
 	request: InitializeRequest,
 ): BootstrapEnvironmentInput {
-	const runtimeMetadata = request.version_runtime_metadata_json ?? null;
-	const configPayload = buildManagedRuntimeConfigPayload(runtimeMetadata);
+	const configPayload = buildManagedRuntimeConfigPayload(
+		request.version_runtime_metadata_json ?? null,
+	);
 	const defaultModel = getModel(DEFAULT_MODEL_PROVIDER, DEFAULT_MODEL_ID);
 	if (!defaultModel) {
 		throw new Error(
@@ -46,8 +54,16 @@ export function buildBootstrapEnvironmentInput(
 		);
 	}
 
+	const manifestPrompt = configPayload.systemPrompt?.trim();
+
 	return {
-		systemPrompt: buildAgentHostSystemPrompt(configPayload.systemPrompt),
+		systemPrompt: buildAgentHostBaseSystemPrompt(
+			configPayload.toolProfile.builtinTools,
+		),
+		appendSystemPrompt:
+			manifestPrompt && manifestPrompt.length > 0
+				? [manifestPrompt]
+				: undefined,
 		builtinTools: configPayload.toolProfile.builtinTools,
 		customTools: (request.managed_custom_tools ?? []).map((tool) => ({
 			name: tool.name,
@@ -63,45 +79,70 @@ export function buildBootstrapEnvironmentInput(
 			content: skill.content,
 			disableModelInvocation: skill.disable_model_invocation ?? false,
 		})),
-		agentsFiles: extractAgentsFiles(runtimeMetadata),
-		promptTemplates: extractPromptTemplates(runtimeMetadata),
+		agentsFiles: configPayload.agentsMd
+			? [{ path: "AGENTS.md", content: configPayload.agentsMd }]
+			: [],
 		cwd: AGENT_HOST_MANAGED_CWD,
 		model: defaultModel,
 	};
 }
 
-function extractAgentsFiles(
-	runtimeMetadata: RuntimeMetadata | null,
-): Array<{ path: string; content: string }> {
-	const files = runtimeMetadata?.agent_host?.managed_resources?.files ?? [];
-	const agentsFiles: Array<{ path: string; content: string }> = [];
-	for (const file of files) {
-		const path = (file.path ?? "").trim();
-		if (path === "AGENTS.md") {
-			agentsFiles.push({ path, content: file.content ?? "" });
+/**
+ * Mirrors pi's native `buildSystemPrompt` shape (intro + Available tools +
+ * Guidelines) using pi's exported tool prompt snippets, without referencing
+ * pi-the-harness docs. Custom tools and skills are appended by pi downstream
+ * when it assembles the final prompt.
+ */
+function buildAgentHostBaseSystemPrompt(builtinTools: string[]): string {
+	const toolLines: string[] = [];
+	for (const name of builtinTools) {
+		const snippet = getBuiltinToolSnippet(name);
+		if (snippet) {
+			toolLines.push(`- ${name}: ${snippet}`);
 		}
 	}
-	return agentsFiles;
+	const toolsList = toolLines.length > 0 ? toolLines.join("\n") : "(none)";
+
+	const guidelines = buildToolAwareGuidelines(builtinTools);
+
+	return `${AGENT_HOST_INTRO}
+
+Available tools:
+${toolsList}
+
+In addition to the tools above, you may have access to other custom tools depending on the project.
+
+Guidelines:
+${guidelines.map((g) => `- ${g}`).join("\n")}`;
 }
 
-function extractPromptTemplates(
-	runtimeMetadata: RuntimeMetadata | null,
-): Array<{ name: string; content: string; description?: string }> {
-	const files = runtimeMetadata?.agent_host?.managed_resources?.files ?? [];
-	const templates: Array<{ name: string; content: string }> = [];
+function getBuiltinToolSnippet(name: string): string | undefined {
+	const definition = (
+		allToolDefinitions as Record<string, { promptSnippet?: string } | undefined>
+	)[name];
+	return definition?.promptSnippet;
+}
+
+function buildToolAwareGuidelines(tools: string[]): string[] {
+	const guidelines: string[] = [];
 	const seen = new Set<string>();
-	for (const file of files) {
-		const path = (file.path ?? "").trim();
-		if (!path.startsWith("prompts/")) {
-			continue;
+	const add = (line: string) => {
+		if (!seen.has(line)) {
+			seen.add(line);
+			guidelines.push(line);
 		}
-		const base = path.slice("prompts/".length);
-		const name = base.replace(/\.[^./]+$/, "");
-		if (!name || seen.has(name)) {
-			continue;
-		}
-		seen.add(name);
-		templates.push({ name, content: file.content ?? "" });
+	};
+
+	const has = (name: string) => tools.includes(name);
+	if (has("bash") && !has("grep") && !has("find") && !has("ls")) {
+		add("Use bash for file operations like ls, rg, find.");
+	} else if (has("bash") && (has("grep") || has("find") || has("ls"))) {
+		add(
+			"Prefer grep/find/ls tools over bash for file exploration (faster, respects .gitignore).",
+		);
 	}
-	return templates;
+	for (const line of BASE_GUIDELINES) {
+		add(line);
+	}
+	return guidelines;
 }

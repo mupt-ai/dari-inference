@@ -26,6 +26,7 @@ from agent_host.application import (
 )
 from agent_host.application.publishing import (
     PUBLISH_LEASE_DURATION,
+    _merge_manifest_agents_md,
     _merge_manifest_tool_profile,
 )
 from agent_host.contracts import (
@@ -1058,6 +1059,30 @@ def test_merge_tool_profile_rejects_unknown_name() -> None:
     assert "bash" in message and "read" in message
 
 
+def test_merge_agents_md_writes_into_managed_resources() -> None:
+    merged = _merge_manifest_agents_md(None, agents_md="# Conventions\n")
+
+    assert merged["agent_host"]["managed_resources"]["agents_md"] == ("# Conventions\n")
+
+
+def test_merge_agents_md_preserves_existing_managed_resources() -> None:
+    existing = {
+        "agent_host": {
+            "managed_resources": {
+                "system_prompt": "hi",
+                "tool_profile": {"builtin_tools": ["read"]},
+            }
+        }
+    }
+
+    merged = _merge_manifest_agents_md(existing, agents_md="# Conventions\n")
+
+    managed = merged["agent_host"]["managed_resources"]
+    assert managed["system_prompt"] == "hi"
+    assert managed["tool_profile"] == {"builtin_tools": ["read"]}
+    assert managed["agents_md"] == "# Conventions\n"
+
+
 def test_merge_tool_profile_preserves_existing_metadata() -> None:
     manifest = _manifest_with_built_in_tools(
         [{"name": "grep", "execution_mode": "main"}]
@@ -1066,7 +1091,7 @@ def test_merge_tool_profile_preserves_existing_metadata() -> None:
         "agent_host": {
             "managed_resources": {
                 "system_prompt": "hi",
-                "files": [{"path": "notes.md", "content": "existing"}],
+                "agents_md": "# Conventions\n",
             },
             "other": {"untouched": True},
         }
@@ -1076,7 +1101,7 @@ def test_merge_tool_profile_preserves_existing_metadata() -> None:
 
     managed = merged["agent_host"]["managed_resources"]
     assert managed["system_prompt"] == "hi"
-    assert managed["files"] == [{"path": "notes.md", "content": "existing"}]
+    assert managed["agents_md"] == "# Conventions\n"
     assert managed["tool_profile"] == {"builtin_tools": ["grep"]}
     assert merged["agent_host"]["other"] == {"untouched": True}
     assert existing["agent_host"]["managed_resources"].get("tool_profile") is None

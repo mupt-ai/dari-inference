@@ -73,20 +73,15 @@ export type MessagePart = z.infer<typeof MessagePartSchema>;
 export type FileMessagePart = z.infer<typeof FilePartSchema>;
 export type ImageMessagePart = z.infer<typeof ImagePartSchema>;
 
-const ResourceFileSchema = z.object({
-	path: z.string().optional(),
-	content: z.string().optional(),
-});
-
 const ManagedResourcesSchema = z
 	.object({
 		system_prompt: z.string().optional(),
+		agents_md: z.string().optional(),
 		tool_profile: z
 			.object({
 				builtin_tools: z.array(z.string()).optional(),
 			})
 			.optional(),
-		files: z.array(ResourceFileSchema).optional(),
 	})
 	.passthrough();
 

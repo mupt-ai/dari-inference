@@ -197,6 +197,7 @@ class AgentPublishingService:
                 request.runtime_metadata,
                 manifest=manifest,
                 system_prompt=bundle.system_prompt,
+                agents_md=bundle.agents_md,
                 prepared_runtime=prepared_runtime,
             )
             capture_event(
@@ -371,6 +372,7 @@ class AgentPublishingService:
                 requested_runtime_metadata,
                 manifest=manifest,
                 system_prompt=bundle.system_prompt,
+                agents_md=bundle.agents_md,
                 prepared_runtime=prepared_runtime,
             )
             capture_event(
@@ -868,6 +870,25 @@ def _merge_manifest_system_prompt(
     *,
     system_prompt: str,
 ) -> dict[str, Any]:
+    return _set_managed_resource(
+        runtime_metadata, key="system_prompt", value=system_prompt
+    )
+
+
+def _merge_manifest_agents_md(
+    runtime_metadata: dict[str, Any] | None,
+    *,
+    agents_md: str,
+) -> dict[str, Any]:
+    return _set_managed_resource(runtime_metadata, key="agents_md", value=agents_md)
+
+
+def _set_managed_resource(
+    runtime_metadata: dict[str, Any] | None,
+    *,
+    key: str,
+    value: Any,
+) -> dict[str, Any]:
     merged = {} if runtime_metadata is None else deepcopy(runtime_metadata)
 
     raw_agent_host = merged.get("agent_host")
@@ -884,7 +905,7 @@ def _merge_manifest_system_prompt(
         managed_resources = {}
         agent_host["managed_resources"] = managed_resources
 
-    managed_resources["system_prompt"] = system_prompt
+    managed_resources[key] = value
     return merged
 
 
@@ -936,6 +957,7 @@ def _finalize_runtime_metadata(
     *,
     manifest: AgentManifest,
     system_prompt: str,
+    agents_md: str | None,
     prepared_runtime: PreparedRuntimeBuildResult | None,
 ) -> dict[str, Any]:
     merged = _merge_manifest_system_prompt(
@@ -943,6 +965,8 @@ def _finalize_runtime_metadata(
         system_prompt=system_prompt,
     )
     merged = _merge_manifest_tool_profile(merged, manifest=manifest)
+    if agents_md is not None:
+        merged = _merge_manifest_agents_md(merged, agents_md=agents_md)
     if prepared_runtime is None:
         raise RuntimeError(
             "Manifest sandbox publish requires a prepared runtime build result."

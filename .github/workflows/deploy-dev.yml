@@ -15,6 +15,7 @@ on:
       - "agent-host/uv.lock"
       - "agent-host/Dockerfile.db-migrate"
       - "agent-host/.dockerignore"
+      - "web/**"
       - ".github/workflows/**"
 
 permissions:

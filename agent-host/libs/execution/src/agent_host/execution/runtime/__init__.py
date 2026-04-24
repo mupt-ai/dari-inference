@@ -7,7 +7,6 @@ from .environment import (
 )
 from .managed import (
     DEFAULT_MANAGED_BUILTIN_TOOLS,
-    ManagedResourceFile,
     ManagedRuntimeConfig,
     ManagedToolProfile,
     SUPPORTED_MANAGED_BUILTIN_TOOLS,
@@ -33,7 +32,6 @@ __all__ = [
     "GoogleKmsCredentialCipher",
     "InMemoryPreparedRuntimeBuilder",
     "InsecureTestCredentialCipher",
-    "ManagedResourceFile",
     "ManagedRuntimeConfig",
     "ManagedToolProfile",
     "PreparedRuntimeBuildFailure",
