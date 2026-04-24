@@ -1,4 +1,5 @@
-import { allToolDefinitions, getModel } from "@mupt-ai/pi-coding-agent";
+import { getModel } from "@mariozechner/pi-ai";
+import { allToolDefinitions } from "@mupt-ai/pi-coding-agent";
 
 import { buildManagedRuntimeConfigPayload } from "./managed_config.ts";
 import type { InitializeRequest } from "../schemas.ts";
