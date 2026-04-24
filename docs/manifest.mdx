@@ -251,10 +251,8 @@ description: Walk a support ticket through initial triage and tagging.
 `llm.api_key_secret` and `sandbox.provider_api_key_secret` are credential *references*. Never put raw keys in `dari.yml`.
 </Warning>
 
-- `llm.api_key_secret` must not appear in `sandbox.secrets` and must not collide with a `sandbox.env` key.
-- `llm.api_key_secret` must not be `OPENAI_API_KEY` (reserved).
-- `sandbox.provider_api_key_secret` must not appear in `sandbox.secrets`.
-- `sandbox.env` keys and `sandbox.secrets` names must not overlap.
+- `llm.api_key_secret` must not appear in `sandbox.secrets` (that would leak your LLM key into the sandbox).
+- `sandbox.provider_api_key_secret` must not appear in `sandbox.secrets` (that would leak the sandbox provider key into the sandbox it's provisioning).
 - All secret and env names must match `^[A-Z_][A-Z0-9_]*$`.
 
 ## End-to-end example

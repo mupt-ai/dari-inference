@@ -131,59 +131,27 @@ def test_agent_manifest_rejects_removed_speculative_skill_fields(
         )
 
 
-def test_agent_manifest_rejects_top_level_runtime() -> None:
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("runtime", {"dockerfile": "Dockerfile"}),
+        ("env", {"APP_ENV": "production"}),
+        ("secrets", ["INTERNAL_API_TOKEN"]),
+    ],
+)
+def test_agent_manifest_rejects_removed_top_level_fields(
+    field: str, value: object
+) -> None:
     with pytest.raises(
         ValueError,
-        match="top-level 'runtime' is no longer supported",
+        match=f"Manifest manifest contains unsupported fields: '{field}'",
     ):
         AgentManifest.from_mapping(
             {
                 "name": "support-agent",
                 "harness": "pi",
                 "instructions": {"system": "prompts/system.md"},
-                "runtime": {"dockerfile": "Dockerfile"},
-                "built_in_tools": [],
-                "custom_tools": [],
-                "sandbox": {
-                    "provider": "e2b",
-                    "provider_api_key_secret": "E2B_API_KEY",
-                },
-            }
-        )
-
-
-def test_agent_manifest_rejects_top_level_env() -> None:
-    with pytest.raises(
-        ValueError,
-        match="top-level 'env' is no longer supported",
-    ):
-        AgentManifest.from_mapping(
-            {
-                "name": "support-agent",
-                "harness": "pi",
-                "instructions": {"system": "prompts/system.md"},
-                "env": {"APP_ENV": "production"},
-                "built_in_tools": [],
-                "custom_tools": [],
-                "sandbox": {
-                    "provider": "e2b",
-                    "provider_api_key_secret": "E2B_API_KEY",
-                },
-            }
-        )
-
-
-def test_agent_manifest_rejects_top_level_secrets() -> None:
-    with pytest.raises(
-        ValueError,
-        match="top-level 'secrets' is no longer supported",
-    ):
-        AgentManifest.from_mapping(
-            {
-                "name": "support-agent",
-                "harness": "pi",
-                "instructions": {"system": "prompts/system.md"},
-                "secrets": ["INTERNAL_API_TOKEN"],
+                field: value,
                 "built_in_tools": [],
                 "custom_tools": [],
                 "sandbox": {
@@ -231,32 +199,6 @@ def test_agent_manifest_rejects_non_positive_resource_cpu() -> None:
                     "provider": "e2b",
                     "provider_api_key_secret": "E2B_API_KEY",
                     "resources": {"cpu": 0},
-                },
-            }
-        )
-
-
-def test_agent_manifest_rejects_sandbox_env_openai_api_key_when_llm_set() -> None:
-    with pytest.raises(
-        ValueError,
-        match="sandbox.env must not set 'OPENAI_API_KEY'",
-    ):
-        AgentManifest.from_mapping(
-            {
-                "name": "support-agent",
-                "harness": "pi",
-                "instructions": {"system": "prompts/system.md"},
-                "built_in_tools": [],
-                "custom_tools": [],
-                "sandbox": {
-                    "provider": "e2b",
-                    "provider_api_key_secret": "E2B_API_KEY",
-                    "env": {"OPENAI_API_KEY": "should-be-secret"},
-                },
-                "llm": {
-                    "model": "anthropic/claude-sonnet-4.6",
-                    "base_url": "https://openrouter.ai/api/v1",
-                    "api_key_secret": "OPENROUTER_API_KEY",
                 },
             }
         )
@@ -371,32 +313,10 @@ def test_agent_manifest_rejects_absolute_sandbox_dockerfile_path() -> None:
         )
 
 
-def test_agent_manifest_rejects_sandbox_env_secret_overlap() -> None:
-    with pytest.raises(
-        ValueError,
-        match="sandbox secret names must not overlap sandbox env keys",
-    ):
-        AgentManifest.from_mapping(
-            {
-                "name": "support-agent",
-                "harness": "pi",
-                "instructions": {"system": "prompts/system.md"},
-                "built_in_tools": [],
-                "custom_tools": [],
-                "sandbox": {
-                    "provider": "e2b",
-                    "provider_api_key_secret": "E2B_API_KEY",
-                    "env": {"INTERNAL_API_TOKEN": "literal"},
-                    "secrets": ["INTERNAL_API_TOKEN"],
-                },
-            }
-        )
-
-
 def test_from_stored_object_rejects_legacy_top_level_runtime() -> None:
     with pytest.raises(
         ValueError,
-        match="top-level 'runtime' is no longer supported",
+        match="contains unsupported fields: 'runtime'",
     ):
         AgentManifest.from_stored_object(
             {

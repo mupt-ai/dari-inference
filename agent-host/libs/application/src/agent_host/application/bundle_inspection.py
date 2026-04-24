@@ -61,7 +61,6 @@ TOOL_FIELDS = {
     "timeout_seconds",
 }
 ROOT_TOOL_KINDS = ("main",)
-OPENAI_API_KEY_ENV_NAME = "OPENAI_API_KEY"
 SKILL_FRONTMATTER_FIELDS = {
     "name",
     "description",
@@ -147,7 +146,6 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
     issues: list[str] = []
 
     entrypoint_present = "entrypoint" in data
-    _report_removed_top_level_keys(data, issues)
     _report_unknown_keys(data, TOP_LEVEL_FIELDS | {"entrypoint"}, issues, prefix="")
     if entrypoint_present:
         issues.append(
@@ -241,7 +239,7 @@ def _require_non_empty_string(
 
 
 def _coerce_non_empty_string(
-    value: object,
+    value: Any,
     field_name: str,
     issues: list[str],
 ) -> str:
@@ -268,7 +266,7 @@ def _require_harness(
 
 
 def _parse_instructions(
-    value: object,
+    value: Any,
     repo_root: Path,
     issues: list[str],
 ) -> BundleInstructions | None:
@@ -297,7 +295,7 @@ def _parse_instructions(
     return BundleInstructions(system=system_path)
 
 
-def _parse_llm(value: object, issues: list[str]) -> ManifestLlm | None:
+def _parse_llm(value: Any, issues: list[str]) -> ManifestLlm | None:
     if value is None:
         return None
     if not isinstance(value, Mapping):
@@ -321,7 +319,7 @@ def _parse_llm(value: object, issues: list[str]) -> ManifestLlm | None:
 
 
 def _parse_sandbox(
-    value: object,
+    value: Any,
     repo_root: Path,
     issues: list[str],
 ) -> ManifestSandbox | None:
@@ -355,7 +353,6 @@ def _parse_sandbox(
     dockerfile = _parse_sandbox_dockerfile(value.get("dockerfile"), repo_root, issues)
     env = _parse_sandbox_env(value.get("env"), issues)
     secrets = _parse_sandbox_secrets(value.get("secrets"), issues)
-    _report_sandbox_secret_env_overlap(secrets, env, issues)
     if provider_api_key_secret and provider_api_key_secret in secrets:
         issues.append(
             "sandbox.provider_api_key_secret: must not also appear in sandbox.secrets"
@@ -378,7 +375,7 @@ def _parse_sandbox(
 
 
 def _parse_sandbox_dockerfile(
-    value: object,
+    value: Any,
     repo_root: Path,
     issues: list[str],
 ) -> str | None:
@@ -401,7 +398,7 @@ def _parse_sandbox_dockerfile(
 
 
 def _parse_sandbox_resources(
-    value: object,
+    value: Any,
     issues: list[str],
 ) -> ManifestSandboxResources | None:
     if value is None:
@@ -441,7 +438,7 @@ def _load_instruction_text(
         return None
 
 
-def _parse_root_tools(value: object, issues: list[str]) -> tuple[RootToolOverride, ...]:
+def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, ...]:
     if value is None:
         return ()
     if not isinstance(value, list):
@@ -485,7 +482,7 @@ def _parse_root_tools(value: object, issues: list[str]) -> tuple[RootToolOverrid
 
 
 def _parse_root_skills(
-    value: object,
+    value: Any,
     issues: list[str],
 ) -> tuple[RootSkillOverride, ...]:
     if value is None:
@@ -902,7 +899,7 @@ def _validate_json_schema_file(
 
 
 def _normalize_relative_path(
-    value: object,
+    value: Any,
     *,
     label: str,
     issues: list[str],
@@ -955,7 +952,7 @@ def _parse_markdown_frontmatter(
 
 
 def _parse_skill_name(
-    value: object,
+    value: Any,
     default_name: str,
     issues: list[str],
     relative_dir: str,
@@ -981,7 +978,7 @@ def _parse_skill_name(
 
 
 def _parse_optional_bool(
-    value: object,
+    value: Any,
     *,
     field_name: str,
     issues: list[str],
@@ -995,7 +992,7 @@ def _parse_optional_bool(
 
 
 def _optional_positive_int(
-    field_name: str, value: object, issues: list[str]
+    field_name: str, value: Any, issues: list[str]
 ) -> int | None:
     if value is None:
         return None
@@ -1068,50 +1065,9 @@ def _report_llm_overlap(
         return
     if llm.api_key_secret in sandbox.secrets:
         issues.append("llm.api_key_secret: must not also appear in sandbox.secrets")
-    if OPENAI_API_KEY_ENV_NAME in sandbox.secrets:
-        issues.append(
-            "sandbox.secrets: must not include OPENAI_API_KEY when llm is configured"
-        )
-    if OPENAI_API_KEY_ENV_NAME in sandbox.env:
-        issues.append(
-            "sandbox.env.OPENAI_API_KEY: must not be set when llm is configured"
-        )
 
 
-def _report_sandbox_secret_env_overlap(
-    secrets: list[str],
-    env: Mapping[str, str],
-    issues: list[str],
-) -> None:
-    if not env:
-        return
-    overlap = sorted(set(secrets) & set(env))
-    if overlap:
-        issues.append(
-            "sandbox.secrets: secret names must not overlap sandbox.env keys: "
-            + ", ".join(overlap)
-        )
-
-
-def _report_removed_top_level_keys(data: Mapping[str, Any], issues: list[str]) -> None:
-    if "runtime" in data:
-        issues.append(
-            "runtime: top-level 'runtime' is no longer supported; "
-            "declare 'dockerfile' under the 'sandbox' block instead"
-        )
-    if "env" in data:
-        issues.append(
-            "env: top-level 'env' is no longer supported; "
-            "declare env vars under 'sandbox.env' instead"
-        )
-    if "secrets" in data:
-        issues.append(
-            "secrets: top-level 'secrets' is no longer supported; "
-            "declare secret names under 'sandbox.secrets' instead"
-        )
-
-
-def _coerce_env_name(value: object, field_name: str, issues: list[str]) -> str:
+def _coerce_env_name(value: Any, field_name: str, issues: list[str]) -> str:
     if not isinstance(value, str) or not value.strip():
         issues.append(f"{field_name}: expected a non-empty string")
         return ""

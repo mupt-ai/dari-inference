@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic_settings import PydanticBaseSettingsSource
 import jwt
+import yaml
 from sqlalchemy import select
 
 from agent_host.db import Organization, OrganizationCredential
@@ -103,54 +104,37 @@ def build_archive_bytes(
 ) -> bytes:
     """Create a small deterministic managed-bundle tar.gz source snapshot."""
     buffer = io.BytesIO()
-    manifest_lines = [
-        "name: support-agent",
-        f"harness: {harness}",
-        "instructions:",
-        "  system: prompts/system.md",
-    ]
+    manifest: dict[str, Any] = {
+        "name": "support-agent",
+        "harness": harness,
+        "instructions": {"system": "prompts/system.md"},
+    }
     if sandbox:
-        manifest_lines.extend(
-            [
-                "sandbox:",
-                f"  provider: {sandbox['provider']}",
-                f"  provider_api_key_secret: {sandbox['provider_api_key_secret']}",
-                "  dockerfile: Dockerfile",
-            ]
-        )
+        sandbox_block: dict[str, Any] = {
+            "provider": sandbox["provider"],
+            "provider_api_key_secret": sandbox["provider_api_key_secret"],
+            "dockerfile": "Dockerfile",
+        }
         if env:
-            manifest_lines.append("  env:")
-            for key, value in env.items():
-                manifest_lines.append(f"    {key}: {value}")
+            sandbox_block["env"] = dict(env)
         if secrets:
-            manifest_lines.append("  secrets:")
-            for name in secrets:
-                manifest_lines.append(f"    - {name}")
+            sandbox_block["secrets"] = list(secrets)
+        manifest["sandbox"] = sandbox_block
     if llm:
-        manifest_lines.extend(
-            [
-                "llm:",
-                f"  model: {llm['model']}",
-                f"  base_url: {llm['base_url']}",
-                f"  api_key_secret: {llm['api_key_secret']}",
-            ]
-        )
-    manifest_lines.extend(
-        [
-            "tools:",
-            "  - name: repo_search",
-            "    path: tools/repo_search",
-            "    kind: main",
-            "skills:",
-            "  - name: review",
-            "    path: skills/review",
-        ]
-    )
+        manifest["llm"] = {
+            "model": llm["model"],
+            "base_url": llm["base_url"],
+            "api_key_secret": llm["api_key_secret"],
+        }
+    manifest["tools"] = [
+        {"name": "repo_search", "path": "tools/repo_search", "kind": "main"}
+    ]
+    manifest["skills"] = [{"name": "review", "path": "skills/review"}]
     with tarfile.open(
         fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
     ) as archive:
         files = {
-            "dari.yml": ("\n".join(manifest_lines) + "\n").encode("utf-8"),
+            "dari.yml": yaml.safe_dump(manifest, sort_keys=False).encode("utf-8"),
             "Dockerfile": b"FROM node:20-bookworm\nWORKDIR /bundle\nCOPY . /bundle\n",
             "prompts/system.md": b"You are a managed API test bundle.\n",
             "skills/review/SKILL.md": (

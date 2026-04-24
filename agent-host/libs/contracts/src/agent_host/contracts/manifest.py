@@ -59,7 +59,6 @@ SKILL_FIELDS = {
 }
 EXECUTION_MODES = ("client", "main")
 BUILT_IN_EXECUTION_MODES = ("main",)
-OPENAI_API_KEY_ENV_NAME = "OPENAI_API_KEY"
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,7 +68,7 @@ class BundleInstructions:
     system: str
 
     @classmethod
-    def from_object(cls, value: object) -> BundleInstructions:
+    def from_object(cls, value: Any) -> BundleInstructions:
         if not isinstance(value, Mapping):
             raise ValueError("Manifest instructions must be a mapping.")
         _reject_unknown_keys(value, INSTRUCTIONS_FIELDS, context="instructions")
@@ -92,7 +91,7 @@ class ManifestLlm:
     api_key_secret: str
 
     @classmethod
-    def from_object(cls, value: object) -> ManifestLlm | None:
+    def from_object(cls, value: Any) -> ManifestLlm | None:
         if value is None:
             return None
         if not isinstance(value, Mapping):
@@ -125,7 +124,7 @@ class ManifestSandboxResources:
     memory_mb: int | None = None
 
     @classmethod
-    def from_object(cls, value: object) -> ManifestSandboxResources | None:
+    def from_object(cls, value: Any) -> ManifestSandboxResources | None:
         if value is None:
             return None
         if not isinstance(value, Mapping):
@@ -163,7 +162,7 @@ class ManifestSandbox:
     resources: ManifestSandboxResources | None = None
 
     @classmethod
-    def from_object(cls, value: object) -> ManifestSandbox | None:
+    def from_object(cls, value: Any) -> ManifestSandbox | None:
         if value is None:
             return None
         if not isinstance(value, Mapping):
@@ -192,12 +191,9 @@ class ManifestSandbox:
         dockerfile = _parse_sandbox_dockerfile(value.get("dockerfile"))
         env = _parse_sandbox_env(value.get("env"))
         secrets = _parse_sandbox_secrets(value.get("secrets"))
-        overlap = sorted(set(env) & set(secrets))
-        if overlap:
-            raise ValueError(
-                "Manifest sandbox secret names must not overlap sandbox env keys: "
-                + ", ".join(overlap)
-            )
+        # Refuse to leak the sandbox provider key into the sandbox itself via
+        # secrets:. Anything else (env vs secret name overlap, OPENAI_API_KEY
+        # as a literal, etc.) is the user's call.
         if provider_api_key_secret in secrets:
             raise ValueError(
                 "Manifest sandbox.provider_api_key_secret must not also appear "
@@ -237,7 +233,7 @@ class BuiltInTool:
     execution_mode: Literal["main"]
 
     @classmethod
-    def from_object(cls, value: object, *, label: str) -> BuiltInTool:
+    def from_object(cls, value: Any, *, label: str) -> BuiltInTool:
         if not isinstance(value, Mapping):
             raise ValueError(f"Manifest {label} must be an object.")
         _reject_unknown_keys(value, BUILT_IN_TOOL_FIELDS, context=label)
@@ -274,7 +270,7 @@ class CustomTool:
     timeout_seconds: int | None = None
 
     @classmethod
-    def from_object(cls, value: object, *, label: str) -> CustomTool:
+    def from_object(cls, value: Any, *, label: str) -> CustomTool:
         if not isinstance(value, Mapping):
             raise ValueError(f"Manifest {label} must be an object.")
         _reject_unknown_keys(value, CUSTOM_TOOL_FIELDS, context=label)
@@ -402,7 +398,7 @@ class BundleSkill:
     disable_model_invocation: bool | None = None
 
     @classmethod
-    def from_object(cls, value: object, *, label: str) -> BundleSkill:
+    def from_object(cls, value: Any, *, label: str) -> BundleSkill:
         if not isinstance(value, Mapping):
             raise ValueError(f"Manifest {label} must be an object.")
         _reject_unknown_keys(value, SKILL_FIELDS, context=label)
@@ -471,14 +467,13 @@ class AgentManifest:
     skills: tuple[BundleSkill, ...] = ()
 
     @classmethod
-    def from_object(cls, value: object) -> AgentManifest:
+    def from_object(cls, value: Any) -> AgentManifest:
         if not isinstance(value, Mapping):
             raise ValueError("Manifest must be a mapping.")
         return cls.from_mapping(value)
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> AgentManifest:
-        _reject_removed_top_level_keys(value)
         _reject_unknown_keys(value, ROOT_FIELDS, context="manifest")
         name = _require_non_empty_string(value.get("name"), label="name")
         harness = _require_non_empty_string(value.get("harness"), label="harness")
@@ -518,7 +513,7 @@ class AgentManifest:
         )
 
     @classmethod
-    def from_stored_object(cls, value: object) -> AgentManifest:
+    def from_stored_object(cls, value: Any) -> AgentManifest:
         if not isinstance(value, Mapping):
             raise ValueError("Manifest must be a mapping.")
         mapping = {
@@ -544,7 +539,7 @@ class AgentManifest:
         return payload
 
 
-def _parse_built_in_tools(value: object) -> tuple[BuiltInTool, ...]:
+def _parse_built_in_tools(value: Any) -> tuple[BuiltInTool, ...]:
     if value is None:
         raise ValueError("Manifest built_in_tools is required.")
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
@@ -555,7 +550,7 @@ def _parse_built_in_tools(value: object) -> tuple[BuiltInTool, ...]:
     )
 
 
-def _parse_custom_tools(value: object) -> tuple[CustomTool, ...]:
+def _parse_custom_tools(value: Any) -> tuple[CustomTool, ...]:
     if value is None:
         raise ValueError("Manifest custom_tools is required.")
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
@@ -566,7 +561,7 @@ def _parse_custom_tools(value: object) -> tuple[CustomTool, ...]:
     )
 
 
-def _parse_skills(value: object) -> tuple[BundleSkill, ...]:
+def _parse_skills(value: Any) -> tuple[BundleSkill, ...]:
     if value is None:
         return ()
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
@@ -616,13 +611,13 @@ def _reject_duplicate_skill_paths(skills: Sequence[BundleSkill]) -> None:
         seen.add(skill.source_path)
 
 
-def _require_non_empty_string(value: object, *, label: str) -> str:
+def _require_non_empty_string(value: Any, *, label: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"Manifest {label} must be a non-empty string.")
     return value.strip()
 
 
-def _require_environment_variable_name(value: object, *, label: str) -> str:
+def _require_environment_variable_name(value: Any, *, label: str) -> str:
     return _normalize_environment_variable_name(
         value,
         non_string_error=f"Manifest {label} must be a string.",
@@ -632,7 +627,7 @@ def _require_environment_variable_name(value: object, *, label: str) -> str:
     )
 
 
-def _optional_positive_int(value: object, *, label: str) -> int | None:
+def _optional_positive_int(value: Any, *, label: str) -> int | None:
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -640,7 +635,7 @@ def _optional_positive_int(value: object, *, label: str) -> int | None:
     return value
 
 
-def _optional_bool(value: object, *, label: str) -> bool | None:
+def _optional_bool(value: Any, *, label: str) -> bool | None:
     if value is None:
         return None
     if not isinstance(value, bool):
@@ -648,14 +643,14 @@ def _optional_bool(value: object, *, label: str) -> bool | None:
     return value
 
 
-def _parse_sandbox_dockerfile(value: object) -> str | None:
+def _parse_sandbox_dockerfile(value: Any) -> str | None:
     if value is None:
         return None
     raw = _require_non_empty_string(value, label="sandbox.dockerfile")
     return _normalize_relative_path(raw, label="sandbox.dockerfile")
 
 
-def _parse_sandbox_env(value: object) -> dict[str, str]:
+def _parse_sandbox_env(value: Any) -> dict[str, str]:
     if value is None:
         return {}
     if not isinstance(value, Mapping):
@@ -682,7 +677,7 @@ def _parse_sandbox_env(value: object) -> dict[str, str]:
     return resolved
 
 
-def _parse_sandbox_secrets(value: object) -> tuple[str, ...]:
+def _parse_sandbox_secrets(value: Any) -> tuple[str, ...]:
     if value is None:
         return ()
     if not isinstance(value, list):
@@ -719,33 +714,6 @@ def _validate_llm_references(
     if llm.api_key_secret in sandbox.secrets:
         raise ValueError(
             "Manifest llm.api_key_secret must not also appear in sandbox.secrets."
-        )
-    if OPENAI_API_KEY_ENV_NAME in sandbox.secrets:
-        raise ValueError(
-            "Manifest sandbox.secrets must not include 'OPENAI_API_KEY' "
-            "when llm is configured."
-        )
-    if OPENAI_API_KEY_ENV_NAME in sandbox.env:
-        raise ValueError(
-            "Manifest sandbox.env must not set 'OPENAI_API_KEY' when llm is configured."
-        )
-
-
-def _reject_removed_top_level_keys(value: Mapping[str, Any]) -> None:
-    if "runtime" in value:
-        raise ValueError(
-            "Manifest top-level 'runtime' is no longer supported; "
-            "declare 'dockerfile' under the 'sandbox' block instead."
-        )
-    if "env" in value:
-        raise ValueError(
-            "Manifest top-level 'env' is no longer supported; "
-            "declare env vars under 'sandbox.env' instead."
-        )
-    if "secrets" in value:
-        raise ValueError(
-            "Manifest top-level 'secrets' is no longer supported; "
-            "declare secret names under 'sandbox.secrets' instead."
         )
 
 
@@ -789,7 +757,7 @@ def _ensure_descends_from_source_path(
 
 
 def _normalize_handler_reference(
-    value: object,
+    value: Any,
     *,
     label: str,
     source_path: str,

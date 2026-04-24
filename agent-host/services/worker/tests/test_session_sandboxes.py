@@ -5,6 +5,7 @@ import tarfile
 from pathlib import PurePosixPath
 
 import pytest
+import yaml
 
 from agent_host.db import Version
 from agent_host.domain import ExecutionBackendProvider
@@ -113,7 +114,19 @@ async def _write_source_bundle(
         _add_bundle_file(
             bundle,
             "dari.yml",
-            "name: support-agent\nharness: pi\ninstructions:\n  system: prompts/system.md\nsandbox:\n  provider: e2b\n  provider_api_key_secret: E2B_API_KEY\n  dockerfile: Dockerfile\n",
+            yaml.safe_dump(
+                {
+                    "name": "support-agent",
+                    "harness": "pi",
+                    "instructions": {"system": "prompts/system.md"},
+                    "sandbox": {
+                        "provider": "e2b",
+                        "provider_api_key_secret": "E2B_API_KEY",
+                        "dockerfile": "Dockerfile",
+                    },
+                },
+                sort_keys=False,
+            ),
         )
         _add_bundle_file(bundle, "Dockerfile", "FROM python:3.12-bookworm\n")
         _add_bundle_file(
@@ -129,7 +142,12 @@ async def _write_source_bundle(
         _add_bundle_file(
             bundle,
             "skills/review/SKILL.md",
-            "---\nname: review\ndescription: Review code changes.\n---\nReview the current code changes.\n",
+            "---\n"
+            + yaml.safe_dump(
+                {"name": "review", "description": "Review code changes."},
+                sort_keys=False,
+            )
+            + "---\n\nReview the current code changes.\n",
         )
         _add_bundle_file(
             bundle,

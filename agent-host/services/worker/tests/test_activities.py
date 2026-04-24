@@ -7,6 +7,7 @@ import tarfile
 from typing import get_type_hints
 
 import pytest
+import yaml
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
@@ -267,44 +268,41 @@ def _build_activities(
     )
 
 
+_DEFAULT_SANDBOX = {
+    "provider": "e2b",
+    "provider_api_key_secret": "E2B_API_KEY",
+    "dockerfile": "Dockerfile",
+}
+
+
+def _dump_yaml(payload: dict) -> bytes:
+    return yaml.safe_dump(payload, sort_keys=False).encode("utf-8")
+
+
 def _build_bundle_archive_with_skills() -> bytes:
     buffer = io.BytesIO()
     with tarfile.open(
         fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
     ) as archive:
+        manifest = {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "sandbox": _DEFAULT_SANDBOX,
+            "skills": [{"name": "review", "path": "skills/review"}],
+        }
+        skill_frontmatter = {
+            "name": "review",
+            "description": "Review code changes.",
+        }
         files = {
-            "dari.yml": (
-                "\n".join(
-                    [
-                        "name: support-agent",
-                        "harness: pi",
-                        "instructions:",
-                        "  system: prompts/system.md",
-                        "sandbox:",
-                        "  provider: e2b",
-                        "  provider_api_key_secret: E2B_API_KEY",
-                        "  dockerfile: Dockerfile",
-                        "skills:",
-                        "  - name: review",
-                        "    path: skills/review",
-                    ]
-                )
-                + "\n"
-            ).encode("utf-8"),
+            "dari.yml": _dump_yaml(manifest),
             "Dockerfile": b"FROM node:20-bookworm\n",
             "prompts/system.md": b"You are a managed worker test bundle.\n",
             "skills/review/SKILL.md": (
-                "\n".join(
-                    [
-                        "---",
-                        "name: review",
-                        "description: Review code changes.",
-                        "---",
-                        "",
-                        "Review the current code changes.",
-                    ]
-                )
-                + "\n"
+                "---\n"
+                + yaml.safe_dump(skill_frontmatter, sort_keys=False)
+                + "---\n\nReview the current code changes.\n"
             ).encode("utf-8"),
             "skills/review/checklist.md": b"- Inspect changed files\n",
         }
@@ -322,60 +320,43 @@ def _build_bundle_archive_with_custom_tool() -> bytes:
     with tarfile.open(
         fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
     ) as archive:
+        manifest = {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "sandbox": _DEFAULT_SANDBOX,
+            "tools": [
+                {"name": "repo_search", "path": "tools/repo_search", "kind": "main"}
+            ],
+        }
+        repo_search_tool = {
+            "name": "repo_search",
+            "description": "Search the repository for matching content.",
+            "input_schema": "input.schema.json",
+            "runtime": "typescript",
+            "handler": "handler.ts:main",
+            "retries": 2,
+            "timeout_seconds": 45,
+        }
+        local_only_tool = {
+            "name": "local_only",
+            "description": "Client-side tool that should not be registered.",
+            "input_schema": "input.schema.json",
+            "runtime": "typescript",
+            "handler": "handler.ts:main",
+        }
         files = {
-            "dari.yml": (
-                "\n".join(
-                    [
-                        "name: support-agent",
-                        "harness: pi",
-                        "instructions:",
-                        "  system: prompts/system.md",
-                        "sandbox:",
-                        "  provider: e2b",
-                        "  provider_api_key_secret: E2B_API_KEY",
-                        "  dockerfile: Dockerfile",
-                        "tools:",
-                        "  - name: repo_search",
-                        "    path: tools/repo_search",
-                        "    kind: main",
-                    ]
-                )
-                + "\n"
-            ).encode("utf-8"),
+            "dari.yml": _dump_yaml(manifest),
             "Dockerfile": b"FROM node:25-bookworm\n",
             "prompts/system.md": b"You are a managed worker test bundle.\n",
-            "tools/repo_search/tool.yml": (
-                "\n".join(
-                    [
-                        "name: repo_search",
-                        "description: Search the repository for matching content.",
-                        "input_schema: input.schema.json",
-                        "runtime: typescript",
-                        "handler: handler.ts:main",
-                        "retries: 2",
-                        "timeout_seconds: 45",
-                    ]
-                )
-                + "\n"
-            ).encode("utf-8"),
+            "tools/repo_search/tool.yml": _dump_yaml(repo_search_tool),
             "tools/repo_search/input.schema.json": (
                 b'{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}'
             ),
             "tools/repo_search/handler.ts": (
                 b"export async function main(input) { return { matches: [input.query] }; }\n"
             ),
-            "tools/local_only/tool.yml": (
-                "\n".join(
-                    [
-                        "name: local_only",
-                        "description: Client-side tool that should not be registered.",
-                        "input_schema: input.schema.json",
-                        "runtime: typescript",
-                        "handler: handler.ts:main",
-                    ]
-                )
-                + "\n"
-            ).encode("utf-8"),
+            "tools/local_only/tool.yml": _dump_yaml(local_only_tool),
             "tools/local_only/input.schema.json": (
                 b'{"type":"object","properties":{"query":{"type":"string"}}}'
             ),
