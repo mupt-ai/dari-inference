@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Generic, TypeVar
+from decimal import Decimal
+from typing import Generic, Literal, TypeVar
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +14,7 @@ from agent_host.domain import SourceSnapshotStatus
 
 from .models import (
     Agent,
+    CostEvent,
     File,
     Message,
     Session,
@@ -21,6 +23,9 @@ from .models import (
     StorageBinding,
     Version,
 )
+
+
+CostEventScope = Literal["organization", "agent", "session"]
 
 RecordT = TypeVar("RecordT")
 
@@ -328,6 +333,67 @@ async def get_referencing_version_id_for_source_snapshot(
         .where(Version.source_snapshot_id == source_snapshot_id)
         .limit(1)
     )
+
+
+@dataclass(frozen=True, slots=True)
+class CostEventAggregateRow:
+    """One (event_kind, provider) tally for a single cost-event scope."""
+
+    event_kind: str
+    provider: str
+    count: int
+    total_cost_usd: Decimal
+    input_tokens: int
+    cached_input_tokens: int
+    reasoning_tokens: int
+    output_tokens: int
+    duration_ms: int
+
+
+async def aggregate_cost_events_by_scope(
+    session: AsyncSession,
+    *,
+    scope: CostEventScope,
+    scope_id: str,
+) -> list[CostEventAggregateRow]:
+    """Sum cost-event metrics grouped by (event_kind, provider) for one scope."""
+    column = _COST_EVENT_SCOPE_COLUMNS[scope]
+    result = await session.execute(
+        select(
+            CostEvent.event_kind,
+            CostEvent.provider,
+            func.count(CostEvent.id),
+            func.coalesce(func.sum(CostEvent.total_cost_usd), 0),
+            func.coalesce(func.sum(CostEvent.input_tokens), 0),
+            func.coalesce(func.sum(CostEvent.cached_input_tokens), 0),
+            func.coalesce(func.sum(CostEvent.reasoning_tokens), 0),
+            func.coalesce(func.sum(CostEvent.output_tokens), 0),
+            func.coalesce(func.sum(CostEvent.duration_ms), 0),
+        )
+        .where(column == scope_id)
+        .group_by(CostEvent.event_kind, CostEvent.provider)
+    )
+    return [
+        CostEventAggregateRow(
+            event_kind=row[0],
+            provider=row[1],
+            count=int(row[2]),
+            total_cost_usd=Decimal(row[3]),
+            input_tokens=int(row[4]),
+            cached_input_tokens=int(row[5]),
+            reasoning_tokens=int(row[6]),
+            output_tokens=int(row[7]),
+            duration_ms=int(row[8]),
+        )
+        for row in result.all()
+    ]
+
+
+_COST_EVENT_SCOPE_COLUMNS = {
+    "organization": CostEvent.organization_id,
+    "agent": CostEvent.agent_id,
+    "session": CostEvent.session_id,
+}
 
 
 async def list_expired_unreferenced_source_snapshots(

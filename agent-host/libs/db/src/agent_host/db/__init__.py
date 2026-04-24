@@ -27,6 +27,9 @@ from .models import (
 )
 from .repositories import (
     AccessLookup,
+    CostEventAggregateRow,
+    CostEventScope,
+    aggregate_cost_events_by_scope,
     get_agent,
     get_file,
     get_message,
@@ -56,6 +59,8 @@ __all__ = [
     "COST_EVENT_KIND_VALUES",
     "COST_EVENT_PROVIDER_VALUES",
     "CostEvent",
+    "CostEventAggregateRow",
+    "CostEventScope",
     "DbSettings",
     "File",
     "MESSAGE_STATUS_VALUES",
@@ -75,6 +80,7 @@ __all__ = [
     "SourceSnapshot",
     "User",
     "Version",
+    "aggregate_cost_events_by_scope",
     "build_async_engine",
     "build_async_session_factory",
     "get_agent",

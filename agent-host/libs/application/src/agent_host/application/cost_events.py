@@ -6,11 +6,11 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.db import (
-    CostEvent,
+    CostEventAggregateRow,
+    aggregate_cost_events_by_scope,
     lookup_agent_for_principal,
     lookup_session_for_principal,
 )
@@ -64,9 +64,9 @@ class CostSummary:
 class CostEventService:
     """Aggregate `cost_events` for scope-gated principals.
 
-    Aggregation happens in Postgres (``SUM`` + ``COUNT`` over indexed columns)
-    so the API stays constant-memory regardless of how many events a session
-    has accumulated.
+    The SQL ``SUM`` / ``COUNT`` lives in `db.repositories`; this service is
+    purely orchestration: access check, fan out to the repository, fold the
+    rows into the API-shaped `CostSummary`.
     """
 
     async def get_organization_cost_summary(
@@ -81,10 +81,10 @@ class CostEventService:
                 f"Organization {organization_id!r} is not accessible "
                 f"to principal {principal_id!r}."
             )
-        rows = await self._aggregate(
+        rows = await aggregate_cost_events_by_scope(
             session,
-            column=CostEvent.organization_id,
-            value=organization_id,
+            scope="organization",
+            scope_id=organization_id,
         )
         return _build_summary("organization", organization_id, rows)
 
@@ -106,10 +106,10 @@ class CostEventService:
             raise AgentAccessError(
                 f"Agent {agent_id!r} is not accessible to principal {principal_id!r}."
             )
-        rows = await self._aggregate(
+        rows = await aggregate_cost_events_by_scope(
             session,
-            column=CostEvent.agent_id,
-            value=agent_id,
+            scope="agent",
+            scope_id=agent_id,
         )
         return _build_summary("agent", agent_id, rows)
 
@@ -132,68 +132,18 @@ class CostEventService:
                 f"Session {session_id!r} is not accessible to principal "
                 f"{principal_id!r}."
             )
-        rows = await self._aggregate(
+        rows = await aggregate_cost_events_by_scope(
             session,
-            column=CostEvent.session_id,
-            value=session_id,
+            scope="session",
+            scope_id=session_id,
         )
         return _build_summary("session", session_id, rows)
-
-    @staticmethod
-    async def _aggregate(
-        session: AsyncSession,
-        *,
-        column,  # type: ignore[no-untyped-def]
-        value: str,
-    ) -> list[_AggregatedRow]:
-        result = await session.execute(
-            select(
-                CostEvent.event_kind,
-                CostEvent.provider,
-                func.count(CostEvent.id),
-                func.coalesce(func.sum(CostEvent.total_cost_usd), 0),
-                func.coalesce(func.sum(CostEvent.input_tokens), 0),
-                func.coalesce(func.sum(CostEvent.cached_input_tokens), 0),
-                func.coalesce(func.sum(CostEvent.reasoning_tokens), 0),
-                func.coalesce(func.sum(CostEvent.output_tokens), 0),
-                func.coalesce(func.sum(CostEvent.duration_ms), 0),
-            )
-            .where(column == value)
-            .group_by(CostEvent.event_kind, CostEvent.provider)
-        )
-        return [
-            _AggregatedRow(
-                event_kind=row[0],
-                provider=row[1],
-                count=int(row[2]),
-                total_cost_usd=Decimal(row[3]),
-                input_tokens=int(row[4]),
-                cached_input_tokens=int(row[5]),
-                reasoning_tokens=int(row[6]),
-                output_tokens=int(row[7]),
-                duration_ms=int(row[8]),
-            )
-            for row in result.all()
-        ]
-
-
-@dataclass(frozen=True, slots=True)
-class _AggregatedRow:
-    event_kind: str
-    provider: str
-    count: int
-    total_cost_usd: Decimal
-    input_tokens: int
-    cached_input_tokens: int
-    reasoning_tokens: int
-    output_tokens: int
-    duration_ms: int
 
 
 def _build_summary(
     scope_kind: CostScopeKind,
     scope_id: str,
-    rows: list[_AggregatedRow],
+    rows: list[CostEventAggregateRow],
 ) -> CostSummary:
     llm = LlmCostBreakdown()
     sandbox = SandboxCostBreakdown()
