@@ -13,6 +13,10 @@ on:
         required: false
         type: boolean
         default: false
+      always_run_migrations:
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -163,7 +167,7 @@ jobs:
   detect-migration-changes:
     name: detect-migration-changes
     needs: check-backend
-    if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
+    if: ${{ !inputs.always_run_migrations && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     outputs:
       migration_changed: ${{ steps.filter.outputs.migrations }}
@@ -172,9 +176,6 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      # On workflow_dispatch / release there's no base, so all filters resolve
-      # to true — matching the previous "run migrations when we can't tell"
-      # default.
       - uses: dorny/paths-filter@v3
         id: filter
         with:
@@ -191,7 +192,7 @@ jobs:
       - check-backend
       - apply-terraform
       - detect-migration-changes
-    if: ${{ needs.detect-migration-changes.outputs.migration_changed == 'true' && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
+    if: ${{ always() && !cancelled() && needs.check-backend.result == 'success' && needs.apply-terraform.result == 'success' && (inputs.always_run_migrations || needs.detect-migration-changes.outputs.migration_changed == 'true') && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
     outputs:
