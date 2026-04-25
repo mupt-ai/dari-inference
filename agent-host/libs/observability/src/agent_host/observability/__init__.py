@@ -14,7 +14,7 @@ from agent_host.observability.posthog import (
     is_enabled,
     shutdown as shutdown_posthog,
 )
-from agent_host.observability.sentry import init_sentry
+from agent_host.observability.sentry import init_sentry, start_sentry_heartbeat
 
 __all__ = [
     "ORGANIZATION_GROUP_TYPE",
@@ -28,4 +28,5 @@ __all__ = [
     "should_identify_organization",
     "should_identify_user",
     "shutdown_posthog",
+    "start_sentry_heartbeat",
 ]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 import sentry_sdk
@@ -37,3 +38,39 @@ def init_sentry(
             "traces_sample_rate": traces_sample_rate,
         },
     )
+
+
+def start_sentry_heartbeat(
+    *,
+    monitor_slug: str,
+    interval_seconds: int = 60,
+    schedule_minutes: int = 5,
+    margin_minutes: int = 1,
+) -> asyncio.Task[None]:
+    """Push periodic check-ins to a Sentry cron monitor.
+
+    The inline ``monitor_config`` auto-creates the monitor on first
+    check-in, so deploying this is enough — no manual setup in the
+    Sentry UI. Caller must cancel the returned task on shutdown.
+    """
+    monitor_config = {
+        "schedule": {
+            "type": "interval",
+            "value": schedule_minutes,
+            "unit": "minute",
+        },
+        "checkin_margin": margin_minutes,
+        "max_runtime": 1,
+        "timezone": "UTC",
+    }
+
+    async def heartbeat() -> None:
+        while True:
+            sentry_sdk.crons.capture_checkin(
+                monitor_slug=monitor_slug,
+                status="ok",
+                monitor_config=monitor_config,
+            )
+            await asyncio.sleep(interval_seconds)
+
+    return asyncio.create_task(heartbeat(), name="sentry_heartbeat")
