@@ -5,7 +5,7 @@ import os
 import uuid
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, inspect, select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -106,10 +106,18 @@ async def test_bootstrap_user_handles_parallel_calls_for_same_supabase_user() ->
     # without trampling other rows.
     supabase_user_id = f"sup_parallel_bootstrap_{uuid.uuid4().hex}"
     email = f"parallel-{uuid.uuid4().hex}@example.test"
+    schema_was_empty = False
     try:
-        # Create the schema if it isn't there yet (idempotent on existing DBs).
+        # In CI, `pytest tests` runs against an empty Postgres before the
+        # alembic migration check, so we create the schema ourselves and
+        # drop it again on the way out. On a migrated dev DB we leave the
+        # existing schema and rows alone.
         async with engine.begin() as connection:
-            await connection.run_sync(metadata.create_all)
+            schema_was_empty = not await connection.run_sync(
+                lambda sync_conn: inspect(sync_conn).has_table("users")
+            )
+            if schema_was_empty:
+                await connection.run_sync(metadata.create_all)
 
         async def call_bootstrap() -> str:
             async with session_factory() as session:
@@ -135,24 +143,28 @@ async def test_bootstrap_user_handles_parallel_calls_for_same_supabase_user() ->
             assert user is not None
             assert user.supabase_user_id == supabase_user_id
     finally:
-        user_ids_subq = (
-            select(User.id)
-            .where(User.supabase_user_id == supabase_user_id)
-            .scalar_subquery()
-        )
-        async with session_factory() as session:
-            await session.execute(
-                delete(OrganizationMembership).where(
-                    OrganizationMembership.user_id.in_(user_ids_subq)
+        if schema_was_empty:
+            async with engine.begin() as connection:
+                await connection.run_sync(metadata.drop_all)
+        else:
+            user_ids_subq = (
+                select(User.id)
+                .where(User.supabase_user_id == supabase_user_id)
+                .scalar_subquery()
+            )
+            async with session_factory() as session:
+                await session.execute(
+                    delete(OrganizationMembership).where(
+                        OrganizationMembership.user_id.in_(user_ids_subq)
+                    )
                 )
-            )
-            await session.execute(
-                delete(Organization).where(
-                    Organization.personal_owner_user_id.in_(user_ids_subq)
+                await session.execute(
+                    delete(Organization).where(
+                        Organization.personal_owner_user_id.in_(user_ids_subq)
+                    )
                 )
-            )
-            await session.execute(
-                delete(User).where(User.supabase_user_id == supabase_user_id)
-            )
-            await session.commit()
+                await session.execute(
+                    delete(User).where(User.supabase_user_id == supabase_user_id)
+                )
+                await session.commit()
         await engine.dispose()
