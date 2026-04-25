@@ -35,3 +35,23 @@ bash scripts/run_db_migration_checks.sh
   uv sync --group dev --frozen
   uv run pytest -q
 )
+
+(
+  cd services/pi-worker
+
+  if [[ -z "${GITHUB_TOKEN:-}" ]]; then
+    echo "GITHUB_TOKEN must be set to install @mupt-ai packages from GitHub Packages." >&2
+    exit 1
+  fi
+
+  cleanup_npmrc() { rm -f .npmrc; }
+  trap cleanup_npmrc EXIT
+
+  printf '%s\n' \
+    '@mupt-ai:registry=https://npm.pkg.github.com' \
+    "//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}" \
+    'always-auth=true' > .npmrc
+
+  npm ci --no-fund --no-audit --loglevel=error
+  npm test
+)
