@@ -58,6 +58,21 @@ function startHealthServer(port: number) {
 	}).listen(port, "0.0.0.0");
 }
 
+function startSentryHeartbeat(settings: Settings): void {
+	const monitorSlug = `pi-worker-${settings.dariEnv}`;
+	const monitorConfig = {
+		schedule: { type: "interval" as const, value: 5, unit: "minute" as const },
+		checkinMargin: 1,
+		maxRuntime: 1,
+		timezone: "UTC",
+	};
+	const checkIn = () => {
+		Sentry.captureCheckIn({ monitorSlug, status: "ok" }, monitorConfig);
+	};
+	checkIn();
+	setInterval(checkIn, 60_000).unref();
+}
+
 if (isEntrypoint(process.argv[1])) {
 	const settings = loadSettings();
 	const sentryActive = initSentry(settings);
@@ -68,6 +83,7 @@ if (isEntrypoint(process.argv[1])) {
 		process.on("uncaughtException", (error) => {
 			Sentry.captureException(error);
 		});
+		startSentryHeartbeat(settings);
 	}
 	runWorker(settings).catch((error) => {
 		if (sentryActive) {

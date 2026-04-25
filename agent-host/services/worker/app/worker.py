@@ -9,7 +9,12 @@ from temporalio.worker import Worker
 from agent_host.execution import (
     connect_temporal_client,
 )
-from agent_host.observability import init_posthog, init_sentry, shutdown_posthog
+from agent_host.observability import (
+    init_posthog,
+    init_sentry,
+    shutdown_posthog,
+    start_sentry_heartbeat,
+)
 
 from app.bootstrap import build_worker_dependencies
 from app.health import start_health_server
@@ -84,8 +89,17 @@ async def main(settings: Settings | None = None) -> None:
         max_concurrent_activities=resolved_settings.max_concurrent_activities,
         max_concurrent_workflow_tasks=(resolved_settings.max_concurrent_workflow_tasks),
     )
+    heartbeat_task = (
+        start_sentry_heartbeat(
+            monitor_slug=f"session-worker-{resolved_settings.dari_env}",
+        )
+        if resolved_settings.sentry_dsn
+        else None
+    )
     try:
         await worker.run()
     finally:
+        if heartbeat_task is not None:
+            heartbeat_task.cancel()
         shutdown_posthog()
         await dependencies.engine.dispose()
