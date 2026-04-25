@@ -25,17 +25,14 @@ The local `compose.yml` stack starts this service as `pi-kernel-worker` on the
 snapshots stay in memory and disappear if that process restarts. Production
 sets `PI_WORKFLOW_SNAPSHOT_BUCKET`, which switches snapshot storage to GCS.
 
-For local Pi source mode, set `PI_MONO_PATH` to a `pi-mono` checkout before
-building Compose. The dev Dockerfile packs the local `packages/ai`,
-`packages/tui`, `packages/agent`, and `packages/coding-agent` workspaces into
-the image instead of installing from GitHub Packages.
-
-Without `PI_MONO_PATH`, the dev image falls back to the published
-`@mupt-ai/pi-coding-agent` package, so local Compose builds require
-`GITHUB_TOKEN` for GitHub Packages access.
+`PI_MONO_PATH` must be set to a local `pi-mono` checkout before building
+Compose — the dev Dockerfile has no GitHub Packages fallback and will refuse
+to build without it. It packs the local `packages/ai`, `packages/tui`,
+`packages/agent`, and `packages/coding-agent` workspaces into the image.
 
 ## Production
 
 Terraform provisions a dedicated Cloud Run worker pool named
 `agent-host-pi-kernel-worker`. Deploys publish a separate image from
-`services/pi-worker/Dockerfile`.
+`services/pi-worker/Dockerfile` (not `Dockerfile.dev`), which still installs
+`@mupt-ai/pi-coding-agent` from GitHub Packages.
