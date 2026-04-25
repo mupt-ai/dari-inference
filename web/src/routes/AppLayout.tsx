@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ComponentType } from "react";
 import { Link, NavLink, Outlet, useMatch } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
-import { Bot, Settings as SettingsIcon } from "lucide-react";
+import { BookOpen, Bot, Settings as SettingsIcon } from "lucide-react";
 
 import OrgSwitcher from "@/components/OrgSwitcher";
 import UserMenu from "@/components/UserMenu";
@@ -193,6 +193,18 @@ export default function AppLayout({ session }: { session: Session }) {
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
+          <SidebarGroup>
+            <SidebarGroupLabel>Resources</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarExternalNavItem
+                  href="https://docs.dari.dev"
+                  label="Documentation"
+                  icon={BookOpen}
+                />
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
         </SidebarContent>
         <SidebarFooter className="border-t border-border p-3">
           <OrgSwitcher
@@ -243,6 +255,27 @@ function SidebarNavItem({
           {Icon && <Icon className="h-4 w-4" />}
           <span>{label}</span>
         </NavLink>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
+
+function SidebarExternalNavItem({
+  href,
+  label,
+  icon: Icon,
+}: {
+  href: string;
+  label: string;
+  icon?: IconComponent;
+}) {
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton asChild>
+        <a href={href} target="_blank" rel="noreferrer noopener">
+          {Icon && <Icon className="h-4 w-4" />}
+          <span>{label}</span>
+        </a>
       </SidebarMenuButton>
     </SidebarMenuItem>
   );
