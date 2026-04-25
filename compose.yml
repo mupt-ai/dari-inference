@@ -134,10 +134,7 @@ services:
       context: ./agent-host
       dockerfile: services/pi-worker/Dockerfile.dev
       additional_contexts:
-        pi_mono: ${PI_MONO_PATH:-./agent-host}
-      secrets:
-        - source: github_token
-          target: github_token
+        pi_mono: ${PI_MONO_PATH:?PI_MONO_PATH must point to a local pi-mono checkout}
     depends_on:
       temporal:
         condition: service_healthy
@@ -178,7 +175,3 @@ services:
 volumes:
   agent-host-postgres-data:
   web-node-modules:
-
-secrets:
-  github_token:
-    environment: GITHUB_TOKEN
