@@ -8,6 +8,8 @@ import hashlib
 import secrets
 
 from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
@@ -678,25 +680,31 @@ class OrganizationService:
         email: str,
         display_name: str | None,
     ) -> tuple[User, bool]:
-        result = await session.execute(
-            select(User).where(User.supabase_user_id == supabase_user_id)
-        )
-        user = result.scalar_one_or_none()
-        if user is None:
-            user = User(
-                id=generate_prefixed_id("usr"),
+        # Atomic upsert keyed on supabase_user_id so two parallel bootstraps
+        # for the same Supabase user can't both INSERT and trip the unique
+        # index. RETURNING `User.id == new_id` lets us tell whether the
+        # insert won (new user) or the conflict path won (existing user).
+        new_id = generate_prefixed_id("usr")
+        bind = session.get_bind()
+        insert_fn = sqlite_insert if bind.dialect.name == "sqlite" else pg_insert
+        stmt = (
+            insert_fn(User)
+            .values(
+                id=new_id,
                 supabase_user_id=supabase_user_id,
                 email=email,
                 display_name=display_name,
             )
-            session.add(user)
-            await session.flush()
-            return user, True
-
-        user.email = email
-        user.display_name = display_name
-        await session.flush()
-        return user, False
+            .on_conflict_do_update(
+                index_elements=[User.supabase_user_id],
+                set_={"email": email, "display_name": display_name},
+            )
+            .returning(User.id, (User.id == new_id).label("is_new_user"))
+        )
+        row = (await session.execute(stmt)).one()
+        user = await session.get(User, row.id, populate_existing=True)
+        assert user is not None
+        return user, bool(row.is_new_user)
 
     async def _get_user_by_email(
         self,
