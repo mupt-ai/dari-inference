@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 
 import { useAuthState } from "@/lib/auth";
 import AgentsIndex from "@/routes/AgentsIndex";
+import ApiKeys from "@/routes/ApiKeys";
 import AppLayout from "@/routes/AppLayout";
 import AuthCallback from "@/routes/AuthCallback";
 import Login from "@/routes/Login";
@@ -30,6 +31,7 @@ export default function App() {
         <Route element={<AppLayout session={auth.session} />}>
           <Route index element={<Navigate to="/agents" replace />} />
           <Route path="/agents" element={<AgentsIndex />} />
+          <Route path="/api-keys" element={<ApiKeys />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/agents" replace />} />
         </Route>

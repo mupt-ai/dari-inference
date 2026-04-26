@@ -58,6 +58,57 @@ export async function deleteAgent(
   );
 }
 
+export type OrganizationApiKeyKind = "manual" | "managed_cli";
+
+export type OrganizationApiKey = {
+  id: string;
+  label: string;
+  key_prefix: string;
+  key_kind: OrganizationApiKeyKind;
+  created_by_user_id: string;
+  created_for_user_id: string | null;
+  device_name: string | null;
+  created_at: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+};
+
+export type IssuedOrganizationApiKey = OrganizationApiKey & { api_key: string };
+
+type ApiKeysResponse = {
+  api_keys: OrganizationApiKey[];
+};
+
+export async function listApiKeys(
+  organizationId: string
+): Promise<OrganizationApiKey[]> {
+  const resp = await apiFetch<ApiKeysResponse>(
+    `/v1/organizations/${organizationId}/api-keys`
+  );
+  return resp.api_keys;
+}
+
+export async function createApiKey(
+  organizationId: string,
+  label: string
+): Promise<IssuedOrganizationApiKey> {
+  return apiFetch<IssuedOrganizationApiKey>(
+    `/v1/organizations/${organizationId}/api-keys`,
+    { method: "POST", body: { label } }
+  );
+}
+
+export async function revokeApiKey(
+  organizationId: string,
+  apiKeyId: string
+): Promise<OrganizationApiKey> {
+  return apiFetch<OrganizationApiKey>(
+    `/v1/organizations/${organizationId}/api-keys/${apiKeyId}`,
+    { method: "DELETE" }
+  );
+}
+
 export type AuthState =
   | { status: "loading" }
   | { status: "signed_out" }
