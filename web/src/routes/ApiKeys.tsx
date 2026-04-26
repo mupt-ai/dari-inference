@@ -266,10 +266,6 @@ export default function ApiKeys() {
         </div>
       )}
 
-      <p className="mt-8 text-xs text-muted-foreground">
-        Keys created by <code>dari auth login</code> are managed automatically
-        and don't appear here.
-      </p>
     </div>
   );
 }
