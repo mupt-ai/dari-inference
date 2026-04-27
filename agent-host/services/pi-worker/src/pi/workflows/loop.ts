@@ -1,8 +1,18 @@
 import { proxyActivities } from "@temporalio/workflow";
 
 import type {
-	PiWorkflowSnapshotRef,
-} from "../../snapshot_store.ts";
+	PiCompletedToolCall,
+	PiLoopInitializeResult,
+	PiLoopStepResult,
+	PiLoopWorkflowInput,
+	PiPreparedProviderRequest,
+	PiProviderCallKind,
+	PiProviderCallRequest,
+	PiProviderCallResult,
+	PiToolExecutionRequest,
+	PreparedSessionExecution,
+	SessionTurnResult,
+} from "../contracts.ts";
 
 const DIRECT_COMMAND_ACTIONS = new Set([
 	"prepare_prompt",
@@ -16,82 +26,9 @@ const DIRECT_COMMAND_ACTIONS = new Set([
 	"run_compaction",
 ]);
 
-type PreparedSessionExecution = {
-	session_id: string;
-	message_id: string;
-	attempt: number;
-	version_id: string;
-	message_parts: unknown[];
-	version_runtime_metadata_json?: Record<string, unknown> | null;
-	session_sandbox_id?: string | null;
-	snapshot_ref?: PiWorkflowSnapshotRef | null;
-	llm_config_json?: Record<string, unknown> | null;
-	managed_skills?: unknown[];
-	managed_custom_tools?: unknown[];
-	organization_id?: string | null;
-	created_by_user_id?: string | null;
-};
-
-type PiLoopWorkflowInput = {
-	prepared: PreparedSessionExecution;
-	activity_task_queue: string;
-};
-
-type PiWorkflowKernelState = {
-	session_id: string;
-	message_id: string;
-	attempt: number;
-	snapshot_ref: PiWorkflowSnapshotRef;
-};
-
-type InitializeResult = {
-	state: PiWorkflowKernelState;
-	next_command_json: Record<string, unknown>;
-};
-
-type ToolExecutionRequest = {
-	tool_call_id: string;
-	tool_name: string;
-	raw_arguments: unknown;
-	args: unknown;
-};
-
-type PreparedRequest = {
-	model_json: Record<string, unknown>;
-	context_json: Record<string, unknown>;
-	options_json: Record<string, unknown>;
-};
-
-type SessionTurnResult = {
-	status: string;
-	output?: Record<string, unknown> | null;
-	events?: unknown[];
-};
-
-type StepResult = {
-	state: PiWorkflowKernelState;
-	next_action: string;
-	tool_execution_requests?: ToolExecutionRequest[];
-	prepared_provider_request?: PreparedRequest | null;
-	prepared_compaction_request?: PreparedRequest | null;
-	terminal_turn_result?: SessionTurnResult | null;
-};
-
-type CompletedToolCall = {
-	tool_call_id: string;
-	result: unknown;
-	is_error: boolean;
-};
-
-type ProviderCallResult = {
-	kind: "assistant_events" | "raw_result";
-	events?: { event_json: Record<string, unknown> }[];
-	result_json?: unknown;
-};
-
 const piActivities = proxyActivities<{
-	pi_loop_initialize(request: unknown): Promise<InitializeResult>;
-	pi_loop_step(request: unknown): Promise<StepResult>;
+	pi_loop_initialize(request: unknown): Promise<PiLoopInitializeResult>;
+	pi_loop_step(request: unknown): Promise<PiLoopStepResult>;
 }>({
 	startToCloseTimeout: "30 minutes",
 	scheduleToCloseTimeout: "30 minutes",
@@ -99,8 +36,8 @@ const piActivities = proxyActivities<{
 
 export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<SessionTurnResult> {
 	const hostActivities = proxyActivities<{
-		run_tool_call(prepared: PreparedSessionExecution, request: ToolExecutionRequest): Promise<CompletedToolCall>;
-		run_provider_call(sessionId: string, request: Record<string, unknown>): Promise<ProviderCallResult>;
+		run_tool_call(prepared: PreparedSessionExecution, request: PiToolExecutionRequest): Promise<PiCompletedToolCall>;
+		run_provider_call(sessionId: string, request: PiProviderCallRequest): Promise<PiProviderCallResult>;
 	}>({
 		taskQueue: input.activity_task_queue,
 		startToCloseTimeout: "30 minutes",
@@ -111,7 +48,7 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 	const initialized = await piActivities.pi_loop_initialize(buildInitializeRequest(input.prepared));
 	let kernelState = initialized.state;
 	let nextCommand = initialized.next_command_json;
-	let pendingToolRequests: ToolExecutionRequest[] = [];
+	let pendingToolRequests: PiToolExecutionRequest[] = [];
 
 	while (true) {
 		const stepResult = await piActivities.pi_loop_step({
@@ -209,7 +146,10 @@ function buildInitializeRequest(prepared: PreparedSessionExecution) {
 	};
 }
 
-function buildProviderCallRequest(kind: "provider" | "compaction", request: PreparedRequest) {
+function buildProviderCallRequest(
+	kind: PiProviderCallKind,
+	request: PiPreparedProviderRequest,
+): PiProviderCallRequest {
 	return {
 		kind,
 		model_json: request.model_json,
