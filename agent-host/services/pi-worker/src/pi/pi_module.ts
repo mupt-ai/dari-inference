@@ -227,7 +227,7 @@ function buildSessionLoopAdapter(module: any) {
 			command: Record<string, unknown>,
 		) {
 			const runtime = await createRuntime(environment, sessionLog);
-			if (command.type === "complete_provider_response") {
+			if (command.type === "resume_assistant_turn_with_events") {
 				const replayEvents = Array.isArray((command as any).events) ? (command as any).events : [];
 				runtime.session.agent.streamFn = () => buildReplayStream(replayEvents);
 				command = { type: "run_assistant_turn" };
@@ -250,7 +250,7 @@ function buildSessionLoopAdapter(module: any) {
 					return {
 						state: workflowState,
 						sessionLog,
-						nextAction: "complete_provider_response",
+						nextAction: "run_provider_call",
 						preparedProviderRequest: error.request,
 						coreEvents: [],
 						sessionEvents: [],

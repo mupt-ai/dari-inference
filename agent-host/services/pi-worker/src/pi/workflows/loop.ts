@@ -16,9 +16,6 @@ import type {
 
 const DIRECT_COMMAND_ACTIONS = new Set([
 	"prepare_prompt",
-	"prepare_provider_request",
-	"prepare_tool_call",
-	"prepare_compaction",
 	"run_assistant_turn",
 	"prepare_tool_calls",
 	"finalize_turn",
@@ -69,9 +66,9 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 			continue;
 		}
 
-		if (nextAction === "complete_provider_response") {
+		if (nextAction === "run_provider_call") {
 			if (!stepResult.prepared_provider_request) {
-				throw new Error("PI loop is awaiting a provider response with no prepared request.");
+				throw new Error("PI loop requested a provider call with no prepared request.");
 			}
 			const result = await hostActivities.run_provider_call(
 				input.prepared.session_id,
@@ -81,7 +78,7 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 				throw new Error(`Provider response returned unsupported result kind ${result.kind}.`);
 			}
 			nextCommand = {
-				type: "complete_provider_response",
+				type: "resume_assistant_turn_with_events",
 				events: (result.events ?? []).map((event) => event.event_json),
 			};
 			continue;
