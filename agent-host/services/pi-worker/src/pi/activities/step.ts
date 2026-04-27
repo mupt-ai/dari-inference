@@ -24,18 +24,12 @@ export async function stepWorkflowState(
 	const snapshotBundle = await snapshotStore.readSnapshot(
 		state.snapshot_ref as PiWorkflowSnapshotRef,
 	);
-	const rawResult = pi.stepSessionWorkflowState
-		? await pi.stepSessionWorkflowState(
-				snapshotBundle.workflowState,
-				snapshotBundle.environment,
-				snapshotBundle.sessionLog,
-				command,
-			)
-		: await pi.stepWorkflowState(
-				snapshotBundle.workflowState,
-				snapshotBundle.sessionLog,
-				command,
-			);
+	const rawResult = await pi.stepSessionWorkflowState(
+		snapshotBundle.workflowState,
+		snapshotBundle.environment,
+		snapshotBundle.sessionLog,
+		command,
+	);
 	const result = StepResultSchema.parse(rawResult);
 	const carriedTerminalMessages = Array.isArray(
 		(snapshotBundle as PiWorkflowSnapshotBundle).lastTerminalMessages,

@@ -3,9 +3,6 @@ let cachedPiModule: Promise<any> | undefined;
 export async function loadPiModule() {
 	if (!cachedPiModule) {
 		cachedPiModule = import("@mupt-ai/pi-coding-agent").then((module) => {
-			if (hasLegacyKernelApi(module)) {
-				return module;
-			}
 			assertFunction(module, "createAgentSession");
 			assertFunction(module, "initializeSessionLoopState");
 			assertFunction(module, "stepSessionLoop");
@@ -19,15 +16,6 @@ export async function loadPiModule() {
 		});
 	}
 	return cachedPiModule;
-}
-
-function hasLegacyKernelApi(module: Record<string, unknown>) {
-	return (
-		typeof module.captureWorkflowEnvironmentSnapshot === "function" &&
-		typeof module.captureSessionLogSnapshot === "function" &&
-		typeof module.initializeWorkflowState === "function" &&
-		typeof module.stepWorkflowState === "function"
-	);
 }
 
 function assertFunction(module: Record<string, unknown>, name: string) {
@@ -231,10 +219,6 @@ function buildSessionLoopAdapter(module: any) {
 				expandPromptTemplates: false,
 				source: "api",
 			});
-		},
-		async stepWorkflowState(workflowState: Record<string, any>, sessionLog: Record<string, any>, command: Record<string, unknown>) {
-			const runtime = await createRuntime(sessionLog.header ? { cwd: sessionLog.header.cwd } : {}, sessionLog);
-			throw new Error("unreachable");
 		},
 		async stepSessionWorkflowState(
 			workflowState: Record<string, any>,
