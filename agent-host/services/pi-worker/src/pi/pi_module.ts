@@ -12,6 +12,16 @@ export async function loadPiModule() {
 			if (typeof module.SessionManager.fromSnapshot !== "function") {
 				throw new Error("Pi SDK SessionManager.fromSnapshot() is not available.");
 			}
+			if (!module.AuthStorage || typeof module.AuthStorage.inMemory !== "function") {
+				throw new Error("Pi SDK AuthStorage.inMemory() is not available.");
+			}
+			if (!module.ModelRegistry || typeof module.ModelRegistry.inMemory !== "function") {
+				throw new Error("Pi SDK ModelRegistry.inMemory() is not available.");
+			}
+			if (!module.SettingsManager || typeof module.SettingsManager.inMemory !== "function") {
+				throw new Error("Pi SDK SettingsManager.inMemory() is not available.");
+			}
+			assertFunction(module, "createExtensionRuntime");
 			return buildSessionLoopAdapter(module);
 		});
 	}
@@ -28,10 +38,14 @@ function buildSessionLoopAdapter(module: any) {
 	async function createRuntime(environment: Record<string, any>, sessionLog: Record<string, any>) {
 		const sessionManager = module.SessionManager.fromSnapshot(sessionLog);
 		const customTools = buildHostExecutedCustomToolDefinitions(environment.customTools);
+		const authStorage = module.AuthStorage.inMemory();
 		const runtime = await module.createAgentSession({
 			cwd: environment.cwd,
-			agentDir: "/tmp/dari-pi-agent",
 			sessionManager,
+			settingsManager: module.SettingsManager.inMemory(),
+			authStorage,
+			modelRegistry: module.ModelRegistry.inMemory(authStorage),
+			resourceLoader: buildManagedResourceLoader(module, environment),
 			model: environment.model,
 			tools: [...(environment.builtinTools ?? []), ...customTools.map((tool) => tool.name)],
 			customTools,
@@ -42,6 +56,28 @@ function buildSessionLoopAdapter(module: any) {
 			runtime.session.agent.state.systemPrompt = promptParts.join("\n\n");
 		}
 		return runtime;
+	}
+
+	function buildManagedResourceLoader(module: any, environment: Record<string, any>) {
+		const skills = (environment.skills ?? []).map((skill: any) => ({
+			name: skill.name,
+			description: skill.description,
+			filePath: skill.location,
+			baseDir: skill.baseDir,
+			disableModelInvocation: skill.disableModelInvocation ?? false,
+			sourceInfo: { source: "agent-host", path: skill.location },
+		}));
+		return {
+			getExtensions: () => ({ extensions: [], errors: [], runtime: module.createExtensionRuntime() }),
+			getSkills: () => ({ skills, diagnostics: [] }),
+			getPrompts: () => ({ prompts: [], diagnostics: [] }),
+			getThemes: () => ({ themes: [], diagnostics: [] }),
+			getAgentsFiles: () => ({ agentsFiles: environment.agentsFiles ?? [] }),
+			getSystemPrompt: () => environment.systemPrompt,
+			getAppendSystemPrompt: () => environment.appendSystemPrompt ?? [],
+			extendResources: () => undefined,
+			reload: async () => undefined,
+		};
 	}
 
 	function buildHostExecutedCustomToolDefinitions(customTools: any[] | undefined) {
