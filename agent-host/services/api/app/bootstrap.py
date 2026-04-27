@@ -27,6 +27,7 @@ from agent_host.execution import (
     E2BPreparedRuntimeBuilder,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
+    FileSystemObjectStore,
     InMemoryObjectStore,
     InMemoryPreparedRuntimeBuilder,
     InsecureTestCredentialCipher,
@@ -162,9 +163,16 @@ async def initialize_database_if_needed(
         await connection.run_sync(metadata.create_all)
 
 
-def build_object_store(settings: Settings) -> InMemoryObjectStore | GcsObjectStore:
+def build_object_store(
+    settings: Settings,
+) -> InMemoryObjectStore | FileSystemObjectStore | GcsObjectStore:
     if settings.source_snapshot_store_backend == "memory":
         return InMemoryObjectStore(upload_base_url=settings.public_api_base_url)
+    if settings.source_snapshot_store_backend == "filesystem":
+        return FileSystemObjectStore(
+            root=settings.source_snapshot_filesystem_root,
+            upload_base_url=settings.public_api_base_url,
+        )
     return GcsObjectStore(
         client=storage.Client(),
         upload_url_ttl=timedelta(

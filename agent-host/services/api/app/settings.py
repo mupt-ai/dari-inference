@@ -93,12 +93,14 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="SUPABASE_PUBLISHABLE_KEY",
     )
-    source_snapshot_store_backend: Literal["memory", "gcs"] | None = Field(
-        default=None,
-        validation_alias=AliasChoices(
-            "SOURCE_SNAPSHOT_STORE_BACKEND",
-            "DARI_SOURCE_SNAPSHOT_STORE_BACKEND",
-        ),
+    source_snapshot_store_backend: Literal["memory", "filesystem", "gcs"] | None = (
+        Field(
+            default=None,
+            validation_alias=AliasChoices(
+                "SOURCE_SNAPSHOT_STORE_BACKEND",
+                "DARI_SOURCE_SNAPSHOT_STORE_BACKEND",
+            ),
+        )
     )
     source_snapshot_bucket: str | None = Field(
         default=None,
@@ -106,6 +108,10 @@ class Settings(BaseSettings):
             "SOURCE_SNAPSHOT_BUCKET",
             "GCS_BUCKET",
         ),
+    )
+    source_snapshot_filesystem_root: str = Field(
+        default="/tmp/agent-host-object-store",
+        validation_alias="SOURCE_SNAPSHOT_FILESYSTEM_ROOT",
     )
     file_bucket: str | None = Field(
         default=None,

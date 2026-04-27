@@ -100,6 +100,7 @@ For pi-worker / session-worker changes, add `session-worker pi-kernel-worker`
 to the `up` line. The pi-kernel-worker image needs either `GITHUB_TOKEN` (for
 GitHub Packages access to `@mupt-ai/pi-coding-agent`) or `PI_MONO_PATH`
 pointing at a local `pi-mono` checkout, per `services/pi-worker/README.md`.
+Use the local `mupt-release` pi-mono worktree for `PI_MONO_PATH`.
 
 ### Exercising application code inside the `api` container
 

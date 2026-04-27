@@ -25,6 +25,7 @@ test("runWorker passes the configured namespace to Worker.create", async () => {
 			namespace: string;
 			taskQueue: string;
 			activities: object;
+			workflowsPath: string;
 			identity: string;
 		};
 		healthPort?: number;
@@ -55,6 +56,7 @@ test("runWorker passes the configured namespace to Worker.create", async () => {
 	assert.equal(captured.createWorker?.connection, fakeConnection);
 	assert.equal(captured.createWorker?.namespace, "dev-namespace");
 	assert.equal(captured.createWorker?.taskQueue, "dari-pi-kernel-dev");
+	assert.match(captured.createWorker?.workflowsPath ?? "", /pi\/workflows\/index\.ts$/);
 	assert.match(
 		captured.createWorker?.identity ?? "",
 		/^dari-pi-kernel-worker-\d+$/,

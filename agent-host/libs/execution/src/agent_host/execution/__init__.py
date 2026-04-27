@@ -2,6 +2,8 @@
 
 from .storage import (
     BuiltSourceSnapshot,
+    FileSystemObjectStore,
+    FileSystemSourceSnapshotObjectStore,
     GcsObjectStore,
     GcsSourceSnapshotObjectStore,
     InMemoryObjectStore,
@@ -76,6 +78,8 @@ __all__ = [
     "MANAGED_SOURCE_BUNDLE_ROOT",
     "E2BRuntimeSandboxProvider",
     "E2BSessionSandboxBackend",
+    "FileSystemObjectStore",
+    "FileSystemSourceSnapshotObjectStore",
     "GcsObjectStore",
     "GcsSourceSnapshotObjectStore",
     "GoogleKmsCredentialCipher",

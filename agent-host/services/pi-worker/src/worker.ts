@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { NativeConnection, Worker } from "@temporalio/worker";
 
@@ -18,6 +18,7 @@ interface WorkerRunnerDeps {
 		namespace: string;
 		taskQueue: string;
 		activities: ReturnType<typeof buildPiActivities>;
+		workflowsPath: string;
 		identity: string;
 	}): Promise<{ run(): Promise<void> }>;
 	startHealthServer(port: number): void;
@@ -46,6 +47,7 @@ export async function runWorker(
 		namespace: settings.temporalNamespace,
 		taskQueue: settings.piKernelTemporalTaskQueue,
 		activities: buildPiActivities(settings),
+		workflowsPath: fileURLToPath(new URL("./pi/workflows/index.ts", import.meta.url)),
 		identity: `dari-pi-kernel-worker-${process.pid}`,
 	});
 	await worker.run();

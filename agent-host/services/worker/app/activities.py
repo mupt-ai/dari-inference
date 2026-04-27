@@ -13,18 +13,17 @@ from agent_host.application import SessionExecutionService
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     MessageResponse,
-    PiCompactionResult,
     PiCompletedToolCall,
     PiManagedCustomTool,
     PiManagedSkill,
-    PiNormalizedAssistantEvent,
     PiPreparedCompactionRequest,
     PiPreparedProviderRequest,
+    PiProviderCallRequest,
+    PiProviderCallResult,
     PiToolExecutionContext,
     PiToolExecutionRequest,
     PiWorkflowSnapshotRef,
     PreparedSessionExecution,
-    SessionTurnEvent,
     SessionTurnResult,
 )
 from agent_host.db import Session as SessionRecord, SessionSandbox
@@ -37,12 +36,10 @@ from agent_host.observability import capture as capture_event
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
-    PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
-    RUN_PI_COMPACTION_ACTIVITY_NAME,
-    RUN_PI_PROVIDER_CALL_ACTIVITY_NAME,
-    RUN_PI_TOOL_CALL_ACTIVITY_NAME,
+    RUN_PROVIDER_CALL_ACTIVITY_NAME,
+    RUN_TOOL_CALL_ACTIVITY_NAME,
     SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
 )
 
@@ -110,50 +107,40 @@ class SessionWorkflowActivities:
         )
         return prepared.with_session_sandbox_id(acquisition.session_sandbox_id)
 
-    @activity.defn(name=PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME)
-    async def persist_pi_kernel_progress(
+    @activity.defn(name=RUN_PROVIDER_CALL_ACTIVITY_NAME)
+    async def run_provider_call(
         self,
         session_id: str,
-        message_id: str,
-        snapshot_ref: PiWorkflowSnapshotRef,
-        events: tuple[SessionTurnEvent, ...] = (),
-    ) -> None:
-        """Persist the snapshot ref and any emitted turn events."""
-        await self._execution_service.persist_pi_kernel_progress(
-            session_id=session_id,
-            message_id=message_id,
-            snapshot_ref=snapshot_ref,
-            events=events,
-        )
+        request: PiProviderCallRequest,
+    ) -> PiProviderCallResult:
+        """Execute one prepared provider/LLM request."""
+        if request.kind == "compaction":
+            result = await self._pi_openai_responses_executor.execute_prepared_compaction_request(
+                session_id=session_id,
+                compaction_request=PiPreparedCompactionRequest(
+                    model_json=request.model_json,
+                    context_json=request.context_json,
+                    options_json=request.options_json,
+                ),
+            )
+            return PiProviderCallResult(
+                kind="raw_result", result_json=result.result_json
+            )
 
-    @activity.defn(name=RUN_PI_PROVIDER_CALL_ACTIVITY_NAME)
-    async def run_pi_provider_call(
-        self,
-        session_id: str,
-        request: PiPreparedProviderRequest,
-    ) -> tuple[PiNormalizedAssistantEvent, ...]:
-        """Execute one prepared PI provider request."""
-        return (
+        events = (
             await self._pi_openai_responses_executor.execute_prepared_provider_request(
                 session_id=session_id,
-                provider_request=request,
+                provider_request=PiPreparedProviderRequest(
+                    model_json=request.model_json,
+                    context_json=request.context_json,
+                    options_json=request.options_json,
+                ),
             )
         )
+        return PiProviderCallResult(kind="assistant_events", events=events)
 
-    @activity.defn(name=RUN_PI_COMPACTION_ACTIVITY_NAME)
-    async def run_pi_compaction(
-        self,
-        session_id: str,
-        request: PiPreparedCompactionRequest,
-    ) -> PiCompactionResult:
-        """Execute one prepared PI compaction request."""
-        return await self._pi_openai_responses_executor.execute_prepared_compaction_request(
-            session_id=session_id,
-            compaction_request=request,
-        )
-
-    @activity.defn(name=RUN_PI_TOOL_CALL_ACTIVITY_NAME)
-    async def run_pi_tool_call(
+    @activity.defn(name=RUN_TOOL_CALL_ACTIVITY_NAME)
+    async def run_tool_call(
         self,
         # Keep PreparedSessionExecution first so Temporal's union decoding
         # preserves manifest-backed custom-tool metadata instead of collapsing

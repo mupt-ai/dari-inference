@@ -8,12 +8,12 @@ import { stepWorkflowState } from "./activities/step.ts";
 export function buildPiActivities(settings: Settings) {
 	const snapshotStore = buildSnapshotStore(settings);
 	return {
-		pi_initialize_workflow_state: async (request: unknown) =>
-			traced("pi_initialize_workflow_state", () =>
+		pi_loop_initialize: async (request: unknown) =>
+			traced("pi_loop_initialize", () =>
 				initializeWorkflowState(request, snapshotStore),
 			),
-		pi_step_workflow_state: async (request: unknown) =>
-			traced("pi_step_workflow_state", () =>
+		pi_loop_step: async (request: unknown) =>
+			traced("pi_loop_step", () =>
 				stepWorkflowState(request, snapshotStore),
 			),
 	};

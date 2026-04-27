@@ -1,22 +1,20 @@
 # PI Kernel Worker
 
 `services/pi-worker` runs the TypeScript Temporal worker that hosts the
-deterministic Pi workflow kernel APIs:
+deterministic Pi loop workflow and internal kernel activities:
 
-- `initializeWorkflowState(...)`
-- `stepWorkflowState(...)`
-- `captureWorkflowEnvironmentSnapshot(...)`
-- `captureSessionLogSnapshot(...)`
+- `pi_loop_workflow`
+- `pi_loop_initialize`
+- `pi_loop_step`
 
-This PI kernel worker does not execute provider calls or sandbox tools directly. It owns
-only the deterministic stepping logic and persists serialized workflow
-snapshots to external storage. The Python session worker remains responsible for:
+This Pi worker does not execute provider calls or sandbox tools directly. It owns
+the Pi loop orchestration and persists serialized workflow snapshots to external
+storage. The Python session worker remains responsible for:
 
-- session workflow orchestration
+- parent session workflow orchestration
 - database persistence
-- provider call activities
-- compaction activities
-- sandbox-backed tool execution
+- `run_provider_call` activity execution, including compaction-shaped LLM calls
+- `run_tool_call` sandbox-backed tool execution
 
 ## Local Compose
 

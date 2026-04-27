@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
+from pathlib import Path
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, AsyncIterator, BinaryIO, Protocol
@@ -185,6 +186,108 @@ class InMemoryObjectStore:
 
         for index in range(0, len(payload), chunk_size):
             yield payload[index : index + chunk_size]
+
+
+class FileSystemObjectStore:
+    """Local shared filesystem object store for Docker Compose development."""
+
+    def __init__(self, *, root: str | Path, upload_base_url: str | None = None) -> None:
+        self._root = Path(root)
+        self._uploads: dict[str, tuple[str, str]] = {}
+        self._upload_base_url = upload_base_url.rstrip("/") if upload_base_url else None
+
+    async def create_signed_upload(
+        self,
+        *,
+        bucket: str,
+        object_key: str,
+        content_type: str,
+        size_bytes: int,
+    ) -> SignedUpload:
+        del content_type, size_bytes
+        token = uuid4().hex
+        self._uploads[token] = (bucket, object_key)
+        upload_url = (
+            f"{self._upload_base_url}/_dev/object-upload/{token}"
+            if self._upload_base_url is not None
+            else f"file://upload/{token}"
+        )
+        return SignedUpload(
+            upload_url=upload_url,
+            upload_headers={},
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=15),
+        )
+
+    async def accept_upload_token(self, token: str, payload: bytes) -> None:
+        if not token or token not in self._uploads:
+            raise KeyError(f"Unknown upload token {token!r}.")
+        bucket, object_key = self._uploads[token]
+        await self.write_object(
+            bucket=bucket,
+            object_key=object_key,
+            content_type="application/octet-stream",
+            payload=payload,
+        )
+
+    async def get_object_metadata(
+        self, *, bucket: str, object_key: str
+    ) -> StoredObjectMetadata | None:
+        path = self._path(bucket=bucket, object_key=object_key)
+        if not path.exists():
+            return None
+        return StoredObjectMetadata(size_bytes=path.stat().st_size)
+
+    async def delete_object(self, *, bucket: str, object_key: str) -> None:
+        with suppress(FileNotFoundError):
+            self._path(bucket=bucket, object_key=object_key).unlink()
+
+    async def write_object(
+        self,
+        *,
+        bucket: str,
+        object_key: str,
+        content_type: str,
+        payload: bytes,
+    ) -> None:
+        del content_type
+        path = self._path(bucket=bucket, object_key=object_key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(path.write_bytes, payload)
+
+    async def write_object_file(
+        self,
+        *,
+        bucket: str,
+        object_key: str,
+        content_type: str,
+        fileobj: BinaryIO,
+    ) -> None:
+        del content_type
+        fileobj.seek(0)
+        await self.write_object(
+            bucket=bucket,
+            object_key=object_key,
+            content_type="application/octet-stream",
+            payload=fileobj.read(),
+        )
+
+    async def read_object_chunks(
+        self, *, bucket: str, object_key: str, chunk_size: int = 65536
+    ) -> AsyncIterator[bytes]:
+        path = self._path(bucket=bucket, object_key=object_key)
+        if not path.exists():
+            raise FileNotFoundError(f"No object stored at {bucket}/{object_key}.")
+        with path.open("rb") as fileobj:
+            while chunk := await asyncio.to_thread(fileobj.read, chunk_size):
+                yield chunk
+
+    def _path(self, *, bucket: str, object_key: str) -> Path:
+        relative = Path(bucket, *Path(object_key).parts)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise ValueError(
+                "Object store paths must be relative and stay within root."
+            )
+        return self._root / relative
 
 
 class GcsObjectStore:
@@ -406,4 +509,5 @@ class GcsObjectStore:
 # Backward-compatible aliases while source snapshot code still uses the older names.
 SourceSnapshotObjectStore = ObjectStore
 InMemorySourceSnapshotObjectStore = InMemoryObjectStore
+FileSystemSourceSnapshotObjectStore = FileSystemObjectStore
 GcsSourceSnapshotObjectStore = GcsObjectStore
