@@ -1,6 +1,7 @@
 """Temporal workflow contracts."""
 
 from dataclasses import dataclass, replace
+from typing import Literal
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,7 +221,7 @@ class PiPreparedCompactionRequest:
 class PiProviderCallRequest:
     """Unified provider-call request used by the Pi loop workflow."""
 
-    kind: str
+    kind: Literal["provider", "compaction"]
     model_json: dict
     context_json: dict
     options_json: dict
@@ -244,7 +245,7 @@ class PiCompactionResult:
 class PiProviderCallResult:
     """Unified result returned by host-side provider execution."""
 
-    kind: str
+    kind: Literal["assistant_events", "raw_result"]
     events: tuple[PiNormalizedAssistantEvent, ...] = ()
     result_json: dict | list | str | int | float | bool | None = None
 
