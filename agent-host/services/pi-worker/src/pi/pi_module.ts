@@ -24,18 +24,6 @@ function assertFunction(module: Record<string, unknown>, name: string) {
 	}
 }
 
-class PreparedProviderRequestError extends Error {
-	constructor(
-		readonly request: {
-			model: Record<string, unknown>;
-			context: Record<string, unknown>;
-			options: Record<string, unknown>;
-		},
-	) {
-		super("PI provider request prepared for host execution.");
-	}
-}
-
 function buildSessionLoopAdapter(module: any) {
 	async function createRuntime(environment: Record<string, any>, sessionLog: Record<string, any>) {
 		const sessionManager = module.SessionManager.fromSnapshot(sessionLog);
@@ -94,6 +82,44 @@ function buildSessionLoopAdapter(module: any) {
 
 	function jsonSafe(value: unknown): unknown {
 		return JSON.parse(JSON.stringify(value));
+	}
+
+	async function prepareProviderRequest(workflowState: Record<string, any>, runtime: any) {
+		const agent = runtime.session.agent;
+		const coreState = workflowState.coreState;
+		if (!coreState) {
+			throw new Error("Cannot prepare a provider request without core loop state.");
+		}
+		if (coreState.phase !== "awaiting_assistant") {
+			throw new Error(`Cannot prepare a provider request while core loop phase is ${coreState.phase}.`);
+		}
+
+		let messages = [
+			...(Array.isArray(coreState.messages) ? coreState.messages : []),
+			...(Array.isArray(coreState.pendingSteeringMessages) ? coreState.pendingSteeringMessages : []),
+			...(Array.isArray(coreState.pendingFollowUpMessages) ? coreState.pendingFollowUpMessages : []),
+		];
+		if (agent.transformContext) {
+			messages = await agent.transformContext(messages);
+		}
+
+		return {
+			model: jsonSafe(agent.state.model) as Record<string, unknown>,
+			context: jsonSafe({
+				systemPrompt: coreState.systemPrompt,
+				messages: await agent.convertToLlm(messages),
+				tools: agent.state.tools,
+			}) as Record<string, unknown>,
+			options: jsonSafe({
+				model: agent.state.model,
+				reasoning: agent.state.thinkingLevel === "off" ? undefined : agent.state.thinkingLevel,
+				sessionId: agent.sessionId,
+				transport: agent.transport,
+				thinkingBudgets: agent.thinkingBudgets,
+				maxRetryDelayMs: agent.maxRetryDelayMs,
+				toolExecution: agent.toolExecution,
+			}) as Record<string, unknown>,
+		};
 	}
 
 	function buildReplayStream(events: Record<string, any>[]) {
@@ -232,33 +258,18 @@ function buildSessionLoopAdapter(module: any) {
 				runtime.session.agent.streamFn = () => buildReplayStream(replayEvents);
 				command = { type: "run_assistant_turn" };
 			} else if (command.type === "run_assistant_turn") {
-				runtime.session.agent.streamFn = (model: unknown, context: unknown, options: Record<string, unknown> = {}) => {
-					const { signal: _signal, onPayload: _onPayload, onResponse: _onResponse, ...serializableOptions } = options;
-					throw new PreparedProviderRequestError({
-						model: jsonSafe(model) as Record<string, unknown>,
-						context: jsonSafe(context) as Record<string, unknown>,
-						options: jsonSafe(serializableOptions) as Record<string, unknown>,
-					});
+				return {
+					state: workflowState,
+					sessionLog,
+					nextAction: "run_provider_call",
+					preparedProviderRequest: await prepareProviderRequest(workflowState, runtime),
+					coreEvents: [],
+					sessionEvents: [],
+					sessionOps: [],
 				};
 			}
 
-			let result: any;
-			try {
-				result = await module.stepSessionLoop(workflowState, command, runtime);
-			} catch (error) {
-				if (error instanceof PreparedProviderRequestError) {
-					return {
-						state: workflowState,
-						sessionLog,
-						nextAction: "run_provider_call",
-						preparedProviderRequest: error.request,
-						coreEvents: [],
-						sessionEvents: [],
-						sessionOps: [],
-					};
-				}
-				throw error;
-			}
+			const result = await module.stepSessionLoop(workflowState, command, runtime);
 			applySessionOps(runtime, result.sessionOps);
 			return {
 				...result,
