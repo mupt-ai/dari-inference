@@ -97,10 +97,97 @@ docker compose up -d --build postgres temporal db-migrate api
 ```
 
 For pi-worker / session-worker changes, add `session-worker pi-kernel-worker`
-to the `up` line. The pi-kernel-worker image needs either `GITHUB_TOKEN` (for
-GitHub Packages access to `@mupt-ai/pi-coding-agent`) or `PI_MONO_PATH`
-pointing at a local `pi-mono` checkout, per `services/pi-worker/README.md`.
-Use the local `mupt-release` pi-mono worktree for `PI_MONO_PATH`.
+to the `up` line. The pi-kernel-worker image needs access to the private
+`@mupt-ai/pi-coding-agent` package; see `services/pi-worker/README.md` for the
+supported local setup.
+
+### Full local session e2e with pi-worker + sandbox tools
+
+Use this flow when changing Temporal payloads, the PI loop workflow, provider
+calls, or sandbox-tool execution. Run from the monorepo root (the directory that
+contains `compose.yml`):
+
+```bash
+# Pick ports that are free on your machine.
+TEMPORAL_HOST_PORT=37233 \
+TEMPORAL_UI_HOST_PORT=38233 \
+API_HOST_PORT=38081 \
+SESSION_WORKER_HEALTH_HOST_PORT=8182 \
+docker compose up -d --build postgres temporal db-migrate api session-worker pi-kernel-worker
+```
+
+The compose API allows synthetic bearer tokens when `ALLOW_TEST_API_KEYS=true`.
+Use a stable local token and seed credentials directly in the API container for
+that token's synthetic org. Use real provider key values if you need the model
+to actually produce a tool call; placeholder values only prove the workflow gets
+as far as the provider boundary.
+
+```bash
+export DARI_API_KEY=test-key-local
+export DARI_API_URL=http://localhost:38081
+
+python3 - <<'PY' >/tmp/seed_local_creds.py
+import asyncio, hashlib, os
+from agent_host.db import build_async_engine, build_async_session_factory, Organization, OrganizationCredential, User
+from agent_host.execution import InsecureTestCredentialCipher
+
+ORG_ID = "org_test_9ce1ab7bd03c"  # sha256("test-key-local")[:12]
+USER_ID = "usr_seed_local"
+VALUES = {
+    "OPENROUTER_API_KEY": os.environ.get("OPENROUTER_API_KEY", "fake-openrouter"),
+    "E2B_API_KEY": os.environ.get("E2B_API_KEY", "fake-e2b"),
+}
+
+async def main():
+    engine = build_async_engine()
+    factory = build_async_session_factory(engine)
+    cipher = InsecureTestCredentialCipher()
+    async with factory() as session:
+        if await session.get(User, USER_ID) is None:
+            session.add(User(id=USER_ID, supabase_user_id="seed-local", email="seed-local@example.test", display_name="Seed Local"))
+        if await session.get(Organization, ORG_ID) is None:
+            session.add(Organization(id=ORG_ID, name="Seed Local Org", slug="seed-local-org", created_by_user_id=USER_ID))
+        await session.flush()
+        for name, value in VALUES.items():
+            ciphertext = await cipher.encrypt(value)
+            record = await session.get(OrganizationCredential, f"cred_{ORG_ID}_{name}")
+            if record is None:
+                session.add(OrganizationCredential(
+                    id=f"cred_{ORG_ID}_{name}", organization_id=ORG_ID, name=name,
+                    ciphertext=ciphertext, kms_key_name="test-kms-key",
+                    value_fingerprint=hashlib.sha256(value.encode()).hexdigest(),
+                    created_by_user_id=USER_ID, updated_by_user_id=USER_ID,
+                ))
+            else:
+                record.ciphertext = ciphertext
+        await session.commit()
+    await engine.dispose()
+
+asyncio.run(main())
+PY
+
+docker compose exec -T api uv run python - < /tmp/seed_local_creds.py
+```
+
+Deploy and drive the example bundle:
+
+```bash
+(cd dari-cli && DARI_API_KEY=$DARI_API_KEY go run ./cmd/dari deploy ../dari-dev-examples/hello-pi --api-url "$DARI_API_URL")
+(cd dari-cli && DARI_API_KEY=$DARI_API_KEY go run ./cmd/dari session create --agent <agent_id> --api-url "$DARI_API_URL")
+(cd dari-cli && DARI_API_KEY=$DARI_API_KEY go run ./cmd/dari session send <session_id> 'Use bash to run echo local-e2e.' --api-url "$DARI_API_URL")
+(cd dari-cli && DARI_API_KEY=$DARI_API_KEY go run ./cmd/dari session events <session_id> --api-url "$DARI_API_URL" --limit 120)
+```
+
+For Temporal payload inspection, open the UI at `http://localhost:38233` or use:
+
+```bash
+temporal workflow show \
+  --address 127.0.0.1:37233 \
+  --namespace default \
+  --workflow-id <workflow_id> \
+  --output json \
+  --no-json-shorthand-payloads
+```
 
 ### Exercising application code inside the `api` container
 

@@ -85,10 +85,30 @@ function buildPreparedRequest(
 		return null;
 	}
 	return {
-		model_json: payload.model,
+		model_json: buildProviderModel(payload.model),
 		context_json: payload.context,
 		options_json: payload.options,
 	};
+}
+
+function buildProviderModel(model: Record<string, unknown>) {
+	const compact: Record<string, unknown> = {};
+	copyIfPresent(compact, model, "id");
+	copyIfPresent(compact, model, "api");
+	copyIfPresent(compact, model, "baseUrl");
+	copyIfPresent(compact, model, "reasoning");
+	copyIfPresent(compact, model, "headers");
+	return compact;
+}
+
+function copyIfPresent(
+	target: Record<string, unknown>,
+	source: Record<string, unknown>,
+	key: string,
+) {
+	if (Object.prototype.hasOwnProperty.call(source, key)) {
+		target[key] = source[key];
+	}
 }
 
 type OutputPart =
