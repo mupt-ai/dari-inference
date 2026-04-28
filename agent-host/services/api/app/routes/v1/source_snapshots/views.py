@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
@@ -37,6 +37,7 @@ router = APIRouter(prefix="/source-snapshots", tags=["source-snapshots"])
 )
 async def create_source_snapshot(
     payload: CreateSourceSnapshotPayload,
+    request: Request,
     session: AsyncSession = Depends(get_db_session),
     principal_id: str = Depends(get_principal_id),
     api_key_id: str = Depends(get_api_key_id),
@@ -61,11 +62,25 @@ async def create_source_snapshot(
 
     return CreateSourceSnapshotResponseBody(
         source_snapshot_id=created.source_snapshot_id,
-        upload_url=created.upload_url,
+        upload_url=_public_upload_url(created.upload_url, request),
         upload_headers=created.upload_headers,
         expires_at=created.expires_at.isoformat(),
         status=created.status.value,
     )
+
+
+def _public_upload_url(upload_url: str, request: Request) -> str:
+    """Rewrite dev memory uploads to the API origin used by this request."""
+    upload_prefixes = ("memory://upload/", "file://upload/")
+    prefix = next(
+        (item for item in upload_prefixes if upload_url.startswith(item)),
+        None,
+    )
+    if prefix is None:
+        return upload_url
+
+    token = upload_url.removeprefix(prefix)
+    return str(request.url_for("dev_object_upload", token=token))
 
 
 @router.post(

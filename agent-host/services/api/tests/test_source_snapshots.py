@@ -39,9 +39,8 @@ def _create_ready_source_snapshot(
     assert created.status_code == 201
     created_payload = created.json()
 
-    store = app.state.object_store
-    assert isinstance(store, InMemorySourceSnapshotObjectStore)
-    asyncio.run(store.upload_bytes(created_payload["upload_url"], archive_bytes))
+    upload = client.put(created_payload["upload_url"], content=archive_bytes)
+    assert upload.status_code == 200
 
     finalized = client.post(
         f"/v1/source-snapshots/{created_payload['source_snapshot_id']}/finalize",
@@ -70,7 +69,7 @@ def test_create_source_snapshot_returns_signed_upload_instructions() -> None:
     assert response.status_code == 201
     payload = response.json()
     assert payload["source_snapshot_id"].startswith("src_")
-    assert payload["upload_url"].startswith("memory://upload/")
+    assert payload["upload_url"].startswith("http://testserver/_dev/object-upload/")
     assert payload["upload_headers"] == {}
     assert payload["status"] == "pending_upload"
     assert payload["expires_at"]
@@ -89,9 +88,8 @@ def test_finalize_source_snapshot_marks_uploaded_bundle_ready() -> None:
         assert created.status_code == 201
         created_payload = created.json()
 
-        store = app.state.object_store
-        assert isinstance(store, InMemorySourceSnapshotObjectStore)
-        asyncio.run(store.upload_bytes(created_payload["upload_url"], archive_bytes))
+        upload = client.put(created_payload["upload_url"], content=archive_bytes)
+        assert upload.status_code == 200
 
         finalized = client.post(
             f"/v1/source-snapshots/{created_payload['source_snapshot_id']}/finalize",
@@ -143,9 +141,8 @@ def test_finalize_source_snapshot_reports_checksum_mismatch() -> None:
         assert created.status_code == 201
         created_payload = created.json()
 
-        store = app.state.object_store
-        assert isinstance(store, InMemorySourceSnapshotObjectStore)
-        asyncio.run(store.upload_bytes(created_payload["upload_url"], b"654321"))
+        upload = client.put(created_payload["upload_url"], content=b"654321")
+        assert upload.status_code == 200
 
         finalized = client.post(
             f"/v1/source-snapshots/{created_payload['source_snapshot_id']}/finalize",
