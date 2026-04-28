@@ -8,6 +8,7 @@ from typing import get_type_hints
 
 import pytest
 import yaml
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 from temporalio.converter import default
@@ -38,6 +39,7 @@ from agent_host.db import (
     Session,
     SessionRuntimeState,
     SessionSandbox,
+    SessionEvent,
     SourceSnapshot,
     User,
     Version,
@@ -821,8 +823,38 @@ async def test_provision_session_sandbox_returns_updated_prepared_payload(
     assert updated == prepared.with_session_sandbox_id("ssbx_123")
 
 
-def test_persist_pi_kernel_progress_activity_was_removed() -> None:
-    assert not hasattr(SessionWorkflowActivities, "persist_pi_kernel_progress")
+@pytest.mark.asyncio
+async def test_persist_pi_kernel_progress_activity_updates_runtime_state(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    activities = _build_activities(session_factory)
+    snapshot_ref = PiWorkflowSnapshotRef(
+        bucket="workflow-snapshots",
+        object_key="sessions/sess_123/snapshots/1.json",
+    )
+
+    await activities.persist_pi_kernel_progress(
+        seeded["session_id"],
+        "msg_1",
+        snapshot_ref,
+        (SessionTurnEvent(event_type="message.output.delta", data={"text": "hi"}),),
+    )
+
+    async with session_factory() as session:
+        runtime_state = await session.get(SessionRuntimeState, seeded["session_id"])
+        events = (
+            await session.scalars(
+                select(SessionEvent).where(SessionEvent.message_id == "msg_1")
+            )
+        ).all()
+
+    assert runtime_state is not None
+    assert runtime_state.snapshot_bucket == snapshot_ref.bucket
+    assert runtime_state.snapshot_object_key == snapshot_ref.object_key
+    assert [(event.event_type, event.data) for event in events] == [
+        ("message.output.delta", {"text": "hi"})
+    ]
 
 
 @pytest.mark.asyncio

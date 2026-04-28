@@ -160,6 +160,7 @@ export const StepResultSchema = z
 		sessionLog: SessionLogSnapshotSchema.optional(),
 		nextAction: z.string().min(1),
 		toolExecutionRequests: z.array(ToolExecutionRequestSchema).optional().default([]),
+		providerRequest: PreparedRequestSchema.nullish(),
 		preparedProviderRequest: PreparedRequestSchema.nullish(),
 		preparedCompactionRequest: PreparedRequestSchema.nullish(),
 		terminalMessages: z.array(z.unknown()).optional().default([]),

@@ -1,4 +1,5 @@
 import type { PiWorkflowSnapshotRef } from "../snapshot_store.ts";
+export type { PiWorkflowSnapshotRef } from "../snapshot_store.ts";
 
 export type JsonValue =
 	| null
@@ -54,15 +55,21 @@ export type PiPreparedProviderRequest = {
 	options_json: Record<string, unknown>;
 };
 
+export type SessionTurnEvent = {
+	event_type: string;
+	data: Record<string, unknown>;
+};
+
 export type SessionTurnResult = {
 	status: string;
 	output?: Record<string, unknown> | null;
-	events?: unknown[];
+	events?: SessionTurnEvent[];
 };
 
 export type PiLoopStepResult = {
 	state: PiWorkflowKernelState;
 	next_action: string;
+	events?: SessionTurnEvent[];
 	tool_execution_requests?: PiToolExecutionRequest[];
 	prepared_provider_request?: PiPreparedProviderRequest | null;
 	prepared_compaction_request?: PiPreparedProviderRequest | null;

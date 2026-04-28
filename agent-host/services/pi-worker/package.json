@@ -8,7 +8,7 @@
   },
   "dependencies": {
     "@google-cloud/storage": "^7.17.2",
-    "@mupt-ai/pi-coding-agent": "0.68.4",
+    "@mupt-ai/pi-coding-agent": "0.70.7",
     "@sentry/node": "^8.50.0",
     "@temporalio/activity": "^1.11.8",
     "@temporalio/client": "^1.11.8",

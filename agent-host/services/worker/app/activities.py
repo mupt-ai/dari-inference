@@ -24,6 +24,7 @@ from agent_host.contracts import (
     PiToolExecutionRequest,
     PiWorkflowSnapshotRef,
     PreparedSessionExecution,
+    SessionTurnEvent,
     SessionTurnResult,
 )
 from agent_host.db import Session as SessionRecord, SessionSandbox
@@ -36,6 +37,7 @@ from agent_host.observability import capture as capture_event
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+    PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
     RUN_PROVIDER_CALL_ACTIVITY_NAME,
@@ -106,6 +108,22 @@ class SessionWorkflowActivities:
             },
         )
         return prepared.with_session_sandbox_id(acquisition.session_sandbox_id)
+
+    @activity.defn(name=PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME)
+    async def persist_pi_kernel_progress(
+        self,
+        session_id: str,
+        message_id: str,
+        snapshot_ref: PiWorkflowSnapshotRef,
+        events: tuple[SessionTurnEvent, ...] = (),
+    ) -> None:
+        """Persist the snapshot ref and any emitted turn events."""
+        await self._execution_service.persist_pi_kernel_progress(
+            session_id=session_id,
+            message_id=message_id,
+            snapshot_ref=snapshot_ref,
+            events=events,
+        )
 
     @activity.defn(name=RUN_PROVIDER_CALL_ACTIVITY_NAME)
     async def run_provider_call(

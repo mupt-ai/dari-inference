@@ -63,7 +63,7 @@ export async function stepWorkflowState(
 		next_action: result.nextAction,
 		events: buildBoundaryEvents(result, toolRequests),
 		tool_execution_requests: toolRequests,
-		prepared_provider_request: buildPreparedRequest(result.preparedProviderRequest),
+		prepared_provider_request: buildPreparedRequest(result.providerRequest ?? result.preparedProviderRequest),
 		prepared_compaction_request: buildPreparedRequest(result.preparedCompactionRequest),
 		terminal_turn_result: buildTerminalTurnResult(result, effectiveTerminalMessages),
 	};

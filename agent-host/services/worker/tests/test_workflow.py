@@ -3,7 +3,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from temporalio.exceptions import ApplicationError
+from temporalio.exceptions import ApplicationError, ChildWorkflowError
 
 from app.workflow import session_workflow as workflow_module
 from agent_host.contracts import (
@@ -28,18 +28,16 @@ class _ContinueAsNewSentinel(Exception):
 
 
 class _FakeChildHandle:
-    def __init__(self, result: SessionTurnResult) -> None:
+    def __init__(self, result: SessionTurnResult | BaseException) -> None:
         self._result = result
         self.cancelled = False
 
     def __await__(self):
-        return (
-            self._result.__await__()
-            if hasattr(self._result, "__await__")
-            else self._await_result().__await__()
-        )
+        return self._await_result().__await__()
 
     async def _await_result(self) -> SessionTurnResult:
+        if isinstance(self._result, BaseException):
+            raise self._result
         return self._result
 
     async def cancel(self) -> None:
@@ -148,6 +146,91 @@ async def test_session_workflow_starts_pi_loop_child_and_completes_message() -> 
         PiLoopWorkflowInput(prepared=prepared, activity_task_queue="dari-sessions-test")
     ]
     assert completed_results == [result]
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_records_failed_message_when_pi_loop_child_fails() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message()
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+    completed_results: list[SessionTurnResult] = []
+    activity_names: list[str] = []
+    child_error = ChildWorkflowError(
+        "child failed",
+        namespace="default",
+        workflow_id="pi-loop-sess_123-msg_1-2",
+        run_id="run_123",
+        workflow_type=workflow_module.PI_LOOP_WORKFLOW_NAME,
+        initiated_event_id=1,
+        started_event_id=2,
+        retry_state=None,
+    )
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        activity_names.append(name)
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return _build_prepared()
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            return _build_prepared().with_session_sandbox_id("ssbx_123")
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            completed_results.append(kwargs["args"][2])
+            return message
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            return None
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    wait_condition_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_condition_calls
+        wait_condition_calls += 1
+        if wait_condition_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    async def start_child_workflow(*args, **kwargs):  # noqa: ANN002, ANN003
+        return _FakeChildHandle(child_error)
+
+    async def wait_side_effect(tasks, **kwargs):  # noqa: ANN001, ANN003
+        try:
+            await tasks[0]
+        except ChildWorkflowError:
+            pass
+        return ({tasks[0]}, {tasks[1]})
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "start_child_workflow",
+            AsyncMock(side_effect=start_child_workflow),
+        ),
+        patch.object(
+            workflow_module.workflow, "wait", AsyncMock(side_effect=wait_side_effect)
+        ),
+        patch.object(workflow_module.workflow, "logger", MagicMock()),
+    ):
+        run_result = await workflow_instance.run(
+            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+        )
+
+    assert run_result == "idle_timeout"
+    assert completed_results[0].status == "failed"
+    assert completed_results[0].output is not None
+    assert completed_results[0].output["error"]["type"] == "ChildWorkflowError"
+    assert SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME in activity_names
 
 
 @pytest.mark.asyncio

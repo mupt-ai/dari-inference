@@ -1,5 +1,6 @@
 import { proxyActivities } from "@temporalio/workflow";
 
+import { buildReplayStream } from "../replay_stream.ts";
 import type {
 	PiCompletedToolCall,
 	PiLoopInitializeResult,
@@ -9,6 +10,7 @@ import type {
 	PiProviderCallKind,
 	PiProviderCallRequest,
 	PiProviderCallResult,
+	PiWorkflowSnapshotRef,
 	PiToolExecutionRequest,
 	PreparedSessionExecution,
 	SessionTurnResult,
@@ -17,6 +19,7 @@ import type {
 const DIRECT_COMMAND_ACTIONS = new Set([
 	"prepare_prompt",
 	"run_assistant_turn",
+	"prepare_provider_request",
 	"prepare_tool_calls",
 	"finalize_turn",
 	"run_post_turn",
@@ -41,6 +44,18 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 		scheduleToCloseTimeout: "30 minutes",
 		retry: { maximumAttempts: 1 },
 	});
+	const progressActivities = proxyActivities<{
+		persist_pi_kernel_progress(
+			sessionId: string,
+			messageId: string,
+			snapshotRef: PiWorkflowSnapshotRef,
+			events: unknown[],
+		): Promise<void>;
+	}>({
+		taskQueue: input.activity_task_queue,
+		startToCloseTimeout: "30 seconds",
+		scheduleToCloseTimeout: "1 minute",
+	});
 
 	const initialized = await piActivities.pi_loop_initialize(buildInitializeRequest(input.prepared));
 	let kernelState = initialized.state;
@@ -60,15 +75,22 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 			pendingToolRequests = [];
 		}
 
+		await progressActivities.persist_pi_kernel_progress(
+			input.prepared.session_id,
+			input.prepared.message_id,
+			stepResult.state.snapshot_ref,
+			stepResult.events ?? [],
+		);
+
 		const nextAction = stepResult.next_action;
 		if (DIRECT_COMMAND_ACTIONS.has(nextAction)) {
 			nextCommand = { type: nextAction };
 			continue;
 		}
 
-		if (nextAction === "run_provider_call") {
+		if (nextAction === "complete_provider_response") {
 			if (!stepResult.prepared_provider_request) {
-				throw new Error("PI loop requested a provider call with no prepared request.");
+				throw new Error("PI loop requested a provider response with no prepared request.");
 			}
 			const result = await hostActivities.run_provider_call(
 				input.prepared.session_id,
@@ -78,8 +100,8 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 				throw new Error(`Provider response returned unsupported result kind ${result.kind}.`);
 			}
 			nextCommand = {
-				type: "resume_assistant_turn_with_events",
-				events: (result.events ?? []).map((event) => event.event_json),
+				type: "complete_provider_response",
+				message: await buildReplayStream((result.events ?? []).map((event) => event.event_json)).result(),
 			};
 			continue;
 		}
@@ -136,7 +158,7 @@ function buildInitializeRequest(prepared: PreparedSessionExecution) {
 		attempt: prepared.attempt,
 		message_parts: prepared.message_parts,
 		version_runtime_metadata_json: prepared.version_runtime_metadata_json ?? null,
-		snapshot_ref: null,
+		snapshot_ref: prepared.snapshot_ref ?? null,
 		llm_config_json: prepared.llm_config_json ?? null,
 		managed_skills: prepared.managed_skills ?? [],
 		managed_custom_tools: prepared.managed_custom_tools ?? [],

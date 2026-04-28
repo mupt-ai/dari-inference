@@ -58,6 +58,7 @@ export async function createSessionRuntime(
 		tools: [...(environment.builtinTools ?? []), ...customTools.map((tool) => tool.name)],
 		customTools,
 	});
+	runtime.session.agent.providerExecution = "external";
 	const systemPrompt = buildSystemPrompt(environment);
 	if (systemPrompt) {
 		runtime.session.agent.state.systemPrompt = systemPrompt;

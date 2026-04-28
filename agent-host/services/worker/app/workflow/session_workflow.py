@@ -10,6 +10,7 @@ from temporalio.exceptions import (
     ActivityError,
     ApplicationError,
     CancelledError,
+    ChildWorkflowError,
 )
 
 from app.workflow.actions import (
@@ -331,6 +332,7 @@ class SessionWorkflow:
             ActivityError,
             ApplicationError,
             CancelledError,
+            ChildWorkflowError,
             TimeoutError,
             RuntimeError,
         ) as exc:

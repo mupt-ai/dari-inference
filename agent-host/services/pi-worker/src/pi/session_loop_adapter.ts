@@ -1,5 +1,3 @@
-import { prepareProviderRequest } from "./provider_request.ts";
-import { buildReplayStream } from "./replay_stream.ts";
 import { createSessionRuntime } from "./runtime/session_runtime.ts";
 import { applySessionOps } from "./session_ops.ts";
 
@@ -28,22 +26,6 @@ export function buildSessionLoopAdapter(module: any) {
 			command: Record<string, unknown>,
 		) {
 			const runtime = await createSessionRuntime(module, environment, sessionLog);
-			if (command.type === "resume_assistant_turn_with_events") {
-				const replayEvents = Array.isArray((command as any).events) ? (command as any).events : [];
-				runtime.session.agent.streamFn = () => buildReplayStream(replayEvents);
-				command = { type: "run_assistant_turn" };
-			} else if (command.type === "run_assistant_turn") {
-				return {
-					state: workflowState,
-					sessionLog,
-					nextAction: "run_provider_call",
-					preparedProviderRequest: await prepareProviderRequest(workflowState, runtime),
-					coreEvents: [],
-					sessionEvents: [],
-					sessionOps: [],
-				};
-			}
-
 			const result = await module.stepSessionLoop(workflowState, command, runtime);
 			applySessionOps(runtime, result.sessionOps);
 			return {
