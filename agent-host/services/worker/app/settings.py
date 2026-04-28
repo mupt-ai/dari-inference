@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from functools import lru_cache
 import logging
 from typing import Literal
@@ -128,12 +129,12 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="DARI_MANAGED_E2B_API_KEY",
     )
-    dari_managed_e2b_vcpu_usd_per_second: str = Field(
-        default=str(DEFAULT_E2B_VCPU_USD_PER_SECOND),
+    dari_managed_e2b_vcpu_usd_per_second: Decimal = Field(
+        default=DEFAULT_E2B_VCPU_USD_PER_SECOND,
         validation_alias="DARI_MANAGED_E2B_VCPU_USD_PER_SECOND",
     )
-    dari_managed_e2b_memory_gb_usd_per_second: str = Field(
-        default=str(DEFAULT_E2B_MEMORY_GB_USD_PER_SECOND),
+    dari_managed_e2b_memory_gb_usd_per_second: Decimal = Field(
+        default=DEFAULT_E2B_MEMORY_GB_USD_PER_SECOND,
         validation_alias="DARI_MANAGED_E2B_MEMORY_GB_USD_PER_SECOND",
     )
 
@@ -148,6 +149,17 @@ class Settings(BaseSettings):
             msg = f"Unsupported log level: {value}"
             raise ValueError(msg)
         return normalized
+
+    @field_validator(
+        "dari_managed_e2b_vcpu_usd_per_second",
+        "dari_managed_e2b_memory_gb_usd_per_second",
+    )
+    @classmethod
+    def validate_e2b_pricing_rate(cls, value: Decimal) -> Decimal:
+        """Reject non-positive E2B pricing overrides instead of silently mispricing."""
+        if value <= 0:
+            raise ValueError("E2B pricing rates must be positive decimals.")
+        return value
 
     @field_validator("session_idle_timeout_seconds")
     @classmethod

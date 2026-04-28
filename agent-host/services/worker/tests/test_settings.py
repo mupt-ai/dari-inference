@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 from pydantic import ValidationError
 
@@ -73,6 +75,36 @@ def test_settings_default_concurrency_caps_are_positive() -> None:
 
     assert settings.max_concurrent_activities == 20
     assert settings.max_concurrent_workflow_tasks == 20
+
+
+def test_settings_parse_e2b_pricing_as_decimals() -> None:
+    settings = Settings(
+        credentials_cipher_backend="insecure",
+        temporal_address="localhost:7233",
+        temporal_namespace="default",
+        dari_managed_e2b_vcpu_usd_per_second="0.000001",
+        dari_managed_e2b_memory_gb_usd_per_second="0.000002",
+    )
+
+    assert settings.dari_managed_e2b_vcpu_usd_per_second == Decimal("0.000001")
+    assert settings.dari_managed_e2b_memory_gb_usd_per_second == Decimal("0.000002")
+
+
+def test_settings_reject_invalid_e2b_pricing() -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            credentials_cipher_backend="insecure",
+            temporal_address="localhost:7233",
+            temporal_namespace="default",
+            dari_managed_e2b_vcpu_usd_per_second="not-a-decimal",
+        )
+    with pytest.raises(ValidationError):
+        Settings(
+            credentials_cipher_backend="insecure",
+            temporal_address="localhost:7233",
+            temporal_namespace="default",
+            dari_managed_e2b_memory_gb_usd_per_second="0",
+        )
 
 
 def test_settings_reject_non_positive_concurrency_caps() -> None:

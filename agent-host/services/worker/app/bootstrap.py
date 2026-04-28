@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import timedelta
-from decimal import Decimal, InvalidOperation
 
 from google.cloud import kms, storage
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -70,7 +69,12 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
     )
     cost_tracker = DatabaseCostTracker(
         CostEventRepository(session_factory),
-        e2b_pricing=_build_e2b_pricing(settings),
+        e2b_pricing=E2BPricing(
+            vcpu_usd_per_second=settings.dari_managed_e2b_vcpu_usd_per_second,
+            memory_gb_usd_per_second=(
+                settings.dari_managed_e2b_memory_gb_usd_per_second
+            ),
+        ),
     )
     session_sandbox_manager = SessionSandboxManager(
         session_factory,
@@ -113,26 +117,6 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
             session_sandbox_manager=session_sandbox_manager,
         ),
     )
-
-
-def _build_e2b_pricing(settings: Settings) -> E2BPricing:
-    return E2BPricing(
-        vcpu_usd_per_second=_parse_decimal_setting(
-            settings.dari_managed_e2b_vcpu_usd_per_second,
-            fallback=E2BPricing().vcpu_usd_per_second,
-        ),
-        memory_gb_usd_per_second=_parse_decimal_setting(
-            settings.dari_managed_e2b_memory_gb_usd_per_second,
-            fallback=E2BPricing().memory_gb_usd_per_second,
-        ),
-    )
-
-
-def _parse_decimal_setting(value: str, *, fallback: Decimal) -> Decimal:
-    try:
-        return Decimal(value)
-    except InvalidOperation:
-        return fallback
 
 
 def build_credential_cipher(
