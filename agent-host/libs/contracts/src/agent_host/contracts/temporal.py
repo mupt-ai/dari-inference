@@ -245,8 +245,8 @@ class PiCompactionResult:
 class PiProviderCallResult:
     """Unified result returned by host-side provider execution."""
 
-    kind: Literal["assistant_events", "raw_result"]
-    events: tuple[PiNormalizedAssistantEvent, ...] = ()
+    kind: Literal["assistant_message", "raw_result"]
+    message_json: dict | None = None
     result_json: dict | list | str | int | float | bool | None = None
 
 

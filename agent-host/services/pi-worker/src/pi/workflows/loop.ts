@@ -1,6 +1,5 @@
 import { proxyActivities } from "@temporalio/workflow";
 
-import { buildReplayStream } from "../replay_stream.ts";
 import type {
 	PiCompletedToolCall,
 	PiLoopInitializeResult,
@@ -96,12 +95,15 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 				input.prepared.session_id,
 				buildProviderCallRequest("provider", stepResult.prepared_provider_request),
 			);
-			if (result.kind !== "assistant_events") {
+			if (result.kind !== "assistant_message") {
 				throw new Error(`Provider response returned unsupported result kind ${result.kind}.`);
+			}
+			if (!result.message_json) {
+				throw new Error("Provider response returned no assistant message.");
 			}
 			nextCommand = {
 				type: "complete_provider_response",
-				message: await buildReplayStream((result.events ?? []).map((event) => event.event_json)).result(),
+				message: result.message_json,
 			};
 			continue;
 		}

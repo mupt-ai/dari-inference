@@ -72,7 +72,29 @@ class FakePiOpenAIResponsesExecutor:
         provider_request: PiPreparedProviderRequest,
     ) -> tuple[PiNormalizedAssistantEvent, ...]:
         self.provider_calls.append((session_id, provider_request))
-        return (PiNormalizedAssistantEvent(event_json={"type": "start"}),)
+        return (
+            PiNormalizedAssistantEvent(event_json={"type": "start"}),
+            PiNormalizedAssistantEvent(
+                event_json={"type": "text_start", "contentIndex": 0}
+            ),
+            PiNormalizedAssistantEvent(
+                event_json={
+                    "type": "text_delta",
+                    "contentIndex": 0,
+                    "delta": "hello",
+                }
+            ),
+            PiNormalizedAssistantEvent(
+                event_json={"type": "text_end", "contentIndex": 0}
+            ),
+            PiNormalizedAssistantEvent(
+                event_json={
+                    "type": "done",
+                    "reason": "stop",
+                    "usage": {"inputTokens": 1, "outputTokens": 2, "totalTokens": 3},
+                }
+            ),
+        )
 
     async def execute_prepared_compaction_request(
         self,
@@ -886,8 +908,13 @@ async def test_run_provider_call_delegates_to_executor(
         )
     ]
     assert result == PiProviderCallResult(
-        kind="assistant_events",
-        events=(PiNormalizedAssistantEvent(event_json={"type": "start"}),),
+        kind="assistant_message",
+        message_json={
+            "role": "assistant",
+            "content": [{"type": "text", "text": "hello"}],
+            "stopReason": "stop",
+            "usage": {"inputTokens": 1, "outputTokens": 2, "totalTokens": 3},
+        },
     )
 
 

@@ -93,12 +93,12 @@ export type PiProviderCallRequest = {
 
 export type PiProviderCallResult =
 	| {
-			kind: "assistant_events";
-			events?: { event_json: Record<string, unknown> }[];
+			kind: "assistant_message";
+			message_json?: Record<string, unknown>;
 			result_json?: never;
 	  }
 	| {
 			kind: "raw_result";
 			result_json?: JsonValue;
-			events?: never;
+			message_json?: never;
 	  };

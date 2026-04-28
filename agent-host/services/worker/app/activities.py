@@ -16,6 +16,7 @@ from agent_host.contracts import (
     PiCompletedToolCall,
     PiManagedCustomTool,
     PiManagedSkill,
+    PiNormalizedAssistantEvent,
     PiPreparedCompactionRequest,
     PiPreparedProviderRequest,
     PiProviderCallRequest,
@@ -155,7 +156,10 @@ class SessionWorkflowActivities:
                 ),
             )
         )
-        return PiProviderCallResult(kind="assistant_events", events=events)
+        return PiProviderCallResult(
+            kind="assistant_message",
+            message_json=_assistant_message_from_normalized_events(events),
+        )
 
     @activity.defn(name=RUN_TOOL_CALL_ACTIVITY_NAME)
     async def run_tool_call(
@@ -257,6 +261,89 @@ async def _load_session_attribution(
         return _SessionAttribution(user_id=None, organization_id=None)
     user_id, organization_id = row
     return _SessionAttribution(user_id=user_id, organization_id=organization_id)
+
+
+def _assistant_message_from_normalized_events(
+    events: tuple[PiNormalizedAssistantEvent, ...],
+) -> dict[str, object]:
+    message: dict[str, object] = {
+        "role": "assistant",
+        "content": [],
+        "stopReason": "stop",
+        "usage": {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0},
+    }
+    content = message["content"]
+    assert isinstance(content, list)
+    for normalized in events:
+        event = normalized.event_json
+        event_type = event.get("type")
+        content_index = event.get("contentIndex")
+        if event_type == "text_start" and isinstance(content_index, int):
+            _ensure_content_index(content, content_index, {"type": "text", "text": ""})
+        elif event_type == "text_delta" and isinstance(content_index, int):
+            block = _ensure_content_index(content, content_index, {"type": "text", "text": ""})
+            block["text"] = f"{block.get('text') or ''}{event.get('delta') or ''}"
+        elif event_type == "thinking_start" and isinstance(content_index, int):
+            _ensure_content_index(content, content_index, {"type": "thinking", "thinking": ""})
+        elif event_type == "thinking_delta" and isinstance(content_index, int):
+            block = _ensure_content_index(content, content_index, {"type": "thinking", "thinking": ""})
+            block["thinking"] = f"{block.get('thinking') or ''}{event.get('delta') or ''}"
+        elif event_type == "toolcall_start" and isinstance(content_index, int):
+            _ensure_content_index(
+                content,
+                content_index,
+                {
+                    "type": "toolCall",
+                    "id": event.get("id"),
+                    "name": event.get("toolName"),
+                    "arguments": {},
+                    "partialJson": "",
+                },
+            )
+        elif event_type == "toolcall_delta" and isinstance(content_index, int):
+            block = _ensure_content_index(content, content_index, {"type": "toolCall", "partialJson": ""})
+            block["partialJson"] = f"{block.get('partialJson') or ''}{event.get('delta') or ''}"
+        elif event_type == "toolcall_end" and isinstance(content_index, int):
+            block = _ensure_content_index(content, content_index, {"type": "toolCall", "partialJson": ""})
+            import json
+
+            try:
+                block["arguments"] = json.loads(str(block.get("partialJson") or "{}"))
+            except json.JSONDecodeError:
+                block["arguments"] = {}
+            block.pop("partialJson", None)
+        elif event_type == "error":
+            message["stopReason"] = event.get("reason") or "error"
+            message["errorMessage"] = event.get("errorMessage") or "Provider call failed."
+            message["usage"] = _normalize_usage(event.get("usage"))
+        elif event_type == "done":
+            message["stopReason"] = event.get("reason") or "stop"
+            message["usage"] = _normalize_usage(event.get("usage"))
+    return message
+
+
+def _ensure_content_index(
+    content: list[object], index: int, default: dict[str, object]
+) -> dict[str, object]:
+    while len(content) <= index:
+        content.append({"type": "text", "text": ""})
+    if not isinstance(content[index], dict) or content[index] == {"type": "text", "text": ""}:
+        content[index] = dict(default)
+    return content[index]
+
+
+def _normalize_usage(usage: object) -> dict[str, int]:
+    if not isinstance(usage, dict):
+        return {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0}
+    return {
+        "inputTokens": _coerce_int(usage.get("inputTokens") or usage.get("input_tokens")),
+        "outputTokens": _coerce_int(usage.get("outputTokens") or usage.get("output_tokens")),
+        "totalTokens": _coerce_int(usage.get("totalTokens") or usage.get("total_tokens")),
+    }
+
+
+def _coerce_int(value: object) -> int:
+    return value if isinstance(value, int) else 0
 
 
 def _coerce_tool_execution_context(
