@@ -1,0 +1,118 @@
+# AGENTS.md
+
+This is the Dari monorepo root. `CLAUDE.md` is a symlink to this file so all coding agents read the same instructions.
+
+## Repository architecture
+
+Top-level projects are intentionally side-by-side. Each has its own build, tooling, and ownership boundary:
+
+- `agent-host/` — private Python/TypeScript control plane and workers. Contains FastAPI API, Temporal session worker, TypeScript pi-kernel worker, shared `libs/*`, and Terraform. Read `agent-host/AGENTS.md` before touching anything under this path.
+- `web/` — Vite/React frontend for the Dari app. It is served in local Compose behind the Vite dev server and proxies `/v1` and `/_dev` to the API when `VITE_API_URL` is empty.
+- `dari-cli/` — public Go CLI (`module github.com/mupt-ai/dari-cli`). Mirrored to `mupt-ai/dari-cli` on every push to `main` via `.github/workflows/mirror-public.yml`.
+- `dari-dev-examples/` — public runnable agent bundles. Mirrored to `mupt-ai/dari-dev-examples`.
+- `dari-skill/` — public AI-coding-tool skill for deploying Dari agents. Mirrored to `mupt-ai/dari-skill`.
+- `docs/` — Mintlify public docs at `https://docs.dari.dev`. Entry points are `docs/docs.json` and `docs/manifest.mdx`.
+- `compose.yml` — root local-development stack: postgres, temporal, db-migrate, API, session worker, pi-kernel worker, and web.
+
+The public `dari` CLI is the one in `dari-cli/`. Do not make `agent-host/` services, images, tests, or local workflows depend on a sibling CLI checkout except for explicit end-to-end validation commands.
+
+## Public mirror caveat
+
+Anything committed under `dari-cli/`, `dari-dev-examples/`, or `dari-skill/` becomes public immediately through subtree mirrors. Do not put secrets, internal-only docs, or private `agent-host/` implementation details in those paths. Mirror history is rewritten on each push, so external forks/PRs against the mirrors are not durable.
+
+## Common commands
+
+Run commands from the relevant subproject unless shown otherwise.
+
+```bash
+# Python services / Agent Host
+(cd agent-host && uv sync --group dev --frozen && uv run pytest tests)
+(cd agent-host && bash scripts/run_predeploy_checks.sh)
+
+# Go CLI — mirrors CI
+(cd dari-cli && go vet ./... && go test -race ./... && go build ./...)
+
+# Web frontend
+(cd web && bun install && bun run build)
+
+# Docs
+(cd docs && npm install && npx mint dev)
+```
+
+## Local Compose
+
+Use the root `compose.yml` from the monorepo root.
+
+```bash
+docker compose up -d --build postgres temporal db-migrate api web
+```
+
+Ports default to Docker-assigned localhost ports so multiple worktrees can run in parallel. Discover them with:
+
+```bash
+docker compose port api 8080
+docker compose port web 5173
+```
+
+## Local example deploy/run validation
+
+To validate that an example in `dari-dev-examples/` deploys and runs against the local stack, use the public CLI in `dari-cli/`. This should be an end-to-end exercise only: do not write or modify code to make the example run. If it cannot be completed with documented CLI/API flows, stop and report the gap.
+
+1. Start Compose from the monorepo root. Include the workers when you will run a session, not just publish:
+
+   ```bash
+   docker compose up -d --build postgres temporal db-migrate api session-worker pi-kernel-worker
+   ```
+
+   Set any compose-required env first, such as `PI_MONO_PATH` for `pi-kernel-worker`.
+
+2. Get the local API URL/port and point the CLI at it:
+
+   ```bash
+   export DARI_API_URL="http://localhost:$(docker compose port api 8080 | awk -F: '{print $2}')"
+   ```
+
+3. Log in with the CLI from `dari-cli/`:
+
+   ```bash
+   (cd dari-cli && go run ./cmd/dari auth login --api-url "$DARI_API_URL")
+   ```
+
+4. Store required runtime credentials for the current org. Examples normally need both E2B and OpenRouter:
+
+   ```bash
+   (cd dari-cli && go run ./cmd/dari credentials add E2B_API_KEY --api-url "$DARI_API_URL")
+   (cd dari-cli && go run ./cmd/dari credentials add OPENROUTER_API_KEY --api-url "$DARI_API_URL")
+   ```
+
+5. Deploy an example and then run it via sessions:
+
+   ```bash
+   (cd dari-cli && go run ./cmd/dari deploy ../dari-dev-examples/hello-pi --api-url "$DARI_API_URL")
+   (cd dari-cli && go run ./cmd/dari session create --agent <agent_id> --api-url "$DARI_API_URL")
+   (cd dari-cli && go run ./cmd/dari session send <session_id> 'hello from local e2e' --api-url "$DARI_API_URL")
+   (cd dari-cli && go run ./cmd/dari session events <session_id> --api-url "$DARI_API_URL" --limit 50)
+   ```
+
+## Pre-commit and CI
+
+- The root `.pre-commit-config.yaml` only delegates changed `agent-host/` files to `agent-host`'s pre-commit config.
+- Install hooks once at the repo root. Do not additionally install hooks inside `agent-host/`.
+- Do not add sibling hooks for `dari-cli/` or public examples unless explicitly requested.
+
+Root CI lives in `.github/workflows/`:
+
+- `pr-checks.yml` runs `agent-host/scripts/run_predeploy_checks.sh`, Go CLI vet/test/build, and Terraform fmt/plan when Terraform or workflow files changed.
+- `deploy-dev.yml`, `deploy-prod.yml`, and `deploy-reusable.yml` deploy the private stack. Keep `agent-host/...` path prefixes intact.
+- `mirror-public.yml` publishes the public subtrees.
+- `bootstrap.yml` is the one-time GCP bootstrap helper.
+
+When moving paths referenced by CI, grep `.github/workflows/` and update every hit.
+
+## Working rules
+
+- Do not revert unrelated user changes.
+- Keep public and private boundaries clear.
+- Prefer documented, reproducible commands over ad-hoc scripts.
+- For changes crossing service boundaries, validate with root Compose when practical.
+- For Terraform, use the Terraform skill/instructions and keep infrastructure changes in Terraform rather than console-only drift.
