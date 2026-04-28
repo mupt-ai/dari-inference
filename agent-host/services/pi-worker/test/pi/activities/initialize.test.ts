@@ -40,7 +40,6 @@ test("pi_initialize_workflow_state applies llm manifest config to the captured m
 			llm_config_json: {
 				model: "o3-mini",
 				base_url: "https://openai-compatible.example/v1",
-				api_key_secret: "COMPAT_API_KEY",
 			},
 			message_parts: [{ type: "text", text: "hello" }],
 			version_runtime_metadata_json: null,
@@ -68,7 +67,6 @@ test("pi_initialize_workflow_state defaults unknown OpenAI-compatible model ids 
 			llm_config_json: {
 				model: "custom-vision-deployment",
 				base_url: "https://openai-compatible.example/v1",
-				api_key_secret: "COMPAT_API_KEY",
 			},
 			message_parts: [{ type: "text", text: "hello" }],
 			version_runtime_metadata_json: null,
