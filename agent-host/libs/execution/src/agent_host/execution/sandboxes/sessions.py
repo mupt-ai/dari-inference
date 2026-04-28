@@ -8,7 +8,7 @@ import shlex
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
-from typing import Any, Protocol, cast
+from typing import Any, Protocol
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -830,7 +830,6 @@ class SessionSandboxManager:
         credentials: ResolvedSandboxCredentials,
         manifest_json: object,
     ) -> str:
-        cpu_count, memory_mb = _extract_sandbox_resources(manifest_json)
         async with self._session_factory() as session:
             if session_sandbox_id is not None:
                 record = await session.get(
@@ -854,10 +853,6 @@ class SessionSandboxManager:
             if provisioned_now or not cost_metadata.get("started_at"):
                 cost_metadata["started_at"] = now.isoformat()
             cost_metadata["managed"] = bool(credentials.managed)
-            if cpu_count is not None:
-                cost_metadata["cpu_count"] = cpu_count
-            if memory_mb is not None:
-                cost_metadata["memory_mb"] = memory_mb
             if isinstance(provider_handle_sandbox_id, str):
                 cost_metadata["sandbox_id"] = provider_handle_sandbox_id
             merged_metadata = {**metadata_json, _COST_METADATA_KEY: cost_metadata}
@@ -931,8 +926,7 @@ class SessionSandboxManager:
             await self._clear_cost_interval_start(context.session_sandbox.id)
             return
 
-        cpu_count = cast(int | None, cost_metadata.get("cpu_count"))
-        memory_mb = cast(int | None, cost_metadata.get("memory_mb"))
+        cpu_count, memory_mb = _extract_sandbox_resources(context.version.manifest_json)
         sandbox_id = cost_metadata.get("sandbox_id")
         attribution = CostAttribution(
             organization_id=context.organization_id,

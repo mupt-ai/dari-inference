@@ -10,10 +10,8 @@ provider SDKs directly.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
-
-from ._coercion import as_decimal, dict_or_empty, int_or_zero, non_empty_string
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,17 +46,17 @@ def extract_openrouter_cost(
     """
     if not isinstance(response_json, dict):
         return None
-    usage = dict_or_empty(response_json.get("usage"))
-    total_cost = as_decimal(usage.get("cost"))
+    usage = _dict(response_json.get("usage"))
+    total_cost = _decimal(usage.get("cost"))
     if total_cost is None:
         return None
 
     tokens = _extract_token_counts(usage)
-    component_costs = _extract_component_costs(dict_or_empty(usage.get("cost_details")))
+    component_costs = _extract_component_costs(_dict(usage.get("cost_details")))
 
     return OpenRouterCostBreakdown(
-        provider_request_id=non_empty_string(response_json.get("id")),
-        model=non_empty_string(response_json.get("model")) or model_id,
+        provider_request_id=_non_empty_string(response_json.get("id")),
+        model=_non_empty_string(response_json.get("model")) or model_id,
         total_cost_usd=total_cost,
         input_tokens=tokens.input_tokens,
         cached_input_tokens=tokens.cached_input_tokens,
@@ -86,22 +84,20 @@ def _extract_token_counts(usage: dict[str, Any]) -> _TokenCounts:
     OpenRouter completions mirror uses ``prompt_tokens`` /
     ``prompt_tokens_details``. We accept either.
     """
-    input_tokens = int_or_zero(usage.get("input_tokens")) or int_or_zero(
-        usage.get("prompt_tokens")
-    )
-    output_tokens = int_or_zero(usage.get("output_tokens")) or int_or_zero(
+    input_tokens = _int(usage.get("input_tokens")) or _int(usage.get("prompt_tokens"))
+    output_tokens = _int(usage.get("output_tokens")) or _int(
         usage.get("completion_tokens")
     )
-    input_details = dict_or_empty(
+    input_details = _dict(
         usage.get("input_tokens_details") or usage.get("prompt_tokens_details")
     )
-    output_details = dict_or_empty(
+    output_details = _dict(
         usage.get("output_tokens_details") or usage.get("completion_tokens_details")
     )
     return _TokenCounts(
         input_tokens=input_tokens,
-        cached_input_tokens=int_or_zero(input_details.get("cached_tokens")),
-        reasoning_tokens=int_or_zero(output_details.get("reasoning_tokens")),
+        cached_input_tokens=_int(input_details.get("cached_tokens")),
+        reasoning_tokens=_int(output_details.get("reasoning_tokens")),
         output_tokens=output_tokens,
     )
 
@@ -123,23 +119,42 @@ def _extract_component_costs(cost_details: dict[str, Any]) -> _ComponentCosts:
     (per-provider passthrough), and ``cost_details.upstream_inference_cost``
     (legacy aggregate). We prefer the most specific.
     """
-    upstream_inference = dict_or_empty(cost_details.get("upstream_inference_cost"))
-    upstream_prompt = dict_or_empty(cost_details.get("upstream_inference_prompt_cost"))
-    upstream_completion = dict_or_empty(
-        cost_details.get("upstream_inference_completions_cost")
-    )
+    upstream_inference = _dict(cost_details.get("upstream_inference_cost"))
+    upstream_prompt = _dict(cost_details.get("upstream_inference_prompt_cost"))
+    upstream_completion = _dict(cost_details.get("upstream_inference_completions_cost"))
 
     return _ComponentCosts(
         input_cost_usd=(
-            as_decimal(cost_details.get("prompt_cost"))
-            or as_decimal(upstream_prompt.get("usd"))
-            or as_decimal(upstream_inference.get("prompt_usd"))
+            _decimal(cost_details.get("prompt_cost"))
+            or _decimal(upstream_prompt.get("usd"))
+            or _decimal(upstream_inference.get("prompt_usd"))
         ),
         output_cost_usd=(
-            as_decimal(cost_details.get("completion_cost"))
-            or as_decimal(upstream_completion.get("usd"))
-            or as_decimal(upstream_inference.get("completion_usd"))
+            _decimal(cost_details.get("completion_cost"))
+            or _decimal(upstream_completion.get("usd"))
+            or _decimal(upstream_inference.get("completion_usd"))
         ),
-        cached_input_cost_usd=as_decimal(cost_details.get("cached_prompt_cost")),
-        reasoning_cost_usd=as_decimal(cost_details.get("reasoning_cost")),
+        cached_input_cost_usd=_decimal(cost_details.get("cached_prompt_cost")),
+        reasoning_cost_usd=_decimal(cost_details.get("reasoning_cost")),
     )
+
+
+def _decimal(value: object) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return Decimal(str(value))
+    except InvalidOperation:
+        return None
+
+
+def _int(value: object) -> int:
+    return value if type(value) is int else 0
+
+
+def _dict(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _non_empty_string(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None

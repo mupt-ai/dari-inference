@@ -29,7 +29,6 @@ from .openai_responses_mapper import (
     build_openai_responses_request,
 )
 from ..cost_tracking import CostAttribution, CostTracker
-from ..llm._coercion import non_empty_string
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..storage import ObjectStore
 
@@ -257,7 +256,7 @@ class PiOpenAIResponsesExecutor:
                 extra={"session_id": session_id, "message_id": message_id},
             )
             return
-        model_id = non_empty_string(provider_request.model_json.get("id"))
+        model_id = _non_empty_string(provider_request.model_json.get("id"))
         await self._cost_tracker.record_openrouter_llm_call(
             attribution=attribution,
             response_json=response_json,
@@ -426,13 +425,13 @@ def _build_image_hydration_target(
     """Return a hydration target for ``item``, or None if it doesn't need one."""
     if not isinstance(item, dict):
         return None
-    if non_empty_string(item.get("type")) != "image":
+    if _non_empty_string(item.get("type")) != "image":
         return None
-    if non_empty_string(item.get("data")) is not None:
+    if _non_empty_string(item.get("data")) is not None:
         return None
-    mime_type = non_empty_string(item.get("mimeType"))
-    bucket = non_empty_string(item.get("bucket"))
-    storage_key = non_empty_string(item.get("storageKey")) or non_empty_string(
+    mime_type = _non_empty_string(item.get("mimeType"))
+    bucket = _non_empty_string(item.get("bucket"))
+    storage_key = _non_empty_string(item.get("storageKey")) or _non_empty_string(
         item.get("storage_key")
     )
     if mime_type is None or bucket is None or storage_key is None:
@@ -444,6 +443,10 @@ def _build_image_hydration_target(
         storage_key=storage_key,
         mime_type=mime_type,
     )
+
+
+def _non_empty_string(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
 
 
 def _replace_context_json(
