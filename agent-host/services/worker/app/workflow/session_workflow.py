@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 
 from temporalio import workflow
@@ -9,18 +10,16 @@ from temporalio.exceptions import (
     ActivityError,
     ApplicationError,
     CancelledError,
+    ChildWorkflowError,
 )
 
 from app.workflow.actions import (
     DEFAULT_CONTINUE_AS_NEW_AFTER_MESSAGES,
     DEFAULT_IDLE_TIMEOUT_SECONDS,
-    _DIRECT_COMMAND_ACTIONS,
 )
 from app.workflow.retry_policies import (
     DB_ACTIVITY_RETRY_POLICY,
-    PI_KERNEL_ACTIVITY_RETRY_POLICY,
     SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
-    SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
 )
 from app.workflow.timeouts import (
     CLAIM_ACTIVITY_TIMEOUT,
@@ -35,6 +34,7 @@ from app.workflow.timeouts import (
 
 with workflow.unsafe.imports_passed_through():
     from agent_host.application import (
+        PI_LOOP_WORKFLOW_NAME,
         SESSION_WORKFLOW_NAME,
         SESSION_WORKFLOW_SHUTDOWN_SIGNAL,
         SESSION_WORKFLOW_STATE_QUERY,
@@ -42,16 +42,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from agent_host.contracts import (
         ClaimedQueuedMessage,
-        PiCompactionResult,
-        PiCompletedToolCall,
-        PiNormalizedAssistantEvent,
-        PiPreparedCompactionRequest,
-        PiPreparedProviderRequest,
-        PiToolExecutionRequest,
-        PiWorkflowKernelInitializeRequest,
-        PiWorkflowKernelInitializeResult,
-        PiWorkflowKernelStepRequest,
-        PiWorkflowKernelStepResult,
+        PiLoopWorkflowInput,
         PreparedSessionExecution,
         SessionTurnResult,
         SessionWorkflowInput,
@@ -61,29 +52,12 @@ with workflow.unsafe.imports_passed_through():
     from app.activity_names import (
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
         COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
-        INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME,
-        PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
         PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
         PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
-        RUN_PI_COMPACTION_ACTIVITY_NAME,
-        RUN_PI_PROVIDER_CALL_ACTIVITY_NAME,
-        RUN_PI_TOOL_CALL_ACTIVITY_NAME,
-        STEP_PI_WORKFLOW_STATE_ACTIVITY_NAME,
         SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
     )
 
-_TEMPORAL_TYPE_HINT_IMPORTS = (
-    PiCompactionResult,
-    PiCompletedToolCall,
-    PiNormalizedAssistantEvent,
-    PiPreparedCompactionRequest,
-    PiPreparedProviderRequest,
-    PiToolExecutionRequest,
-    PiWorkflowKernelInitializeRequest,
-    PiWorkflowKernelInitializeResult,
-    PiWorkflowKernelStepRequest,
-    PiWorkflowKernelStepResult,
-)
+_TEMPORAL_TYPE_HINT_IMPORTS = (PiLoopWorkflowInput,)
 
 
 CONTINUE_AS_NEW_PATCH_ID = "session_workflow_continue_as_new"
@@ -97,6 +71,11 @@ def _is_non_retryable_failure(exc: BaseException) -> bool:
             return True
         current = current.__cause__
     return False
+
+
+def _build_pi_loop_workflow_id(prepared: PreparedSessionExecution) -> str:
+    """Return a deterministic child workflow id for one message attempt."""
+    return f"pi-loop-{prepared.session_id}-{prepared.message_id}-{prepared.attempt}"
 
 
 def _extract_failure_error(exc: BaseException) -> dict[str, object]:
@@ -165,6 +144,7 @@ class SessionWorkflow:
     def __init__(self) -> None:
         self._session_id: str | None = None
         self._pi_kernel_task_queue: str | None = None
+        self._activity_task_queue: str | None = None
         self._wake_count = 0
         self._shutdown_requested = False
         self._current_message_id: str | None = None
@@ -199,6 +179,7 @@ class SessionWorkflow:
         self._pi_kernel_task_queue = (
             input.pi_kernel_task_queue or "dari-pi-kernel-default"
         )
+        self._activity_task_queue = input.activity_task_queue or "dari-sessions"
         idle_timeout_seconds = (
             input.idle_timeout_seconds or DEFAULT_IDLE_TIMEOUT_SECONDS
         )
@@ -246,6 +227,7 @@ class SessionWorkflow:
                         idle_timeout_seconds=idle_timeout_seconds,
                         pi_kernel_task_queue=self._pi_kernel_task_queue,
                         continue_as_new_after_messages=(continue_as_new_after_messages),
+                        activity_task_queue=self._activity_task_queue,
                     )
                 )
 
@@ -319,90 +301,38 @@ class SessionWorkflow:
                 schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
                 retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
             )
-            initialized = await workflow.execute_activity(
-                INITIALIZE_PI_WORKFLOW_STATE_ACTIVITY_NAME,
-                args=[prepared.as_kernel_initialize_request()],
-                result_type=PiWorkflowKernelInitializeResult,
+            if self._activity_task_queue is None:
+                raise RuntimeError("Session workflow activity task queue is not set.")
+            child = await workflow.start_child_workflow(
+                PI_LOOP_WORKFLOW_NAME,
+                PiLoopWorkflowInput(
+                    prepared=prepared,
+                    activity_task_queue=self._activity_task_queue,
+                ),
+                id=_build_pi_loop_workflow_id(prepared),
                 task_queue=self._pi_kernel_task_queue,
-                start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
-                schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
-                retry_policy=PI_KERNEL_ACTIVITY_RETRY_POLICY,
+                result_type=SessionTurnResult,
+                execution_timeout=PI_SCHEDULE_TIMEOUT,
             )
-            kernel_state = initialized.state
-            next_command = initialized.next_command_json
-            pending_tool_execution_requests: tuple[PiToolExecutionRequest, ...] = ()
-            await self._persist_kernel_progress(
-                session_id=session_id,
-                message_id=message_id,
-                snapshot_ref=kernel_state.snapshot_ref,
-                events=(),
+            child_task = asyncio.ensure_future(child)
+            shutdown_task = asyncio.create_task(
+                workflow.wait_condition(lambda: self._shutdown_requested)
             )
-
-            while True:
-                step_result = await workflow.execute_activity(
-                    STEP_PI_WORKFLOW_STATE_ACTIVITY_NAME,
-                    PiWorkflowKernelStepRequest(
-                        state=kernel_state,
-                        command_json=next_command,
-                    ),
-                    result_type=PiWorkflowKernelStepResult,
-                    task_queue=self._pi_kernel_task_queue,
-                    start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
-                    schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
-                    retry_policy=PI_KERNEL_ACTIVITY_RETRY_POLICY,
-                )
-                kernel_state = step_result.state
-                if step_result.tool_execution_requests:
-                    pending_tool_execution_requests = (
-                        step_result.tool_execution_requests
-                    )
-                elif step_result.next_action != "complete_tool_call":
-                    pending_tool_execution_requests = ()
-                await self._persist_kernel_progress(
-                    session_id=session_id,
-                    message_id=message_id,
-                    snapshot_ref=kernel_state.snapshot_ref,
-                    events=step_result.events,
-                )
-
-                next_action = step_result.next_action
-                if next_action in _DIRECT_COMMAND_ACTIONS:
-                    next_command = {"type": next_action}
-                    continue
-
-                match next_action:
-                    case "complete_provider_response":
-                        next_command = await self._complete_provider_response(
-                            session_id=session_id,
-                            request=step_result.prepared_provider_request,
-                        )
-                    case "complete_tool_call":
-                        (
-                            next_command,
-                            pending_tool_execution_requests,
-                        ) = await self._complete_tool_call(
-                            prepared=prepared,
-                            requests=pending_tool_execution_requests,
-                        )
-                    case "complete_compaction":
-                        next_command = await self._complete_compaction(
-                            session_id=session_id,
-                            request=step_result.prepared_compaction_request,
-                        )
-                    case "completed" | "failed":
-                        if step_result.terminal_turn_result is None:
-                            raise RuntimeError(
-                                "PI workflow reached a terminal action without a terminal result."
-                            )
-                        return step_result.terminal_turn_result
-                    case _:
-                        raise RuntimeError(
-                            f"Unsupported PI workflow next action {next_action!r}."
-                        )
+            done, pending = await workflow.wait(
+                [child_task, shutdown_task],
+                return_when="FIRST_COMPLETED",
+            )
+            for task in pending:
+                task.cancel()
+            if shutdown_task in done:
+                await child.cancel()
+                raise CancelledError("PI loop child workflow cancelled after shutdown")
+            return child_task.result()
         except (
             ActivityError,
             ApplicationError,
             CancelledError,
+            ChildWorkflowError,
             TimeoutError,
             RuntimeError,
         ) as exc:
@@ -421,96 +351,6 @@ class SessionWorkflow:
                 status="failed",
                 output={"error": error_payload},
             )
-
-    async def _persist_kernel_progress(
-        self,
-        *,
-        session_id: str,
-        message_id: str,
-        snapshot_ref,
-        events,
-    ) -> None:
-        await workflow.execute_activity(
-            PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
-            args=[session_id, message_id, snapshot_ref, events],
-            start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
-            schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
-            retry_policy=DB_ACTIVITY_RETRY_POLICY,
-        )
-
-    async def _complete_provider_response(
-        self,
-        *,
-        session_id: str,
-        request: PiPreparedProviderRequest | None,
-    ) -> dict[str, object]:
-        if request is None:
-            raise RuntimeError(
-                "PI workflow is awaiting a provider response with no prepared request."
-            )
-        events = await workflow.execute_activity(
-            RUN_PI_PROVIDER_CALL_ACTIVITY_NAME,
-            args=[session_id, request],
-            result_type=tuple[PiNormalizedAssistantEvent, ...],
-            start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
-            schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
-            retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
-        )
-        return {
-            "type": "complete_provider_response",
-            "events": [event.event_json for event in events],
-        }
-
-    async def _complete_tool_call(
-        self,
-        *,
-        prepared: PreparedSessionExecution,
-        requests: tuple[PiToolExecutionRequest, ...],
-    ) -> tuple[dict[str, object], tuple[PiToolExecutionRequest, ...]]:
-        if not requests:
-            raise RuntimeError(
-                "PI workflow is awaiting a tool result with no prepared request."
-            )
-        completed = await workflow.execute_activity(
-            RUN_PI_TOOL_CALL_ACTIVITY_NAME,
-            args=[prepared, requests[0]],
-            result_type=PiCompletedToolCall,
-            start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
-            schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
-            retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
-        )
-        return (
-            {
-                "type": "complete_tool_call",
-                "toolCallId": completed.tool_call_id,
-                "result": completed.result,
-                "isError": completed.is_error,
-            },
-            requests[1:],
-        )
-
-    async def _complete_compaction(
-        self,
-        *,
-        session_id: str,
-        request: PiPreparedCompactionRequest | None,
-    ) -> dict[str, object]:
-        if request is None:
-            raise RuntimeError(
-                "PI workflow is awaiting a compaction result with no prepared request."
-            )
-        result = await workflow.execute_activity(
-            RUN_PI_COMPACTION_ACTIVITY_NAME,
-            args=[session_id, request],
-            result_type=PiCompactionResult,
-            start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
-            schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
-            retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
-        )
-        return {
-            "type": "complete_compaction",
-            "result": result.result_json,
-        }
 
     async def _suspend_session_sandbox_if_present(self) -> None:
         if self._session_id is None:

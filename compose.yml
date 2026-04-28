@@ -76,8 +76,9 @@ services:
       TEMPORAL_TASK_QUEUE: dari-sessions
       PI_KERNEL_TEMPORAL_TASK_QUEUE: dari-pi-kernel
       ALLOW_TEST_API_KEYS: "true"
-      SOURCE_SNAPSHOT_STORE_BACKEND: memory
+      SOURCE_SNAPSHOT_STORE_BACKEND: filesystem
       SOURCE_SNAPSHOT_BUCKET: local-source-snapshots
+      SOURCE_SNAPSHOT_FILESYSTEM_ROOT: /tmp/agent-host-object-store
       FILE_BUCKET: local-files
       PUBLIC_API_BASE_URL: http://localhost:${API_HOST_PORT:-28081}
       PREPARED_RUNTIME_BUILDER_BACKEND: memory
@@ -93,6 +94,7 @@ services:
     volumes:
       - ./agent-host/services/api/app:/app/services/api/app
       - ./agent-host/libs:/app/libs
+      - agent-host-object-store:/tmp/agent-host-object-store
     restart: unless-stopped
 
   session-worker:
@@ -117,8 +119,9 @@ services:
       PI_KERNEL_TEMPORAL_TASK_QUEUE: dari-pi-kernel
       SESSION_IDLE_TIMEOUT_SECONDS: 1800
       SESSION_SANDBOX_BACKEND: local
-      SOURCE_SNAPSHOT_STORE_BACKEND: memory
+      SOURCE_SNAPSHOT_STORE_BACKEND: filesystem
       SOURCE_SNAPSHOT_BUCKET: local-source-snapshots
+      SOURCE_SNAPSHOT_FILESYSTEM_ROOT: /tmp/agent-host-object-store
       CREDENTIALS_CIPHER_BACKEND: insecure
       SENTRY_DSN: ${SENTRY_DSN:-}
       DARI_ENV: ${DARI_ENV:-local}
@@ -127,6 +130,7 @@ services:
     volumes:
       - ./agent-host/services/worker/app:/app/services/worker/app
       - ./agent-host/libs:/app/libs
+      - agent-host-object-store:/tmp/agent-host-object-store
     restart: unless-stopped
 
   pi-kernel-worker:
@@ -174,4 +178,5 @@ services:
 
 volumes:
   agent-host-postgres-data:
+  agent-host-object-store:
   web-node-modules:

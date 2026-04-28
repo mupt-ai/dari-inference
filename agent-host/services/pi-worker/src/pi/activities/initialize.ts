@@ -13,12 +13,33 @@ import {
 	type InitializeRequest,
 } from "../schemas.ts";
 
+interface PiInitializeModule {
+	buildWorkflowEnvironmentSnapshot(input: unknown): unknown;
+	emptySessionLogSnapshot(input: { cwd: string; sessionId: string }): unknown;
+	initializeWorkflowState(
+		prompt: unknown,
+		environment: Record<string, unknown>,
+		sessionLog: Record<string, unknown>,
+	): Promise<unknown>;
+}
+
 export async function initializeWorkflowState(
 	rawRequest: unknown,
 	snapshotStore: SnapshotStore,
 ) {
+	return initializeWorkflowStateWithPi(
+		rawRequest,
+		snapshotStore,
+		(await loadPiModule()) as PiInitializeModule,
+	);
+}
+
+export async function initializeWorkflowStateWithPi(
+	rawRequest: unknown,
+	snapshotStore: SnapshotStore,
+	pi: PiInitializeModule,
+) {
 	const request = InitializeRequestSchema.parse(rawRequest);
-	const pi = await loadPiModule();
 	let environment: Record<string, unknown> | undefined;
 	let sessionLog: Record<string, unknown> | undefined;
 
@@ -55,7 +76,10 @@ export async function initializeWorkflowState(
 	};
 }
 
-function bootstrapEnvironment(pi: any, request: InitializeRequest) {
+function bootstrapEnvironment(
+	pi: PiInitializeModule,
+	request: InitializeRequest,
+) {
 	const builderInput = buildBootstrapEnvironmentInput(request);
 	const environment = EnvironmentSnapshotSchema.parse(
 		pi.buildWorkflowEnvironmentSnapshot(builderInput),

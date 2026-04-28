@@ -13,6 +13,7 @@ from agent_host.db import build_async_engine, build_async_session_factory
 from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import (
     E2BSessionSandboxBackend,
+    FileSystemObjectStore,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
     InMemoryObjectStore,
@@ -106,9 +107,13 @@ def build_credential_cipher(
     )
 
 
-def build_object_store(settings: Settings) -> InMemoryObjectStore | GcsObjectStore:
+def build_object_store(
+    settings: Settings,
+) -> InMemoryObjectStore | FileSystemObjectStore | GcsObjectStore:
     if settings.source_snapshot_store_backend == "memory":
         return InMemoryObjectStore()
+    if settings.source_snapshot_store_backend == "filesystem":
+        return FileSystemObjectStore(root=settings.source_snapshot_filesystem_root)
     return GcsObjectStore(
         client=storage.Client(),
         upload_url_ttl=timedelta(minutes=15),

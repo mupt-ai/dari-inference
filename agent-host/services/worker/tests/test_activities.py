@@ -22,6 +22,8 @@ from agent_host.contracts import (
     PiNormalizedAssistantEvent,
     PiPreparedCompactionRequest,
     PiPreparedProviderRequest,
+    PiProviderCallRequest,
+    PiProviderCallResult,
     PiToolExecutionContext,
     PiToolExecutionRequest,
     PiWorkflowSnapshotRef,
@@ -35,9 +37,9 @@ from agent_host.db import (
     Message,
     Organization,
     Session,
-    SessionEvent,
     SessionRuntimeState,
     SessionSandbox,
+    SessionEvent,
     SourceSnapshot,
     User,
     Version,
@@ -70,7 +72,29 @@ class FakePiOpenAIResponsesExecutor:
         provider_request: PiPreparedProviderRequest,
     ) -> tuple[PiNormalizedAssistantEvent, ...]:
         self.provider_calls.append((session_id, provider_request))
-        return (PiNormalizedAssistantEvent(event_json={"type": "start"}),)
+        return (
+            PiNormalizedAssistantEvent(event_json={"type": "start"}),
+            PiNormalizedAssistantEvent(
+                event_json={"type": "text_start", "contentIndex": 0}
+            ),
+            PiNormalizedAssistantEvent(
+                event_json={
+                    "type": "text_delta",
+                    "contentIndex": 0,
+                    "delta": "hello",
+                }
+            ),
+            PiNormalizedAssistantEvent(
+                event_json={"type": "text_end", "contentIndex": 0}
+            ),
+            PiNormalizedAssistantEvent(
+                event_json={
+                    "type": "done",
+                    "reason": "stop",
+                    "usage": {"inputTokens": 1, "outputTokens": 2, "totalTokens": 3},
+                }
+            ),
+        )
 
     async def execute_prepared_compaction_request(
         self,
@@ -822,50 +846,41 @@ async def test_provision_session_sandbox_returns_updated_prepared_payload(
 
 
 @pytest.mark.asyncio
-async def test_persist_pi_kernel_progress_updates_runtime_state_and_events(
+async def test_persist_pi_kernel_progress_activity_updates_runtime_state(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    seeded = await _seed_session_context(
-        session_factory,
-        session_status=SessionStatus.RUNNING,
-        message_statuses=(MessageStatus.RUNNING,),
-    )
+    seeded = await _seed_session_context(session_factory)
     activities = _build_activities(session_factory)
+    snapshot_ref = PiWorkflowSnapshotRef(
+        bucket="workflow-snapshots",
+        object_key="sessions/sess_123/snapshots/1.json",
+    )
 
     await activities.persist_pi_kernel_progress(
         seeded["session_id"],
         "msg_1",
-        PiWorkflowSnapshotRef(
-            bucket="runtime-state-test",
-            object_key="session-runtimes/pi/sess_123/workflow-snapshot.json",
-        ),
-        (
-            SessionTurnEvent(
-                event_type="assistant.turn.start",
-                data={},
-            ),
-        ),
+        snapshot_ref,
+        (SessionTurnEvent(event_type="message.output.delta", data={"text": "hi"}),),
     )
 
     async with session_factory() as session:
         runtime_state = await session.get(SessionRuntimeState, seeded["session_id"])
-        result = await session.execute(
-            select(SessionEvent.event_type)
-            .where(SessionEvent.session_id == seeded["session_id"])
-            .order_by(SessionEvent.sequence_number.asc())
-        )
-        event_types = list(result.scalars())
+        events = (
+            await session.scalars(
+                select(SessionEvent).where(SessionEvent.message_id == "msg_1")
+            )
+        ).all()
 
     assert runtime_state is not None
-    assert runtime_state.snapshot_bucket == "runtime-state-test"
-    assert runtime_state.snapshot_object_key == (
-        "session-runtimes/pi/sess_123/workflow-snapshot.json"
-    )
-    assert event_types == ["assistant.turn.start"]
+    assert runtime_state.snapshot_bucket == snapshot_ref.bucket
+    assert runtime_state.snapshot_object_key == snapshot_ref.object_key
+    assert [(event.event_type, event.data) for event in events] == [
+        ("message.output.delta", {"text": "hi"})
+    ]
 
 
 @pytest.mark.asyncio
-async def test_run_pi_provider_call_delegates_to_executor(
+async def test_run_provider_call_delegates_to_executor(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     fake_executor = FakePiOpenAIResponsesExecutor()
@@ -874,19 +889,37 @@ async def test_run_pi_provider_call_delegates_to_executor(
         pi_openai_responses_executor=fake_executor,
     )
 
-    request = PiPreparedProviderRequest(
+    request = PiProviderCallRequest(
+        kind="provider",
         model_json={"api": "openai-responses"},
         context_json={"messages": []},
         options_json={},
     )
-    result = await activities.run_pi_provider_call("sess_123", request)
+    result = await activities.run_provider_call("sess_123", request)
 
-    assert fake_executor.provider_calls == [("sess_123", request)]
-    assert result == (PiNormalizedAssistantEvent(event_json={"type": "start"}),)
+    assert fake_executor.provider_calls == [
+        (
+            "sess_123",
+            PiPreparedProviderRequest(
+                model_json={"api": "openai-responses"},
+                context_json={"messages": []},
+                options_json={},
+            ),
+        )
+    ]
+    assert result == PiProviderCallResult(
+        kind="assistant_message",
+        message_json={
+            "role": "assistant",
+            "content": [{"type": "text", "text": "hello"}],
+            "stopReason": "stop",
+            "usage": {"inputTokens": 1, "outputTokens": 2, "totalTokens": 3},
+        },
+    )
 
 
 @pytest.mark.asyncio
-async def test_run_pi_tool_call_delegates_to_tool_executor(
+async def test_run_tool_call_delegates_to_tool_executor(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     fake_executor = FakePiToolSandboxExecutor()
@@ -909,7 +942,7 @@ async def test_run_pi_tool_call_delegates_to_tool_executor(
         args={"filePath": "README.md"},
     )
 
-    result = await activities.run_pi_tool_call(prepared, request)
+    result = await activities.run_tool_call(prepared, request)
 
     assert fake_executor.calls == [
         (
@@ -922,7 +955,7 @@ async def test_run_pi_tool_call_delegates_to_tool_executor(
 
 
 @pytest.mark.asyncio
-async def test_run_pi_tool_call_accepts_legacy_serialized_prepared_payload(
+async def test_run_tool_call_accepts_legacy_serialized_prepared_payload(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     fake_executor = FakePiToolSandboxExecutor()
@@ -949,7 +982,7 @@ async def test_run_pi_tool_call_accepts_legacy_serialized_prepared_payload(
         args={"filePath": "README.md"},
     )
 
-    await activities.run_pi_tool_call(legacy_payload, request)
+    await activities.run_tool_call(legacy_payload, request)
 
     assert fake_executor.calls == [
         (
@@ -969,7 +1002,7 @@ async def test_run_pi_tool_call_accepts_legacy_serialized_prepared_payload(
     ]
 
 
-def test_run_pi_tool_call_type_hint_decodes_prepared_payload_as_prepared_execution() -> (
+def test_run_tool_call_type_hint_decodes_prepared_payload_as_prepared_execution() -> (
     None
 ):
     prepared = PreparedSessionExecution(
@@ -990,9 +1023,7 @@ def test_run_pi_tool_call_type_hint_decodes_prepared_payload_as_prepared_executi
             ),
         ),
     )
-    type_hint = get_type_hints(SessionWorkflowActivities.run_pi_tool_call)[
-        "tool_context"
-    ]
+    type_hint = get_type_hints(SessionWorkflowActivities.run_tool_call)["tool_context"]
     payloads = default().payload_converter.to_payloads([prepared])
 
     decoded = default().payload_converter.from_payloads(payloads, [type_hint])[0]

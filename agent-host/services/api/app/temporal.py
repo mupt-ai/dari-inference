@@ -154,6 +154,7 @@ async def start_or_signal_session_workflow(
                 continue_as_new_after_messages=(
                     settings.session_workflow_continue_as_new_after_messages
                 ),
+                activity_task_queue=settings.temporal_task_queue,
             ),
             id=workflow_id,
             task_queue=settings.temporal_task_queue,

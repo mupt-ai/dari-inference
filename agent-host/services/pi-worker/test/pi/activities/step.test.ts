@@ -29,7 +29,7 @@ async function seedSnapshot(store: SnapshotStore, sessionId: string) {
 }
 
 function makePiStub(result: unknown) {
-	return { stepWorkflowState: async () => result };
+	return { stepSessionWorkflowState: async () => result };
 }
 
 function makeRequest(sessionId: string, ref: PiWorkflowSnapshotRef) {
@@ -269,13 +269,13 @@ test("stepWorkflowState returns null terminal_turn_result when status is non-ter
 	assert.equal(result.terminal_turn_result, null);
 });
 
-test("stepWorkflowState maps prepared provider and compaction requests", async () => {
+test("stepWorkflowState maps native provider and prepared compaction requests", async () => {
 	const store = buildSnapshotStore(buildSettings());
 	const ref = await seedSnapshot(store, "sess_provider");
 	const pi = makePiStub({
 		state: {},
 		nextAction: "call_provider",
-		preparedProviderRequest: {
+		providerRequest: {
 			model: { id: "gpt-5.4" },
 			context: { messages: ["hello"] },
 			options: { temperature: 0.5 },

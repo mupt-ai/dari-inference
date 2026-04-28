@@ -24,8 +24,9 @@ export async function stepWorkflowState(
 	const snapshotBundle = await snapshotStore.readSnapshot(
 		state.snapshot_ref as PiWorkflowSnapshotRef,
 	);
-	const rawResult = await pi.stepWorkflowState(
+	const rawResult = await pi.stepSessionWorkflowState(
 		snapshotBundle.workflowState,
+		snapshotBundle.environment,
 		snapshotBundle.sessionLog,
 		command,
 	);
@@ -62,7 +63,7 @@ export async function stepWorkflowState(
 		next_action: result.nextAction,
 		events: buildBoundaryEvents(result, toolRequests),
 		tool_execution_requests: toolRequests,
-		prepared_provider_request: buildPreparedRequest(result.preparedProviderRequest),
+		prepared_provider_request: buildPreparedRequest(result.providerRequest ?? result.preparedProviderRequest),
 		prepared_compaction_request: buildPreparedRequest(result.preparedCompactionRequest),
 		terminal_turn_result: buildTerminalTurnResult(result, effectiveTerminalMessages),
 	};
@@ -107,7 +108,10 @@ type OutputPart =
 	  };
 
 function buildTerminalTurnResult(result: StepResult, terminalMessages: unknown[] | undefined) {
-	const terminalStatus = result.state.terminalStatus;
+	const terminalStatus =
+		result.state.terminalStatus === "completed" || result.state.terminalStatus === "failed"
+			? result.state.terminalStatus
+			: result.nextAction;
 	if (terminalStatus !== "completed" && terminalStatus !== "failed") {
 		return null;
 	}

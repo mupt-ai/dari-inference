@@ -1,6 +1,7 @@
 """Temporal workflow contracts."""
 
 from dataclasses import dataclass, replace
+from typing import Literal
 
 
 @dataclass(frozen=True, slots=True)
@@ -11,6 +12,15 @@ class SessionWorkflowInput:
     idle_timeout_seconds: int | None = None
     pi_kernel_task_queue: str | None = None
     continue_as_new_after_messages: int | None = None
+    activity_task_queue: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PiLoopWorkflowInput:
+    """Startup payload for the TypeScript Pi loop child workflow."""
+
+    prepared: "PreparedSessionExecution"
+    activity_task_queue: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,6 +218,16 @@ class PiPreparedCompactionRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class PiProviderCallRequest:
+    """Unified provider-call request used by the Pi loop workflow."""
+
+    kind: Literal["provider", "compaction"]
+    model_json: dict
+    context_json: dict
+    options_json: dict
+
+
+@dataclass(frozen=True, slots=True)
 class PiNormalizedAssistantEvent:
     """One normalized assistant event to feed back into PI completion."""
 
@@ -219,6 +239,15 @@ class PiCompactionResult:
     """Opaque result returned by the external compaction activity."""
 
     result_json: dict | list | str | int | float | bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class PiProviderCallResult:
+    """Unified result returned by host-side provider execution."""
+
+    kind: Literal["assistant_message", "raw_result"]
+    message_json: dict | None = None
+    result_json: dict | list | str | int | float | bool | None = None
 
 
 @dataclass(frozen=True, slots=True)

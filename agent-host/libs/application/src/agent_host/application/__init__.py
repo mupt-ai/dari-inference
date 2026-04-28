@@ -43,6 +43,7 @@ from .organizations import AuthenticatedOrganizationApiKey, OrganizationService
 from .publishing import AgentPublishingService, AgentSummary
 from .session_execution import SessionExecutionService
 from .session_workflow import (
+    PI_LOOP_WORKFLOW_NAME,
     SESSION_WORKFLOW_NAME,
     SESSION_WORKFLOW_SHUTDOWN_SIGNAL,
     SESSION_WORKFLOW_STATE_QUERY,
@@ -76,6 +77,7 @@ __all__ = [
     "CredentialCipher",
     "OrganizationAccessError",
     "OrganizationApiKeyNotFoundError",
+    "PI_LOOP_WORKFLOW_NAME",
     "OrganizationCredentialNotFoundError",
     "OrganizationCredentialService",
     "OrganizationInvitationError",

@@ -13,13 +13,14 @@ from agent_host.application import SessionExecutionService
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     MessageResponse,
-    PiCompactionResult,
     PiCompletedToolCall,
     PiManagedCustomTool,
     PiManagedSkill,
     PiNormalizedAssistantEvent,
     PiPreparedCompactionRequest,
     PiPreparedProviderRequest,
+    PiProviderCallRequest,
+    PiProviderCallResult,
     PiToolExecutionContext,
     PiToolExecutionRequest,
     PiWorkflowSnapshotRef,
@@ -40,9 +41,8 @@ from app.activity_names import (
     PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
-    RUN_PI_COMPACTION_ACTIVITY_NAME,
-    RUN_PI_PROVIDER_CALL_ACTIVITY_NAME,
-    RUN_PI_TOOL_CALL_ACTIVITY_NAME,
+    RUN_PROVIDER_CALL_ACTIVITY_NAME,
+    RUN_TOOL_CALL_ACTIVITY_NAME,
     SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
 )
 
@@ -126,34 +126,43 @@ class SessionWorkflowActivities:
             events=events,
         )
 
-    @activity.defn(name=RUN_PI_PROVIDER_CALL_ACTIVITY_NAME)
-    async def run_pi_provider_call(
+    @activity.defn(name=RUN_PROVIDER_CALL_ACTIVITY_NAME)
+    async def run_provider_call(
         self,
         session_id: str,
-        request: PiPreparedProviderRequest,
-    ) -> tuple[PiNormalizedAssistantEvent, ...]:
-        """Execute one prepared PI provider request."""
-        return (
+        request: PiProviderCallRequest,
+    ) -> PiProviderCallResult:
+        """Execute one prepared provider/LLM request."""
+        if request.kind == "compaction":
+            result = await self._pi_openai_responses_executor.execute_prepared_compaction_request(
+                session_id=session_id,
+                compaction_request=PiPreparedCompactionRequest(
+                    model_json=request.model_json,
+                    context_json=request.context_json,
+                    options_json=request.options_json,
+                ),
+            )
+            return PiProviderCallResult(
+                kind="raw_result", result_json=result.result_json
+            )
+
+        events = (
             await self._pi_openai_responses_executor.execute_prepared_provider_request(
                 session_id=session_id,
-                provider_request=request,
+                provider_request=PiPreparedProviderRequest(
+                    model_json=request.model_json,
+                    context_json=request.context_json,
+                    options_json=request.options_json,
+                ),
             )
         )
-
-    @activity.defn(name=RUN_PI_COMPACTION_ACTIVITY_NAME)
-    async def run_pi_compaction(
-        self,
-        session_id: str,
-        request: PiPreparedCompactionRequest,
-    ) -> PiCompactionResult:
-        """Execute one prepared PI compaction request."""
-        return await self._pi_openai_responses_executor.execute_prepared_compaction_request(
-            session_id=session_id,
-            compaction_request=request,
+        return PiProviderCallResult(
+            kind="assistant_message",
+            message_json=_assistant_message_from_normalized_events(events),
         )
 
-    @activity.defn(name=RUN_PI_TOOL_CALL_ACTIVITY_NAME)
-    async def run_pi_tool_call(
+    @activity.defn(name=RUN_TOOL_CALL_ACTIVITY_NAME)
+    async def run_tool_call(
         self,
         # Keep PreparedSessionExecution first so Temporal's union decoding
         # preserves manifest-backed custom-tool metadata instead of collapsing
@@ -252,6 +261,89 @@ async def _load_session_attribution(
         return _SessionAttribution(user_id=None, organization_id=None)
     user_id, organization_id = row
     return _SessionAttribution(user_id=user_id, organization_id=organization_id)
+
+
+def _assistant_message_from_normalized_events(
+    events: tuple[PiNormalizedAssistantEvent, ...],
+) -> dict[str, object]:
+    message: dict[str, object] = {
+        "role": "assistant",
+        "content": [],
+        "stopReason": "stop",
+        "usage": {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0},
+    }
+    content = message["content"]
+    assert isinstance(content, list)
+    for normalized in events:
+        event = normalized.event_json
+        event_type = event.get("type")
+        content_index = event.get("contentIndex")
+        if event_type == "text_start" and isinstance(content_index, int):
+            _ensure_content_index(content, content_index, {"type": "text", "text": ""})
+        elif event_type == "text_delta" and isinstance(content_index, int):
+            block = _ensure_content_index(content, content_index, {"type": "text", "text": ""})
+            block["text"] = f"{block.get('text') or ''}{event.get('delta') or ''}"
+        elif event_type == "thinking_start" and isinstance(content_index, int):
+            _ensure_content_index(content, content_index, {"type": "thinking", "thinking": ""})
+        elif event_type == "thinking_delta" and isinstance(content_index, int):
+            block = _ensure_content_index(content, content_index, {"type": "thinking", "thinking": ""})
+            block["thinking"] = f"{block.get('thinking') or ''}{event.get('delta') or ''}"
+        elif event_type == "toolcall_start" and isinstance(content_index, int):
+            _ensure_content_index(
+                content,
+                content_index,
+                {
+                    "type": "toolCall",
+                    "id": event.get("id"),
+                    "name": event.get("toolName"),
+                    "arguments": {},
+                    "partialJson": "",
+                },
+            )
+        elif event_type == "toolcall_delta" and isinstance(content_index, int):
+            block = _ensure_content_index(content, content_index, {"type": "toolCall", "partialJson": ""})
+            block["partialJson"] = f"{block.get('partialJson') or ''}{event.get('delta') or ''}"
+        elif event_type == "toolcall_end" and isinstance(content_index, int):
+            block = _ensure_content_index(content, content_index, {"type": "toolCall", "partialJson": ""})
+            import json
+
+            try:
+                block["arguments"] = json.loads(str(block.get("partialJson") or "{}"))
+            except json.JSONDecodeError:
+                block["arguments"] = {}
+            block.pop("partialJson", None)
+        elif event_type == "error":
+            message["stopReason"] = event.get("reason") or "error"
+            message["errorMessage"] = event.get("errorMessage") or "Provider call failed."
+            message["usage"] = _normalize_usage(event.get("usage"))
+        elif event_type == "done":
+            message["stopReason"] = event.get("reason") or "stop"
+            message["usage"] = _normalize_usage(event.get("usage"))
+    return message
+
+
+def _ensure_content_index(
+    content: list[object], index: int, default: dict[str, object]
+) -> dict[str, object]:
+    while len(content) <= index:
+        content.append({"type": "text", "text": ""})
+    if not isinstance(content[index], dict) or content[index] == {"type": "text", "text": ""}:
+        content[index] = dict(default)
+    return content[index]
+
+
+def _normalize_usage(usage: object) -> dict[str, int]:
+    if not isinstance(usage, dict):
+        return {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0}
+    return {
+        "inputTokens": _coerce_int(usage.get("inputTokens") or usage.get("input_tokens")),
+        "outputTokens": _coerce_int(usage.get("outputTokens") or usage.get("output_tokens")),
+        "totalTokens": _coerce_int(usage.get("totalTokens") or usage.get("total_tokens")),
+    }
+
+
+def _coerce_int(value: object) -> int:
+    return value if isinstance(value, int) else 0
 
 
 def _coerce_tool_execution_context(

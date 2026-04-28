@@ -46,13 +46,19 @@ class Settings(BaseSettings):
         default=86_400,
         validation_alias="SESSION_IDLE_TIMEOUT_SECONDS",
     )
-    source_snapshot_store_backend: Literal["memory", "gcs"] | None = Field(
-        default=None,
-        validation_alias="SOURCE_SNAPSHOT_STORE_BACKEND",
+    source_snapshot_store_backend: Literal["memory", "filesystem", "gcs"] | None = (
+        Field(
+            default=None,
+            validation_alias="SOURCE_SNAPSHOT_STORE_BACKEND",
+        )
     )
     source_snapshot_bucket: str | None = Field(
         default=None,
         validation_alias="SOURCE_SNAPSHOT_BUCKET",
+    )
+    source_snapshot_filesystem_root: str = Field(
+        default="/tmp/agent-host-object-store",
+        validation_alias="SOURCE_SNAPSHOT_FILESYSTEM_ROOT",
     )
     session_sandbox_backend: Literal["e2b", "local"] = Field(
         default="e2b",

@@ -1,5 +1,4 @@
 import { getModel } from "@mariozechner/pi-ai";
-import { allToolDefinitions } from "@mupt-ai/pi-coding-agent";
 
 import { buildManagedRuntimeConfigPayload } from "./managed_config.ts";
 import type { InitializeRequest } from "../schemas.ts";
@@ -118,10 +117,16 @@ ${guidelines.map((g) => `- ${g}`).join("\n")}`;
 }
 
 function getBuiltinToolSnippet(name: string): string | undefined {
-	const definition = (
-		allToolDefinitions as Record<string, { promptSnippet?: string } | undefined>
-	)[name];
-	return definition?.promptSnippet;
+	const snippets: Record<string, string> = {
+		read: "Read file contents",
+		bash: "Execute shell commands",
+		edit: "Edit files using exact text replacement",
+		write: "Create or overwrite files",
+		grep: "Search file contents",
+		find: "Find files by name or path",
+		ls: "List directory contents",
+	};
+	return snippets[name];
 }
 
 function buildToolAwareGuidelines(tools: string[]): string[] {
