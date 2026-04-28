@@ -72,7 +72,8 @@ locals {
     local.temporal_runtime_configured
     && var.temporal_require_api_key
   )
-  e2b_runtime_uses_api_key        = var.e2b_api_key != null
+  e2b_runtime_uses_api_key        = var.e2b_api_key != null && var.e2b_api_key != ""
+  openrouter_runtime_uses_api_key = var.openrouter_api_key != null && var.openrouter_api_key != ""
   posthog_runtime_uses_api_key    = var.posthog_api_key != null && var.posthog_api_key != ""
   sentry_api_dsn_configured       = var.sentry_dsn_api != null
   sentry_worker_dsn_configured    = var.sentry_dsn_worker != null
@@ -441,6 +442,13 @@ resource "google_secret_manager_secret_version" "e2b_api_key" {
   secret_data = var.e2b_api_key
 }
 
+resource "google_secret_manager_secret_version" "openrouter_api_key" {
+  count = local.openrouter_runtime_uses_api_key ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["OPENROUTER_API_KEY"].id
+  secret_data = var.openrouter_api_key
+}
+
 resource "google_secret_manager_secret_version" "posthog_api_key" {
   count = local.posthog_runtime_uses_api_key ? 1 : 0
 
@@ -673,6 +681,36 @@ resource "google_cloud_run_v2_service" "api" {
         }
       }
 
+      dynamic "env" {
+        for_each = local.e2b_runtime_uses_api_key ? [google_secret_manager_secret_version.e2b_api_key[0]] : []
+
+        content {
+          name = "DARI_MANAGED_E2B_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["E2B_API_KEY"].secret_id
+              version = env.value.version
+            }
+          }
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.openrouter_runtime_uses_api_key ? [google_secret_manager_secret_version.openrouter_api_key[0]] : []
+
+        content {
+          name = "DARI_MANAGED_OPENROUTER_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["OPENROUTER_API_KEY"].secret_id
+              version = env.value.version
+            }
+          }
+        }
+      }
+
       env {
         name  = "DARI_ENV"
         value = var.environment
@@ -732,6 +770,7 @@ resource "google_cloud_run_v2_service" "api" {
     google_kms_crypto_key_iam_member.api_credentials_access,
     google_service_account_iam_member.api_act_as_image_builder,
     google_secret_manager_secret_version.e2b_api_key,
+    google_secret_manager_secret_version.openrouter_api_key,
     google_secret_manager_secret_version.posthog_api_key,
     google_secret_manager_secret_version.prepared_runtime_registry_service_account_json,
     google_secret_manager_secret_version.temporal_api_key,
@@ -998,6 +1037,36 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
         }
       }
 
+      dynamic "env" {
+        for_each = local.e2b_runtime_uses_api_key ? [google_secret_manager_secret_version.e2b_api_key[0]] : []
+
+        content {
+          name = "DARI_MANAGED_E2B_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["E2B_API_KEY"].secret_id
+              version = env.value.version
+            }
+          }
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.openrouter_runtime_uses_api_key ? [google_secret_manager_secret_version.openrouter_api_key[0]] : []
+
+        content {
+          name = "DARI_MANAGED_OPENROUTER_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["OPENROUTER_API_KEY"].secret_id
+              version = env.value.version
+            }
+          }
+        }
+      }
+
       env {
         name  = "DARI_ENV"
         value = var.environment
@@ -1049,6 +1118,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
     google_project_iam_member.worker_cloudsql_client,
     google_kms_crypto_key_iam_member.worker_credentials_access,
     google_secret_manager_secret_version.e2b_api_key,
+    google_secret_manager_secret_version.openrouter_api_key,
     google_secret_manager_secret_version.posthog_api_key,
     google_secret_manager_secret_version.temporal_api_key,
     google_secret_manager_secret_version.sentry_dsn_worker,

@@ -132,7 +132,14 @@ variable "temporal_api_key" {
 }
 
 variable "e2b_api_key" {
-  description = "E2B API key for dev sandbox-backed execution."
+  description = "E2B API key for dev sandbox-backed execution and managed E2B fallback."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "openrouter_api_key" {
+  description = "OpenRouter API key for dev managed LLM fallback."
   type        = string
   default     = null
   sensitive   = true

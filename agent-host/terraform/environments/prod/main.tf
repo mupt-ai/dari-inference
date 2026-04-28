@@ -49,7 +49,7 @@ module "agent_host_stack" {
   supabase_publishable_key           = var.supabase_publishable_key
   supabase_url                       = var.supabase_url
   secret_names = concat(
-    ["OPENAI_API_KEY", "INTERNAL_API_TOKEN"],
+    ["OPENAI_API_KEY", "OPENROUTER_API_KEY", "INTERNAL_API_TOKEN"],
     ["E2B_API_KEY", "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"],
     ["SENTRY_DSN_API", "SENTRY_DSN_WORKER", "SENTRY_DSN_PI_WORKER"],
     ["POSTHOG_API_KEY"],
@@ -59,6 +59,7 @@ module "agent_host_stack" {
   sentry_dsn_worker    = var.sentry_dsn_worker
   sentry_dsn_pi_worker = var.sentry_dsn_pi_worker
   e2b_api_key          = var.e2b_api_key
+  openrouter_api_key   = var.openrouter_api_key
   posthog_api_key      = var.posthog_api_key
   temporal_address     = try(module.temporal_cloud_namespace[0].grpc_endpoint, null)
   temporal_api_key = (

@@ -164,12 +164,18 @@ GitHub Actions should be configured with:
   - `TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID`
 - environment secrets:
   - `TEMPORAL_CLOUD_API_KEY`
+  - `E2B_API_KEY`
+  - `OPENROUTER_API_KEY`
 - repository variables for the `PR Checks` workflow:
   - `DEV_TEMPORAL_CLOUD_ACCOUNT_ID`
   - `PROD_TEMPORAL_CLOUD_ACCOUNT_ID`
 - repository secrets for the `PR Checks` workflow:
   - `DEV_TEMPORAL_CLOUD_API_KEY`
   - `PROD_TEMPORAL_CLOUD_API_KEY`
+  - `DEV_E2B_API_KEY`
+  - `PROD_E2B_API_KEY`
+  - `DEV_OPENROUTER_API_KEY`
+  - `PROD_OPENROUTER_API_KEY`
 
 If both environments live in the same Temporal Cloud account, both account ID
 variables can use the same value. Likewise, the same bootstrap API key can be
