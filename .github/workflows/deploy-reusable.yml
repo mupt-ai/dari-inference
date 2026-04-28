@@ -130,6 +130,8 @@ jobs:
       TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID: ${{ vars.TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID }}
       TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
       TF_VAR_temporal_api_key: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
+      TF_VAR_e2b_api_key: ${{ secrets.E2B_API_KEY }}
+      TF_VAR_openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ secrets.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ secrets.SENTRY_DSN_WORKER }}
       TF_VAR_sentry_dsn_pi_worker: ${{ secrets.SENTRY_DSN_PI_WORKER }}
@@ -508,6 +510,8 @@ jobs:
       TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID: ${{ vars.TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID }}
       TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
       TF_VAR_temporal_api_key: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
+      TF_VAR_e2b_api_key: ${{ secrets.E2B_API_KEY }}
+      TF_VAR_openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ secrets.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ secrets.SENTRY_DSN_WORKER }}
       TF_VAR_sentry_dsn_pi_worker: ${{ secrets.SENTRY_DSN_PI_WORKER }}

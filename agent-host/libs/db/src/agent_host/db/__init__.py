@@ -3,6 +3,10 @@
 from .base import Base, metadata
 from .models import (
     Agent,
+    COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
+    COST_EVENT_KIND_OPENROUTER_LLM_CALL,
+    COST_EVENT_KIND_VALUES,
+    CostEvent,
     File,
     MESSAGE_STATUS_VALUES,
     SESSION_STATUS_VALUES,
@@ -24,6 +28,9 @@ from .models import (
 )
 from .repositories import (
     AccessLookup,
+    CostEventAggregateRow,
+    CostEventScope,
+    aggregate_cost_events_by_scope,
     get_agent,
     get_file,
     get_message,
@@ -50,6 +57,12 @@ __all__ = [
     "AccessLookup",
     "Agent",
     "Base",
+    "COST_EVENT_KIND_E2B_SANDBOX_RUNTIME",
+    "COST_EVENT_KIND_OPENROUTER_LLM_CALL",
+    "COST_EVENT_KIND_VALUES",
+    "CostEvent",
+    "CostEventAggregateRow",
+    "CostEventScope",
     "DbSettings",
     "File",
     "MESSAGE_STATUS_VALUES",
@@ -69,6 +82,7 @@ __all__ = [
     "SourceSnapshot",
     "User",
     "Version",
+    "aggregate_cost_events_by_scope",
     "build_async_engine",
     "build_async_session_factory",
     "get_agent",

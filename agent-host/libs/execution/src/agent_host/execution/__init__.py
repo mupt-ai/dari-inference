@@ -23,12 +23,33 @@ from .source_bundle_paths import (
     build_managed_source_bundle_root,
 )
 from .managed_custom_tools import build_managed_custom_tools
+from .cost_tracking import (
+    CostAttribution,
+    CostEvent,
+    CostEventKind,
+    CostEventProvider,
+    CostEventRepository,
+    CostTracker,
+    DatabaseCostTracker,
+)
 from .e2b import (
+    DEFAULT_E2B_PRICING,
+    E2BPricing,
     E2BPreparedRuntimeBuilder,
     E2BRuntimeSandboxProvider,
+    E2BSandboxCostBreakdown,
     E2BSessionSandboxBackend,
+    compute_e2b_sandbox_cost,
 )
 from .organization_credentials import OrganizationCredentialResolver
+from .managed_keys import (
+    MANAGED_E2B_CREDENTIAL_NAME,
+    MANAGED_OPENROUTER_CREDENTIAL_NAME,
+    ManagedCredentialResolver,
+    ManagedKeyConfig,
+    ResolvedCredential,
+)
+from .llm import OpenRouterCostBreakdown, extract_openrouter_cost
 from .pi import PiOpenAIResponsesExecutor, PiToolSandboxExecutor
 from .runtime import (
     DEFAULT_MANAGED_BUILTIN_TOOLS,
@@ -75,6 +96,18 @@ from .temporal import connect_temporal_client
 __all__ = [
     "BuiltSourceSnapshot",
     "BUNDLE_ROOT",
+    "CostAttribution",
+    "CostEvent",
+    "CostEventKind",
+    "CostEventProvider",
+    "CostEventRepository",
+    "CostTracker",
+    "DatabaseCostTracker",
+    "DEFAULT_E2B_PRICING",
+    "E2BPricing",
+    "E2BSandboxCostBreakdown",
+    "MANAGED_E2B_CREDENTIAL_NAME",
+    "MANAGED_OPENROUTER_CREDENTIAL_NAME",
     "MANAGED_SOURCE_BUNDLE_ROOT",
     "E2BRuntimeSandboxProvider",
     "E2BSessionSandboxBackend",
@@ -89,14 +122,18 @@ __all__ = [
     "LocalRuntimeSandbox",
     "LocalRuntimeSandboxProvider",
     "LocalSessionSandboxBackend",
+    "ManagedCredentialResolver",
+    "ManagedKeyConfig",
     "DEFAULT_MANAGED_BUILTIN_TOOLS",
     "ManagedRuntimeConfig",
     "ManagedToolProfile",
     "ObjectStore",
+    "OpenRouterCostBreakdown",
     "PiToolSandboxExecutor",
     "PreparedRuntimeDescriptor",
     "PiOpenAIResponsesExecutor",
     "OrganizationCredentialResolver",
+    "ResolvedCredential",
     "ResolvedSandboxCredentials",
     "RuntimeSandbox",
     "RuntimeSandboxProvider",
@@ -110,6 +147,8 @@ __all__ = [
     "SignedUpload",
     "SourceSnapshotObjectStore",
     "StoredObjectMetadata",
+    "compute_e2b_sandbox_cost",
+    "extract_openrouter_cost",
     "E2BPreparedRuntimeBuilder",
     "InMemoryPreparedRuntimeBuilder",
     "PreparedRuntimeBuildFailure",

@@ -14,6 +14,7 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
     AgentPublishingService,
+    CostEventService,
     FileService,
     MessageService,
     OrganizationCredentialService,
@@ -31,6 +32,8 @@ from agent_host.execution import (
     InMemoryObjectStore,
     InMemoryPreparedRuntimeBuilder,
     InsecureTestCredentialCipher,
+    ManagedCredentialResolver,
+    ManagedKeyConfig,
     OrganizationCredentialResolver,
     SessionRuntimeEnvironmentResolver,
 )
@@ -55,6 +58,7 @@ class ApiDependencies:
     message_service: MessageService
     storage_binding_service: StorageBindingService
     session_service: SessionService
+    cost_event_service: CostEventService
 
 
 async def build_api_dependencies(settings: Settings) -> ApiDependencies:
@@ -66,11 +70,18 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         session_factory,
         cipher=credential_cipher,
     )
+    managed_credential_resolver = ManagedCredentialResolver(
+        organization_credential_resolver,
+        ManagedKeyConfig(
+            openrouter_api_key=settings.dari_managed_openrouter_api_key,
+            e2b_api_key=settings.dari_managed_e2b_api_key,
+        ),
+    )
     prepared_runtime_builder = build_prepared_runtime_builder(settings)
     message_service = MessageService()
     runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
         session_factory,
-        credential_resolver=organization_credential_resolver,
+        credential_resolver=managed_credential_resolver,
     )
     temporal_client = await create_temporal_client(
         settings,
@@ -101,7 +112,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         ),
         agent_publishing_service=AgentPublishingService(
             object_store=object_store,
-            organization_credential_resolver=organization_credential_resolver,
+            organization_credential_resolver=managed_credential_resolver,
             prepared_runtime_builder=prepared_runtime_builder,
         ),
         organization_service=OrganizationService(),
@@ -115,6 +126,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         session_service=SessionService(
             credential_resolver=organization_credential_resolver,
         ),
+        cost_event_service=CostEventService(),
     )
 
 
@@ -141,6 +153,7 @@ def apply_app_state(
     app.state.message_service = dependencies.message_service
     app.state.storage_binding_service = dependencies.storage_binding_service
     app.state.session_service = dependencies.session_service
+    app.state.cost_event_service = dependencies.cost_event_service
 
 
 def build_engine(settings: Settings) -> AsyncEngine:

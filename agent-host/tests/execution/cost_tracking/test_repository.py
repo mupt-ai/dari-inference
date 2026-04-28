@@ -1,0 +1,201 @@
+"""Unit tests for the `cost_events` repository + `CostTracker` facade."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import StaticPool
+
+from agent_host.db import (
+    Agent,
+    CostEvent as CostEventRow,
+    Organization,
+    Session as SessionModel,
+    User,
+    Version,
+    metadata,
+)
+from agent_host.domain import SessionStatus
+from agent_host.execution.cost_tracking import (
+    CostAttribution,
+    CostEvent,
+    CostEventKind,
+    CostEventProvider,
+    CostEventRepository,
+    DatabaseCostTracker,
+)
+from agent_host.execution.e2b import E2BPricing
+
+
+@pytest.fixture
+async def session_factory() -> async_sessionmaker[AsyncSession]:
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
+    )
+    async with engine.begin() as connection:
+        await connection.run_sync(metadata.create_all)
+    factory: async_sessionmaker[AsyncSession] = async_sessionmaker(
+        engine,
+        expire_on_commit=False,
+    )
+    yield factory
+    await engine.dispose()
+
+
+async def _seed_minimal_fixtures(
+    factory: async_sessionmaker[AsyncSession],
+) -> tuple[str, str, str, str]:
+    async with factory() as session:
+        user = User(
+            id="user_1",
+            supabase_user_id="sub_1",
+            email="user@example.com",
+        )
+        organization = Organization(
+            id="org_1",
+            name="Example",
+            slug="example",
+            created_by_user_id=user.id,
+        )
+        agent = Agent(id="agt_1", name="Agent 1", organization_id=organization.id)
+        version = Version(
+            id="ver_1",
+            agent=agent,
+            manifest_json={},
+            source_bundle_key="bundle-key",
+        )
+        session_record = SessionModel(
+            id="ses_1",
+            organization_id=organization.id,
+            agent_id=agent.id,
+            version_id=version.id,
+            status=SessionStatus.IDLE.value,
+        )
+        session.add_all([user, organization, agent, version, session_record])
+        await session.commit()
+    return (organization.id, agent.id, version.id, session_record.id)
+
+
+@pytest.mark.anyio
+async def test_repository_persists_all_granular_columns(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    organization_id, agent_id, version_id, session_id = await _seed_minimal_fixtures(
+        session_factory
+    )
+    repository = CostEventRepository(session_factory)
+    event = CostEvent(
+        attribution=CostAttribution(
+            organization_id=organization_id,
+            agent_id=agent_id,
+            version_id=version_id,
+            session_id=session_id,
+        ),
+        kind=CostEventKind.OPENROUTER_LLM_CALL,
+        provider=CostEventProvider.OPENROUTER,
+        managed=True,
+        provider_request_id="gen-123",
+        model="anthropic/claude-sonnet-4.6",
+        input_tokens=100,
+        cached_input_tokens=20,
+        reasoning_tokens=5,
+        output_tokens=40,
+        input_cost_usd=Decimal("0.001"),
+        cached_input_cost_usd=Decimal("0.0001"),
+        reasoning_cost_usd=Decimal("0.0"),
+        output_cost_usd=Decimal("0.0005"),
+        total_cost_usd=Decimal("0.0016"),
+    )
+    event_id = await repository.record(event)
+    assert event_id.startswith("cost_")
+
+    async with session_factory() as session:
+        result = await session.execute(select(CostEventRow))
+        rows = result.scalars().all()
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.organization_id == organization_id
+    assert row.agent_id == agent_id
+    assert row.version_id == version_id
+    assert row.session_id == session_id
+    assert row.provider == "openrouter"
+    assert row.event_kind == "openrouter_llm_call"
+    assert row.provider_request_id == "gen-123"
+    assert row.model == "anthropic/claude-sonnet-4.6"
+    assert row.input_tokens == 100
+    assert row.cached_input_tokens == 20
+    assert row.reasoning_tokens == 5
+    assert row.output_tokens == 40
+    assert Decimal(str(row.total_cost_usd)) == Decimal("0.0016")
+
+
+@pytest.mark.anyio
+async def test_tracker_skips_openrouter_event_when_cost_field_missing(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    organization_id, *_ = await _seed_minimal_fixtures(session_factory)
+    tracker = DatabaseCostTracker(
+        CostEventRepository(session_factory),
+        e2b_pricing=E2BPricing(),
+    )
+    event_id = await tracker.record_openrouter_llm_call(
+        attribution=CostAttribution(organization_id=organization_id),
+        response_json={"id": "resp-1", "usage": {"input_tokens": 10}},
+        model_id="provider/m",
+        managed=True,
+    )
+    assert event_id is None
+    async with session_factory() as session:
+        count = (await session.execute(select(CostEventRow))).scalars().all()
+    assert count == []
+
+
+@pytest.mark.anyio
+async def test_tracker_records_e2b_sandbox_runtime(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    organization_id, _, version_id, session_id = await _seed_minimal_fixtures(
+        session_factory
+    )
+    tracker = DatabaseCostTracker(
+        CostEventRepository(session_factory),
+        e2b_pricing=E2BPricing(),
+    )
+    started_at = datetime(2026, 4, 23, 12, 0, 0, tzinfo=UTC)
+    ended_at = started_at + timedelta(seconds=90)
+
+    event_id = await tracker.record_e2b_sandbox_runtime(
+        attribution=CostAttribution(
+            organization_id=organization_id,
+            version_id=version_id,
+            session_id=session_id,
+        ),
+        sandbox_id="sbx-42",
+        cpu_count=2,
+        memory_mb=512,
+        started_at=started_at,
+        ended_at=ended_at,
+        managed=True,
+    )
+    assert event_id is not None
+    async with session_factory() as session:
+        result = await session.execute(select(CostEventRow))
+        row = result.scalars().one()
+    assert row.event_kind == "e2b_sandbox_runtime"
+    assert row.provider == "e2b"
+    assert row.provider_request_id == "sbx-42"
+    assert row.cpu_count == 2
+    assert row.memory_mb == 512
+    assert row.duration_ms == 90_000
+    assert Decimal(str(row.total_cost_usd)) > Decimal("0")
+    assert row.started_at is not None
+    assert row.ended_at is not None

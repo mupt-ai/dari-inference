@@ -57,8 +57,14 @@ from agent_host.execution.sandboxes.sessions import (
 
 
 class FakeOrganizationCredentialResolver:
-    def __init__(self, values: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        values: dict[str, str] | None = None,
+        *,
+        managed_names: set[str] | None = None,
+    ) -> None:
         self._values = {} if values is None else dict(values)
+        self._managed_names: set[str] = set(managed_names or set())
         self.calls: list[tuple[str, str, bool]] = []
 
     async def resolve_one(
@@ -69,7 +75,10 @@ class FakeOrganizationCredentialResolver:
         touch_last_used: bool = True,
     ) -> SimpleNamespace:
         self.calls.append((organization_id, name, touch_last_used))
-        return SimpleNamespace(value=self._values[name])
+        return SimpleNamespace(
+            value=self._values[name],
+            managed=name in self._managed_names,
+        )
 
 
 def _build_bundle_archive_bytes(files: dict[str, bytes]) -> bytes:
@@ -484,6 +493,159 @@ async def test_local_session_sandbox_materializes_bundle_even_with_prepared_runt
         )
         is True
     )
+
+
+class RecordingCostTracker:
+    def __init__(self) -> None:
+        self.llm_calls: list[dict[str, object]] = []
+        self.sandbox_calls: list[dict[str, object]] = []
+
+    async def record_openrouter_llm_call(self, **kwargs: object) -> str | None:
+        self.llm_calls.append(dict(kwargs))
+        return None
+
+    async def record_e2b_sandbox_runtime(self, **kwargs: object) -> str | None:
+        self.sandbox_calls.append(dict(kwargs))
+        return "cost_fake"
+
+
+@pytest.mark.asyncio
+async def test_session_sandbox_manager_records_cost_on_terminate(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    context = await _seed_context(session_factory, object_store=object_store)
+
+    credential_resolver = FakeOrganizationCredentialResolver(
+        {"E2B_API_KEY": "managed-e2b-key"},
+        managed_names={"E2B_API_KEY"},
+    )
+    cost_tracker = RecordingCostTracker()
+    manager = SessionSandboxManager(
+        session_factory,
+        object_store=object_store,
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=credential_resolver,
+        backend_registry=SessionSandboxBackendRegistry(
+            {ExecutionBackendProvider.E2B: LocalSessionSandboxBackend()}
+        ),
+        cost_tracker=cost_tracker,
+    )
+    acquisition = await manager.acquire_for_tool_execution(
+        PiToolExecutionContext(
+            session_id=context["session_id"],
+            message_id=context["message_id"],
+            attempt=1,
+            version_id=context["version_id"],
+        ),
+        runtime_environment={},
+    )
+    await manager.terminate_session_sandbox(acquisition.session_sandbox_id)
+
+    assert len(cost_tracker.sandbox_calls) == 1
+    call = cost_tracker.sandbox_calls[0]
+    attribution = call["attribution"]
+    assert attribution.organization_id == "org_123"
+    assert attribution.version_id == context["version_id"]
+    assert attribution.session_id == context["session_id"]
+    assert call["managed"] is True
+    assert call["sandbox_id"] == acquisition.sandbox.sandbox_id
+
+
+@pytest.mark.asyncio
+async def test_session_sandbox_manager_records_one_event_per_suspend_resume_cycle(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """Suspend → resume → suspend must record two non-overlapping intervals."""
+    object_store = InMemoryObjectStore()
+    context = await _seed_context(session_factory, object_store=object_store)
+
+    credential_resolver = FakeOrganizationCredentialResolver(
+        {"E2B_API_KEY": "managed-e2b-key"},
+        managed_names={"E2B_API_KEY"},
+    )
+    cost_tracker = RecordingCostTracker()
+    # One shared backend instance so the in-memory sandbox registry survives
+    # a suspend/reconnect cycle (mirrors a real E2B session backend).
+    manager = SessionSandboxManager(
+        session_factory,
+        object_store=object_store,
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=credential_resolver,
+        backend_registry=SessionSandboxBackendRegistry(
+            {ExecutionBackendProvider.E2B: LocalSessionSandboxBackend()}
+        ),
+        cost_tracker=cost_tracker,
+    )
+    tool_context = PiToolExecutionContext(
+        session_id=context["session_id"],
+        message_id=context["message_id"],
+        attempt=1,
+        version_id=context["version_id"],
+    )
+
+    # Interval 1: provision → suspend.
+    first_acquire = await manager.acquire_for_tool_execution(
+        tool_context,
+        runtime_environment={},
+    )
+    await manager.suspend_session_sandbox(first_acquire.session_sandbox_id)
+
+    # Interval 2: reconnect → suspend.
+    second_acquire = await manager.acquire_for_tool_execution(
+        tool_context,
+        runtime_environment={},
+    )
+    assert second_acquire.provisioned is False
+    assert second_acquire.session_sandbox_id == first_acquire.session_sandbox_id
+    await manager.suspend_session_sandbox(first_acquire.session_sandbox_id)
+
+    # Terminate after suspend should not produce a third cost event.
+    await manager.terminate_session_sandbox(first_acquire.session_sandbox_id)
+
+    assert len(cost_tracker.sandbox_calls) == 2
+    first, second = cost_tracker.sandbox_calls
+    assert first["started_at"] <= first["ended_at"]
+    assert second["started_at"] <= second["ended_at"]
+    # The second interval must start no earlier than the first ended — i.e. we
+    # don't bill the same seconds twice across suspend/resume.
+    assert second["started_at"] >= first["ended_at"]
+
+
+@pytest.mark.asyncio
+async def test_session_sandbox_manager_does_not_record_cost_for_user_key(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    context = await _seed_context(session_factory, object_store=object_store)
+
+    credential_resolver = FakeOrganizationCredentialResolver(
+        {"E2B_API_KEY": "user-supplied-e2b"},
+        managed_names=set(),
+    )
+    cost_tracker = RecordingCostTracker()
+    manager = SessionSandboxManager(
+        session_factory,
+        object_store=object_store,
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=credential_resolver,
+        backend_registry=SessionSandboxBackendRegistry(
+            {ExecutionBackendProvider.E2B: LocalSessionSandboxBackend()}
+        ),
+        cost_tracker=cost_tracker,
+    )
+    acquisition = await manager.acquire_for_tool_execution(
+        PiToolExecutionContext(
+            session_id=context["session_id"],
+            message_id=context["message_id"],
+            attempt=1,
+            version_id=context["version_id"],
+        ),
+        runtime_environment={},
+    )
+    await manager.terminate_session_sandbox(acquisition.session_sandbox_id)
+
+    assert cost_tracker.sandbox_calls == []
 
 
 @pytest.mark.asyncio

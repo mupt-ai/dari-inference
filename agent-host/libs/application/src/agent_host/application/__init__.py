@@ -30,6 +30,13 @@ from .errors import (
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
 )
+from .cost_events import (
+    CostEventService,
+    CostScopeKind,
+    CostSummary,
+    LlmCostBreakdown,
+    SandboxCostBreakdown,
+)
 from .credentials import (
     CredentialCipher,
     OrganizationCredentialService,
@@ -62,6 +69,9 @@ __all__ = [
     "AgentNotFoundError",
     "AgentPublishingService",
     "AgentSummary",
+    "CostEventService",
+    "CostScopeKind",
+    "CostSummary",
     "ExpectedUserError",
     "FileAccessError",
     "FileService",
@@ -69,6 +79,7 @@ __all__ = [
     "FileTooLargeError",
     "ManifestValidationError",
     "InlineAgentPublishingService",
+    "LlmCostBreakdown",
     "MessageEventSpec",
     "MessageNotFoundError",
     "MessageProcessingResult",
@@ -87,6 +98,7 @@ __all__ = [
     "PreparedRuntimeBuildPlatformError",
     "OrganizationService",
     "RuntimeEnvironmentResolutionError",
+    "SandboxCostBreakdown",
     "SessionAccessError",
     "SessionExecutionService",
     "SessionNotFoundError",

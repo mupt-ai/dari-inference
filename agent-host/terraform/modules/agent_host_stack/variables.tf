@@ -127,7 +127,14 @@ variable "temporal_api_key" {
 }
 
 variable "e2b_api_key" {
-  description = "E2B API key made available to sandbox-backed runtime execution."
+  description = "E2B API key made available to sandbox-backed runtime execution. Also exposed to the app as the Dari-managed E2B fallback key."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "openrouter_api_key" {
+  description = "OpenRouter API key exposed to the app as the Dari-managed LLM fallback key."
   type        = string
   default     = null
   sensitive   = true

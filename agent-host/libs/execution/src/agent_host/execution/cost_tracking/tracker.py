@@ -1,0 +1,156 @@
+"""Facade that other execution modules call to record cost."""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+from typing import Any, Protocol
+
+from ..e2b import E2BPricing, compute_e2b_sandbox_cost
+from ..llm.openrouter import extract_openrouter_cost
+from .events import (
+    CostAttribution,
+    CostEvent,
+    CostEventKind,
+    CostEventProvider,
+)
+from .repository import CostEventRepository
+
+logger = logging.getLogger(__name__)
+
+
+class CostTracker(Protocol):
+    """Record cost events for one LLM call or one sandbox lifecycle."""
+
+    async def record_openrouter_llm_call(
+        self,
+        *,
+        attribution: CostAttribution,
+        response_json: dict[str, Any] | None,
+        model_id: str | None,
+        managed: bool,
+        started_at: datetime | None = None,
+        ended_at: datetime | None = None,
+    ) -> str | None:
+        """Record one OpenRouter call. Returns the event id, or None if skipped."""
+        ...
+
+    async def record_e2b_sandbox_runtime(
+        self,
+        *,
+        attribution: CostAttribution,
+        sandbox_id: str | None,
+        cpu_count: int | None,
+        memory_mb: int | None,
+        started_at: datetime,
+        ended_at: datetime,
+        managed: bool,
+        metadata_json: dict[str, Any] | None = None,
+    ) -> str | None:
+        """Record one completed E2B sandbox run."""
+        ...
+
+
+class DatabaseCostTracker:
+    """CostTracker implementation backed by the shared repository."""
+
+    def __init__(
+        self,
+        repository: CostEventRepository,
+        *,
+        e2b_pricing: E2BPricing,
+    ) -> None:
+        self._repository = repository
+        self._e2b_pricing = e2b_pricing
+
+    async def record_openrouter_llm_call(
+        self,
+        *,
+        attribution: CostAttribution,
+        response_json: dict[str, Any] | None,
+        model_id: str | None,
+        managed: bool,
+        started_at: datetime | None = None,
+        ended_at: datetime | None = None,
+    ) -> str | None:
+        breakdown = extract_openrouter_cost(response_json, model_id=model_id)
+        if breakdown is None:
+            return None
+        event = CostEvent(
+            attribution=attribution,
+            kind=CostEventKind.OPENROUTER_LLM_CALL,
+            provider=CostEventProvider.OPENROUTER,
+            managed=managed,
+            provider_request_id=breakdown.provider_request_id,
+            model=breakdown.model,
+            input_tokens=breakdown.input_tokens,
+            cached_input_tokens=breakdown.cached_input_tokens,
+            reasoning_tokens=breakdown.reasoning_tokens,
+            output_tokens=breakdown.output_tokens,
+            input_cost_usd=breakdown.input_cost_usd,
+            cached_input_cost_usd=breakdown.cached_input_cost_usd,
+            reasoning_cost_usd=breakdown.reasoning_cost_usd,
+            output_cost_usd=breakdown.output_cost_usd,
+            total_cost_usd=breakdown.total_cost_usd,
+            started_at=started_at,
+            ended_at=ended_at,
+        )
+        try:
+            return await self._repository.record(event)
+        except Exception:
+            # Never let cost-tracking failures break a running turn — log and move on.
+            logger.exception(
+                "cost_tracking.openrouter_record_failed",
+                extra={
+                    "session_id": attribution.session_id,
+                    "model_id": model_id,
+                },
+            )
+            return None
+
+    async def record_e2b_sandbox_runtime(
+        self,
+        *,
+        attribution: CostAttribution,
+        sandbox_id: str | None,
+        cpu_count: int | None,
+        memory_mb: int | None,
+        started_at: datetime,
+        ended_at: datetime,
+        managed: bool,
+        metadata_json: dict[str, Any] | None = None,
+    ) -> str | None:
+        breakdown = compute_e2b_sandbox_cost(
+            started_at=started_at,
+            ended_at=ended_at,
+            cpu_count=cpu_count,
+            memory_mb=memory_mb,
+            pricing=self._e2b_pricing,
+        )
+        event = CostEvent(
+            attribution=attribution,
+            kind=CostEventKind.E2B_SANDBOX_RUNTIME,
+            provider=CostEventProvider.E2B,
+            managed=managed,
+            provider_request_id=sandbox_id,
+            cpu_count=breakdown.cpu_count,
+            memory_mb=breakdown.memory_mb,
+            duration_ms=breakdown.duration_ms,
+            vcpu_cost_usd=breakdown.vcpu_cost_usd,
+            memory_cost_usd=breakdown.memory_cost_usd,
+            total_cost_usd=breakdown.total_cost_usd,
+            started_at=started_at,
+            ended_at=ended_at,
+            metadata_json=metadata_json or {},
+        )
+        try:
+            return await self._repository.record(event)
+        except Exception:
+            logger.exception(
+                "cost_tracking.e2b_record_failed",
+                extra={
+                    "session_id": attribution.session_id,
+                    "sandbox_id": sandbox_id,
+                },
+            )
+            return None

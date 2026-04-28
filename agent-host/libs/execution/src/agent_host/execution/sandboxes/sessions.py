@@ -33,6 +33,8 @@ from agent_host.domain import (
     generate_prefixed_id,
 )
 
+from ..cost_tracking import CostAttribution, CostTracker
+from ..managed_keys import ManagedCredentialResolver
 from ..source_bundle_paths import build_managed_source_bundle_root
 from ..organization_credentials import OrganizationCredentialResolver
 from ..runtime.prepared import extract_manifest_sandbox_prepared_runtime_metadata
@@ -50,6 +52,7 @@ class ResolvedSandboxCredentials:
 
     provider: ExecutionBackendProvider
     api_key: str
+    managed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,9 +178,12 @@ class SessionSandboxManager:
         *,
         object_store: ObjectStore,
         source_snapshot_bucket: str,
-        credential_resolver: OrganizationCredentialResolver,
+        credential_resolver: (
+            ManagedCredentialResolver | OrganizationCredentialResolver
+        ),
         backend_registry: SessionSandboxBackendRegistry,
         sandbox_timeout_seconds: int = 1800,
+        cost_tracker: CostTracker | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._object_store = object_store
@@ -185,6 +191,7 @@ class SessionSandboxManager:
         self._credential_resolver = credential_resolver
         self._backend_registry = backend_registry
         self._sandbox_timeout_seconds = sandbox_timeout_seconds
+        self._cost_tracker = cost_tracker
 
     async def acquire_for_tool_execution(
         self,
@@ -196,87 +203,12 @@ class SessionSandboxManager:
             tool_context=tool_context,
             session_sandbox_id=tool_context.session_sandbox_id,
         )
-        if context.provider_handle_json is not None:
-            connected = await self._try_connect_provider_handle(
-                credentials=context.credentials,
-                provider_handle_json=context.provider_handle_json,
-            )
-            if connected is not None:
-                try:
-                    await self._mount_storage_binding(
-                        sandbox=connected,
-                        organization_id=context.organization_id,
-                        session_id=tool_context.session_id,
-                        storage_binding=context.storage_binding,
-                    )
-                except Exception:
-                    with suppress(Exception):
-                        await connected.close()
-                else:
-                    persisted_session_sandbox_id = await self._persist_active_handle(
-                        session_sandbox_id=(
-                            None
-                            if context.session_sandbox is None
-                            else context.session_sandbox.id
-                        ),
-                        session_id=tool_context.session_id,
-                        version_id=context.version.id,
-                        provider=context.credentials.provider,
-                        provider_handle_json=context.provider_handle_json,
-                        metadata_json=_build_session_sandbox_metadata(
-                            source_bundle_bucket=context.source_bundle_bucket,
-                            source_bundle_key=context.version.source_bundle_key,
-                            source_bundle_sha256=context.source_bundle_sha256,
-                        ),
-                    )
-                    return SessionSandboxAcquireResult(
-                        session_sandbox_id=persisted_session_sandbox_id,
-                        sandbox=connected,
-                        provisioned=False,
-                    )
-
-        sandbox = await self._provision_new_sandbox(
+        return await self._reconnect_or_provision(
+            context=context,
             session_id=tool_context.session_id,
             message_id=tool_context.message_id,
             attempt=tool_context.attempt,
-            version=context.version,
-            source_bundle_bucket=context.source_bundle_bucket,
-            credentials=context.credentials,
-            prepared_runtime=context.prepared_runtime,
             runtime_environment=runtime_environment,
-        )
-        try:
-            await self._mount_storage_binding(
-                sandbox=sandbox,
-                organization_id=context.organization_id,
-                session_id=tool_context.session_id,
-                storage_binding=context.storage_binding,
-            )
-        except Exception:
-            await sandbox.close()
-            raise
-        session_sandbox_id = await self._persist_active_handle(
-            session_sandbox_id=(
-                context.session_sandbox.id
-                if context.session_sandbox is not None
-                else None
-            ),
-            session_id=tool_context.session_id,
-            version_id=context.version.id,
-            provider=context.credentials.provider,
-            provider_handle_json=self._backend_registry.get_backend(
-                context.credentials.provider
-            ).build_provider_handle(sandbox),
-            metadata_json=_build_session_sandbox_metadata(
-                source_bundle_bucket=context.source_bundle_bucket,
-                source_bundle_key=context.version.source_bundle_key,
-                source_bundle_sha256=context.source_bundle_sha256,
-            ),
-        )
-        return SessionSandboxAcquireResult(
-            session_sandbox_id=session_sandbox_id,
-            sandbox=sandbox,
-            provisioned=True,
         )
 
     async def acquire_for_prepared_execution(
@@ -306,42 +238,96 @@ class SessionSandboxManager:
         runtime_environment: dict[str, str],
     ) -> SessionSandboxAcquireResult:
         context = await self._load_existing_context(session_sandbox_id)
+        return await self._reconnect_or_provision(
+            context=context,
+            session_id=session_id,
+            message_id=message_id,
+            attempt=attempt,
+            runtime_environment=runtime_environment,
+        )
 
-        if context.provider_handle_json is not None:
-            connected = await self._try_connect_provider_handle(
-                credentials=context.credentials,
-                provider_handle_json=context.provider_handle_json,
+    async def _reconnect_or_provision(
+        self,
+        *,
+        context: _LoadedSessionSandboxContext,
+        session_id: str,
+        message_id: str,
+        attempt: int,
+        runtime_environment: dict[str, str],
+    ) -> SessionSandboxAcquireResult:
+        """Try to resume a still-running provider sandbox; provision a fresh one
+        if there's no live handle or reconnect/mount fails."""
+        reconnected = await self._try_reconnect_existing_handle(
+            context=context,
+            session_id=session_id,
+        )
+        if reconnected is not None:
+            return reconnected
+        return await self._provision_and_persist_new_sandbox(
+            context=context,
+            session_id=session_id,
+            message_id=message_id,
+            attempt=attempt,
+            runtime_environment=runtime_environment,
+        )
+
+    async def _try_reconnect_existing_handle(
+        self,
+        *,
+        context: _LoadedSessionSandboxContext,
+        session_id: str,
+    ) -> SessionSandboxAcquireResult | None:
+        """Reconnect to a persisted provider handle, or return None if it's
+        gone or if storage-binding mount fails after reconnecting."""
+        provider_handle_json = context.provider_handle_json
+        if provider_handle_json is None:
+            return None
+        connected = await self._try_connect_provider_handle(
+            credentials=context.credentials,
+            provider_handle_json=provider_handle_json,
+        )
+        if connected is None:
+            return None
+        try:
+            await self._mount_storage_binding(
+                sandbox=connected,
+                organization_id=context.organization_id,
+                session_id=session_id,
+                storage_binding=context.storage_binding,
             )
-            if connected is not None:
-                try:
-                    await self._mount_storage_binding(
-                        sandbox=connected,
-                        organization_id=context.organization_id,
-                        session_id=session_id,
-                        storage_binding=context.storage_binding,
-                    )
-                except Exception:
-                    with suppress(Exception):
-                        await connected.close()
-                else:
-                    persisted_session_sandbox_id = await self._persist_active_handle(
-                        session_sandbox_id=session_sandbox_id,
-                        session_id=session_id,
-                        version_id=context.version.id,
-                        provider=context.credentials.provider,
-                        provider_handle_json=context.provider_handle_json,
-                        metadata_json=_build_session_sandbox_metadata(
-                            source_bundle_bucket=context.source_bundle_bucket,
-                            source_bundle_key=context.version.source_bundle_key,
-                            source_bundle_sha256=context.source_bundle_sha256,
-                        ),
-                    )
-                    return SessionSandboxAcquireResult(
-                        session_sandbox_id=persisted_session_sandbox_id,
-                        sandbox=connected,
-                        provisioned=False,
-                    )
+        except Exception:
+            with suppress(Exception):
+                await connected.close()
+            return None
 
+        persisted_session_sandbox_id = await self._persist_active_handle(
+            session_sandbox_id=_existing_session_sandbox_id(context),
+            session_id=session_id,
+            version_id=context.version.id,
+            provider=context.credentials.provider,
+            provider_handle_json=provider_handle_json,
+            metadata_json=_build_metadata_for_context(context),
+            provisioned_now=False,
+            credentials=context.credentials,
+            manifest_json=context.version.manifest_json,
+        )
+        return SessionSandboxAcquireResult(
+            session_sandbox_id=persisted_session_sandbox_id,
+            sandbox=connected,
+            provisioned=False,
+        )
+
+    async def _provision_and_persist_new_sandbox(
+        self,
+        *,
+        context: _LoadedSessionSandboxContext,
+        session_id: str,
+        message_id: str,
+        attempt: int,
+        runtime_environment: dict[str, str],
+    ) -> SessionSandboxAcquireResult:
+        """Provision a fresh provider sandbox, mount its storage binding, and
+        persist the new handle. Closes the sandbox if mounting fails."""
         sandbox = await self._provision_new_sandbox(
             session_id=session_id,
             message_id=message_id,
@@ -362,21 +348,19 @@ class SessionSandboxManager:
         except Exception:
             await sandbox.close()
             raise
+
         persisted_session_sandbox_id = await self._persist_active_handle(
-            session_sandbox_id=context.session_sandbox.id
-            if context.session_sandbox
-            else None,
+            session_sandbox_id=_existing_session_sandbox_id(context),
             session_id=session_id,
             version_id=context.version.id,
             provider=context.credentials.provider,
             provider_handle_json=self._backend_registry.get_backend(
                 context.credentials.provider
             ).build_provider_handle(sandbox),
-            metadata_json=_build_session_sandbox_metadata(
-                source_bundle_bucket=context.source_bundle_bucket,
-                source_bundle_key=context.version.source_bundle_key,
-                source_bundle_sha256=context.source_bundle_sha256,
-            ),
+            metadata_json=_build_metadata_for_context(context),
+            provisioned_now=True,
+            credentials=context.credentials,
+            manifest_json=context.version.manifest_json,
         )
         return SessionSandboxAcquireResult(
             session_sandbox_id=persisted_session_sandbox_id,
@@ -391,6 +375,10 @@ class SessionSandboxManager:
                 session_sandbox_id,
                 status=SessionSandboxStatus.STOPPED,
                 provider_handle_json=None,
+            )
+            await self._record_sandbox_runtime_cost(
+                context=context,
+                ended_at=datetime.now(tz=UTC),
             )
             return
 
@@ -412,6 +400,10 @@ class SessionSandboxManager:
                     context.credentials.provider
                 ).build_provider_handle(sandbox),
             )
+            await self._record_sandbox_runtime_cost(
+                context=context,
+                ended_at=datetime.now(tz=UTC),
+            )
         finally:
             del sandbox
 
@@ -422,6 +414,10 @@ class SessionSandboxManager:
             if sandbox is not None:
                 await sandbox.close()
         await self._mark_session_sandbox_closed(session_sandbox_id)
+        await self._record_sandbox_runtime_cost(
+            context=context,
+            ended_at=datetime.now(tz=UTC),
+        )
 
     async def _provision_new_sandbox(
         self,
@@ -796,6 +792,7 @@ class SessionSandboxManager:
         return ResolvedSandboxCredentials(
             provider=manifest.sandbox.provider,
             api_key=credential.value,
+            managed=credential.managed,
         )
 
     async def _load_session_sandbox_record(
@@ -829,6 +826,9 @@ class SessionSandboxManager:
         provider: ExecutionBackendProvider,
         provider_handle_json: dict[str, Any],
         metadata_json: dict[str, Any],
+        provisioned_now: bool,
+        credentials: ResolvedSandboxCredentials,
+        manifest_json: object,
     ) -> str:
         async with self._session_factory() as session:
             if session_sandbox_id is not None:
@@ -846,6 +846,16 @@ class SessionSandboxManager:
                 record = None
 
             now = datetime.now(tz=UTC)
+            cost_metadata = _cost_tracking_metadata_from_existing(
+                record.metadata_json if record is not None else None
+            )
+            provider_handle_sandbox_id = provider_handle_json.get("sandbox_id")
+            if provisioned_now or not cost_metadata.get("started_at"):
+                cost_metadata["started_at"] = now.isoformat()
+            cost_metadata["managed"] = bool(credentials.managed)
+            if isinstance(provider_handle_sandbox_id, str):
+                cost_metadata["sandbox_id"] = provider_handle_sandbox_id
+            merged_metadata = {**metadata_json, _COST_METADATA_KEY: cost_metadata}
             if record is None:
                 if session_id is None:
                     raise RuntimeError(
@@ -858,7 +868,7 @@ class SessionSandboxManager:
                     provider=provider,
                     status=SessionSandboxStatus.ACTIVE,
                     provider_handle_json=provider_handle_json,
-                    metadata_json=metadata_json,
+                    metadata_json=merged_metadata,
                     created_at=now,
                     updated_at=now,
                     closed_at=None,
@@ -869,12 +879,89 @@ class SessionSandboxManager:
                 record.provider = provider
                 record.status = SessionSandboxStatus.ACTIVE
                 record.provider_handle_json = provider_handle_json
-                record.metadata_json = metadata_json
+                record.metadata_json = merged_metadata
                 record.updated_at = now
                 record.closed_at = None
 
             await session.commit()
             return record.id
+
+    async def _record_sandbox_runtime_cost(
+        self,
+        *,
+        context: "_LoadedSessionSandboxContext",
+        ended_at: datetime,
+    ) -> None:
+        """Record cost for the currently-open sandbox interval, then close it.
+
+        A sandbox can suspend → resume multiple times before it's finally
+        terminated. We bill per open interval: provision (or resume) opens an
+        interval by stamping ``started_at`` into metadata; suspend / terminate
+        closes it by recording a cost_event for ``[started_at, ended_at]`` and
+        clearing ``started_at`` so the next resume starts a fresh interval.
+        If ``started_at`` is already cleared (e.g. terminate after suspend),
+        we skip — the interval was already billed.
+        """
+        if self._cost_tracker is None:
+            return
+        if context.session_sandbox is None:
+            return
+        cost_metadata = _cost_tracking_metadata_from_existing(
+            context.session_sandbox.metadata_json
+        )
+        started_at_raw = cost_metadata.get("started_at")
+        if not isinstance(started_at_raw, str):
+            return
+        try:
+            started_at = datetime.fromisoformat(started_at_raw)
+        except ValueError:
+            return
+        if started_at.tzinfo is None:
+            started_at = started_at.replace(tzinfo=UTC)
+
+        managed = bool(cost_metadata.get("managed", False))
+        if not managed:
+            # Only Dari-paid sandboxes land in cost_events today; user-billed
+            # sandboxes can be recorded later if the dashboard needs them.
+            await self._clear_cost_interval_start(context.session_sandbox.id)
+            return
+
+        cpu_count, memory_mb = _extract_sandbox_resources(context.version.manifest_json)
+        sandbox_id = cost_metadata.get("sandbox_id")
+        attribution = CostAttribution(
+            organization_id=context.organization_id,
+            agent_id=context.version.agent_id,
+            version_id=context.version.id,
+            session_id=context.session_sandbox.session_id,
+        )
+        await self._cost_tracker.record_e2b_sandbox_runtime(
+            attribution=attribution,
+            sandbox_id=sandbox_id if isinstance(sandbox_id, str) else None,
+            cpu_count=cpu_count,
+            memory_mb=memory_mb,
+            started_at=started_at,
+            ended_at=ended_at,
+            managed=managed,
+        )
+        await self._clear_cost_interval_start(context.session_sandbox.id)
+
+    async def _clear_cost_interval_start(self, session_sandbox_id: str) -> None:
+        """Forget the open interval so the next resume re-opens it cleanly."""
+        async with self._session_factory() as session:
+            record = await session.get(
+                SessionSandbox, session_sandbox_id, with_for_update=True
+            )
+            if record is None:
+                return
+            cost_metadata = _cost_tracking_metadata_from_existing(record.metadata_json)
+            if "started_at" not in cost_metadata:
+                return
+            cost_metadata.pop("started_at", None)
+            existing = dict(record.metadata_json or {})
+            existing[_COST_METADATA_KEY] = cost_metadata
+            record.metadata_json = existing
+            record.updated_at = datetime.now(tz=UTC)
+            await session.commit()
 
     async def _update_session_sandbox_status(
         self,
@@ -940,6 +1027,47 @@ def _build_session_sandbox_metadata(
     if source_bundle_sha256:
         metadata["source_bundle_sha256"] = source_bundle_sha256
     return metadata
+
+
+def _build_metadata_for_context(
+    context: _LoadedSessionSandboxContext,
+) -> dict[str, Any]:
+    return _build_session_sandbox_metadata(
+        source_bundle_bucket=context.source_bundle_bucket,
+        source_bundle_key=context.version.source_bundle_key,
+        source_bundle_sha256=context.source_bundle_sha256,
+    )
+
+
+def _existing_session_sandbox_id(
+    context: _LoadedSessionSandboxContext,
+) -> str | None:
+    return None if context.session_sandbox is None else context.session_sandbox.id
+
+
+_COST_METADATA_KEY = "cost_tracking"
+
+
+def _cost_tracking_metadata_from_existing(
+    existing: dict[str, Any] | None,
+) -> dict[str, Any]:
+    if existing is None:
+        return {}
+    payload = existing.get(_COST_METADATA_KEY)
+    return dict(payload) if isinstance(payload, dict) else {}
+
+
+def _extract_sandbox_resources(
+    manifest_json: Any,
+) -> tuple[int | None, int | None]:
+    """Return (cpu_count, memory_mb) declared in the manifest, or (None, None)."""
+    try:
+        manifest = AgentManifest.from_stored_object(manifest_json)
+    except ValueError:
+        return (None, None)
+    if manifest.sandbox is None or manifest.sandbox.resources is None:
+        return (None, None)
+    return (manifest.sandbox.resources.cpu, manifest.sandbox.resources.memory_mb)
 
 
 async def _load_source_snapshot(

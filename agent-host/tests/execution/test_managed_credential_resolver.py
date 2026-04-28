@@ -1,0 +1,130 @@
+"""Unit tests for `ManagedCredentialResolver`."""
+
+from __future__ import annotations
+
+import pytest
+
+from agent_host.application import (
+    OrganizationCredentialNotFoundError,
+    StoredOrganizationCredential,
+)
+from agent_host.execution import (
+    ManagedCredentialResolver,
+    ManagedKeyConfig,
+    ResolvedCredential,
+)
+
+
+class _FakeOrganizationResolver:
+    def __init__(self, values: dict[str, str]) -> None:
+        self._values = dict(values)
+
+    async def resolve_one(
+        self,
+        organization_id: str,
+        name: str,
+        *,
+        touch_last_used: bool = True,
+    ) -> StoredOrganizationCredential:
+        del organization_id, touch_last_used
+        if name not in self._values:
+            raise OrganizationCredentialNotFoundError(
+                f"Missing credentials for this organization: {name}"
+            )
+        return StoredOrganizationCredential(name=name, value=self._values[name])
+
+    async def resolve_many(
+        self,
+        organization_id: str,
+        names,
+        *,
+        touch_last_used: bool = True,
+    ):
+        del organization_id, touch_last_used
+        missing = [name for name in names if name not in self._values]
+        if missing:
+            raise OrganizationCredentialNotFoundError(
+                "Missing credentials for this organization: " + ", ".join(missing)
+            )
+        return {
+            name: StoredOrganizationCredential(name=name, value=self._values[name])
+            for name in names
+        }
+
+
+@pytest.mark.anyio
+async def test_resolve_one_returns_org_credential_as_not_managed() -> None:
+    resolver = ManagedCredentialResolver(
+        _FakeOrganizationResolver({"OPENROUTER_API_KEY": "user-key"}),
+        ManagedKeyConfig(openrouter_api_key="managed-key"),
+    )
+    credential = await resolver.resolve_one("org_1", "OPENROUTER_API_KEY")
+    assert credential == ResolvedCredential(
+        name="OPENROUTER_API_KEY",
+        value="user-key",
+        managed=False,
+    )
+
+
+@pytest.mark.anyio
+async def test_resolve_one_falls_back_to_managed_for_known_slot() -> None:
+    resolver = ManagedCredentialResolver(
+        _FakeOrganizationResolver({}),
+        ManagedKeyConfig(openrouter_api_key="managed-key"),
+    )
+    credential = await resolver.resolve_one("org_1", "OPENROUTER_API_KEY")
+    assert credential.value == "managed-key"
+    assert credential.managed is True
+
+
+@pytest.mark.anyio
+async def test_resolve_one_raises_for_unknown_slot() -> None:
+    resolver = ManagedCredentialResolver(
+        _FakeOrganizationResolver({}),
+        ManagedKeyConfig(openrouter_api_key="managed-key", e2b_api_key="managed-e2b"),
+    )
+    with pytest.raises(OrganizationCredentialNotFoundError):
+        await resolver.resolve_one("org_1", "CUSTOM_USER_SECRET")
+
+
+@pytest.mark.anyio
+async def test_resolve_one_raises_when_managed_slot_not_configured() -> None:
+    resolver = ManagedCredentialResolver(
+        _FakeOrganizationResolver({}),
+        ManagedKeyConfig(),
+    )
+    with pytest.raises(OrganizationCredentialNotFoundError):
+        await resolver.resolve_one("org_1", "OPENROUTER_API_KEY")
+
+
+@pytest.mark.anyio
+async def test_empty_managed_keys_are_treated_as_not_configured() -> None:
+    config = ManagedKeyConfig(openrouter_api_key="  ", e2b_api_key="")
+    assert config.managed_key_for("OPENROUTER_API_KEY") is None
+    assert config.managed_key_for("E2B_API_KEY") is None
+
+    resolver = ManagedCredentialResolver(
+        _FakeOrganizationResolver({}),
+        config,
+    )
+    with pytest.raises(OrganizationCredentialNotFoundError):
+        await resolver.resolve_one("org_1", "OPENROUTER_API_KEY")
+
+
+@pytest.mark.anyio
+async def test_resolve_many_mixes_user_and_managed_slots() -> None:
+    resolver = ManagedCredentialResolver(
+        _FakeOrganizationResolver({"E2B_API_KEY": "user-e2b"}),
+        ManagedKeyConfig(
+            openrouter_api_key="managed-or",
+            e2b_api_key="managed-e2b",
+        ),
+    )
+    resolved = await resolver.resolve_many(
+        "org_1",
+        ["OPENROUTER_API_KEY", "E2B_API_KEY"],
+    )
+    assert resolved["OPENROUTER_API_KEY"].value == "managed-or"
+    assert resolved["OPENROUTER_API_KEY"].managed is True
+    assert resolved["E2B_API_KEY"].value == "user-e2b"
+    assert resolved["E2B_API_KEY"].managed is False
