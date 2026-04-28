@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import { Check, Copy, MoreVertical } from "lucide-react";
 
 import {
@@ -123,9 +123,14 @@ export default function AgentsIndex() {
           {agents?.map((agent) => (
             <Card
               key={agent.id}
-              className="transition-colors hover:border-brand-dark hover:[&_[data-card-title]]:text-brand-dark"
+              className="group relative transition-colors hover:border-brand-dark hover:[&_[data-card-title]]:text-brand-dark"
             >
-              <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
+              <Link
+                to={`/agents/${agent.id}`}
+                aria-label={`Open ${agent.name}`}
+                className="absolute inset-0 z-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              />
+              <CardHeader className="pointer-events-none relative z-10 flex flex-row items-start justify-between gap-2 space-y-0">
                 <div className="flex flex-col gap-1.5">
                   <CardTitle data-card-title>{agent.name}</CardTitle>
                   <CardDescription>
@@ -135,7 +140,7 @@ export default function AgentsIndex() {
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     aria-label="Agent actions"
-                    className="-mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    className="pointer-events-auto -mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   >
                     <MoreVertical className="h-4 w-4" />
                   </DropdownMenuTrigger>
@@ -149,7 +154,7 @@ export default function AgentsIndex() {
                   </DropdownMenuContent>
                 </DropdownMenu>
               </CardHeader>
-              <CardContent className="flex flex-col gap-1 text-xs text-muted-foreground">
+              <CardContent className="pointer-events-none relative z-10 flex flex-col gap-1 text-xs text-muted-foreground">
                 <div>
                   <span className="uppercase tracking-widest">id</span>{" "}
                   <code className="text-foreground">{agent.id}</code>
