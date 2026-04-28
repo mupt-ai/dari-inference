@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from agent_host.execution.e2b.pricing import E2BPricing, compute_e2b_sandbox_cost
+from agent_host.execution.e2b import E2BPricing, compute_e2b_sandbox_cost
 
 
 _DEFAULT_PRICING = E2BPricing(
