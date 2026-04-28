@@ -2,10 +2,7 @@
 
 E2B bills per-second for vCPU and RAM while a sandbox is running (including
 paused/resumable wall-clock until the final kill). Default rates match E2B's
-Pro-tier pricing at the time of writing; operators can override via
-`DARI_MANAGED_E2B_VCPU_USD_PER_SECOND` /
-`DARI_MANAGED_E2B_MEMORY_GB_USD_PER_SECOND` so we can re-tune without a
-redeploy if E2B changes pricing.
+Pro-tier pricing at the time of writing.
 """
 
 from __future__ import annotations
@@ -27,6 +24,9 @@ class E2BPricing:
 
     vcpu_usd_per_second: Decimal = DEFAULT_E2B_VCPU_USD_PER_SECOND
     memory_gb_usd_per_second: Decimal = DEFAULT_E2B_MEMORY_GB_USD_PER_SECOND
+
+
+DEFAULT_E2B_PRICING = E2BPricing()
 
 
 @dataclass(frozen=True, slots=True)

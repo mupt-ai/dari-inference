@@ -14,7 +14,7 @@ from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import (
     CostEventRepository,
     DatabaseCostTracker,
-    E2BPricing,
+    DEFAULT_E2B_PRICING,
     E2BSessionSandboxBackend,
     FileSystemObjectStore,
     GcsObjectStore,
@@ -69,12 +69,7 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
     )
     cost_tracker = DatabaseCostTracker(
         CostEventRepository(session_factory),
-        e2b_pricing=E2BPricing(
-            vcpu_usd_per_second=settings.dari_managed_e2b_vcpu_usd_per_second,
-            memory_gb_usd_per_second=(
-                settings.dari_managed_e2b_memory_gb_usd_per_second
-            ),
-        ),
+        e2b_pricing=DEFAULT_E2B_PRICING,
     )
     session_sandbox_manager = SessionSandboxManager(
         session_factory,

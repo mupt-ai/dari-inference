@@ -33,6 +33,7 @@ from .cost_tracking import (
     DatabaseCostTracker,
 )
 from .e2b import (
+    DEFAULT_E2B_PRICING,
     E2BPricing,
     E2BPreparedRuntimeBuilder,
     E2BRuntimeSandboxProvider,
@@ -102,6 +103,7 @@ __all__ = [
     "CostEventRepository",
     "CostTracker",
     "DatabaseCostTracker",
+    "DEFAULT_E2B_PRICING",
     "E2BPricing",
     "E2BSandboxCostBreakdown",
     "MANAGED_E2B_CREDENTIAL_NAME",
