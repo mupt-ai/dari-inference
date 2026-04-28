@@ -76,6 +76,43 @@ This repository is the planning and implementation home for Agent Host.
   - new messages are queued against the active session execution when it exists
   - idle sessions can stop active execution and later resume under the same `session_id`
 
+## Dari CLI-only local agent deploy
+
+Agents should be deployable end-to-end with only the public `dari` CLI pointed
+at the local Compose API. Do not write ad-hoc Python or SQL to publish an agent
+when validating the normal product path.
+
+Use the same commands users use. With a normal CLI login, store the runtime
+credentials first; with an already-provisioned org API key, export it and point
+the CLI at the local API:
+
+```bash
+export DARI_API_URL=http://localhost:<api-port>
+
+# Authenticated-user setup path.
+(cd ../dari-cli && go run ./cmd/dari auth login --api-url "$DARI_API_URL")
+(cd ../dari-cli && go run ./cmd/dari credentials add OPENROUTER_API_KEY --api-url "$DARI_API_URL")
+(cd ../dari-cli && go run ./cmd/dari credentials add E2B_API_KEY --api-url "$DARI_API_URL")
+
+# Or, if the org already has runtime credentials, use its API key directly.
+export DARI_API_KEY=<org-api-key>
+
+(cd ../dari-cli && go run ./cmd/dari deploy ../dari-dev-examples/hello-pi --api-url "$DARI_API_URL")
+(cd ../dari-cli && go run ./cmd/dari session create --agent <agent_id> --api-url "$DARI_API_URL")
+(cd ../dari-cli && go run ./cmd/dari session send <session_id> 'hello from local e2e' --api-url "$DARI_API_URL")
+(cd ../dari-cli && go run ./cmd/dari session events <session_id> --api-url "$DARI_API_URL" --limit 50)
+```
+
+If Compose chose an automatic API port, get it with:
+
+```bash
+docker compose port api 8080
+```
+
+This path should just work: the CLI deploys the bundle, creates sessions, sends
+messages, and reads events without helper scripts, direct database access, or
+custom publishing code.
+
 ## End-to-end testing via Compose
 
 When a change touches the publish path, session workflow, or any wiring that
