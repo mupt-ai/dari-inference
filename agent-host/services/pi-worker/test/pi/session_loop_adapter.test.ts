@@ -33,16 +33,37 @@ class FakeSessionManager {
 	}
 }
 
+class FakeInMemoryStore {
+	static inMemory() {
+		return new FakeInMemoryStore();
+	}
+}
+
 test("stepSessionWorkflowState snapshots the runtime session log without reapplying returned ops", async () => {
 	const adapter = buildSessionLoopAdapter({
 		SessionManager: FakeSessionManager,
+		AuthStorage: FakeInMemoryStore,
+		SettingsManager: FakeInMemoryStore,
+		ModelRegistry: FakeInMemoryStore,
+		createExtensionRuntime() {
+			return {};
+		},
+		async createAgentSession(options: { sessionManager: FakeSessionManager }) {
+			return {
+				session: {
+					sessionManager: options.sessionManager,
+					agent: {
+						state: {},
+					},
+				},
+			};
+		},
 		async stepSessionLoop(_workflowState: unknown, _command: unknown, runtime: any) {
 			const message = { role: "user", content: "hello" };
 			runtime.session.sessionManager.appendMessage(message);
 			return {
 				state: { terminalStatus: "completed" },
 				nextAction: "finish",
-				sessionOps: [{ type: "append_message", message }],
 			};
 		},
 	});

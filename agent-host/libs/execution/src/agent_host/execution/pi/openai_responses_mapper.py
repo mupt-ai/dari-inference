@@ -266,38 +266,7 @@ def _convert_openai_responses_messages(
             if converted is not None:
                 messages.append(converted)
 
-    return _deduplicate_replayed_tool_items(messages)
-
-
-def _deduplicate_replayed_tool_items(
-    messages: list[dict[str, object]],
-) -> list[dict[str, object]]:
-    """Drop duplicate replayed tool calls/results before provider submission.
-
-    Legacy or retried PI session snapshots may contain both lifecycle messages
-    and persisted session-log messages for the same completed turn. Replaying
-    both copies to OpenAI-compatible providers is invalid when they contain tool
-    calls, because tool-use/function-call IDs must be unique within one request.
-    """
-    output: list[dict[str, object]] = []
-    seen_call_ids: set[str] = set()
-    seen_output_call_ids: set[str] = set()
-    for message in messages:
-        item_type = _string_or_none(message.get("type"))
-        if item_type == "function_call":
-            call_id = _string_or_none(message.get("call_id"))
-            if call_id is not None:
-                if call_id in seen_call_ids:
-                    continue
-                seen_call_ids.add(call_id)
-        elif item_type == "function_call_output":
-            call_id = _string_or_none(message.get("call_id"))
-            if call_id is not None:
-                if call_id in seen_output_call_ids:
-                    continue
-                seen_output_call_ids.add(call_id)
-        output.append(message)
-    return output
+    return messages
 
 
 def _convert_user_message(

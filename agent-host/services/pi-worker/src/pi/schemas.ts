@@ -169,7 +169,6 @@ export const StepResultSchema = z
 		terminalMessages: z.array(z.unknown()).optional().default([]),
 		coreEvents: z.array(z.unknown()).optional().default([]),
 		sessionEvents: z.array(z.unknown()).optional().default([]),
-		sessionOps: z.array(z.unknown()).optional().default([]),
 	})
 	.passthrough();
 
