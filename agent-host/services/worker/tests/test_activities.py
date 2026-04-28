@@ -4,14 +4,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 import io
 import tarfile
-from typing import get_type_hints
 
 import pytest
 import yaml
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
-from temporalio.converter import default
 
 from agent_host.application import MessageService, SessionExecutionService
 from agent_host.contracts import (
@@ -459,7 +457,6 @@ async def test_prepare_session_execution_includes_llm_config_json(
     assert prepared.llm_config_json == {
         "model": "gpt-4.1-mini",
         "base_url": "https://openai-compatible.example/v1",
-        "api_key_secret": "COMPAT_API_KEY",
     }
 
 
@@ -822,27 +819,24 @@ async def test_prepare_session_execution_sniffs_image_content_type_when_metadata
 
 
 @pytest.mark.asyncio
-async def test_provision_session_sandbox_returns_updated_prepared_payload(
+async def test_provision_session_sandbox_loads_context_from_ids(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
+    seeded = await _seed_session_context(session_factory)
     fake_executor = FakePiToolSandboxExecutor()
     activities = _build_activities(
         session_factory,
         pi_tool_sandbox_executor=fake_executor,
     )
-    prepared = PreparedSessionExecution(
-        session_id="sess_123",
-        message_id="msg_1",
-        attempt=1,
-        version_id="ver_123",
-        message_parts=[{"type": "text", "text": "hello"}],
-        version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
-    )
 
-    updated = await activities.provision_session_sandbox(prepared)
+    result = await activities.provision_session_sandbox(seeded["session_id"], "msg_1")
 
-    assert fake_executor.acquire_calls == [prepared]
-    assert updated == prepared.with_session_sandbox_id("ssbx_123")
+    assert result is None
+    assert len(fake_executor.acquire_calls) == 1
+    prepared = fake_executor.acquire_calls[0]
+    assert prepared.session_id == seeded["session_id"]
+    assert prepared.message_id == "msg_1"
+    assert prepared.version_id == seeded["version_id"]
 
 
 @pytest.mark.asyncio
@@ -919,21 +913,18 @@ async def test_run_provider_call_delegates_to_executor(
 
 
 @pytest.mark.asyncio
-async def test_run_tool_call_delegates_to_tool_executor(
+async def test_run_tool_call_loads_context_from_session_and_message_id(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
+    await _seed_session_context(
+        session_factory,
+        message_statuses=(MessageStatus.RUNNING, MessageStatus.QUEUED),
+        session_created_by_user_id="user_123",
+    )
     fake_executor = FakePiToolSandboxExecutor()
     activities = _build_activities(
         session_factory,
         pi_tool_sandbox_executor=fake_executor,
-    )
-    prepared = PreparedSessionExecution(
-        session_id="sess_123",
-        message_id="msg_1",
-        attempt=1,
-        version_id="ver_123",
-        message_parts=[{"type": "text", "text": "hello"}],
-        version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
     )
     request = PiToolExecutionRequest(
         tool_call_id="tool_1",
@@ -942,14 +933,17 @@ async def test_run_tool_call_delegates_to_tool_executor(
         args={"filePath": "README.md"},
     )
 
-    result = await activities.run_tool_call(prepared, request)
+    result = await activities.run_tool_call("sess_123", "msg_1", request)
 
-    assert fake_executor.calls == [
-        (
-            prepared,
-            request,
-        )
-    ]
+    assert len(fake_executor.calls) == 1
+    prepared, called_request = fake_executor.calls[0]
+    assert isinstance(prepared, PreparedSessionExecution)
+    assert prepared.session_id == "sess_123"
+    assert prepared.message_id == "msg_1"
+    assert prepared.version_id == "ver_123"
+    assert prepared.organization_id == "org_123"
+    assert prepared.created_by_user_id == "user_123"
+    assert called_request == request
     assert result.tool_call_id == "tool_1"
     assert result.is_error is False
 
@@ -1000,36 +994,6 @@ async def test_run_tool_call_accepts_legacy_serialized_prepared_payload(
             request,
         )
     ]
-
-
-def test_run_tool_call_type_hint_decodes_prepared_payload_as_prepared_execution() -> (
-    None
-):
-    prepared = PreparedSessionExecution(
-        session_id="sess_123",
-        message_id="msg_1",
-        attempt=1,
-        version_id="ver_123",
-        message_parts=[{"type": "text", "text": "hello"}],
-        version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
-        session_sandbox_id="ssbx_123",
-        managed_custom_tools=(
-            PiManagedCustomTool(
-                name="repo_search",
-                description="Search the repository for matching content.",
-                input_schema_json={"type": "object"},
-                runtime="python",
-                handler="tools/repo_search/handler.py:main",
-            ),
-        ),
-    )
-    type_hint = get_type_hints(SessionWorkflowActivities.run_tool_call)["tool_context"]
-    payloads = default().payload_converter.to_payloads([prepared])
-
-    decoded = default().payload_converter.from_payloads(payloads, [type_hint])[0]
-
-    assert isinstance(decoded, PreparedSessionExecution)
-    assert decoded.managed_custom_tools == prepared.managed_custom_tools
 
 
 @pytest.mark.asyncio
@@ -1125,10 +1089,10 @@ async def test_load_session_attribution_missing_session_returns_none(
 
 
 @pytest.mark.asyncio
-async def test_prepare_session_execution_carries_session_attribution(
+async def test_prepare_session_execution_omits_host_only_attribution(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    """PreparedSessionExecution must propagate user/org for downstream events."""
+    """The PI loop bootstrap payload should not carry host attribution fields."""
     seeded = await _seed_session_context(
         session_factory,
         session_created_by_user_id="user_123",
@@ -1140,5 +1104,5 @@ async def test_prepare_session_execution_carries_session_attribution(
         "msg_1",
     )
 
-    assert prepared.created_by_user_id == "user_123"
-    assert prepared.organization_id == "org_123"
+    assert not hasattr(prepared, "created_by_user_id")
+    assert not hasattr(prepared, "organization_id")

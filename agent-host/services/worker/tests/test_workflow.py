@@ -81,9 +81,10 @@ async def test_session_workflow_starts_pi_loop_child_and_completes_message() -> 
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared()
+            return _build_prepared().as_pi_loop_prepared_turn()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
-            return prepared
+            assert kwargs["args"] == ["sess_123", "msg_1"]
+            return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             completed_results.append(kwargs["args"][2])
             return message
@@ -143,13 +144,18 @@ async def test_session_workflow_starts_pi_loop_child_and_completes_message() -> 
 
     assert run_result == "idle_timeout"
     assert child_inputs == [
-        PiLoopWorkflowInput(prepared=prepared, activity_task_queue="dari-sessions-test")
+        PiLoopWorkflowInput(
+            prepared=prepared.as_pi_loop_prepared_turn(),
+            activity_task_queue="dari-sessions-test",
+        )
     ]
     assert completed_results == [result]
 
 
 @pytest.mark.asyncio
-async def test_session_workflow_records_failed_message_when_pi_loop_child_fails() -> None:
+async def test_session_workflow_records_failed_message_when_pi_loop_child_fails() -> (
+    None
+):
     workflow_instance = workflow_module.SessionWorkflow()
     message = _build_message()
     claim_results: list[ClaimedQueuedMessage | None] = [message, None]
@@ -171,9 +177,9 @@ async def test_session_workflow_records_failed_message_when_pi_loop_child_fails(
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared()
+            return _build_prepared().as_pi_loop_prepared_turn()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
-            return _build_prepared().with_session_sandbox_id("ssbx_123")
+            return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             completed_results.append(kwargs["args"][2])
             return message
@@ -272,9 +278,9 @@ async def test_session_workflow_continues_as_new_preserves_task_queues() -> None
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared()
+            return _build_prepared().as_pi_loop_prepared_turn()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
-            return _build_prepared().with_session_sandbox_id("ssbx_123")
+            return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             return message
         return None
@@ -353,9 +359,9 @@ async def test_complete_processed_message_retryable_failure_propagates() -> None
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared()
+            return _build_prepared().as_pi_loop_prepared_turn()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
-            return _build_prepared().with_session_sandbox_id("ssbx_123")
+            return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             raise ApplicationError("db unreachable", non_retryable=False)
         return None

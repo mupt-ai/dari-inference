@@ -16,40 +16,6 @@ class SessionWorkflowInput:
 
 
 @dataclass(frozen=True, slots=True)
-class PiLoopWorkflowInput:
-    """Startup payload for the TypeScript Pi loop child workflow."""
-
-    prepared: "PreparedSessionExecution"
-    activity_task_queue: str
-
-
-@dataclass(frozen=True, slots=True)
-class SessionWorkflowWakeSignal:
-    """Signal payload used to wake an existing session workflow."""
-
-    trigger: str
-
-
-@dataclass(frozen=True, slots=True)
-class SessionWorkflowState:
-    """Queryable session workflow state for tests and observability."""
-
-    session_id: str | None
-    wake_count: int
-    shutdown_requested: bool
-    current_message_id: str | None = None
-    processed_message_count: int = 0
-
-
-@dataclass(frozen=True, slots=True)
-class ClaimedQueuedMessage:
-    """Minimal claimed-message ref carried inside the workflow."""
-
-    session_id: str
-    message_id: str
-
-
-@dataclass(frozen=True, slots=True)
 class PiWorkflowSnapshotRef:
     """Durable ref for one persisted PI workflow snapshot bundle."""
 
@@ -84,6 +50,69 @@ class PiManagedSkill:
 
 
 @dataclass(frozen=True, slots=True)
+class PiLoopPreparedTurn:
+    """Minimal payload required by the TypeScript Pi loop workflow."""
+
+    session_id: str
+    message_id: str
+    attempt: int
+    message_parts: list[dict]
+    version_runtime_metadata_json: dict | None
+    snapshot_ref: PiWorkflowSnapshotRef | None = None
+    llm_config_json: dict | None = None
+    managed_skills: tuple[PiManagedSkill, ...] = ()
+    managed_custom_tools: tuple[PiManagedCustomTool, ...] = ()
+
+    def as_kernel_initialize_request(self) -> "PiWorkflowKernelInitializeRequest":
+        """Return only the fields required to bootstrap the PI kernel state."""
+        return PiWorkflowKernelInitializeRequest(
+            session_id=self.session_id,
+            message_id=self.message_id,
+            attempt=self.attempt,
+            message_parts=self.message_parts,
+            version_runtime_metadata_json=self.version_runtime_metadata_json,
+            snapshot_ref=self.snapshot_ref,
+            llm_config_json=self.llm_config_json,
+            managed_skills=self.managed_skills,
+            managed_custom_tools=self.managed_custom_tools,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PiLoopWorkflowInput:
+    """Startup payload for the TypeScript Pi loop child workflow."""
+
+    prepared: PiLoopPreparedTurn
+    activity_task_queue: str
+
+
+@dataclass(frozen=True, slots=True)
+class SessionWorkflowWakeSignal:
+    """Signal payload used to wake an existing session workflow."""
+
+    trigger: str
+
+
+@dataclass(frozen=True, slots=True)
+class SessionWorkflowState:
+    """Queryable session workflow state for tests and observability."""
+
+    session_id: str | None
+    wake_count: int
+    shutdown_requested: bool
+    current_message_id: str | None = None
+    processed_message_count: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimedQueuedMessage:
+    """Minimal claimed-message ref carried inside the workflow."""
+
+    session_id: str
+    message_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class PreparedSessionExecution:
     """Workflow-local session execution refs prepared for one claimed message.
 
@@ -109,16 +138,18 @@ class PreparedSessionExecution:
     organization_id: str | None = None
     created_by_user_id: str | None = None
 
-    def as_kernel_initialize_request(self) -> "PiWorkflowKernelInitializeRequest":
-        """Return only the fields required to bootstrap the PI kernel state."""
-        return PiWorkflowKernelInitializeRequest(
+    def as_pi_loop_prepared_turn(self) -> PiLoopPreparedTurn:
+        """Return only the fields required by the TypeScript PI loop workflow."""
+        return PiLoopPreparedTurn(
             session_id=self.session_id,
             message_id=self.message_id,
             attempt=self.attempt,
             message_parts=self.message_parts,
-            version_runtime_metadata_json=self.version_runtime_metadata_json,
+            version_runtime_metadata_json=_pi_loop_runtime_metadata(
+                self.version_runtime_metadata_json
+            ),
             snapshot_ref=self.snapshot_ref,
-            llm_config_json=self.llm_config_json,
+            llm_config_json=_pi_loop_llm_config(self.llm_config_json),
             managed_skills=self.managed_skills,
             managed_custom_tools=self.managed_custom_tools,
         )
@@ -140,6 +171,33 @@ class PreparedSessionExecution:
     ) -> "PreparedSessionExecution":
         """Return a copy pinned to one provisioned session sandbox."""
         return replace(self, session_sandbox_id=session_sandbox_id)
+
+
+def _pi_loop_llm_config(llm_config: dict | None) -> dict | None:
+    """Drop host-only LLM credential references before handing a turn to PI."""
+    if not isinstance(llm_config, dict):
+        return None
+    return {key: llm_config[key] for key in ("model", "base_url") if key in llm_config}
+
+
+def _pi_loop_runtime_metadata(runtime_metadata: dict | None) -> dict | None:
+    """Drop host-only runtime metadata before handing a turn to the PI loop."""
+    if not isinstance(runtime_metadata, dict):
+        return None
+    agent_host = runtime_metadata.get("agent_host")
+    if not isinstance(agent_host, dict):
+        return None
+
+    compact_agent_host: dict[str, object] = {}
+    if "execution_backend" in agent_host:
+        compact_agent_host["execution_backend"] = agent_host["execution_backend"]
+    managed_resources = agent_host.get("managed_resources")
+    if isinstance(managed_resources, dict):
+        compact_agent_host["managed_resources"] = managed_resources
+
+    if not compact_agent_host:
+        return None
+    return {"agent_host": compact_agent_host}
 
 
 @dataclass(frozen=True, slots=True)

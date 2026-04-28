@@ -3,6 +3,7 @@ import { proxyActivities } from "@temporalio/workflow";
 import type {
 	PiCompletedToolCall,
 	PiLoopInitializeResult,
+	PiLoopPreparedTurn,
 	PiLoopStepResult,
 	PiLoopWorkflowInput,
 	PiPreparedProviderRequest,
@@ -11,7 +12,6 @@ import type {
 	PiProviderCallResult,
 	PiWorkflowSnapshotRef,
 	PiToolExecutionRequest,
-	PreparedSessionExecution,
 	SessionTurnResult,
 } from "../contracts.ts";
 
@@ -35,8 +35,15 @@ const piActivities = proxyActivities<{
 
 export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<SessionTurnResult> {
 	const hostActivities = proxyActivities<{
-		run_tool_call(prepared: PreparedSessionExecution, request: PiToolExecutionRequest): Promise<PiCompletedToolCall>;
-		run_provider_call(sessionId: string, request: PiProviderCallRequest): Promise<PiProviderCallResult>;
+		run_tool_call(
+			sessionId: string,
+			messageId: string,
+			request: PiToolExecutionRequest,
+		): Promise<PiCompletedToolCall>;
+		run_provider_call(
+			sessionId: string,
+			request: PiProviderCallRequest,
+		): Promise<PiProviderCallResult>;
 	}>({
 		taskQueue: input.activity_task_queue,
 		startToCloseTimeout: "30 minutes",
@@ -113,7 +120,11 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 				throw new Error("PI loop is awaiting a tool result with no prepared request.");
 			}
 			const [request, ...remaining] = pendingToolRequests;
-			const completed = await hostActivities.run_tool_call(input.prepared, request);
+			const completed = await hostActivities.run_tool_call(
+				input.prepared.session_id,
+				input.prepared.message_id,
+				request,
+			);
 			pendingToolRequests = remaining;
 			nextCommand = {
 				type: "complete_tool_call",
@@ -153,7 +164,7 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 	}
 }
 
-function buildInitializeRequest(prepared: PreparedSessionExecution) {
+function buildInitializeRequest(prepared: PiLoopPreparedTurn) {
 	return {
 		session_id: prepared.session_id,
 		message_id: prepared.message_id,

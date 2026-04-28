@@ -14,6 +14,7 @@ from agent_host.contracts import (
     ClaimedQueuedMessage,
     MessageResponse,
     PiCompletedToolCall,
+    PiLoopPreparedTurn,
     PiManagedCustomTool,
     PiManagedSkill,
     PiNormalizedAssistantEvent,
@@ -80,19 +81,25 @@ class SessionWorkflowActivities:
         self,
         session_id: str,
         message_id: str,
-    ) -> PreparedSessionExecution:
-        """Load the pinned session/version refs for one claimed message."""
-        return await self._execution_service.prepare_session_execution(
+    ) -> PiLoopPreparedTurn:
+        """Load the minimal PI loop bootstrap payload for one claimed message."""
+        prepared = await self._execution_service.prepare_session_execution(
             session_id=session_id,
             message_id=message_id,
         )
+        return prepared.as_pi_loop_prepared_turn()
 
     @activity.defn(name=PROVISION_SESSION_SANDBOX_ACTIVITY_NAME)
     async def provision_session_sandbox(
         self,
-        prepared: PreparedSessionExecution,
-    ) -> PreparedSessionExecution:
+        session_id: str,
+        message_id: str,
+    ) -> None:
         """Provision or reconnect the sandbox for one prepared session turn."""
+        prepared = await self._execution_service.prepare_session_execution(
+            session_id=session_id,
+            message_id=message_id,
+        )
         started_at = time.monotonic()
         acquisition = await self._pi_tool_sandbox_executor.acquire_session_sandbox(
             prepared=prepared
@@ -108,7 +115,6 @@ class SessionWorkflowActivities:
                 "was_cached": prepared.session_sandbox_id is not None,
             },
         )
-        return prepared.with_session_sandbox_id(acquisition.session_sandbox_id)
 
     @activity.defn(name=PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME)
     async def persist_pi_kernel_progress(
@@ -164,25 +170,42 @@ class SessionWorkflowActivities:
     @activity.defn(name=RUN_TOOL_CALL_ACTIVITY_NAME)
     async def run_tool_call(
         self,
-        # Keep PreparedSessionExecution first so Temporal's union decoding
-        # preserves manifest-backed custom-tool metadata instead of collapsing
-        # the payload to the narrower PiToolExecutionContext shape.
-        tool_context: PreparedSessionExecution
+        session_id_or_context: str
+        | PreparedSessionExecution
         | PiToolExecutionContext
         | dict[str, object],
-        request: PiToolExecutionRequest,
+        message_id_or_request: str | PiToolExecutionRequest,
+        request: PiToolExecutionRequest | None = None,
     ) -> PiCompletedToolCall:
         """Execute one prepared PI tool call against the session sandbox."""
-        prepared = _coerce_prepared_execution(tool_context)
-        if prepared is not None:
+        if isinstance(session_id_or_context, str):
+            if not isinstance(message_id_or_request, str) or request is None:
+                raise RuntimeError(
+                    "run_tool_call requires session_id, message_id, and request."
+                )
+            prepared = await self._execution_service.prepare_session_execution(
+                session_id=session_id_or_context,
+                message_id=message_id_or_request,
+            )
             return await self._pi_tool_sandbox_executor.execute_tool_call(
                 prepared=prepared,
                 request=request,
             )
-        resolved_tool_context = _coerce_tool_execution_context(tool_context)
+
+        # Compatibility for already-scheduled workflows from the previous
+        # contract, which passed the full PreparedSessionExecution payload.
+        if not isinstance(message_id_or_request, PiToolExecutionRequest):
+            raise RuntimeError("Expected tool execution request payload.")
+        prepared = _coerce_prepared_execution(session_id_or_context)
+        if prepared is not None:
+            return await self._pi_tool_sandbox_executor.execute_tool_call(
+                prepared=prepared,
+                request=message_id_or_request,
+            )
+        resolved_tool_context = _coerce_tool_execution_context(session_id_or_context)
         return await self._pi_tool_sandbox_executor.execute_tool_call(
             tool_context=resolved_tool_context,
-            request=request,
+            request=message_id_or_request,
         )
 
     @activity.defn(name=SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME)
@@ -281,13 +304,21 @@ def _assistant_message_from_normalized_events(
         if event_type == "text_start" and isinstance(content_index, int):
             _ensure_content_index(content, content_index, {"type": "text", "text": ""})
         elif event_type == "text_delta" and isinstance(content_index, int):
-            block = _ensure_content_index(content, content_index, {"type": "text", "text": ""})
+            block = _ensure_content_index(
+                content, content_index, {"type": "text", "text": ""}
+            )
             block["text"] = f"{block.get('text') or ''}{event.get('delta') or ''}"
         elif event_type == "thinking_start" and isinstance(content_index, int):
-            _ensure_content_index(content, content_index, {"type": "thinking", "thinking": ""})
+            _ensure_content_index(
+                content, content_index, {"type": "thinking", "thinking": ""}
+            )
         elif event_type == "thinking_delta" and isinstance(content_index, int):
-            block = _ensure_content_index(content, content_index, {"type": "thinking", "thinking": ""})
-            block["thinking"] = f"{block.get('thinking') or ''}{event.get('delta') or ''}"
+            block = _ensure_content_index(
+                content, content_index, {"type": "thinking", "thinking": ""}
+            )
+            block["thinking"] = (
+                f"{block.get('thinking') or ''}{event.get('delta') or ''}"
+            )
         elif event_type == "toolcall_start" and isinstance(content_index, int):
             _ensure_content_index(
                 content,
@@ -301,10 +332,16 @@ def _assistant_message_from_normalized_events(
                 },
             )
         elif event_type == "toolcall_delta" and isinstance(content_index, int):
-            block = _ensure_content_index(content, content_index, {"type": "toolCall", "partialJson": ""})
-            block["partialJson"] = f"{block.get('partialJson') or ''}{event.get('delta') or ''}"
+            block = _ensure_content_index(
+                content, content_index, {"type": "toolCall", "partialJson": ""}
+            )
+            block["partialJson"] = (
+                f"{block.get('partialJson') or ''}{event.get('delta') or ''}"
+            )
         elif event_type == "toolcall_end" and isinstance(content_index, int):
-            block = _ensure_content_index(content, content_index, {"type": "toolCall", "partialJson": ""})
+            block = _ensure_content_index(
+                content, content_index, {"type": "toolCall", "partialJson": ""}
+            )
             import json
 
             try:
@@ -314,7 +351,9 @@ def _assistant_message_from_normalized_events(
             block.pop("partialJson", None)
         elif event_type == "error":
             message["stopReason"] = event.get("reason") or "error"
-            message["errorMessage"] = event.get("errorMessage") or "Provider call failed."
+            message["errorMessage"] = (
+                event.get("errorMessage") or "Provider call failed."
+            )
             message["usage"] = _normalize_usage(event.get("usage"))
         elif event_type == "done":
             message["stopReason"] = event.get("reason") or "stop"
@@ -327,7 +366,10 @@ def _ensure_content_index(
 ) -> dict[str, object]:
     while len(content) <= index:
         content.append({"type": "text", "text": ""})
-    if not isinstance(content[index], dict) or content[index] == {"type": "text", "text": ""}:
+    if not isinstance(content[index], dict) or content[index] == {
+        "type": "text",
+        "text": "",
+    }:
         content[index] = dict(default)
     return content[index]
 
@@ -336,9 +378,15 @@ def _normalize_usage(usage: object) -> dict[str, int]:
     if not isinstance(usage, dict):
         return {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0}
     return {
-        "inputTokens": _coerce_int(usage.get("inputTokens") or usage.get("input_tokens")),
-        "outputTokens": _coerce_int(usage.get("outputTokens") or usage.get("output_tokens")),
-        "totalTokens": _coerce_int(usage.get("totalTokens") or usage.get("total_tokens")),
+        "inputTokens": _coerce_int(
+            usage.get("inputTokens") or usage.get("input_tokens")
+        ),
+        "outputTokens": _coerce_int(
+            usage.get("outputTokens") or usage.get("output_tokens")
+        ),
+        "totalTokens": _coerce_int(
+            usage.get("totalTokens") or usage.get("total_tokens")
+        ),
     }
 
 

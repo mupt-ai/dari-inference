@@ -44,8 +44,13 @@ RUN --mount=type=bind,from=pi_mono,source=.,target=/mnt/pi_mono,readonly \
     && npm pack --pack-destination "${pack_dir}" "${PI_MONO_ROOT}/packages/agent" >/dev/null \
     && npm pack --pack-destination "${pack_dir}" "${PI_MONO_ROOT}/packages/coding-agent" >/dev/null \
     && cd /app \
+    && node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('package.json','utf8')); delete p.dependencies['@mupt-ai/pi-coding-agent']; fs.writeFileSync('package.json', JSON.stringify(p, null, 2));" \
     && npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
         "${pack_dir}"/*.tgz \
+    && mkdir -p node_modules/@mupt-ai \
+    && if [ -d node_modules/@mariozechner/pi-coding-agent ] && [ ! -e node_modules/@mupt-ai/pi-coding-agent ]; then \
+        ln -s ../@mariozechner/pi-coding-agent node_modules/@mupt-ai/pi-coding-agent; \
+      fi \
     && rm -rf "${pack_dir}"
 
 COPY services/pi-worker/src ./src

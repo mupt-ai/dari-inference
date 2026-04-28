@@ -9,24 +9,20 @@ export type JsonValue =
 	| JsonValue[]
 	| { [key: string]: JsonValue };
 
-export type PreparedSessionExecution = {
+export type PiLoopPreparedTurn = {
 	session_id: string;
 	message_id: string;
 	attempt: number;
-	version_id: string;
 	message_parts: unknown[];
 	version_runtime_metadata_json?: Record<string, unknown> | null;
-	session_sandbox_id?: string | null;
 	snapshot_ref?: PiWorkflowSnapshotRef | null;
 	llm_config_json?: Record<string, unknown> | null;
 	managed_skills?: unknown[];
 	managed_custom_tools?: unknown[];
-	organization_id?: string | null;
-	created_by_user_id?: string | null;
 };
 
 export type PiLoopWorkflowInput = {
-	prepared: PreparedSessionExecution;
+	prepared: PiLoopPreparedTurn;
 	activity_task_queue: string;
 };
 

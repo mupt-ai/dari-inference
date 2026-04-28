@@ -276,12 +276,20 @@ test("stepWorkflowState maps native provider and prepared compaction requests", 
 		state: {},
 		nextAction: "call_provider",
 		providerRequest: {
-			model: { id: "gpt-5.4" },
+			model: {
+				id: "gpt-5.4",
+				api: "openai-responses",
+				baseUrl: "https://openrouter.ai/api/v1",
+				reasoning: true,
+				name: "GPT-5.4",
+				provider: "openai",
+				cost: { input: 1, output: 2 },
+			},
 			context: { messages: ["hello"] },
 			options: { temperature: 0.5 },
 		},
 		preparedCompactionRequest: {
-			model: { id: "gpt-5.4" },
+			model: { id: "gpt-5.4", name: "GPT-5.4" },
 			context: { messages: [] },
 			options: { max_tokens: 1024 },
 		},
@@ -290,7 +298,12 @@ test("stepWorkflowState maps native provider and prepared compaction requests", 
 	const result = await stepWorkflowState(makeRequest("sess_provider", ref), store, pi);
 
 	assert.deepEqual(result.prepared_provider_request, {
-		model_json: { id: "gpt-5.4" },
+		model_json: {
+			id: "gpt-5.4",
+			api: "openai-responses",
+			baseUrl: "https://openrouter.ai/api/v1",
+			reasoning: true,
+		},
 		context_json: { messages: ["hello"] },
 		options_json: { temperature: 0.5 },
 	});

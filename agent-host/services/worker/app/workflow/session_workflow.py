@@ -42,8 +42,11 @@ with workflow.unsafe.imports_passed_through():
     )
     from agent_host.contracts import (
         ClaimedQueuedMessage,
+        PiLoopPreparedTurn,
         PiLoopWorkflowInput,
-        PreparedSessionExecution,
+        PiManagedCustomTool,
+        PiManagedSkill,
+        PiWorkflowSnapshotRef,
         SessionTurnResult,
         SessionWorkflowInput,
         SessionWorkflowState,
@@ -57,7 +60,13 @@ with workflow.unsafe.imports_passed_through():
         SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
     )
 
-_TEMPORAL_TYPE_HINT_IMPORTS = (PiLoopWorkflowInput,)
+_TEMPORAL_TYPE_HINT_IMPORTS = (
+    PiLoopPreparedTurn,
+    PiLoopWorkflowInput,
+    PiManagedCustomTool,
+    PiManagedSkill,
+    PiWorkflowSnapshotRef,
+)
 
 
 CONTINUE_AS_NEW_PATCH_ID = "session_workflow_continue_as_new"
@@ -73,7 +82,7 @@ def _is_non_retryable_failure(exc: BaseException) -> bool:
     return False
 
 
-def _build_pi_loop_workflow_id(prepared: PreparedSessionExecution) -> str:
+def _build_pi_loop_workflow_id(prepared: PiLoopPreparedTurn) -> str:
     """Return a deterministic child workflow id for one message attempt."""
     return f"pi-loop-{prepared.session_id}-{prepared.message_id}-{prepared.attempt}"
 
@@ -288,15 +297,14 @@ class SessionWorkflow:
             prepared = await workflow.execute_activity(
                 PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
                 args=[session_id, message_id],
-                result_type=PreparedSessionExecution,
+                result_type=PiLoopPreparedTurn,
                 start_to_close_timeout=PREPARE_ACTIVITY_TIMEOUT,
                 schedule_to_close_timeout=PREPARE_SCHEDULE_TIMEOUT,
                 retry_policy=DB_ACTIVITY_RETRY_POLICY,
             )
-            prepared = await workflow.execute_activity(
+            await workflow.execute_activity(
                 PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
-                args=[prepared],
-                result_type=PreparedSessionExecution,
+                args=[session_id, message_id],
                 start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
                 schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
                 retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
