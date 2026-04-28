@@ -528,6 +528,85 @@ async def test_execute_prepared_provider_request_replays_empty_reasoning_summary
 
 
 @pytest.mark.asyncio
+async def test_execute_prepared_provider_request_deduplicates_replayed_tool_items() -> (
+    None
+):
+    provider_request = PiPreparedProviderRequest(
+        model_json={
+            "id": "anthropic/claude-sonnet-4.6",
+            "api": "openai-responses",
+            "baseUrl": "https://openrouter.ai/api/v1",
+            "reasoning": True,
+        },
+        context_json={
+            "messages": [
+                {"role": "user", "content": "check the workspace"},
+                {
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "type": "toolCall",
+                            "id": "call_123|fc_123",
+                            "name": "find",
+                            "arguments": {"pattern": "**/*"},
+                        }
+                    ],
+                },
+                {
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "type": "toolCall",
+                            "id": "call_123|fc_123",
+                            "name": "find",
+                            "arguments": {"pattern": "**/*"},
+                        }
+                    ],
+                },
+                {
+                    "role": "toolResult",
+                    "toolCallId": "call_123|fc_123",
+                    "content": [{"type": "text", "text": "(no matches)"}],
+                },
+                {
+                    "role": "toolResult",
+                    "toolCallId": "call_123|fc_123",
+                    "content": [{"type": "text", "text": "(no matches)"}],
+                },
+            ],
+        },
+        options_json={"reasoning": "medium"},
+    )
+    factory = FakeOpenAIClientFactory(
+        response={
+            "id": "resp_123",
+            "status": "completed",
+            "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+            "output": [
+                {
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": "Done."}],
+                }
+            ],
+        }
+    )
+    executor = PiOpenAIResponsesExecutor(
+        object_store=InMemoryObjectStore(),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver("test-key"),
+        client_factory=factory,
+    )
+
+    await executor.execute_prepared_provider_request(
+        session_id="sess_123",
+        provider_request=provider_request,
+    )
+
+    input_items = factory.client.responses.calls[0]["input"]
+    assert [item.get("type") for item in input_items].count("function_call") == 1
+    assert [item.get("type") for item in input_items].count("function_call_output") == 1
+
+
+@pytest.mark.asyncio
 async def test_execute_prepared_provider_request_returns_error_event_when_provider_fails() -> (
     None
 ):
