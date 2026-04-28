@@ -6,7 +6,6 @@ from .events import (
     CostEventKind,
     CostEventProvider,
 )
-from .noop import NoopCostTracker
 from .repository import CostEventRepository
 from .tracker import CostTracker, DatabaseCostTracker
 
@@ -18,5 +17,4 @@ __all__ = [
     "CostEventRepository",
     "CostTracker",
     "DatabaseCostTracker",
-    "NoopCostTracker",
 ]

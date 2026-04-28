@@ -31,7 +31,6 @@ from .cost_tracking import (
     CostEventRepository,
     CostTracker,
     DatabaseCostTracker,
-    NoopCostTracker,
 )
 from .e2b import (
     E2BPricing,
@@ -126,7 +125,6 @@ __all__ = [
     "DEFAULT_MANAGED_BUILTIN_TOOLS",
     "ManagedRuntimeConfig",
     "ManagedToolProfile",
-    "NoopCostTracker",
     "ObjectStore",
     "OpenRouterCostBreakdown",
     "PiToolSandboxExecutor",

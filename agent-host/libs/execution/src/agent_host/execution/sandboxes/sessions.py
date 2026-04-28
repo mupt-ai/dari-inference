@@ -8,7 +8,7 @@ import shlex
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -931,8 +931,8 @@ class SessionSandboxManager:
             await self._clear_cost_interval_start(context.session_sandbox.id)
             return
 
-        cpu_count = _coerce_int(cost_metadata.get("cpu_count"))
-        memory_mb = _coerce_int(cost_metadata.get("memory_mb"))
+        cpu_count = cast(int | None, cost_metadata.get("cpu_count"))
+        memory_mb = cast(int | None, cost_metadata.get("memory_mb"))
         sandbox_id = cost_metadata.get("sandbox_id")
         attribution = CostAttribution(
             organization_id=context.organization_id,
@@ -1009,14 +1009,6 @@ class _LoadedSessionSandboxContext:
     provider_handle_json: dict[str, Any] | None
     source_bundle_sha256: str | None
     source_bundle_bucket: str
-
-
-def _coerce_int(value: object) -> int | None:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    return None
 
 
 def _require_provider_handle_sandbox_id(provider_handle_json: dict[str, Any]) -> str:
