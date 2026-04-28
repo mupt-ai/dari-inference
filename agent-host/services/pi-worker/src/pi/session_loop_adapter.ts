@@ -1,5 +1,4 @@
 import { createSessionRuntime } from "./runtime/session_runtime.ts";
-import { applySessionOps } from "./session_ops.ts";
 
 export function buildSessionLoopAdapter(module: any) {
 	return {
@@ -27,7 +26,6 @@ export function buildSessionLoopAdapter(module: any) {
 		) {
 			const runtime = await createSessionRuntime(module, environment, sessionLog);
 			const result = await module.stepSessionLoop(workflowState, command, runtime);
-			applySessionOps(runtime, result.sessionOps);
 			return {
 				...result,
 				sessionLog: runtime.session.sessionManager.toSnapshot(),
