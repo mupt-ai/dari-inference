@@ -29,7 +29,7 @@ from .openai_responses_mapper import (
     build_openai_responses_request,
 )
 from ..cost_tracking import CostAttribution, CostTracker
-from ..cost_tracking._coercion import non_empty_string
+from ..llm._coercion import non_empty_string
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..storage import ObjectStore
 

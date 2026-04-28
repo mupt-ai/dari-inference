@@ -31,8 +31,8 @@ from agent_host.execution.cost_tracking import (
     CostEventProvider,
     CostEventRepository,
     DatabaseCostTracker,
-    E2BPricing,
 )
+from agent_host.execution.e2b.pricing import E2BPricing
 
 
 @pytest.fixture

@@ -509,10 +509,18 @@ def _build_usage(response_json: dict[str, object]) -> dict[str, object]:
     if not isinstance(usage_json, dict):
         return _zero_usage()
 
-    input_tokens = _int_or_zero(usage_json.get("input_tokens"))
-    output_tokens = _int_or_zero(usage_json.get("output_tokens"))
+    input_tokens = _int_or_zero(usage_json.get("input_tokens")) or _int_or_zero(
+        usage_json.get("prompt_tokens")
+    )
+    output_tokens = _int_or_zero(usage_json.get("output_tokens")) or _int_or_zero(
+        usage_json.get("completion_tokens")
+    )
     total_tokens = _int_or_zero(usage_json.get("total_tokens"))
-    input_details = usage_json.get("input_tokens_details")
+    if total_tokens == 0:
+        total_tokens = input_tokens + output_tokens
+    input_details = usage_json.get("input_tokens_details") or usage_json.get(
+        "prompt_tokens_details"
+    )
     cached_tokens = 0
     if isinstance(input_details, dict):
         cached_tokens = _int_or_zero(input_details.get("cached_tokens"))

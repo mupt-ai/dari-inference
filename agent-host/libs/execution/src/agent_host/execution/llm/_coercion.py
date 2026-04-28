@@ -1,10 +1,4 @@
-"""Defensive type-coercion helpers shared by the cost-tracking package.
-
-Provider payloads (OpenRouter ``usage``, E2B sandbox metadata) come in as
-loose ``dict[str, object]`` from JSON deserialization. These helpers narrow
-each field to the type we want without raising on the off chance the
-upstream shape drifts.
-"""
+"""Defensive type coercion for OpenRouter/OpenAI response payloads."""
 
 from __future__ import annotations
 

@@ -6,7 +6,7 @@ from functools import lru_cache
 import logging
 from typing import Literal
 
-from agent_host.execution.cost_tracking.pricing.e2b import (
+from agent_host.execution.e2b.pricing import (
     DEFAULT_E2B_MEMORY_GB_USD_PER_SECOND,
     DEFAULT_E2B_VCPU_USD_PER_SECOND,
 )

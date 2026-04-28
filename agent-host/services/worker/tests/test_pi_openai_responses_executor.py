@@ -279,6 +279,59 @@ async def test_execute_prepared_provider_request_builds_text_events_from_openai_
 
 
 @pytest.mark.asyncio
+async def test_execute_prepared_provider_request_maps_openrouter_token_names() -> None:
+    provider_request = PiPreparedProviderRequest(
+        model_json={
+            "id": "openrouter/model",
+            "api": "openai-responses",
+            "provider": "openai",
+            "baseUrl": "https://openrouter.ai/api/v1",
+            "input": ["text"],
+        },
+        context_json={"messages": [{"role": "user", "content": "hello"}]},
+        options_json={},
+    )
+    factory = FakeOpenAIClientFactory(
+        response={
+            "id": "resp_openrouter",
+            "status": "completed",
+            "usage": {
+                "prompt_tokens": 7,
+                "completion_tokens": 5,
+                "total_tokens": 12,
+                "prompt_tokens_details": {"cached_tokens": 2},
+            },
+            "output": [],
+        }
+    )
+    executor = PiOpenAIResponsesExecutor(
+        object_store=InMemoryObjectStore(),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver("test-key"),
+        client_factory=factory,
+    )
+
+    events = await executor.execute_prepared_provider_request(
+        session_id="sess_123",
+        provider_request=provider_request,
+    )
+
+    assert events[-1].event_json["usage"] == {
+        "input": 5,
+        "output": 5,
+        "cacheRead": 2,
+        "cacheWrite": 0,
+        "totalTokens": 12,
+        "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0,
+        },
+    }
+
+
+@pytest.mark.asyncio
 async def test_execute_prepared_provider_request_builds_tool_use_events() -> None:
     provider_request = PiPreparedProviderRequest(
         model_json={

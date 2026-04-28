@@ -293,7 +293,12 @@ def _assistant_message_from_normalized_events(
         "role": "assistant",
         "content": [],
         "stopReason": "stop",
-        "usage": {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0},
+        "usage": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "totalTokens": 0,
+            "cachedInputTokens": 0,
+        },
     }
     content = message["content"]
     assert isinstance(content, list)
@@ -376,17 +381,43 @@ def _ensure_content_index(
 
 def _normalize_usage(usage: object) -> dict[str, int]:
     if not isinstance(usage, dict):
-        return {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0}
+        return _zero_usage()
+
+    cached_input_tokens = _coerce_int(
+        usage.get("cachedInputTokens")
+        or usage.get("cached_input_tokens")
+        or usage.get("cacheRead")
+    )
+    cache_write_tokens = _coerce_int(
+        usage.get("cacheWriteTokens")
+        or usage.get("cache_write_tokens")
+        or usage.get("cacheWrite")
+    )
+    uncached_input_tokens = _coerce_int(
+        usage.get("inputTokens") or usage.get("input_tokens") or usage.get("input")
+    )
+    input_tokens = uncached_input_tokens + cached_input_tokens + cache_write_tokens
+    output_tokens = _coerce_int(
+        usage.get("outputTokens") or usage.get("output_tokens") or usage.get("output")
+    )
+    total_tokens = _coerce_int(usage.get("totalTokens") or usage.get("total_tokens"))
+    if total_tokens == 0:
+        total_tokens = input_tokens + output_tokens
+
     return {
-        "inputTokens": _coerce_int(
-            usage.get("inputTokens") or usage.get("input_tokens")
-        ),
-        "outputTokens": _coerce_int(
-            usage.get("outputTokens") or usage.get("output_tokens")
-        ),
-        "totalTokens": _coerce_int(
-            usage.get("totalTokens") or usage.get("total_tokens")
-        ),
+        "inputTokens": input_tokens,
+        "outputTokens": output_tokens,
+        "totalTokens": total_tokens,
+        "cachedInputTokens": cached_input_tokens,
+    }
+
+
+def _zero_usage() -> dict[str, int]:
+    return {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "totalTokens": 0,
+        "cachedInputTokens": 0,
     }
 
 

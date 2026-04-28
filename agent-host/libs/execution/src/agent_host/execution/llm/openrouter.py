@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from .._coercion import as_decimal, dict_or_empty, int_or_zero, non_empty_string
+from ._coercion import as_decimal, dict_or_empty, int_or_zero, non_empty_string
 
 
 @dataclass(frozen=True, slots=True)

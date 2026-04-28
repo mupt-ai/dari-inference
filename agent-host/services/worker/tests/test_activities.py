@@ -55,7 +55,7 @@ from agent_host.domain import (
     StorageProvider,
 )
 from agent_host.execution import InMemoryObjectStore, SessionSandboxAcquireResult
-from app.activities import SessionWorkflowActivities
+from app.activities import SessionWorkflowActivities, _normalize_usage
 
 
 class FakePiOpenAIResponsesExecutor:
@@ -89,7 +89,12 @@ class FakePiOpenAIResponsesExecutor:
                 event_json={
                     "type": "done",
                     "reason": "stop",
-                    "usage": {"inputTokens": 1, "outputTokens": 2, "totalTokens": 3},
+                    "usage": {
+                        "inputTokens": 1,
+                        "outputTokens": 2,
+                        "totalTokens": 3,
+                        "cachedInputTokens": 0,
+                    },
                 }
             ),
         )
@@ -907,9 +912,31 @@ async def test_run_provider_call_delegates_to_executor(
             "role": "assistant",
             "content": [{"type": "text", "text": "hello"}],
             "stopReason": "stop",
-            "usage": {"inputTokens": 1, "outputTokens": 2, "totalTokens": 3},
+            "usage": {
+                "inputTokens": 1,
+                "outputTokens": 2,
+                "totalTokens": 3,
+                "cachedInputTokens": 0,
+            },
         },
     )
+
+
+def test_normalize_usage_accepts_pi_normalized_usage_shape() -> None:
+    assert _normalize_usage(
+        {
+            "input": 5,
+            "output": 7,
+            "cacheRead": 2,
+            "cacheWrite": 3,
+            "totalTokens": 17,
+        }
+    ) == {
+        "inputTokens": 10,
+        "outputTokens": 7,
+        "totalTokens": 17,
+        "cachedInputTokens": 2,
+    }
 
 
 @pytest.mark.asyncio

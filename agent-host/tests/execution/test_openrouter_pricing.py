@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from agent_host.execution.cost_tracking import extract_openrouter_cost
+from agent_host.execution.llm.openrouter import extract_openrouter_cost
 
 
 def test_extract_returns_none_when_usage_is_missing() -> None:
