@@ -3,6 +3,8 @@
 from .base import Base, metadata
 from .models import (
     Agent,
+    COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
+    COST_EVENT_KIND_OPENROUTER_LLM_CALL,
     COST_EVENT_KIND_VALUES,
     COST_EVENT_PROVIDER_VALUES,
     CostEvent,
@@ -56,6 +58,8 @@ __all__ = [
     "AccessLookup",
     "Agent",
     "Base",
+    "COST_EVENT_KIND_E2B_SANDBOX_RUNTIME",
+    "COST_EVENT_KIND_OPENROUTER_LLM_CALL",
     "COST_EVENT_KIND_VALUES",
     "COST_EVENT_PROVIDER_VALUES",
     "CostEvent",

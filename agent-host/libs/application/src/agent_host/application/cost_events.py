@@ -9,6 +9,8 @@ from typing import Literal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.db import (
+    COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
+    COST_EVENT_KIND_OPENROUTER_LLM_CALL,
     CostEventAggregateRow,
     aggregate_cost_events_by_scope,
     lookup_agent_for_principal,
@@ -157,7 +159,7 @@ def _build_summary(
         cost_by_provider[row.provider] = (
             cost_by_provider.get(row.provider, Decimal("0")) + row.total_cost_usd
         )
-        if row.event_kind == "openrouter_llm_call":
+        if row.event_kind == COST_EVENT_KIND_OPENROUTER_LLM_CALL:
             llm = LlmCostBreakdown(
                 event_count=llm.event_count + row.count,
                 total_cost_usd=llm.total_cost_usd + row.total_cost_usd,
@@ -166,7 +168,7 @@ def _build_summary(
                 reasoning_tokens=llm.reasoning_tokens + row.reasoning_tokens,
                 output_tokens=llm.output_tokens + row.output_tokens,
             )
-        elif row.event_kind == "e2b_sandbox_runtime":
+        elif row.event_kind == COST_EVENT_KIND_E2B_SANDBOX_RUNTIME:
             sandbox = SandboxCostBreakdown(
                 event_count=sandbox.event_count + row.count,
                 total_cost_usd=sandbox.total_cost_usd + row.total_cost_usd,

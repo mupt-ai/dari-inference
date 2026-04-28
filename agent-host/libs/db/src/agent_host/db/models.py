@@ -1150,7 +1150,12 @@ class File(Base):
     )
 
 
-COST_EVENT_KIND_VALUES = ("openrouter_llm_call", "e2b_sandbox_runtime")
+COST_EVENT_KIND_OPENROUTER_LLM_CALL = "openrouter_llm_call"
+COST_EVENT_KIND_E2B_SANDBOX_RUNTIME = "e2b_sandbox_runtime"
+COST_EVENT_KIND_VALUES = (
+    COST_EVENT_KIND_OPENROUTER_LLM_CALL,
+    COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
+)
 COST_EVENT_KIND_SQL = ", ".join(f"'{kind}'" for kind in COST_EVENT_KIND_VALUES)
 COST_EVENT_PROVIDER_VALUES = ("openrouter", "e2b")
 COST_EVENT_PROVIDER_SQL = ", ".join(

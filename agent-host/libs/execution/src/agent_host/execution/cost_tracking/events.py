@@ -8,6 +8,11 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
+from agent_host.db import (
+    COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
+    COST_EVENT_KIND_OPENROUTER_LLM_CALL,
+)
+
 
 class CostEventProvider(StrEnum):
     """Upstream service we attribute the cost to."""
@@ -17,10 +22,14 @@ class CostEventProvider(StrEnum):
 
 
 class CostEventKind(StrEnum):
-    """The fine-grained unit of cost being recorded."""
+    """The fine-grained unit of cost being recorded.
 
-    OPENROUTER_LLM_CALL = "openrouter_llm_call"
-    E2B_SANDBOX_RUNTIME = "e2b_sandbox_runtime"
+    Values must stay in sync with the ``cost_events.event_kind`` CHECK
+    constraint in ``db.models``.
+    """
+
+    OPENROUTER_LLM_CALL = COST_EVENT_KIND_OPENROUTER_LLM_CALL
+    E2B_SANDBOX_RUNTIME = COST_EVENT_KIND_E2B_SANDBOX_RUNTIME
 
 
 @dataclass(frozen=True, slots=True)

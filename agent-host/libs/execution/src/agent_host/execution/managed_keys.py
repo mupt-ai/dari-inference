@@ -9,6 +9,7 @@ attributed back to the user via the `cost_events` table.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -120,7 +121,10 @@ class ManagedCredentialResolver:
         if not unique_names:
             return {}
 
-        # Optimistic path: everything resolves through the org table.
+        # Optimistic path: one DB round-trip when every credential is stored
+        # in the org table. Raises if any one is missing — even if only one
+        # is, we re-resolve all of them per-name below so managed-key
+        # fallback can fill in the gaps.
         try:
             resolved = await self._organization_resolver.resolve_many(
                 organization_id,
@@ -138,15 +142,16 @@ class ManagedCredentialResolver:
         except OrganizationCredentialNotFoundError:
             pass
 
-        # Fallback path: resolve each name one-by-one so managed slots can fill in.
-        results: dict[str, ResolvedCredential] = {}
-        for name in unique_names:
-            results[name] = await self.resolve_one(
-                organization_id,
-                name,
-                touch_last_used=touch_last_used,
+        # Fallback path: resolve each name in parallel so managed slots can
+        # fill in. Each `resolve_one` opens its own DB session, so concurrency
+        # is safe and N round-trips overlap into roughly one.
+        resolved_credentials = await asyncio.gather(
+            *(
+                self.resolve_one(organization_id, name, touch_last_used=touch_last_used)
+                for name in unique_names
             )
-        return results
+        )
+        return dict(zip(unique_names, resolved_credentials, strict=True))
 
 
 def _strip_or_none(value: str | None) -> str | None:

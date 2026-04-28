@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from base64 import b64encode
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from copy import deepcopy
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from inspect import isawaitable
 from typing import Any, Protocol
@@ -19,7 +21,7 @@ from agent_host.contracts import (
     PiPreparedCompactionRequest,
     PiPreparedProviderRequest,
 )
-from agent_host.db import Session, Version
+from agent_host.db import Session
 
 from .openai_responses_mapper import (
     build_error_events,
@@ -27,6 +29,7 @@ from .openai_responses_mapper import (
     build_openai_responses_request,
 )
 from ..cost_tracking import CostAttribution, CostTracker
+from ..cost_tracking._coercion import non_empty_string
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..storage import ObjectStore
 
@@ -195,80 +198,32 @@ class PiOpenAIResponsesExecutor:
         self,
         request: PiPreparedProviderRequest | PiPreparedCompactionRequest,
     ) -> PiPreparedProviderRequest | PiPreparedCompactionRequest:
-        messages = request.context_json.get("messages")
-        if not isinstance(messages, list):
+        """Inline base64 image data for any image content blocks that store it
+        externally. Returns the original request if nothing needed hydrating."""
+        targets = list(_iter_image_hydration_targets(request.context_json))
+        if not targets:
             return request
 
-        hydrated_context_json: dict | None = None
-        cached_payloads: dict[tuple[str, str], str] = {}
-
-        for message_index, message in enumerate(messages):
-            if not isinstance(message, dict):
-                continue
-            content = message.get("content")
-            if not isinstance(content, list):
-                continue
-
-            for item_index, item in enumerate(content):
-                if not isinstance(item, dict):
-                    continue
-                if _string_or_none(item.get("type")) != "image":
-                    continue
-                if _string_or_none(item.get("data")) is not None:
-                    continue
-
-                mime_type = _string_or_none(item.get("mimeType"))
-                bucket = _string_or_none(item.get("bucket"))
-                storage_key = _string_or_none(item.get("storageKey")) or (
-                    _string_or_none(item.get("storage_key"))
-                )
-                if mime_type is None or bucket is None or storage_key is None:
-                    continue
-
-                if hydrated_context_json is None:
-                    hydrated_context_json = deepcopy(request.context_json)
-                hydrated_messages = hydrated_context_json.get("messages")
-                if not isinstance(hydrated_messages, list):
-                    raise RuntimeError(
-                        "Hydrated PI provider request is missing message content."
-                    )
-                hydrated_message = hydrated_messages[message_index]
-                if not isinstance(hydrated_message, dict):
-                    continue
-                hydrated_content = hydrated_message.get("content")
-                if not isinstance(hydrated_content, list):
-                    continue
-                hydrated_item = hydrated_content[item_index]
-                if not isinstance(hydrated_item, dict):
-                    continue
-
-                cache_key = (bucket, storage_key)
-                data = cached_payloads.get(cache_key)
-                if data is None:
-                    data = b64encode(
-                        await self._read_object_bytes(
-                            bucket=bucket,
-                            object_key=storage_key,
-                        )
-                    ).decode("ascii")
-                    cached_payloads[cache_key] = data
-                hydrated_item["data"] = data
-                hydrated_item["mimeType"] = mime_type
-
-        if hydrated_context_json is None:
-            return request
-
-        if isinstance(request, PiPreparedProviderRequest):
-            return PiPreparedProviderRequest(
-                model_json=request.model_json,
-                context_json=hydrated_context_json,
-                options_json=request.options_json,
+        # Fetch each unique (bucket, key) once, even if referenced multiple
+        # times across messages, in parallel.
+        unique_keys = list({(t.bucket, t.storage_key) for t in targets})
+        fetched_bytes = await asyncio.gather(
+            *(
+                self._read_object_bytes(bucket=bucket, object_key=storage_key)
+                for bucket, storage_key in unique_keys
             )
-        return PiPreparedCompactionRequest(
-            model_json=request.model_json,
-            context_json=hydrated_context_json,
-            options_json=request.options_json,
         )
+        fetched_payloads = {
+            cache_key: b64encode(payload).decode("ascii")
+            for cache_key, payload in zip(unique_keys, fetched_bytes, strict=True)
+        }
+
+        hydrated_context_json = deepcopy(request.context_json)
+        for target in targets:
+            data = fetched_payloads[(target.bucket, target.storage_key)]
+            target.apply(hydrated_context_json, data=data)
+
+        return _replace_context_json(request, hydrated_context_json)
 
     async def _read_object_bytes(self, *, bucket: str, object_key: str) -> bytes:
         chunks: list[bytes] = []
@@ -302,7 +257,7 @@ class PiOpenAIResponsesExecutor:
                 extra={"session_id": session_id, "message_id": message_id},
             )
             return
-        model_id = _string_or_none(provider_request.model_json.get("id"))
+        model_id = non_empty_string(provider_request.model_json.get("id"))
         await self._cost_tracker.record_openrouter_llm_call(
             attribution=attribution,
             response_json=response_json,
@@ -344,11 +299,12 @@ class PiOpenAIResponsesExecutor:
             session_record = await db_session.get(Session, session_id)
             if session_record is None:
                 return None
-            version_record = await db_session.get(Version, session_record.version_id)
+            # `Session.version_id` is non-null with FK ondelete=RESTRICT, so we
+            # can attribute directly without a second round-trip.
             return CostAttribution(
                 organization_id=session_record.organization_id,
                 agent_id=session_record.agent_id,
-                version_id=(version_record.id if version_record is not None else None),
+                version_id=session_record.version_id,
                 session_id=session_id,
             )
 
@@ -401,12 +357,6 @@ def _extract_error_message(body: object) -> str | None:
     return None
 
 
-def _string_or_none(value: object) -> str | None:
-    if isinstance(value, str) and value:
-        return value
-    return None
-
-
 def _openrouter_extra_body(base_url: str | None) -> dict[str, Any] | None:
     """Return the OpenRouter-specific request body tweak, or None.
 
@@ -418,3 +368,97 @@ def _openrouter_extra_body(base_url: str | None) -> dict[str, Any] | None:
     if OPENROUTER_URL_MARKER not in base_url:
         return None
     return {"usage": {"include": True}}
+
+
+@dataclass(frozen=True, slots=True)
+class _ImageHydrationTarget:
+    """One image content block whose base64 ``data`` field still needs filling."""
+
+    message_index: int
+    item_index: int
+    bucket: str
+    storage_key: str
+    mime_type: str
+
+    def apply(self, hydrated_context_json: dict, *, data: str) -> None:
+        """Mutate the deep-copied context to inline this target's image data."""
+        messages = hydrated_context_json.get("messages")
+        if not isinstance(messages, list):
+            raise RuntimeError(
+                "Hydrated PI provider request is missing message content."
+            )
+        item = messages[self.message_index]["content"][self.item_index]
+        item["data"] = data
+        item["mimeType"] = self.mime_type
+
+
+def _iter_image_hydration_targets(
+    context_json: dict,
+) -> Iterator[_ImageHydrationTarget]:
+    """Yield every image content block in ``context_json`` that needs hydrating.
+
+    A block needs hydrating when its ``type`` is ``image``, its ``data``
+    field is empty, and it carries a ``(bucket, storageKey)`` reference to
+    fetch from. Other content blocks (text, missing fields, malformed
+    shapes) are silently skipped — the LLM call will simply not see them
+    hydrated.
+    """
+    messages = context_json.get("messages")
+    if not isinstance(messages, list):
+        return
+    for message_index, message in enumerate(messages):
+        if not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for item_index, item in enumerate(content):
+            target = _build_image_hydration_target(message_index, item_index, item)
+            if target is not None:
+                yield target
+
+
+def _build_image_hydration_target(
+    message_index: int,
+    item_index: int,
+    item: object,
+) -> _ImageHydrationTarget | None:
+    """Return a hydration target for ``item``, or None if it doesn't need one."""
+    if not isinstance(item, dict):
+        return None
+    if non_empty_string(item.get("type")) != "image":
+        return None
+    if non_empty_string(item.get("data")) is not None:
+        return None
+    mime_type = non_empty_string(item.get("mimeType"))
+    bucket = non_empty_string(item.get("bucket"))
+    storage_key = non_empty_string(item.get("storageKey")) or non_empty_string(
+        item.get("storage_key")
+    )
+    if mime_type is None or bucket is None or storage_key is None:
+        return None
+    return _ImageHydrationTarget(
+        message_index=message_index,
+        item_index=item_index,
+        bucket=bucket,
+        storage_key=storage_key,
+        mime_type=mime_type,
+    )
+
+
+def _replace_context_json(
+    request: PiPreparedProviderRequest | PiPreparedCompactionRequest,
+    context_json: dict,
+) -> PiPreparedProviderRequest | PiPreparedCompactionRequest:
+    """Return a copy of ``request`` with its ``context_json`` swapped."""
+    if isinstance(request, PiPreparedProviderRequest):
+        return PiPreparedProviderRequest(
+            model_json=request.model_json,
+            context_json=context_json,
+            options_json=request.options_json,
+        )
+    return PiPreparedCompactionRequest(
+        model_json=request.model_json,
+        context_json=context_json,
+        options_json=request.options_json,
+    )
