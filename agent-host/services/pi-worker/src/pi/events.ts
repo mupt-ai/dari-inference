@@ -28,9 +28,6 @@ export function buildBoundaryEvents(
 	for (const event of result.sessionEvents) {
 		events.push(...normalizeSessionEvent(event));
 	}
-	for (const op of result.sessionOps) {
-		events.push(...normalizeSessionOp(op));
-	}
 	return events;
 }
 
@@ -178,53 +175,6 @@ function normalizeSessionEvent(payload: unknown) {
 	return [{ event_type: normalizedType, data: normalizeEventPayload(event) }];
 }
 
-function normalizeSessionOp(payload: unknown) {
-	if (!payload || typeof payload !== "object") {
-		return [];
-	}
-	const op = payload as Record<string, any>;
-	const opType = op.type;
-	if (typeof opType !== "string") {
-		return [];
-	}
-	if (opType === "append_message") {
-		return [
-			{
-				event_type: sessionMessagePersistedEventType(op.message),
-				data: { message: op.message },
-			},
-		];
-	}
-	if (opType === "append_custom_message") {
-		return [
-			{
-				event_type: "session.custom_message.persisted",
-				data: {
-					custom_type: op.customType,
-					content: op.content,
-					display: op.display,
-					details: op.details,
-				},
-			},
-		];
-	}
-	if (opType === "append_compaction") {
-		return [
-			{
-				event_type: "session.compaction.persisted",
-				data: {
-					summary: op.summary,
-					first_kept_entry_id: op.firstKeptEntryId,
-					tokens_before: op.tokensBefore,
-					details: op.details,
-					from_extension: op.fromExtension,
-				},
-			},
-		];
-	}
-	return [{ event_type: `pi.session_op.${opType}`, data: { raw: op } }];
-}
-
 function normalizeEventPayload(payload: Record<string, any>) {
 	const normalized = { ...payload };
 	delete normalized.type;
@@ -246,17 +196,6 @@ function messageLifecycleEventType(message: unknown, phase: "start" | "end") {
 		return `user.message.${phase}`;
 	}
 	return `message.${phase}`;
-}
-
-function sessionMessagePersistedEventType(message: unknown) {
-	const role = messageRole(message);
-	if (role === "custom") {
-		return "session.custom_message.persisted";
-	}
-	if (role === "toolResult") {
-		return "session.tool_result.persisted";
-	}
-	return "session.message.persisted";
 }
 
 function messageRole(message: unknown): string | null {

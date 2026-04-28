@@ -5,11 +5,18 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Protocol
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.contracts import SessionResponseBody
+from agent_host.contracts import (
+    AgentResponseBody,
+    AgentSessionSummaryResponseBody,
+    AgentSessionsResponseBody,
+    SessionResponseBody,
+)
 from agent_host.db import (
     Agent,
+    Message,
     Session,
     StorageBinding,
     lookup_agent_for_principal,
@@ -98,6 +105,51 @@ class SessionService:
         await session.commit()
 
         return self._build_response(created)
+
+    async def list_agent_sessions(
+        self,
+        session: AsyncSession,
+        agent_id: str,
+        *,
+        principal_id: str,
+    ) -> AgentSessionsResponseBody:
+        """Return session summaries for one accessible agent."""
+        agent = await self.require_accessible_agent(
+            session,
+            agent_id,
+            principal_id=principal_id,
+        )
+        message_counts = (
+            select(
+                Message.session_id,
+                func.count(Message.id).label("message_count"),
+            )
+            .group_by(Message.session_id)
+            .subquery()
+        )
+        result = await session.execute(
+            select(
+                Session,
+                func.coalesce(message_counts.c.message_count, 0).label("message_count"),
+            )
+            .outerjoin(message_counts, message_counts.c.session_id == Session.id)
+            .where(
+                Session.organization_id == principal_id,
+                Session.agent_id == agent.id,
+            )
+            .order_by(Session.created_at.desc(), Session.id.desc())
+        )
+
+        return AgentSessionsResponseBody(
+            agent=self._build_agent_response(agent),
+            sessions=[
+                AgentSessionSummaryResponseBody(
+                    id=record.id,
+                    message_count=int(message_count),
+                )
+                for record, message_count in result.all()
+            ],
+        )
 
     async def get_session(
         self,
@@ -216,4 +268,22 @@ class SessionService:
             last_message_id=record.last_message_id,
             last_message_status=last_message_status,
             created_at=created_at,
+        )
+
+    @staticmethod
+    def _build_agent_response(record: Agent) -> AgentResponseBody:
+        created_at = record.created_at
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=UTC)
+
+        deleted_at = record.deleted_at
+        if deleted_at is not None and deleted_at.tzinfo is None:
+            deleted_at = deleted_at.replace(tzinfo=UTC)
+
+        return AgentResponseBody(
+            id=record.id,
+            name=record.name,
+            active_version_id=record.active_version_id,
+            created_at=created_at,
+            deleted_at=deleted_at,
         )

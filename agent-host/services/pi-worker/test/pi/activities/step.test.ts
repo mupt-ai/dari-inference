@@ -349,16 +349,13 @@ test("stepWorkflowState emits tool.call.prepared events before SDK events", asyn
 	assert.equal(result.events[1]?.event_type, "assistant.turn.start");
 });
 
-test("stepWorkflowState normalizes session events and session ops", async () => {
+test("stepWorkflowState normalizes session events", async () => {
 	const store = buildSnapshotStore(buildSettings());
 	const ref = await seedSnapshot(store, "sess_normalize");
 	const pi = makePiStub({
 		state: {},
 		nextAction: "continue",
 		sessionEvents: [{ type: "queue_update", queueLength: 3 }],
-		sessionOps: [
-			{ type: "append_message", message: { role: "assistant", content: "hi" } },
-		],
 	});
 
 	const result = await stepWorkflowState(makeRequest("sess_normalize", ref), store, pi);
@@ -366,8 +363,6 @@ test("stepWorkflowState normalizes session events and session ops", async () => 
 	const queueEvent = result.events.find((e) => e.event_type === "session.queue.updated");
 	assert.ok(queueEvent, "expected queue event");
 	assert.equal(queueEvent?.data.queueLength, 3);
-	const persistedEvent = result.events.find((e) => e.event_type === "session.message.persisted");
-	assert.ok(persistedEvent, "expected session message persisted event");
 });
 
 test("stepWorkflowState returns the passed-through state identifiers", async () => {

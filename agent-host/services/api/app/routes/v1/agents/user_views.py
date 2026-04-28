@@ -17,14 +17,20 @@ from agent_host.application import (
     AgentNotFoundError,
     AgentPublishingService,
     OrganizationService,
+    SessionService,
 )
-from agent_host.contracts import AgentResponseBody, AgentsResponseBody
+from agent_host.contracts import (
+    AgentResponseBody,
+    AgentSessionsResponseBody,
+    AgentsResponseBody,
+)
 
 from app.dependencies import (
     get_agent_publishing_service,
     get_current_user_id,
     get_db_session,
     get_organization_service,
+    get_session_service,
 )
 from app.routes.v1.agents.views import build_agent_response, list_agents_for_principal
 
@@ -52,6 +58,39 @@ async def list_organization_agents(
             ),
         )
     return await list_agents_for_principal(session, organization_id, publishing_service)
+
+
+@router.get(
+    "/{organization_id}/agents/{agent_id}/sessions",
+    response_model=AgentSessionsResponseBody,
+)
+async def list_organization_agent_sessions(
+    organization_id: str,
+    agent_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    session_service: SessionService = Depends(get_session_service),
+) -> AgentSessionsResponseBody:
+    """List session summaries for one agent visible in the dashboard."""
+    memberships = await organization_service.list_organizations(session, user_id)
+    if not any(org.id == organization_id for org in memberships):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"User {user_id!r} cannot access organization {organization_id!r}."
+            ),
+        )
+    try:
+        return await session_service.list_agent_sessions(
+            session,
+            agent_id,
+            principal_id=organization_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
 @router.delete(
