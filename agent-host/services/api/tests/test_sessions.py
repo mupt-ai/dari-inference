@@ -152,6 +152,82 @@ def test_get_session_returns_404_for_unknown_session() -> None:
     assert response.status_code == 404
 
 
+def test_list_organization_agent_sessions_returns_message_counts() -> None:
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.sessions",
+            subject="sup_owner_sessions",
+            email="sessions-owner@example.test",
+            display_name="Sessions Owner",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        managed_key = client.post(
+            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
+            headers=_auth_headers(user_token),
+            json={"device_name": "test-machine"},
+        ).json()["api_key"]
+
+        ensure_test_manifest_sandbox_credential(client.app, api_key=managed_key)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+            api_key=managed_key,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers=_auth_headers(managed_key),
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        agent_id = created.json()["id"]
+        first_session = client.post(
+            f"/v1/agents/{agent_id}/sessions",
+            headers=_auth_headers(managed_key),
+        ).json()
+        second_session = client.post(
+            f"/v1/agents/{agent_id}/sessions",
+            headers=_auth_headers(managed_key),
+        ).json()
+
+        for prompt in ("Summarize this ticket.", "Draft the response."):
+            sent = client.post(
+                f"/v1/sessions/{first_session['id']}/events",
+                headers=_auth_headers(managed_key),
+                json={
+                    "events": [
+                        {
+                            "type": "user.message",
+                            "content": [{"type": "text", "text": prompt}],
+                        }
+                    ]
+                },
+            )
+            assert sent.status_code == 202
+
+        response = client.get(
+            f"/v1/organizations/{organization_id}/agents/{agent_id}/sessions",
+            headers=_auth_headers(user_token),
+        )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["agent"]["id"] == agent_id
+    counts_by_session_id = {
+        session["id"]: session["message_count"] for session in payload["sessions"]
+    }
+    assert counts_by_session_id == {
+        first_session["id"]: 2,
+        second_session["id"]: 0,
+    }
+
+
 def _auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 

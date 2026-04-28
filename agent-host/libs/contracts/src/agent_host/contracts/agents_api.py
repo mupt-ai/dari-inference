@@ -59,3 +59,17 @@ class AgentsResponseBody(BaseModel):
     """List of agents owned by the caller's organization."""
 
     agents: list[AgentResponseBody]
+
+
+class AgentSessionSummaryResponseBody(BaseModel):
+    """Session summary for an agent dashboard."""
+
+    id: str
+    message_count: int
+
+
+class AgentSessionsResponseBody(BaseModel):
+    """Sessions belonging to one agent."""
+
+    agent: AgentResponseBody
+    sessions: list[AgentSessionSummaryResponseBody]
