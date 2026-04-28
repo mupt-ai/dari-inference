@@ -11,7 +11,7 @@ function buildManagedResourceLoader(module: any, environment: Record<string, any
 		getExtensions: () => ({ extensions: [], errors: [], runtime: module.createExtensionRuntime() }),
 		getSkills: () => ({ skills, diagnostics: [] }),
 		getPrompts: () => ({ prompts: [], diagnostics: [] }),
-		getThemes: () => ({ themes, diagnostics: [] }),
+		getThemes: () => ({ themes: [], diagnostics: [] }),
 		getAgentsFiles: () => ({ agentsFiles: environment.agentsFiles ?? [] }),
 		getSystemPrompt: () => environment.systemPrompt,
 		getAppendSystemPrompt: () => environment.appendSystemPrompt ?? [],

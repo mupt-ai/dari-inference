@@ -1,13 +1,4 @@
 import { getModel } from "@mariozechner/pi-ai";
-import {
-	createBashToolDefinition,
-	createEditToolDefinition,
-	createFindToolDefinition,
-	createGrepToolDefinition,
-	createLsToolDefinition,
-	createReadToolDefinition,
-	createWriteToolDefinition,
-} from "@mupt-ai/pi-coding-agent";
 
 import { buildManagedRuntimeConfigPayload } from "./managed_config.ts";
 import type { InitializeRequest } from "../schemas.ts";
@@ -126,16 +117,16 @@ ${guidelines.map((g) => `- ${g}`).join("\n")}`;
 }
 
 function getBuiltinToolSnippet(name: string): string | undefined {
-	const definitions: Record<string, { promptSnippet?: string }> = {
-		read: createReadToolDefinition(AGENT_HOST_MANAGED_CWD),
-		bash: createBashToolDefinition(AGENT_HOST_MANAGED_CWD),
-		edit: createEditToolDefinition(AGENT_HOST_MANAGED_CWD),
-		write: createWriteToolDefinition(AGENT_HOST_MANAGED_CWD),
-		grep: createGrepToolDefinition(AGENT_HOST_MANAGED_CWD),
-		find: createFindToolDefinition(AGENT_HOST_MANAGED_CWD),
-		ls: createLsToolDefinition(AGENT_HOST_MANAGED_CWD),
+	const snippets: Record<string, string> = {
+		read: "Read file contents",
+		bash: "Execute shell commands",
+		edit: "Edit files using exact text replacement",
+		write: "Create or overwrite files",
+		grep: "Search file contents",
+		find: "Find files by name or path",
+		ls: "List directory contents",
 	};
-	return definitions[name]?.promptSnippet;
+	return snippets[name];
 }
 
 function buildToolAwareGuidelines(tools: string[]): string[] {

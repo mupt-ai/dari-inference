@@ -29,7 +29,7 @@ async function seedSnapshot(store: SnapshotStore, sessionId: string) {
 }
 
 function makePiStub(result: unknown) {
-	return { stepWorkflowState: async () => result };
+	return { stepSessionWorkflowState: async () => result };
 }
 
 function makeRequest(sessionId: string, ref: PiWorkflowSnapshotRef) {

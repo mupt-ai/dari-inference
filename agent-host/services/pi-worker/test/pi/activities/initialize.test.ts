@@ -4,7 +4,7 @@ import test from "node:test";
 import type { Settings } from "../../../src/settings.ts";
 import { buildSnapshotStore } from "../../../src/snapshot_store.ts";
 
-import { initializeWorkflowState } from "../../../src/pi/activities/initialize.ts";
+import { initializeWorkflowStateWithPi } from "../../../src/pi/activities/initialize.ts";
 
 function buildSettings(): Settings {
 	return {
@@ -16,10 +16,23 @@ function buildSettings(): Settings {
 	};
 }
 
+const piStub = {
+	buildWorkflowEnvironmentSnapshot: (input: unknown) => structuredClone(input),
+	emptySessionLogSnapshot: ({ cwd, sessionId }: { cwd: string; sessionId: string }) => ({
+		header: { cwd, sessionId },
+		entries: [],
+	}),
+	initializeWorkflowState: async () => ({ phase: "initialized" }),
+};
+
+function initializeForTest(rawRequest: unknown, snapshotStore: ReturnType<typeof buildSnapshotStore>) {
+	return initializeWorkflowStateWithPi(rawRequest, snapshotStore, piStub);
+}
+
 test("pi_initialize_workflow_state applies llm manifest config to the captured model", async () => {
 	const snapshotStore = buildSnapshotStore(buildSettings());
 
-	const initialized = await initializeWorkflowState(
+	const initialized = await initializeForTest(
 		{
 			session_id: "sess_123",
 			message_id: "msg_123",
@@ -47,7 +60,7 @@ test("pi_initialize_workflow_state applies llm manifest config to the captured m
 test("pi_initialize_workflow_state defaults unknown OpenAI-compatible model ids to text-only input", async () => {
 	const snapshotStore = buildSnapshotStore(buildSettings());
 
-	const initialized = await initializeWorkflowState(
+	const initialized = await initializeForTest(
 		{
 			session_id: "sess_vision",
 			message_id: "msg_vision",
@@ -71,7 +84,7 @@ test("pi_initialize_workflow_state defaults unknown OpenAI-compatible model ids 
 
 test("pi_initialize_workflow_state injects managed skills into the captured environment", async () => {
 	const snapshotStore = buildSnapshotStore(buildSettings());
-	const initialized = await initializeWorkflowState(
+	const initialized = await initializeForTest(
 		{
 			session_id: "sess_skill_test",
 			message_id: "msg_skill_test",
@@ -102,20 +115,13 @@ test("pi_initialize_workflow_state injects managed skills into the captured envi
 		location: ".dari/agent-resources/source-bundle/skills/review/SKILL.md",
 		baseDir: ".dari/agent-resources/source-bundle/skills/review",
 		content: "Use checklist.md before you summarize.",
-		sourceInfo: {
-			path: ".dari/agent-resources/source-bundle/skills/review/SKILL.md",
-			source: "in-memory",
-			scope: "temporary",
-			origin: "top-level",
-			baseDir: ".dari/agent-resources/source-bundle/skills/review",
-		},
 		disableModelInvocation: false,
 	});
 });
 
 test("pi_initialize_workflow_state preserves disable-model-invocation on managed skills", async () => {
 	const snapshotStore = buildSnapshotStore(buildSettings());
-	const initialized = await initializeWorkflowState(
+	const initialized = await initializeForTest(
 		{
 			session_id: "sess_skill_disable_model_test",
 			message_id: "msg_skill_disable_model_test",
@@ -146,7 +152,7 @@ test("pi_initialize_workflow_state preserves disable-model-invocation on managed
 
 test("pi_initialize_workflow_state tolerates null disable-model-invocation on managed skills", async () => {
 	const snapshotStore = buildSnapshotStore(buildSettings());
-	const initialized = await initializeWorkflowState(
+	const initialized = await initializeForTest(
 		{
 			session_id: "sess_skill_null_disable_model_test",
 			message_id: "msg_skill_null_disable_model_test",

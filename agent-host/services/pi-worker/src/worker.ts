@@ -1,11 +1,15 @@
 import { createServer } from "node:http";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 
 import { NativeConnection, Worker } from "@temporalio/worker";
 
 import { buildPiActivities } from "./pi/index.ts";
 import { initSentry, Sentry } from "./sentry.ts";
 import { loadSettings, type Settings } from "./settings.ts";
+
+const require = createRequire(import.meta.url);
+const WORKFLOWS_PATH = require.resolve("./pi/workflows/index.ts");
 
 interface WorkerRunnerDeps {
 	connect(options: {
@@ -47,7 +51,7 @@ export async function runWorker(
 		namespace: settings.temporalNamespace,
 		taskQueue: settings.piKernelTemporalTaskQueue,
 		activities: buildPiActivities(settings),
-		workflowsPath: fileURLToPath(new URL("./pi/workflows/index.ts", import.meta.url)),
+		workflowsPath: WORKFLOWS_PATH,
 		identity: `dari-pi-kernel-worker-${process.pid}`,
 	});
 	await worker.run();
