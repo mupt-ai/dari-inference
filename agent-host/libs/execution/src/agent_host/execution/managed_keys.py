@@ -33,6 +33,13 @@ class ManagedKeyConfig:
     openrouter_api_key: str | None = None
     e2b_api_key: str | None = None
 
+    def __post_init__(self) -> None:
+        """Normalize empty settings values so they do not count as configured keys."""
+        object.__setattr__(
+            self, "openrouter_api_key", _strip_or_none(self.openrouter_api_key)
+        )
+        object.__setattr__(self, "e2b_api_key", _strip_or_none(self.e2b_api_key))
+
     @classmethod
     def from_env(cls) -> ManagedKeyConfig:
         """Read managed keys from the canonical env vars."""

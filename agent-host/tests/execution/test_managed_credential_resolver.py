@@ -98,6 +98,20 @@ async def test_resolve_one_raises_when_managed_slot_not_configured() -> None:
 
 
 @pytest.mark.anyio
+async def test_empty_managed_keys_are_treated_as_not_configured() -> None:
+    config = ManagedKeyConfig(openrouter_api_key="  ", e2b_api_key="")
+    assert config.managed_key_for("OPENROUTER_API_KEY") is None
+    assert config.managed_key_for("E2B_API_KEY") is None
+
+    resolver = ManagedCredentialResolver(
+        _FakeOrganizationResolver({}),
+        config,
+    )
+    with pytest.raises(OrganizationCredentialNotFoundError):
+        await resolver.resolve_one("org_1", "OPENROUTER_API_KEY")
+
+
+@pytest.mark.anyio
 async def test_resolve_many_mixes_user_and_managed_slots() -> None:
     resolver = ManagedCredentialResolver(
         _FakeOrganizationResolver({"E2B_API_KEY": "user-e2b"}),

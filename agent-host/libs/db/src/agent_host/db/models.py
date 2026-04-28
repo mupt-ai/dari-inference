@@ -1156,11 +1156,6 @@ COST_EVENT_KIND_VALUES = (
     COST_EVENT_KIND_OPENROUTER_LLM_CALL,
     COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
 )
-COST_EVENT_KIND_SQL = ", ".join(f"'{kind}'" for kind in COST_EVENT_KIND_VALUES)
-COST_EVENT_PROVIDER_VALUES = ("openrouter", "e2b")
-COST_EVENT_PROVIDER_SQL = ", ".join(
-    f"'{provider}'" for provider in COST_EVENT_PROVIDER_VALUES
-)
 COST_DECIMAL = Numeric(20, 10)
 
 
@@ -1169,14 +1164,6 @@ class CostEvent(Base):
 
     __tablename__ = "cost_events"
     __table_args__ = (
-        CheckConstraint(
-            f"event_kind IN ({COST_EVENT_KIND_SQL})",
-            name="ck_cost_events_event_kind_valid",
-        ),
-        CheckConstraint(
-            f"provider IN ({COST_EVENT_PROVIDER_SQL})",
-            name="ck_cost_events_provider_valid",
-        ),
         Index(
             "ix_cost_events_organization_id_created_at",
             "organization_id",

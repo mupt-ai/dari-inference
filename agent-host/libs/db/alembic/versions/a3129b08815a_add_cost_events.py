@@ -59,13 +59,6 @@ def upgrade() -> None:
             postgresql.JSONB(astext_type=sa.Text()).with_variant(sa.JSON(), "sqlite"),
             nullable=True,
         ),
-        sa.CheckConstraint(
-            "event_kind IN ('openrouter_llm_call', 'e2b_sandbox_runtime')",
-            name="ck_cost_events_event_kind_valid",
-        ),
-        sa.CheckConstraint(
-            "provider IN ('openrouter', 'e2b')", name="ck_cost_events_provider_valid"
-        ),
         sa.ForeignKeyConstraint(
             ["agent_id"],
             ["agents.id"],
