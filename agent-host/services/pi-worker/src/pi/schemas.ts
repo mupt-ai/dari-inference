@@ -33,7 +33,10 @@ export type ManagedSkill = z.infer<typeof ManagedSkillSchema>;
 export const LlmConfigSchema = z.object({
 	model: z.string().min(1),
 	base_url: z.string().min(1),
-	api_key_secret: z.string().min(1),
+	// The Python session worker resolves LLM credentials before provider calls and
+	// intentionally strips host-only credential references from PI workflow input.
+	// Accept the legacy field when present, but do not require it for kernel boot.
+	api_key_secret: z.string().min(1).optional(),
 });
 export type LlmConfig = z.infer<typeof LlmConfigSchema>;
 
