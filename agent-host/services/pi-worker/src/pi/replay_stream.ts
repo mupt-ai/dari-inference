@@ -1,3 +1,7 @@
+function cloneJson<T>(value: T): T {
+	return value == null ? value : JSON.parse(JSON.stringify(value));
+}
+
 function normalizeUsage(usage: Record<string, any> | undefined) {
 	return {
 		inputTokens: usage?.inputTokens ?? usage?.input_tokens ?? 0,
@@ -8,11 +12,11 @@ function normalizeUsage(usage: Record<string, any> | undefined) {
 
 function normalizeAssistantEvent(event: Record<string, any>, message: Record<string, any>) {
 	if (event.type === "start") {
-		return { type: "start", partial: structuredClone(message) };
+		return { type: "start", partial: cloneJson(message) };
 	}
 	if (event.type === "text_start") {
 		message.content[event.contentIndex] = { type: "text", text: "" };
-		return { type: "text_start", contentIndex: event.contentIndex, partial: structuredClone(message) };
+		return { type: "text_start", contentIndex: event.contentIndex, partial: cloneJson(message) };
 	}
 	if (event.type === "text_delta") {
 		const block = message.content[event.contentIndex] ?? { type: "text", text: "" };
@@ -22,7 +26,7 @@ function normalizeAssistantEvent(event: Record<string, any>, message: Record<str
 			type: "text_delta",
 			contentIndex: event.contentIndex,
 			delta: event.delta ?? "",
-			partial: structuredClone(message),
+			partial: cloneJson(message),
 		};
 	}
 	if (event.type === "text_end") {
@@ -31,12 +35,12 @@ function normalizeAssistantEvent(event: Record<string, any>, message: Record<str
 			type: "text_end",
 			contentIndex: event.contentIndex,
 			content: block.text ?? "",
-			partial: structuredClone(message),
+			partial: cloneJson(message),
 		};
 	}
 	if (event.type === "thinking_start") {
 		message.content[event.contentIndex] = { type: "thinking", thinking: "" };
-		return { type: "thinking_start", contentIndex: event.contentIndex, partial: structuredClone(message) };
+		return { type: "thinking_start", contentIndex: event.contentIndex, partial: cloneJson(message) };
 	}
 	if (event.type === "thinking_delta") {
 		const block = message.content[event.contentIndex] ?? { type: "thinking", thinking: "" };
@@ -46,7 +50,7 @@ function normalizeAssistantEvent(event: Record<string, any>, message: Record<str
 			type: "thinking_delta",
 			contentIndex: event.contentIndex,
 			delta: event.delta ?? "",
-			partial: structuredClone(message),
+			partial: cloneJson(message),
 		};
 	}
 	if (event.type === "thinking_end") {
@@ -55,7 +59,7 @@ function normalizeAssistantEvent(event: Record<string, any>, message: Record<str
 			type: "thinking_end",
 			contentIndex: event.contentIndex,
 			content: block.thinking ?? "",
-			partial: structuredClone(message),
+			partial: cloneJson(message),
 		};
 	}
 	if (event.type === "toolcall_start") {
@@ -66,7 +70,7 @@ function normalizeAssistantEvent(event: Record<string, any>, message: Record<str
 			arguments: {},
 			partialJson: "",
 		};
-		return { type: "toolcall_start", contentIndex: event.contentIndex, partial: structuredClone(message) };
+		return { type: "toolcall_start", contentIndex: event.contentIndex, partial: cloneJson(message) };
 	}
 	if (event.type === "toolcall_delta") {
 		const block = message.content[event.contentIndex];
@@ -75,7 +79,7 @@ function normalizeAssistantEvent(event: Record<string, any>, message: Record<str
 			type: "toolcall_delta",
 			contentIndex: event.contentIndex,
 			delta: event.delta ?? "",
-			partial: structuredClone(message),
+			partial: cloneJson(message),
 		};
 	}
 	if (event.type === "toolcall_end") {
@@ -92,21 +96,21 @@ function normalizeAssistantEvent(event: Record<string, any>, message: Record<str
 			type: "toolcall_end",
 			contentIndex: event.contentIndex,
 			toolCall: block,
-			partial: structuredClone(message),
+			partial: cloneJson(message),
 		};
 	}
 	if (event.type === "error") {
 		message.stopReason = event.reason ?? "error";
 		message.errorMessage = event.errorMessage ?? "Provider call failed.";
 		message.usage = normalizeUsage(event.usage);
-		return { type: "error", reason: message.stopReason, error: structuredClone(message) };
+		return { type: "error", reason: message.stopReason, error: cloneJson(message) };
 	}
 	if (event.type === "done") {
 		message.stopReason = event.reason ?? "stop";
 		message.usage = normalizeUsage(event.usage);
-		return { type: "done", reason: message.stopReason, message: structuredClone(message) };
+		return { type: "done", reason: message.stopReason, message: cloneJson(message) };
 	}
-	return { ...event, partial: structuredClone(message) };
+	return { ...event, partial: cloneJson(message) };
 }
 
 export function buildReplayStream(events: Record<string, any>[]) {
