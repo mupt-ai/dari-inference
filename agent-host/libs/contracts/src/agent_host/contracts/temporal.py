@@ -286,20 +286,6 @@ class PiProviderCallRequest:
 
 
 @dataclass(frozen=True, slots=True)
-class PiNormalizedAssistantEvent:
-    """One normalized assistant event to feed back into PI completion."""
-
-    event_json: dict
-
-
-@dataclass(frozen=True, slots=True)
-class PiCompactionResult:
-    """Opaque result returned by the external compaction activity."""
-
-    result_json: dict | list | str | int | float | bool | None
-
-
-@dataclass(frozen=True, slots=True)
 class PiProviderCallResult:
     """Unified result returned by host-side provider execution."""
 

@@ -50,7 +50,7 @@ from .managed_keys import (
     ResolvedCredential,
 )
 from .llm import OpenRouterCostBreakdown, extract_openrouter_cost
-from .pi import PiOpenAIResponsesExecutor, PiToolSandboxExecutor
+from .pi import PiToolSandboxExecutor
 from .runtime import (
     DEFAULT_MANAGED_BUILTIN_TOOLS,
     GoogleKmsCredentialCipher,
@@ -131,7 +131,6 @@ __all__ = [
     "OpenRouterCostBreakdown",
     "PiToolSandboxExecutor",
     "PreparedRuntimeDescriptor",
-    "PiOpenAIResponsesExecutor",
     "OrganizationCredentialResolver",
     "ResolvedCredential",
     "ResolvedSandboxCredentials",

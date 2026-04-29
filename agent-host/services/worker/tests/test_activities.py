@@ -49,7 +49,7 @@ from agent_host.domain import (
     StorageProvider,
 )
 from agent_host.execution import InMemoryObjectStore, SessionSandboxAcquireResult
-from app.activities import SessionWorkflowActivities, _normalize_usage
+from app.activities import SessionWorkflowActivities
 
 
 class FakePiToolSandboxExecutor:
@@ -815,23 +815,6 @@ async def test_persist_pi_kernel_progress_activity_updates_runtime_state(
     assert [(event.event_type, event.data) for event in events] == [
         ("message.output.delta", {"text": "hi"})
     ]
-
-
-def test_normalize_usage_accepts_pi_normalized_usage_shape() -> None:
-    assert _normalize_usage(
-        {
-            "input": 5,
-            "output": 7,
-            "cacheRead": 2,
-            "cacheWrite": 3,
-            "totalTokens": 17,
-        }
-    ) == {
-        "inputTokens": 10,
-        "outputTokens": 7,
-        "totalTokens": 17,
-        "cachedInputTokens": 2,
-    }
 
 
 @pytest.mark.asyncio
