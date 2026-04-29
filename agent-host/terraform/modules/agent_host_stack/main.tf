@@ -820,11 +820,6 @@ resource "google_cloud_run_v2_worker_pool" "pi_worker" {
       }
 
       env {
-        name  = "PI_PROVIDER_OBJECT_STORE_BACKEND"
-        value = "gcs"
-      }
-
-      env {
         name = "DARI_MANAGED_OPENROUTER_API_KEY"
 
         value_source {
