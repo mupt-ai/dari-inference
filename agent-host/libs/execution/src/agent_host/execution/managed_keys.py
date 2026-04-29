@@ -85,6 +85,30 @@ class ManagedCredentialResolver:
         self._organization_resolver = organization_resolver
         self._managed_keys = managed_keys
 
+    def managed_key_for(self, name: str) -> str | None:
+        """Return a configured managed key for one well-known slot, if any."""
+        return self._managed_keys.managed_key_for(name)
+
+    async def resolve_explicit_one(
+        self,
+        organization_id: str,
+        name: str,
+        *,
+        touch_last_used: bool = True,
+    ) -> ResolvedCredential:
+        """Resolve an explicitly declared BYOK credential without fallback."""
+        normalized = normalize_environment_variable_name(name)
+        stored = await self._organization_resolver.resolve_one(
+            organization_id,
+            normalized,
+            touch_last_used=touch_last_used,
+        )
+        return ResolvedCredential(
+            name=stored.name,
+            value=stored.value,
+            managed=False,
+        )
+
     async def resolve_one(
         self,
         organization_id: str,
@@ -95,7 +119,7 @@ class ManagedCredentialResolver:
         """Resolve one credential with managed fallback."""
         normalized = normalize_environment_variable_name(name)
         try:
-            stored = await self._organization_resolver.resolve_one(
+            return await self.resolve_explicit_one(
                 organization_id,
                 normalized,
                 touch_last_used=touch_last_used,
@@ -109,11 +133,30 @@ class ManagedCredentialResolver:
                 value=managed_value,
                 managed=True,
             )
-        return ResolvedCredential(
-            name=stored.name,
-            value=stored.value,
-            managed=False,
+
+    async def resolve_explicit_many(
+        self,
+        organization_id: str,
+        names: Sequence[str],
+        *,
+        touch_last_used: bool = True,
+    ) -> dict[str, ResolvedCredential]:
+        """Resolve explicitly declared BYOK credentials without fallback."""
+        normalized_names = [normalize_environment_variable_name(name) for name in names]
+        unique_names = list(dict.fromkeys(normalized_names))
+        resolved = await self._organization_resolver.resolve_many(
+            organization_id,
+            unique_names,
+            touch_last_used=touch_last_used,
         )
+        return {
+            name: ResolvedCredential(
+                name=resolved[name].name,
+                value=resolved[name].value,
+                managed=False,
+            )
+            for name in unique_names
+        }
 
     async def resolve_many(
         self,

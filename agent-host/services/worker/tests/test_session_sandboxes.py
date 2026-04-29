@@ -77,6 +77,7 @@ def _build_version(*, execution_mode: str) -> Version:
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
             "custom_tools": [
                 {
@@ -119,6 +120,7 @@ async def _write_source_bundle(
                     "name": "support-agent",
                     "harness": "pi",
                     "instructions": {"system": "prompts/system.md"},
+                    "llm": {"model": "openai/gpt-5.5"},
                     "sandbox": {
                         "provider": "e2b",
                         "provider_api_key_secret": "E2B_API_KEY",

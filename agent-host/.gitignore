@@ -14,6 +14,7 @@ override.tf.json
 .mcp.json
 .env
 node_modules/
+node_modules
 .venv/
 .pytest_cache/
 __pycache__/

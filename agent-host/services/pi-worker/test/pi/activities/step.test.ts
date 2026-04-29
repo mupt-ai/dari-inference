@@ -10,7 +10,7 @@ import {
 
 async function seedSnapshot(store: SnapshotStore, sessionId: string) {
 	return store.writeSnapshot(sessionId, {
-		environment: { model: { id: "gpt-5.4" } },
+		environment: { model: { id: "gpt-5.5" } },
 		sessionLog: { entries: [] },
 		workflowState: { status: "ready" },
 		schemaVersion: 1,
@@ -134,7 +134,7 @@ test("stepWorkflowState surfaces provider metadata on failed terminal result", a
 				role: "assistant",
 				api: "openai-responses",
 				provider: "openai",
-				model: "gpt-5.4",
+				model: "gpt-5.5",
 				stopReason: "error",
 				errorMessage:
 					"OpenAI Responses request failed with 402: This request requires more credits.",
@@ -151,7 +151,7 @@ test("stepWorkflowState surfaces provider metadata on failed terminal result", a
 				"OpenAI Responses request failed with 402: This request requires more credits.",
 			provider: "openai",
 			api: "openai-responses",
-			model: "gpt-5.4",
+			model: "gpt-5.5",
 			stop_reason: "error",
 			status_code: 402,
 		},
@@ -266,11 +266,11 @@ test("stepWorkflowState maps native provider and prepared compaction requests", 
 		nextAction: "call_provider",
 		providerRequest: {
 			model: {
-				id: "gpt-5.4",
+				id: "gpt-5.5",
 				api: "openai-responses",
 				baseUrl: "https://openrouter.ai/api/v1",
 				reasoning: true,
-				name: "GPT-5.4",
+				name: "GPT-5.5",
 				provider: "openai",
 				cost: { input: 1, output: 2 },
 			},
@@ -278,7 +278,7 @@ test("stepWorkflowState maps native provider and prepared compaction requests", 
 			options: { temperature: 0.5 },
 		},
 		preparedCompactionRequest: {
-			model: { id: "gpt-5.4", name: "GPT-5.4" },
+			model: { id: "gpt-5.5", name: "GPT-5.5" },
 			context: { messages: [] },
 			options: { max_tokens: 1024 },
 		},
@@ -288,8 +288,8 @@ test("stepWorkflowState maps native provider and prepared compaction requests", 
 
 	assert.deepEqual(result.prepared_provider_request, {
 		model_json: {
-			id: "gpt-5.4",
-			name: "GPT-5.4",
+			id: "gpt-5.5",
+			name: "GPT-5.5",
 			provider: "openai",
 			api: "openai-responses",
 			baseUrl: "https://openrouter.ai/api/v1",
@@ -300,7 +300,7 @@ test("stepWorkflowState maps native provider and prepared compaction requests", 
 		options_json: { temperature: 0.5 },
 	});
 	assert.deepEqual(result.prepared_compaction_request, {
-		model_json: { id: "gpt-5.4", name: "GPT-5.4" },
+		model_json: { id: "gpt-5.5", name: "GPT-5.5" },
 		context_json: { messages: [] },
 		options_json: { max_tokens: 1024 },
 	});
@@ -319,7 +319,7 @@ test("stepWorkflowState writes a new snapshot and preserves environment", async 
 
 	assert.notEqual(result.state.snapshot_ref.object_key, ref.object_key);
 	const written = await store.readSnapshot(result.state.snapshot_ref);
-	assert.deepEqual(written.environment, { model: { id: "gpt-5.4" } });
+	assert.deepEqual(written.environment, { model: { id: "gpt-5.5" } });
 	assert.deepEqual(written.workflowState, { status: "awaiting_tool" });
 	assert.deepEqual(written.sessionLog, { entries: ["stepped"] });
 });

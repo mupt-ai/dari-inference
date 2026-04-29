@@ -22,7 +22,7 @@ def test_pi_loop_prepared_turn_prunes_host_only_runtime_metadata() -> None:
         version_id="ver_123",
         message_parts=[{"type": "text", "text": "hello"}],
         llm_config_json={
-            "model": "anthropic/claude-sonnet-4.6",
+            "model": "openai/gpt-5.5",
             "base_url": "https://openrouter.ai/api/v1",
             "api_key_secret": "OPENROUTER_API_KEY",
         },
@@ -44,7 +44,7 @@ def test_pi_loop_prepared_turn_prunes_host_only_runtime_metadata() -> None:
     pi_loop_prepared = prepared.as_pi_loop_prepared_turn()
 
     assert pi_loop_prepared.llm_config_json == {
-        "model": "anthropic/claude-sonnet-4.6",
+        "model": "openai/gpt-5.5",
         "base_url": "https://openrouter.ai/api/v1",
     }
     assert pi_loop_prepared.version_runtime_metadata_json == {

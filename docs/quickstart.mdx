@@ -20,18 +20,12 @@ dari auth login
 
 Opens a browser and caches an API key locally.
 
-## 3. Save your provider keys
+## 3. Add provider keys only if you bring your own
 
-Agent Host runs sandboxes on E2B and routes LLM calls through OpenRouter. Store both as named credentials — `dari credentials add` prompts for the value so secrets never hit your shell history:
-
-```bash
-dari credentials add E2B_API_KEY          # paste key from e2b.dev
-dari credentials add OPENROUTER_API_KEY   # paste key from openrouter.ai/keys
-```
-
-Prefer piping? Use `--value-stdin`:
+Dari can run the default E2B sandbox and OpenRouter model calls with managed keys. Store credentials only when your manifest explicitly references them with `llm.api_key_secret`, `sandbox.provider_api_key_secret`, or `sandbox.secrets`.
 
 ```bash
+dari credentials add OPENROUTER_API_KEY   # prompts without putting secrets in shell history
 echo "$MY_KEY" | dari credentials add OPENROUTER_API_KEY --value-stdin
 ```
 
@@ -48,15 +42,12 @@ instructions:
 
 sandbox:
   provider: e2b
-  provider_api_key_secret: E2B_API_KEY
 
 llm:
-  model: anthropic/claude-sonnet-4.6
-  base_url: https://openrouter.ai/api/v1
-  api_key_secret: OPENROUTER_API_KEY
+  model: openai/gpt-5.5
 ```
 
-The `*_secret` fields reference the credential names you just stored. See the [Manifest Reference](/manifest) for tools, skills, and custom runtimes.
+Omitted provider key fields use managed defaults. Add `llm.api_key_secret` for BYOK OpenRouter, add both `llm.base_url` and `llm.api_key_secret` for a custom OpenAI-compatible provider, or add `sandbox.provider_api_key_secret` for BYOK E2B. See the [Manifest Reference](/manifest) for tools, skills, and custom runtimes.
 
 ## 5. Deploy
 

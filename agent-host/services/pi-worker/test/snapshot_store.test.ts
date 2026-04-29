@@ -38,7 +38,7 @@ test("buildSnapshotObjectKey normalizes workflow snapshot paths", () => {
 test("memory snapshot store round-trips workflow snapshots", async () => {
 	const store = buildInMemorySnapshotStore();
 	const bundle: PiWorkflowSnapshotBundle = {
-		environment: { model: { id: "gpt-5.4" } },
+		environment: { model: { id: "gpt-5.5" } },
 		sessionLog: { entries: [] },
 		workflowState: { status: "ready" },
 		schemaVersion: 1,
@@ -59,13 +59,13 @@ test("memory snapshot store round-trips workflow snapshots", async () => {
 test("memory snapshot store keeps prior refs readable after later writes", async () => {
 	const store = buildInMemorySnapshotStore();
 	const firstBundle: PiWorkflowSnapshotBundle = {
-		environment: { model: { id: "gpt-5.4" } },
+		environment: { model: { id: "gpt-5.5" } },
 		sessionLog: { entries: ["first"] },
 		workflowState: { status: "ready" },
 		schemaVersion: 1,
 	};
 	const secondBundle: PiWorkflowSnapshotBundle = {
-		environment: { model: { id: "gpt-5.4" } },
+		environment: { model: { id: "gpt-5.5" } },
 		sessionLog: { entries: ["second"] },
 		workflowState: { status: "awaiting_tool" },
 		schemaVersion: 1,
@@ -86,7 +86,7 @@ test("filesystem snapshot store round-trips workflow snapshots", async () => {
 		piWorkflowSnapshotFilesystemRoot: root,
 	});
 	const bundle: PiWorkflowSnapshotBundle = {
-		environment: { model: { id: "gpt-5.4" } },
+		environment: { model: { id: "gpt-5.5" } },
 		sessionLog: { entries: ["persisted"] },
 		workflowState: { status: "ready" },
 		schemaVersion: 1,

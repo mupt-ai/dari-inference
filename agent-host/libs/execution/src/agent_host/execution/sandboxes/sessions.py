@@ -34,7 +34,7 @@ from agent_host.domain import (
 )
 
 from ..cost_tracking import CostAttribution, CostTracker
-from ..managed_keys import ManagedCredentialResolver
+from ..managed_keys import MANAGED_E2B_CREDENTIAL_NAME, ManagedCredentialResolver
 from ..source_bundle_paths import build_managed_source_bundle_root
 from ..organization_credentials import OrganizationCredentialResolver
 from ..runtime.prepared import extract_manifest_sandbox_prepared_runtime_metadata
@@ -766,20 +766,41 @@ class SessionSandboxManager:
         organization_id: str,
     ) -> ResolvedSandboxCredentials:
         manifest = AgentManifest.from_stored_object(manifest_json)
-        if manifest.sandbox is None:
+        sandbox_provider = (
+            ExecutionBackendProvider.E2B
+            if manifest.sandbox is None
+            else manifest.sandbox.provider
+        )
+        if sandbox_provider is not ExecutionBackendProvider.E2B:
             raise RuntimeError(
-                "Managed Pi runtime requires manifest.sandbox to be present."
+                f"Manifest sandbox provider {sandbox_provider.value!r} is not supported yet."
             )
-        if manifest.sandbox.provider is not ExecutionBackendProvider.E2B:
-            raise RuntimeError(
-                f"Manifest sandbox provider {manifest.sandbox.provider.value!r} is not supported yet."
+        credential_name = (
+            None
+            if manifest.sandbox is None
+            else manifest.sandbox.provider_api_key_secret
+        )
+        if credential_name is None:
+            api_key = _managed_key_for(
+                self._credential_resolver, MANAGED_E2B_CREDENTIAL_NAME
             )
-        credential = await self._credential_resolver.resolve_one(
+            if api_key is None:
+                raise RuntimeError(
+                    "manifest.sandbox.provider_api_key_secret is omitted, but managed E2B credentials are not configured."
+                )
+            return ResolvedSandboxCredentials(
+                provider=sandbox_provider,
+                api_key=api_key,
+                managed=True,
+            )
+        credential = await _resolve_explicit_one(
+            self._credential_resolver,
             organization_id,
-            manifest.sandbox.provider_api_key_secret,
+            credential_name,
+            touch_last_used=True,
         )
         return ResolvedSandboxCredentials(
-            provider=manifest.sandbox.provider,
+            provider=sandbox_provider,
             api_key=credential.value,
             managed=credential.managed,
         )
@@ -1166,6 +1187,34 @@ def _require_relative_workspace_path(value: object) -> PurePosixPath:
             "Prepared session attachment workspace_path must stay within the workspace."
         )
     return path
+
+
+async def _resolve_explicit_one(
+    resolver: ManagedCredentialResolver,
+    organization_id: str,
+    name: str,
+    *,
+    touch_last_used: bool,
+):
+    resolve_explicit_one = getattr(resolver, "resolve_explicit_one", None)
+    if callable(resolve_explicit_one):
+        return await resolve_explicit_one(
+            organization_id, name, touch_last_used=touch_last_used
+        )
+    credential = await resolver.resolve_one(
+        organization_id, name, touch_last_used=touch_last_used
+    )
+    if getattr(credential, "managed", False):
+        raise RuntimeError(f"Missing explicit sandbox credential {name!r}.")
+    return credential
+
+
+def _managed_key_for(resolver: ManagedCredentialResolver, name: str) -> str | None:
+    managed_key_for = getattr(resolver, "managed_key_for", None)
+    value = managed_key_for(name) if callable(managed_key_for) else None
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return value.strip()
 
 
 def _load_manifest_prepared_runtime_descriptor(

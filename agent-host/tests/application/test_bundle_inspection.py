@@ -15,6 +15,7 @@ def _default_manifest() -> dict[str, Any]:
         "name": "support-agent",
         "harness": "pi",
         "instructions": {"system": "prompts/system.md"},
+        "llm": {"model": "openai/gpt-5.5"},
         "sandbox": {
             "provider": "e2b",
             "provider_api_key_secret": "E2B_API_KEY",
