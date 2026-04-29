@@ -363,33 +363,34 @@ def _build_session_transcript(
     events: list[SessionEventResponseBody],
 ) -> list[SessionTranscriptTurnBody]:
     transcript: list[SessionTranscriptTurnBody] = []
+    turns_by_message_id: dict[str, SessionTranscriptTurnBody] = {}
     pending_tool_results: dict[str, dict[str, Any]] = {}
 
     for event in events:
         if event.type == "user.message":
             content = event.data.get("content")
-            transcript.append(
-                SessionTranscriptTurnBody(
-                    id=event.id,
-                    message_id=event.message_id or event.id,
-                    user_created_at=event.created_at,
-                    user_content=content if isinstance(content, list) else [],
-                )
+            turn = SessionTranscriptTurnBody(
+                id=event.id,
+                message_id=event.message_id or event.id,
+                user_created_at=event.created_at,
+                user_content=content if isinstance(content, list) else [],
             )
+            transcript.append(turn)
+            turns_by_message_id[turn.message_id] = turn
             continue
 
         if event.message_id is None:
             continue
 
+        turn = _turn_for_event(transcript, turns_by_message_id, event)
+
         if event.type == "message.status":
-            turn = _latest_turn(transcript, event)
             status = _string_value(event.data.get("status"))
             if status in {"queued", "running", "completed", "failed"}:
                 turn.assistant_status = status
             continue
 
         if event.type == "assistant.message.end":
-            turn = _latest_turn(transcript, event)
             message = _record(event.data.get("message"))
             content = message.get("content") if message else None
             error_message = (
@@ -410,7 +411,6 @@ def _build_session_transcript(
             continue
 
         if event.type == "tool.execution.end":
-            turn = _latest_turn(transcript, event)
             result_part = _tool_result_part(event)
             tool_call_id = _string_value(result_part.get("tool_call_id"))
             if not _attach_tool_result(turn, result_part):
@@ -424,7 +424,6 @@ def _build_session_transcript(
             continue
 
         if event.type == "message.failed":
-            turn = _latest_turn(transcript, event)
             turn.assistant_status = "failed"
             turn.assistant_created_at = event.created_at
             error = _record(event.data.get("error"))
@@ -435,19 +434,28 @@ def _build_session_transcript(
     return transcript
 
 
-def _latest_turn(
+def _turn_for_event(
     transcript: list[SessionTranscriptTurnBody],
+    turns_by_message_id: dict[str, SessionTranscriptTurnBody],
     event: SessionEventResponseBody,
 ) -> SessionTranscriptTurnBody:
-    if transcript:
-        return transcript[-1]
+    # Match by message_id so a queued follow-up user.message can't capture
+    # the previous turn's tail events. Synthesize a turn only if we see
+    # assistant events for a message_id with no preceding user.message.
+    message_id = event.message_id
+    if message_id is not None:
+        existing = turns_by_message_id.get(message_id)
+        if existing is not None:
+            return existing
     created = SessionTranscriptTurnBody(
         id=event.id,
-        message_id=event.message_id or event.id,
+        message_id=message_id or event.id,
         user_created_at=event.created_at,
         user_content=[],
     )
     transcript.append(created)
+    if message_id is not None:
+        turns_by_message_id[message_id] = created
     return created
 
 
