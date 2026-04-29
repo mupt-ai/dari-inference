@@ -28,6 +28,12 @@ const DIRECT_COMMAND_ACTIONS = new Set([
 const piActivities = proxyActivities<{
 	pi_loop_initialize(request: unknown): Promise<PiLoopInitializeResult>;
 	pi_loop_step(request: unknown): Promise<PiLoopStepResult>;
+}>({
+	startToCloseTimeout: "30 minutes",
+	scheduleToCloseTimeout: "30 minutes",
+});
+
+const providerActivities = proxyActivities<{
 	run_provider_call(
 		sessionId: string,
 		messageId: string,
@@ -100,7 +106,7 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 			if (!stepResult.prepared_provider_request) {
 				throw new Error("PI loop requested a provider response with no prepared request.");
 			}
-			const result = await piActivities.run_provider_call(
+			const result = await providerActivities.run_provider_call(
 				input.prepared.session_id,
 				input.prepared.message_id,
 				buildProviderCallRequest("provider", stepResult.prepared_provider_request),
@@ -142,7 +148,7 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 			if (!stepResult.prepared_compaction_request) {
 				throw new Error("PI loop is awaiting a compaction result with no prepared request.");
 			}
-			const result = await piActivities.run_provider_call(
+			const result = await providerActivities.run_provider_call(
 				input.prepared.session_id,
 				input.prepared.message_id,
 				buildProviderCallRequest("compaction", stepResult.prepared_compaction_request),

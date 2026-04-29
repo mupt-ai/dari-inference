@@ -163,11 +163,36 @@ function buildOptions(
 	if (!apiKey) {
 		throw new Error("DARI_MANAGED_OPENROUTER_API_KEY is required for PI provider execution.");
 	}
+	const upstreamOnPayload = typeof optionsJson.onPayload === "function"
+		? optionsJson.onPayload as ProviderStreamOptions["onPayload"]
+		: undefined;
 	return {
 		...optionsJson,
 		apiKey,
 		timeoutMs: settings.piRunnerTimeoutSeconds * 1000,
 		maxRetries: 0,
+		onPayload: async (payload, model) => {
+			const nextPayload = await upstreamOnPayload?.(payload, model);
+			return withOpenRouterUsageInclude(nextPayload ?? payload, model);
+		},
+	};
+}
+
+function withOpenRouterUsageInclude(payload: unknown, model: Model<Api>): unknown {
+	if (model.provider !== DEFAULT_PROVIDER && !model.baseUrl.includes("openrouter.ai")) {
+		return payload;
+	}
+	if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+		return payload;
+	}
+	const record = payload as Record<string, unknown>;
+	const usage = record.usage;
+	return {
+		...record,
+		usage: {
+			...(usage && typeof usage === "object" && !Array.isArray(usage) ? usage : {}),
+			include: true,
+		},
 	};
 }
 
