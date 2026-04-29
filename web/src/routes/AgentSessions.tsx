@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useOutletContext, useParams } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
 
 import { apiFetch } from "@/lib/api";
 import type { AppContext } from "@/routes/AppLayout";
@@ -80,30 +80,25 @@ export default function AgentSessions() {
           No sessions yet.
         </div>
       ) : (
-        <div className="border border-border">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border bg-muted/40 text-left text-xs uppercase tracking-widest text-muted-foreground">
-                <th className="px-4 py-2 font-medium">Session ID</th>
-                <th className="px-4 py-2 font-medium">Messages</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data?.sessions.map((session) => (
-                <tr
-                  key={session.id}
-                  className="border-b border-border last:border-b-0"
-                >
-                  <td className="px-4 py-2 font-mono text-xs text-foreground">
-                    {session.id}
-                  </td>
-                  <td className="px-4 py-2 tabular-nums text-foreground">
-                    {session.message_count}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="divide-y divide-border border border-border bg-card">
+          {data?.sessions.map((session) => (
+            <Link
+              key={session.id}
+              to={`/agents/${agentId}/sessions/${session.id}`}
+              className="group flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <code className="truncate font-mono text-sm text-foreground">
+                  {session.id}
+                </code>
+                <span className="text-xs text-muted-foreground">
+                  {session.message_count}{" "}
+                  {session.message_count === 1 ? "message" : "messages"}
+                </span>
+              </div>
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+            </Link>
+          ))}
         </div>
       )}
     </div>

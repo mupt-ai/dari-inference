@@ -677,46 +677,16 @@ class SessionSandboxManager:
             session_record = await session.get(Session, tool_context.session_id)
             if session_record is None:
                 raise RuntimeError(f"Unknown session {tool_context.session_id!r}.")
-            storage_binding = await _load_storage_binding(
-                session,
-                session_record.storage_binding_id,
-            )
-
             session_sandbox = await self._load_session_sandbox_record(
                 session,
                 session_id=tool_context.session_id,
                 session_sandbox_id=session_sandbox_id,
             )
-            source_snapshot = await _load_source_snapshot(
-                session, version.source_snapshot_id
-            )
-            credentials = await self._resolve_sandbox_credentials(
-                manifest_json=version.manifest_json,
-                organization_id=session_record.organization_id,
-            )
-            prepared_runtime = _load_manifest_prepared_runtime_descriptor(
-                version.runtime_metadata_json
-            )
-            return _LoadedSessionSandboxContext(
-                organization_id=session_record.organization_id,
-                storage_binding=storage_binding,
-                session_sandbox=session_sandbox,
+            return await self._build_loaded_context(
+                session,
+                session_record=session_record,
                 version=version,
-                credentials=credentials,
-                prepared_runtime=prepared_runtime,
-                provider_handle_json=(
-                    None
-                    if session_sandbox is None
-                    else session_sandbox.provider_handle_json
-                ),
-                source_bundle_sha256=(
-                    None if source_snapshot is None else source_snapshot.archive_sha256
-                ),
-                source_bundle_bucket=(
-                    self._source_snapshot_bucket
-                    if source_snapshot is None
-                    else source_snapshot.bucket
-                ),
+                session_sandbox=session_sandbox,
             )
 
     async def _load_existing_context(
@@ -738,37 +708,56 @@ class SessionSandboxManager:
                 raise RuntimeError(
                     f"Session sandbox {session_sandbox_id!r} belongs to a missing session."
                 )
-            storage_binding = await _load_storage_binding(
+            return await self._build_loaded_context(
                 session,
-                session_record.storage_binding_id,
-            )
-            credentials = await self._resolve_sandbox_credentials(
-                manifest_json=version.manifest_json,
-                organization_id=session_record.organization_id,
-            )
-            prepared_runtime = _load_manifest_prepared_runtime_descriptor(
-                version.runtime_metadata_json
-            )
-            source_snapshot = await _load_source_snapshot(
-                session, version.source_snapshot_id
-            )
-            return _LoadedSessionSandboxContext(
-                organization_id=session_record.organization_id,
-                storage_binding=storage_binding,
-                session_sandbox=session_sandbox,
+                session_record=session_record,
                 version=version,
-                credentials=credentials,
-                prepared_runtime=prepared_runtime,
-                provider_handle_json=session_sandbox.provider_handle_json,
-                source_bundle_sha256=(
-                    None if source_snapshot is None else source_snapshot.archive_sha256
-                ),
-                source_bundle_bucket=(
-                    self._source_snapshot_bucket
-                    if source_snapshot is None
-                    else source_snapshot.bucket
-                ),
+                session_sandbox=session_sandbox,
             )
+
+    async def _build_loaded_context(
+        self,
+        session: AsyncSession,
+        *,
+        session_record: Session,
+        version: Version,
+        session_sandbox: SessionSandbox | None,
+    ) -> "_LoadedSessionSandboxContext":
+        storage_binding = await _load_storage_binding(
+            session,
+            session_record.storage_binding_id,
+        )
+        credentials = await self._resolve_sandbox_credentials(
+            manifest_json=version.manifest_json,
+            organization_id=session_record.organization_id,
+        )
+        prepared_runtime = _load_manifest_prepared_runtime_descriptor(
+            version.runtime_metadata_json
+        )
+        source_snapshot = await _load_source_snapshot(
+            session, version.source_snapshot_id
+        )
+        return _LoadedSessionSandboxContext(
+            organization_id=session_record.organization_id,
+            storage_binding=storage_binding,
+            session_sandbox=session_sandbox,
+            version=version,
+            credentials=credentials,
+            prepared_runtime=prepared_runtime,
+            provider_handle_json=(
+                None
+                if session_sandbox is None
+                else session_sandbox.provider_handle_json
+            ),
+            source_bundle_sha256=(
+                None if source_snapshot is None else source_snapshot.archive_sha256
+            ),
+            source_bundle_bucket=(
+                self._source_snapshot_bucket
+                if source_snapshot is None
+                else source_snapshot.bucket
+            ),
+        )
 
     async def _resolve_sandbox_credentials(
         self,

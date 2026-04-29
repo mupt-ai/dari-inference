@@ -17,10 +17,13 @@ from agent_host.application import (
     AgentNotFoundError,
     AgentPublishingService,
     OrganizationService,
+    SessionAccessError,
+    SessionNotFoundError,
     SessionService,
 )
 from agent_host.contracts import (
     AgentResponseBody,
+    AgentSessionDetailResponseBody,
     AgentSessionsResponseBody,
     AgentsResponseBody,
 )
@@ -90,6 +93,41 @@ async def list_organization_agent_sessions(
     except AgentNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{organization_id}/agents/{agent_id}/sessions/{session_id}",
+    response_model=AgentSessionDetailResponseBody,
+)
+async def get_organization_agent_session_detail(
+    organization_id: str,
+    agent_id: str,
+    session_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    session_service: SessionService = Depends(get_session_service),
+) -> AgentSessionDetailResponseBody:
+    """Return the full persisted conversation for one dashboard session."""
+    memberships = await organization_service.list_organizations(session, user_id)
+    if not any(org.id == organization_id for org in memberships):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"User {user_id!r} cannot access organization {organization_id!r}."
+            ),
+        )
+    try:
+        return await session_service.get_agent_session_detail(
+            session,
+            agent_id,
+            session_id,
+            principal_id=organization_id,
+        )
+    except (AgentNotFoundError, SessionNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (AgentAccessError, SessionAccessError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from .session_events_api import SessionEventResponseBody
+from .sessions_api import SessionResponseBody
 
 
 class CreateAgentPayload(BaseModel):
@@ -66,6 +69,30 @@ class AgentSessionSummaryResponseBody(BaseModel):
 
     id: str
     message_count: int
+
+
+class SessionTranscriptTurnBody(BaseModel):
+    """One user turn plus normalized assistant/tool output for the dashboard."""
+
+    type: Literal["turn"] = "turn"
+    id: str
+    message_id: str
+    user_created_at: datetime
+    user_content: list[Any]
+    assistant_created_at: datetime | None = None
+    assistant_status: Literal["queued", "running", "completed", "failed"] = "queued"
+    assistant_content: list[Any] = Field(default_factory=list)
+    error_message: str | None = None
+
+
+class AgentSessionDetailResponseBody(BaseModel):
+    """Full conversation detail for one agent session."""
+
+    agent: AgentResponseBody
+    session: SessionResponseBody
+    system_prompt: str | None = None
+    transcript: list[SessionTranscriptTurnBody]
+    events: list[SessionEventResponseBody]
 
 
 class AgentSessionsResponseBody(BaseModel):
