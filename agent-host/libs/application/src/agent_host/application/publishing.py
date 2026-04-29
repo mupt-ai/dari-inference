@@ -110,9 +110,9 @@ class AgentPublishingService:
     def __init__(
         self,
         *,
-        object_store: SourceSnapshotObjectStore | None = None,
-        organization_credential_resolver: _OrganizationCredentialResolver | None = None,
-        prepared_runtime_builder: PreparedRuntimeBuilder | None = None,
+        object_store: SourceSnapshotObjectStore,
+        organization_credential_resolver: _OrganizationCredentialResolver,
+        prepared_runtime_builder: PreparedRuntimeBuilder,
     ) -> None:
         self._object_store = object_store
         self._organization_credential_resolver = organization_credential_resolver
@@ -594,8 +594,6 @@ class AgentPublishingService:
         and every name in ``manifest.sandbox.secrets``), so a typo surfaces at
         deploy time rather than on the first session turn.
         """
-        if self._organization_credential_resolver is None:
-            return
         sandbox_secrets: tuple[str, ...] = (
             manifest.sandbox.secrets if manifest.sandbox is not None else ()
         )
@@ -634,9 +632,6 @@ class AgentPublishingService:
         self,
         snapshot: SourceSnapshot,
     ) -> _ValidatedSnapshotBundle:
-        if self._object_store is None:
-            raise RuntimeError("Source snapshot object store is not configured.")
-
         archive_bytes = bytearray()
         async for chunk in self._object_store.read_object_chunks(
             bucket=snapshot.bucket,
@@ -655,10 +650,6 @@ class AgentPublishingService:
         self,
         request: PreparedRuntimeBuildRequest,
     ) -> PreparedRuntimeBuildResult:
-        if self._prepared_runtime_builder is None:
-            raise PreparedRuntimeBuildPlatformError(
-                "Prepared runtime builder is not configured."
-            )
         try:
             return await self._prepared_runtime_builder.build_prepared_runtime(request)
         except ExecutionPreparedRuntimeBuildFailure as exc:
@@ -673,8 +664,6 @@ class AgentPublishingService:
         manifest: AgentManifest,
         prepared_runtime: PreparedRuntimeBuildResult,
     ) -> None:
-        if self._prepared_runtime_builder is None:
-            return
         provider_api_key = await self._resolve_manifest_sandbox_api_key(
             principal_id=principal_id,
             manifest=manifest,
@@ -725,10 +714,6 @@ class AgentPublishingService:
         if manifest.sandbox is None:
             raise PreparedRuntimeBuildPlatformError(
                 "Manifest sandbox configuration is required to resolve the provider API key."
-            )
-        if self._organization_credential_resolver is None:
-            raise PreparedRuntimeBuildPlatformError(
-                "Organization credential resolver is not configured."
             )
         try:
             credential = await self._organization_credential_resolver.resolve_one(
