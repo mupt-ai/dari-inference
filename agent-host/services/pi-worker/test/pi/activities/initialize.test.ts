@@ -41,9 +41,9 @@ test("pi_initialize_workflow_state applies llm manifest config to the captured m
 	const snapshot = await snapshotStore.readSnapshot(initialized.state.snapshot_ref);
 	const model = snapshot.environment.model as Record<string, unknown>;
 
-	assert.equal(model.provider, "openai");
+	assert.equal(model.provider, "openrouter");
 	assert.equal(model.id, "o3-mini");
-	assert.equal(model.api, "openai-responses");
+	assert.equal(model.api, "openai-completions");
 	assert.equal(model.baseUrl, "https://openai-compatible.example/v1");
 	assert.deepEqual(model.input, ["text"]);
 });

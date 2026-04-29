@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.db import CostEvent as CostEventRow
@@ -13,8 +14,8 @@ from .events import CostEvent
 class CostEventRepository:
     """Write `CostEvent` dataclasses into the `cost_events` table.
 
-    Reads do not live here — the downstream dashboard / quota readers will
-    use plain SQL. A repository here would add premature coupling.
+    Read-side dashboard / quota aggregation lives elsewhere; this repository
+    only owns write-path persistence concerns such as idempotency checks.
     """
 
     def __init__(
@@ -33,37 +34,65 @@ class CostEventRepository:
         fails afterwards.
         """
         event_id = generate_prefixed_id("cost")
-        row = CostEventRow(
-            id=event_id,
-            organization_id=event.attribution.organization_id,
-            agent_id=event.attribution.agent_id,
-            version_id=event.attribution.version_id,
-            session_id=event.attribution.session_id,
-            message_id=event.attribution.message_id,
-            event_kind=event.kind.value,
-            provider=event.provider.value,
-            managed=event.managed,
-            provider_request_id=event.provider_request_id,
-            model=event.model,
-            input_tokens=event.input_tokens,
-            cached_input_tokens=event.cached_input_tokens,
-            reasoning_tokens=event.reasoning_tokens,
-            output_tokens=event.output_tokens,
-            input_cost_usd=event.input_cost_usd,
-            cached_input_cost_usd=event.cached_input_cost_usd,
-            reasoning_cost_usd=event.reasoning_cost_usd,
-            output_cost_usd=event.output_cost_usd,
-            total_cost_usd=event.total_cost_usd,
-            cpu_count=event.cpu_count,
-            memory_mb=event.memory_mb,
-            duration_ms=event.duration_ms,
-            vcpu_cost_usd=event.vcpu_cost_usd,
-            memory_cost_usd=event.memory_cost_usd,
-            started_at=event.started_at,
-            ended_at=event.ended_at,
-            metadata_json=event.metadata_json or None,
-        )
         async with self._session_factory() as session:
-            session.add(row)
+            session.add(_row_for_event(event_id, event))
             await session.commit()
         return event_id
+
+    async def record_once_by_provider_request_id(self, event: CostEvent) -> str | None:
+        """Persist one event unless this provider request was already recorded.
+
+        Returns the existing event id when a duplicate is found, otherwise the
+        newly-created event id. Events without a provider request id are always
+        inserted because there is no stable idempotency key.
+        """
+        if event.provider_request_id is None:
+            return await self.record(event)
+
+        event_id = generate_prefixed_id("cost")
+        async with self._session_factory() as session:
+            existing_result = await session.execute(
+                select(CostEventRow.id).where(
+                    CostEventRow.event_kind == event.kind.value,
+                    CostEventRow.provider_request_id == event.provider_request_id,
+                )
+            )
+            existing_id = existing_result.scalar_one_or_none()
+            if existing_id is not None:
+                return existing_id
+            session.add(_row_for_event(event_id, event))
+            await session.commit()
+        return event_id
+
+
+def _row_for_event(event_id: str, event: CostEvent) -> CostEventRow:
+    return CostEventRow(
+        id=event_id,
+        organization_id=event.attribution.organization_id,
+        agent_id=event.attribution.agent_id,
+        version_id=event.attribution.version_id,
+        session_id=event.attribution.session_id,
+        message_id=event.attribution.message_id,
+        event_kind=event.kind.value,
+        provider=event.provider.value,
+        managed=event.managed,
+        provider_request_id=event.provider_request_id,
+        model=event.model,
+        input_tokens=event.input_tokens,
+        cached_input_tokens=event.cached_input_tokens,
+        reasoning_tokens=event.reasoning_tokens,
+        output_tokens=event.output_tokens,
+        input_cost_usd=event.input_cost_usd,
+        cached_input_cost_usd=event.cached_input_cost_usd,
+        reasoning_cost_usd=event.reasoning_cost_usd,
+        output_cost_usd=event.output_cost_usd,
+        total_cost_usd=event.total_cost_usd,
+        cpu_count=event.cpu_count,
+        memory_mb=event.memory_mb,
+        duration_ms=event.duration_ms,
+        vcpu_cost_usd=event.vcpu_cost_usd,
+        memory_cost_usd=event.memory_cost_usd,
+        started_at=event.started_at,
+        ended_at=event.ended_at,
+        metadata_json=event.metadata_json or None,
+    )

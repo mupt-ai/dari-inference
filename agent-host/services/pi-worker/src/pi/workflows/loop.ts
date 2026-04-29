@@ -10,6 +10,7 @@ import type {
 	PiProviderCallKind,
 	PiProviderCallRequest,
 	PiProviderCallResult,
+	PiProviderCost,
 	PiWorkflowSnapshotRef,
 	PiToolExecutionRequest,
 	SessionTurnResult,
@@ -33,6 +34,18 @@ const piActivities = proxyActivities<{
 	scheduleToCloseTimeout: "30 minutes",
 });
 
+const providerActivities = proxyActivities<{
+	run_provider_call(
+		sessionId: string,
+		messageId: string,
+		request: PiProviderCallRequest,
+	): Promise<PiProviderCallResult>;
+}>({
+	startToCloseTimeout: "30 minutes",
+	scheduleToCloseTimeout: "30 minutes",
+	retry: { maximumAttempts: 1 },
+});
+
 export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<SessionTurnResult> {
 	const hostActivities = proxyActivities<{
 		run_tool_call(
@@ -40,10 +53,6 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 			messageId: string,
 			request: PiToolExecutionRequest,
 		): Promise<PiCompletedToolCall>;
-		run_provider_call(
-			sessionId: string,
-			request: PiProviderCallRequest,
-		): Promise<PiProviderCallResult>;
 	}>({
 		taskQueue: input.activity_task_queue,
 		startToCloseTimeout: "30 minutes",
@@ -61,6 +70,17 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 		taskQueue: input.activity_task_queue,
 		startToCloseTimeout: "30 seconds",
 		scheduleToCloseTimeout: "1 minute",
+	});
+	const costActivities = proxyActivities<{
+		record_provider_cost(
+			sessionId: string,
+			messageId: string,
+			cost: PiProviderCost,
+		): Promise<void>;
+	}>({
+		taskQueue: input.activity_task_queue,
+		startToCloseTimeout: "30 seconds",
+		scheduleToCloseTimeout: "2 minutes",
 	});
 
 	const initialized = await piActivities.pi_loop_initialize(buildInitializeRequest(input.prepared));
@@ -98,8 +118,9 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 			if (!stepResult.prepared_provider_request) {
 				throw new Error("PI loop requested a provider response with no prepared request.");
 			}
-			const result = await hostActivities.run_provider_call(
+			const result = await providerActivities.run_provider_call(
 				input.prepared.session_id,
+				input.prepared.message_id,
 				buildProviderCallRequest("provider", stepResult.prepared_provider_request),
 			);
 			if (result.kind !== "assistant_message") {
@@ -108,6 +129,7 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 			if (!result.message_json) {
 				throw new Error("Provider response returned no assistant message.");
 			}
+			await recordProviderCostIfPresent(costActivities, input.prepared, result);
 			nextCommand = {
 				type: "complete_provider_response",
 				message: result.message_json,
@@ -139,13 +161,15 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 			if (!stepResult.prepared_compaction_request) {
 				throw new Error("PI loop is awaiting a compaction result with no prepared request.");
 			}
-			const result = await hostActivities.run_provider_call(
+			const result = await providerActivities.run_provider_call(
 				input.prepared.session_id,
+				input.prepared.message_id,
 				buildProviderCallRequest("compaction", stepResult.prepared_compaction_request),
 			);
 			if (result.kind !== "raw_result") {
 				throw new Error(`Compaction returned unsupported result kind ${result.kind}.`);
 			}
+			await recordProviderCostIfPresent(costActivities, input.prepared, result);
 			nextCommand = {
 				type: "complete_compaction",
 				result: result.result_json,
@@ -162,6 +186,21 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 
 		throw new Error(`Unsupported PI loop next action ${nextAction}.`);
 	}
+}
+
+async function recordProviderCostIfPresent(
+	costActivities: {
+		record_provider_cost(sessionId: string, messageId: string, cost: PiProviderCost): Promise<void>;
+	},
+	prepared: PiLoopPreparedTurn,
+	result: PiProviderCallResult,
+): Promise<void> {
+	if (!result.cost_json) return;
+	await costActivities.record_provider_cost(
+		prepared.session_id,
+		prepared.message_id,
+		result.cost_json,
+	);
 }
 
 function buildInitializeRequest(prepared: PiLoopPreparedTurn) {

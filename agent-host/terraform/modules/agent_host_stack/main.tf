@@ -816,6 +816,17 @@ resource "google_cloud_run_v2_worker_pool" "pi_worker" {
         value = google_storage_bucket.app_data.name
       }
 
+      env {
+        name = "DARI_MANAGED_OPENROUTER_API_KEY"
+
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.runtime["OPENROUTER_API_KEY"].secret_id
+            version = "latest"
+          }
+        }
+      }
+
       dynamic "env" {
         for_each = local.temporal_runtime_configured ? [var.temporal_address] : []
 
@@ -876,6 +887,7 @@ resource "google_cloud_run_v2_worker_pool" "pi_worker" {
 
   depends_on = [
     google_artifact_registry_repository.main,
+    google_secret_manager_secret_version.openrouter_api_key,
     google_secret_manager_secret_version.temporal_api_key,
     google_secret_manager_secret_version.sentry_dsn_pi_worker,
     google_secret_manager_secret_iam_member.worker_secret_access,

@@ -25,7 +25,6 @@ from agent_host.execution import (
     ManagedCredentialResolver,
     ManagedKeyConfig,
     OrganizationCredentialResolver,
-    PiOpenAIResponsesExecutor,
     PiToolSandboxExecutor,
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
@@ -91,13 +90,6 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
         sandbox_timeout_seconds=settings.sandbox_timeout_seconds,
         cost_tracker=cost_tracker,
     )
-    pi_openai_responses_executor = PiOpenAIResponsesExecutor(
-        object_store=object_store,
-        runtime_environment_resolver=runtime_environment_resolver,
-        timeout_seconds=settings.pi_runner_timeout_seconds,
-        cost_tracker=cost_tracker,
-        session_factory=session_factory,
-    )
     pi_tool_sandbox_executor = PiToolSandboxExecutor(
         session_sandbox_manager=session_sandbox_manager,
         runtime_environment_resolver=runtime_environment_resolver,
@@ -108,7 +100,7 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
         activities=SessionWorkflowActivities(
             session_factory=session_factory,
             execution_service=execution_service,
-            pi_openai_responses_executor=pi_openai_responses_executor,
+            cost_tracker=cost_tracker,
             pi_tool_sandbox_executor=pi_tool_sandbox_executor,
             session_sandbox_manager=session_sandbox_manager,
         ),

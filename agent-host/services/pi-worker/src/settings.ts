@@ -1,4 +1,5 @@
 export type PiWorkflowSnapshotStoreBackend = "filesystem" | "gcs";
+export type PiProviderObjectStoreBackend = "filesystem" | "gcs";
 
 export interface Settings {
 	healthPort: number;
@@ -9,6 +10,11 @@ export interface Settings {
 	piWorkflowSnapshotStoreBackend: PiWorkflowSnapshotStoreBackend;
 	piWorkflowSnapshotBucket?: string;
 	piWorkflowSnapshotFilesystemRoot?: string;
+	piRunnerTimeoutSeconds: number;
+	piProviderObjectStoreBackend?: PiProviderObjectStoreBackend;
+	piProviderObjectStoreBucket?: string;
+	piProviderObjectStoreFilesystemRoot: string;
+	dariManagedOpenrouterApiKey?: string;
 	dariEnv: string;
 	sentryDsn?: string;
 	sentryRelease?: string;
@@ -61,6 +67,18 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
 			piWorkflowSnapshotStoreBackend === "filesystem"
 				? piWorkflowSnapshotFilesystemRoot
 				: undefined,
+		piRunnerTimeoutSeconds: parsePositiveInt(env.PI_RUNNER_TIMEOUT_SECONDS, 1800),
+		piProviderObjectStoreBackend: parseOptionalProviderObjectStoreBackend(
+			optionalEnv(env.PI_PROVIDER_OBJECT_STORE_BACKEND) ?? optionalEnv(env.SOURCE_SNAPSHOT_STORE_BACKEND),
+		),
+		piProviderObjectStoreBucket:
+			optionalEnv(env.PI_PROVIDER_OBJECT_STORE_BUCKET) ?? optionalEnv(env.FILE_BUCKET),
+		piProviderObjectStoreFilesystemRoot:
+			optionalEnv(env.PI_PROVIDER_OBJECT_STORE_FILESYSTEM_ROOT) ??
+			optionalEnv(env.SOURCE_SNAPSHOT_FILESYSTEM_ROOT) ??
+			"/tmp/agent-host-object-store",
+		dariManagedOpenrouterApiKey:
+			optionalEnv(env.DARI_MANAGED_OPENROUTER_API_KEY) ?? optionalEnv(env.OPENROUTER_API_KEY),
 		dariEnv: optionalEnv(env.DARI_ENV) ?? "dev",
 		sentryDsn: optionalEnv(env.SENTRY_DSN),
 		sentryRelease: optionalEnv(env.SENTRY_RELEASE) ?? optionalEnv(env.GIT_SHA),
@@ -76,6 +94,16 @@ function parseSnapshotStoreBackend(
 	}
 	throw new Error(
 		`Expected PI_WORKFLOW_SNAPSHOT_STORE_BACKEND to be filesystem or gcs, got ${value}`,
+	);
+}
+
+function parseOptionalProviderObjectStoreBackend(
+	value: string | undefined,
+): PiProviderObjectStoreBackend | undefined {
+	if (value === undefined) return undefined;
+	if (value === "filesystem" || value === "gcs") return value;
+	throw new Error(
+		`Expected PI_PROVIDER_OBJECT_STORE_BACKEND to be filesystem or gcs, got ${value}`,
 	);
 }
 

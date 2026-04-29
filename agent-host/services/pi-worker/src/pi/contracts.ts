@@ -87,14 +87,34 @@ export type PiProviderCallRequest = {
 	options_json: Record<string, unknown>;
 };
 
+export type PiProviderCost = {
+	provider: "openrouter";
+	model: string;
+	input_tokens: number;
+	cached_input_tokens: number;
+	reasoning_tokens: number;
+	output_tokens: number;
+	total_cost_usd: string;
+	started_at: string;
+	ended_at: string;
+	provider_request_id?: string | null;
+	input_cost_usd?: string | null;
+	cached_input_cost_usd?: string | null;
+	reasoning_cost_usd?: string | null;
+	output_cost_usd?: string | null;
+	metadata_json?: Record<string, unknown> | null;
+};
+
 export type PiProviderCallResult =
 	| {
 			kind: "assistant_message";
 			message_json?: Record<string, unknown>;
 			result_json?: never;
+			cost_json?: PiProviderCost | null;
 	  }
 	| {
 			kind: "raw_result";
 			result_json?: JsonValue;
 			message_json?: never;
+			cost_json?: PiProviderCost | null;
 	  };

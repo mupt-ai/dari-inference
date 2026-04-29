@@ -3,6 +3,7 @@ import type { Settings } from "../settings.ts";
 import { buildSnapshotStore } from "../snapshot_store.ts";
 
 import { initializeWorkflowState } from "./activities/initialize.ts";
+import { runProviderCall } from "./activities/provider.ts";
 import { stepWorkflowState } from "./activities/step.ts";
 
 export function buildPiActivities(settings: Settings) {
@@ -16,6 +17,8 @@ export function buildPiActivities(settings: Settings) {
 			traced("pi_loop_step", () =>
 				stepWorkflowState(request, snapshotStore),
 			),
+		run_provider_call: async (sessionId: string, messageId: string, request: any) =>
+			traced("run_provider_call", () => runProviderCall(sessionId, messageId, request, settings)),
 	};
 }
 
