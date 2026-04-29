@@ -228,6 +228,91 @@ def test_list_organization_agent_sessions_returns_message_counts() -> None:
     }
 
 
+def test_get_organization_agent_session_detail_returns_prompt_and_events() -> None:
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.session-detail",
+            subject="sup_owner_session_detail",
+            email="session-detail-owner@example.test",
+            display_name="Session Detail Owner",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        managed_key = client.post(
+            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
+            headers=_auth_headers(user_token),
+            json={"device_name": "test-machine"},
+        ).json()["api_key"]
+
+        ensure_test_manifest_sandbox_credential(client.app, api_key=managed_key)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+            api_key=managed_key,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers=_auth_headers(managed_key),
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        agent_id = created.json()["id"]
+        session_created = client.post(
+            f"/v1/agents/{agent_id}/sessions",
+            headers=_auth_headers(managed_key),
+        ).json()
+
+        sent = client.post(
+            f"/v1/sessions/{session_created['id']}/events",
+            headers=_auth_headers(managed_key),
+            json={
+                "events": [
+                    {
+                        "type": "user.message",
+                        "content": [{"type": "text", "text": "Hello detail view."}],
+                    }
+                ]
+            },
+        )
+        assert sent.status_code == 202
+
+        response = client.get(
+            f"/v1/organizations/{organization_id}/agents/{agent_id}/sessions/{session_created['id']}",
+            headers=_auth_headers(user_token),
+        )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["agent"]["id"] == agent_id
+    assert payload["session"]["id"] == session_created["id"]
+    assert payload["system_prompt"] == "You are a managed API test bundle.\n"
+    event_types = [event["type"] for event in payload["events"]]
+    assert "user.message" in event_types
+    user_event = next(
+        event for event in payload["events"] if event["type"] == "user.message"
+    )
+    assert user_event["data"]["content"] == [
+        {"type": "text", "text": "Hello detail view."}
+    ]
+    assert payload["transcript"][0] == {
+        "type": "turn",
+        "id": user_event["id"],
+        "message_id": user_event["message_id"],
+        "user_created_at": user_event["created_at"],
+        "user_content": [{"type": "text", "text": "Hello detail view."}],
+        "assistant_created_at": None,
+        "assistant_status": "running",
+        "assistant_content": [],
+        "error_message": None,
+    }
+
+
 def _auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 

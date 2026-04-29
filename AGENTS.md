@@ -72,7 +72,7 @@ To validate that an example in `dari-dev-examples/` deploys and runs against the
    export DARI_API_URL="http://localhost:$(docker compose port api 8080 | awk -F: '{print $2}')"
    ```
 
-3. Log in with the CLI from `dari-cli/`:
+3. Log in with the CLI from `dari-cli/`. When a user asks you to deploy/create a local mock agent and Compose is already running, run this command yourself and have the user complete the browser sign-in instead of telling them to run it:
 
    ```bash
    (cd dari-cli && go run ./cmd/dari auth login --api-url "$DARI_API_URL")

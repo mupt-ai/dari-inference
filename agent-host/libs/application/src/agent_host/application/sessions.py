@@ -3,22 +3,27 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
     AgentResponseBody,
+    AgentSessionDetailResponseBody,
     AgentSessionSummaryResponseBody,
     AgentSessionsResponseBody,
+    SessionEventResponseBody,
     SessionResponseBody,
+    SessionTranscriptTurnBody,
 )
 from agent_host.db import (
     Agent,
     Message,
     Session,
+    SessionEvent,
     StorageBinding,
+    Version,
     lookup_agent_for_principal,
     lookup_session_for_principal,
     lookup_storage_binding_for_principal,
@@ -166,6 +171,57 @@ class SessionService:
         )
         return self._build_response(record)
 
+    async def get_agent_session_detail(
+        self,
+        session: AsyncSession,
+        agent_id: str,
+        session_id: str,
+        *,
+        principal_id: str,
+    ) -> AgentSessionDetailResponseBody:
+        """Return a dashboard-friendly full conversation view for one session."""
+        agent = await self.require_accessible_agent(
+            session,
+            agent_id,
+            principal_id=principal_id,
+        )
+        record = await self.require_accessible_session(
+            session,
+            session_id,
+            principal_id=principal_id,
+        )
+        if record.agent_id != agent.id:
+            raise SessionNotFoundError(
+                f"Unknown session {session_id!r} for agent {agent_id!r}."
+            )
+
+        version = await session.get(Version, record.version_id)
+        system_prompt = None
+        if version is not None and isinstance(version.runtime_metadata_json, dict):
+            agent_host = version.runtime_metadata_json.get("agent_host")
+            if isinstance(agent_host, dict):
+                managed_resources = agent_host.get("managed_resources")
+                if isinstance(managed_resources, dict) and isinstance(
+                    managed_resources.get("system_prompt"), str
+                ):
+                    system_prompt = managed_resources["system_prompt"]
+
+        result = await session.execute(
+            select(SessionEvent)
+            .where(SessionEvent.session_id == record.id)
+            .order_by(SessionEvent.sequence_number.asc())
+        )
+        events = list(result.scalars())
+        event_bodies = [_build_session_event_response(event) for event in events]
+
+        return AgentSessionDetailResponseBody(
+            agent=self._build_agent_response(agent),
+            session=self._build_response(record),
+            system_prompt=system_prompt,
+            transcript=_build_session_transcript(event_bodies),
+            events=event_bodies,
+        )
+
     @staticmethod
     async def require_accessible_agent(
         session: AsyncSession,
@@ -287,3 +343,185 @@ class SessionService:
             created_at=created_at,
             deleted_at=deleted_at,
         )
+
+
+def _build_session_event_response(event: SessionEvent) -> SessionEventResponseBody:
+    created_at = event.created_at
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=UTC)
+    return SessionEventResponseBody(
+        id=f"{event.session_id}:{event.sequence_number}",
+        session_id=event.session_id,
+        message_id=event.message_id,
+        type=event.event_type,
+        data=event.data,
+        created_at=created_at,
+    )
+
+
+def _build_session_transcript(
+    events: list[SessionEventResponseBody],
+) -> list[SessionTranscriptTurnBody]:
+    transcript: list[SessionTranscriptTurnBody] = []
+    pending_tool_results: dict[str, dict[str, Any]] = {}
+
+    for event in events:
+        if event.type == "user.message":
+            content = event.data.get("content")
+            transcript.append(
+                SessionTranscriptTurnBody(
+                    id=event.id,
+                    message_id=event.message_id or event.id,
+                    user_created_at=event.created_at,
+                    user_content=content if isinstance(content, list) else [],
+                )
+            )
+            continue
+
+        if event.message_id is None:
+            continue
+
+        if event.type == "message.status":
+            turn = _latest_turn(transcript, event)
+            status = _string_value(event.data.get("status"))
+            if status in {"queued", "running", "completed", "failed"}:
+                turn.assistant_status = status
+            continue
+
+        if event.type == "assistant.message.end":
+            turn = _latest_turn(transcript, event)
+            message = _record(event.data.get("message"))
+            content = message.get("content") if message else None
+            error_message = (
+                _string_value(message.get("errorMessage")) if message else None
+            )
+            if isinstance(content, list):
+                _append_assistant_content(
+                    turn,
+                    content,
+                    pending_tool_results=pending_tool_results,
+                )
+            if error_message:
+                turn.error_message = error_message
+                turn.assistant_status = "failed"
+            else:
+                turn.assistant_status = "completed"
+            turn.assistant_created_at = event.created_at
+            continue
+
+        if event.type == "tool.execution.end":
+            turn = _latest_turn(transcript, event)
+            result_part = _tool_result_part(event)
+            tool_call_id = _string_value(result_part.get("tool_call_id"))
+            if not _attach_tool_result(turn, result_part):
+                if tool_call_id is None:
+                    turn.assistant_content.append(result_part)
+                else:
+                    pending_tool_results[tool_call_id] = result_part
+            turn.assistant_created_at = event.created_at
+            if bool(event.data.get("is_error")):
+                turn.assistant_status = "failed"
+            continue
+
+        if event.type == "message.failed":
+            turn = _latest_turn(transcript, event)
+            turn.assistant_status = "failed"
+            turn.assistant_created_at = event.created_at
+            error = _record(event.data.get("error"))
+            turn.error_message = (
+                _string_value(error.get("message")) if error else None
+            ) or _string_value(event.data.get("message"))
+
+    return transcript
+
+
+def _latest_turn(
+    transcript: list[SessionTranscriptTurnBody],
+    event: SessionEventResponseBody,
+) -> SessionTranscriptTurnBody:
+    if transcript:
+        return transcript[-1]
+    created = SessionTranscriptTurnBody(
+        id=event.id,
+        message_id=event.message_id or event.id,
+        user_created_at=event.created_at,
+        user_content=[],
+    )
+    transcript.append(created)
+    return created
+
+
+def _append_assistant_content(
+    turn: SessionTranscriptTurnBody,
+    content: list[Any],
+    *,
+    pending_tool_results: dict[str, dict[str, Any]],
+) -> None:
+    for part in content:
+        record = _record(part)
+        if record is not None and record.get("type") in {"toolCall", "tool_call"}:
+            tool_call_id = _tool_call_part_id(record)
+            if tool_call_id is not None:
+                pending = pending_tool_results.pop(tool_call_id, None)
+                if pending is not None:
+                    _merge_tool_result_into_call(record, pending)
+        turn.assistant_content.append(part)
+
+
+def _attach_tool_result(
+    turn: SessionTranscriptTurnBody,
+    result_part: dict[str, Any],
+) -> bool:
+    tool_call_id = _string_value(result_part.get("tool_call_id"))
+    if tool_call_id is None:
+        return False
+    for part in reversed(turn.assistant_content):
+        record = _record(part)
+        if record is None or record.get("type") not in {"toolCall", "tool_call"}:
+            continue
+        if _tool_call_part_id(record) != tool_call_id:
+            continue
+        _merge_tool_result_into_call(record, result_part)
+        return True
+    return False
+
+
+def _merge_tool_result_into_call(
+    tool_call: dict[str, Any],
+    result_part: dict[str, Any],
+) -> None:
+    tool_call["result"] = result_part.get("content", [])
+    tool_call["result_details"] = result_part.get("details")
+    tool_call["is_error"] = result_part.get("is_error", False)
+    tool_call["status"] = "failed" if result_part.get("is_error") else "completed"
+
+
+def _tool_call_part_id(part: dict[str, Any]) -> str | None:
+    return _string_value(part.get("id")) or _string_value(part.get("tool_call_id"))
+
+
+def _tool_result_part(event: SessionEventResponseBody) -> dict[str, Any]:
+    result = event.data.get("result")
+    result_record = _record(result)
+    return {
+        "type": "toolResult",
+        "tool_name": _string_value(event.data.get("tool_name")) or "tool",
+        "tool_call_id": _string_value(event.data.get("tool_call_id")),
+        "content": (
+            result_record.get("content")
+            if result_record and isinstance(result_record.get("content"), list)
+            else [result]
+            if result is not None
+            else []
+        ),
+        "is_error": bool(event.data.get("is_error")),
+        "details": result_record.get("details") if result_record else None,
+    }
+
+
+def _record(value: Any) -> dict[str, Any] | None:
+    return value if isinstance(value, dict) else None
+
+
+def _string_value(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
