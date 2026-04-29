@@ -20,6 +20,7 @@ from agent_host.db import (
 )
 from agent_host.domain.decimals import as_decimal
 
+from .constants import DEFAULT_ORGANIZATION_CREDIT_LIMIT_USD
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
@@ -32,7 +33,6 @@ from .errors import (
 
 
 CostScopeKind = Literal["organization", "agent", "session"]
-DEFAULT_ORGANIZATION_CREDIT_LIMIT_USD = Decimal("10.0000000000")
 
 
 @dataclass(frozen=True, slots=True)
