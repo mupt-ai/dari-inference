@@ -139,6 +139,53 @@ async def test_repository_persists_all_granular_columns(
 
 
 @pytest.mark.anyio
+async def test_tracker_deduplicates_openrouter_provider_request_id(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    organization_id, agent_id, version_id, session_id = await _seed_minimal_fixtures(
+        session_factory
+    )
+    tracker = DatabaseCostTracker(
+        CostEventRepository(session_factory),
+        e2b_pricing=E2BPricing(),
+    )
+    attribution = CostAttribution(
+        organization_id=organization_id,
+        agent_id=agent_id,
+        version_id=version_id,
+        session_id=session_id,
+    )
+    response_json = {
+        "id": "gen-duplicate",
+        "model": "anthropic/claude-sonnet-4.6",
+        "usage": {
+            "cost": "0.0042",
+            "prompt_tokens": 100,
+            "completion_tokens": 10,
+        },
+    }
+
+    first_id = await tracker.record_openrouter_llm_call(
+        attribution=attribution,
+        response_json=response_json,
+        model_id="anthropic/claude-sonnet-4.6",
+        managed=True,
+    )
+    second_id = await tracker.record_openrouter_llm_call(
+        attribution=attribution,
+        response_json=response_json,
+        model_id="anthropic/claude-sonnet-4.6",
+        managed=True,
+    )
+
+    assert second_id == first_id
+    async with session_factory() as session:
+        rows = (await session.execute(select(CostEventRow))).scalars().all()
+    assert len(rows) == 1
+    assert rows[0].provider_request_id == "gen-duplicate"
+
+
+@pytest.mark.anyio
 async def test_tracker_skips_openrouter_event_when_cost_field_missing(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:

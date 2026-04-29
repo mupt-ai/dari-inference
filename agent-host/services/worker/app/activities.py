@@ -26,7 +26,7 @@ from agent_host.contracts import (
     SessionTurnEvent,
     SessionTurnResult,
 )
-from agent_host.db import CostEvent, Session as SessionRecord, SessionSandbox
+from agent_host.db import Session as SessionRecord, SessionSandbox
 from agent_host.execution import (
     CostAttribution,
     CostTracker,
@@ -139,17 +139,6 @@ class SessionWorkflowActivities:
     ) -> None:
         """Persist provider cost metadata returned by the TS PI provider activity."""
         cost_payload = _coerce_provider_cost(cost)
-        if cost_payload.provider_request_id is not None:
-            async with self._session_factory() as session:
-                result = await session.execute(
-                    select(CostEvent.id).where(
-                        CostEvent.provider_request_id
-                        == cost_payload.provider_request_id,
-                        CostEvent.event_kind == "openrouter_llm_call",
-                    )
-                )
-                if result.scalar_one_or_none() is not None:
-                    return
         attribution = await self._load_cost_attribution(
             session_id=session_id,
             message_id=message_id,
