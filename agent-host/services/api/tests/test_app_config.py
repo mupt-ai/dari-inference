@@ -13,6 +13,7 @@ from tests.helpers import build_settings, build_test_client
 def _set_minimal_runtime_env(monkeypatch) -> None:
     monkeypatch.setenv("RUNTIME_IMAGE_BUILDER_BACKEND", "memory")
     monkeypatch.setenv("CREDENTIALS_CIPHER_BACKEND", "insecure")
+    monkeypatch.setenv("SOURCE_SNAPSHOT_STORE_BACKEND", "memory")
 
 
 def test_settings_default_to_safe_values() -> None:
@@ -68,6 +69,7 @@ def test_settings_normalize_log_level() -> None:
         log_level="debug",
         runtime_image_builder_backend="memory",
         credentials_cipher_backend="insecure",
+        source_snapshot_store_backend="memory",
     )
 
     assert settings.log_level == "DEBUG"
@@ -78,6 +80,7 @@ def test_settings_normalize_public_api_base_url() -> None:
         runtime_image_builder_backend="memory",
         credentials_cipher_backend="insecure",
         public_api_base_url="https://api.example.com/",
+        source_snapshot_store_backend="memory",
     )
 
     assert settings.public_api_base_url == "https://api.example.com"
@@ -89,6 +92,7 @@ def test_settings_normalize_supabase_url() -> None:
         credentials_cipher_backend="insecure",
         supabase_url="https://project.supabase.co/",
         supabase_publishable_key="sb_publishable_test",
+        source_snapshot_store_backend="memory",
     )
 
     assert settings.supabase_url == "https://project.supabase.co"
@@ -105,6 +109,7 @@ def test_settings_reject_unsupported_log_level() -> None:
             log_level="TRACE",
             runtime_image_builder_backend="memory",
             credentials_cipher_backend="insecure",
+            source_snapshot_store_backend="memory",
         )
 
 
@@ -114,6 +119,7 @@ def test_settings_reject_public_api_base_url_with_path() -> None:
             runtime_image_builder_backend="memory",
             credentials_cipher_backend="insecure",
             public_api_base_url="https://api.example.com/v1",
+            source_snapshot_store_backend="memory",
         )
 
 
@@ -123,6 +129,7 @@ def test_settings_reject_partial_supabase_configuration() -> None:
             runtime_image_builder_backend="memory",
             credentials_cipher_backend="insecure",
             supabase_url="https://project.supabase.co",
+            source_snapshot_store_backend="memory",
         )
 
 
@@ -162,6 +169,7 @@ def test_settings_default_temporal_task_queue_is_generic() -> None:
     settings = Settings(
         runtime_image_builder_backend="memory",
         credentials_cipher_backend="insecure",
+        source_snapshot_store_backend="memory",
     )
 
     assert settings.temporal_task_queue == "dari-sessions"
@@ -172,6 +180,7 @@ def test_settings_allow_temporal_to_be_unconfigured() -> None:
     settings = Settings(
         runtime_image_builder_backend="memory",
         credentials_cipher_backend="insecure",
+        source_snapshot_store_backend="memory",
     )
 
     assert settings.temporal_configured is False
@@ -186,6 +195,21 @@ def test_settings_reject_partial_temporal_configuration() -> None:
             runtime_image_builder_backend="memory",
             credentials_cipher_backend="insecure",
             temporal_address="temporal.example:7233",
+            source_snapshot_store_backend="memory",
+        )
+
+
+def test_settings_require_explicit_source_store_without_bucket() -> None:
+    with pytest.raises(
+        ValidationError,
+        match=(
+            "SOURCE_SNAPSHOT_STORE_BACKEND is required unless "
+            "SOURCE_SNAPSHOT_BUCKET is set."
+        ),
+    ):
+        Settings(
+            runtime_image_builder_backend="memory",
+            credentials_cipher_backend="insecure",
         )
 
 

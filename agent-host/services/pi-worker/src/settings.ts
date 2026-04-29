@@ -1,11 +1,14 @@
+export type PiWorkflowSnapshotStoreBackend = "filesystem" | "gcs";
+
 export interface Settings {
 	healthPort: number;
 	temporalAddress: string;
 	temporalNamespace: string;
 	temporalApiKey?: string;
 	piKernelTemporalTaskQueue: string;
-	piWorkflowSnapshotStoreBackend: "memory" | "gcs";
+	piWorkflowSnapshotStoreBackend: PiWorkflowSnapshotStoreBackend;
 	piWorkflowSnapshotBucket?: string;
+	piWorkflowSnapshotFilesystemRoot?: string;
 	dariEnv: string;
 	sentryDsn?: string;
 	sentryRelease?: string;
@@ -18,9 +21,24 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
 		env.TEMPORAL_NAMESPACE,
 		"TEMPORAL_NAMESPACE",
 	);
+	const configuredSnapshotStoreBackend = optionalEnv(
+		env.PI_WORKFLOW_SNAPSHOT_STORE_BACKEND,
+	);
 	const piWorkflowSnapshotBucket = optionalEnv(env.PI_WORKFLOW_SNAPSHOT_BUCKET);
 	const piWorkflowSnapshotStoreBackend =
-		piWorkflowSnapshotBucket === undefined ? "memory" : "gcs";
+		configuredSnapshotStoreBackend === undefined
+			? piWorkflowSnapshotBucket === undefined
+				? undefined
+				: "gcs"
+			: parseSnapshotStoreBackend(configuredSnapshotStoreBackend);
+	const piWorkflowSnapshotFilesystemRoot =
+		optionalEnv(env.PI_WORKFLOW_SNAPSHOT_FILESYSTEM_ROOT) ??
+		"/tmp/pi-workflow-snapshots";
+	if (piWorkflowSnapshotStoreBackend === undefined) {
+		throw new Error(
+			"PI_WORKFLOW_SNAPSHOT_STORE_BACKEND is required unless PI_WORKFLOW_SNAPSHOT_BUCKET is set.",
+		);
+	}
 	if (
 		piWorkflowSnapshotStoreBackend === "gcs" &&
 		piWorkflowSnapshotBucket === undefined
@@ -39,11 +57,26 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
 			optionalEnv(env.PI_KERNEL_TEMPORAL_TASK_QUEUE) ?? "dari-pi-kernel",
 		piWorkflowSnapshotStoreBackend,
 		piWorkflowSnapshotBucket,
+		piWorkflowSnapshotFilesystemRoot:
+			piWorkflowSnapshotStoreBackend === "filesystem"
+				? piWorkflowSnapshotFilesystemRoot
+				: undefined,
 		dariEnv: optionalEnv(env.DARI_ENV) ?? "dev",
 		sentryDsn: optionalEnv(env.SENTRY_DSN),
 		sentryRelease: optionalEnv(env.SENTRY_RELEASE) ?? optionalEnv(env.GIT_SHA),
 		sentryTracesSampleRate: parseRate(env.SENTRY_TRACES_SAMPLE_RATE, 0.1),
 	};
+}
+
+function parseSnapshotStoreBackend(
+	value: string,
+): PiWorkflowSnapshotStoreBackend {
+	if (value === "filesystem" || value === "gcs") {
+		return value;
+	}
+	throw new Error(
+		`Expected PI_WORKFLOW_SNAPSHOT_STORE_BACKEND to be filesystem or gcs, got ${value}`,
+	);
 }
 
 function parseRate(value: string | undefined, fallback: number): number {

@@ -11,7 +11,8 @@ function buildSettings(): Settings {
 		temporalNamespace: "dev-namespace",
 		temporalApiKey: "temporal-api-key",
 		piKernelTemporalTaskQueue: "dari-pi-kernel-dev",
-		piWorkflowSnapshotStoreBackend: "memory",
+		piWorkflowSnapshotStoreBackend: "filesystem",
+		piWorkflowSnapshotFilesystemRoot: "/tmp/pi-workflow-snapshots-test",
 	};
 }
 

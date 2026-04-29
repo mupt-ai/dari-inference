@@ -2,22 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { stepWorkflowState } from "../../../src/pi/activities/step.ts";
-import type { Settings } from "../../../src/settings.ts";
 import {
-	buildSnapshotStore,
+	buildInMemorySnapshotStore,
 	type PiWorkflowSnapshotRef,
 	type SnapshotStore,
 } from "../../../src/snapshot_store.ts";
-
-function buildSettings(): Settings {
-	return {
-		healthPort: 8080,
-		temporalAddress: "temporal.example:7233",
-		temporalNamespace: "default",
-		piKernelTemporalTaskQueue: "dari-pi-kernel",
-		piWorkflowSnapshotStoreBackend: "memory",
-	};
-}
 
 async function seedSnapshot(store: SnapshotStore, sessionId: string) {
 	return store.writeSnapshot(sessionId, {
@@ -45,7 +34,7 @@ function makeRequest(sessionId: string, ref: PiWorkflowSnapshotRef) {
 }
 
 test("stepWorkflowState normalizes tool execution requests", async () => {
-	const store = buildSnapshotStore(buildSettings());
+	const store = buildInMemorySnapshotStore();
 	const ref = await seedSnapshot(store, "sess_tools");
 	const pi = makePiStub({
 		state: { terminalStatus: "running" },
@@ -72,7 +61,7 @@ test("stepWorkflowState normalizes tool execution requests", async () => {
 });
 
 test("stepWorkflowState defaults missing rawArguments and args to null", async () => {
-	const store = buildSnapshotStore(buildSettings());
+	const store = buildInMemorySnapshotStore();
 	const ref = await seedSnapshot(store, "sess_defaults");
 	const pi = makePiStub({
 		state: {},
@@ -87,7 +76,7 @@ test("stepWorkflowState defaults missing rawArguments and args to null", async (
 });
 
 test("stepWorkflowState builds terminal_turn_result for completed status", async () => {
-	const store = buildSnapshotStore(buildSettings());
+	const store = buildInMemorySnapshotStore();
 	const ref = await seedSnapshot(store, "sess_completed");
 	const pi = makePiStub({
 		state: { terminalStatus: "completed" },
@@ -116,7 +105,7 @@ test("stepWorkflowState builds terminal_turn_result for completed status", async
 });
 
 test("stepWorkflowState builds terminal_turn_result for failed status with errorMessage", async () => {
-	const store = buildSnapshotStore(buildSettings());
+	const store = buildInMemorySnapshotStore();
 	const ref = await seedSnapshot(store, "sess_failed");
 	const pi = makePiStub({
 		state: { terminalStatus: "failed" },
@@ -135,7 +124,7 @@ test("stepWorkflowState builds terminal_turn_result for failed status with error
 });
 
 test("stepWorkflowState surfaces provider metadata on failed terminal result", async () => {
-	const store = buildSnapshotStore(buildSettings());
+	const store = buildInMemorySnapshotStore();
 	const ref = await seedSnapshot(store, "sess_failed_rich");
 	const pi = makePiStub({
 		state: { terminalStatus: "failed" },
@@ -170,7 +159,7 @@ test("stepWorkflowState surfaces provider metadata on failed terminal result", a
 });
 
 test("stepWorkflowState prefers the last error-bearing assistant message", async () => {
-	const store = buildSnapshotStore(buildSettings());
+	const store = buildInMemorySnapshotStore();
 	const ref = await seedSnapshot(store, "sess_failed_retry");
 	const pi = makePiStub({
 		state: { terminalStatus: "failed" },
@@ -199,7 +188,7 @@ test("stepWorkflowState prefers the last error-bearing assistant message", async
 });
 
 test("stepWorkflowState interleaves tool_call and tool_result parts in completed output", async () => {
-	const store = buildSnapshotStore(buildSettings());
+	const store = buildInMemorySnapshotStore();
 	const ref = await seedSnapshot(store, "sess_tool_parts");
 	const pi = makePiStub({
 		state: { terminalStatus: "completed" },
@@ -257,7 +246,7 @@ test("stepWorkflowState interleaves tool_call and tool_result parts in completed
 });
 
 test("stepWorkflowState returns null terminal_turn_result when status is non-terminal", async () => {
-	const store = buildSnapshotStore(buildSettings());
+	const store = buildInMemorySnapshotStore();
 	const ref = await seedSnapshot(store, "sess_running");
 	const pi = makePiStub({
 		state: { terminalStatus: "running" },
@@ -270,7 +259,7 @@ test("stepWorkflowState returns null terminal_turn_result when status is non-ter
 });
 
 test("stepWorkflowState maps native provider and prepared compaction requests", async () => {
-	const store = buildSnapshotStore(buildSettings());
+	const store = buildInMemorySnapshotStore();
 	const ref = await seedSnapshot(store, "sess_provider");
 	const pi = makePiStub({
 		state: {},
@@ -315,7 +304,7 @@ test("stepWorkflowState maps native provider and prepared compaction requests", 
 });
 
 test("stepWorkflowState writes a new snapshot and preserves environment", async () => {
-	const store = buildSnapshotStore(buildSettings());
+	const store = buildInMemorySnapshotStore();
 	const ref = await seedSnapshot(store, "sess_snapshot");
 	const pi = makePiStub({
 		state: { status: "awaiting_tool" },
@@ -333,7 +322,7 @@ test("stepWorkflowState writes a new snapshot and preserves environment", async 
 });
 
 test("stepWorkflowState emits tool.call.prepared events before SDK events", async () => {
-	const store = buildSnapshotStore(buildSettings());
+	const store = buildInMemorySnapshotStore();
 	const ref = await seedSnapshot(store, "sess_events");
 	const pi = makePiStub({
 		state: {},
@@ -350,7 +339,7 @@ test("stepWorkflowState emits tool.call.prepared events before SDK events", asyn
 });
 
 test("stepWorkflowState normalizes session events", async () => {
-	const store = buildSnapshotStore(buildSettings());
+	const store = buildInMemorySnapshotStore();
 	const ref = await seedSnapshot(store, "sess_normalize");
 	const pi = makePiStub({
 		state: {},
@@ -366,7 +355,7 @@ test("stepWorkflowState normalizes session events", async () => {
 });
 
 test("stepWorkflowState returns the passed-through state identifiers", async () => {
-	const store = buildSnapshotStore(buildSettings());
+	const store = buildInMemorySnapshotStore();
 	const ref = await seedSnapshot(store, "sess_identity");
 	const pi = makePiStub({ state: {}, nextAction: "continue" });
 

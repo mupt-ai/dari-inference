@@ -25,6 +25,7 @@ def test_settings_default_temporal_task_queue_is_generic() -> None:
         credentials_cipher_backend="insecure",
         temporal_address="localhost:7233",
         temporal_namespace="default",
+        source_snapshot_store_backend="memory",
     )
 
     assert settings.temporal_task_queue == "dari-sessions"
@@ -37,16 +38,33 @@ def test_settings_honor_idle_timeout_override() -> None:
         temporal_address="localhost:7233",
         temporal_namespace="default",
         session_idle_timeout_seconds=12,
+        source_snapshot_store_backend="memory",
     )
 
     assert settings.session_idle_timeout_seconds == 12
 
 
-def test_settings_default_source_store_is_in_memory_without_bucket() -> None:
+def test_settings_require_explicit_source_store_without_bucket() -> None:
+    with pytest.raises(
+        ValidationError,
+        match=(
+            "SOURCE_SNAPSHOT_STORE_BACKEND is required unless "
+            "SOURCE_SNAPSHOT_BUCKET is set."
+        ),
+    ):
+        Settings(
+            credentials_cipher_backend="insecure",
+            temporal_address="localhost:7233",
+            temporal_namespace="default",
+        )
+
+
+def test_settings_allow_explicit_in_memory_source_store_for_tests() -> None:
     settings = Settings(
         credentials_cipher_backend="insecure",
         temporal_address="localhost:7233",
         temporal_namespace="default",
+        source_snapshot_store_backend="memory",
     )
 
     assert settings.source_snapshot_store_backend == "memory"
@@ -59,6 +77,7 @@ def test_settings_honor_sandbox_timeout_override() -> None:
         temporal_address="localhost:7233",
         temporal_namespace="default",
         sandbox_timeout_seconds=90,
+        source_snapshot_store_backend="memory",
     )
 
     assert settings.sandbox_timeout_seconds == 90
@@ -69,6 +88,7 @@ def test_settings_default_concurrency_caps_are_positive() -> None:
         credentials_cipher_backend="insecure",
         temporal_address="localhost:7233",
         temporal_namespace="default",
+        source_snapshot_store_backend="memory",
     )
 
     assert settings.max_concurrent_activities == 20
@@ -82,6 +102,7 @@ def test_settings_reject_non_positive_concurrency_caps() -> None:
             temporal_address="localhost:7233",
             temporal_namespace="default",
             max_concurrent_activities=0,
+            source_snapshot_store_backend="memory",
         )
     with pytest.raises(ValidationError):
         Settings(
@@ -89,4 +110,5 @@ def test_settings_reject_non_positive_concurrency_caps() -> None:
             temporal_address="localhost:7233",
             temporal_namespace="default",
             max_concurrent_workflow_tasks=-1,
+            source_snapshot_store_backend="memory",
         )
