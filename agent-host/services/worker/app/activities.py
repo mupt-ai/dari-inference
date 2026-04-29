@@ -143,7 +143,8 @@ class SessionWorkflowActivities:
             async with self._session_factory() as session:
                 result = await session.execute(
                     select(CostEvent.id).where(
-                        CostEvent.provider_request_id == cost_payload.provider_request_id,
+                        CostEvent.provider_request_id
+                        == cost_payload.provider_request_id,
                         CostEvent.event_kind == "openrouter_llm_call",
                     )
                 )
@@ -280,13 +281,13 @@ class SessionWorkflowActivities:
 @dataclass(frozen=True, slots=True)
 class _ProviderCostPayload:
     provider: str
+    model: str
+    input_tokens: int
+    cached_input_tokens: int
+    reasoning_tokens: int
+    output_tokens: int
     total_cost_usd: str
     provider_request_id: str | None = None
-    model: str | None = None
-    input_tokens: int | None = None
-    cached_input_tokens: int | None = None
-    reasoning_tokens: int | None = None
-    output_tokens: int | None = None
     input_cost_usd: str | None = None
     cached_input_cost_usd: str | None = None
     reasoning_cost_usd: str | None = None
@@ -320,17 +321,19 @@ async def _load_session_attribution(
     return _SessionAttribution(user_id=user_id, organization_id=organization_id)
 
 
-def _coerce_provider_cost(cost: PiProviderCost | dict[str, object]) -> _ProviderCostPayload:
+def _coerce_provider_cost(
+    cost: PiProviderCost | dict[str, object],
+) -> _ProviderCostPayload:
     if isinstance(cost, PiProviderCost):
         return _ProviderCostPayload(
             provider=cost.provider,
-            total_cost_usd=cost.total_cost_usd,
-            provider_request_id=cost.provider_request_id,
             model=cost.model,
             input_tokens=cost.input_tokens,
             cached_input_tokens=cost.cached_input_tokens,
             reasoning_tokens=cost.reasoning_tokens,
             output_tokens=cost.output_tokens,
+            total_cost_usd=cost.total_cost_usd,
+            provider_request_id=cost.provider_request_id,
             input_cost_usd=cost.input_cost_usd,
             cached_input_cost_usd=cost.cached_input_cost_usd,
             reasoning_cost_usd=cost.reasoning_cost_usd,
@@ -343,20 +346,24 @@ def _coerce_provider_cost(cost: PiProviderCost | dict[str, object]) -> _Provider
         raise RuntimeError("Expected provider cost payload.")
     return _ProviderCostPayload(
         provider=_require_string(cost, "provider"),
+        model=_require_string(cost, "model"),
+        input_tokens=_require_int(cost, "input_tokens"),
+        cached_input_tokens=_require_int(cost, "cached_input_tokens"),
+        reasoning_tokens=_require_int(cost, "reasoning_tokens"),
+        output_tokens=_require_int(cost, "output_tokens"),
         total_cost_usd=_require_string(cost, "total_cost_usd"),
         provider_request_id=_optional_string(cost, "provider_request_id"),
-        model=_optional_string(cost, "model"),
-        input_tokens=_optional_int(cost, "input_tokens"),
-        cached_input_tokens=_optional_int(cost, "cached_input_tokens"),
-        reasoning_tokens=_optional_int(cost, "reasoning_tokens"),
-        output_tokens=_optional_int(cost, "output_tokens"),
         input_cost_usd=_optional_string(cost, "input_cost_usd"),
         cached_input_cost_usd=_optional_string(cost, "cached_input_cost_usd"),
         reasoning_cost_usd=_optional_string(cost, "reasoning_cost_usd"),
         output_cost_usd=_optional_string(cost, "output_cost_usd"),
         started_at=_optional_string(cost, "started_at"),
         ended_at=_optional_string(cost, "ended_at"),
-        metadata_json=(cost.get("metadata_json") if isinstance(cost.get("metadata_json"), dict) else None),
+        metadata_json=(
+            cost.get("metadata_json")
+            if isinstance(cost.get("metadata_json"), dict)
+            else None
+        ),
     )
 
 

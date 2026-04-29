@@ -23,32 +23,32 @@ export async function runProviderCall(
 	const startedAt = new Date();
 	const message = await complete(model, context, options);
 	const endedAt = new Date();
-	const cost = buildOpenRouterCost(message, startedAt, endedAt);
+	const cost = buildOpenRouterCost(message, model.id, startedAt, endedAt);
 	if (request.kind === "compaction") {
 		return { kind: "raw_result", result_json: message as any, cost_json: cost };
 	}
 	return { kind: "assistant_message", message_json: message as any, cost_json: cost };
 }
 
-function buildOpenRouterCost(message: any, startedAt: Date, endedAt: Date) {
+function buildOpenRouterCost(message: any, requestModelId: string, startedAt: Date, endedAt: Date) {
 	const usage = message?.usage;
 	const cost = usage?.cost;
 	if (!usage || !cost || typeof cost.total !== "number") return null;
 	return {
 		provider: "openrouter" as const,
-		provider_request_id: optionalString(message.responseId) ?? null,
-		model: optionalString(message.model) ?? null,
-		input_tokens: optionalInteger(usage.input) ?? null,
-		cached_input_tokens: optionalInteger(usage.cacheRead) ?? null,
+		model: optionalString(message.model) ?? requestModelId,
+		input_tokens: optionalInteger(usage.input) ?? 0,
+		cached_input_tokens: optionalInteger(usage.cacheRead) ?? 0,
 		reasoning_tokens: 0,
-		output_tokens: optionalInteger(usage.output) ?? null,
+		output_tokens: optionalInteger(usage.output) ?? 0,
+		total_cost_usd: String(cost.total),
+		started_at: startedAt.toISOString(),
+		ended_at: endedAt.toISOString(),
+		provider_request_id: optionalString(message.responseId) ?? null,
 		input_cost_usd: optionalCostString(cost.input),
 		cached_input_cost_usd: optionalCostString(cost.cacheRead),
 		reasoning_cost_usd: "0",
 		output_cost_usd: optionalCostString(cost.output),
-		total_cost_usd: String(cost.total),
-		started_at: startedAt.toISOString(),
-		ended_at: endedAt.toISOString(),
 		metadata_json: {
 			api: optionalString(message.api),
 			provider: optionalString(message.provider),
