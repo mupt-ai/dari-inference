@@ -24,6 +24,7 @@ from agent_host.db import (
     metadata,
 )
 from agent_host.domain import SessionStatus
+from agent_host.domain.decimals import as_decimal
 from agent_host.execution.cost_tracking import (
     CostAttribution,
     CostEvent,
@@ -135,7 +136,7 @@ async def test_repository_persists_all_granular_columns(
     assert row.cached_input_tokens == 20
     assert row.reasoning_tokens == 5
     assert row.output_tokens == 40
-    assert Decimal(str(row.total_cost_usd)) == Decimal("0.0016")
+    assert as_decimal(row.total_cost_usd) == Decimal("0.0016")
 
 
 @pytest.mark.anyio
@@ -196,6 +197,6 @@ async def test_tracker_records_e2b_sandbox_runtime(
     assert row.cpu_count == 2
     assert row.memory_mb == 512
     assert row.duration_ms == 90_000
-    assert Decimal(str(row.total_cost_usd)) > Decimal("0")
+    assert as_decimal(row.total_cost_usd) > Decimal("0")
     assert row.started_at is not None
     assert row.ended_at is not None

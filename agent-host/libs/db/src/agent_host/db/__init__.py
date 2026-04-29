@@ -15,6 +15,7 @@ from .models import (
     Organization,
     OrganizationApiKey,
     OrganizationCredential,
+    OrganizationCreditGrant,
     OrganizationInvitation,
     OrganizationMembership,
     Session,
@@ -28,6 +29,7 @@ from .models import (
 )
 from .repositories import (
     AccessLookup,
+    ActiveCreditGrantSummary,
     CostEventAggregateRow,
     CostEventScope,
     aggregate_cost_events_by_scope,
@@ -49,12 +51,14 @@ from .repositories import (
     lookup_session_for_principal,
     lookup_storage_binding_for_principal,
     lookup_source_snapshot_for_principal,
+    summarize_active_credit_grants,
 )
 from .session import build_async_engine, build_async_session_factory
 from .settings import DbSettings
 
 __all__ = [
     "AccessLookup",
+    "ActiveCreditGrantSummary",
     "Agent",
     "Base",
     "COST_EVENT_KIND_E2B_SANDBOX_RUNTIME",
@@ -72,6 +76,7 @@ __all__ = [
     "Organization",
     "OrganizationApiKey",
     "OrganizationCredential",
+    "OrganizationCreditGrant",
     "OrganizationInvitation",
     "OrganizationMembership",
     "Session",
@@ -103,5 +108,6 @@ __all__ = [
     "lookup_session_for_principal",
     "lookup_storage_binding_for_principal",
     "lookup_source_snapshot_for_principal",
+    "summarize_active_credit_grants",
     "metadata",
 ]

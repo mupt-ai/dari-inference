@@ -14,6 +14,7 @@ from agent_host.application import (
     FileAccessError,
     FileNotFoundError,
     MessageService,
+    OrganizationCreditExhaustedError,
     SessionAccessError,
     SessionNotFoundError,
     SessionService,
@@ -117,6 +118,8 @@ async def send_session_events(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except AgentDeletedError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except OrganizationCreditExhaustedError as exc:
+        raise HTTPException(status_code=402, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except FileAccessError as exc:

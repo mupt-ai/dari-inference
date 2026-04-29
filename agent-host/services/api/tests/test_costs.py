@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+
+from sqlalchemy import select
 
 from agent_host.db import (
     Agent,
     CostEvent,
+    OrganizationCreditGrant,
     Session as SessionRecord,
     Version,
 )
 from agent_host.domain import SessionStatus
 
-from tests.helpers import build_test_client
+from tests.helpers import build_test_client, install_test_supabase_user
 
 
 def test_get_organization_cost_summary_aggregates_rows() -> None:
@@ -50,6 +54,11 @@ def test_get_organization_cost_summary_aggregates_rows() -> None:
     assert body["sandbox"]["duration_ms"] == 4000
     assert Decimal(body["cost_by_provider"]["openrouter"]) == Decimal("0.003")
     assert Decimal(body["cost_by_provider"]["e2b"]) == Decimal("0.003")
+    assert Decimal(body["credit_granted_usd"]) == Decimal("10.0000000000")
+    assert Decimal(body["credit_used_usd"]) == Decimal("0.006")
+    assert Decimal(body["credit_remaining_usd"]) == Decimal("9.9940000000")
+    assert body["credit_exhausted"] is False
+    assert body["next_credit_expiration_at"] is not None
 
 
 def test_get_organization_cost_summary_rejects_other_orgs() -> None:
@@ -69,6 +78,88 @@ def test_get_organization_cost_summary_rejects_other_orgs() -> None:
             headers={"Authorization": "Bearer test-api-key-b"},
         )
     assert response.status_code == 403
+
+
+def test_get_organization_usage_allows_member_jwt() -> None:
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.usage",
+            subject="sup_owner_usage",
+            email="usage-owner@example.test",
+            display_name="Usage Owner",
+        )
+        bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+        assert bootstrap.status_code == 200
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        _seed_org_only_cost(
+            client.app,
+            organization_id=organization_id,
+            total=Decimal("0.25"),
+        )
+
+        response = client.get(
+            f"/v1/organizations/{organization_id}/usage",
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["scope_kind"] == "organization"
+    assert body["scope_id"] == organization_id
+    assert Decimal(body["total_cost_usd"]) == Decimal("0.2500000000")
+    assert Decimal(body["credit_used_usd"]) == Decimal("0.2500000000")
+    assert Decimal(body["credit_remaining_usd"]) == Decimal("9.7500000000")
+
+
+def test_get_organization_usage_ignores_expired_and_deleted_grants() -> None:
+    with build_test_client() as client:
+        org_id, _ = _seed_org_with_costs(
+            client.app,
+            api_key="test-api-key-expired-grants",
+            cost_rows=[
+                _llm_row(total=Decimal("0.50"), input_tokens=1, output_tokens=1)
+            ],
+        )
+        _replace_credit_grants_for_test(
+            client.app,
+            organization_id=org_id,
+            grants=[
+                {
+                    "id": "ocg_active_usage_test",
+                    "amount_usd": Decimal("2.00"),
+                    "expires_at": datetime.now(tz=UTC) + timedelta(days=2),
+                    "deleted_at": None,
+                },
+                {
+                    "id": "ocg_expired_usage_test",
+                    "amount_usd": Decimal("99.00"),
+                    "expires_at": datetime.now(tz=UTC) - timedelta(days=1),
+                    "deleted_at": None,
+                },
+                {
+                    "id": "ocg_deleted_usage_test",
+                    "amount_usd": Decimal("99.00"),
+                    "expires_at": None,
+                    "deleted_at": datetime.now(tz=UTC),
+                },
+            ],
+        )
+
+        response = client.get(
+            f"/v1/costs/organizations/{org_id}",
+            headers={"Authorization": "Bearer test-api-key-expired-grants"},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert Decimal(body["credit_granted_usd"]) == Decimal("2.0000000000")
+    assert Decimal(body["credit_used_usd"]) == Decimal("0.5000000000")
+    assert Decimal(body["credit_remaining_usd"]) == Decimal("1.5000000000")
+    assert body["next_credit_expiration_at"] is not None
 
 
 def test_get_agent_cost_summary_filters_by_agent() -> None:
@@ -255,3 +346,60 @@ def _seed_org_with_costs(
             }
 
     return asyncio.run(seed())
+
+
+def _seed_org_only_cost(app, *, organization_id: str, total: Decimal) -> None:
+    async def seed() -> None:
+        session_factory = app.state.db_session_factory
+        async with session_factory() as session:
+            session.add(
+                CostEvent(
+                    id=f"cost_usage_{organization_id}",
+                    organization_id=organization_id,
+                    event_kind="openrouter_llm_call",
+                    provider="openrouter",
+                    managed=True,
+                    total_cost_usd=total,
+                )
+            )
+            await session.commit()
+
+    asyncio.run(seed())
+
+
+def _replace_credit_grants_for_test(
+    app,
+    *,
+    organization_id: str,
+    grants: list[dict[str, object]],
+) -> None:
+    async def replace() -> None:
+        session_factory = app.state.db_session_factory
+        async with session_factory() as session:
+            existing = (
+                await session.execute(
+                    select(OrganizationCreditGrant).where(
+                        OrganizationCreditGrant.organization_id == organization_id
+                    )
+                )
+            ).scalars()
+            for grant in existing:
+                await session.delete(grant)
+            for grant in grants:
+                session.add(
+                    OrganizationCreditGrant(
+                        id=grant["id"],
+                        organization_id=organization_id,
+                        amount_usd=grant["amount_usd"],
+                        grant_kind="trial",
+                        source_type="system",
+                        source_id="test",
+                        note=None,
+                        created_by_user_id=None,
+                        expires_at=grant["expires_at"],
+                        deleted_at=grant["deleted_at"],
+                    )
+                )
+            await session.commit()
+
+    asyncio.run(replace())

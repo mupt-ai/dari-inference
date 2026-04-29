@@ -11,12 +11,14 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.domain import SourceSnapshotStatus
+from agent_host.domain.decimals import as_decimal
 
 from .models import (
     Agent,
     CostEvent,
     File,
     Message,
+    OrganizationCreditGrant,
     Session,
     SessionEvent,
     SourceSnapshot,
@@ -350,14 +352,53 @@ class CostEventAggregateRow:
     duration_ms: int
 
 
+@dataclass(frozen=True, slots=True)
+class ActiveCreditGrantSummary:
+    """Active credit grants for one organization."""
+
+    total_granted_usd: Decimal
+    next_expiration_at: datetime | None
+
+
+async def summarize_active_credit_grants(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    now: datetime,
+) -> ActiveCreditGrantSummary:
+    """Sum active credit grants and return the next upcoming expiration."""
+    active_filter = (OrganizationCreditGrant.expires_at.is_(None)) | (
+        OrganizationCreditGrant.expires_at > now
+    )
+    result = await session.execute(
+        select(
+            func.coalesce(func.sum(OrganizationCreditGrant.amount_usd), 0),
+            func.min(OrganizationCreditGrant.expires_at),
+        ).where(
+            OrganizationCreditGrant.organization_id == organization_id,
+            OrganizationCreditGrant.deleted_at.is_(None),
+            active_filter,
+        )
+    )
+    total, next_expiration = result.one()
+    return ActiveCreditGrantSummary(
+        total_granted_usd=as_decimal(total),
+        next_expiration_at=next_expiration,
+    )
+
+
 async def aggregate_cost_events_by_scope(
     session: AsyncSession,
     *,
     scope: CostEventScope,
     scope_id: str,
+    managed: bool | None = None,
 ) -> list[CostEventAggregateRow]:
     """Sum cost-event metrics grouped by (event_kind, provider) for one scope."""
     column = _COST_EVENT_SCOPE_COLUMNS[scope]
+    filters = [column == scope_id]
+    if managed is not None:
+        filters.append(CostEvent.managed.is_(managed))
     result = await session.execute(
         select(
             CostEvent.event_kind,
@@ -370,7 +411,7 @@ async def aggregate_cost_events_by_scope(
             func.coalesce(func.sum(CostEvent.output_tokens), 0),
             func.coalesce(func.sum(CostEvent.duration_ms), 0),
         )
-        .where(column == scope_id)
+        .where(*filters)
         .group_by(CostEvent.event_kind, CostEvent.provider)
     )
     return [
@@ -378,7 +419,7 @@ async def aggregate_cost_events_by_scope(
             event_kind=row[0],
             provider=row[1],
             count=int(row[2]),
-            total_cost_usd=Decimal(row[3]),
+            total_cost_usd=as_decimal(row[3]),
             input_tokens=int(row[4]),
             cached_input_tokens=int(row[5]),
             reasoning_tokens=int(row[6]),

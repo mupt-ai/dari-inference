@@ -36,6 +36,8 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
 
     assert "CREATE TABLE users" in sql
     assert "CREATE TABLE organizations" in sql
+    assert "CREATE TABLE organization_credit_grants" in sql
+    assert "ALTER TABLE organizations ADD COLUMN credit_limit_usd" not in sql
     assert "CREATE TABLE organization_api_keys" in sql
     assert "CREATE TABLE organization_credentials" in sql
     assert "CREATE TABLE organization_invitations" in sql

@@ -149,6 +149,10 @@ class Organization(Base):
         back_populates="organization",
         foreign_keys="OrganizationApiKey.organization_id",
     )
+    credit_grants: Mapped[list["OrganizationCreditGrant"]] = relationship(
+        back_populates="organization",
+        foreign_keys="OrganizationCreditGrant.organization_id",
+    )
     storage_bindings: Mapped[list["StorageBinding"]] = relationship(
         back_populates="organization",
         foreign_keys="StorageBinding.organization_id",
@@ -358,6 +362,72 @@ class OrganizationApiKey(Base):
     created_by_user: Mapped[User] = relationship(
         back_populates="created_api_keys",
         foreign_keys=[created_by_user_id],
+    )
+
+
+class OrganizationCreditGrant(Base):
+    """One org-scoped credit grant for managed runtime usage."""
+
+    __tablename__ = "organization_credit_grants"
+    __table_args__ = (
+        CheckConstraint(
+            "amount_usd > 0",
+            name="ck_organization_credit_grants_amount_positive",
+        ),
+        CheckConstraint(
+            "grant_kind <> ''",
+            name="ck_organization_credit_grants_grant_kind_non_empty",
+        ),
+        Index(
+            "ix_organization_credit_grants_organization_id_expires_at",
+            "organization_id",
+            "expires_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_organization_credit_grants_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    amount_usd: Mapped[Any] = mapped_column(Numeric(20, 10), nullable=False)
+    grant_kind: Mapped[str] = mapped_column(Text, nullable=False)
+    source_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_user_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_organization_credit_grants_created_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    organization: Mapped[Organization] = relationship(
+        back_populates="credit_grants",
+        foreign_keys=[organization_id],
     )
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -43,3 +44,8 @@ class CostSummaryResponseBody(BaseModel):
     llm: CostLlmTotalsBody
     sandbox: CostSandboxTotalsBody
     cost_by_provider: dict[str, Decimal]
+    credit_granted_usd: Decimal | None = None
+    credit_used_usd: Decimal | None = None
+    credit_remaining_usd: Decimal | None = None
+    credit_exhausted: bool | None = None
+    next_credit_expiration_at: datetime | None = None
