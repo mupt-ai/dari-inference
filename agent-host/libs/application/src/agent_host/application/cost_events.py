@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -17,10 +18,9 @@ from agent_host.db import (
     aggregate_cost_events_by_scope,
     lookup_agent_for_principal,
     lookup_session_for_principal,
+    summarize_active_credit_grants,
 )
-from agent_host.domain.decimals import as_decimal
 
-from .constants import DEFAULT_ORGANIZATION_CREDIT_LIMIT_USD
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
@@ -67,10 +67,11 @@ class CostSummary:
     llm: LlmCostBreakdown
     sandbox: SandboxCostBreakdown
     cost_by_provider: dict[str, Decimal] = field(default_factory=dict)
-    credit_limit_usd: Decimal | None = None
+    credit_granted_usd: Decimal | None = None
     credit_used_usd: Decimal | None = None
     credit_remaining_usd: Decimal | None = None
     credit_exhausted: bool | None = None
+    next_credit_expiration_at: datetime | None = None
 
 
 class CostEventService:
@@ -94,7 +95,7 @@ class CostEventService:
                 f"Organization {organization_id!r} is not accessible "
                 f"to principal {principal_id!r}."
             )
-        organization = await _load_organization(
+        await _require_organization(
             session,
             organization_id=organization_id,
             lock_for_update=lock_for_update,
@@ -115,15 +116,18 @@ class CostEventService:
             organization_id,
             credit_rows,
         ).total_cost_usd
+        credit_grants = await summarize_active_credit_grants(
+            session,
+            organization_id=organization_id,
+            now=datetime.now(tz=UTC),
+        )
         return _build_summary(
             "organization",
             organization_id,
             rows,
-            credit_limit_usd=as_decimal(
-                organization.credit_limit_usd,
-                default=DEFAULT_ORGANIZATION_CREDIT_LIMIT_USD,
-            ),
+            credit_granted_usd=credit_grants.total_granted_usd,
             credit_used_usd=credit_used_usd,
+            next_credit_expiration_at=credit_grants.next_expiration_at,
         )
 
     async def ensure_organization_has_remaining_credit(
@@ -140,13 +144,20 @@ class CostEventService:
             lock_for_update=True,
         )
         if summary.credit_exhausted:
-            assert summary.credit_limit_usd is not None
+            assert summary.credit_granted_usd is not None
             assert summary.credit_used_usd is not None
-            raise OrganizationCreditExhaustedError(
-                "Organization credits are exhausted. "
-                f"This organization has used ${summary.credit_used_usd:.2f} "
-                f"of its ${summary.credit_limit_usd:.2f} credits."
-            )
+            if summary.credit_granted_usd == 0:
+                message = (
+                    "Organization credits are exhausted. "
+                    "This organization has no active credits."
+                )
+            else:
+                message = (
+                    "Organization credits are exhausted. "
+                    f"This organization has used ${summary.credit_used_usd:.2f} "
+                    f"of its ${summary.credit_granted_usd:.2f} active credits."
+                )
+            raise OrganizationCreditExhaustedError(message)
 
     async def get_agent_cost_summary(
         self,
@@ -205,8 +216,9 @@ def _build_summary(
     scope_id: str,
     rows: list[CostEventAggregateRow],
     *,
-    credit_limit_usd: Decimal | None = None,
+    credit_granted_usd: Decimal | None = None,
     credit_used_usd: Decimal | None = None,
+    next_credit_expiration_at: datetime | None = None,
 ) -> CostSummary:
     llm = LlmCostBreakdown()
     sandbox = SandboxCostBreakdown()
@@ -238,8 +250,8 @@ def _build_summary(
 
     credit_remaining_usd: Decimal | None = None
     credit_exhausted: bool | None = None
-    if credit_limit_usd is not None and credit_used_usd is not None:
-        raw_remaining = credit_limit_usd - credit_used_usd
+    if credit_granted_usd is not None and credit_used_usd is not None:
+        raw_remaining = credit_granted_usd - credit_used_usd
         credit_remaining_usd = max(raw_remaining, Decimal("0"))
         credit_exhausted = raw_remaining <= 0
 
@@ -251,19 +263,20 @@ def _build_summary(
         llm=llm,
         sandbox=sandbox,
         cost_by_provider=cost_by_provider,
-        credit_limit_usd=credit_limit_usd,
+        credit_granted_usd=credit_granted_usd,
         credit_used_usd=credit_used_usd,
         credit_remaining_usd=credit_remaining_usd,
         credit_exhausted=credit_exhausted,
+        next_credit_expiration_at=next_credit_expiration_at,
     )
 
 
-async def _load_organization(
+async def _require_organization(
     session: AsyncSession,
     *,
     organization_id: str,
     lock_for_update: bool,
-) -> Organization:
+) -> None:
     statement = select(Organization).where(
         Organization.id == organization_id,
         Organization.deleted_at.is_(None),
@@ -273,4 +286,3 @@ async def _load_organization(
     organization = (await session.execute(statement)).scalar_one_or_none()
     if organization is None:
         raise OrganizationNotFoundError(f"Unknown organization {organization_id!r}.")
-    return organization

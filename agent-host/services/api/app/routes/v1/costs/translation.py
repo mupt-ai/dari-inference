@@ -30,8 +30,9 @@ def build_cost_summary_response(summary: CostSummary) -> CostSummaryResponseBody
             duration_ms=summary.sandbox.duration_ms,
         ),
         cost_by_provider=summary.cost_by_provider,
-        credit_limit_usd=summary.credit_limit_usd,
+        credit_granted_usd=summary.credit_granted_usd,
         credit_used_usd=summary.credit_used_usd,
         credit_remaining_usd=summary.credit_remaining_usd,
         credit_exhausted=summary.credit_exhausted,
+        next_credit_expiration_at=summary.next_credit_expiration_at,
     )

@@ -29,6 +29,7 @@ from agent_host.db import (
     CostEvent,
     Message,
     Organization,
+    OrganizationCreditGrant,
     OrganizationMembership,
     Session,
     SessionEvent,
@@ -73,6 +74,17 @@ async def seed_session(session: AsyncSession) -> Session:
         role=OrganizationRole.OWNER,
         created_at=now,
     )
+    credit_grant = OrganizationCreditGrant(
+        id="ocg_123",
+        organization_id=organization.id,
+        amount_usd=Decimal("10.0000000000"),
+        grant_kind="trial",
+        source_type="system",
+        source_id="initial_trial",
+        created_by_user_id=user.id,
+        expires_at=now.replace(year=now.year + 1),
+        created_at=now,
+    )
     agent = Agent(
         id="agt_123",
         name="support-agent",
@@ -102,7 +114,9 @@ async def seed_session(session: AsyncSession) -> Session:
         last_message_status=None,
         created_at=now,
     )
-    session.add_all([user, organization, membership, agent, version, session_record])
+    session.add_all(
+        [user, organization, membership, credit_grant, agent, version, session_record]
+    )
     await session.commit()
     return session_record
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import hashlib
 import secrets
 
@@ -29,6 +29,7 @@ from agent_host.db import (
     Agent,
     Organization,
     OrganizationApiKey,
+    OrganizationCreditGrant,
     OrganizationInvitation,
     OrganizationMembership,
     User,
@@ -49,6 +50,10 @@ from agent_host.observability import (
 )
 
 from ._utils import _normalize_utc
+from .constants import (
+    DEFAULT_ORGANIZATION_TRIAL_CREDIT_EXPIRATION_DAYS,
+    DEFAULT_ORGANIZATION_TRIAL_CREDIT_USD,
+)
 from .errors import (
     OrganizationAccessError,
     OrganizationApiKeyNotFoundError,
@@ -541,6 +546,11 @@ class OrganizationService:
                     role=OrganizationRole.OWNER,
                 )
             )
+            self._add_initial_trial_credit_grant(
+                session,
+                organization_id=organization.id,
+                created_by_user_id=user.id,
+            )
             await session.flush()
 
         key_hash = hashlib.sha256(plaintext_key.encode("utf-8")).hexdigest()
@@ -654,8 +664,35 @@ class OrganizationService:
                 role=membership_role,
             )
         )
+        self._add_initial_trial_credit_grant(
+            session,
+            organization_id=organization.id,
+            created_by_user_id=created_by_user_id,
+        )
         await session.flush()
         return organization
+
+    def _add_initial_trial_credit_grant(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        created_by_user_id: str,
+    ) -> None:
+        session.add(
+            OrganizationCreditGrant(
+                id=generate_prefixed_id("ocg"),
+                organization_id=organization_id,
+                amount_usd=DEFAULT_ORGANIZATION_TRIAL_CREDIT_USD,
+                grant_kind="trial",
+                source_type="system",
+                source_id="initial_trial",
+                note="Initial trial credits",
+                created_by_user_id=created_by_user_id,
+                expires_at=datetime.now(tz=UTC)
+                + timedelta(days=DEFAULT_ORGANIZATION_TRIAL_CREDIT_EXPIRATION_DAYS),
+            )
+        )
 
     async def _allocate_unique_slug(
         self,

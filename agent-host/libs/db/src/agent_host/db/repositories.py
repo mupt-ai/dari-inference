@@ -18,6 +18,7 @@ from .models import (
     CostEvent,
     File,
     Message,
+    OrganizationCreditGrant,
     Session,
     SessionEvent,
     SourceSnapshot,
@@ -349,6 +350,41 @@ class CostEventAggregateRow:
     reasoning_tokens: int
     output_tokens: int
     duration_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class ActiveCreditGrantSummary:
+    """Active credit grants for one organization."""
+
+    total_granted_usd: Decimal
+    next_expiration_at: datetime | None
+
+
+async def summarize_active_credit_grants(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    now: datetime,
+) -> ActiveCreditGrantSummary:
+    """Sum active credit grants and return the next upcoming expiration."""
+    active_filter = (OrganizationCreditGrant.expires_at.is_(None)) | (
+        OrganizationCreditGrant.expires_at > now
+    )
+    result = await session.execute(
+        select(
+            func.coalesce(func.sum(OrganizationCreditGrant.amount_usd), 0),
+            func.min(OrganizationCreditGrant.expires_at),
+        ).where(
+            OrganizationCreditGrant.organization_id == organization_id,
+            OrganizationCreditGrant.deleted_at.is_(None),
+            active_filter,
+        )
+    )
+    total, next_expiration = result.one()
+    return ActiveCreditGrantSummary(
+        total_granted_usd=as_decimal(total),
+        next_expiration_at=next_expiration,
+    )
 
 
 async def aggregate_cost_events_by_scope(

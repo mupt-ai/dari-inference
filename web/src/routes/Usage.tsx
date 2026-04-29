@@ -32,13 +32,13 @@ export default function Usage() {
     };
   }, [ctx.currentOrg.id]);
 
-  const limit = usage ? moneyValue(usage.credit_limit_usd) : 0;
+  const granted = usage ? moneyValue(usage.credit_granted_usd) : 0;
   const spent = usage ? moneyValue(usage.credit_used_usd) : 0;
   const remaining = usage ? moneyValue(usage.credit_remaining_usd) : 0;
   const llmSpent = usage ? moneyValue(usage.llm.total_cost_usd) : 0;
   const sandboxSpent = usage ? moneyValue(usage.sandbox.total_cost_usd) : 0;
   const usedPct =
-    limit > 0 ? Math.min(100, Math.max(0, (spent / limit) * 100)) : 0;
+    granted > 0 ? Math.min(100, Math.max(0, (spent / granted) * 100)) : 0;
   const exhausted = usage?.credit_exhausted ?? false;
 
   return (
@@ -64,7 +64,7 @@ export default function Usage() {
             <CardHeader>
               <CardTitle>Credit balance</CardTitle>
               <CardDescription>
-                Each organization starts with {formatUsd(limit)} in credits.
+                Each organization starts with {formatUsd(granted)} in trial credits.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
@@ -73,7 +73,7 @@ export default function Usage() {
                   {formatUsd(remaining)}
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  remaining of {formatUsd(limit)}
+                  remaining of {formatUsd(granted)} granted
                 </span>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
@@ -84,6 +84,9 @@ export default function Usage() {
               </div>
               <div className="text-xs text-muted-foreground">
                 {formatUsd(spent)} spent ({usedPct.toFixed(1)}%)
+                {usage.next_credit_expiration_at
+                  ? ` · expires ${formatDate(usage.next_credit_expiration_at)}`
+                  : ""}
               </div>
               {exhausted && (
                 <div className="border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive-foreground">
@@ -135,5 +138,13 @@ function formatUsd(value: number, maximumFractionDigits = 2): string {
     currency: "USD",
     minimumFractionDigits: 2,
     maximumFractionDigits,
+  });
+}
+
+function formatDate(value: string): string {
+  return new Date(value).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
   });
 }

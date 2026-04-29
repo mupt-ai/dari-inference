@@ -23,10 +23,11 @@ export type OrganizationUsage = {
   llm: CostLlmTotals;
   sandbox: CostSandboxTotals;
   cost_by_provider: Record<string, string>;
-  credit_limit_usd: string;
+  credit_granted_usd: string;
   credit_used_usd: string;
   credit_remaining_usd: string;
   credit_exhausted: boolean;
+  next_credit_expiration_at: string | null;
 };
 
 export async function getOrganizationUsage(

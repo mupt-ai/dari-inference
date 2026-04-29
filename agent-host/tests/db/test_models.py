@@ -10,6 +10,7 @@ from agent_host.db import (
     Organization,
     OrganizationApiKey,
     OrganizationCredential,
+    OrganizationCreditGrant,
     OrganizationInvitation,
     OrganizationMembership,
     Session,
@@ -32,6 +33,10 @@ def test_models_are_registered_with_metadata() -> None:
     assert OrganizationApiKey.__table__ is metadata.tables["organization_api_keys"]
     assert (
         OrganizationCredential.__table__ is metadata.tables["organization_credentials"]
+    )
+    assert (
+        OrganizationCreditGrant.__table__
+        is metadata.tables["organization_credit_grants"]
     )
     assert (
         OrganizationInvitation.__table__ is metadata.tables["organization_invitations"]
@@ -284,6 +289,7 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
     invitation_table = OrganizationInvitation.__table__
     api_key_table = OrganizationApiKey.__table__
     credential_table = OrganizationCredential.__table__
+    credit_grant_table = OrganizationCreditGrant.__table__
     user_table = User.__table__
 
     assert {"id", "supabase_user_id", "email", "display_name", "created_at"} == set(
@@ -298,7 +304,6 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "slug",
         "created_by_user_id",
         "personal_owner_user_id",
-        "credit_limit_usd",
         "created_at",
         "deleted_at",
     } == set(organization_table.c.keys())
@@ -348,6 +353,33 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "ix_organization_api_keys_organization_id",
         "ix_organization_api_keys_organization_id_created_at",
     } <= {index.name for index in api_key_table.indexes}
+    assert {
+        "id",
+        "organization_id",
+        "amount_usd",
+        "grant_kind",
+        "source_type",
+        "source_id",
+        "note",
+        "created_by_user_id",
+        "expires_at",
+        "created_at",
+        "deleted_at",
+    } == set(credit_grant_table.c.keys())
+    assert {
+        "ix_organization_credit_grants_created_by_user_id",
+        "ix_organization_credit_grants_organization_id",
+        "ix_organization_credit_grants_organization_id_expires_at",
+    } <= {index.name for index in credit_grant_table.indexes}
+    assert {
+        constraint.name
+        for constraint in credit_grant_table.constraints
+        if getattr(constraint, "name", None)
+    } >= {
+        "ck_organization_credit_grants_amount_positive",
+        "ck_organization_credit_grants_grant_kind_non_empty",
+    }
+
     assert {
         "id",
         "organization_id",
