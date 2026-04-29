@@ -78,7 +78,8 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         ),
     )
     prepared_runtime_builder = build_prepared_runtime_builder(settings)
-    message_service = MessageService()
+    cost_event_service = CostEventService()
+    message_service = MessageService(cost_event_service)
     runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
         session_factory,
         credential_resolver=managed_credential_resolver,
@@ -126,7 +127,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         session_service=SessionService(
             credential_resolver=organization_credential_resolver,
         ),
-        cost_event_service=CostEventService(),
+        cost_event_service=cost_event_service,
     )
 
 

@@ -8,7 +8,7 @@ from datetime import timedelta
 from google.cloud import kms, storage
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from agent_host.application import MessageService, SessionExecutionService
+from agent_host.application import CostEventService, MessageService, SessionExecutionService
 from agent_host.db import build_async_engine, build_async_session_factory
 from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import (
@@ -62,9 +62,10 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
         credential_resolver=managed_credential_resolver,
     )
     object_store = build_object_store(settings)
+    message_service = MessageService(CostEventService())
     execution_service = SessionExecutionService(
         session_factory,
-        message_service=MessageService(),
+        message_service=message_service,
         object_store=object_store,
     )
     cost_tracker = DatabaseCostTracker(

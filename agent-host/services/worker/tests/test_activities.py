@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from agent_host.application import MessageService, SessionExecutionService
+from agent_host.application import CostEventService, MessageService, SessionExecutionService
 from agent_host.contracts import (
     PiCompactionResult,
     PiCompletedToolCall,
@@ -280,7 +280,7 @@ def _build_activities(
         session_factory=session_factory,
         execution_service=SessionExecutionService(
             session_factory,
-            message_service=MessageService(),
+            message_service=MessageService(CostEventService()),
             object_store=object_store or InMemoryObjectStore(),
         ),
         pi_openai_responses_executor=(

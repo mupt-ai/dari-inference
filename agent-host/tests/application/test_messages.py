@@ -15,6 +15,7 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
     AgentDeletedError,
+    CostEventService,
     MessageEventSpec,
     MessageProcessingResult,
     MessageService,
@@ -110,7 +111,7 @@ async def seed_session(session: AsyncSession) -> Session:
 async def test_send_session_events_persists_fifo_sequence_numbers() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService()
+    service = MessageService(CostEventService())
 
     first = await service.send_session_events(
         session,
@@ -182,7 +183,7 @@ async def test_send_session_events_persists_fifo_sequence_numbers() -> None:
 async def test_send_session_events_rejects_non_owner() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService()
+    service = MessageService(CostEventService())
 
     with pytest.raises(SessionAccessError):
         await service.send_session_events(
@@ -206,7 +207,7 @@ async def test_send_session_events_rejects_deleted_agent() -> None:
     assert agent is not None
     agent.deleted_at = datetime.now(timezone.utc)
     await session.commit()
-    service = MessageService()
+    service = MessageService(CostEventService())
 
     with pytest.raises(AgentDeletedError):
         await service.send_session_events(
@@ -235,7 +236,7 @@ async def test_send_session_events_rejects_exhausted_organization_credits() -> N
         )
     )
     await session.commit()
-    service = MessageService()
+    service = MessageService(CostEventService())
 
     with pytest.raises(OrganizationCreditExhaustedError):
         await service.send_session_events(
@@ -255,7 +256,7 @@ async def test_send_session_events_rejects_exhausted_organization_credits() -> N
 @pytest.mark.asyncio
 async def test_send_session_events_rejects_unknown_session() -> None:
     session, engine = await build_session()
-    service = MessageService()
+    service = MessageService(CostEventService())
 
     with pytest.raises(SessionNotFoundError):
         await service.send_session_events(
@@ -275,7 +276,7 @@ async def test_send_session_events_rejects_unknown_session() -> None:
 async def test_processing_persists_ordered_session_and_message_events() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService()
+    service = MessageService(CostEventService())
 
     created = await service.send_session_events(
         session,
@@ -361,7 +362,7 @@ async def test_processing_persists_ordered_session_and_message_events() -> None:
 async def test_append_processing_events_persists_non_terminal_events() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService()
+    service = MessageService(CostEventService())
 
     created = await service.send_session_events(
         session,

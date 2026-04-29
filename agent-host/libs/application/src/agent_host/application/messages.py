@@ -79,8 +79,8 @@ class SessionEventSnapshot:
 class MessageService:
     """Manage session event ingestion and durable message read models."""
 
-    def __init__(self, cost_event_service: CostEventService | None = None) -> None:
-        self._cost_event_service = cost_event_service or CostEventService()
+    def __init__(self, cost_event_service: CostEventService) -> None:
+        self._cost_event_service = cost_event_service
 
     async def send_session_events(
         self,
