@@ -11,7 +11,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from agent_host.application import CostEventService, MessageService, SessionExecutionService
+from agent_host.application import (
+    CostEventService,
+    MessageService,
+    SessionExecutionService,
+)
 from agent_host.contracts import (
     PiCompletedToolCall,
     PiManagedCustomTool,
@@ -165,6 +169,7 @@ async def _seed_session_context(
                 "name": "support-agent",
                 "harness": "pi",
                 "instructions": {"system": "prompts/system.md"},
+                "llm": {"model": "openai/gpt-5.5"},
                 "built_in_tools": [],
                 "custom_tools": [],
                 "sandbox": {
@@ -272,6 +277,7 @@ def _build_bundle_archive_with_skills() -> bytes:
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
             "sandbox": _DEFAULT_SANDBOX,
             "skills": [{"name": "review", "path": "skills/review"}],
         }
@@ -308,6 +314,7 @@ def _build_bundle_archive_with_custom_tool() -> bytes:
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
             "sandbox": _DEFAULT_SANDBOX,
             "tools": [
                 {"name": "repo_search", "path": "tools/repo_search", "kind": "main"}
@@ -381,7 +388,10 @@ async def test_prepare_session_execution_includes_snapshot_ref(
         bucket="runtime-state-test",
         object_key="session-runtimes/pi/sess_123/workflow-snapshot.json",
     )
-    assert prepared.llm_config_json is None
+    assert prepared.llm_config_json == {
+        "model": "openai/gpt-5.5",
+        "base_url": "https://openrouter.ai/api/v1",
+    }
     assert prepared.managed_skills == ()
 
 
@@ -442,6 +452,7 @@ async def test_prepare_session_execution_builds_managed_skills_payload(
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
             "custom_tools": [],
             "sandbox": {
@@ -518,6 +529,7 @@ async def test_prepare_session_execution_builds_managed_custom_tool_payload(
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
             "sandbox": {
                 "provider": "e2b",
