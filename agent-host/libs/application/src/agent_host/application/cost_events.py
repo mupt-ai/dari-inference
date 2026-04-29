@@ -19,11 +19,12 @@ from agent_host.db import (
     lookup_session_for_principal,
 )
 
+from .decimals import as_decimal
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
-    OrganizationCreditExhaustedError,
     OrganizationAccessError,
+    OrganizationCreditExhaustedError,
     OrganizationNotFoundError,
     SessionAccessError,
     SessionNotFoundError,
@@ -118,7 +119,10 @@ class CostEventService:
             "organization",
             organization_id,
             rows,
-            credit_limit_usd=_as_decimal(organization.credit_limit_usd),
+            credit_limit_usd=as_decimal(
+                organization.credit_limit_usd,
+                default=DEFAULT_ORGANIZATION_CREDIT_LIMIT_USD,
+            ),
             credit_used_usd=credit_used_usd,
         )
 
@@ -270,11 +274,3 @@ async def _load_organization(
     if organization is None:
         raise OrganizationNotFoundError(f"Unknown organization {organization_id!r}.")
     return organization
-
-
-def _as_decimal(value: object | None) -> Decimal:
-    if value is None:
-        return DEFAULT_ORGANIZATION_CREDIT_LIMIT_USD
-    if isinstance(value, Decimal):
-        return value
-    return Decimal(str(value))
