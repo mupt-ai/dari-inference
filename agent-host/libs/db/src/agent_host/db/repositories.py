@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.domain import SourceSnapshotStatus
+from agent_host.domain.decimals import as_decimal
 
 from .models import (
     Agent,
@@ -382,7 +383,7 @@ async def aggregate_cost_events_by_scope(
             event_kind=row[0],
             provider=row[1],
             count=int(row[2]),
-            total_cost_usd=Decimal(row[3]),
+            total_cost_usd=as_decimal(row[3]),
             input_tokens=int(row[4]),
             cached_input_tokens=int(row[5]),
             reasoning_tokens=int(row[6]),

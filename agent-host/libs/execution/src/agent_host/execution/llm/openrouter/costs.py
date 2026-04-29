@@ -10,8 +10,10 @@ provider SDKs directly.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
+
+from agent_host.domain.decimals import optional_decimal
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,7 +49,7 @@ def extract_openrouter_cost(
     if not isinstance(response_json, dict):
         return None
     usage = _dict(response_json.get("usage"))
-    total_cost = _decimal(usage.get("cost"))
+    total_cost = optional_decimal(usage.get("cost"))
     if total_cost is None:
         return None
 
@@ -125,27 +127,18 @@ def _extract_component_costs(cost_details: dict[str, Any]) -> _ComponentCosts:
 
     return _ComponentCosts(
         input_cost_usd=(
-            _decimal(cost_details.get("prompt_cost"))
-            or _decimal(upstream_prompt.get("usd"))
-            or _decimal(upstream_inference.get("prompt_usd"))
+            optional_decimal(cost_details.get("prompt_cost"))
+            or optional_decimal(upstream_prompt.get("usd"))
+            or optional_decimal(upstream_inference.get("prompt_usd"))
         ),
         output_cost_usd=(
-            _decimal(cost_details.get("completion_cost"))
-            or _decimal(upstream_completion.get("usd"))
-            or _decimal(upstream_inference.get("completion_usd"))
+            optional_decimal(cost_details.get("completion_cost"))
+            or optional_decimal(upstream_completion.get("usd"))
+            or optional_decimal(upstream_inference.get("completion_usd"))
         ),
-        cached_input_cost_usd=_decimal(cost_details.get("cached_prompt_cost")),
-        reasoning_cost_usd=_decimal(cost_details.get("reasoning_cost")),
+        cached_input_cost_usd=optional_decimal(cost_details.get("cached_prompt_cost")),
+        reasoning_cost_usd=optional_decimal(cost_details.get("reasoning_cost")),
     )
-
-
-def _decimal(value: object) -> Decimal | None:
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        return Decimal(str(value))
-    except InvalidOperation:
-        return None
 
 
 def _int(value: object) -> int:

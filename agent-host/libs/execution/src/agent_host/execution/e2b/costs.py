@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
+from agent_host.domain.decimals import as_decimal
+
 from .constants import DEFAULT_E2B_MEMORY_MB, DEFAULT_E2B_VCPU, E2BPricing
 
 
@@ -43,7 +45,7 @@ def compute_e2b_sandbox_cost(
     resolved_memory_mb = (
         memory_mb if memory_mb and memory_mb > 0 else DEFAULT_E2B_MEMORY_MB
     )
-    duration_decimal = Decimal(str(duration_seconds))
+    duration_decimal = as_decimal(duration_seconds)
 
     vcpu_cost = pricing.vcpu_usd_per_second * Decimal(resolved_cpu) * duration_decimal
     memory_cost = (

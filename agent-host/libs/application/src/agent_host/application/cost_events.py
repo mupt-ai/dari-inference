@@ -18,8 +18,8 @@ from agent_host.db import (
     lookup_agent_for_principal,
     lookup_session_for_principal,
 )
+from agent_host.domain.decimals import as_decimal
 
-from .decimals import as_decimal
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
