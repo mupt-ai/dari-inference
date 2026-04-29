@@ -460,6 +460,9 @@ resource "google_service_account_key" "image_puller" {
   service_account_id = google_service_account.image_puller.name
 }
 
+# Transitional only: Sentry DSNs are now injected into Cloud Run as plain env
+# vars, but keep the existing Secret Manager versions managed until the legacy
+# secrets are intentionally removed in a follow-up cleanup.
 resource "google_secret_manager_secret_version" "sentry_dsn_api" {
   count = local.sentry_api_dsn_configured ? 1 : 0
 
@@ -709,17 +712,11 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       dynamic "env" {
-        for_each = local.sentry_api_dsn_configured ? [google_secret_manager_secret_version.sentry_dsn_api[0]] : []
+        for_each = local.sentry_api_dsn_configured ? [var.sentry_dsn_api] : []
 
         content {
-          name = "SENTRY_DSN"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["SENTRY_DSN_API"].secret_id
-              version = env.value.version
-            }
-          }
+          name  = "SENTRY_DSN"
+          value = env.value
         }
       }
 
@@ -867,17 +864,11 @@ resource "google_cloud_run_v2_worker_pool" "pi_worker" {
       }
 
       dynamic "env" {
-        for_each = local.sentry_pi_worker_dsn_configured ? [google_secret_manager_secret_version.sentry_dsn_pi_worker[0]] : []
+        for_each = local.sentry_pi_worker_dsn_configured ? [var.sentry_dsn_pi_worker] : []
 
         content {
-          name = "SENTRY_DSN"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["SENTRY_DSN_PI_WORKER"].secret_id
-              version = env.value.version
-            }
-          }
+          name  = "SENTRY_DSN"
+          value = env.value
         }
       }
     }
@@ -1057,17 +1048,11 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       }
 
       dynamic "env" {
-        for_each = local.sentry_worker_dsn_configured ? [google_secret_manager_secret_version.sentry_dsn_worker[0]] : []
+        for_each = local.sentry_worker_dsn_configured ? [var.sentry_dsn_worker] : []
 
         content {
-          name = "SENTRY_DSN"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["SENTRY_DSN_WORKER"].secret_id
-              version = env.value.version
-            }
-          }
+          name  = "SENTRY_DSN"
+          value = env.value
         }
       }
 
