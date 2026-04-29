@@ -43,3 +43,7 @@ class CostSummaryResponseBody(BaseModel):
     llm: CostLlmTotalsBody
     sandbox: CostSandboxTotalsBody
     cost_by_provider: dict[str, Decimal]
+    credit_limit_usd: Decimal | None = None
+    credit_used_usd: Decimal | None = None
+    credit_remaining_usd: Decimal | None = None
+    credit_exhausted: bool | None = None

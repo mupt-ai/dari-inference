@@ -67,6 +67,10 @@ class OrganizationCredentialNotFoundError(LookupError, ExpectedUserError):
     """Raised when an organization credential does not exist."""
 
 
+class OrganizationCreditExhaustedError(RuntimeError, ExpectedUserError):
+    """Raised when an organization has no credits remaining for new work."""
+
+
 class StorageBindingNotFoundError(LookupError):
     """Raised when an organization storage binding does not exist."""
 

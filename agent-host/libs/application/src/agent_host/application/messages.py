@@ -30,6 +30,7 @@ from agent_host.db import (
 from agent_host.domain import MessageStatus, SessionStatus, generate_prefixed_id
 
 from ._utils import _normalize_utc
+from .cost_events import CostEventService
 from .errors import (
     AgentDeletedError,
     FileAccessError,
@@ -78,6 +79,9 @@ class SessionEventSnapshot:
 class MessageService:
     """Manage session event ingestion and durable message read models."""
 
+    def __init__(self, cost_event_service: CostEventService | None = None) -> None:
+        self._cost_event_service = cost_event_service or CostEventService()
+
     async def send_session_events(
         self,
         session: AsyncSession,
@@ -94,6 +98,10 @@ class MessageService:
             lock_for_update=True,
         )
         await self._require_active_agent(session, session_record)
+        await self._cost_event_service.ensure_organization_has_remaining_credit(
+            session,
+            organization_id=session_record.organization_id,
+        )
 
         persisted_events: list[SessionEventRecord] = []
         for event in events:

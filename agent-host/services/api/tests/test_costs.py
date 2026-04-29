@@ -13,7 +13,7 @@ from agent_host.db import (
 )
 from agent_host.domain import SessionStatus
 
-from tests.helpers import build_test_client
+from tests.helpers import build_test_client, install_test_supabase_user
 
 
 def test_get_organization_cost_summary_aggregates_rows() -> None:
@@ -50,6 +50,10 @@ def test_get_organization_cost_summary_aggregates_rows() -> None:
     assert body["sandbox"]["duration_ms"] == 4000
     assert Decimal(body["cost_by_provider"]["openrouter"]) == Decimal("0.003")
     assert Decimal(body["cost_by_provider"]["e2b"]) == Decimal("0.003")
+    assert Decimal(body["credit_limit_usd"]) == Decimal("10.0000000000")
+    assert Decimal(body["credit_used_usd"]) == Decimal("0.006")
+    assert Decimal(body["credit_remaining_usd"]) == Decimal("9.9940000000")
+    assert body["credit_exhausted"] is False
 
 
 def test_get_organization_cost_summary_rejects_other_orgs() -> None:
@@ -69,6 +73,41 @@ def test_get_organization_cost_summary_rejects_other_orgs() -> None:
             headers={"Authorization": "Bearer test-api-key-b"},
         )
     assert response.status_code == 403
+
+
+def test_get_organization_usage_allows_member_jwt() -> None:
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.usage",
+            subject="sup_owner_usage",
+            email="usage-owner@example.test",
+            display_name="Usage Owner",
+        )
+        bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+        assert bootstrap.status_code == 200
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        _seed_org_only_cost(
+            client.app,
+            organization_id=organization_id,
+            total=Decimal("0.25"),
+        )
+
+        response = client.get(
+            f"/v1/organizations/{organization_id}/usage",
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["scope_kind"] == "organization"
+    assert body["scope_id"] == organization_id
+    assert Decimal(body["total_cost_usd"]) == Decimal("0.2500000000")
+    assert Decimal(body["credit_used_usd"]) == Decimal("0.2500000000")
+    assert Decimal(body["credit_remaining_usd"]) == Decimal("9.7500000000")
 
 
 def test_get_agent_cost_summary_filters_by_agent() -> None:
@@ -255,3 +294,22 @@ def _seed_org_with_costs(
             }
 
     return asyncio.run(seed())
+
+
+def _seed_org_only_cost(app, *, organization_id: str, total: Decimal) -> None:
+    async def seed() -> None:
+        session_factory = app.state.db_session_factory
+        async with session_factory() as session:
+            session.add(
+                CostEvent(
+                    id=f"cost_usage_{organization_id}",
+                    organization_id=organization_id,
+                    event_kind="openrouter_llm_call",
+                    provider="openrouter",
+                    managed=True,
+                    total_cost_usd=total,
+                )
+            )
+            await session.commit()
+
+    asyncio.run(seed())

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import select
@@ -17,12 +18,14 @@ from agent_host.application import (
     MessageEventSpec,
     MessageProcessingResult,
     MessageService,
+    OrganizationCreditExhaustedError,
     SessionAccessError,
     SessionNotFoundError,
 )
 from agent_host.contracts import UserMessageEventRequest
 from agent_host.db import (
     Agent,
+    CostEvent,
     Message,
     Organization,
     OrganizationMembership,
@@ -212,6 +215,38 @@ async def test_send_session_events_rejects_deleted_agent() -> None:
             principal_id="org_123",
             events=[UserMessageEventRequest(content=[{"type": "text", "text": "hi"}])],
         )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_send_session_events_rejects_exhausted_organization_credits() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    session.add(
+        CostEvent(
+            id="cost_exhausted_org_123",
+            organization_id="org_123",
+            event_kind="openrouter_llm_call",
+            provider="openrouter",
+            managed=True,
+            total_cost_usd=Decimal("10.0000000000"),
+        )
+    )
+    await session.commit()
+    service = MessageService()
+
+    with pytest.raises(OrganizationCreditExhaustedError):
+        await service.send_session_events(
+            session,
+            session_id="sess_123",
+            principal_id="org_123",
+            events=[UserMessageEventRequest(content=[{"type": "text", "text": "hi"}])],
+        )
+
+    messages = list((await session.execute(select(Message))).scalars())
+    assert messages == []
 
     await session.close()
     await engine.dispose()

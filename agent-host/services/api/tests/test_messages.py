@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import asyncio
+from decimal import Decimal
 import json
 import logging
 from unittest.mock import AsyncMock
 
 from app.temporal import DisabledTemporalClient
+from agent_host.db import CostEvent, Session as SessionRecord
 from tests.helpers import (
     build_archive_bytes,
     build_test_client,
@@ -89,6 +92,29 @@ def _send_user_message_event(
     )
 
 
+def _seed_session_credit_usage(app, *, session_id: str, total: Decimal) -> None:
+    async def seed() -> None:
+        async with app.state.db_session_factory() as db_session:
+            session_record = await db_session.get(SessionRecord, session_id)
+            assert session_record is not None
+            db_session.add(
+                CostEvent(
+                    id=f"cost_exhausted_{session_id}",
+                    organization_id=session_record.organization_id,
+                    agent_id=session_record.agent_id,
+                    version_id=session_record.version_id,
+                    session_id=session_id,
+                    event_kind="openrouter_llm_call",
+                    provider="openrouter",
+                    managed=True,
+                    total_cost_usd=total,
+                )
+            )
+            await db_session.commit()
+
+    asyncio.run(seed())
+
+
 def test_send_session_events_creates_user_message_event_and_updates_session_summary(
     monkeypatch,
 ) -> None:
@@ -171,6 +197,34 @@ def test_send_session_events_returns_409_after_agent_deleted() -> None:
 
     assert response.status_code == 409
     assert "deleted" in response.json()["detail"]
+
+
+def test_send_session_events_returns_402_when_org_credits_exhausted(
+    monkeypatch,
+) -> None:
+    start_or_signal = AsyncMock()
+    monkeypatch.setattr(
+        "app.routes.v1.sessions.views.start_or_signal_session_workflow",
+        start_or_signal,
+    )
+
+    with build_test_client() as client:
+        session = _create_session(client, api_key="owner-exhausted-credits")
+        _seed_session_credit_usage(
+            client.app,
+            session_id=str(session["id"]),
+            total=Decimal("10.0000000000"),
+        )
+
+        response = _send_user_message_event(
+            client,
+            session_id=session["id"],
+            api_key="owner-exhausted-credits",
+        )
+
+    assert response.status_code == 402
+    assert "credits are exhausted" in response.json()["detail"]
+    start_or_signal.assert_not_awaited()
 
 
 def test_delete_organization_agent_via_jwt_route() -> None:

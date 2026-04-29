@@ -8,6 +8,7 @@ import AppLayout from "@/routes/AppLayout";
 import AuthCallback from "@/routes/AuthCallback";
 import Login from "@/routes/Login";
 import Settings from "@/routes/Settings";
+import Usage from "@/routes/Usage";
 
 export default function App() {
   const auth = useAuthState();
@@ -34,6 +35,7 @@ export default function App() {
           <Route path="/agents" element={<AgentsIndex />} />
           <Route path="/agents/:agentId" element={<AgentSessions />} />
           <Route path="/api-keys" element={<ApiKeys />} />
+          <Route path="/usage" element={<Usage />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/agents" replace />} />
         </Route>

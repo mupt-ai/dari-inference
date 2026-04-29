@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useState, type ComponentType } from "react";
 import { Link, NavLink, Outlet, useMatch } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
-import { BookOpen, Bot, Key, Settings as SettingsIcon } from "lucide-react";
+import {
+  BookOpen,
+  Bot,
+  ChartNoAxesColumn,
+  Key,
+  Settings as SettingsIcon,
+} from "lucide-react";
 
 import OrgSwitcher from "@/components/OrgSwitcher";
 import UserMenu from "@/components/UserMenu";
@@ -186,6 +192,11 @@ export default function AppLayout({ session }: { session: Session }) {
             <SidebarGroupContent>
               <SidebarMenu>
                 <SidebarNavItem to="/api-keys" label="API Keys" icon={Key} />
+                <SidebarNavItem
+                  to="/usage"
+                  label="Usage"
+                  icon={ChartNoAxesColumn}
+                />
                 <SidebarNavItem
                   to="/settings"
                   label="Settings"

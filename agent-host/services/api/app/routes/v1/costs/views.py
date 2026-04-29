@@ -9,21 +9,18 @@ from agent_host.application import (
     AgentAccessError,
     AgentNotFoundError,
     CostEventService,
-    CostSummary,
     OrganizationAccessError,
+    OrganizationNotFoundError,
     SessionAccessError,
     SessionNotFoundError,
 )
-from agent_host.contracts import (
-    CostLlmTotalsBody,
-    CostSandboxTotalsBody,
-    CostSummaryResponseBody,
-)
+from agent_host.contracts import CostSummaryResponseBody
 from app.dependencies import (
     get_cost_event_service,
     get_db_session,
     get_principal_id,
 )
+from app.routes.v1.costs.translation import build_cost_summary_response
 
 router = APIRouter(prefix="/costs", tags=["costs"])
 
@@ -47,7 +44,9 @@ async def get_organization_cost_summary(
         )
     except OrganizationAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return _to_response_body(summary)
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return build_cost_summary_response(summary)
 
 
 @router.get(
@@ -71,7 +70,7 @@ async def get_agent_cost_summary(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return _to_response_body(summary)
+    return build_cost_summary_response(summary)
 
 
 @router.get(
@@ -95,27 +94,4 @@ async def get_session_cost_summary(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except SessionAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return _to_response_body(summary)
-
-
-def _to_response_body(summary: CostSummary) -> CostSummaryResponseBody:
-    return CostSummaryResponseBody(
-        scope_kind=summary.scope_kind,
-        scope_id=summary.scope_id,
-        event_count=summary.event_count,
-        total_cost_usd=summary.total_cost_usd,
-        llm=CostLlmTotalsBody(
-            event_count=summary.llm.event_count,
-            total_cost_usd=summary.llm.total_cost_usd,
-            input_tokens=summary.llm.input_tokens,
-            cached_input_tokens=summary.llm.cached_input_tokens,
-            reasoning_tokens=summary.llm.reasoning_tokens,
-            output_tokens=summary.llm.output_tokens,
-        ),
-        sandbox=CostSandboxTotalsBody(
-            event_count=summary.sandbox.event_count,
-            total_cost_usd=summary.sandbox.total_cost_usd,
-            duration_ms=summary.sandbox.duration_ms,
-        ),
-        cost_by_provider=summary.cost_by_provider,
-    )
+    return build_cost_summary_response(summary)

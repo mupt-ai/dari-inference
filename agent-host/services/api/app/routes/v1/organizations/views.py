@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
+    CostEventService,
     OrganizationAccessError,
     OrganizationApiKeyNotFoundError,
     OrganizationInvitationError,
@@ -24,6 +25,7 @@ from agent_host.contracts import (
     InviteOrganizationMemberRequest,
     IssuedOrganizationApiKey,
     IssuedOrganizationApiKeyResponseBody,
+    CostSummaryResponseBody,
     OrganizationApiKeyResponseBody,
     OrganizationApiKeysResponseBody,
     OrganizationInvitationResponseBody,
@@ -34,10 +36,12 @@ from agent_host.contracts import (
     OrganizationSummary,
 )
 from app.dependencies import (
+    get_cost_event_service,
     get_current_user_id,
     get_db_session,
     get_organization_service,
 )
+from app.routes.v1.costs.translation import build_cost_summary_response
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
 
@@ -206,6 +210,39 @@ async def list_api_keys(
     return OrganizationApiKeysResponseBody(
         api_keys=[_build_api_key_response(item) for item in api_keys]
     )
+
+
+@router.get(
+    "/{organization_id}/usage",
+    response_model=CostSummaryResponseBody,
+)
+async def get_organization_usage(
+    organization_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    cost_event_service: CostEventService = Depends(get_cost_event_service),
+) -> CostSummaryResponseBody:
+    """Aggregate usage and credit balance for one dashboard-visible org."""
+    memberships = await organization_service.list_organizations(session, user_id)
+    if not any(org.id == organization_id for org in memberships):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"User {user_id!r} cannot access organization {organization_id!r}."
+            ),
+        )
+    try:
+        summary = await cost_event_service.get_organization_cost_summary(
+            session,
+            organization_id=organization_id,
+            principal_id=organization_id,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return build_cost_summary_response(summary)
 
 
 @router.post(

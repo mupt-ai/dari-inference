@@ -119,6 +119,11 @@ class Organization(Base):
         nullable=True,
         unique=True,
     )
+    credit_limit_usd: Mapped[Any] = mapped_column(
+        Numeric(20, 10),
+        nullable=False,
+        server_default=text("10.0000000000"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

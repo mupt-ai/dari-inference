@@ -298,6 +298,7 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "slug",
         "created_by_user_id",
         "personal_owner_user_id",
+        "credit_limit_usd",
         "created_at",
         "deleted_at",
     } == set(organization_table.c.keys())

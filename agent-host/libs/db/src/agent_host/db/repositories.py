@@ -355,9 +355,13 @@ async def aggregate_cost_events_by_scope(
     *,
     scope: CostEventScope,
     scope_id: str,
+    managed: bool | None = None,
 ) -> list[CostEventAggregateRow]:
     """Sum cost-event metrics grouped by (event_kind, provider) for one scope."""
     column = _COST_EVENT_SCOPE_COLUMNS[scope]
+    filters = [column == scope_id]
+    if managed is not None:
+        filters.append(CostEvent.managed.is_(managed))
     result = await session.execute(
         select(
             CostEvent.event_kind,
@@ -370,7 +374,7 @@ async def aggregate_cost_events_by_scope(
             func.coalesce(func.sum(CostEvent.output_tokens), 0),
             func.coalesce(func.sum(CostEvent.duration_ms), 0),
         )
-        .where(column == scope_id)
+        .where(*filters)
         .group_by(CostEvent.event_kind, CostEvent.provider)
     )
     return [
