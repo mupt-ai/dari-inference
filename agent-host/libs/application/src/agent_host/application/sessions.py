@@ -58,7 +58,7 @@ class SessionService:
     def __init__(
         self,
         *,
-        credential_resolver: _OrganizationCredentialResolver | None = None,
+        credential_resolver: _OrganizationCredentialResolver,
     ) -> None:
         self._credential_resolver = credential_resolver
 
@@ -210,10 +210,6 @@ class SessionService:
             if binding.provider != StorageBindingProvider.GCS:
                 raise StorageBindingValidationError(
                     f"Storage binding provider {binding.provider.value!r} is not supported yet."
-                )
-            if self._credential_resolver is None:
-                raise RuntimeError(
-                    "SessionService credential_resolver is not configured."
                 )
             await validate_storage_binding_service_account_key_credential(
                 credential_resolver=self._credential_resolver,
