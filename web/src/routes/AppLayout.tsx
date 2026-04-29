@@ -160,7 +160,7 @@ export default function AppLayout({ session }: { session: Session }) {
 
   return (
     <SidebarProvider className="h-svh overflow-hidden">
-      <Sidebar className="border-r border-border">
+      <Sidebar className="z-30 border-r border-border">
         <SidebarHeader className="flex h-14 shrink-0 flex-row items-center border-b border-border px-4">
           <Link
             to="/agents"
