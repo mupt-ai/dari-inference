@@ -681,32 +681,24 @@ resource "google_cloud_run_v2_service" "api" {
         }
       }
 
-      dynamic "env" {
-        for_each = local.e2b_runtime_uses_api_key ? [google_secret_manager_secret_version.e2b_api_key[0]] : []
+      env {
+        name = "DARI_MANAGED_E2B_API_KEY"
 
-        content {
-          name = "DARI_MANAGED_E2B_API_KEY"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["E2B_API_KEY"].secret_id
-              version = env.value.version
-            }
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.runtime["E2B_API_KEY"].secret_id
+            version = "latest"
           }
         }
       }
 
-      dynamic "env" {
-        for_each = local.openrouter_runtime_uses_api_key ? [google_secret_manager_secret_version.openrouter_api_key[0]] : []
+      env {
+        name = "DARI_MANAGED_OPENROUTER_API_KEY"
 
-        content {
-          name = "DARI_MANAGED_OPENROUTER_API_KEY"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["OPENROUTER_API_KEY"].secret_id
-              version = env.value.version
-            }
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.runtime["OPENROUTER_API_KEY"].secret_id
+            version = "latest"
           }
         }
       }
@@ -1037,32 +1029,24 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
         }
       }
 
-      dynamic "env" {
-        for_each = local.e2b_runtime_uses_api_key ? [google_secret_manager_secret_version.e2b_api_key[0]] : []
+      env {
+        name = "DARI_MANAGED_E2B_API_KEY"
 
-        content {
-          name = "DARI_MANAGED_E2B_API_KEY"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["E2B_API_KEY"].secret_id
-              version = env.value.version
-            }
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.runtime["E2B_API_KEY"].secret_id
+            version = "latest"
           }
         }
       }
 
-      dynamic "env" {
-        for_each = local.openrouter_runtime_uses_api_key ? [google_secret_manager_secret_version.openrouter_api_key[0]] : []
+      env {
+        name = "DARI_MANAGED_OPENROUTER_API_KEY"
 
-        content {
-          name = "DARI_MANAGED_OPENROUTER_API_KEY"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["OPENROUTER_API_KEY"].secret_id
-              version = env.value.version
-            }
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.runtime["OPENROUTER_API_KEY"].secret_id
+            version = "latest"
           }
         }
       }
