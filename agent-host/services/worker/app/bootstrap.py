@@ -99,6 +99,7 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
         activities=SessionWorkflowActivities(
             session_factory=session_factory,
             execution_service=execution_service,
+            cost_tracker=cost_tracker,
             pi_tool_sandbox_executor=pi_tool_sandbox_executor,
             session_sandbox_manager=session_sandbox_manager,
         ),

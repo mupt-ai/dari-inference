@@ -78,6 +78,7 @@ async def main(settings: Settings | None = None) -> None:
             dependencies.activities.prepare_session_execution,
             dependencies.activities.provision_session_sandbox,
             dependencies.activities.persist_pi_kernel_progress,
+            dependencies.activities.record_provider_cost,
             dependencies.activities.run_tool_call,
             dependencies.activities.suspend_session_sandbox_if_present,
             dependencies.activities.complete_processed_message,

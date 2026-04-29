@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 import time
 
 from sqlalchemy import select
@@ -17,6 +18,7 @@ from agent_host.contracts import (
     PiLoopPreparedTurn,
     PiManagedCustomTool,
     PiManagedSkill,
+    PiProviderCost,
     PiToolExecutionContext,
     PiToolExecutionRequest,
     PiWorkflowSnapshotRef,
@@ -24,8 +26,10 @@ from agent_host.contracts import (
     SessionTurnEvent,
     SessionTurnResult,
 )
-from agent_host.db import Session as SessionRecord, SessionSandbox
+from agent_host.db import CostEvent, Session as SessionRecord, SessionSandbox
 from agent_host.execution import (
+    CostAttribution,
+    CostTracker,
     PiToolSandboxExecutor,
     SessionSandboxManager,
 )
@@ -36,6 +40,7 @@ from app.activity_names import (
     PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
+    RECORD_PROVIDER_COST_ACTIVITY_NAME,
     RUN_TOOL_CALL_ACTIVITY_NAME,
     SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
 )
@@ -49,11 +54,13 @@ class SessionWorkflowActivities:
         *,
         session_factory: async_sessionmaker[AsyncSession],
         execution_service: SessionExecutionService,
+        cost_tracker: CostTracker,
         pi_tool_sandbox_executor: PiToolSandboxExecutor,
         session_sandbox_manager: SessionSandboxManager,
     ) -> None:
         self._session_factory = session_factory
         self._execution_service = execution_service
+        self._cost_tracker = cost_tracker
         self._pi_tool_sandbox_executor = pi_tool_sandbox_executor
         self._session_sandbox_manager = session_sandbox_manager
 
@@ -122,6 +129,58 @@ class SessionWorkflowActivities:
             snapshot_ref=snapshot_ref,
             events=events,
         )
+
+    @activity.defn(name=RECORD_PROVIDER_COST_ACTIVITY_NAME)
+    async def record_provider_cost(
+        self,
+        session_id: str,
+        message_id: str,
+        cost: PiProviderCost | dict[str, object],
+    ) -> None:
+        """Persist provider cost metadata returned by the TS PI provider activity."""
+        cost_payload = _coerce_provider_cost(cost)
+        if cost_payload.provider_request_id is not None:
+            async with self._session_factory() as session:
+                result = await session.execute(
+                    select(CostEvent.id).where(
+                        CostEvent.provider_request_id == cost_payload.provider_request_id,
+                        CostEvent.event_kind == "openrouter_llm_call",
+                    )
+                )
+                if result.scalar_one_or_none() is not None:
+                    return
+        attribution = await self._load_cost_attribution(
+            session_id=session_id,
+            message_id=message_id,
+        )
+        if attribution is None:
+            return
+        await self._cost_tracker.record_openrouter_llm_call(
+            attribution=attribution,
+            response_json=_openrouter_response_json(cost_payload),
+            model_id=cost_payload.model,
+            managed=True,
+            started_at=_parse_datetime(cost_payload.started_at),
+            ended_at=_parse_datetime(cost_payload.ended_at),
+        )
+
+    async def _load_cost_attribution(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+    ) -> CostAttribution | None:
+        async with self._session_factory() as session:
+            session_record = await session.get(SessionRecord, session_id)
+            if session_record is None:
+                return None
+            return CostAttribution(
+                organization_id=session_record.organization_id,
+                agent_id=session_record.agent_id,
+                version_id=session_record.version_id,
+                session_id=session_id,
+                message_id=message_id,
+            )
 
     @activity.defn(name=RUN_TOOL_CALL_ACTIVITY_NAME)
     async def run_tool_call(
@@ -219,6 +278,25 @@ class SessionWorkflowActivities:
 
 
 @dataclass(frozen=True, slots=True)
+class _ProviderCostPayload:
+    provider: str
+    total_cost_usd: object
+    provider_request_id: str | None = None
+    model: str | None = None
+    input_tokens: int | None = None
+    cached_input_tokens: int | None = None
+    reasoning_tokens: int | None = None
+    output_tokens: int | None = None
+    input_cost_usd: object | None = None
+    cached_input_cost_usd: object | None = None
+    reasoning_cost_usd: object | None = None
+    output_cost_usd: object | None = None
+    started_at: str | None = None
+    ended_at: str | None = None
+    metadata_json: dict | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class _SessionAttribution:
     """Owner/user attribution loaded from one session row."""
 
@@ -240,6 +318,75 @@ async def _load_session_attribution(
         return _SessionAttribution(user_id=None, organization_id=None)
     user_id, organization_id = row
     return _SessionAttribution(user_id=user_id, organization_id=organization_id)
+
+
+def _coerce_provider_cost(cost: PiProviderCost | dict[str, object]) -> _ProviderCostPayload:
+    if isinstance(cost, PiProviderCost):
+        return _ProviderCostPayload(
+            provider=cost.provider,
+            total_cost_usd=cost.total_cost_usd,
+            provider_request_id=cost.provider_request_id,
+            model=cost.model,
+            input_tokens=cost.input_tokens,
+            cached_input_tokens=cost.cached_input_tokens,
+            reasoning_tokens=cost.reasoning_tokens,
+            output_tokens=cost.output_tokens,
+            input_cost_usd=cost.input_cost_usd,
+            cached_input_cost_usd=cost.cached_input_cost_usd,
+            reasoning_cost_usd=cost.reasoning_cost_usd,
+            output_cost_usd=cost.output_cost_usd,
+            started_at=cost.started_at,
+            ended_at=cost.ended_at,
+            metadata_json=cost.metadata_json,
+        )
+    if not isinstance(cost, dict):
+        raise RuntimeError("Expected provider cost payload.")
+    return _ProviderCostPayload(
+        provider=_require_string(cost, "provider"),
+        total_cost_usd=cost.get("total_cost_usd"),
+        provider_request_id=_optional_string(cost, "provider_request_id"),
+        model=_optional_string(cost, "model"),
+        input_tokens=_optional_int(cost, "input_tokens"),
+        cached_input_tokens=_optional_int(cost, "cached_input_tokens"),
+        reasoning_tokens=_optional_int(cost, "reasoning_tokens"),
+        output_tokens=_optional_int(cost, "output_tokens"),
+        input_cost_usd=cost.get("input_cost_usd"),
+        cached_input_cost_usd=cost.get("cached_input_cost_usd"),
+        reasoning_cost_usd=cost.get("reasoning_cost_usd"),
+        output_cost_usd=cost.get("output_cost_usd"),
+        started_at=_optional_string(cost, "started_at"),
+        ended_at=_optional_string(cost, "ended_at"),
+        metadata_json=(cost.get("metadata_json") if isinstance(cost.get("metadata_json"), dict) else None),
+    )
+
+
+def _openrouter_response_json(cost: _ProviderCostPayload) -> dict[str, object]:
+    return {
+        "id": cost.provider_request_id,
+        "model": cost.model,
+        "usage": {
+            "cost": cost.total_cost_usd,
+            "prompt_tokens": cost.input_tokens,
+            "completion_tokens": cost.output_tokens,
+            "prompt_tokens_details": {"cached_tokens": cost.cached_input_tokens},
+            "completion_tokens_details": {"reasoning_tokens": cost.reasoning_tokens},
+            "cost_details": {
+                "prompt_cost": cost.input_cost_usd,
+                "cached_prompt_cost": cost.cached_input_cost_usd,
+                "reasoning_cost": cost.reasoning_cost_usd,
+                "completion_cost": cost.output_cost_usd,
+            },
+        },
+    }
+
+
+def _parse_datetime(value: str | None) -> datetime | None:
+    if value is None:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
 
 
 def _coerce_tool_execution_context(
@@ -384,6 +531,15 @@ def _require_int(payload: dict[str, object], key: str) -> int:
     if isinstance(value, int):
         return value
     raise RuntimeError(f"Expected integer field {key!r} in PI tool execution context.")
+
+
+def _optional_int(payload: dict[str, object], key: str) -> int | None:
+    value = payload.get(key)
+    if value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    raise RuntimeError(f"Expected optional integer field {key!r}.")
 
 
 def _require_string_or_empty(payload: dict[str, object], key: str) -> str:

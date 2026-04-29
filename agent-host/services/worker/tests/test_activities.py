@@ -48,8 +48,20 @@ from agent_host.domain import (
     SourceSnapshotStatus,
     StorageProvider,
 )
-from agent_host.execution import InMemoryObjectStore, SessionSandboxAcquireResult
+from agent_host.execution import CostAttribution, InMemoryObjectStore, SessionSandboxAcquireResult
 from app.activities import SessionWorkflowActivities
+
+
+class FakeCostTracker:
+    def __init__(self) -> None:
+        self.openrouter_calls: list[dict[str, object]] = []
+
+    async def record_openrouter_llm_call(self, **kwargs: object) -> str | None:
+        self.openrouter_calls.append(kwargs)
+        return "cost_123"
+
+    async def record_e2b_sandbox_runtime(self, **kwargs: object) -> str | None:
+        return "cost_e2b_123"
 
 
 class FakePiToolSandboxExecutor:
@@ -214,6 +226,7 @@ async def _seed_session_context(
 def _build_activities(
     session_factory: async_sessionmaker[AsyncSession],
     *,
+    cost_tracker: FakeCostTracker | None = None,
     pi_tool_sandbox_executor: FakePiToolSandboxExecutor | None = None,
     session_sandbox_manager: FakeSessionSandboxManager | None = None,
     object_store: InMemoryObjectStore | None = None,
@@ -225,6 +238,7 @@ def _build_activities(
             message_service=MessageService(),
             object_store=object_store or InMemoryObjectStore(),
         ),
+        cost_tracker=cost_tracker or FakeCostTracker(),
         pi_tool_sandbox_executor=(
             pi_tool_sandbox_executor or FakePiToolSandboxExecutor()
         ),
@@ -929,6 +943,61 @@ async def test_suspend_session_sandbox_if_present_delegates_to_manager(
     await activities.suspend_session_sandbox_if_present(seeded["session_id"])
 
     assert fake_manager.suspend_calls == ["ssbx_123"]
+
+
+@pytest.mark.asyncio
+async def test_record_provider_cost_delegates_to_cost_tracker(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    fake_cost_tracker = FakeCostTracker()
+    activities = _build_activities(session_factory, cost_tracker=fake_cost_tracker)
+
+    await activities.record_provider_cost(
+        str(seeded["session_id"]),
+        "msg_1",
+        {
+            "provider": "openrouter",
+            "provider_request_id": "or_req_123",
+            "model": "anthropic/claude-sonnet-4.6",
+            "input_tokens": 10,
+            "cached_input_tokens": 2,
+            "reasoning_tokens": 1,
+            "output_tokens": 3,
+            "input_cost_usd": 0.1,
+            "cached_input_cost_usd": 0.01,
+            "reasoning_cost_usd": 0.02,
+            "output_cost_usd": 0.2,
+            "total_cost_usd": 0.33,
+            "started_at": "2026-04-29T00:00:00.000Z",
+            "ended_at": "2026-04-29T00:00:01.000Z",
+        },
+    )
+
+    assert len(fake_cost_tracker.openrouter_calls) == 1
+    call = fake_cost_tracker.openrouter_calls[0]
+    assert call["model_id"] == "anthropic/claude-sonnet-4.6"
+    assert call["managed"] is True
+    assert isinstance(call["attribution"], CostAttribution)
+    assert call["attribution"].session_id == seeded["session_id"]
+    assert call["attribution"].message_id == "msg_1"
+    assert call["response_json"] == {
+        "id": "or_req_123",
+        "model": "anthropic/claude-sonnet-4.6",
+        "usage": {
+            "cost": 0.33,
+            "prompt_tokens": 10,
+            "completion_tokens": 3,
+            "prompt_tokens_details": {"cached_tokens": 2},
+            "completion_tokens_details": {"reasoning_tokens": 1},
+            "cost_details": {
+                "prompt_cost": 0.1,
+                "cached_prompt_cost": 0.01,
+                "reasoning_cost": 0.02,
+                "completion_cost": 0.2,
+            },
+        },
+    }
 
 
 @pytest.mark.asyncio

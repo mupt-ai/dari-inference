@@ -286,12 +286,34 @@ class PiProviderCallRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class PiProviderCost:
+    """Safe provider cost metadata returned by external provider execution."""
+
+    provider: Literal["openrouter"]
+    total_cost_usd: float | int | str
+    provider_request_id: str | None = None
+    model: str | None = None
+    input_tokens: int | None = None
+    cached_input_tokens: int | None = None
+    reasoning_tokens: int | None = None
+    output_tokens: int | None = None
+    input_cost_usd: float | int | str | None = None
+    cached_input_cost_usd: float | int | str | None = None
+    reasoning_cost_usd: float | int | str | None = None
+    output_cost_usd: float | int | str | None = None
+    started_at: str | None = None
+    ended_at: str | None = None
+    metadata_json: dict | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class PiProviderCallResult:
     """Unified result returned by host-side provider execution."""
 
     kind: Literal["assistant_message", "raw_result"]
     message_json: dict | None = None
     result_json: dict | list | str | int | float | bool | None = None
+    cost_json: PiProviderCost | dict | None = None
 
 
 @dataclass(frozen=True, slots=True)

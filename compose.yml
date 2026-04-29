@@ -149,11 +149,6 @@ services:
         condition: service_healthy
     environment:
       HEALTH_PORT: 8080
-      DATABASE_HOST: postgres
-      DATABASE_PORT: 5432
-      DATABASE_NAME: agent_host
-      DATABASE_USER: agent_host_app
-      DATABASE_PASSWORD: agent_host_dev
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       PI_KERNEL_TEMPORAL_TASK_QUEUE: dari-pi-kernel

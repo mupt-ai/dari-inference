@@ -15,12 +15,6 @@ export interface Settings {
 	piProviderObjectStoreBucket?: string;
 	piProviderObjectStoreFilesystemRoot: string;
 	dariManagedOpenrouterApiKey?: string;
-	databaseUrl?: string;
-	databaseHost?: string;
-	databasePort: number;
-	databaseName?: string;
-	databaseUser?: string;
-	databasePassword?: string;
 	dariEnv: string;
 	sentryDsn?: string;
 	sentryRelease?: string;
@@ -85,12 +79,6 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
 			"/tmp/agent-host-object-store",
 		dariManagedOpenrouterApiKey:
 			optionalEnv(env.DARI_MANAGED_OPENROUTER_API_KEY) ?? optionalEnv(env.OPENROUTER_API_KEY),
-		databaseUrl: optionalEnv(env.DATABASE_URL),
-		databaseHost: optionalEnv(env.DATABASE_HOST),
-		databasePort: parsePositiveInt(env.DATABASE_PORT, 5432),
-		databaseName: optionalEnv(env.DATABASE_NAME),
-		databaseUser: optionalEnv(env.DATABASE_USER),
-		databasePassword: optionalEnv(env.DATABASE_PASSWORD),
 		dariEnv: optionalEnv(env.DARI_ENV) ?? "dev",
 		sentryDsn: optionalEnv(env.SENTRY_DSN),
 		sentryRelease: optionalEnv(env.SENTRY_RELEASE) ?? optionalEnv(env.GIT_SHA),

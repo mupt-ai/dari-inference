@@ -10,6 +10,7 @@ import type {
 	PiProviderCallKind,
 	PiProviderCallRequest,
 	PiProviderCallResult,
+	PiProviderCost,
 	PiWorkflowSnapshotRef,
 	PiToolExecutionRequest,
 	SessionTurnResult,
@@ -70,6 +71,17 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 		startToCloseTimeout: "30 seconds",
 		scheduleToCloseTimeout: "1 minute",
 	});
+	const costActivities = proxyActivities<{
+		record_provider_cost(
+			sessionId: string,
+			messageId: string,
+			cost: PiProviderCost,
+		): Promise<void>;
+	}>({
+		taskQueue: input.activity_task_queue,
+		startToCloseTimeout: "30 seconds",
+		scheduleToCloseTimeout: "2 minutes",
+	});
 
 	const initialized = await piActivities.pi_loop_initialize(buildInitializeRequest(input.prepared));
 	let kernelState = initialized.state;
@@ -117,6 +129,7 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 			if (!result.message_json) {
 				throw new Error("Provider response returned no assistant message.");
 			}
+			await recordProviderCostIfPresent(costActivities, input.prepared, result);
 			nextCommand = {
 				type: "complete_provider_response",
 				message: result.message_json,
@@ -156,6 +169,7 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 			if (result.kind !== "raw_result") {
 				throw new Error(`Compaction returned unsupported result kind ${result.kind}.`);
 			}
+			await recordProviderCostIfPresent(costActivities, input.prepared, result);
 			nextCommand = {
 				type: "complete_compaction",
 				result: result.result_json,
@@ -172,6 +186,21 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 
 		throw new Error(`Unsupported PI loop next action ${nextAction}.`);
 	}
+}
+
+async function recordProviderCostIfPresent(
+	costActivities: {
+		record_provider_cost(sessionId: string, messageId: string, cost: PiProviderCost): Promise<void>;
+	},
+	prepared: PiLoopPreparedTurn,
+	result: PiProviderCallResult,
+): Promise<void> {
+	if (!result.cost_json) return;
+	await costActivities.record_provider_cost(
+		prepared.session_id,
+		prepared.message_id,
+		result.cost_json,
+	);
 }
 
 function buildInitializeRequest(prepared: PiLoopPreparedTurn) {

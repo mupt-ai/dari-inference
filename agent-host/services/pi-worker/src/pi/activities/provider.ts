@@ -1,9 +1,7 @@
-import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 
 import { Storage } from "@google-cloud/storage";
-import pg from "pg";
 import { complete, getModel, type Api, type Context, type Model, type ProviderStreamOptions } from "@mariozechner/pi-ai";
 
 import type { Settings } from "../../settings.ts";
@@ -14,10 +12,10 @@ const DEFAULT_PROVIDER = "openrouter";
 const DEFAULT_API = "openai-completions";
 
 export async function runProviderCall(
-	sessionId: string,
-	messageId: string,
+	_sessionId: string,
+	_messageId: string,
 	request: PiProviderCallRequest,
-	settings: Pick<Settings, "dariManagedOpenrouterApiKey" | "piRunnerTimeoutSeconds" | "piProviderObjectStoreBackend" | "piProviderObjectStoreBucket" | "piProviderObjectStoreFilesystemRoot" | "databaseUrl" | "databaseHost" | "databasePort" | "databaseName" | "databaseUser" | "databasePassword">,
+	settings: Pick<Settings, "dariManagedOpenrouterApiKey" | "piRunnerTimeoutSeconds" | "piProviderObjectStoreBackend" | "piProviderObjectStoreBucket" | "piProviderObjectStoreFilesystemRoot">,
 ): Promise<PiProviderCallResult> {
 	const model = buildModel(request.model_json);
 	const context = await hydrateImageInputs(buildContext(request.context_json), settings);
@@ -25,103 +23,37 @@ export async function runProviderCall(
 	const startedAt = new Date();
 	const message = await complete(model, context, options);
 	const endedAt = new Date();
-	await recordOpenRouterCostEvent({ sessionId, messageId, message, managed: true, startedAt, endedAt, settings });
+	const cost = buildOpenRouterCost(message, startedAt, endedAt);
 	if (request.kind === "compaction") {
-		return { kind: "raw_result", result_json: message as any };
+		return { kind: "raw_result", result_json: message as any, cost_json: cost };
 	}
-	return { kind: "assistant_message", message_json: message as any };
+	return { kind: "assistant_message", message_json: message as any, cost_json: cost };
 }
 
-type CostSettings = Pick<Settings, "databaseUrl" | "databaseHost" | "databasePort" | "databaseName" | "databaseUser" | "databasePassword">;
-
-let pool: pg.Pool | undefined;
-
-async function recordOpenRouterCostEvent(input: {
-	sessionId: string;
-	messageId: string;
-	message: any;
-	managed: boolean;
-	startedAt: Date;
-	endedAt: Date;
-	settings: CostSettings;
-}): Promise<void> {
-	const usage = input.message?.usage;
+function buildOpenRouterCost(message: any, startedAt: Date, endedAt: Date) {
+	const usage = message?.usage;
 	const cost = usage?.cost;
-	if (!usage || !cost || typeof cost.total !== "number") return;
-	const db = getPool(input.settings);
-	if (!db) return;
-	try {
-		const attribution = await db.query(
-			`select organization_id, agent_id, version_id from sessions where id = $1`,
-			[input.sessionId],
-		);
-		const row = attribution.rows[0];
-		if (!row) return;
-		await db.query(
-			`insert into cost_events (
-				id, organization_id, agent_id, version_id, session_id, message_id,
-				event_kind, provider, managed, provider_request_id, model,
-				input_tokens, cached_input_tokens, reasoning_tokens, output_tokens,
-				input_cost_usd, cached_input_cost_usd, reasoning_cost_usd, output_cost_usd, total_cost_usd,
-				started_at, ended_at, metadata_json
-			) values (
-				$1, $2, $3, $4, $5, $6,
-				'openrouter_llm_call', 'openrouter', $7, $8, $9,
-				$10, $11, $12, $13,
-				$14, $15, $16, $17, $18,
-				$19, $20, $21
-			)`,
-			[
-				`cost_${randomUUID().replace(/-/g, "")}`,
-				row.organization_id ?? null,
-				row.agent_id ?? null,
-				row.version_id ?? null,
-				input.sessionId,
-				input.messageId,
-				input.managed,
-				optionalString(input.message.responseId) ?? null,
-				optionalString(input.message.model) ?? null,
-				optionalInteger(usage.input),
-				optionalInteger(usage.cacheRead),
-				0,
-				optionalInteger(usage.output),
-				optionalNumber(cost.input),
-				optionalNumber(cost.cacheRead),
-				0,
-				optionalNumber(cost.output),
-				cost.total,
-				input.startedAt,
-				input.endedAt,
-				{
-					api: optionalString(input.message.api),
-					provider: optionalString(input.message.provider),
-				},
-			],
-		);
-	} catch (error) {
-		console.warn("cost_tracking.openrouter_record_failed", {
-			session_id: input.sessionId,
-			message_id: input.messageId,
-			error: error instanceof Error ? error.message : String(error),
-		});
-	}
-}
-
-function getPool(settings: CostSettings): pg.Pool | undefined {
-	if (pool) return pool;
-	if (settings.databaseUrl) {
-		pool = new pg.Pool({ connectionString: settings.databaseUrl });
-		return pool;
-	}
-	if (!settings.databaseHost || !settings.databaseName || !settings.databaseUser) return undefined;
-	pool = new pg.Pool({
-		host: settings.databaseHost,
-		port: settings.databasePort,
-		database: settings.databaseName,
-		user: settings.databaseUser,
-		password: settings.databasePassword,
-	});
-	return pool;
+	if (!usage || !cost || typeof cost.total !== "number") return null;
+	return {
+		provider: "openrouter" as const,
+		provider_request_id: optionalString(message.responseId) ?? null,
+		model: optionalString(message.model) ?? null,
+		input_tokens: optionalInteger(usage.input) ?? null,
+		cached_input_tokens: optionalInteger(usage.cacheRead) ?? null,
+		reasoning_tokens: 0,
+		output_tokens: optionalInteger(usage.output) ?? null,
+		input_cost_usd: optionalNumber(cost.input) ?? null,
+		cached_input_cost_usd: optionalNumber(cost.cacheRead) ?? null,
+		reasoning_cost_usd: 0,
+		output_cost_usd: optionalNumber(cost.output) ?? null,
+		total_cost_usd: cost.total,
+		started_at: startedAt.toISOString(),
+		ended_at: endedAt.toISOString(),
+		metadata_json: {
+			api: optionalString(message.api),
+			provider: optionalString(message.provider),
+		},
+	};
 }
 
 function buildModel(modelJson: Record<string, unknown>): Model<Api> {

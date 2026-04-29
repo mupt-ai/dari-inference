@@ -825,37 +825,6 @@ resource "google_cloud_run_v2_worker_pool" "pi_worker" {
       }
 
       env {
-        name  = "DATABASE_HOST"
-        value = google_sql_database_instance.postgres.private_ip_address
-      }
-
-      env {
-        name  = "DATABASE_NAME"
-        value = google_sql_database.app.name
-      }
-
-      env {
-        name  = "DATABASE_USER"
-        value = google_sql_user.app.name
-      }
-
-      env {
-        name  = "DATABASE_PORT"
-        value = "5432"
-      }
-
-      env {
-        name = "DATABASE_PASSWORD"
-
-        value_source {
-          secret_key_ref {
-            secret  = google_secret_manager_secret.database_password.secret_id
-            version = "latest"
-          }
-        }
-      }
-
-      env {
         name = "DARI_MANAGED_OPENROUTER_API_KEY"
 
         value_source {
@@ -932,12 +901,9 @@ resource "google_cloud_run_v2_worker_pool" "pi_worker" {
 
   depends_on = [
     google_artifact_registry_repository.main,
-    google_project_iam_member.worker_cloudsql_client,
-    google_secret_manager_secret_version.database_password,
     google_secret_manager_secret_version.openrouter_api_key,
     google_secret_manager_secret_version.temporal_api_key,
     google_secret_manager_secret_version.sentry_dsn_pi_worker,
-    google_secret_manager_secret_iam_member.worker_database_password_access,
     google_secret_manager_secret_iam_member.worker_secret_access,
     google_storage_bucket_iam_member.worker_bucket_access,
   ]
