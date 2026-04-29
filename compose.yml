@@ -152,6 +152,8 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       PI_KERNEL_TEMPORAL_TASK_QUEUE: dari-pi-kernel
+      PI_WORKFLOW_SNAPSHOT_STORE_BACKEND: filesystem
+      PI_WORKFLOW_SNAPSHOT_FILESYSTEM_ROOT: /tmp/pi-workflow-snapshots
       SENTRY_DSN: ${SENTRY_DSN:-}
       DARI_ENV: ${DARI_ENV:-local}
       WATCHFILES_FORCE_POLLING: "true"
@@ -159,6 +161,7 @@ services:
       - "127.0.0.1:${PI_KERNEL_WORKER_HEALTH_HOST_PORT:-}:8080"
     volumes:
       - ./agent-host/services/pi-worker/src:/app/src
+      - agent-host-pi-workflow-snapshots:/tmp/pi-workflow-snapshots
     restart: unless-stopped
 
   web:
@@ -185,4 +188,5 @@ services:
 volumes:
   agent-host-postgres-data:
   agent-host-object-store:
+  agent-host-pi-workflow-snapshots:
   web-node-modules:

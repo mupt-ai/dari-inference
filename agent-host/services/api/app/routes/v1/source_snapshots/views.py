@@ -70,7 +70,7 @@ async def create_source_snapshot(
 
 
 def _public_upload_url(upload_url: str, request: Request) -> str:
-    """Rewrite dev memory uploads to the API origin used by this request."""
+    """Rewrite dev local-store uploads to the API origin used by this request."""
     upload_prefixes = ("memory://upload/", "file://upload/")
     prefix = next(
         (item for item in upload_prefixes if upload_url.startswith(item)),

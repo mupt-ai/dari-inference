@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import {
+	buildInMemorySnapshotStore,
 	buildSnapshotObjectKey,
 	buildSnapshotStore,
 	type PiWorkflowSnapshotBundle,
@@ -14,7 +18,8 @@ function buildSettings(): Settings {
 		temporalAddress: "temporal.example:7233",
 		temporalNamespace: "default",
 		piKernelTemporalTaskQueue: "dari-pi-kernel",
-		piWorkflowSnapshotStoreBackend: "memory",
+		piWorkflowSnapshotStoreBackend: "filesystem",
+		piWorkflowSnapshotFilesystemRoot: "/tmp/pi-workflow-snapshots-test",
 	};
 }
 
@@ -31,7 +36,7 @@ test("buildSnapshotObjectKey normalizes workflow snapshot paths", () => {
 });
 
 test("memory snapshot store round-trips workflow snapshots", async () => {
-	const store = buildSnapshotStore(buildSettings());
+	const store = buildInMemorySnapshotStore();
 	const bundle: PiWorkflowSnapshotBundle = {
 		environment: { model: { id: "gpt-5.4" } },
 		sessionLog: { entries: [] },
@@ -52,7 +57,7 @@ test("memory snapshot store round-trips workflow snapshots", async () => {
 });
 
 test("memory snapshot store keeps prior refs readable after later writes", async () => {
-	const store = buildSnapshotStore(buildSettings());
+	const store = buildInMemorySnapshotStore();
 	const firstBundle: PiWorkflowSnapshotBundle = {
 		environment: { model: { id: "gpt-5.4" } },
 		sessionLog: { entries: ["first"] },
@@ -72,4 +77,26 @@ test("memory snapshot store keeps prior refs readable after later writes", async
 	assert.notEqual(firstRef.object_key, secondRef.object_key);
 	assert.deepEqual(await store.readSnapshot(firstRef), firstBundle);
 	assert.deepEqual(await store.readSnapshot(secondRef), secondBundle);
+});
+
+test("filesystem snapshot store round-trips workflow snapshots", async () => {
+	const root = await mkdtemp(join(tmpdir(), "pi-workflow-snapshots-"));
+	const store = buildSnapshotStore({
+		...buildSettings(),
+		piWorkflowSnapshotFilesystemRoot: root,
+	});
+	const bundle: PiWorkflowSnapshotBundle = {
+		environment: { model: { id: "gpt-5.4" } },
+		sessionLog: { entries: ["persisted"] },
+		workflowState: { status: "ready" },
+		schemaVersion: 1,
+	};
+
+	try {
+		const ref = await store.writeSnapshot("sess_123", bundle);
+		assert.equal(ref.bucket, null);
+		assert.deepEqual(await store.readSnapshot(ref), bundle);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
 });

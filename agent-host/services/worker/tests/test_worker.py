@@ -28,6 +28,7 @@ def test_build_credential_cipher_creates_kms_client(monkeypatch) -> None:
         credentials_kms_key_name=(
             "projects/test/locations/us-central1/keyRings/test/cryptoKeys/runtime"
         ),
+        source_snapshot_store_backend="memory",
     )
 
     build_credential_cipher(settings)

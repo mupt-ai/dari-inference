@@ -20,8 +20,7 @@ docker compose build session-worker
 docker compose up --build
 ```
 
-This boots the full local stack, but it does not yet provide a fully shared
-source-snapshot object store between the API and worker services. That means
-health checks and service startup work locally, while the public publish flow
-still needs a real shared object store configuration before it can run
-end-to-end through Compose alone.
+This boots the full local stack with a shared filesystem-backed object store
+between the API and worker services, so source snapshots and uploaded files
+survive service restarts inside Docker. PI workflow snapshots are stored
+separately by `services/pi-worker` in its own local filesystem volume.

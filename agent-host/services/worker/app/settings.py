@@ -181,14 +181,19 @@ class Settings(BaseSettings):
         if self.pi_kernel_temporal_task_queue is None:
             self.pi_kernel_temporal_task_queue = "dari-pi-kernel"
         if self.source_snapshot_store_backend is None:
-            self.source_snapshot_store_backend = (
-                "gcs" if self.source_snapshot_bucket else "memory"
-            )
+            if self.source_snapshot_bucket is None:
+                raise ValueError(
+                    "SOURCE_SNAPSHOT_STORE_BACKEND is required unless "
+                    "SOURCE_SNAPSHOT_BUCKET is set."
+                )
+            self.source_snapshot_store_backend = "gcs"
         if (
-            self.source_snapshot_store_backend == "gcs"
+            self.source_snapshot_store_backend in {"filesystem", "gcs"}
             and self.source_snapshot_bucket is None
         ):
-            raise ValueError("SOURCE_SNAPSHOT_BUCKET is required for gcs storage.")
+            raise ValueError(
+                "SOURCE_SNAPSHOT_BUCKET is required for filesystem and gcs storage."
+            )
         if (
             self.credentials_cipher_backend == "kms"
             and self.credentials_kms_key_name is None

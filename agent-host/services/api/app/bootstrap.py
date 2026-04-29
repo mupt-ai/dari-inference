@@ -47,7 +47,7 @@ class ApiDependencies:
     engine: AsyncEngine
     session_factory: async_sessionmaker[AsyncSession]
     temporal_client: Any
-    object_store: InMemoryObjectStore | GcsObjectStore
+    object_store: InMemoryObjectStore | FileSystemObjectStore | GcsObjectStore
     supabase_jwt_verifier: SupabaseJwtVerifier | None
     prepared_runtime_builder: E2BPreparedRuntimeBuilder | InMemoryPreparedRuntimeBuilder
     source_snapshot_service: SourceSnapshotService
