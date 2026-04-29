@@ -95,11 +95,11 @@ export type PiProviderCost = {
 	cached_input_tokens?: number | null;
 	reasoning_tokens?: number | null;
 	output_tokens?: number | null;
-	input_cost_usd?: number | null;
-	cached_input_cost_usd?: number | null;
-	reasoning_cost_usd?: number | null;
-	output_cost_usd?: number | null;
-	total_cost_usd: number;
+	input_cost_usd?: string | null;
+	cached_input_cost_usd?: string | null;
+	reasoning_cost_usd?: string | null;
+	output_cost_usd?: string | null;
+	total_cost_usd: string;
 	started_at?: string | null;
 	ended_at?: string | null;
 	metadata_json?: Record<string, unknown> | null;

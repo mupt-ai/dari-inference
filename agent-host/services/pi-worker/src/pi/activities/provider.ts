@@ -42,11 +42,11 @@ function buildOpenRouterCost(message: any, startedAt: Date, endedAt: Date) {
 		cached_input_tokens: optionalInteger(usage.cacheRead) ?? null,
 		reasoning_tokens: 0,
 		output_tokens: optionalInteger(usage.output) ?? null,
-		input_cost_usd: optionalNumber(cost.input) ?? null,
-		cached_input_cost_usd: optionalNumber(cost.cacheRead) ?? null,
-		reasoning_cost_usd: 0,
-		output_cost_usd: optionalNumber(cost.output) ?? null,
-		total_cost_usd: cost.total,
+		input_cost_usd: optionalCostString(cost.input),
+		cached_input_cost_usd: optionalCostString(cost.cacheRead),
+		reasoning_cost_usd: "0",
+		output_cost_usd: optionalCostString(cost.output),
+		total_cost_usd: String(cost.total),
 		started_at: startedAt.toISOString(),
 		ended_at: endedAt.toISOString(),
 		metadata_json: {
@@ -203,6 +203,10 @@ function optionalNumber(value: unknown): number | undefined {
 
 function optionalInteger(value: unknown): number | undefined {
 	return Number.isInteger(value) ? value as number : undefined;
+}
+
+function optionalCostString(value: unknown): string | null {
+	return typeof value === "number" && Number.isFinite(value) ? String(value) : null;
 }
 
 function coerceInput(value: unknown): ("text" | "image")[] | undefined {

@@ -280,17 +280,17 @@ class SessionWorkflowActivities:
 @dataclass(frozen=True, slots=True)
 class _ProviderCostPayload:
     provider: str
-    total_cost_usd: object
+    total_cost_usd: str
     provider_request_id: str | None = None
     model: str | None = None
     input_tokens: int | None = None
     cached_input_tokens: int | None = None
     reasoning_tokens: int | None = None
     output_tokens: int | None = None
-    input_cost_usd: object | None = None
-    cached_input_cost_usd: object | None = None
-    reasoning_cost_usd: object | None = None
-    output_cost_usd: object | None = None
+    input_cost_usd: str | None = None
+    cached_input_cost_usd: str | None = None
+    reasoning_cost_usd: str | None = None
+    output_cost_usd: str | None = None
     started_at: str | None = None
     ended_at: str | None = None
     metadata_json: dict | None = None
@@ -343,17 +343,17 @@ def _coerce_provider_cost(cost: PiProviderCost | dict[str, object]) -> _Provider
         raise RuntimeError("Expected provider cost payload.")
     return _ProviderCostPayload(
         provider=_require_string(cost, "provider"),
-        total_cost_usd=cost.get("total_cost_usd"),
+        total_cost_usd=_require_string(cost, "total_cost_usd"),
         provider_request_id=_optional_string(cost, "provider_request_id"),
         model=_optional_string(cost, "model"),
         input_tokens=_optional_int(cost, "input_tokens"),
         cached_input_tokens=_optional_int(cost, "cached_input_tokens"),
         reasoning_tokens=_optional_int(cost, "reasoning_tokens"),
         output_tokens=_optional_int(cost, "output_tokens"),
-        input_cost_usd=cost.get("input_cost_usd"),
-        cached_input_cost_usd=cost.get("cached_input_cost_usd"),
-        reasoning_cost_usd=cost.get("reasoning_cost_usd"),
-        output_cost_usd=cost.get("output_cost_usd"),
+        input_cost_usd=_optional_string(cost, "input_cost_usd"),
+        cached_input_cost_usd=_optional_string(cost, "cached_input_cost_usd"),
+        reasoning_cost_usd=_optional_string(cost, "reasoning_cost_usd"),
+        output_cost_usd=_optional_string(cost, "output_cost_usd"),
         started_at=_optional_string(cost, "started_at"),
         ended_at=_optional_string(cost, "ended_at"),
         metadata_json=(cost.get("metadata_json") if isinstance(cost.get("metadata_json"), dict) else None),
