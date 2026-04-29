@@ -50,6 +50,7 @@ from .publishing import (
     PublishInlineAgentVersionRequest,
 )
 from .manifest import (
+    DEFAULT_LLM_BASE_URL,
     AgentManifest,
     BundleSkill,
     BundleInstructions,
@@ -188,6 +189,7 @@ __all__ = [
     "MessagesResponseBody",
     "MessageResponse",
     "MessageResponseBody",
+    "DEFAULT_LLM_BASE_URL",
     "AgentManifest",
     "BundleSkill",
     "BundleInstructions",

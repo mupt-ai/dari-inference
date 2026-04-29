@@ -16,7 +16,7 @@ test("buildInitialWorkflowInput renders file parts as workspace references", () 
 				workspace_path: ".dari/uploads/file_123/hello.py",
 			},
 		],
-		{ model: { id: "gpt-5.4", input: ["text", "image"] } },
+		{ model: { id: "gpt-5.5", input: ["text", "image"] } },
 	);
 
 	assert.deepEqual(input, [
@@ -54,7 +54,7 @@ test("buildInitialWorkflowInput includes native image content for image parts", 
 				mimeType: "image/png",
 			},
 		],
-		{ model: { id: "gpt-5.4", input: ["text", "image"] } },
+		{ model: { id: "gpt-5.5", input: ["text", "image"] } },
 	);
 
 	assert.deepEqual(input, [

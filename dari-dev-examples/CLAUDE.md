@@ -49,6 +49,7 @@ new users copy from, so a broken bundle here means broken onboarding.
   custom tool at most unless the example is specifically about multi-tool
   composition.
 - Add the example to the list in `README.md` with a one-line description.
-- Credentials referenced from `dari.yml` (e.g. `llm.api_key_secret`,
-  `sandbox.provider_api_key_secret`) should use the same names users are
-  told to upload in `README.md` (`OPENROUTER_API_KEY`, `E2B_API_KEY`).
+- Use managed defaults by omitting `llm.api_key_secret` and
+  `sandbox.provider_api_key_secret` unless an example specifically demonstrates
+  BYOK. Any explicit credential references in `dari.yml` must be documented in
+  that example's `README.md`.

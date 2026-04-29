@@ -70,6 +70,8 @@ def build_settings(**overrides: Any) -> Settings:
         "temporal_task_queue": "dari-sessions-test",
         "pi_kernel_temporal_task_queue": "dari-pi-kernel-test",
         "e2b_template": "test-e2b-template",
+        "dari_managed_openrouter_api_key": "test-managed-openrouter-key",
+        "dari_managed_e2b_api_key": "test-managed-e2b-key",
     }
     defaults.update(overrides)
     return TestSettings(**defaults)
@@ -112,20 +114,23 @@ def build_archive_bytes(
     if sandbox:
         sandbox_block: dict[str, Any] = {
             "provider": sandbox["provider"],
-            "provider_api_key_secret": sandbox["provider_api_key_secret"],
             "dockerfile": "Dockerfile",
         }
+        if "provider_api_key_secret" in sandbox:
+            sandbox_block["provider_api_key_secret"] = sandbox[
+                "provider_api_key_secret"
+            ]
         if env:
             sandbox_block["env"] = dict(env)
         if secrets:
             sandbox_block["secrets"] = list(secrets)
         manifest["sandbox"] = sandbox_block
-    if llm:
-        manifest["llm"] = {
-            "model": llm["model"],
-            "base_url": llm["base_url"],
-            "api_key_secret": llm["api_key_secret"],
-        }
+    llm_config = llm or {"model": "openai/gpt-5.5"}
+    manifest["llm"] = {"model": llm_config["model"]}
+    if "base_url" in llm_config:
+        manifest["llm"]["base_url"] = llm_config["base_url"]
+    if "api_key_secret" in llm_config:
+        manifest["llm"]["api_key_secret"] = llm_config["api_key_secret"]
     manifest["tools"] = [
         {"name": "repo_search", "path": "tools/repo_search", "kind": "main"}
     ]
@@ -184,7 +189,7 @@ def build_manifest_payload(**overrides: Any) -> dict[str, object]:
         "name": "support-agent",
         "harness": "pi",
         "instructions": {"system": "prompts/system.md"},
-        "llm": None,
+        "llm": {"model": "openai/gpt-5.5"},
         "built_in_tools": [],
         "custom_tools": [
             {
@@ -208,8 +213,6 @@ def build_manifest_payload(**overrides: Any) -> dict[str, object]:
         ],
     }
     payload.update(overrides)
-    if payload.get("llm") is None:
-        payload.pop("llm", None)
     sandbox_block = payload.get("sandbox")
     if isinstance(sandbox_block, dict) and "dockerfile" not in sandbox_block:
         sandbox_block = dict(sandbox_block)

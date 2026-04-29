@@ -16,7 +16,11 @@ from agent_host.application import (
 from agent_host.contracts import AgentManifest
 from agent_host.db import Session, Version
 
-from ..managed_keys import ManagedCredentialResolver
+from ..managed_keys import (
+    MANAGED_OPENROUTER_CREDENTIAL_NAME,
+    ManagedCredentialResolver,
+    ResolvedCredential,
+)
 from ..organization_credentials import OrganizationCredentialResolver
 
 
@@ -108,16 +112,15 @@ class SessionRuntimeEnvironmentResolver:
         """
         organization_id, manifest = await self._load_session_manifest(session_id)
         if manifest.sandbox is None:
-            raise RuntimeEnvironmentResolutionError(
-                f"Session {session_id!r} manifest is missing its sandbox block."
-            )
+            return {}
         env_values = dict(manifest.sandbox.env)
         sandbox_secrets = manifest.sandbox.secrets
         if not sandbox_secrets:
             return env_values
 
         try:
-            resolved_credentials = await self._credential_resolver.resolve_many(
+            resolved_credentials = await _resolve_explicit_many(
+                self._credential_resolver,
                 organization_id,
                 list(sandbox_secrets),
                 touch_last_used=True,
@@ -146,11 +149,26 @@ class SessionRuntimeEnvironmentResolver:
             )
 
         try:
-            credential = await self._credential_resolver.resolve_one(
-                organization_id,
-                manifest.llm.api_key_secret,
-                touch_last_used=True,
-            )
+            if manifest.llm.api_key_secret is None:
+                value = _managed_key_for(
+                    self._credential_resolver, MANAGED_OPENROUTER_CREDENTIAL_NAME
+                )
+                if value is None:
+                    raise RuntimeEnvironmentResolutionError(
+                        "manifest.llm.api_key_secret is omitted, but managed OpenRouter credentials are not configured."
+                    )
+                credential = ResolvedCredential(
+                    name=MANAGED_OPENROUTER_CREDENTIAL_NAME,
+                    value=value,
+                    managed=True,
+                )
+            else:
+                credential = await _resolve_explicit_one(
+                    self._credential_resolver,
+                    organization_id,
+                    manifest.llm.api_key_secret,
+                    touch_last_used=True,
+                )
         except (OrganizationCredentialNotFoundError, ValueError) as exc:
             raise RuntimeEnvironmentResolutionError(str(exc)) from exc
         return _ResolvedRuntimeCredential(
@@ -173,6 +191,60 @@ class SessionRuntimeEnvironmentResolver:
                     f"Session {session_id!r} is pinned to a missing version."
                 )
             return session_record.organization_id, _load_manifest(version)
+
+
+async def _resolve_explicit_one(
+    resolver: ManagedCredentialResolver | OrganizationCredentialResolver,
+    organization_id: str,
+    name: str,
+    *,
+    touch_last_used: bool,
+):
+    resolve_explicit_one = getattr(resolver, "resolve_explicit_one", None)
+    if callable(resolve_explicit_one):
+        return await resolve_explicit_one(
+            organization_id, name, touch_last_used=touch_last_used
+        )
+    credential = await resolver.resolve_one(
+        organization_id, name, touch_last_used=touch_last_used
+    )
+    return ResolvedCredential(
+        name=credential.name, value=credential.value, managed=False
+    )
+
+
+async def _resolve_explicit_many(
+    resolver: ManagedCredentialResolver | OrganizationCredentialResolver,
+    organization_id: str,
+    names: list[str],
+    *,
+    touch_last_used: bool,
+):
+    resolve_explicit_many = getattr(resolver, "resolve_explicit_many", None)
+    if callable(resolve_explicit_many):
+        return await resolve_explicit_many(
+            organization_id, names, touch_last_used=touch_last_used
+        )
+    resolved = await resolver.resolve_many(
+        organization_id, names, touch_last_used=touch_last_used
+    )
+    return {
+        name: ResolvedCredential(
+            name=credential.name, value=credential.value, managed=False
+        )
+        for name, credential in resolved.items()
+    }
+
+
+def _managed_key_for(
+    resolver: ManagedCredentialResolver | OrganizationCredentialResolver,
+    name: str,
+) -> str | None:
+    managed_key_for = getattr(resolver, "managed_key_for", None)
+    value = managed_key_for(name) if callable(managed_key_for) else None
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return value.strip()
 
 
 def _load_manifest(version: Version) -> AgentManifest:

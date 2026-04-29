@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.contracts import (
+    DEFAULT_LLM_BASE_URL,
     AgentManifest,
     ClaimedQueuedMessage,
     MessageResponse,
@@ -414,7 +415,10 @@ def _extract_llm_config_json(manifest_json: object) -> dict | None:
     llm_config = manifest_json.get("llm")
     if not isinstance(llm_config, dict):
         return None
-    return deepcopy(llm_config)
+    effective = deepcopy(llm_config)
+    if "base_url" not in effective:
+        effective["base_url"] = DEFAULT_LLM_BASE_URL
+    return effective
 
 
 def _build_attachment_workspace_path(file_record: File) -> PurePosixPath:

@@ -29,7 +29,11 @@ from agent_host.db import (
     lookup_agent_for_principal,
     lookup_source_snapshot_for_principal,
 )
-from agent_host.domain import SourceSnapshotStatus, generate_prefixed_id
+from agent_host.domain import (
+    ExecutionBackendProvider,
+    SourceSnapshotStatus,
+    generate_prefixed_id,
+)
 from agent_host.execution.runtime.managed import SUPPORTED_MANAGED_BUILTIN_TOOLS
 from agent_host.execution.runtime.prepared import (
     PreparedRuntimeBuildFailure as ExecutionPreparedRuntimeBuildFailure,
@@ -61,6 +65,9 @@ from .errors import (
 )
 
 logger = logging.getLogger(__name__)
+
+MANAGED_OPENROUTER_CREDENTIAL_NAME = "OPENROUTER_API_KEY"
+MANAGED_E2B_CREDENTIAL_NAME = "E2B_API_KEY"
 
 # Leased window during which a snapshot is protected from concurrent deletes
 # while a publish is building its prepared runtime. Sized well above the
@@ -147,7 +154,6 @@ class AgentPublishingService:
             bundle = validated_bundle.bundle
             manifest = bundle.manifest
             agent_name = _resolve_agent_name(request.name, manifest)
-            self._validate_manifest_sandbox(manifest)
             await self._validate_manifest_credentials(
                 principal_id=principal_id, manifest=manifest
             )
@@ -206,7 +212,11 @@ class AgentPublishingService:
                 organization_id=principal_id,
                 properties={
                     "is_new_agent": True,
-                    "sandbox_provider": manifest.sandbox.provider,
+                    "sandbox_provider": (
+                        ExecutionBackendProvider.E2B
+                        if manifest.sandbox is None
+                        else manifest.sandbox.provider
+                    ),
                 },
             )
 
@@ -320,7 +330,6 @@ class AgentPublishingService:
                 if request.runtime_metadata is not None
                 else prior_runtime_metadata
             )
-            self._validate_manifest_sandbox(manifest)
             await self._validate_manifest_credentials(
                 principal_id=principal_id, manifest=manifest
             )
@@ -382,7 +391,11 @@ class AgentPublishingService:
                 properties={
                     "is_new_agent": False,
                     "agent_id": agent_id,
-                    "sandbox_provider": manifest.sandbox.provider,
+                    "sandbox_provider": (
+                        ExecutionBackendProvider.E2B
+                        if manifest.sandbox is None
+                        else manifest.sandbox.provider
+                    ),
                 },
             )
             persisted_agent = await session.get(Agent, agent_id)
@@ -573,43 +586,57 @@ class AgentPublishingService:
             )
         return snapshot
 
-    @staticmethod
-    def _validate_manifest_sandbox(manifest: AgentManifest) -> None:
-        if manifest.sandbox is None:
-            raise ManifestValidationError(
-                "manifest.sandbox is required (provider + provider_api_key_secret)."
-            )
-
     async def _validate_manifest_credentials(
         self,
         *,
         principal_id: str,
         manifest: AgentManifest,
     ) -> None:
-        """Verify LLM and sandbox-secret credentials exist before publish.
-
-        The sandbox provider key is validated separately when it is resolved
-        for the prepared-runtime build; this check covers the credentials
-        that are only read at session runtime (``manifest.llm.api_key_secret``
-        and every name in ``manifest.sandbox.secrets``), so a typo surfaces at
-        deploy time rather than on the first session turn.
-        """
-        sandbox_secrets: tuple[str, ...] = (
-            manifest.sandbox.secrets if manifest.sandbox is not None else ()
-        )
-        names: list[str] = list(sandbox_secrets)
-        if manifest.llm is not None:
+        """Verify explicit BYOK credentials and managed defaults before publish."""
+        names: list[str] = []
+        if manifest.llm is None:
+            raise ManifestValidationError("manifest.llm is required.")
+        if manifest.llm.base_url is not None and manifest.llm.api_key_secret is None:
+            raise ManifestValidationError(
+                "manifest.llm.api_key_secret is required when manifest.llm.base_url is set."
+            )
+        if manifest.llm.api_key_secret is None:
+            self._require_managed_key(
+                MANAGED_OPENROUTER_CREDENTIAL_NAME,
+                "manifest.llm.api_key_secret is omitted, but managed OpenRouter credentials are not configured.",
+            )
+        else:
             names.append(manifest.llm.api_key_secret)
+
+        if manifest.sandbox is None or manifest.sandbox.provider_api_key_secret is None:
+            self._require_managed_key(
+                MANAGED_E2B_CREDENTIAL_NAME,
+                "manifest.sandbox.provider_api_key_secret is omitted, but managed E2B credentials are not configured.",
+            )
+        else:
+            names.append(manifest.sandbox.provider_api_key_secret)
+        if manifest.sandbox is not None:
+            names.extend(manifest.sandbox.secrets)
         if not names:
             return
         try:
-            await self._organization_credential_resolver.resolve_many(
+            await _resolve_explicit_many(
+                self._organization_credential_resolver,
                 principal_id,
                 names,
                 touch_last_used=False,
             )
         except (OrganizationCredentialNotFoundError, ValueError) as exc:
             raise ManifestValidationError(str(exc)) from exc
+
+    def _require_managed_key(self, name: str, message: str) -> str:
+        managed_key_for = getattr(
+            self._organization_credential_resolver, "managed_key_for", None
+        )
+        value = managed_key_for(name) if callable(managed_key_for) else None
+        if not isinstance(value, str) or not value.strip():
+            raise ManifestValidationError(message)
+        return value.strip()
 
     async def _get_active_version_data(
         self, session: AsyncSession, agent: Agent
@@ -711,16 +738,25 @@ class AgentPublishingService:
         manifest: AgentManifest,
         touch_last_used: bool,
     ) -> str:
-        if manifest.sandbox is None:
-            raise PreparedRuntimeBuildPlatformError(
-                "Manifest sandbox configuration is required to resolve the provider API key."
-            )
         try:
-            credential = await self._organization_credential_resolver.resolve_one(
+            credential_name = (
+                None
+                if manifest.sandbox is None
+                else manifest.sandbox.provider_api_key_secret
+            )
+            if credential_name is None:
+                return self._require_managed_key(
+                    MANAGED_E2B_CREDENTIAL_NAME,
+                    "manifest.sandbox.provider_api_key_secret is omitted, but managed E2B credentials are not configured.",
+                )
+            credential = await _resolve_explicit_one(
+                self._organization_credential_resolver,
                 principal_id,
-                manifest.sandbox.provider_api_key_secret,
+                credential_name,
                 touch_last_used=touch_last_used,
             )
+        except ManifestValidationError as exc:
+            raise PreparedRuntimeBuildError(str(exc)) from exc
         except (OrganizationCredentialNotFoundError, ValueError) as exc:
             raise PreparedRuntimeBuildError(str(exc)) from exc
         except Exception as exc:
@@ -799,6 +835,40 @@ def _resolve_agent_name(explicit_name: str | None, manifest: AgentManifest) -> s
     raise ManifestValidationError("Agent name is required (set manifest.name).")
 
 
+async def _resolve_explicit_one(
+    resolver: _OrganizationCredentialResolver,
+    organization_id: str,
+    name: str,
+    *,
+    touch_last_used: bool,
+) -> Any:
+    resolve_explicit_one = getattr(resolver, "resolve_explicit_one", None)
+    if callable(resolve_explicit_one):
+        return await resolve_explicit_one(
+            organization_id, name, touch_last_used=touch_last_used
+        )
+    return await resolver.resolve_one(
+        organization_id, name, touch_last_used=touch_last_used
+    )
+
+
+async def _resolve_explicit_many(
+    resolver: _OrganizationCredentialResolver,
+    organization_id: str,
+    names: Sequence[str],
+    *,
+    touch_last_used: bool,
+) -> dict[str, Any]:
+    resolve_explicit_many = getattr(resolver, "resolve_explicit_many", None)
+    if callable(resolve_explicit_many):
+        return await resolve_explicit_many(
+            organization_id, names, touch_last_used=touch_last_used
+        )
+    return await resolver.resolve_many(
+        organization_id, names, touch_last_used=touch_last_used
+    )
+
+
 def _manifest_properties(
     *,
     manifest: AgentManifest,
@@ -824,13 +894,15 @@ def _build_prepared_runtime_request(
     manifest: AgentManifest,
     provider_api_key: str,
 ) -> PreparedRuntimeBuildRequest:
-    assert manifest.sandbox is not None
-    resources = manifest.sandbox.resources
+    sandbox = manifest.sandbox
+    resources = None if sandbox is None else sandbox.resources
     return PreparedRuntimeBuildRequest(
         version_id=version_id,
         source_archive_bytes=source_archive_bytes,
-        dockerfile_path=manifest.sandbox.dockerfile,
-        provider=manifest.sandbox.provider,
+        dockerfile_path=None if sandbox is None else sandbox.dockerfile,
+        provider=(
+            ExecutionBackendProvider.E2B if sandbox is None else sandbox.provider
+        ),
         provider_api_key=provider_api_key,
         managed_tool_runtimes=_collect_managed_tool_runtimes(manifest),
         cpu_count=None if resources is None else resources.cpu,

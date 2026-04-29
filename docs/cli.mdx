@@ -71,7 +71,7 @@ dari api-keys revoke <key_id>
 
 ## credentials
 
-Stored secrets that agent projects reference by name (e.g. `llm.api_key_secret: OPENROUTER_API_KEY`).
+Stored secrets that agent projects reference by name. You only need these for explicit BYOK fields (`llm.api_key_secret`, `sandbox.provider_api_key_secret`) or names listed under `sandbox.secrets`; omitted provider key fields use Dari-managed defaults.
 
 ```bash
 dari credentials list

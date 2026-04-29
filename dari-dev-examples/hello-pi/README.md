@@ -10,5 +10,6 @@ dari manifest validate hello-pi --json
 dari deploy hello-pi --dry-run
 ```
 
-The bundle references `OPENROUTER_API_KEY` via `llm.api_key_secret` — upload a
-value with `dari credentials add OPENROUTER_API_KEY` before a real deploy.
+The bundle uses Dari-managed OpenRouter and E2B keys by default. Add stored
+credentials only if you add explicit BYOK fields or sandbox secrets to
+`dari.yml`.

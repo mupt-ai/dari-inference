@@ -80,6 +80,11 @@ class FakeOrganizationCredentialResolver:
             managed=name in self._managed_names,
         )
 
+    def managed_key_for(self, name: str) -> str | None:
+        if name not in self._managed_names:
+            return None
+        return self._values.get(name)
+
 
 def _build_bundle_archive_bytes(files: dict[str, bytes]) -> bytes:
     buffer = io.BytesIO()
@@ -101,6 +106,7 @@ def _build_stored_manifest_json(
         "name": "support-agent",
         "harness": "pi",
         "instructions": {"system": "prompts/system.md"},
+        "llm": {"model": "openai/gpt-5.5"},
         "sandbox": sandbox_with_dockerfile,
         "built_in_tools": [],
         "custom_tools": [],
@@ -370,6 +376,7 @@ async def test_session_sandbox_manager_requires_manifest_sandbox(
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
             "runtime": {"dockerfile": "Dockerfile"},
             "built_in_tools": [],
             "custom_tools": [],
@@ -514,7 +521,11 @@ async def test_session_sandbox_manager_records_cost_on_terminate(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     object_store = InMemoryObjectStore()
-    context = await _seed_context(session_factory, object_store=object_store)
+    context = await _seed_context(
+        session_factory,
+        object_store=object_store,
+        manifest_sandbox={"provider": "e2b"},
+    )
 
     credential_resolver = FakeOrganizationCredentialResolver(
         {"E2B_API_KEY": "managed-e2b-key"},
@@ -558,7 +569,11 @@ async def test_session_sandbox_manager_records_one_event_per_suspend_resume_cycl
 ) -> None:
     """Suspend → resume → suspend must record two non-overlapping intervals."""
     object_store = InMemoryObjectStore()
-    context = await _seed_context(session_factory, object_store=object_store)
+    context = await _seed_context(
+        session_factory,
+        object_store=object_store,
+        manifest_sandbox={"provider": "e2b"},
+    )
 
     credential_resolver = FakeOrganizationCredentialResolver(
         {"E2B_API_KEY": "managed-e2b-key"},

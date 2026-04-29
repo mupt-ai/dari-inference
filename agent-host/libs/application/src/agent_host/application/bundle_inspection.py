@@ -251,6 +251,17 @@ def _coerce_non_empty_string(
     return value.strip()
 
 
+def _coerce_optional_non_empty_string(
+    value: Any,
+    field_name: str,
+    issues: list[str],
+) -> str | None:
+    if value is None:
+        return None
+    coerced = _coerce_non_empty_string(value, field_name, issues)
+    return coerced or None
+
+
 def _require_harness(
     data: Mapping[str, Any],
     issues: list[str],
@@ -299,19 +310,24 @@ def _parse_instructions(
 
 def _parse_llm(value: Any, issues: list[str]) -> ManifestLlm | None:
     if value is None:
+        issues.append("llm: field is required")
         return None
     if not isinstance(value, Mapping):
         issues.append("llm: expected a mapping")
         return None
     _report_unknown_keys(value, LLM_FIELDS, issues, prefix="llm")
     model = _coerce_non_empty_string(value.get("model"), "llm.model", issues)
-    base_url = _coerce_non_empty_string(value.get("base_url"), "llm.base_url", issues)
-    api_key_secret = _coerce_env_name(
+    base_url = _coerce_optional_non_empty_string(
+        value.get("base_url"), "llm.base_url", issues
+    )
+    api_key_secret = _coerce_optional_env_name(
         value.get("api_key_secret"),
         "llm.api_key_secret",
         issues,
     )
-    if not (model and base_url and api_key_secret):
+    if base_url and not api_key_secret:
+        issues.append("llm.api_key_secret: required when llm.base_url is set")
+    if not model or (base_url and not api_key_secret):
         return None
     return ManifestLlm(
         model=model,
@@ -347,7 +363,7 @@ def _parse_sandbox(
         issues.append(
             f"sandbox.provider: provider {provider.value!r} is not supported yet"
         )
-    provider_api_key_secret = _coerce_env_name(
+    provider_api_key_secret = _coerce_optional_env_name(
         value.get("provider_api_key_secret"),
         "sandbox.provider_api_key_secret",
         issues,
@@ -356,11 +372,7 @@ def _parse_sandbox(
     env = _parse_sandbox_env(value.get("env"), issues)
     secrets = _parse_sandbox_secrets(value.get("secrets"), issues)
     resources = _parse_sandbox_resources(value.get("resources"), issues)
-    if (
-        provider is None
-        or provider is not ExecutionBackendProvider.E2B
-        or not provider_api_key_secret
-    ):
+    if provider is None or provider is not ExecutionBackendProvider.E2B:
         return None
     return ManifestSandbox(
         provider=provider,
@@ -1066,13 +1078,22 @@ def _parse_sandbox_secrets(value: Any, issues: list[str]) -> list[str]:
 
 
 def _coerce_env_name(value: Any, field_name: str, issues: list[str]) -> str:
+    normalized = _coerce_optional_env_name(value, field_name, issues)
+    return normalized or ""
+
+
+def _coerce_optional_env_name(
+    value: Any, field_name: str, issues: list[str]
+) -> str | None:
+    if value is None:
+        return None
     if not isinstance(value, str) or not value.strip():
         issues.append(f"{field_name}: expected a non-empty string")
-        return ""
+        return None
     normalized = value.strip()
     if not ENVIRONMENT_VARIABLE_NAME_PATTERN.fullmatch(normalized):
         issues.append(
             f"{field_name}: expected a secret name matching ^[A-Z_][A-Z0-9_]*$"
         )
-        return ""
+        return None
     return normalized
