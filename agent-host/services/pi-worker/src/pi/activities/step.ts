@@ -94,9 +94,16 @@ function buildPreparedRequest(
 function buildProviderModel(model: Record<string, unknown>) {
 	const compact: Record<string, unknown> = {};
 	copyIfPresent(compact, model, "id");
+	copyIfPresent(compact, model, "name");
+	copyIfPresent(compact, model, "provider");
 	copyIfPresent(compact, model, "api");
 	copyIfPresent(compact, model, "baseUrl");
 	copyIfPresent(compact, model, "reasoning");
+	copyIfPresent(compact, model, "input");
+	copyIfPresent(compact, model, "cost");
+	copyIfPresent(compact, model, "contextWindow");
+	copyIfPresent(compact, model, "maxTokens");
+	copyIfPresent(compact, model, "compat");
 	copyIfPresent(compact, model, "headers");
 	return compact;
 }

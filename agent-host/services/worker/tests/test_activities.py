@@ -13,15 +13,9 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import MessageService, SessionExecutionService
 from agent_host.contracts import (
-    PiCompactionResult,
     PiCompletedToolCall,
     PiManagedCustomTool,
     PiManagedSkill,
-    PiNormalizedAssistantEvent,
-    PiPreparedCompactionRequest,
-    PiPreparedProviderRequest,
-    PiProviderCallRequest,
-    PiProviderCallResult,
     PiToolExecutionContext,
     PiToolExecutionRequest,
     PiWorkflowSnapshotRef,
@@ -56,57 +50,6 @@ from agent_host.domain import (
 )
 from agent_host.execution import InMemoryObjectStore, SessionSandboxAcquireResult
 from app.activities import SessionWorkflowActivities, _normalize_usage
-
-
-class FakePiOpenAIResponsesExecutor:
-    def __init__(self) -> None:
-        self.provider_calls: list[tuple[str, PiPreparedProviderRequest]] = []
-        self.compaction_calls: list[tuple[str, PiPreparedCompactionRequest]] = []
-
-    async def execute_prepared_provider_request(
-        self,
-        *,
-        session_id: str,
-        provider_request: PiPreparedProviderRequest,
-    ) -> tuple[PiNormalizedAssistantEvent, ...]:
-        self.provider_calls.append((session_id, provider_request))
-        return (
-            PiNormalizedAssistantEvent(event_json={"type": "start"}),
-            PiNormalizedAssistantEvent(
-                event_json={"type": "text_start", "contentIndex": 0}
-            ),
-            PiNormalizedAssistantEvent(
-                event_json={
-                    "type": "text_delta",
-                    "contentIndex": 0,
-                    "delta": "hello",
-                }
-            ),
-            PiNormalizedAssistantEvent(
-                event_json={"type": "text_end", "contentIndex": 0}
-            ),
-            PiNormalizedAssistantEvent(
-                event_json={
-                    "type": "done",
-                    "reason": "stop",
-                    "usage": {
-                        "inputTokens": 1,
-                        "outputTokens": 2,
-                        "totalTokens": 3,
-                        "cachedInputTokens": 0,
-                    },
-                }
-            ),
-        )
-
-    async def execute_prepared_compaction_request(
-        self,
-        *,
-        session_id: str,
-        compaction_request: PiPreparedCompactionRequest,
-    ) -> PiCompactionResult:
-        self.compaction_calls.append((session_id, compaction_request))
-        return PiCompactionResult(result_json={"summary": "compact"})
 
 
 class FakePiToolSandboxExecutor:
@@ -271,7 +214,6 @@ async def _seed_session_context(
 def _build_activities(
     session_factory: async_sessionmaker[AsyncSession],
     *,
-    pi_openai_responses_executor: FakePiOpenAIResponsesExecutor | None = None,
     pi_tool_sandbox_executor: FakePiToolSandboxExecutor | None = None,
     session_sandbox_manager: FakeSessionSandboxManager | None = None,
     object_store: InMemoryObjectStore | None = None,
@@ -282,9 +224,6 @@ def _build_activities(
             session_factory,
             message_service=MessageService(),
             object_store=object_store or InMemoryObjectStore(),
-        ),
-        pi_openai_responses_executor=(
-            pi_openai_responses_executor or FakePiOpenAIResponsesExecutor()
         ),
         pi_tool_sandbox_executor=(
             pi_tool_sandbox_executor or FakePiToolSandboxExecutor()
@@ -876,50 +815,6 @@ async def test_persist_pi_kernel_progress_activity_updates_runtime_state(
     assert [(event.event_type, event.data) for event in events] == [
         ("message.output.delta", {"text": "hi"})
     ]
-
-
-@pytest.mark.asyncio
-async def test_run_provider_call_delegates_to_executor(
-    session_factory: async_sessionmaker[AsyncSession],
-) -> None:
-    fake_executor = FakePiOpenAIResponsesExecutor()
-    activities = _build_activities(
-        session_factory,
-        pi_openai_responses_executor=fake_executor,
-    )
-
-    request = PiProviderCallRequest(
-        kind="provider",
-        model_json={"api": "openai-responses"},
-        context_json={"messages": []},
-        options_json={},
-    )
-    result = await activities.run_provider_call("sess_123", request)
-
-    assert fake_executor.provider_calls == [
-        (
-            "sess_123",
-            PiPreparedProviderRequest(
-                model_json={"api": "openai-responses"},
-                context_json={"messages": []},
-                options_json={},
-            ),
-        )
-    ]
-    assert result == PiProviderCallResult(
-        kind="assistant_message",
-        message_json={
-            "role": "assistant",
-            "content": [{"type": "text", "text": "hello"}],
-            "stopReason": "stop",
-            "usage": {
-                "inputTokens": 1,
-                "outputTokens": 2,
-                "totalTokens": 3,
-                "cachedInputTokens": 0,
-            },
-        },
-    )
 
 
 def test_normalize_usage_accepts_pi_normalized_usage_shape() -> None:

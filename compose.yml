@@ -149,11 +149,20 @@ services:
         condition: service_healthy
     environment:
       HEALTH_PORT: 8080
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: agent_host
+      DATABASE_USER: agent_host_app
+      DATABASE_PASSWORD: agent_host_dev
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       PI_KERNEL_TEMPORAL_TASK_QUEUE: dari-pi-kernel
       PI_WORKFLOW_SNAPSHOT_STORE_BACKEND: filesystem
       PI_WORKFLOW_SNAPSHOT_FILESYSTEM_ROOT: /tmp/pi-workflow-snapshots
+      PI_RUNNER_TIMEOUT_SECONDS: 1800
+      PI_PROVIDER_OBJECT_STORE_BACKEND: filesystem
+      PI_PROVIDER_OBJECT_STORE_FILESYSTEM_ROOT: /tmp/agent-host-object-store
+      DARI_MANAGED_OPENROUTER_API_KEY: ${DARI_MANAGED_OPENROUTER_API_KEY:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
       DARI_ENV: ${DARI_ENV:-local}
       WATCHFILES_FORCE_POLLING: "true"
@@ -162,6 +171,7 @@ services:
     volumes:
       - ./agent-host/services/pi-worker/src:/app/src
       - agent-host-pi-workflow-snapshots:/tmp/pi-workflow-snapshots
+      - agent-host-object-store:/tmp/agent-host-object-store
     restart: unless-stopped
 
   web:

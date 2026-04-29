@@ -28,9 +28,15 @@ const DIRECT_COMMAND_ACTIONS = new Set([
 const piActivities = proxyActivities<{
 	pi_loop_initialize(request: unknown): Promise<PiLoopInitializeResult>;
 	pi_loop_step(request: unknown): Promise<PiLoopStepResult>;
+	run_provider_call(
+		sessionId: string,
+		messageId: string,
+		request: PiProviderCallRequest,
+	): Promise<PiProviderCallResult>;
 }>({
 	startToCloseTimeout: "30 minutes",
 	scheduleToCloseTimeout: "30 minutes",
+	retry: { maximumAttempts: 1 },
 });
 
 export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<SessionTurnResult> {
@@ -40,10 +46,6 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 			messageId: string,
 			request: PiToolExecutionRequest,
 		): Promise<PiCompletedToolCall>;
-		run_provider_call(
-			sessionId: string,
-			request: PiProviderCallRequest,
-		): Promise<PiProviderCallResult>;
 	}>({
 		taskQueue: input.activity_task_queue,
 		startToCloseTimeout: "30 minutes",
@@ -98,8 +100,9 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 			if (!stepResult.prepared_provider_request) {
 				throw new Error("PI loop requested a provider response with no prepared request.");
 			}
-			const result = await hostActivities.run_provider_call(
+			const result = await piActivities.run_provider_call(
 				input.prepared.session_id,
+				input.prepared.message_id,
 				buildProviderCallRequest("provider", stepResult.prepared_provider_request),
 			);
 			if (result.kind !== "assistant_message") {
@@ -139,8 +142,9 @@ export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<Sessio
 			if (!stepResult.prepared_compaction_request) {
 				throw new Error("PI loop is awaiting a compaction result with no prepared request.");
 			}
-			const result = await hostActivities.run_provider_call(
+			const result = await piActivities.run_provider_call(
 				input.prepared.session_id,
+				input.prepared.message_id,
 				buildProviderCallRequest("compaction", stepResult.prepared_compaction_request),
 			);
 			if (result.kind !== "raw_result") {

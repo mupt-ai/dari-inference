@@ -1,6 +1,6 @@
 export const SNAPSHOT_SCHEMA_VERSION = 1;
-export const OPENAI_COMPATIBLE_PROVIDER = "openai";
-export const OPENAI_COMPATIBLE_API = "openai-responses";
+export const OPENAI_COMPATIBLE_PROVIDER = "openrouter";
+export const OPENAI_COMPATIBLE_API = "openai-completions";
 export const PROJECTED_READY_MARKER = ".ready";
 export const PROJECTED_LOCK_TIMEOUT_MS = 10_000;
 export const PROJECTED_LOCK_POLL_MS = 50;

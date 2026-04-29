@@ -18,10 +18,6 @@ from agent_host.contracts import (
     PiManagedCustomTool,
     PiManagedSkill,
     PiNormalizedAssistantEvent,
-    PiPreparedCompactionRequest,
-    PiPreparedProviderRequest,
-    PiProviderCallRequest,
-    PiProviderCallResult,
     PiToolExecutionContext,
     PiToolExecutionRequest,
     PiWorkflowSnapshotRef,
@@ -31,7 +27,6 @@ from agent_host.contracts import (
 )
 from agent_host.db import Session as SessionRecord, SessionSandbox
 from agent_host.execution import (
-    PiOpenAIResponsesExecutor,
     PiToolSandboxExecutor,
     SessionSandboxManager,
 )
@@ -42,7 +37,6 @@ from app.activity_names import (
     PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
-    RUN_PROVIDER_CALL_ACTIVITY_NAME,
     RUN_TOOL_CALL_ACTIVITY_NAME,
     SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
 )
@@ -56,13 +50,11 @@ class SessionWorkflowActivities:
         *,
         session_factory: async_sessionmaker[AsyncSession],
         execution_service: SessionExecutionService,
-        pi_openai_responses_executor: PiOpenAIResponsesExecutor,
         pi_tool_sandbox_executor: PiToolSandboxExecutor,
         session_sandbox_manager: SessionSandboxManager,
     ) -> None:
         self._session_factory = session_factory
         self._execution_service = execution_service
-        self._pi_openai_responses_executor = pi_openai_responses_executor
         self._pi_tool_sandbox_executor = pi_tool_sandbox_executor
         self._session_sandbox_manager = session_sandbox_manager
 
@@ -130,41 +122,6 @@ class SessionWorkflowActivities:
             message_id=message_id,
             snapshot_ref=snapshot_ref,
             events=events,
-        )
-
-    @activity.defn(name=RUN_PROVIDER_CALL_ACTIVITY_NAME)
-    async def run_provider_call(
-        self,
-        session_id: str,
-        request: PiProviderCallRequest,
-    ) -> PiProviderCallResult:
-        """Execute one prepared provider/LLM request."""
-        if request.kind == "compaction":
-            result = await self._pi_openai_responses_executor.execute_prepared_compaction_request(
-                session_id=session_id,
-                compaction_request=PiPreparedCompactionRequest(
-                    model_json=request.model_json,
-                    context_json=request.context_json,
-                    options_json=request.options_json,
-                ),
-            )
-            return PiProviderCallResult(
-                kind="raw_result", result_json=result.result_json
-            )
-
-        events = (
-            await self._pi_openai_responses_executor.execute_prepared_provider_request(
-                session_id=session_id,
-                provider_request=PiPreparedProviderRequest(
-                    model_json=request.model_json,
-                    context_json=request.context_json,
-                    options_json=request.options_json,
-                ),
-            )
-        )
-        return PiProviderCallResult(
-            kind="assistant_message",
-            message_json=_assistant_message_from_normalized_events(events),
         )
 
     @activity.defn(name=RUN_TOOL_CALL_ACTIVITY_NAME)
