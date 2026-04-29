@@ -175,6 +175,9 @@ jobs:
       DEV_TEMPORAL_CLOUD_API_KEY: ${{ secrets.DEV_TEMPORAL_CLOUD_API_KEY }}
       DEV_E2B_API_KEY: ${{ secrets.DEV_E2B_API_KEY }}
       DEV_OPENROUTER_API_KEY: ${{ secrets.DEV_OPENROUTER_API_KEY }}
+      DEV_SENTRY_DSN_API: ${{ vars.DEV_SENTRY_DSN_API }}
+      DEV_SENTRY_DSN_WORKER: ${{ vars.DEV_SENTRY_DSN_WORKER }}
+      DEV_SENTRY_DSN_PI_WORKER: ${{ vars.DEV_SENTRY_DSN_PI_WORKER }}
       PROD_GCP_PROJECT_ID: ${{ vars.PROD_GCP_PROJECT_ID }}
       PROD_GCP_PROJECT_NUMBER: ${{ vars.PROD_GCP_PROJECT_NUMBER }}
       PROD_GCP_REGION: ${{ vars.PROD_GCP_REGION }}
@@ -182,6 +185,9 @@ jobs:
       PROD_TEMPORAL_CLOUD_API_KEY: ${{ secrets.PROD_TEMPORAL_CLOUD_API_KEY }}
       PROD_E2B_API_KEY: ${{ secrets.PROD_E2B_API_KEY }}
       PROD_OPENROUTER_API_KEY: ${{ secrets.PROD_OPENROUTER_API_KEY }}
+      PROD_SENTRY_DSN_API: ${{ vars.PROD_SENTRY_DSN_API }}
+      PROD_SENTRY_DSN_WORKER: ${{ vars.PROD_SENTRY_DSN_WORKER }}
+      PROD_SENTRY_DSN_PI_WORKER: ${{ vars.PROD_SENTRY_DSN_PI_WORKER }}
       PROD_POSTHOG_API_KEY: ${{ secrets.PROD_POSTHOG_API_KEY }}
       TF_WORKING_DIR: agent-host/terraform/environments/${{ matrix.environment }}
 
@@ -200,6 +206,9 @@ jobs:
             echo "TF_VAR_e2b_api_key=${DEV_E2B_API_KEY}" >> "$GITHUB_ENV"
             echo "TF_VAR_openrouter_api_key=${DEV_OPENROUTER_API_KEY}" >> "$GITHUB_ENV"
             echo "TF_VAR_temporal_api_key=${DEV_TEMPORAL_CLOUD_API_KEY}" >> "$GITHUB_ENV"
+            echo "TF_VAR_sentry_dsn_api=${DEV_SENTRY_DSN_API}" >> "$GITHUB_ENV"
+            echo "TF_VAR_sentry_dsn_worker=${DEV_SENTRY_DSN_WORKER}" >> "$GITHUB_ENV"
+            echo "TF_VAR_sentry_dsn_pi_worker=${DEV_SENTRY_DSN_PI_WORKER}" >> "$GITHUB_ENV"
           else
             echo "GCP_PROJECT_ID=${PROD_GCP_PROJECT_ID}" >> "$GITHUB_ENV"
             echo "GCP_PROJECT_NUMBER=${PROD_GCP_PROJECT_NUMBER}" >> "$GITHUB_ENV"
@@ -209,6 +218,9 @@ jobs:
             echo "TF_VAR_e2b_api_key=${PROD_E2B_API_KEY}" >> "$GITHUB_ENV"
             echo "TF_VAR_openrouter_api_key=${PROD_OPENROUTER_API_KEY}" >> "$GITHUB_ENV"
             echo "TF_VAR_temporal_api_key=${PROD_TEMPORAL_CLOUD_API_KEY}" >> "$GITHUB_ENV"
+            echo "TF_VAR_sentry_dsn_api=${PROD_SENTRY_DSN_API}" >> "$GITHUB_ENV"
+            echo "TF_VAR_sentry_dsn_worker=${PROD_SENTRY_DSN_WORKER}" >> "$GITHUB_ENV"
+            echo "TF_VAR_sentry_dsn_pi_worker=${PROD_SENTRY_DSN_PI_WORKER}" >> "$GITHUB_ENV"
             echo "TF_VAR_posthog_api_key=${PROD_POSTHOG_API_KEY}" >> "$GITHUB_ENV"
           fi
 

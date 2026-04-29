@@ -218,22 +218,19 @@ variable "secret_names" {
 }
 
 variable "sentry_dsn_api" {
-  description = "Sentry DSN for the API service. Null disables Sentry for the service."
+  description = "Sentry DSN for the API service. Null disables Sentry for the service. DSNs are not secrets and are injected as plain env vars."
   type        = string
   default     = null
-  sensitive   = true
 }
 
 variable "sentry_dsn_worker" {
-  description = "Sentry DSN for the session worker. Null disables Sentry for the service."
+  description = "Sentry DSN for the session worker. Null disables Sentry for the service. DSNs are not secrets and are injected as plain env vars."
   type        = string
   default     = null
-  sensitive   = true
 }
 
 variable "sentry_dsn_pi_worker" {
-  description = "Sentry DSN for the pi-kernel worker. Null disables Sentry for the service."
+  description = "Sentry DSN for the pi-kernel worker. Null disables Sentry for the service. DSNs are not secrets and are injected as plain env vars."
   type        = string
   default     = null
-  sensitive   = true
 }

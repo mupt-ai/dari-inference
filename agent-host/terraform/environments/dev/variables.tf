@@ -146,22 +146,19 @@ variable "openrouter_api_key" {
 }
 
 variable "sentry_dsn_api" {
-  description = "Sentry DSN for the dev API service."
+  description = "Sentry DSN for the dev API service. Not secret; configure through GitHub environment/repository variables."
   type        = string
   default     = null
-  sensitive   = true
 }
 
 variable "sentry_dsn_worker" {
-  description = "Sentry DSN for the dev session worker."
+  description = "Sentry DSN for the dev session worker. Not secret; configure through GitHub environment/repository variables."
   type        = string
   default     = null
-  sensitive   = true
 }
 
 variable "sentry_dsn_pi_worker" {
-  description = "Sentry DSN for the dev pi-kernel worker."
+  description = "Sentry DSN for the dev pi-kernel worker. Not secret; configure through GitHub environment/repository variables."
   type        = string
   default     = null
-  sensitive   = true
 }
