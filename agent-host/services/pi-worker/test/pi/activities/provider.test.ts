@@ -110,3 +110,21 @@ test("runProviderCall requires the managed OpenRouter key", async () => {
 		/DARI_MANAGED_OPENROUTER_API_KEY/,
 	);
 });
+
+test("runProviderCall rejects malformed provider contexts", async () => {
+	await assert.rejects(
+		() =>
+			runProviderCall(
+				"sess_1",
+				"msg_1",
+				{
+					kind: "provider",
+					model_json: { id: "openai/gpt-5.1" },
+					context_json: {},
+					options_json: {},
+				},
+				settings,
+			),
+		/context_json\.messages/,
+	);
+});

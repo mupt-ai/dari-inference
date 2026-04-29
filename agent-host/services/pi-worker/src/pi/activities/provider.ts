@@ -79,10 +79,12 @@ function buildModel(modelJson: Record<string, unknown>): Model<Api> {
 }
 
 function buildContext(contextJson: Record<string, unknown>): Context {
-	const messages = Array.isArray(contextJson.messages) ? contextJson.messages : [];
+	if (!Array.isArray(contextJson.messages)) {
+		throw new Error("Expected context_json.messages to be an array.");
+	}
 	return {
 		systemPrompt: optionalString(contextJson.systemPrompt),
-		messages: messages as any,
+		messages: contextJson.messages as any,
 		tools: Array.isArray(contextJson.tools) ? (contextJson.tools as any) : undefined,
 	};
 }

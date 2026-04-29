@@ -381,8 +381,10 @@ def _parse_datetime(value: str | None) -> datetime | None:
         return None
     try:
         return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
+    except ValueError as exc:
+        raise RuntimeError(
+            f"Expected ISO datetime provider cost field, got {value!r}."
+        ) from exc
 
 
 def _coerce_tool_execution_context(
