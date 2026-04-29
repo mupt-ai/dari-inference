@@ -71,6 +71,8 @@ def upgrade() -> None:
     )
     # ### end Alembic commands ###
 
+    # Generate deterministic internal IDs for backfilled trial grants without
+    # relying on app-side ID helpers or database-specific UUID extensions.
     op.execute(
         """
         INSERT INTO organization_credit_grants (
@@ -85,7 +87,7 @@ def upgrade() -> None:
             expires_at
         )
         SELECT
-            'ocg_' || substr(md5(id), 1, 26),
+            'ocg_internal_' || substr(md5(id), 1, 17),
             id,
             CAST('10.0000000000' AS NUMERIC(20, 10)),
             'trial',
