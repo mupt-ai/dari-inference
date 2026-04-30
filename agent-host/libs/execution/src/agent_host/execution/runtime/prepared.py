@@ -23,6 +23,7 @@ class PreparedRuntimeBuildRequest:
     provider: ExecutionBackendProvider
     provider_api_key: str
     managed_tool_runtimes: tuple[str, ...] = ()
+    install_pi_runtime: bool = False
     cpu_count: int | None = None
     memory_mb: int | None = None
 

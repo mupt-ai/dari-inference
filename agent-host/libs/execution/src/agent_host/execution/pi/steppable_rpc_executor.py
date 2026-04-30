@@ -115,6 +115,19 @@ class PiSteppableRpcExecutor:
         local_import = Path(self._pi_sdk_import)
         if not local_import.is_absolute() or not local_import.exists():
             return self._pi_sdk_import
+
+        baked_check = await sandbox.run_command(
+            command=(
+                "bash",
+                "-lc",
+                f"test -f {json.dumps(str(local_import / 'package.json'))}",
+            ),
+            envs={},
+            timeout_seconds=10,
+        )
+        if baked_check.exit_code == 0:
+            return self._pi_sdk_import
+
         package_version = _package_version(local_import)
         if package_version is None:
             return self._pi_sdk_import

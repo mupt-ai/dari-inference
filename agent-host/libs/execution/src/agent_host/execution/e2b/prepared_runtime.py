@@ -35,7 +35,9 @@ from ..storage.source_snapshots import (
 
 _MANAGED_TYPESCRIPT_RUNTIME = "typescript"
 _PINNED_TSX_VERSION = "4.20.6"
+_PINNED_PI_NPM_VERSION = "0.70.6"
 _MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX = "DARI_MANAGED_TYPESCRIPT_RUNTIME_ERROR:"
+_MANAGED_PI_RUNTIME_ERROR_PREFIX = "DARI_MANAGED_PI_RUNTIME_ERROR:"
 _AUGMENTED_DOCKERFILE_NAME = "Dockerfile.dari-managed"
 _DEFAULT_BUNDLE_DEST = "/bundle"
 
@@ -83,6 +85,7 @@ class E2BPreparedRuntimeBuilder:
                 dockerfile_path=request.dockerfile_path,
                 prepared_ref=prepared_ref,
                 managed_tool_runtimes=request.managed_tool_runtimes,
+                install_pi_runtime=request.install_pi_runtime,
                 cpu_count=request.cpu_count,
                 memory_mb=request.memory_mb,
             )
@@ -129,11 +132,15 @@ class E2BPreparedRuntimeBuilder:
         dockerfile_path: str | None,
         prepared_ref: str,
         managed_tool_runtimes: tuple[str, ...],
+        install_pi_runtime: bool,
         cpu_count: int | None,
         memory_mb: int | None,
     ) -> Any:
         if self._build_template_from_archive_fn is not None and (
-            _MANAGED_TYPESCRIPT_RUNTIME not in managed_tool_runtimes
+            (
+                _MANAGED_TYPESCRIPT_RUNTIME not in managed_tool_runtimes
+                and not install_pi_runtime
+            )
             or dockerfile_path is None
         ):
             return await self._build_template_from_archive_fn(
@@ -156,6 +163,7 @@ class E2BPreparedRuntimeBuilder:
                 template = _build_base_image_template(
                     bundle_root=bundle_root,
                     managed_tool_runtimes=managed_tool_runtimes,
+                    install_pi_runtime=install_pi_runtime,
                 )
                 return await _build_with_resources(
                     template,
@@ -166,10 +174,15 @@ class E2BPreparedRuntimeBuilder:
                 )
 
             effective_dockerfile_path = dockerfile_path
-            if _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes:
+            if (
+                _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes
+                or install_pi_runtime
+            ):
                 effective_dockerfile_path = _write_augmented_dockerfile(
                     bundle_root=bundle_root,
                     dockerfile_path=dockerfile_path,
+                    managed_tool_runtimes=managed_tool_runtimes,
+                    install_pi_runtime=install_pi_runtime,
                 )
                 if self._build_template_from_archive_fn is not None:
                     rebuilt_archive = build_source_snapshot_archive(
@@ -246,7 +259,7 @@ class E2BPreparedRuntimeBuilder:
     @staticmethod
     def _normalize_build_exception(exc: Exception) -> Exception:
         message = str(exc) or "Prepared runtime build failed."
-        managed_runtime_error = _extract_managed_typescript_runtime_error(message)
+        managed_runtime_error = _extract_managed_runtime_error(message)
         if managed_runtime_error is not None:
             return PreparedRuntimeBuildFailure(managed_runtime_error)
         if isinstance(
@@ -282,6 +295,7 @@ def _build_base_image_template(
     *,
     bundle_root: Path,
     managed_tool_runtimes: tuple[str, ...],
+    install_pi_runtime: bool,
 ) -> Any:
     template = (
         AsyncTemplate(file_context_path=bundle_root)
@@ -291,6 +305,8 @@ def _build_base_image_template(
     )
     if _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes:
         template = template.run_cmd(_managed_typescript_install_command())
+    if install_pi_runtime:
+        template = template.run_cmd(_managed_pi_install_command())
     return template
 
 
@@ -316,11 +332,48 @@ def _managed_typescript_install_command() -> str:
     )
 
 
-def _write_augmented_dockerfile(*, bundle_root: Path, dockerfile_path: str) -> str:
+def _managed_pi_install_command() -> str:
+    return (
+        "set -eu; "
+        "if ! command -v node >/dev/null 2>&1; then "
+        f"echo '{_MANAGED_PI_RUNTIME_ERROR_PREFIX} final runtime image must provide node to run Pi harness.' >&2; "
+        "exit 1; "
+        "fi; "
+        "if ! command -v npm >/dev/null 2>&1; then "
+        f"echo '{_MANAGED_PI_RUNTIME_ERROR_PREFIX} final runtime image must provide npm to install Pi harness.' >&2; "
+        "exit 1; "
+        "fi; "
+        "rm -rf /opt/dari-pi-sdk; "
+        "mkdir -p /opt/dari-pi-sdk; "
+        "cd /opt/dari-pi-sdk; "
+        "npm init -y >/dev/null; "
+        "if ! npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save "
+        f"'@mariozechner/pi-ai@{_PINNED_PI_NPM_VERSION}' "
+        f"'@mariozechner/pi-coding-agent@{_PINNED_PI_NPM_VERSION}'; then "
+        f"echo '{_MANAGED_PI_RUNTIME_ERROR_PREFIX} failed to install pinned Pi packages.' >&2; "
+        "exit 1; "
+        "fi; "
+        "mkdir -p node_modules/@mupt-ai; "
+        "ln -s ../@mariozechner/pi-coding-agent node_modules/@mupt-ai/pi-coding-agent"
+    )
+
+
+def _write_augmented_dockerfile(
+    *,
+    bundle_root: Path,
+    dockerfile_path: str,
+    managed_tool_runtimes: tuple[str, ...],
+    install_pi_runtime: bool,
+) -> str:
     dockerfile = bundle_root / dockerfile_path
     original = dockerfile.read_text(encoding="utf-8")
     augmented = dockerfile.with_name(_AUGMENTED_DOCKERFILE_NAME)
-    managed_block = _build_managed_typescript_runtime_block()
+    managed_blocks = []
+    if _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes:
+        managed_blocks.append(_build_managed_typescript_runtime_block())
+    if install_pi_runtime:
+        managed_blocks.append(_build_managed_pi_runtime_block())
+    managed_block = "\n".join(managed_blocks)
     augmented.write_text(
         (
             original
@@ -355,13 +408,40 @@ def _build_managed_typescript_runtime_block() -> str:
     )
 
 
-def _extract_managed_typescript_runtime_error(message: str) -> str | None:
-    if _MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX not in message:
-        return None
-    prefixed_message = message[
-        message.index(_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX) :
-    ]
-    return prefixed_message.splitlines()[0].strip()
+def _build_managed_pi_runtime_block() -> str:
+    return (
+        "RUN set -eu; \\\n"
+        "    if ! command -v node >/dev/null 2>&1; then \\\n"
+        f"        echo '{_MANAGED_PI_RUNTIME_ERROR_PREFIX} final runtime image must provide node to run Pi harness.' >&2; \\\n"
+        "        exit 1; \\\n"
+        "    fi; \\\n"
+        "    if ! command -v npm >/dev/null 2>&1; then \\\n"
+        f"        echo '{_MANAGED_PI_RUNTIME_ERROR_PREFIX} final runtime image must provide npm to install Pi harness.' >&2; \\\n"
+        "        exit 1; \\\n"
+        "    fi; \\\n"
+        "    rm -rf /opt/dari-pi-sdk; \\\n"
+        "    mkdir -p /opt/dari-pi-sdk; \\\n"
+        "    cd /opt/dari-pi-sdk; \\\n"
+        "    npm init -y >/dev/null; \\\n"
+        "    if ! npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \\\n"
+        f"        '@mariozechner/pi-ai@{_PINNED_PI_NPM_VERSION}' \\\n"
+        f"        '@mariozechner/pi-coding-agent@{_PINNED_PI_NPM_VERSION}'; then \\\n"
+        f"        echo '{_MANAGED_PI_RUNTIME_ERROR_PREFIX} failed to install pinned Pi packages.' >&2; \\\n"
+        "        exit 1; \\\n"
+        "    fi; \\\n"
+        "    mkdir -p node_modules/@mupt-ai; \\\n"
+        "    ln -s ../@mariozechner/pi-coding-agent node_modules/@mupt-ai/pi-coding-agent\n"
+    )
+
+
+def _extract_managed_runtime_error(message: str) -> str | None:
+    for prefix in (
+        _MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX,
+        _MANAGED_PI_RUNTIME_ERROR_PREFIX,
+    ):
+        if prefix in message:
+            return message[message.index(prefix) :].splitlines()[0].strip()
+    return None
 
 
 def _extract_template_id(metadata_json: dict[str, Any] | None) -> str | None:
