@@ -383,6 +383,25 @@ function buildTools(config) {
   return defs;
 }
 
+function promptText(input) {
+  const content = input?.message?.content;
+  if (!Array.isArray(content)) return '';
+  return content.filter((part) => part?.type === 'text' && typeof part.text === 'string').map((part) => part.text).join('\n');
+}
+
+async function applyBeforeAgentStart(session, input) {
+  if (input?.type !== 'user_message') return;
+  const runner = session.extensionRunner;
+  if (!runner?.hasHandlers?.('before_agent_start')) return;
+  const result = await runner.emitBeforeAgentStart(
+    promptText(input),
+    undefined,
+    session.agent.state.systemPrompt || '',
+    {}
+  );
+  if (result?.systemPrompt) session.agent.state.systemPrompt = result.systemPrompt;
+}
+
 async function main() {
   const pi = await importPi();
   const config = JSON.parse(process.env.DARI_STEPPABLE_CONFIG_JSON || '{}');
@@ -404,6 +423,11 @@ async function main() {
   if (typeof session.bindExtensions === 'function') {
     await session.bindExtensions({});
   }
+  const originalAdvance = session.advance.bind(session);
+  session.advance = async (input) => {
+    await applyBeforeAgentStart(session, input);
+    return originalAdvance(input);
+  };
   await pi.runSteppableRpcMode(result);
 }
 main().catch((error) => { console.error(error?.stack || String(error)); process.exit(1); });
