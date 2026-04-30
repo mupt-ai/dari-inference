@@ -24,10 +24,7 @@ def _event(
     )
 
 
-def test_assistant_events_route_to_their_message_id_not_latest_turn() -> None:
-    # Simulates a queued follow-up: user2 lands in the event log before
-    # the tail of message_1's run finishes, so the old code would have
-    # attached msg_1's assistant.message.end to turn 2.
+def test_pi_events_route_to_their_message_id_not_latest_turn() -> None:
     events = [
         _event(
             sequence=1,
@@ -43,15 +40,25 @@ def test_assistant_events_route_to_their_message_id_not_latest_turn() -> None:
         ),
         _event(
             sequence=3,
-            type_="assistant.message.end",
+            type_="pi.message_end",
             message_id="msg_1",
-            data={"message": {"content": [{"type": "text", "text": "reply one"}]}},
+            data={
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "reply one"}],
+                }
+            },
         ),
         _event(
             sequence=4,
-            type_="assistant.message.end",
+            type_="pi.message_end",
             message_id="msg_2",
-            data={"message": {"content": [{"type": "text", "text": "reply two"}]}},
+            data={
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "reply two"}],
+                }
+            },
         ),
     ]
 
@@ -64,13 +71,18 @@ def test_assistant_events_route_to_their_message_id_not_latest_turn() -> None:
     assert transcript[1].assistant_status == "completed"
 
 
-def test_orphan_assistant_event_synthesizes_a_turn() -> None:
+def test_orphan_pi_event_synthesizes_a_turn() -> None:
     events = [
         _event(
             sequence=1,
-            type_="assistant.message.end",
+            type_="pi.message_end",
             message_id="msg_orphan",
-            data={"message": {"content": [{"type": "text", "text": "lonely"}]}},
+            data={
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "lonely"}],
+                }
+            },
         ),
     ]
 

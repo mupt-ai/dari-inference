@@ -386,28 +386,43 @@ def _build_session_transcript(
                 turn.assistant_status = status
             continue
 
-        if event.type == "assistant.message.end":
+        if event.type == "message.completed":
+            if turn.assistant_content or turn.error_message is not None:
+                turn.assistant_status = "completed"
+                turn.assistant_created_at = event.created_at
+            continue
+
+        if event.type == "pi.message_end":
             message = _record(event.data.get("message"))
             content = message.get("content") if message else None
             error_message = (
                 _string_value(message.get("errorMessage")) if message else None
             )
-            if isinstance(content, list):
+            role = _string_value(message.get("role")) if message else None
+            if role == "assistant" and isinstance(content, list):
                 _append_assistant_content(
                     turn,
                     content,
                     pending_tool_results=pending_tool_results,
                 )
+            elif role == "toolResult" and message is not None:
+                result_part = _pi_tool_result_message_part(message)
+                tool_call_id = _string_value(result_part.get("tool_call_id"))
+                if not _attach_tool_result(turn, result_part):
+                    if tool_call_id is None:
+                        turn.assistant_content.append(result_part)
+                    else:
+                        pending_tool_results[tool_call_id] = result_part
             if error_message:
                 turn.error_message = error_message
                 turn.assistant_status = "failed"
-            else:
+            elif role == "assistant":
                 turn.assistant_status = "completed"
             turn.assistant_created_at = event.created_at
             continue
 
-        if event.type == "tool.execution.end":
-            result_part = _tool_result_part(event)
+        if event.type == "pi.tool_execution_end":
+            result_part = _pi_tool_result_event_part(event)
             tool_call_id = _string_value(result_part.get("tool_call_id"))
             if not _attach_tool_result(turn, result_part):
                 if tool_call_id is None:
@@ -504,13 +519,41 @@ def _tool_call_part_id(part: dict[str, Any]) -> str | None:
     return _string_value(part.get("id")) or _string_value(part.get("tool_call_id"))
 
 
-def _tool_result_part(event: SessionEventResponseBody) -> dict[str, Any]:
+def _pi_tool_result_event_part(event: SessionEventResponseBody) -> dict[str, Any]:
     result = event.data.get("result")
+    result_record = _record(result)
+    return _build_tool_result_part(
+        tool_name=_string_value(event.data.get("toolName")) or "tool",
+        tool_call_id=_string_value(event.data.get("toolCallId")),
+        result=result,
+        is_error=bool(event.data.get("isError")),
+        details=result_record.get("details") if result_record else None,
+    )
+
+
+def _pi_tool_result_message_part(message: dict[str, Any]) -> dict[str, Any]:
+    return _build_tool_result_part(
+        tool_name=_string_value(message.get("toolName")) or "tool",
+        tool_call_id=_string_value(message.get("toolCallId")),
+        result=message,
+        is_error=bool(message.get("isError")),
+        details=message.get("details"),
+    )
+
+
+def _build_tool_result_part(
+    *,
+    tool_name: str,
+    tool_call_id: str | None,
+    result: Any,
+    is_error: bool,
+    details: Any,
+) -> dict[str, Any]:
     result_record = _record(result)
     return {
         "type": "toolResult",
-        "tool_name": _string_value(event.data.get("tool_name")) or "tool",
-        "tool_call_id": _string_value(event.data.get("tool_call_id")),
+        "tool_name": tool_name,
+        "tool_call_id": tool_call_id,
         "content": (
             result_record.get("content")
             if result_record and isinstance(result_record.get("content"), list)
@@ -518,8 +561,8 @@ def _tool_result_part(event: SessionEventResponseBody) -> dict[str, Any]:
             if result is not None
             else []
         ),
-        "is_error": bool(event.data.get("is_error")),
-        "details": result_record.get("details") if result_record else None,
+        "is_error": is_error,
+        "details": details,
     }
 
 
