@@ -25,7 +25,6 @@ data "google_project" "current" {
 locals {
   api_service_name                 = "agent-host-api"
   session_worker_pool_name         = "agent-host-session-worker"
-  pi_kernel_worker_pool_name       = "agent-host-pi-kernel-worker"
   worker_health_port               = 8080
   db_migration_job_name            = "agent-host-db-migrate"
   artifact_registry_repo_id        = "agent-host"
@@ -61,9 +60,8 @@ locals {
     local.web_origin == null ? [] : [local.web_origin],
     var.additional_cors_allow_origins,
   ))
-  supabase_configured           = var.supabase_url != null && var.supabase_publishable_key != null
-  temporal_task_queue           = coalesce(var.temporal_task_queue, "dari-sessions-${var.environment}")
-  pi_kernel_temporal_task_queue = coalesce(var.pi_kernel_temporal_task_queue, "dari-pi-kernel-${var.environment}")
+  supabase_configured = var.supabase_url != null && var.supabase_publishable_key != null
+  temporal_task_queue = coalesce(var.temporal_task_queue, "dari-sessions-${var.environment}")
   temporal_runtime_configured = (
     var.temporal_address != null
     && var.temporal_namespace != null
@@ -77,7 +75,6 @@ locals {
   posthog_runtime_uses_api_key    = var.posthog_api_key != null && var.posthog_api_key != ""
   sentry_api_dsn_configured       = var.sentry_dsn_api != null
   sentry_worker_dsn_configured    = var.sentry_dsn_worker != null
-  sentry_pi_worker_dsn_configured = var.sentry_dsn_pi_worker != null
 
   required_services = toset([
     "artifactregistry.googleapis.com",
@@ -477,13 +474,6 @@ resource "google_secret_manager_secret_version" "sentry_dsn_worker" {
   secret_data = var.sentry_dsn_worker
 }
 
-resource "google_secret_manager_secret_version" "sentry_dsn_pi_worker" {
-  count = local.sentry_pi_worker_dsn_configured ? 1 : 0
-
-  secret      = google_secret_manager_secret.runtime["SENTRY_DSN_PI_WORKER"].id
-  secret_data = var.sentry_dsn_pi_worker
-}
-
 resource "google_secret_manager_secret_version" "prepared_runtime_registry_service_account_json" {
   secret = google_secret_manager_secret.runtime["PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"].id
 
@@ -646,15 +636,6 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       dynamic "env" {
-        for_each = local.temporal_runtime_configured ? [local.pi_kernel_temporal_task_queue] : []
-
-        content {
-          name  = "PI_KERNEL_TEMPORAL_TASK_QUEUE"
-          value = env.value
-        }
-      }
-
-      dynamic "env" {
         for_each = local.temporal_runtime_uses_api_key ? [google_secret_manager_secret_version.temporal_api_key[0]] : []
 
         content {
@@ -769,129 +750,6 @@ resource "google_cloud_run_v2_service" "api" {
     google_secret_manager_secret_version.database_password,
     google_storage_bucket_iam_member.image_builder_bucket_access,
     google_storage_bucket_iam_member.api_bucket_access,
-  ]
-}
-
-resource "google_cloud_run_v2_worker_pool" "pi_worker" {
-  name                = local.pi_kernel_worker_pool_name
-  project             = var.project_id
-  location            = var.region
-  launch_stage        = "GA"
-  deletion_protection = false
-
-  scaling {
-    scaling_mode          = "MANUAL"
-    manual_instance_count = var.worker_pool_manual_instance_count
-  }
-
-  lifecycle {
-    ignore_changes = [
-      template[0].containers[0].image,
-      scaling[0].scaling_mode,
-    ]
-  }
-
-  template {
-    service_account = google_service_account.worker.email
-
-    vpc_access {
-      egress = "PRIVATE_RANGES_ONLY"
-
-      network_interfaces {
-        network    = google_compute_network.main.name
-        subnetwork = google_compute_subnetwork.main.name
-      }
-    }
-
-    containers {
-      image = var.pi_kernel_worker_pool_image
-
-      env {
-        name  = "HEALTH_PORT"
-        value = tostring(local.worker_health_port)
-      }
-
-      env {
-        name  = "PI_WORKFLOW_SNAPSHOT_BUCKET"
-        value = google_storage_bucket.app_data.name
-      }
-
-      env {
-        name = "DARI_MANAGED_OPENROUTER_API_KEY"
-
-        value_source {
-          secret_key_ref {
-            secret  = google_secret_manager_secret.runtime["OPENROUTER_API_KEY"].secret_id
-            version = "latest"
-          }
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.temporal_runtime_configured ? [var.temporal_address] : []
-
-        content {
-          name  = "TEMPORAL_ADDRESS"
-          value = env.value
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.temporal_runtime_configured ? [var.temporal_namespace] : []
-
-        content {
-          name  = "TEMPORAL_NAMESPACE"
-          value = env.value
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.temporal_runtime_configured ? [local.pi_kernel_temporal_task_queue] : []
-
-        content {
-          name  = "PI_KERNEL_TEMPORAL_TASK_QUEUE"
-          value = env.value
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.temporal_runtime_uses_api_key ? [google_secret_manager_secret_version.temporal_api_key[0]] : []
-
-        content {
-          name = "TEMPORAL_API_KEY"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].secret_id
-              version = env.value.version
-            }
-          }
-        }
-      }
-
-      env {
-        name  = "DARI_ENV"
-        value = var.environment
-      }
-
-      dynamic "env" {
-        for_each = local.sentry_pi_worker_dsn_configured ? [var.sentry_dsn_pi_worker] : []
-
-        content {
-          name  = "SENTRY_DSN"
-          value = env.value
-        }
-      }
-    }
-  }
-
-  depends_on = [
-    google_artifact_registry_repository.main,
-    google_secret_manager_secret_version.openrouter_api_key,
-    google_secret_manager_secret_version.temporal_api_key,
-    google_secret_manager_secret_version.sentry_dsn_pi_worker,
-    google_secret_manager_secret_iam_member.worker_secret_access,
-    google_storage_bucket_iam_member.worker_bucket_access,
   ]
 }
 

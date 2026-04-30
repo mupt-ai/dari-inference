@@ -41,7 +41,7 @@ with workflow.unsafe.imports_passed_through():
     from agent_host.contracts import (
         ClaimedQueuedMessage,
         PiCompletedToolCall,
-        PiLoopPreparedTurn,
+        PiTurnPrepared,
         PiManagedCustomTool,
         PiManagedSkill,
         PiProviderCallRequest,
@@ -60,7 +60,7 @@ with workflow.unsafe.imports_passed_through():
     from app.activity_names import (
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
         COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
-        PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
+        PERSIST_PI_PROGRESS_ACTIVITY_NAME,
         PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
         PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
         PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
@@ -72,7 +72,7 @@ with workflow.unsafe.imports_passed_through():
 
 _TEMPORAL_TYPE_HINT_IMPORTS = (
     PiCompletedToolCall,
-    PiLoopPreparedTurn,
+    PiTurnPrepared,
     PiManagedCustomTool,
     PiManagedSkill,
     PiProviderCallRequest,
@@ -272,7 +272,6 @@ class SessionWorkflow:
 
     def __init__(self) -> None:
         self._session_id: str | None = None
-        self._pi_kernel_task_queue: str | None = None
         self._activity_task_queue: str | None = None
         self._wake_count = 0
         self._shutdown_requested = False
@@ -305,9 +304,6 @@ class SessionWorkflow:
     async def run(self, input: SessionWorkflowInput) -> str:
         """Drain queued messages on wake, then return to idle waiting."""
         self._session_id = input.session_id
-        self._pi_kernel_task_queue = (
-            input.pi_kernel_task_queue or "dari-pi-kernel-default"
-        )
         self._activity_task_queue = input.activity_task_queue or "dari-sessions"
         idle_timeout_seconds = (
             input.idle_timeout_seconds or DEFAULT_IDLE_TIMEOUT_SECONDS
@@ -354,7 +350,6 @@ class SessionWorkflow:
                     SessionWorkflowInput(
                         session_id=self._session_id,
                         idle_timeout_seconds=idle_timeout_seconds,
-                        pi_kernel_task_queue=self._pi_kernel_task_queue,
                         continue_as_new_after_messages=(continue_as_new_after_messages),
                         activity_task_queue=self._activity_task_queue,
                     )
@@ -376,7 +371,7 @@ class SessionWorkflow:
                 return
 
             self._current_message_id = message.message_id
-            result = await self._run_externalized_kernel_turn(
+            result = await self._run_pi_turn(
                 session_id=message.session_id,
                 message_id=message.message_id,
             )
@@ -405,7 +400,7 @@ class SessionWorkflow:
             self._processed_message_count += 1
             self._current_message_id = None
 
-    async def _run_externalized_kernel_turn(
+    async def _run_pi_turn(
         self,
         *,
         session_id: str,
@@ -415,7 +410,7 @@ class SessionWorkflow:
             prepared = await workflow.execute_activity(
                 PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
                 args=[session_id, message_id],
-                result_type=PiLoopPreparedTurn,
+                result_type=PiTurnPrepared,
                 start_to_close_timeout=PREPARE_ACTIVITY_TIMEOUT,
                 schedule_to_close_timeout=PREPARE_SCHEDULE_TIMEOUT,
                 retry_policy=DB_ACTIVITY_RETRY_POLICY,
@@ -444,7 +439,7 @@ class SessionWorkflow:
                 state = advanced.state
                 all_events.extend(advanced.events)
                 await workflow.execute_activity(
-                    PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
+                    PERSIST_PI_PROGRESS_ACTIVITY_NAME,
                     args=[session_id, message_id, state.snapshot_ref, advanced.events],
                     start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
                     schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,

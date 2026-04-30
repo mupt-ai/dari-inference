@@ -53,7 +53,6 @@ from .llm import OpenRouterCostBreakdown, extract_openrouter_cost
 from .pi import (
     ObjectStorePiWorkflowSnapshotStore,
     PiAiProviderExecutor,
-    PiSandboxKernelExecutor,
     PiSteppableRpcExecutor,
     PiToolSandboxExecutor,
 )
@@ -137,7 +136,6 @@ __all__ = [
     "ObjectStorePiWorkflowSnapshotStore",
     "OpenRouterCostBreakdown",
     "PiAiProviderExecutor",
-    "PiSandboxKernelExecutor",
     "PiSteppableRpcExecutor",
     "PiToolSandboxExecutor",
     "PreparedRuntimeDescriptor",

@@ -164,7 +164,6 @@ GitHub Actions should be configured with:
   - `TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID`
   - `SENTRY_DSN_API`
   - `SENTRY_DSN_WORKER`
-  - `SENTRY_DSN_PI_WORKER`
 - environment secrets:
   - `TEMPORAL_CLOUD_API_KEY`
   - `E2B_API_KEY`
@@ -176,8 +175,6 @@ GitHub Actions should be configured with:
   - `PROD_SENTRY_DSN_API`
   - `DEV_SENTRY_DSN_WORKER`
   - `PROD_SENTRY_DSN_WORKER`
-  - `DEV_SENTRY_DSN_PI_WORKER`
-  - `PROD_SENTRY_DSN_PI_WORKER`
 - repository secrets for the `PR Checks` workflow:
   - `DEV_TEMPORAL_CLOUD_API_KEY`
   - `PROD_TEMPORAL_CLOUD_API_KEY`

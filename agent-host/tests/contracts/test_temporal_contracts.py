@@ -14,7 +14,7 @@ def test_prepared_session_execution_snapshot_ref_type_hint_resolves() -> None:
     )
 
 
-def test_pi_loop_prepared_turn_prunes_host_only_runtime_metadata() -> None:
+def test_pi_turn_prepared_turn_prunes_host_only_runtime_metadata() -> None:
     prepared = PreparedSessionExecution(
         session_id="sess_123",
         message_id="msg_1",
@@ -41,13 +41,13 @@ def test_pi_loop_prepared_turn_prunes_host_only_runtime_metadata() -> None:
         },
     )
 
-    pi_loop_prepared = prepared.as_pi_loop_prepared_turn()
+    pi_turn_prepared = prepared.as_pi_turn_prepared()
 
-    assert pi_loop_prepared.llm_config_json == {
+    assert pi_turn_prepared.llm_config_json == {
         "model": "openai/gpt-5.5",
         "base_url": "https://openrouter.ai/api/v1",
     }
-    assert pi_loop_prepared.version_runtime_metadata_json == {
+    assert pi_turn_prepared.version_runtime_metadata_json == {
         "agent_host": {
             "execution_backend": "worker",
             "managed_resources": {

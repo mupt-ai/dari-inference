@@ -58,11 +58,6 @@ variable "session_worker_pool_image" {
   type        = string
 }
 
-variable "pi_kernel_worker_pool_image" {
-  description = "Container image for the Cloud Run PI kernel worker pool."
-  type        = string
-}
-
 variable "db_migration_image" {
   description = "Container image for the Cloud Run database migration job."
   type        = string
@@ -91,7 +86,7 @@ variable "supabase_publishable_key" {
 }
 
 variable "worker_pool_manual_instance_count" {
-  description = "Manual instance count shared by the Cloud Run session worker and PI kernel worker pools."
+  description = "Manual instance count for the Cloud Run session worker pool."
   type        = number
 }
 
@@ -109,12 +104,6 @@ variable "temporal_namespace" {
 
 variable "temporal_task_queue" {
   description = "Temporal task queue name used by session execution."
-  type        = string
-  default     = null
-}
-
-variable "pi_kernel_temporal_task_queue" {
-  description = "Temporal task queue name used by the PI kernel activity worker."
   type        = string
   default     = null
 }
@@ -225,12 +214,6 @@ variable "sentry_dsn_api" {
 
 variable "sentry_dsn_worker" {
   description = "Sentry DSN for the session worker. Null disables Sentry for the service. DSNs are not secrets and are injected as plain env vars."
-  type        = string
-  default     = null
-}
-
-variable "sentry_dsn_pi_worker" {
-  description = "Sentry DSN for the pi-kernel worker. Null disables Sentry for the service. DSNs are not secrets and are injected as plain env vars."
   type        = string
   default     = null
 }

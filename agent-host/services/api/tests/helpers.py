@@ -68,7 +68,6 @@ def build_settings(**overrides: Any) -> Settings:
         "temporal_address": "temporal.example:7233",
         "temporal_namespace": "test",
         "temporal_task_queue": "dari-sessions-test",
-        "pi_kernel_temporal_task_queue": "dari-pi-kernel-test",
         "e2b_template": "test-e2b-template",
         "dari_managed_openrouter_api_key": "test-managed-openrouter-key",
         "dari_managed_e2b_api_key": "test-managed-e2b-key",

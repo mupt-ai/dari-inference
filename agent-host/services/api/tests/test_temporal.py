@@ -92,8 +92,7 @@ async def test_start_or_signal_session_workflow_starts_missing_workflow() -> Non
     )
 
     client.start_workflow.assert_awaited_once()
-    args, kwargs = client.start_workflow.await_args
-    assert args[1].pi_kernel_task_queue == "dari-pi-kernel-test"
+    _args, kwargs = client.start_workflow.await_args
     assert kwargs["id"] == "sess_123"
     assert kwargs["task_queue"] == "dari-sessions-test"
     client.get_workflow_handle.assert_called_once_with("sess_123")

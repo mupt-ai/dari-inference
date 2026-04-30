@@ -74,7 +74,6 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: dari-sessions
-      PI_KERNEL_TEMPORAL_TASK_QUEUE: dari-pi-kernel
       ALLOW_TEST_API_KEYS: "true"
       SOURCE_SNAPSHOT_STORE_BACKEND: filesystem
       SOURCE_SNAPSHOT_BUCKET: local-source-snapshots
@@ -120,7 +119,6 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: dari-sessions
-      PI_KERNEL_TEMPORAL_TASK_QUEUE: dari-pi-kernel
       SESSION_IDLE_TIMEOUT_SECONDS: 1800
       SESSION_SANDBOX_BACKEND: ${SESSION_SANDBOX_BACKEND:-local}
       SOURCE_SNAPSHOT_STORE_BACKEND: filesystem
@@ -137,37 +135,6 @@ services:
     volumes:
       - ./agent-host/services/worker/app:/app/services/worker/app
       - ./agent-host/libs:/app/libs
-      - agent-host-object-store:/tmp/agent-host-object-store
-    restart: unless-stopped
-
-  pi-kernel-worker:
-    build:
-      context: ./agent-host
-      dockerfile: services/pi-worker/Dockerfile.dev
-      additional_contexts:
-        pi_mono: ${PI_MONO_PATH:?PI_MONO_PATH must point to a local pi-mono checkout}
-    depends_on:
-      temporal:
-        condition: service_healthy
-    environment:
-      HEALTH_PORT: 8080
-      TEMPORAL_ADDRESS: temporal:7233
-      TEMPORAL_NAMESPACE: default
-      PI_KERNEL_TEMPORAL_TASK_QUEUE: dari-pi-kernel
-      PI_WORKFLOW_SNAPSHOT_STORE_BACKEND: filesystem
-      PI_WORKFLOW_SNAPSHOT_FILESYSTEM_ROOT: /tmp/pi-workflow-snapshots
-      PI_RUNNER_TIMEOUT_SECONDS: 1800
-      PI_PROVIDER_OBJECT_STORE_BACKEND: filesystem
-      PI_PROVIDER_OBJECT_STORE_FILESYSTEM_ROOT: /tmp/agent-host-object-store
-      DARI_MANAGED_OPENROUTER_API_KEY: ${DARI_MANAGED_OPENROUTER_API_KEY:-}
-      SENTRY_DSN: ${SENTRY_DSN:-}
-      DARI_ENV: ${DARI_ENV:-local}
-      WATCHFILES_FORCE_POLLING: "true"
-    ports:
-      - "127.0.0.1:${PI_KERNEL_WORKER_HEALTH_HOST_PORT:-}:8080"
-    volumes:
-      - ./agent-host/services/pi-worker/src:/app/src
-      - agent-host-pi-workflow-snapshots:/tmp/pi-workflow-snapshots
       - agent-host-object-store:/tmp/agent-host-object-store
     restart: unless-stopped
 
@@ -195,5 +162,4 @@ services:
 volumes:
   agent-host-postgres-data:
   agent-host-object-store:
-  agent-host-pi-workflow-snapshots:
   web-node-modules:

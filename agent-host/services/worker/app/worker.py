@@ -55,9 +55,6 @@ async def main(settings: Settings | None = None) -> None:
             "source_snapshot_store_backend": (
                 resolved_settings.source_snapshot_store_backend
             ),
-            "pi_kernel_temporal_task_queue": (
-                resolved_settings.pi_kernel_temporal_task_queue
-            ),
             "session_idle_timeout_seconds": (
                 resolved_settings.session_idle_timeout_seconds
             ),
@@ -77,11 +74,9 @@ async def main(settings: Settings | None = None) -> None:
             dependencies.activities.claim_next_queued_message,
             dependencies.activities.prepare_session_execution,
             dependencies.activities.provision_session_sandbox,
-            dependencies.activities.pi_loop_initialize,
-            dependencies.activities.pi_loop_step,
             dependencies.activities.pi_steppable_advance,
             dependencies.activities.run_provider_call,
-            dependencies.activities.persist_pi_kernel_progress,
+            dependencies.activities.persist_pi_progress,
             dependencies.activities.record_provider_cost,
             dependencies.activities.run_tool_call,
             dependencies.activities.suspend_session_sandbox_if_present,

@@ -38,10 +38,6 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="TEMPORAL_TASK_QUEUE",
     )
-    pi_kernel_temporal_task_queue: str | None = Field(
-        default=None,
-        validation_alias="PI_KERNEL_TEMPORAL_TASK_QUEUE",
-    )
     session_idle_timeout_seconds: int = Field(
         default=86_400,
         validation_alias="SESSION_IDLE_TIMEOUT_SECONDS",
@@ -190,8 +186,6 @@ class Settings(BaseSettings):
         """Apply defaults and validate backend-specific requirements."""
         if self.temporal_task_queue is None:
             self.temporal_task_queue = "dari-sessions"
-        if self.pi_kernel_temporal_task_queue is None:
-            self.pi_kernel_temporal_task_queue = "dari-pi-kernel"
         if self.source_snapshot_store_backend is None:
             if self.source_snapshot_bucket is None:
                 raise ValueError(

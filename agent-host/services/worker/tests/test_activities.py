@@ -814,7 +814,7 @@ async def test_provision_session_sandbox_loads_context_from_ids(
 
 
 @pytest.mark.asyncio
-async def test_persist_pi_kernel_progress_activity_updates_runtime_state(
+async def test_persist_pi_progress_activity_updates_runtime_state(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     seeded = await _seed_session_context(session_factory)
@@ -824,7 +824,7 @@ async def test_persist_pi_kernel_progress_activity_updates_runtime_state(
         object_key="sessions/sess_123/snapshots/1.json",
     )
 
-    await activities.persist_pi_kernel_progress(
+    await activities.persist_pi_progress(
         seeded["session_id"],
         "msg_1",
         snapshot_ref,

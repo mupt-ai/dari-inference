@@ -19,7 +19,7 @@ from agent_host.contracts import (
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
-    PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
+    PERSIST_PI_PROGRESS_ACTIVITY_NAME,
     PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
@@ -79,14 +79,14 @@ async def test_session_workflow_advances_steppable_pi_and_completes_message() ->
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared().as_pi_loop_prepared_turn()
+            return _build_prepared().as_pi_turn_prepared()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             assert kwargs["args"] == ["sess_123", "msg_1"]
             return None
         if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
             advance_calls.append(args[0])
             return _steppable_completed()
-        if name == PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME:
+        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
             return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             completed_results.append(kwargs["args"][2])
@@ -121,7 +121,6 @@ async def test_session_workflow_advances_steppable_pi_and_completes_message() ->
             SessionWorkflowInput(
                 session_id="sess_123",
                 idle_timeout_seconds=1,
-                pi_kernel_task_queue="dari-pi-kernel-test",
                 activity_task_queue="dari-sessions-test",
             )
         )
@@ -148,7 +147,7 @@ async def test_session_workflow_records_failed_message_when_steppable_pi_fails()
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared().as_pi_loop_prepared_turn()
+            return _build_prepared().as_pi_turn_prepared()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             return None
         if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
@@ -233,12 +232,12 @@ async def test_session_workflow_continues_as_new_preserves_task_queues() -> None
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared().as_pi_loop_prepared_turn()
+            return _build_prepared().as_pi_turn_prepared()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             return None
         if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
             return _steppable_completed()
-        if name == PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME:
+        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
             return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             return message
@@ -276,7 +275,6 @@ async def test_session_workflow_continues_as_new_preserves_task_queues() -> None
             SessionWorkflowInput(
                 session_id="sess_123",
                 idle_timeout_seconds=7,
-                pi_kernel_task_queue="dari-pi-kernel-test",
                 activity_task_queue="dari-sessions-test",
                 continue_as_new_after_messages=1,
             )
@@ -286,7 +284,6 @@ async def test_session_workflow_continues_as_new_preserves_task_queues() -> None
         SessionWorkflowInput(
             session_id="sess_123",
             idle_timeout_seconds=7,
-            pi_kernel_task_queue="dari-pi-kernel-test",
             continue_as_new_after_messages=1,
             activity_task_queue="dari-sessions-test",
         )
@@ -303,12 +300,12 @@ async def test_complete_processed_message_retryable_failure_propagates() -> None
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared().as_pi_loop_prepared_turn()
+            return _build_prepared().as_pi_turn_prepared()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             return None
         if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
             return _steppable_completed()
-        if name == PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME:
+        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
             return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             raise ApplicationError("db unreachable", non_retryable=False)

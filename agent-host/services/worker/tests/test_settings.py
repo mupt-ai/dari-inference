@@ -29,7 +29,6 @@ def test_settings_default_temporal_task_queue_is_generic() -> None:
     )
 
     assert settings.temporal_task_queue == "dari-sessions"
-    assert settings.pi_kernel_temporal_task_queue == "dari-pi-kernel"
 
 
 def test_settings_honor_idle_timeout_override() -> None:
