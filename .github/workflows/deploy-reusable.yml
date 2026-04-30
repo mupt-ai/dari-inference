@@ -64,13 +64,6 @@ jobs:
           python-version: "3.12"
           enable-cache: true
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: agent-host/services/pi-worker/package-lock.json
-
       - name: Run shared deploy checks
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -134,7 +127,6 @@ jobs:
       TF_VAR_openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
-      TF_VAR_sentry_dsn_pi_worker: ${{ vars.SENTRY_DSN_PI_WORKER }}
       TF_VAR_posthog_api_key: ${{ secrets.PROD_POSTHOG_API_KEY }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
 
@@ -266,7 +258,6 @@ jobs:
     outputs:
       api_image: ${{ steps.api-image.outputs.api_image }}
       session_worker_image: ${{ steps.session-worker-image.outputs.session_worker_image }}
-      pi_kernel_worker_image: ${{ steps.pi-kernel-worker-image.outputs.pi_kernel_worker_image }}
 
     env:
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
@@ -274,7 +265,6 @@ jobs:
       GCP_REGION: ${{ vars.GCP_REGION }}
       CLOUD_RUN_SERVICE_NAME: agent-host-api
       CLOUD_RUN_SESSION_WORKER_POOL_NAME: agent-host-session-worker
-      CLOUD_RUN_PI_KERNEL_WORKER_POOL_NAME: agent-host-pi-kernel-worker
 
     steps:
       - name: Check out repository
@@ -329,23 +319,6 @@ jobs:
             --push \
             agent-host
 
-      - name: Set PI kernel worker image name
-        id: pi-kernel-worker-image
-        run: |
-          echo "pi_kernel_worker_image=${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-pi-kernel-worker:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-
-      - name: Build and push PI kernel worker image
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          docker buildx build \
-            --secret id=github_token,env=GITHUB_TOKEN \
-            --build-arg "GIT_SHA=${GITHUB_SHA}" \
-            -f agent-host/services/pi-worker/Dockerfile \
-            -t "${{ steps.pi-kernel-worker-image.outputs.pi_kernel_worker_image }}" \
-            --push \
-            agent-host
-
       - name: Ensure API service exists
         run: |
           gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
@@ -373,22 +346,6 @@ jobs:
         run: |
           gcloud beta run worker-pools update "${CLOUD_RUN_SESSION_WORKER_POOL_NAME}" \
             --image "${{ steps.session-worker-image.outputs.session_worker_image }}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --quiet
-
-      - name: Ensure PI kernel worker pool exists
-        run: |
-          gcloud beta run worker-pools describe "${CLOUD_RUN_PI_KERNEL_WORKER_POOL_NAME}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --quiet \
-            >/dev/null
-
-      - name: Deploy PI kernel worker image
-        run: |
-          gcloud beta run worker-pools update "${CLOUD_RUN_PI_KERNEL_WORKER_POOL_NAME}" \
-            --image "${{ steps.pi-kernel-worker-image.outputs.pi_kernel_worker_image }}" \
             --region "${GCP_REGION}" \
             --project "${GCP_PROJECT_ID}" \
             --quiet
@@ -514,12 +471,10 @@ jobs:
       TF_VAR_openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
-      TF_VAR_sentry_dsn_pi_worker: ${{ vars.SENTRY_DSN_PI_WORKER }}
       TF_VAR_posthog_api_key: ${{ secrets.PROD_POSTHOG_API_KEY }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
       EXPECTED_API_IMAGE: ${{ needs.deploy.outputs.api_image }}
       EXPECTED_SESSION_WORKER_IMAGE: ${{ needs.deploy.outputs.session_worker_image }}
-      EXPECTED_PI_KERNEL_WORKER_IMAGE: ${{ needs.deploy.outputs.pi_kernel_worker_image }}
 
     steps:
       - name: Check out repository
@@ -577,11 +532,6 @@ jobs:
             --project "${GCP_PROJECT_ID}" \
             --format=json > session-worker-pool.json
 
-          gcloud beta run worker-pools describe agent-host-pi-kernel-worker \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --format=json > pi-kernel-worker-pool.json
-
           python - <<'PY'
           import json
           import os
@@ -610,8 +560,6 @@ jobs:
               api_service = json.load(handle)
           with open("session-worker-pool.json", encoding="utf-8") as handle:
               session_worker_pool = json.load(handle)
-          with open("pi-kernel-worker-pool.json", encoding="utf-8") as handle:
-              pi_kernel_worker_pool = json.load(handle)
 
           latest_created = find_first(api_service, "latestCreatedRevisionName")
           latest_ready = find_first(api_service, "latestReadyRevisionName")
@@ -634,14 +582,6 @@ jobs:
           if session_worker_image != os.environ["EXPECTED_SESSION_WORKER_IMAGE"]:
               print(
                   f"Cloud Run session worker pool image mismatch: expected {os.environ['EXPECTED_SESSION_WORKER_IMAGE']}, got {session_worker_image}",
-                  file=sys.stderr,
-              )
-              sys.exit(1)
-
-          pi_kernel_worker_image = find_image(pi_kernel_worker_pool)
-          if pi_kernel_worker_image != os.environ["EXPECTED_PI_KERNEL_WORKER_IMAGE"]:
-              print(
-                  f"Cloud Run PI kernel worker pool image mismatch: expected {os.environ['EXPECTED_PI_KERNEL_WORKER_IMAGE']}, got {pi_kernel_worker_image}",
                   file=sys.stderr,
               )
               sys.exit(1)

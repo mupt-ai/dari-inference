@@ -160,10 +160,6 @@ class Settings(BaseSettings):
             "DARI_TEMPORAL_TASK_QUEUE",
         ),
     )
-    pi_kernel_temporal_task_queue: str | None = Field(
-        default=None,
-        validation_alias="PI_KERNEL_TEMPORAL_TASK_QUEUE",
-    )
     temporal_client_backend: Literal["temporal", "in_memory", "disabled"] | None = (
         Field(
             default=None,
@@ -334,8 +330,6 @@ class Settings(BaseSettings):
             raise ValueError("FILE_UPLOAD_MAX_SIZE_BYTES must be positive")
         if self.temporal_task_queue is None:
             self.temporal_task_queue = "dari-sessions"
-        if self.pi_kernel_temporal_task_queue is None:
-            self.pi_kernel_temporal_task_queue = "dari-pi-kernel"
         if self.temporal_client_backend is None:
             self.temporal_client_backend = (
                 "temporal" if self.temporal_configured else "disabled"

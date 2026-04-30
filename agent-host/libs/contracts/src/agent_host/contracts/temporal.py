@@ -10,7 +10,6 @@ class SessionWorkflowInput:
 
     session_id: str
     idle_timeout_seconds: int | None = None
-    pi_kernel_task_queue: str | None = None
     continue_as_new_after_messages: int | None = None
     activity_task_queue: str | None = None
 
@@ -50,8 +49,8 @@ class PiManagedSkill:
 
 
 @dataclass(frozen=True, slots=True)
-class PiLoopPreparedTurn:
-    """Minimal payload required by the TypeScript Pi loop workflow."""
+class PiTurnPrepared:
+    """Minimal payload required to bootstrap a Pi turn."""
 
     session_id: str
     message_id: str
@@ -62,28 +61,6 @@ class PiLoopPreparedTurn:
     llm_config_json: dict | None = None
     managed_skills: tuple[PiManagedSkill, ...] = ()
     managed_custom_tools: tuple[PiManagedCustomTool, ...] = ()
-
-    def as_kernel_initialize_request(self) -> "PiWorkflowKernelInitializeRequest":
-        """Return only the fields required to bootstrap the PI kernel state."""
-        return PiWorkflowKernelInitializeRequest(
-            session_id=self.session_id,
-            message_id=self.message_id,
-            attempt=self.attempt,
-            message_parts=self.message_parts,
-            version_runtime_metadata_json=self.version_runtime_metadata_json,
-            snapshot_ref=self.snapshot_ref,
-            llm_config_json=self.llm_config_json,
-            managed_skills=self.managed_skills,
-            managed_custom_tools=self.managed_custom_tools,
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class PiLoopWorkflowInput:
-    """Startup payload for the TypeScript Pi loop child workflow."""
-
-    prepared: PiLoopPreparedTurn
-    activity_task_queue: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,25 +108,25 @@ class PreparedSessionExecution:
     version_runtime_metadata_json: dict | None
     session_sandbox_id: str | None = None
     snapshot_ref: PiWorkflowSnapshotRef | None = None
-    # Narrow LLM config extracted from the manifest for PI kernel bootstrap.
+    # Narrow LLM config extracted from the manifest for Pi steppable RPC bootstrap.
     llm_config_json: dict | None = None
     managed_skills: tuple[PiManagedSkill, ...] = ()
     managed_custom_tools: tuple[PiManagedCustomTool, ...] = ()
     organization_id: str | None = None
     created_by_user_id: str | None = None
 
-    def as_pi_loop_prepared_turn(self) -> PiLoopPreparedTurn:
-        """Return only the fields required by the TypeScript PI loop workflow."""
-        return PiLoopPreparedTurn(
+    def as_pi_turn_prepared(self) -> PiTurnPrepared:
+        """Return only the fields required to bootstrap a Pi turn."""
+        return PiTurnPrepared(
             session_id=self.session_id,
             message_id=self.message_id,
             attempt=self.attempt,
             message_parts=self.message_parts,
-            version_runtime_metadata_json=_pi_loop_runtime_metadata(
+            version_runtime_metadata_json=_pi_turn_runtime_metadata(
                 self.version_runtime_metadata_json
             ),
             snapshot_ref=self.snapshot_ref,
-            llm_config_json=_pi_loop_llm_config(self.llm_config_json),
+            llm_config_json=_pi_turn_llm_config(self.llm_config_json),
             managed_skills=self.managed_skills,
             managed_custom_tools=self.managed_custom_tools,
         )
@@ -173,14 +150,14 @@ class PreparedSessionExecution:
         return replace(self, session_sandbox_id=session_sandbox_id)
 
 
-def _pi_loop_llm_config(llm_config: dict | None) -> dict | None:
+def _pi_turn_llm_config(llm_config: dict | None) -> dict | None:
     """Drop host-only LLM credential references before handing a turn to PI."""
     if not isinstance(llm_config, dict):
         return None
     return {key: llm_config[key] for key in ("model", "base_url") if key in llm_config}
 
 
-def _pi_loop_runtime_metadata(runtime_metadata: dict | None) -> dict | None:
+def _pi_turn_runtime_metadata(runtime_metadata: dict | None) -> dict | None:
     """Drop host-only runtime metadata before handing a turn to the PI loop."""
     if not isinstance(runtime_metadata, dict):
         return None
@@ -277,7 +254,7 @@ class PiPreparedCompactionRequest:
 
 @dataclass(frozen=True, slots=True)
 class PiProviderCallRequest:
-    """Unified provider-call request used by the Pi loop workflow."""
+    """Unified provider-call request used by Pi steppable RPC."""
 
     kind: Literal["provider", "compaction"]
     model_json: dict
@@ -326,54 +303,27 @@ class PiCompletedToolCall:
 
 
 @dataclass(frozen=True, slots=True)
-class PiWorkflowKernelState:
-    """Minimal Temporal-owned handle for one in-flight PI turn."""
+class PiSteppableState:
+    """Minimal Temporal-owned handle for one in-flight steppable PI turn."""
 
     session_id: str
     message_id: str
     attempt: int
-    snapshot_ref: PiWorkflowSnapshotRef
-
-
-@dataclass(frozen=True, slots=True)
-class PiWorkflowKernelInitializeResult:
-    """Result returned after bootstrapping one PI workflow turn."""
-
-    state: PiWorkflowKernelState
-    next_command_json: dict
-
-
-@dataclass(frozen=True, slots=True)
-class PiWorkflowKernelInitializeRequest:
-    """Minimal payload required to bootstrap one PI workflow turn."""
-
-    session_id: str
-    message_id: str
-    attempt: int
-    message_parts: list[dict]
-    version_runtime_metadata_json: dict | None
     snapshot_ref: PiWorkflowSnapshotRef | None = None
-    llm_config_json: dict | None = None
-    managed_skills: tuple[PiManagedSkill, ...] = ()
-    managed_custom_tools: tuple[PiManagedCustomTool, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
-class PiWorkflowKernelStepRequest:
-    """Input for one deterministic PI workflow step."""
+class PiSteppableAdvanceRequest:
+    """One upstream steppable PI advance request."""
 
-    state: PiWorkflowKernelState
-    command_json: dict
+    state: PiSteppableState
+    input_json: dict
 
 
 @dataclass(frozen=True, slots=True)
-class PiWorkflowKernelStepResult:
-    """One stepped PI workflow result with external effects extracted."""
+class PiSteppableAdvanceResult:
+    """Result of advancing upstream steppable PI to the next boundary."""
 
-    state: PiWorkflowKernelState
-    next_action: str
-    events: tuple[SessionTurnEvent, ...] = ()
-    tool_execution_requests: tuple[PiToolExecutionRequest, ...] = ()
-    prepared_provider_request: PiPreparedProviderRequest | None = None
-    prepared_compaction_request: PiPreparedCompactionRequest | None = None
-    terminal_turn_result: SessionTurnResult | None = None
+    state: PiSteppableState
+    events: tuple[SessionTurnEvent, ...]
+    next_action_json: dict

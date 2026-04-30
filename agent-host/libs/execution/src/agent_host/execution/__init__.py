@@ -50,7 +50,12 @@ from .managed_keys import (
     ResolvedCredential,
 )
 from .llm import OpenRouterCostBreakdown, extract_openrouter_cost
-from .pi import PiToolSandboxExecutor
+from .pi import (
+    ObjectStorePiWorkflowSnapshotStore,
+    PiAiProviderExecutor,
+    PiSteppableRpcExecutor,
+    PiToolSandboxExecutor,
+)
 from .runtime import (
     DEFAULT_MANAGED_BUILTIN_TOOLS,
     GoogleKmsCredentialCipher,
@@ -128,7 +133,10 @@ __all__ = [
     "ManagedRuntimeConfig",
     "ManagedToolProfile",
     "ObjectStore",
+    "ObjectStorePiWorkflowSnapshotStore",
     "OpenRouterCostBreakdown",
+    "PiAiProviderExecutor",
+    "PiSteppableRpcExecutor",
     "PiToolSandboxExecutor",
     "PreparedRuntimeDescriptor",
     "OrganizationCredentialResolver",

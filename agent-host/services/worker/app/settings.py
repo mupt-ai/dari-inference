@@ -38,10 +38,6 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="TEMPORAL_TASK_QUEUE",
     )
-    pi_kernel_temporal_task_queue: str | None = Field(
-        default=None,
-        validation_alias="PI_KERNEL_TEMPORAL_TASK_QUEUE",
-    )
     session_idle_timeout_seconds: int = Field(
         default=86_400,
         validation_alias="SESSION_IDLE_TIMEOUT_SECONDS",
@@ -83,6 +79,18 @@ class Settings(BaseSettings):
     pi_runner_timeout_seconds: int = Field(
         default=1800,
         validation_alias="PI_RUNNER_TIMEOUT_SECONDS",
+    )
+    pi_sdk_import: str | None = Field(
+        default=None,
+        validation_alias="PI_SDK_IMPORT",
+    )
+    pi_ai_import: str | None = Field(
+        default=None,
+        validation_alias="PI_AI_IMPORT",
+    )
+    pi_provider_runner_path: str = Field(
+        default="/app/services/worker/app/pi_provider_runner.cjs",
+        validation_alias="PI_PROVIDER_RUNNER_PATH",
     )
     max_concurrent_activities: int = Field(
         default=20,
@@ -178,8 +186,6 @@ class Settings(BaseSettings):
         """Apply defaults and validate backend-specific requirements."""
         if self.temporal_task_queue is None:
             self.temporal_task_queue = "dari-sessions"
-        if self.pi_kernel_temporal_task_queue is None:
-            self.pi_kernel_temporal_task_queue = "dari-pi-kernel"
         if self.source_snapshot_store_backend is None:
             if self.source_snapshot_bucket is None:
                 raise ValueError(

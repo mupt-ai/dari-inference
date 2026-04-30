@@ -225,7 +225,7 @@ class SessionExecutionService:
             manifest=manifest,
         )
 
-    async def persist_pi_kernel_progress(
+    async def persist_pi_progress(
         self,
         *,
         session_id: str,

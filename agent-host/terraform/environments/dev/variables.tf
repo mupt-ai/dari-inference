@@ -34,11 +34,6 @@ variable "session_worker_pool_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/worker-pool"
 }
 
-variable "pi_kernel_worker_pool_image" {
-  description = "Cloud Run PI kernel worker pool image for dev."
-  type        = string
-  default     = "us-docker.pkg.dev/cloudrun/container/worker-pool"
-}
 
 variable "db_migration_image" {
   description = "Database migration image for dev."
@@ -153,12 +148,6 @@ variable "sentry_dsn_api" {
 
 variable "sentry_dsn_worker" {
   description = "Sentry DSN for the dev session worker. Not secret; configure through GitHub environment/repository variables."
-  type        = string
-  default     = null
-}
-
-variable "sentry_dsn_pi_worker" {
-  description = "Sentry DSN for the dev pi-kernel worker. Not secret; configure through GitHub environment/repository variables."
   type        = string
   default     = null
 }

@@ -34,11 +34,6 @@ variable "session_worker_pool_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/worker-pool"
 }
 
-variable "pi_kernel_worker_pool_image" {
-  description = "Cloud Run PI kernel worker pool image for prod."
-  type        = string
-  default     = "us-docker.pkg.dev/cloudrun/container/worker-pool"
-}
 
 variable "db_migration_image" {
   description = "Database migration image for prod."
@@ -157,11 +152,6 @@ variable "sentry_dsn_worker" {
   default     = null
 }
 
-variable "sentry_dsn_pi_worker" {
-  description = "Sentry DSN for the prod pi-kernel worker. Not secret; configure through GitHub environment/repository variables."
-  type        = string
-  default     = null
-}
 
 variable "posthog_api_key" {
   description = "PostHog project API key for prod telemetry emission. Setting this enables emission; leave null to keep telemetry off."

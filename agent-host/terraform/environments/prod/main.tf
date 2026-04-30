@@ -32,7 +32,6 @@ module "agent_host_stack" {
   cloud_run_max_instances            = var.cloud_run_max_instances
   cloud_run_min_instances            = var.cloud_run_min_instances
   session_worker_pool_image          = var.session_worker_pool_image
-  pi_kernel_worker_pool_image        = var.pi_kernel_worker_pool_image
   worker_pool_manual_instance_count  = var.worker_pool_manual_instance_count
   db_availability_type               = "ZONAL"
   db_backup_enabled                  = true
@@ -51,28 +50,26 @@ module "agent_host_stack" {
   secret_names = concat(
     ["OPENAI_API_KEY", "OPENROUTER_API_KEY", "INTERNAL_API_TOKEN"],
     ["E2B_API_KEY", "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"],
-    ["SENTRY_DSN_API", "SENTRY_DSN_WORKER", "SENTRY_DSN_PI_WORKER"],
+    ["SENTRY_DSN_API", "SENTRY_DSN_WORKER"],
     ["POSTHOG_API_KEY"],
     var.temporal_namespace_api_key_auth ? ["TEMPORAL_API_KEY"] : [],
   )
-  sentry_dsn_api       = var.sentry_dsn_api
-  sentry_dsn_worker    = var.sentry_dsn_worker
-  sentry_dsn_pi_worker = var.sentry_dsn_pi_worker
-  e2b_api_key          = var.e2b_api_key
-  openrouter_api_key   = var.openrouter_api_key
-  posthog_api_key      = var.posthog_api_key
-  temporal_address     = try(module.temporal_cloud_namespace[0].grpc_endpoint, null)
+  sentry_dsn_api     = var.sentry_dsn_api
+  sentry_dsn_worker  = var.sentry_dsn_worker
+  e2b_api_key        = var.e2b_api_key
+  openrouter_api_key = var.openrouter_api_key
+  posthog_api_key    = var.posthog_api_key
+  temporal_address   = try(module.temporal_cloud_namespace[0].grpc_endpoint, null)
   temporal_api_key = (
     var.temporal_namespace_api_key_auth
     ? try(module.temporal_cloud_namespace[0].runtime_api_key_token, null)
     : null
   )
   # Temporal Cloud SDK auth expects the fully qualified namespace ID.
-  temporal_namespace            = try(module.temporal_cloud_namespace[0].id, null)
-  temporal_require_api_key      = var.temporal_namespace_api_key_auth
-  temporal_task_queue           = "dari-sessions-${var.environment}"
-  pi_kernel_temporal_task_queue = "dari-pi-kernel-${var.environment}"
-  vpc_connector_cidr            = "10.21.0.0/28"
+  temporal_namespace       = try(module.temporal_cloud_namespace[0].id, null)
+  temporal_require_api_key = var.temporal_namespace_api_key_auth
+  temporal_task_queue      = "dari-sessions-${var.environment}"
+  vpc_connector_cidr       = "10.21.0.0/28"
 }
 
 module "temporal_cloud_namespace" {

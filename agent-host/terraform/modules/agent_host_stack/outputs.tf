@@ -18,11 +18,6 @@ output "session_worker_pool_name" {
   value       = google_cloud_run_v2_worker_pool.worker.name
 }
 
-output "pi_kernel_worker_pool_name" {
-  description = "Cloud Run PI kernel worker pool name."
-  value       = google_cloud_run_v2_worker_pool.pi_worker.name
-}
-
 output "cloud_run_service_url" {
   description = "Public URL for the Cloud Run API service."
   value       = google_cloud_run_v2_service.api.uri

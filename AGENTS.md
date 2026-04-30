@@ -6,13 +6,13 @@ This is the Dari monorepo root. `CLAUDE.md` is a symlink to this file so all cod
 
 Top-level projects are intentionally side-by-side. Each has its own build, tooling, and ownership boundary:
 
-- `agent-host/` — private Python/TypeScript control plane and workers. Contains FastAPI API, Temporal session worker, TypeScript pi-kernel worker, shared `libs/*`, and Terraform. Read `agent-host/AGENTS.md` before touching anything under this path.
+- `agent-host/` — private Python control plane and workers. Contains FastAPI API, Temporal session worker, shared `libs/*`, and Terraform. Read `agent-host/AGENTS.md` before touching anything under this path.
 - `web/` — Vite/React frontend for the Dari app. It is served in local Compose behind the Vite dev server and proxies `/v1` and `/_dev` to the API when `VITE_API_URL` is empty.
 - `dari-cli/` — public Go CLI (`module github.com/mupt-ai/dari-cli`). Mirrored to `mupt-ai/dari-cli` on every push to `main` via `.github/workflows/mirror-public.yml`.
 - `dari-dev-examples/` — public runnable agent bundles. Mirrored to `mupt-ai/dari-dev-examples`.
 - `dari-skill/` — public AI-coding-tool skill for deploying Dari agents. Mirrored to `mupt-ai/dari-skill`.
 - `docs/` — Mintlify public docs at `https://docs.dari.dev`. Entry points are `docs/docs.json` and `docs/manifest.mdx`.
-- `compose.yml` — root local-development stack: postgres, temporal, db-migrate, API, session worker, pi-kernel worker, and web.
+- `compose.yml` — root local-development stack: postgres, temporal, db-migrate, API, session worker, and web.
 
 The public `dari` CLI is the one in `dari-cli/`. Do not make `agent-host/` services, images, tests, or local workflows depend on a sibling CLI checkout except for explicit end-to-end validation commands.
 
@@ -61,10 +61,10 @@ To validate that an example in `dari-dev-examples/` deploys and runs against the
 1. Start Compose from the monorepo root. Include the workers when you will run a session, not just publish:
 
    ```bash
-   docker compose up -d --build postgres temporal db-migrate api session-worker pi-kernel-worker
+   docker compose up -d --build postgres temporal db-migrate api session-worker
    ```
 
-   Set any compose-required env first, such as `PI_MONO_PATH` for `pi-kernel-worker`.
+   Set any compose-required env first, such as `PI_MONO_PATH` for the session worker's upstream Pi runtime.
 
 2. Get the local API URL/port and point the CLI at it:
 
