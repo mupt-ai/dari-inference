@@ -77,6 +77,8 @@ async def main(settings: Settings | None = None) -> None:
             dependencies.activities.claim_next_queued_message,
             dependencies.activities.prepare_session_execution,
             dependencies.activities.provision_session_sandbox,
+            dependencies.activities.pi_loop_initialize,
+            dependencies.activities.pi_loop_step,
             dependencies.activities.persist_pi_kernel_progress,
             dependencies.activities.run_provider_call,
             dependencies.activities.run_tool_call,

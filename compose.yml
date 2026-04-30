@@ -103,6 +103,8 @@ services:
     build:
       context: ./agent-host
       dockerfile: services/worker/Dockerfile.dev
+      additional_contexts:
+        pi_mono: ${PI_MONO_PATH:?PI_MONO_PATH must point to a local pi-mono checkout}
     depends_on:
       db-migrate:
         condition: service_completed_successfully

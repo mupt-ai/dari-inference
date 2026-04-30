@@ -25,15 +25,16 @@ const DIRECT_COMMAND_ACTIONS = new Set([
 	"run_compaction",
 ]);
 
-const piActivities = proxyActivities<{
-	pi_loop_initialize(request: unknown): Promise<PiLoopInitializeResult>;
-	pi_loop_step(request: unknown): Promise<PiLoopStepResult>;
-}>({
-	startToCloseTimeout: "30 minutes",
-	scheduleToCloseTimeout: "30 minutes",
-});
-
 export async function piLoopWorkflow(input: PiLoopWorkflowInput): Promise<SessionTurnResult> {
+	const piActivities = proxyActivities<{
+		pi_loop_initialize(request: unknown): Promise<PiLoopInitializeResult>;
+		pi_loop_step(request: unknown): Promise<PiLoopStepResult>;
+	}>({
+		taskQueue: input.activity_task_queue,
+		startToCloseTimeout: "30 minutes",
+		scheduleToCloseTimeout: "30 minutes",
+		retry: { maximumAttempts: 1 },
+	});
 	const hostActivities = proxyActivities<{
 		run_tool_call(
 			sessionId: string,

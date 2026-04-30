@@ -84,6 +84,10 @@ class Settings(BaseSettings):
         default=1800,
         validation_alias="PI_RUNNER_TIMEOUT_SECONDS",
     )
+    pi_sdk_import: str | None = Field(
+        default=None,
+        validation_alias="PI_SDK_IMPORT",
+    )
     max_concurrent_activities: int = Field(
         default=20,
         validation_alias="MAX_CONCURRENT_ACTIVITIES",

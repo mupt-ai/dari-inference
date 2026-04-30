@@ -32,6 +32,7 @@ RUN --mount=type=bind,from=pi_mono,source=.,target=/mnt/pi_mono,readonly \
     && cp -R /mnt/pi_mono/packages/tui "${PI_MONO_ROOT}/packages/tui" \
     && cp -R /mnt/pi_mono/packages/agent "${PI_MONO_ROOT}/packages/agent" \
     && cp -R /mnt/pi_mono/packages/coding-agent "${PI_MONO_ROOT}/packages/coding-agent" \
+    && find "${PI_MONO_ROOT}/packages" -name node_modules -prune -exec rm -rf {} + \
     && cd "${PI_MONO_ROOT}" \
     && npm install --ignore-scripts --no-fund --no-audit --loglevel=error \
     && npm run build --workspace packages/ai \

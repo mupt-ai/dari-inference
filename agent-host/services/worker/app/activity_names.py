@@ -11,6 +11,8 @@ PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME = "persist_pi_kernel_progress"
 SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME = "suspend_session_sandbox_if_present"
 COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME = "complete_processed_message"
 
-# TS Pi-loop internal activities, registered by services/pi-worker.
+# Pi-loop kernel activities. The TypeScript child workflow schedules these on
+# the session worker task queue so native PI execution can run inside the
+# session sandbox instead of the trusted workflow worker process.
 PI_LOOP_INITIALIZE_ACTIVITY_NAME = "pi_loop_initialize"
 PI_LOOP_STEP_ACTIVITY_NAME = "pi_loop_step"

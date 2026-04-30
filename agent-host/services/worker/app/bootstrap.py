@@ -8,7 +8,11 @@ from datetime import timedelta
 from google.cloud import kms, storage
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from agent_host.application import CostEventService, MessageService, SessionExecutionService
+from agent_host.application import (
+    CostEventService,
+    MessageService,
+    SessionExecutionService,
+)
 from agent_host.db import build_async_engine, build_async_session_factory
 from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import (
@@ -25,7 +29,9 @@ from agent_host.execution import (
     ManagedCredentialResolver,
     ManagedKeyConfig,
     OrganizationCredentialResolver,
+    ObjectStorePiWorkflowSnapshotStore,
     PiOpenAIResponsesExecutor,
+    PiSandboxKernelExecutor,
     PiToolSandboxExecutor,
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
@@ -103,6 +109,17 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
         runtime_environment_resolver=runtime_environment_resolver,
         command_timeout_seconds=settings.sandbox_timeout_seconds,
     )
+    pi_snapshot_store = ObjectStorePiWorkflowSnapshotStore(
+        object_store=object_store,
+        bucket=settings.source_snapshot_bucket or "pi-workflow-snapshots",
+    )
+    pi_sandbox_kernel_executor = PiSandboxKernelExecutor(
+        session_sandbox_manager=session_sandbox_manager,
+        runtime_environment_resolver=runtime_environment_resolver,
+        snapshot_store=pi_snapshot_store,
+        timeout_seconds=settings.pi_runner_timeout_seconds,
+        pi_sdk_import=settings.pi_sdk_import,
+    )
     return WorkerDependencies(
         engine=engine,
         activities=SessionWorkflowActivities(
@@ -110,6 +127,7 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
             execution_service=execution_service,
             pi_openai_responses_executor=pi_openai_responses_executor,
             pi_tool_sandbox_executor=pi_tool_sandbox_executor,
+            pi_sandbox_kernel_executor=pi_sandbox_kernel_executor,
             session_sandbox_manager=session_sandbox_manager,
         ),
     )

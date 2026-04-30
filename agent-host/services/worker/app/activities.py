@@ -24,6 +24,10 @@ from agent_host.contracts import (
     PiProviderCallResult,
     PiToolExecutionContext,
     PiToolExecutionRequest,
+    PiWorkflowKernelInitializeRequest,
+    PiWorkflowKernelInitializeResult,
+    PiWorkflowKernelStepRequest,
+    PiWorkflowKernelStepResult,
     PiWorkflowSnapshotRef,
     PreparedSessionExecution,
     SessionTurnEvent,
@@ -32,6 +36,7 @@ from agent_host.contracts import (
 from agent_host.db import Session as SessionRecord, SessionSandbox
 from agent_host.execution import (
     PiOpenAIResponsesExecutor,
+    PiSandboxKernelExecutor,
     PiToolSandboxExecutor,
     SessionSandboxManager,
 )
@@ -40,6 +45,8 @@ from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
     PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
+    PI_LOOP_INITIALIZE_ACTIVITY_NAME,
+    PI_LOOP_STEP_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
     RUN_PROVIDER_CALL_ACTIVITY_NAME,
@@ -59,11 +66,13 @@ class SessionWorkflowActivities:
         pi_openai_responses_executor: PiOpenAIResponsesExecutor,
         pi_tool_sandbox_executor: PiToolSandboxExecutor,
         session_sandbox_manager: SessionSandboxManager,
+        pi_sandbox_kernel_executor: PiSandboxKernelExecutor | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._execution_service = execution_service
         self._pi_openai_responses_executor = pi_openai_responses_executor
         self._pi_tool_sandbox_executor = pi_tool_sandbox_executor
+        self._pi_sandbox_kernel_executor = pi_sandbox_kernel_executor
         self._session_sandbox_manager = session_sandbox_manager
 
     @activity.defn(name=CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME)
@@ -114,6 +123,40 @@ class SessionWorkflowActivities:
                 "duration_ms": int((time.monotonic() - started_at) * 1000),
                 "was_cached": prepared.session_sandbox_id is not None,
             },
+        )
+
+    @activity.defn(name=PI_LOOP_INITIALIZE_ACTIVITY_NAME)
+    async def pi_loop_initialize(
+        self,
+        request: PiWorkflowKernelInitializeRequest,
+    ) -> PiWorkflowKernelInitializeResult:
+        """Initialize native PI state inside the session sandbox."""
+        if self._pi_sandbox_kernel_executor is None:
+            raise RuntimeError("PI sandbox kernel executor is not configured.")
+        prepared = await self._execution_service.prepare_session_execution(
+            session_id=request.session_id,
+            message_id=request.message_id,
+        )
+        return await self._pi_sandbox_kernel_executor.initialize(
+            prepared=prepared,
+            request=request,
+        )
+
+    @activity.defn(name=PI_LOOP_STEP_ACTIVITY_NAME)
+    async def pi_loop_step(
+        self,
+        request: PiWorkflowKernelStepRequest,
+    ) -> PiWorkflowKernelStepResult:
+        """Advance native PI stepped mode inside the session sandbox."""
+        if self._pi_sandbox_kernel_executor is None:
+            raise RuntimeError("PI sandbox kernel executor is not configured.")
+        prepared = await self._execution_service.prepare_session_execution(
+            session_id=request.state.session_id,
+            message_id=request.state.message_id,
+        )
+        return await self._pi_sandbox_kernel_executor.step(
+            prepared=prepared,
+            request=request,
         )
 
     @activity.defn(name=PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME)

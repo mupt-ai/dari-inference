@@ -1,20 +1,23 @@
 # PI Kernel Worker
 
 `services/pi-worker` runs the TypeScript Temporal worker that hosts the
-deterministic Pi loop workflow and internal kernel activities:
+deterministic Pi loop child workflow:
 
 - `pi_loop_workflow`
-- `pi_loop_initialize`
-- `pi_loop_step`
 
-This Pi worker does not execute provider calls or sandbox tools directly. It owns
-the Pi loop orchestration and persists serialized workflow snapshots to external
-storage. The Python session worker remains responsible for:
+The child workflow orchestrates stepped Pi boundaries, but schedules native Pi
+kernel activities on the Python session worker task queue. The Python worker runs
+`pi_loop_initialize` and `pi_loop_step` inside the session sandbox so project
+`.pi/extensions` and extension-registered tools execute in the sandbox, not in
+the trusted workflow worker process.
+
+The Python session worker is responsible for:
 
 - parent session workflow orchestration
 - database persistence
+- `pi_loop_initialize` and `pi_loop_step` sandbox-native Pi execution
 - `run_provider_call` activity execution, including compaction-shaped LLM calls
-- `run_tool_call` sandbox-backed tool execution
+- `run_tool_call` sandbox-backed host-tool execution
 
 ## Local Compose
 
@@ -29,6 +32,11 @@ exists only as an explicit test helper.
 Compose — the dev Dockerfile has no GitHub Packages fallback and will refuse
 to build without it. It packs the local `packages/ai`, `packages/tui`,
 `packages/agent`, and `packages/coding-agent` workspaces into the image.
+
+For local sandbox-native Pi execution, set `PI_SDK_IMPORT` on the Python session
+worker to a sandbox-readable `@mupt-ai/pi-coding-agent` entrypoint or package
+root. The sandbox runner uses this when native Pi is not installed in the
+sandbox image's normal Node module resolution path.
 
 ## Production
 
