@@ -88,6 +88,14 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="PI_SDK_IMPORT",
     )
+    pi_ai_import: str | None = Field(
+        default=None,
+        validation_alias="PI_AI_IMPORT",
+    )
+    pi_provider_runner_path: str = Field(
+        default="/app/services/worker/app/pi_provider_runner.cjs",
+        validation_alias="PI_PROVIDER_RUNNER_PATH",
+    )
     max_concurrent_activities: int = Field(
         default=20,
         validation_alias="MAX_CONCURRENT_ACTIVITIES",

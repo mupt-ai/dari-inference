@@ -18,7 +18,11 @@ from agent_host.contracts import (
     PiLoopPreparedTurn,
     PiManagedCustomTool,
     PiManagedSkill,
+    PiProviderCallRequest,
+    PiProviderCallResult,
     PiProviderCost,
+    PiSteppableAdvanceRequest,
+    PiSteppableAdvanceResult,
     PiToolExecutionContext,
     PiToolExecutionRequest,
     PiWorkflowKernelInitializeRequest,
@@ -34,7 +38,9 @@ from agent_host.db import Session as SessionRecord, SessionSandbox
 from agent_host.execution import (
     CostAttribution,
     CostTracker,
+    PiAiProviderExecutor,
     PiSandboxKernelExecutor,
+    PiSteppableRpcExecutor,
     PiToolSandboxExecutor,
     SessionSandboxManager,
 )
@@ -45,9 +51,11 @@ from app.activity_names import (
     PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
     PI_LOOP_INITIALIZE_ACTIVITY_NAME,
     PI_LOOP_STEP_ACTIVITY_NAME,
+    PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
     RECORD_PROVIDER_COST_ACTIVITY_NAME,
+    RUN_PROVIDER_CALL_ACTIVITY_NAME,
     RUN_TOOL_CALL_ACTIVITY_NAME,
     SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
 )
@@ -65,12 +73,16 @@ class SessionWorkflowActivities:
         pi_tool_sandbox_executor: PiToolSandboxExecutor,
         session_sandbox_manager: SessionSandboxManager,
         pi_sandbox_kernel_executor: PiSandboxKernelExecutor | None = None,
+        pi_steppable_rpc_executor: PiSteppableRpcExecutor | None = None,
+        pi_provider_executor: PiAiProviderExecutor | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._execution_service = execution_service
         self._cost_tracker = cost_tracker
         self._pi_tool_sandbox_executor = pi_tool_sandbox_executor
         self._pi_sandbox_kernel_executor = pi_sandbox_kernel_executor
+        self._pi_steppable_rpc_executor = pi_steppable_rpc_executor
+        self._pi_provider_executor = pi_provider_executor
         self._session_sandbox_manager = session_sandbox_manager
 
     @activity.defn(name=CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME)
@@ -156,6 +168,36 @@ class SessionWorkflowActivities:
             prepared=prepared,
             request=request,
         )
+
+    @activity.defn(name=PI_STEPPABLE_ADVANCE_ACTIVITY_NAME)
+    async def pi_steppable_advance(
+        self,
+        request: PiSteppableAdvanceRequest,
+    ) -> PiSteppableAdvanceResult:
+        """Advance upstream PI steppable RPC inside the session sandbox."""
+        if self._pi_steppable_rpc_executor is None:
+            raise RuntimeError("PI steppable RPC executor is not configured.")
+        prepared = await self._execution_service.prepare_session_execution(
+            session_id=request.state.session_id,
+            message_id=request.state.message_id,
+        )
+        return await self._pi_steppable_rpc_executor.advance(
+            prepared=prepared,
+            request=request,
+        )
+
+    @activity.defn(name=RUN_PROVIDER_CALL_ACTIVITY_NAME)
+    async def run_provider_call(
+        self,
+        session_id: str,
+        message_id: str,
+        request: PiProviderCallRequest,
+    ) -> PiProviderCallResult:
+        """Execute a PI provider call through the Node pi-ai SDK."""
+        del session_id, message_id
+        if self._pi_provider_executor is None:
+            raise RuntimeError("PI provider executor is not configured.")
+        return await self._pi_provider_executor.run_provider_call(request)
 
     @activity.defn(name=PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME)
     async def persist_pi_kernel_progress(

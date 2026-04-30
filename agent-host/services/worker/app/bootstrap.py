@@ -30,7 +30,9 @@ from agent_host.execution import (
     ManagedKeyConfig,
     OrganizationCredentialResolver,
     ObjectStorePiWorkflowSnapshotStore,
+    PiAiProviderExecutor,
     PiSandboxKernelExecutor,
+    PiSteppableRpcExecutor,
     PiToolSandboxExecutor,
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
@@ -112,6 +114,21 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
         timeout_seconds=settings.pi_runner_timeout_seconds,
         pi_sdk_import=settings.pi_sdk_import,
     )
+    pi_steppable_rpc_executor = PiSteppableRpcExecutor(
+        session_sandbox_manager=session_sandbox_manager,
+        runtime_environment_resolver=runtime_environment_resolver,
+        snapshot_store=pi_snapshot_store,
+        timeout_seconds=settings.pi_runner_timeout_seconds,
+        pi_sdk_import=settings.pi_sdk_import,
+    )
+    pi_provider_executor = PiAiProviderExecutor(
+        runner_path=settings.pi_provider_runner_path,
+        openrouter_api_key=settings.dari_managed_openrouter_api_key,
+        timeout_seconds=settings.pi_runner_timeout_seconds,
+        object_store_bucket=settings.source_snapshot_bucket,
+        object_store_filesystem_root=settings.source_snapshot_filesystem_root,
+        pi_ai_import=settings.pi_ai_import,
+    )
     return WorkerDependencies(
         engine=engine,
         activities=SessionWorkflowActivities(
@@ -120,6 +137,8 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
             cost_tracker=cost_tracker,
             pi_tool_sandbox_executor=pi_tool_sandbox_executor,
             pi_sandbox_kernel_executor=pi_sandbox_kernel_executor,
+            pi_steppable_rpc_executor=pi_steppable_rpc_executor,
+            pi_provider_executor=pi_provider_executor,
             session_sandbox_manager=session_sandbox_manager,
         ),
     )

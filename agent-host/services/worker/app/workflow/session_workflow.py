@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from datetime import timedelta
 
 from temporalio import workflow
@@ -34,7 +33,6 @@ from app.workflow.timeouts import (
 
 with workflow.unsafe.imports_passed_through():
     from agent_host.application import (
-        PI_LOOP_WORKFLOW_NAME,
         SESSION_WORKFLOW_NAME,
         SESSION_WORKFLOW_SHUTDOWN_SIGNAL,
         SESSION_WORKFLOW_STATE_QUERY,
@@ -42,11 +40,18 @@ with workflow.unsafe.imports_passed_through():
     )
     from agent_host.contracts import (
         ClaimedQueuedMessage,
+        PiCompletedToolCall,
         PiLoopPreparedTurn,
-        PiLoopWorkflowInput,
         PiManagedCustomTool,
         PiManagedSkill,
+        PiProviderCallRequest,
+        PiProviderCallResult,
+        PiSteppableAdvanceRequest,
+        PiSteppableAdvanceResult,
+        PiSteppableState,
+        PiToolExecutionRequest,
         PiWorkflowSnapshotRef,
+        SessionTurnEvent,
         SessionTurnResult,
         SessionWorkflowInput,
         SessionWorkflowState,
@@ -55,16 +60,27 @@ with workflow.unsafe.imports_passed_through():
     from app.activity_names import (
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
         COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+        PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
+        PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
         PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
         PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
+        RECORD_PROVIDER_COST_ACTIVITY_NAME,
+        RUN_PROVIDER_CALL_ACTIVITY_NAME,
+        RUN_TOOL_CALL_ACTIVITY_NAME,
         SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
     )
 
 _TEMPORAL_TYPE_HINT_IMPORTS = (
+    PiCompletedToolCall,
     PiLoopPreparedTurn,
-    PiLoopWorkflowInput,
     PiManagedCustomTool,
     PiManagedSkill,
+    PiProviderCallRequest,
+    PiProviderCallResult,
+    PiSteppableAdvanceRequest,
+    PiSteppableAdvanceResult,
+    PiSteppableState,
+    PiToolExecutionRequest,
     PiWorkflowSnapshotRef,
 )
 
@@ -82,9 +98,113 @@ def _is_non_retryable_failure(exc: BaseException) -> bool:
     return False
 
 
-def _build_pi_loop_workflow_id(prepared: PiLoopPreparedTurn) -> str:
-    """Return a deterministic child workflow id for one message attempt."""
-    return f"pi-loop-{prepared.session_id}-{prepared.message_id}-{prepared.attempt}"
+def _build_user_message(message_parts: list[dict]) -> dict[str, object]:
+    content: list[dict[str, object]] = []
+    for part in message_parts:
+        kind = part.get("type")
+        if kind == "text":
+            text = part.get("text")
+            if isinstance(text, str) and text:
+                content.append({"type": "text", "text": text})
+        elif kind == "file":
+            content.append(
+                {"type": "text", "text": _attachment_reference(part, "file")}
+            )
+        elif kind == "image":
+            content.append(
+                {"type": "text", "text": _attachment_reference(part, "image")}
+            )
+            image = {
+                "type": "image",
+                "mimeType": part.get("mimeType") or part.get("content_type"),
+                "bucket": part.get("bucket"),
+                "storageKey": part.get("storage_key") or part.get("storageKey"),
+                "fileId": part.get("file_id"),
+            }
+            content.append(
+                {key: value for key, value in image.items() if value is not None}
+            )
+    if not content:
+        content.append({"type": "text", "text": ""})
+    return {"role": "user", "content": content}
+
+
+def _attachment_reference(part: dict, kind: str) -> str:
+    lines = [
+        "Attached image available in the workspace."
+        if kind == "image"
+        else "Attached file available in the workspace.",
+        f"file_id: {part.get('file_id')}",
+        f"filename: {part.get('filename')}",
+        f"workspace_path: {part.get('workspace_path')}",
+    ]
+    if part.get("content_type"):
+        lines.append(f"content_type: {part.get('content_type')}")
+    if isinstance(part.get("size_bytes"), int):
+        lines.append(f"size_bytes: {part.get('size_bytes')}")
+    if kind == "image":
+        lines.append("This image is also included as native image input.")
+    return "\n".join(lines)
+
+
+def _completed_turn_result(events: list[SessionTurnEvent]) -> SessionTurnResult:
+    messages = _extract_agent_end_messages(events)
+    parts = _extract_turn_output_parts(messages)
+    return SessionTurnResult(
+        status="completed",
+        output={"parts": parts},
+        events=tuple(events),
+    )
+
+
+def _extract_agent_end_messages(events: list[SessionTurnEvent]) -> list[object]:
+    for event in reversed(events):
+        if event.event_type == "pi.agent_end":
+            messages = event.data.get("messages")
+            return messages if isinstance(messages, list) else []
+    return []
+
+
+def _extract_turn_output_parts(messages: list[object]) -> list[dict[str, object]]:
+    parts: list[dict[str, object]] = []
+    for message in messages:
+        if not isinstance(message, dict):
+            continue
+        if message.get("role") == "assistant" and isinstance(
+            message.get("content"), list
+        ):
+            for item in message["content"]:
+                if (
+                    isinstance(item, dict)
+                    and item.get("type") == "text"
+                    and isinstance(item.get("text"), str)
+                ):
+                    parts.append({"type": "text", "text": item["text"]})
+        if message.get("role") == "toolResult":
+            parts.append(
+                {
+                    "type": "tool_result",
+                    "tool_call_id": message.get("toolCallId"),
+                    "tool_name": message.get("toolName"),
+                    "content": message.get("content"),
+                    "is_error": bool(message.get("isError")),
+                }
+            )
+    return parts
+
+
+def _require_action_string(payload: dict[str, object], key: str) -> str:
+    value = payload.get(key)
+    if not isinstance(value, str) or not value:
+        raise RuntimeError(f"PI action field {key!r} must be a string.")
+    return value
+
+
+def _require_action_dict(payload: dict[str, object], key: str) -> dict:
+    value = payload.get(key)
+    if not isinstance(value, dict):
+        raise RuntimeError(f"PI action field {key!r} must be an object.")
+    return value
 
 
 def _extract_failure_error(exc: BaseException) -> dict[str, object]:
@@ -291,8 +411,6 @@ class SessionWorkflow:
         session_id: str,
         message_id: str,
     ) -> SessionTurnResult:
-        assert self._pi_kernel_task_queue is not None
-
         try:
             prepared = await workflow.execute_activity(
                 PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
@@ -309,33 +427,100 @@ class SessionWorkflow:
                 schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
                 retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
             )
-            if self._activity_task_queue is None:
-                raise RuntimeError("Session workflow activity task queue is not set.")
-            child = await workflow.start_child_workflow(
-                PI_LOOP_WORKFLOW_NAME,
-                PiLoopWorkflowInput(
-                    prepared=prepared,
-                    activity_task_queue=self._activity_task_queue,
-                ),
-                id=_build_pi_loop_workflow_id(prepared),
-                task_queue=self._pi_kernel_task_queue,
-                result_type=SessionTurnResult,
-                execution_timeout=PI_SCHEDULE_TIMEOUT,
+            state = PiSteppableState(
+                session_id=session_id,
+                message_id=message_id,
+                attempt=prepared.attempt,
+                snapshot_ref=prepared.snapshot_ref,
             )
-            child_task = asyncio.ensure_future(child)
-            shutdown_task = asyncio.create_task(
-                workflow.wait_condition(lambda: self._shutdown_requested)
-            )
-            done, pending = await workflow.wait(
-                [child_task, shutdown_task],
-                return_when="FIRST_COMPLETED",
-            )
-            for task in pending:
-                task.cancel()
-            if shutdown_task in done:
-                await child.cancel()
-                raise CancelledError("PI loop child workflow cancelled after shutdown")
-            return child_task.result()
+            next_input: dict[str, object] = {
+                "type": "user_message",
+                "message": _build_user_message(prepared.message_parts),
+            }
+            all_events: list[SessionTurnEvent] = []
+
+            while not self._shutdown_requested:
+                advanced = await self._advance_pi_steppable(state, next_input)
+                state = advanced.state
+                all_events.extend(advanced.events)
+                await workflow.execute_activity(
+                    PERSIST_PI_KERNEL_PROGRESS_ACTIVITY_NAME,
+                    args=[session_id, message_id, state.snapshot_ref, advanced.events],
+                    start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+                    schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+                    retry_policy=DB_ACTIVITY_RETRY_POLICY,
+                )
+                action = advanced.next_action_json
+                action_type = action.get("type")
+
+                if action_type == "call_llm":
+                    provider_result = await self._run_provider_call(
+                        session_id=session_id,
+                        message_id=message_id,
+                        action=action,
+                    )
+                    if provider_result.cost_json is not None:
+                        await workflow.execute_activity(
+                            RECORD_PROVIDER_COST_ACTIVITY_NAME,
+                            args=[session_id, message_id, provider_result.cost_json],
+                            start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+                            schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+                            retry_policy=DB_ACTIVITY_RETRY_POLICY,
+                        )
+                    if provider_result.message_json is None:
+                        raise RuntimeError(
+                            "PI provider call returned no assistant message."
+                        )
+                    next_input = {
+                        "type": "llm_result",
+                        "callId": _require_action_string(action, "callId"),
+                        "message": provider_result.message_json,
+                    }
+                    continue
+
+                if action_type == "call_tool":
+                    completed = await workflow.execute_activity(
+                        RUN_TOOL_CALL_ACTIVITY_NAME,
+                        args=[
+                            session_id,
+                            message_id,
+                            PiToolExecutionRequest(
+                                tool_call_id=_require_action_string(
+                                    action, "toolCallId"
+                                ),
+                                tool_name=_require_action_string(action, "tool"),
+                                raw_arguments=action.get("input"),
+                                args=action.get("input"),
+                            ),
+                        ],
+                        result_type=PiCompletedToolCall,
+                        start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+                        schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
+                        retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+                    )
+                    next_input = {
+                        "type": "tool_result",
+                        "callId": _require_action_string(action, "callId"),
+                        "result": completed.result,
+                        "isError": completed.is_error,
+                    }
+                    continue
+
+                if action_type == "wait_for_user":
+                    return _completed_turn_result(all_events)
+
+                if action_type == "error":
+                    return SessionTurnResult(
+                        status="failed",
+                        output={
+                            "error": action.get("error") or {"message": "PI failed."}
+                        },
+                        events=tuple(all_events),
+                    )
+
+                raise RuntimeError(f"Unsupported PI steppable action {action_type!r}.")
+
+            raise CancelledError("PI steppable loop cancelled after shutdown")
         except (
             ActivityError,
             ApplicationError,
@@ -359,6 +544,48 @@ class SessionWorkflow:
                 status="failed",
                 output={"error": error_payload},
             )
+
+    async def _advance_pi_steppable(
+        self,
+        state: PiSteppableState,
+        next_input: dict[str, object],
+    ) -> PiSteppableAdvanceResult:
+        return await workflow.execute_activity(
+            PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
+            PiSteppableAdvanceRequest(state=state, input_json=next_input),
+            result_type=PiSteppableAdvanceResult,
+            start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
+            retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+        )
+
+    async def _run_provider_call(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+        action: dict[str, object],
+    ) -> PiProviderCallResult:
+        request = action.get("request")
+        if not isinstance(request, dict):
+            raise RuntimeError("PI call_llm action is missing request.")
+        return await workflow.execute_activity(
+            RUN_PROVIDER_CALL_ACTIVITY_NAME,
+            args=[
+                session_id,
+                message_id,
+                PiProviderCallRequest(
+                    kind="provider",
+                    model_json=_require_action_dict(request, "model"),
+                    context_json=_require_action_dict(request, "context"),
+                    options_json=_require_action_dict(request, "options"),
+                ),
+            ],
+            result_type=PiProviderCallResult,
+            start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
+            retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+        )
 
     async def _suspend_session_sandbox_if_present(self) -> None:
         if self._session_id is None:

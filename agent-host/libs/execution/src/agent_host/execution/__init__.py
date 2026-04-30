@@ -52,7 +52,9 @@ from .managed_keys import (
 from .llm import OpenRouterCostBreakdown, extract_openrouter_cost
 from .pi import (
     ObjectStorePiWorkflowSnapshotStore,
+    PiAiProviderExecutor,
     PiSandboxKernelExecutor,
+    PiSteppableRpcExecutor,
     PiToolSandboxExecutor,
 )
 from .runtime import (
@@ -134,7 +136,9 @@ __all__ = [
     "ObjectStore",
     "ObjectStorePiWorkflowSnapshotStore",
     "OpenRouterCostBreakdown",
+    "PiAiProviderExecutor",
     "PiSandboxKernelExecutor",
+    "PiSteppableRpcExecutor",
     "PiToolSandboxExecutor",
     "PreparedRuntimeDescriptor",
     "OrganizationCredentialResolver",

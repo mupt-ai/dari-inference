@@ -326,6 +326,33 @@ class PiCompletedToolCall:
 
 
 @dataclass(frozen=True, slots=True)
+class PiSteppableState:
+    """Minimal Temporal-owned handle for one in-flight steppable PI turn."""
+
+    session_id: str
+    message_id: str
+    attempt: int
+    snapshot_ref: PiWorkflowSnapshotRef | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PiSteppableAdvanceRequest:
+    """One upstream steppable PI advance request."""
+
+    state: PiSteppableState
+    input_json: dict
+
+
+@dataclass(frozen=True, slots=True)
+class PiSteppableAdvanceResult:
+    """Result of advancing upstream steppable PI to the next boundary."""
+
+    state: PiSteppableState
+    events: tuple[SessionTurnEvent, ...]
+    next_action_json: dict
+
+
+@dataclass(frozen=True, slots=True)
 class PiWorkflowKernelState:
     """Minimal Temporal-owned handle for one in-flight PI turn."""
 
