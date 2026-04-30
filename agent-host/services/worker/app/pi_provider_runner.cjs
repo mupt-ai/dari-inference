@@ -1,20 +1,26 @@
 #!/usr/bin/env node
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 const DEFAULT_PROVIDER = 'openrouter';
 const DEFAULT_API = 'openai-completions';
 
 async function main() {
-  const input = JSON.parse(await fs.readFile(0, 'utf8'));
+  const input = JSON.parse(await fs.readFile('/dev/stdin', 'utf8'));
   const piAi = await importPiAi();
   const result = await runProviderCall(piAi, input.request, input.settings || {});
   process.stdout.write(JSON.stringify(result));
 }
 
 async function importPiAi() {
-  const spec = process.env.DARI_PI_AI_IMPORT || '@mupt-ai/pi-ai';
+  const spec = process.env.DARI_PI_AI_IMPORT || '/opt/dari-pi-sdk/node_modules/@mariozechner/pi-ai';
+  if (spec.startsWith('/') || spec.startsWith('.')) {
+    const resolved = path.resolve(spec);
+    const modulePath = require('node:fs').existsSync(path.join(resolved, 'dist', 'index.js')) ? path.join(resolved, 'dist', 'index.js') : resolved;
+    return await import(pathToFileURL(modulePath).href);
+  }
   try { return await import(spec); } catch (first) {
     if (spec === '@mupt-ai/pi-ai') return await import('@mariozechner/pi-ai');
     throw first;

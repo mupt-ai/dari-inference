@@ -19,6 +19,7 @@ from app.workflow.actions import (
 from app.workflow.retry_policies import (
     DB_ACTIVITY_RETRY_POLICY,
     SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+    SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
 )
 from app.workflow.timeouts import (
     CLAIM_ACTIVITY_TIMEOUT,
@@ -491,7 +492,7 @@ class SessionWorkflow:
                         result_type=PiCompletedToolCall,
                         start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
                         schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
-                        retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+                        retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
                     )
                     next_input = {
                         "type": "tool_result",
@@ -579,7 +580,7 @@ class SessionWorkflow:
             result_type=PiProviderCallResult,
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
             schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
-            retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+            retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
         )
 
     async def _suspend_session_sandbox_if_present(self) -> None:
@@ -594,7 +595,7 @@ class SessionWorkflow:
                 retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
             )
         except Exception:
-            # Cleanup path — don't mask the original failure that triggered
+            # Cleanup path - don't mask the original failure that triggered
             # suspension, but surface the sandbox leak in logs + metrics.
             workflow.logger.exception(
                 "session_sandbox_suspend_failed",

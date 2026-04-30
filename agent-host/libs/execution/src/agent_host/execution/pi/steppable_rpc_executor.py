@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import asdict
 import json
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
+import tarfile
+import tempfile
 from typing import Any
 from uuid import uuid4
 
@@ -66,7 +68,13 @@ class PiSteppableRpcExecutor:
         )
         sandbox = acquisition.sandbox
         await self._install_rpc_files(sandbox)
-        await self._ensure_started(sandbox, runtime_environment, prepared)
+        pi_sdk_import = await self._install_pi_sdk_if_needed(sandbox)
+        await self._ensure_started(
+            sandbox,
+            runtime_environment,
+            prepared,
+            pi_sdk_import=pi_sdk_import,
+        )
 
         if request.state.snapshot_ref is not None:
             snapshot = await self._snapshot_store.read_steppable_snapshot(
@@ -103,11 +111,67 @@ class PiSteppableRpcExecutor:
         await sandbox.write_file(str(root / _SERVER), _SERVER_JS)
         await sandbox.write_file(str(root / _CLIENT), _CLIENT_JS)
 
+    async def _install_pi_sdk_if_needed(self, sandbox: Any) -> str | None:
+        if not self._pi_sdk_import:
+            return None
+        local_import = Path(self._pi_sdk_import)
+        if not local_import.is_absolute() or not local_import.exists():
+            return self._pi_sdk_import
+        sdk_root = _find_sdk_root(local_import)
+        if sdk_root is None:
+            return self._pi_sdk_import
+
+        root = PurePosixPath(sandbox.workspace_root)
+        remote_root = root / ".dari" / "pi-sdk"
+        remote_marker = remote_root / ".installed"
+        remote_tar = root / ".dari" / "pi-sdk.tar.gz"
+        remote_import = _remote_import_path(
+            local_import=local_import,
+            local_sdk_root=sdk_root,
+            remote_sdk_root=remote_root,
+        )
+
+        check = await sandbox.run_command(
+            command=("bash", "-lc", f"test -f {json.dumps(str(remote_marker))}"),
+            envs={},
+            timeout_seconds=10,
+        )
+        if check.exit_code == 0:
+            return str(remote_import)
+
+        with tempfile.NamedTemporaryFile(suffix=".tar.gz") as archive:
+            with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+                for child in sdk_root.iterdir():
+                    tar.add(child, arcname=child.name, recursive=True)
+            archive.flush()
+            archive.seek(0)
+            await sandbox.write_file(str(remote_tar), archive.read())
+
+        install = f"""
+set -eu
+rm -rf {json.dumps(str(remote_root))}
+mkdir -p {json.dumps(str(remote_root))}
+tar -xzf {json.dumps(str(remote_tar))} -C {json.dumps(str(remote_root))}
+touch {json.dumps(str(remote_marker))}
+"""
+        result = await sandbox.run_command(
+            command=("bash", "-lc", install),
+            envs={},
+            timeout_seconds=120,
+        )
+        if result.exit_code != 0:
+            raise RuntimeError(
+                f"Failed to install PI SDK in sandbox: {result.stderr or result.stdout}"
+            )
+        return str(remote_import)
+
     async def _ensure_started(
         self,
         sandbox: Any,
         runtime_environment: dict[str, str],
         prepared: PreparedSessionExecution,
+        *,
+        pi_sdk_import: str | None,
     ) -> None:
         root = PurePosixPath(sandbox.workspace_root)
         envs = dict(runtime_environment)
@@ -119,20 +183,22 @@ class PiSteppableRpcExecutor:
                 ),
             }
         )
-        if self._pi_sdk_import:
-            envs["DARI_PI_SDK_IMPORT"] = self._pi_sdk_import
+        if pi_sdk_import:
+            envs["DARI_PI_SDK_IMPORT"] = pi_sdk_import
         script = f"""
 set -eu
 mkdir -p {json.dumps(str(root / _RPC_DIR))}
-if [ -f {json.dumps(str(root / _PID))} ] && kill -0 $(cat {json.dumps(str(root / _PID))}) 2>/dev/null; then
-  exit 0
+if [ -f {json.dumps(str(root / _PID))} ]; then
+  kill "$(cat {json.dumps(str(root / _PID))})" 2>/dev/null || true
 fi
-rm -f {json.dumps(str(root / _IN))}
+rm -f {json.dumps(str(root / _IN))} {json.dumps(str(root / _OUT))} {json.dumps(str(root / _ERR))} {json.dumps(str(root / _PID))}
 mkfifo {json.dumps(str(root / _IN))}
 : > {json.dumps(str(root / _OUT))}
 : > {json.dumps(str(root / _ERR))}
 nohup sh -c 'while true; do cat "$1"; done | node "$2" >> "$3" 2>> "$4"' sh {json.dumps(str(root / _IN))} {json.dumps(str(root / _SERVER))} {json.dumps(str(root / _OUT))} {json.dumps(str(root / _ERR))} >/dev/null 2>&1 &
 echo $! > {json.dumps(str(root / _PID))}
+sleep 0.2
+kill -0 "$(cat {json.dumps(str(root / _PID))})" 2>/dev/null || (cat {json.dumps(str(root / _ERR))} >&2; exit 1)
 """
         result = await sandbox.run_command(
             command=("bash", "-lc", script),
@@ -255,6 +321,29 @@ def _normalize_events(payload: object) -> list[SessionTurnEvent]:
             data.pop("type", None)
             events.append(SessionTurnEvent(event_type=f"pi.{event_type}", data=data))
     return events
+
+
+def _find_sdk_root(import_path: Path) -> Path | None:
+    parts = import_path.parts
+    if "node_modules" not in parts:
+        return import_path if import_path.is_dir() else import_path.parent
+    node_modules_index = parts.index("node_modules")
+    if node_modules_index == 0:
+        return None
+    return Path(*parts[:node_modules_index])
+
+
+def _remote_import_path(
+    *,
+    local_import: Path,
+    local_sdk_root: Path,
+    remote_sdk_root: PurePosixPath,
+) -> PurePosixPath:
+    relative = local_import.relative_to(local_sdk_root)
+    remote = remote_sdk_root
+    for part in relative.parts:
+        remote /= part
+    return remote
 
 
 def _require_dict(payload: dict[str, Any], key: str) -> dict[str, Any]:
