@@ -401,6 +401,9 @@ async function main() {
   const session = result.session;
   session.agent.state.systemPrompt = [config.systemPrompt, config.agentsMd].filter(Boolean).join('\n\n');
   session.agent.state.tools = session.agent.state.tools.map((t) => ({ ...t, execution: 'external' }));
+  if (typeof session.bindExtensions === 'function') {
+    await session.bindExtensions({});
+  }
   await pi.runSteppableRpcMode(result);
 }
 main().catch((error) => { console.error(error?.stack || String(error)); process.exit(1); });
