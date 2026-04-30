@@ -154,7 +154,6 @@ def _completed_turn_result(events: list[SessionTurnEvent]) -> SessionTurnResult:
     return SessionTurnResult(
         status="completed",
         output={"parts": parts},
-        events=tuple(events),
     )
 
 
@@ -511,7 +510,6 @@ class SessionWorkflow:
                         output={
                             "error": action.get("error") or {"message": "PI failed."}
                         },
-                        events=tuple(all_events),
                     )
 
                 raise RuntimeError(f"Unsupported PI steppable action {action_type!r}.")
