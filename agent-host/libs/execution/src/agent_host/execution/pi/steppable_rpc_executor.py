@@ -5,8 +5,6 @@ from __future__ import annotations
 from dataclasses import asdict
 import json
 from pathlib import Path, PurePosixPath
-import tarfile
-import tempfile
 from typing import Any
 from uuid import uuid4
 
@@ -117,19 +115,27 @@ class PiSteppableRpcExecutor:
         local_import = Path(self._pi_sdk_import)
         if not local_import.is_absolute() or not local_import.exists():
             return self._pi_sdk_import
-        sdk_root = _find_sdk_root(local_import)
-        if sdk_root is None:
+
+        baked_check = await sandbox.run_command(
+            command=(
+                "bash",
+                "-lc",
+                f"test -f {json.dumps(str(local_import / 'package.json'))}",
+            ),
+            envs={},
+            timeout_seconds=10,
+        )
+        if baked_check.exit_code == 0:
+            return self._pi_sdk_import
+
+        package_version = _package_version(local_import)
+        if package_version is None:
             return self._pi_sdk_import
 
         root = PurePosixPath(sandbox.workspace_root)
         remote_root = root / ".dari" / "pi-sdk"
         remote_marker = remote_root / ".installed"
-        remote_tar = root / ".dari" / "pi-sdk.tar.gz"
-        remote_import = _remote_import_path(
-            local_import=local_import,
-            local_sdk_root=sdk_root,
-            remote_sdk_root=remote_root,
-        )
+        remote_import = remote_root / "node_modules" / "@mupt-ai" / "pi-coding-agent"
 
         check = await sandbox.run_command(
             command=("bash", "-lc", f"test -f {json.dumps(str(remote_marker))}"),
@@ -139,25 +145,21 @@ class PiSteppableRpcExecutor:
         if check.exit_code == 0:
             return str(remote_import)
 
-        with tempfile.NamedTemporaryFile(suffix=".tar.gz") as archive:
-            with tarfile.open(fileobj=archive, mode="w:gz") as tar:
-                for child in sdk_root.iterdir():
-                    tar.add(child, arcname=child.name, recursive=True)
-            archive.flush()
-            archive.seek(0)
-            await sandbox.write_file(str(remote_tar), archive.read())
-
         install = f"""
 set -eu
 rm -rf {json.dumps(str(remote_root))}
 mkdir -p {json.dumps(str(remote_root))}
-tar -xzf {json.dumps(str(remote_tar))} -C {json.dumps(str(remote_root))}
+cd {json.dumps(str(remote_root))}
+npm init -y >/dev/null
+npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
+  @mupt-ai/pi-ai@{package_version} \
+  @mupt-ai/pi-coding-agent@{package_version}
 touch {json.dumps(str(remote_marker))}
 """
         result = await sandbox.run_command(
             command=("bash", "-lc", install),
             envs={},
-            timeout_seconds=120,
+            timeout_seconds=300,
         )
         if result.exit_code != 0:
             raise RuntimeError(
@@ -323,27 +325,16 @@ def _normalize_events(payload: object) -> list[SessionTurnEvent]:
     return events
 
 
-def _find_sdk_root(import_path: Path) -> Path | None:
-    parts = import_path.parts
-    if "node_modules" not in parts:
-        return import_path if import_path.is_dir() else import_path.parent
-    node_modules_index = parts.index("node_modules")
-    if node_modules_index == 0:
+def _package_version(import_path: Path) -> str | None:
+    package_json = import_path / "package.json"
+    if not package_json.exists():
         return None
-    return Path(*parts[:node_modules_index])
-
-
-def _remote_import_path(
-    *,
-    local_import: Path,
-    local_sdk_root: Path,
-    remote_sdk_root: PurePosixPath,
-) -> PurePosixPath:
-    relative = local_import.relative_to(local_sdk_root)
-    remote = remote_sdk_root
-    for part in relative.parts:
-        remote /= part
-    return remote
+    try:
+        payload = json.loads(package_json.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    version = payload.get("version")
+    return version if isinstance(version, str) and version else None
 
 
 def _require_dict(payload: dict[str, Any], key: str) -> dict[str, Any]:
@@ -365,10 +356,7 @@ async function importPi() {
     const modulePath = fs.existsSync(path.join(resolved, 'dist', 'index.js')) ? path.join(resolved, 'dist', 'index.js') : resolved;
     return await import(pathToFileURL(modulePath).href);
   }
-  try { return await import(spec); } catch (first) {
-    if (spec === '@mupt-ai/pi-coding-agent') return await import('@mariozechner/pi-coding-agent');
-    throw first;
-  }
+  return await import(spec);
 }
 
 function tool(name, description, parameters) {

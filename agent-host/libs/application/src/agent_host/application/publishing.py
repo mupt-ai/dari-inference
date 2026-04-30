@@ -905,6 +905,7 @@ def _build_prepared_runtime_request(
         ),
         provider_api_key=provider_api_key,
         managed_tool_runtimes=_collect_managed_tool_runtimes(manifest),
+        install_pi_runtime=manifest.harness == "pi",
         cpu_count=None if resources is None else resources.cpu,
         memory_mb=None if resources is None else resources.memory_mb,
     )
