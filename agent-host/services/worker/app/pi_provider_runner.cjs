@@ -15,7 +15,7 @@ async function main() {
 }
 
 async function importPiAi() {
-  const spec = process.env.DARI_PI_AI_IMPORT || '/opt/dari-pi-sdk/node_modules/@mupt-ai/pi-ai';
+  const spec = process.env.DARI_PI_AI_IMPORT || '/opt/dari-pi-sdk/node_modules/@mariozechner/pi-ai';
   if (spec.startsWith('/') || spec.startsWith('.')) {
     const resolved = path.resolve(spec);
     const modulePath = require('node:fs').existsSync(path.join(resolved, 'dist', 'index.js')) ? path.join(resolved, 'dist', 'index.js') : resolved;

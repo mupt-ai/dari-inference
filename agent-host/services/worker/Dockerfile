@@ -3,13 +3,14 @@
 FROM python:3.12-slim
 
 ARG GIT_SHA=""
-ARG PI_NPM_VERSION="0.70.8"
+ARG MUPT_PI_NPM_VERSION="0.70.8"
+ARG PI_AI_NPM_VERSION="0.70.6"
 ENV GIT_SHA=$GIT_SHA \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app/services/worker \
     PI_SDK_IMPORT=/opt/dari-pi-sdk/node_modules/@mupt-ai/pi-coding-agent \
-    DARI_PI_AI_IMPORT=/opt/dari-pi-sdk/node_modules/@mupt-ai/pi-ai
+    DARI_PI_AI_IMPORT=/opt/dari-pi-sdk/node_modules/@mariozechner/pi-ai
 
 WORKDIR /app
 
@@ -36,8 +37,9 @@ RUN --mount=type=secret,id=github_token \
     cd /opt/dari-pi-sdk; \
     npm init -y >/dev/null; \
     NPM_CONFIG_USERCONFIG=/tmp/.npmrc npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
-        "@mupt-ai/pi-ai@${PI_NPM_VERSION}" \
-        "@mupt-ai/pi-coding-agent@${PI_NPM_VERSION}"; \
+        "@mariozechner/pi-ai@${PI_AI_NPM_VERSION}" \
+        "@mupt-ai/pi-agent-core@${MUPT_PI_NPM_VERSION}" \
+        "@mupt-ai/pi-coding-agent@${MUPT_PI_NPM_VERSION}"; \
     rm -f /tmp/.npmrc
 
 COPY services/worker/app ./app
