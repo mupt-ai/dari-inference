@@ -152,7 +152,8 @@ mkdir -p {json.dumps(str(remote_root))}
 cd {json.dumps(str(remote_root))}
 npm init -y >/dev/null
 npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
-  @mupt-ai/pi-ai@{package_version} \
+  @mariozechner/pi-ai \
+  @mupt-ai/pi-agent-core@{package_version} \
   @mupt-ai/pi-coding-agent@{package_version}
 touch {json.dumps(str(remote_marker))}
 """

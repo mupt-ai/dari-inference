@@ -3,7 +3,8 @@
 FROM python:3.12-slim
 
 ARG GIT_SHA=""
-ARG PI_NPM_VERSION="0.70.8"
+ARG MUPT_PI_NPM_VERSION="0.70.8"
+ARG PI_AI_NPM_VERSION="0.70.6"
 ENV GIT_SHA=$GIT_SHA \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -32,8 +33,9 @@ RUN --mount=type=secret,id=github_token \
     printf '@mupt-ai:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$token" > /tmp/.npmrc; \
     mkdir -p /opt/dari-pi-sdk-packages; \
     NPM_CONFIG_USERCONFIG=/tmp/.npmrc npm pack --pack-destination /opt/dari-pi-sdk-packages \
-        "@mupt-ai/pi-ai@${PI_NPM_VERSION}" \
-        "@mupt-ai/pi-coding-agent@${PI_NPM_VERSION}"; \
+        "@mariozechner/pi-ai@${PI_AI_NPM_VERSION}" \
+        "@mupt-ai/pi-agent-core@${MUPT_PI_NPM_VERSION}" \
+        "@mupt-ai/pi-coding-agent@${MUPT_PI_NPM_VERSION}"; \
     rm -f /tmp/.npmrc
 
 COPY services/api/app ./app
