@@ -392,7 +392,7 @@ def _build_session_transcript(
                 turn.assistant_created_at = event.created_at
             continue
 
-        if event.type in {"assistant.message.end", "pi.message_end"}:
+        if event.type == "pi.message_end":
             message = _record(event.data.get("message"))
             content = message.get("content") if message else None
             error_message = (
@@ -413,26 +413,16 @@ def _build_session_transcript(
                         turn.assistant_content.append(result_part)
                     else:
                         pending_tool_results[tool_call_id] = result_part
-            elif event.type == "assistant.message.end" and isinstance(content, list):
-                _append_assistant_content(
-                    turn,
-                    content,
-                    pending_tool_results=pending_tool_results,
-                )
             if error_message:
                 turn.error_message = error_message
                 turn.assistant_status = "failed"
-            elif role == "assistant" or event.type == "assistant.message.end":
+            elif role == "assistant":
                 turn.assistant_status = "completed"
             turn.assistant_created_at = event.created_at
             continue
 
-        if event.type in {"tool.execution.end", "pi.tool_execution_end"}:
-            result_part = (
-                _pi_tool_result_event_part(event)
-                if event.type == "pi.tool_execution_end"
-                else _tool_result_part(event)
-            )
+        if event.type == "pi.tool_execution_end":
+            result_part = _pi_tool_result_event_part(event)
             tool_call_id = _string_value(result_part.get("tool_call_id"))
             if not _attach_tool_result(turn, result_part):
                 if tool_call_id is None:
@@ -527,18 +517,6 @@ def _merge_tool_result_into_call(
 
 def _tool_call_part_id(part: dict[str, Any]) -> str | None:
     return _string_value(part.get("id")) or _string_value(part.get("tool_call_id"))
-
-
-def _tool_result_part(event: SessionEventResponseBody) -> dict[str, Any]:
-    result = event.data.get("result")
-    result_record = _record(result)
-    return _build_tool_result_part(
-        tool_name=_string_value(event.data.get("tool_name")) or "tool",
-        tool_call_id=_string_value(event.data.get("tool_call_id")),
-        result=result,
-        is_error=bool(event.data.get("is_error")),
-        details=result_record.get("details") if result_record else None,
-    )
 
 
 def _pi_tool_result_event_part(event: SessionEventResponseBody) -> dict[str, Any]:
