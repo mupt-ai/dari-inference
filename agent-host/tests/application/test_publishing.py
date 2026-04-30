@@ -66,6 +66,8 @@ from agent_host.execution import (
 DEFAULT_ORG_ID = "org_principal_123"
 E2B_CREDENTIAL_NAME = "E2B_API_KEY"
 E2B_CREDENTIAL_VALUE = "e2b-secret"
+OPENROUTER_CREDENTIAL_NAME = "OPENROUTER_API_KEY"
+OPENROUTER_CREDENTIAL_VALUE = "openrouter-secret"
 
 
 async def build_session() -> tuple[
@@ -85,6 +87,11 @@ async def build_session() -> tuple[
         organization_id=DEFAULT_ORG_ID,
         name=E2B_CREDENTIAL_NAME,
         value=E2B_CREDENTIAL_VALUE,
+    )
+    await _seed_credential(
+        session,
+        name=OPENROUTER_CREDENTIAL_NAME,
+        value=OPENROUTER_CREDENTIAL_VALUE,
     )
     await session.commit()
     object_store = InMemorySourceSnapshotObjectStore()
@@ -186,6 +193,10 @@ def _manifest_yaml(**overrides: Any) -> bytes:
         "name": "support-agent",
         "harness": "pi",
         "instructions": {"system": "prompts/system.md"},
+        "llm": {
+            "model": "openai/gpt-5.5",
+            "api_key_secret": OPENROUTER_CREDENTIAL_NAME,
+        },
         "sandbox": {
             "provider": "e2b",
             "provider_api_key_secret": "E2B_API_KEY",
@@ -244,6 +255,7 @@ def _build_manifest() -> AgentManifest:
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
             "sandbox": {
                 "provider": "e2b",
                 "provider_api_key_secret": "E2B_API_KEY",
@@ -526,7 +538,7 @@ async def test_create_agent_falls_back_to_principal_without_user_id(
 
 
 @pytest.mark.asyncio
-async def test_create_agent_rejects_manifest_without_sandbox() -> None:
+async def test_agent_manifest_rejects_missing_llm() -> None:
     with pytest.raises(ValueError):
         AgentManifest.from_object(
             {
@@ -1012,6 +1024,7 @@ def _manifest_with_built_in_tools(
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
             "sandbox": {
                 "provider": "e2b",
                 "provider_api_key_secret": "E2B_API_KEY",

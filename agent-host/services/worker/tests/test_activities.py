@@ -11,17 +11,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from agent_host.application import CostEventService, MessageService, SessionExecutionService
+from agent_host.application import (
+    CostEventService,
+    MessageService,
+    SessionExecutionService,
+)
 from agent_host.contracts import (
-    PiCompactionResult,
     PiCompletedToolCall,
     PiManagedCustomTool,
     PiManagedSkill,
-    PiNormalizedAssistantEvent,
-    PiPreparedCompactionRequest,
-    PiPreparedProviderRequest,
-    PiProviderCallRequest,
-    PiProviderCallResult,
     PiToolExecutionContext,
     PiToolExecutionRequest,
     PiWorkflowSnapshotRef,
@@ -54,59 +52,24 @@ from agent_host.domain import (
     SourceSnapshotStatus,
     StorageProvider,
 )
-from agent_host.execution import InMemoryObjectStore, SessionSandboxAcquireResult
-from app.activities import SessionWorkflowActivities, _normalize_usage
+from agent_host.execution import (
+    CostAttribution,
+    InMemoryObjectStore,
+    SessionSandboxAcquireResult,
+)
+from app.activities import SessionWorkflowActivities
 
 
-class FakePiOpenAIResponsesExecutor:
+class FakeCostTracker:
     def __init__(self) -> None:
-        self.provider_calls: list[tuple[str, PiPreparedProviderRequest]] = []
-        self.compaction_calls: list[tuple[str, PiPreparedCompactionRequest]] = []
+        self.openrouter_calls: list[dict[str, object]] = []
 
-    async def execute_prepared_provider_request(
-        self,
-        *,
-        session_id: str,
-        provider_request: PiPreparedProviderRequest,
-    ) -> tuple[PiNormalizedAssistantEvent, ...]:
-        self.provider_calls.append((session_id, provider_request))
-        return (
-            PiNormalizedAssistantEvent(event_json={"type": "start"}),
-            PiNormalizedAssistantEvent(
-                event_json={"type": "text_start", "contentIndex": 0}
-            ),
-            PiNormalizedAssistantEvent(
-                event_json={
-                    "type": "text_delta",
-                    "contentIndex": 0,
-                    "delta": "hello",
-                }
-            ),
-            PiNormalizedAssistantEvent(
-                event_json={"type": "text_end", "contentIndex": 0}
-            ),
-            PiNormalizedAssistantEvent(
-                event_json={
-                    "type": "done",
-                    "reason": "stop",
-                    "usage": {
-                        "inputTokens": 1,
-                        "outputTokens": 2,
-                        "totalTokens": 3,
-                        "cachedInputTokens": 0,
-                    },
-                }
-            ),
-        )
+    async def record_openrouter_llm_call(self, **kwargs: object) -> str | None:
+        self.openrouter_calls.append(kwargs)
+        return "cost_123"
 
-    async def execute_prepared_compaction_request(
-        self,
-        *,
-        session_id: str,
-        compaction_request: PiPreparedCompactionRequest,
-    ) -> PiCompactionResult:
-        self.compaction_calls.append((session_id, compaction_request))
-        return PiCompactionResult(result_json={"summary": "compact"})
+    async def record_e2b_sandbox_runtime(self, **kwargs: object) -> str | None:
+        return "cost_e2b_123"
 
 
 class FakePiToolSandboxExecutor:
@@ -206,6 +169,7 @@ async def _seed_session_context(
                 "name": "support-agent",
                 "harness": "pi",
                 "instructions": {"system": "prompts/system.md"},
+                "llm": {"model": "openai/gpt-5.5"},
                 "built_in_tools": [],
                 "custom_tools": [],
                 "sandbox": {
@@ -271,7 +235,7 @@ async def _seed_session_context(
 def _build_activities(
     session_factory: async_sessionmaker[AsyncSession],
     *,
-    pi_openai_responses_executor: FakePiOpenAIResponsesExecutor | None = None,
+    cost_tracker: FakeCostTracker | None = None,
     pi_tool_sandbox_executor: FakePiToolSandboxExecutor | None = None,
     session_sandbox_manager: FakeSessionSandboxManager | None = None,
     object_store: InMemoryObjectStore | None = None,
@@ -283,9 +247,7 @@ def _build_activities(
             message_service=MessageService(CostEventService()),
             object_store=object_store or InMemoryObjectStore(),
         ),
-        pi_openai_responses_executor=(
-            pi_openai_responses_executor or FakePiOpenAIResponsesExecutor()
-        ),
+        cost_tracker=cost_tracker or FakeCostTracker(),
         pi_tool_sandbox_executor=(
             pi_tool_sandbox_executor or FakePiToolSandboxExecutor()
         ),
@@ -315,6 +277,7 @@ def _build_bundle_archive_with_skills() -> bytes:
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
             "sandbox": _DEFAULT_SANDBOX,
             "skills": [{"name": "review", "path": "skills/review"}],
         }
@@ -351,6 +314,7 @@ def _build_bundle_archive_with_custom_tool() -> bytes:
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
             "sandbox": _DEFAULT_SANDBOX,
             "tools": [
                 {"name": "repo_search", "path": "tools/repo_search", "kind": "main"}
@@ -424,7 +388,10 @@ async def test_prepare_session_execution_includes_snapshot_ref(
         bucket="runtime-state-test",
         object_key="session-runtimes/pi/sess_123/workflow-snapshot.json",
     )
-    assert prepared.llm_config_json is None
+    assert prepared.llm_config_json == {
+        "model": "openai/gpt-5.5",
+        "base_url": "https://openrouter.ai/api/v1",
+    }
     assert prepared.managed_skills == ()
 
 
@@ -485,6 +452,7 @@ async def test_prepare_session_execution_builds_managed_skills_payload(
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
             "custom_tools": [],
             "sandbox": {
@@ -561,6 +529,7 @@ async def test_prepare_session_execution_builds_managed_custom_tool_payload(
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
             "sandbox": {
                 "provider": "e2b",
@@ -879,67 +848,6 @@ async def test_persist_pi_kernel_progress_activity_updates_runtime_state(
 
 
 @pytest.mark.asyncio
-async def test_run_provider_call_delegates_to_executor(
-    session_factory: async_sessionmaker[AsyncSession],
-) -> None:
-    fake_executor = FakePiOpenAIResponsesExecutor()
-    activities = _build_activities(
-        session_factory,
-        pi_openai_responses_executor=fake_executor,
-    )
-
-    request = PiProviderCallRequest(
-        kind="provider",
-        model_json={"api": "openai-responses"},
-        context_json={"messages": []},
-        options_json={},
-    )
-    result = await activities.run_provider_call("sess_123", request)
-
-    assert fake_executor.provider_calls == [
-        (
-            "sess_123",
-            PiPreparedProviderRequest(
-                model_json={"api": "openai-responses"},
-                context_json={"messages": []},
-                options_json={},
-            ),
-        )
-    ]
-    assert result == PiProviderCallResult(
-        kind="assistant_message",
-        message_json={
-            "role": "assistant",
-            "content": [{"type": "text", "text": "hello"}],
-            "stopReason": "stop",
-            "usage": {
-                "inputTokens": 1,
-                "outputTokens": 2,
-                "totalTokens": 3,
-                "cachedInputTokens": 0,
-            },
-        },
-    )
-
-
-def test_normalize_usage_accepts_pi_normalized_usage_shape() -> None:
-    assert _normalize_usage(
-        {
-            "input": 5,
-            "output": 7,
-            "cacheRead": 2,
-            "cacheWrite": 3,
-            "totalTokens": 17,
-        }
-    ) == {
-        "inputTokens": 10,
-        "outputTokens": 7,
-        "totalTokens": 17,
-        "cachedInputTokens": 2,
-    }
-
-
-@pytest.mark.asyncio
 async def test_run_tool_call_loads_context_from_session_and_message_id(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -1051,6 +959,86 @@ async def test_suspend_session_sandbox_if_present_delegates_to_manager(
     await activities.suspend_session_sandbox_if_present(seeded["session_id"])
 
     assert fake_manager.suspend_calls == ["ssbx_123"]
+
+
+@pytest.mark.asyncio
+async def test_record_provider_cost_delegates_to_cost_tracker(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    fake_cost_tracker = FakeCostTracker()
+    activities = _build_activities(session_factory, cost_tracker=fake_cost_tracker)
+
+    await activities.record_provider_cost(
+        str(seeded["session_id"]),
+        "msg_1",
+        {
+            "provider": "openrouter",
+            "provider_request_id": "or_req_123",
+            "model": "anthropic/claude-sonnet-4.6",
+            "input_tokens": 10,
+            "cached_input_tokens": 2,
+            "reasoning_tokens": 1,
+            "output_tokens": 3,
+            "input_cost_usd": "0.1",
+            "cached_input_cost_usd": "0.01",
+            "reasoning_cost_usd": "0.02",
+            "output_cost_usd": "0.2",
+            "total_cost_usd": "0.33",
+            "started_at": "2026-04-29T00:00:00.000Z",
+            "ended_at": "2026-04-29T00:00:01.000Z",
+        },
+    )
+
+    assert len(fake_cost_tracker.openrouter_calls) == 1
+    call = fake_cost_tracker.openrouter_calls[0]
+    assert call["model_id"] == "anthropic/claude-sonnet-4.6"
+    assert call["managed"] is True
+    assert isinstance(call["attribution"], CostAttribution)
+    assert call["attribution"].session_id == seeded["session_id"]
+    assert call["attribution"].message_id == "msg_1"
+    assert call["response_json"] == {
+        "id": "or_req_123",
+        "model": "anthropic/claude-sonnet-4.6",
+        "usage": {
+            "cost": "0.33",
+            "prompt_tokens": 10,
+            "completion_tokens": 3,
+            "prompt_tokens_details": {"cached_tokens": 2},
+            "completion_tokens_details": {"reasoning_tokens": 1},
+            "cost_details": {
+                "prompt_cost": "0.1",
+                "cached_prompt_cost": "0.01",
+                "reasoning_cost": "0.02",
+                "completion_cost": "0.2",
+            },
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_record_provider_cost_rejects_invalid_timestamps(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    activities = _build_activities(session_factory, cost_tracker=FakeCostTracker())
+
+    with pytest.raises(RuntimeError, match="Expected ISO datetime"):
+        await activities.record_provider_cost(
+            str(seeded["session_id"]),
+            "msg_1",
+            {
+                "provider": "openrouter",
+                "model": "anthropic/claude-sonnet-4.6",
+                "input_tokens": 10,
+                "cached_input_tokens": 2,
+                "reasoning_tokens": 1,
+                "output_tokens": 3,
+                "total_cost_usd": "0.33",
+                "started_at": "not-a-date",
+                "ended_at": "2026-04-29T00:00:01.000Z",
+            },
+        )
 
 
 @pytest.mark.asyncio

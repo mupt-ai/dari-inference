@@ -15,11 +15,11 @@ function baseRequest(overrides: Partial<InitializeRequest> = {}): InitializeRequ
 	} as InitializeRequest;
 }
 
-test("buildBootstrapEnvironmentInput defaults to openai gpt-5.4 and the builtin tool set", () => {
+test("buildBootstrapEnvironmentInput defaults to OpenRouter GPT-5.5 and the builtin tool set", () => {
 	const input = buildBootstrapEnvironmentInput(baseRequest());
 
-	assert.equal((input.model as { provider: string }).provider, "openai");
-	assert.equal((input.model as { id: string }).id, "gpt-5.4");
+	assert.equal((input.model as { provider: string }).provider, "openrouter");
+	assert.equal((input.model as { id: string }).id, "openai/gpt-5.5");
 	assert.deepEqual(input.builtinTools, ["read", "bash", "edit", "write"]);
 	assert.equal(input.systemPrompt.startsWith("You are an expert AI agent"), true);
 	assert.equal(input.appendSystemPrompt, undefined);

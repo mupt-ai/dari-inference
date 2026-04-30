@@ -11,6 +11,7 @@ def test_agent_manifest_allows_omitted_sandbox_dockerfile() -> None:
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
             "custom_tools": [],
             "sandbox": {
@@ -30,6 +31,7 @@ def test_agent_manifest_round_trips_sandbox_fields() -> None:
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
             "custom_tools": [],
             "sandbox": {
@@ -59,6 +61,7 @@ def test_agent_manifest_round_trips_normalized_skill_fields() -> None:
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
             "custom_tools": [],
             "sandbox": {
@@ -105,6 +108,7 @@ def test_agent_manifest_rejects_removed_speculative_skill_fields(
                 "name": "support-agent",
                 "harness": "pi",
                 "instructions": {"system": "prompts/system.md"},
+                "llm": {"model": "openai/gpt-5.5"},
                 "built_in_tools": [],
                 "custom_tools": [],
                 "sandbox": {
@@ -151,6 +155,7 @@ def test_agent_manifest_rejects_removed_top_level_fields(
                 "name": "support-agent",
                 "harness": "pi",
                 "instructions": {"system": "prompts/system.md"},
+                "llm": {"model": "openai/gpt-5.5"},
                 field: value,
                 "built_in_tools": [],
                 "custom_tools": [],
@@ -172,6 +177,7 @@ def test_agent_manifest_rejects_unknown_resources_field() -> None:
                 "name": "support-agent",
                 "harness": "pi",
                 "instructions": {"system": "prompts/system.md"},
+                "llm": {"model": "openai/gpt-5.5"},
                 "built_in_tools": [],
                 "custom_tools": [],
                 "sandbox": {
@@ -193,6 +199,7 @@ def test_agent_manifest_rejects_non_positive_resource_cpu() -> None:
                 "name": "support-agent",
                 "harness": "pi",
                 "instructions": {"system": "prompts/system.md"},
+                "llm": {"model": "openai/gpt-5.5"},
                 "built_in_tools": [],
                 "custom_tools": [],
                 "sandbox": {
@@ -210,6 +217,7 @@ def test_agent_manifest_accepts_non_default_sandbox_dockerfile_path() -> None:
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
             "custom_tools": [],
             "sandbox": {
@@ -234,6 +242,7 @@ def test_agent_manifest_rejects_sandbox_dockerfile_escaping_bundle() -> None:
                 "name": "support-agent",
                 "harness": "pi",
                 "instructions": {"system": "prompts/system.md"},
+                "llm": {"model": "openai/gpt-5.5"},
                 "built_in_tools": [],
                 "custom_tools": [],
                 "sandbox": {
@@ -255,6 +264,7 @@ def test_agent_manifest_rejects_absolute_sandbox_dockerfile_path() -> None:
                 "name": "support-agent",
                 "harness": "pi",
                 "instructions": {"system": "prompts/system.md"},
+                "llm": {"model": "openai/gpt-5.5"},
                 "built_in_tools": [],
                 "custom_tools": [],
                 "sandbox": {
@@ -276,6 +286,7 @@ def test_from_stored_object_rejects_legacy_top_level_runtime() -> None:
                 "name": "support-agent",
                 "harness": "pi",
                 "instructions": {"system": "prompts/system.md"},
+                "llm": {"model": "openai/gpt-5.5"},
                 "runtime": {"dockerfile": "Dockerfile"},
                 "built_in_tools": [],
                 "custom_tools": [],

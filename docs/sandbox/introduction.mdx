@@ -8,13 +8,12 @@ Every agent session runs inside a sandbox: an isolated VM-like environment
 where the harness executes tool calls, runs commands, and edits files. The
 sandbox is provisioned per session and torn down when the session ends.
 
-You pick a provider in `dari.yml` under the `sandbox:` block and point it at
-a stored credential reference for that provider's API key:
+You can omit `sandbox` for Dari's managed E2B default. Add a `sandbox:` block when you need to customize the provider, Dockerfile, environment, secrets, or resources:
 
 ```yaml
 sandbox:
   provider: e2b
-  provider_api_key_secret: E2B_API_KEY
+  dockerfile: Dockerfile
 ```
 
 ## Supported providers

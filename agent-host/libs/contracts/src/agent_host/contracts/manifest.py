@@ -36,6 +36,7 @@ SANDBOX_FIELDS = {
 }
 SANDBOX_RESOURCES_FIELDS = {"cpu", "memory_mb"}
 LLM_FIELDS = {"model", "base_url", "api_key_secret"}
+DEFAULT_LLM_BASE_URL = "https://openrouter.ai/api/v1"
 BUILT_IN_TOOL_FIELDS = {"name", "execution_mode"}
 CUSTOM_TOOL_FIELDS = {
     "name",
@@ -87,8 +88,8 @@ class ManifestLlm:
     """Provider-compatible LLM settings for one managed bundle."""
 
     model: str
-    base_url: str
-    api_key_secret: str
+    base_url: str | None = None
+    api_key_secret: str | None = None
 
     @classmethod
     def from_object(cls, value: Any) -> ManifestLlm | None:
@@ -97,23 +98,30 @@ class ManifestLlm:
         if not isinstance(value, Mapping):
             raise ValueError("Manifest llm must be a mapping.")
         _reject_unknown_keys(value, LLM_FIELDS, context="llm")
+        base_url = _optional_non_empty_string(
+            value.get("base_url"), label="llm.base_url"
+        )
+        api_key_secret = _optional_environment_variable_name(
+            value.get("api_key_secret"),
+            label="llm.api_key_secret",
+        )
+        if base_url is not None and api_key_secret is None:
+            raise ValueError(
+                "Manifest llm.api_key_secret is required when llm.base_url is set."
+            )
         return cls(
             model=_require_non_empty_string(value.get("model"), label="llm.model"),
-            base_url=_require_non_empty_string(
-                value.get("base_url"), label="llm.base_url"
-            ),
-            api_key_secret=_require_environment_variable_name(
-                value.get("api_key_secret"),
-                label="llm.api_key_secret",
-            ),
+            base_url=base_url,
+            api_key_secret=api_key_secret,
         )
 
     def to_dict(self) -> dict[str, str]:
-        return {
-            "model": self.model,
-            "base_url": self.base_url,
-            "api_key_secret": self.api_key_secret,
-        }
+        payload = {"model": self.model}
+        if self.base_url is not None:
+            payload["base_url"] = self.base_url
+        if self.api_key_secret is not None:
+            payload["api_key_secret"] = self.api_key_secret
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,7 +163,7 @@ class ManifestSandbox:
     """Sandbox provider, image, env/secret bindings, and resource limits."""
 
     provider: ExecutionBackendProvider
-    provider_api_key_secret: str
+    provider_api_key_secret: str | None = None
     dockerfile: str | None = None
     env: dict[str, str] = field(default_factory=dict)
     secrets: tuple[str, ...] = ()
@@ -184,7 +192,7 @@ class ManifestSandbox:
             raise ValueError(
                 f"Manifest sandbox.provider {provider.value!r} is not supported yet."
             )
-        provider_api_key_secret = _require_environment_variable_name(
+        provider_api_key_secret = _optional_environment_variable_name(
             value.get("provider_api_key_secret"),
             label="sandbox.provider_api_key_secret",
         )
@@ -202,10 +210,9 @@ class ManifestSandbox:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        payload: dict[str, Any] = {
-            "provider": self.provider.value,
-            "provider_api_key_secret": self.provider_api_key_secret,
-        }
+        payload: dict[str, Any] = {"provider": self.provider.value}
+        if self.provider_api_key_secret is not None:
+            payload["provider_api_key_secret"] = self.provider_api_key_secret
         if self.dockerfile is not None:
             payload["dockerfile"] = self.dockerfile
         if self.env:
@@ -478,11 +485,8 @@ class AgentManifest:
         instructions = BundleInstructions.from_object(value.get("instructions"))
         sandbox = ManifestSandbox.from_object(value.get("sandbox"))
         llm = ManifestLlm.from_object(value.get("llm"))
-        if sandbox is None:
-            raise ValueError(
-                "Manifest sandbox block is required "
-                "(provider + provider_api_key_secret)."
-            )
+        if llm is None:
+            raise ValueError("Manifest llm block is required.")
 
         built_in_tools = _parse_built_in_tools(value.get("built_in_tools"))
         custom_tools = _parse_custom_tools(value.get("custom_tools"))
@@ -608,7 +612,22 @@ def _require_non_empty_string(value: Any, *, label: str) -> str:
     return value.strip()
 
 
+def _optional_non_empty_string(value: Any, *, label: str) -> str | None:
+    if value is None:
+        return None
+    return _require_non_empty_string(value, label=label)
+
+
 def _require_environment_variable_name(value: Any, *, label: str) -> str:
+    normalized = _optional_environment_variable_name(value, label=label)
+    if normalized is None:
+        raise ValueError(f"Manifest {label} must be a string.")
+    return normalized
+
+
+def _optional_environment_variable_name(value: Any, *, label: str) -> str | None:
+    if value is None:
+        return None
     return _normalize_environment_variable_name(
         value,
         non_string_error=f"Manifest {label} must be a string.",

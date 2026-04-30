@@ -80,7 +80,7 @@ async def main(settings: Settings | None = None) -> None:
             dependencies.activities.pi_loop_initialize,
             dependencies.activities.pi_loop_step,
             dependencies.activities.persist_pi_kernel_progress,
-            dependencies.activities.run_provider_call,
+            dependencies.activities.record_provider_cost,
             dependencies.activities.run_tool_call,
             dependencies.activities.suspend_session_sandbox_if_present,
             dependencies.activities.complete_processed_message,

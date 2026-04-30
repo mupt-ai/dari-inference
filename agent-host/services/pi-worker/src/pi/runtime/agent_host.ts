@@ -3,8 +3,8 @@ import { getModel } from "@mariozechner/pi-ai";
 import { buildManagedRuntimeConfigPayload } from "./managed_config.ts";
 import type { InitializeRequest } from "../schemas.ts";
 
-const DEFAULT_MODEL_PROVIDER = "openai";
-const DEFAULT_MODEL_ID = "gpt-5.4";
+const DEFAULT_MODEL_PROVIDER = "openrouter";
+const DEFAULT_MODEL_ID = "openai/gpt-5.5";
 
 const AGENT_HOST_MANAGED_CWD = "/workspace";
 

@@ -23,13 +23,14 @@ dari auth login
 This opens a browser, bootstraps a personal org on first login, and caches an
 org API key locally.
 
-### 3. Store runtime credentials
+### 3. Store runtime credentials when needed
 
-Examples reference credentials from `dari.yml` via `llm.api_key_secret` and any
-declared `secrets:`. Upload values for the current org with:
+Examples use Dari-managed OpenRouter and E2B keys by default. Upload credentials
+only when an example references explicit BYOK fields (`llm.api_key_secret`,
+`sandbox.provider_api_key_secret`) or names under `sandbox.secrets`:
 
 ```bash
-dari credentials add OPENROUTER_API_KEY
+dari credentials add MY_API_KEY
 dari credentials list
 ```
 

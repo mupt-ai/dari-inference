@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 import time
 
 from sqlalchemy import select
@@ -17,11 +18,7 @@ from agent_host.contracts import (
     PiLoopPreparedTurn,
     PiManagedCustomTool,
     PiManagedSkill,
-    PiNormalizedAssistantEvent,
-    PiPreparedCompactionRequest,
-    PiPreparedProviderRequest,
-    PiProviderCallRequest,
-    PiProviderCallResult,
+    PiProviderCost,
     PiToolExecutionContext,
     PiToolExecutionRequest,
     PiWorkflowKernelInitializeRequest,
@@ -35,7 +32,8 @@ from agent_host.contracts import (
 )
 from agent_host.db import Session as SessionRecord, SessionSandbox
 from agent_host.execution import (
-    PiOpenAIResponsesExecutor,
+    CostAttribution,
+    CostTracker,
     PiSandboxKernelExecutor,
     PiToolSandboxExecutor,
     SessionSandboxManager,
@@ -49,7 +47,7 @@ from app.activity_names import (
     PI_LOOP_STEP_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
-    RUN_PROVIDER_CALL_ACTIVITY_NAME,
+    RECORD_PROVIDER_COST_ACTIVITY_NAME,
     RUN_TOOL_CALL_ACTIVITY_NAME,
     SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
 )
@@ -63,14 +61,14 @@ class SessionWorkflowActivities:
         *,
         session_factory: async_sessionmaker[AsyncSession],
         execution_service: SessionExecutionService,
-        pi_openai_responses_executor: PiOpenAIResponsesExecutor,
+        cost_tracker: CostTracker,
         pi_tool_sandbox_executor: PiToolSandboxExecutor,
         session_sandbox_manager: SessionSandboxManager,
         pi_sandbox_kernel_executor: PiSandboxKernelExecutor | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._execution_service = execution_service
-        self._pi_openai_responses_executor = pi_openai_responses_executor
+        self._cost_tracker = cost_tracker
         self._pi_tool_sandbox_executor = pi_tool_sandbox_executor
         self._pi_sandbox_kernel_executor = pi_sandbox_kernel_executor
         self._session_sandbox_manager = session_sandbox_manager
@@ -175,40 +173,47 @@ class SessionWorkflowActivities:
             events=events,
         )
 
-    @activity.defn(name=RUN_PROVIDER_CALL_ACTIVITY_NAME)
-    async def run_provider_call(
+    @activity.defn(name=RECORD_PROVIDER_COST_ACTIVITY_NAME)
+    async def record_provider_cost(
         self,
         session_id: str,
-        request: PiProviderCallRequest,
-    ) -> PiProviderCallResult:
-        """Execute one prepared provider/LLM request."""
-        if request.kind == "compaction":
-            result = await self._pi_openai_responses_executor.execute_prepared_compaction_request(
-                session_id=session_id,
-                compaction_request=PiPreparedCompactionRequest(
-                    model_json=request.model_json,
-                    context_json=request.context_json,
-                    options_json=request.options_json,
-                ),
-            )
-            return PiProviderCallResult(
-                kind="raw_result", result_json=result.result_json
-            )
+        message_id: str,
+        cost: PiProviderCost | dict[str, object],
+    ) -> None:
+        """Persist provider cost metadata returned by the TS PI provider activity."""
+        cost_payload = _coerce_provider_cost(cost)
+        attribution = await self._load_cost_attribution(
+            session_id=session_id,
+            message_id=message_id,
+        )
+        if attribution is None:
+            return
+        await self._cost_tracker.record_openrouter_llm_call(
+            attribution=attribution,
+            response_json=_openrouter_response_json(cost_payload),
+            model_id=cost_payload.model,
+            managed=True,
+            started_at=_parse_datetime(cost_payload.started_at),
+            ended_at=_parse_datetime(cost_payload.ended_at),
+        )
 
-        events = (
-            await self._pi_openai_responses_executor.execute_prepared_provider_request(
+    async def _load_cost_attribution(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+    ) -> CostAttribution | None:
+        async with self._session_factory() as session:
+            session_record = await session.get(SessionRecord, session_id)
+            if session_record is None:
+                return None
+            return CostAttribution(
+                organization_id=session_record.organization_id,
+                agent_id=session_record.agent_id,
+                version_id=session_record.version_id,
                 session_id=session_id,
-                provider_request=PiPreparedProviderRequest(
-                    model_json=request.model_json,
-                    context_json=request.context_json,
-                    options_json=request.options_json,
-                ),
+                message_id=message_id,
             )
-        )
-        return PiProviderCallResult(
-            kind="assistant_message",
-            message_json=_assistant_message_from_normalized_events(events),
-        )
 
     @activity.defn(name=RUN_TOOL_CALL_ACTIVITY_NAME)
     async def run_tool_call(
@@ -306,6 +311,25 @@ class SessionWorkflowActivities:
 
 
 @dataclass(frozen=True, slots=True)
+class _ProviderCostPayload:
+    provider: str
+    model: str
+    input_tokens: int
+    cached_input_tokens: int
+    reasoning_tokens: int
+    output_tokens: int
+    total_cost_usd: str
+    provider_request_id: str | None = None
+    input_cost_usd: str | None = None
+    cached_input_cost_usd: str | None = None
+    reasoning_cost_usd: str | None = None
+    output_cost_usd: str | None = None
+    started_at: str | None = None
+    ended_at: str | None = None
+    metadata_json: dict | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class _SessionAttribution:
     """Owner/user attribution loaded from one session row."""
 
@@ -329,143 +353,81 @@ async def _load_session_attribution(
     return _SessionAttribution(user_id=user_id, organization_id=organization_id)
 
 
-def _assistant_message_from_normalized_events(
-    events: tuple[PiNormalizedAssistantEvent, ...],
-) -> dict[str, object]:
-    message: dict[str, object] = {
-        "role": "assistant",
-        "content": [],
-        "stopReason": "stop",
+def _coerce_provider_cost(
+    cost: PiProviderCost | dict[str, object],
+) -> _ProviderCostPayload:
+    if isinstance(cost, PiProviderCost):
+        return _ProviderCostPayload(
+            provider=cost.provider,
+            model=cost.model,
+            input_tokens=cost.input_tokens,
+            cached_input_tokens=cost.cached_input_tokens,
+            reasoning_tokens=cost.reasoning_tokens,
+            output_tokens=cost.output_tokens,
+            total_cost_usd=cost.total_cost_usd,
+            provider_request_id=cost.provider_request_id,
+            input_cost_usd=cost.input_cost_usd,
+            cached_input_cost_usd=cost.cached_input_cost_usd,
+            reasoning_cost_usd=cost.reasoning_cost_usd,
+            output_cost_usd=cost.output_cost_usd,
+            started_at=cost.started_at,
+            ended_at=cost.ended_at,
+            metadata_json=cost.metadata_json,
+        )
+    if not isinstance(cost, dict):
+        raise RuntimeError("Expected provider cost payload.")
+    return _ProviderCostPayload(
+        provider=_require_string(cost, "provider"),
+        model=_require_string(cost, "model"),
+        input_tokens=_require_int(cost, "input_tokens"),
+        cached_input_tokens=_require_int(cost, "cached_input_tokens"),
+        reasoning_tokens=_require_int(cost, "reasoning_tokens"),
+        output_tokens=_require_int(cost, "output_tokens"),
+        total_cost_usd=_require_string(cost, "total_cost_usd"),
+        provider_request_id=_optional_string(cost, "provider_request_id"),
+        input_cost_usd=_optional_string(cost, "input_cost_usd"),
+        cached_input_cost_usd=_optional_string(cost, "cached_input_cost_usd"),
+        reasoning_cost_usd=_optional_string(cost, "reasoning_cost_usd"),
+        output_cost_usd=_optional_string(cost, "output_cost_usd"),
+        started_at=_optional_string(cost, "started_at"),
+        ended_at=_optional_string(cost, "ended_at"),
+        metadata_json=(
+            cost.get("metadata_json")
+            if isinstance(cost.get("metadata_json"), dict)
+            else None
+        ),
+    )
+
+
+def _openrouter_response_json(cost: _ProviderCostPayload) -> dict[str, object]:
+    return {
+        "id": cost.provider_request_id,
+        "model": cost.model,
         "usage": {
-            "inputTokens": 0,
-            "outputTokens": 0,
-            "totalTokens": 0,
-            "cachedInputTokens": 0,
+            "cost": cost.total_cost_usd,
+            "prompt_tokens": cost.input_tokens,
+            "completion_tokens": cost.output_tokens,
+            "prompt_tokens_details": {"cached_tokens": cost.cached_input_tokens},
+            "completion_tokens_details": {"reasoning_tokens": cost.reasoning_tokens},
+            "cost_details": {
+                "prompt_cost": cost.input_cost_usd,
+                "cached_prompt_cost": cost.cached_input_cost_usd,
+                "reasoning_cost": cost.reasoning_cost_usd,
+                "completion_cost": cost.output_cost_usd,
+            },
         },
     }
-    content = message["content"]
-    assert isinstance(content, list)
-    for normalized in events:
-        event = normalized.event_json
-        event_type = event.get("type")
-        content_index = event.get("contentIndex")
-        if event_type == "text_start" and isinstance(content_index, int):
-            _ensure_content_index(content, content_index, {"type": "text", "text": ""})
-        elif event_type == "text_delta" and isinstance(content_index, int):
-            block = _ensure_content_index(
-                content, content_index, {"type": "text", "text": ""}
-            )
-            block["text"] = f"{block.get('text') or ''}{event.get('delta') or ''}"
-        elif event_type == "thinking_start" and isinstance(content_index, int):
-            _ensure_content_index(
-                content, content_index, {"type": "thinking", "thinking": ""}
-            )
-        elif event_type == "thinking_delta" and isinstance(content_index, int):
-            block = _ensure_content_index(
-                content, content_index, {"type": "thinking", "thinking": ""}
-            )
-            block["thinking"] = (
-                f"{block.get('thinking') or ''}{event.get('delta') or ''}"
-            )
-        elif event_type == "toolcall_start" and isinstance(content_index, int):
-            _ensure_content_index(
-                content,
-                content_index,
-                {
-                    "type": "toolCall",
-                    "id": event.get("id"),
-                    "name": event.get("toolName"),
-                    "arguments": {},
-                    "partialJson": "",
-                },
-            )
-        elif event_type == "toolcall_delta" and isinstance(content_index, int):
-            block = _ensure_content_index(
-                content, content_index, {"type": "toolCall", "partialJson": ""}
-            )
-            block["partialJson"] = (
-                f"{block.get('partialJson') or ''}{event.get('delta') or ''}"
-            )
-        elif event_type == "toolcall_end" and isinstance(content_index, int):
-            block = _ensure_content_index(
-                content, content_index, {"type": "toolCall", "partialJson": ""}
-            )
-            import json
-
-            try:
-                block["arguments"] = json.loads(str(block.get("partialJson") or "{}"))
-            except json.JSONDecodeError:
-                block["arguments"] = {}
-            block.pop("partialJson", None)
-        elif event_type == "error":
-            message["stopReason"] = event.get("reason") or "error"
-            message["errorMessage"] = (
-                event.get("errorMessage") or "Provider call failed."
-            )
-            message["usage"] = _normalize_usage(event.get("usage"))
-        elif event_type == "done":
-            message["stopReason"] = event.get("reason") or "stop"
-            message["usage"] = _normalize_usage(event.get("usage"))
-    return message
 
 
-def _ensure_content_index(
-    content: list[object], index: int, default: dict[str, object]
-) -> dict[str, object]:
-    while len(content) <= index:
-        content.append({"type": "text", "text": ""})
-    if not isinstance(content[index], dict) or content[index] == {
-        "type": "text",
-        "text": "",
-    }:
-        content[index] = dict(default)
-    return content[index]
-
-
-def _normalize_usage(usage: object) -> dict[str, int]:
-    if not isinstance(usage, dict):
-        return _zero_usage()
-
-    cached_input_tokens = _coerce_int(
-        usage.get("cachedInputTokens")
-        or usage.get("cached_input_tokens")
-        or usage.get("cacheRead")
-    )
-    cache_write_tokens = _coerce_int(
-        usage.get("cacheWriteTokens")
-        or usage.get("cache_write_tokens")
-        or usage.get("cacheWrite")
-    )
-    uncached_input_tokens = _coerce_int(
-        usage.get("inputTokens") or usage.get("input_tokens") or usage.get("input")
-    )
-    input_tokens = uncached_input_tokens + cached_input_tokens + cache_write_tokens
-    output_tokens = _coerce_int(
-        usage.get("outputTokens") or usage.get("output_tokens") or usage.get("output")
-    )
-    total_tokens = _coerce_int(usage.get("totalTokens") or usage.get("total_tokens"))
-    if total_tokens == 0:
-        total_tokens = input_tokens + output_tokens
-
-    return {
-        "inputTokens": input_tokens,
-        "outputTokens": output_tokens,
-        "totalTokens": total_tokens,
-        "cachedInputTokens": cached_input_tokens,
-    }
-
-
-def _zero_usage() -> dict[str, int]:
-    return {
-        "inputTokens": 0,
-        "outputTokens": 0,
-        "totalTokens": 0,
-        "cachedInputTokens": 0,
-    }
-
-
-def _coerce_int(value: object) -> int:
-    return value if isinstance(value, int) else 0
+def _parse_datetime(value: str | None) -> datetime | None:
+    if value is None:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise RuntimeError(
+            f"Expected ISO datetime provider cost field, got {value!r}."
+        ) from exc
 
 
 def _coerce_tool_execution_context(
@@ -610,6 +572,15 @@ def _require_int(payload: dict[str, object], key: str) -> int:
     if isinstance(value, int):
         return value
     raise RuntimeError(f"Expected integer field {key!r} in PI tool execution context.")
+
+
+def _optional_int(payload: dict[str, object], key: str) -> int | None:
+    value = payload.get(key)
+    if value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    raise RuntimeError(f"Expected optional integer field {key!r}.")
 
 
 def _require_string_or_empty(payload: dict[str, object], key: str) -> str:

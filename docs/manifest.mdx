@@ -26,8 +26,8 @@ repo-root/
 | `name` | yes | Human-readable agent name. |
 | `harness` | yes | Harness selection. Only `pi` is supported today. |
 | `instructions` | yes | References the system prompt file. |
-| `sandbox` | yes | Sandbox provider, image, env/secrets bindings, and resource limits. |
-| `llm` | yes | Model, endpoint, and API key reference. |
+| `sandbox` | no | Sandbox provider, image, env/secrets bindings, and resource limits. Omit for managed E2B defaults. |
+| `llm` | yes | Model, optional endpoint, and optional API key reference. |
 | `tools` | no | Declares built-in tools and overrides for custom tools. |
 | `skills` | no | Declares skills bundled with the agent. |
 
@@ -44,12 +44,11 @@ instructions:
 
 ### `sandbox`
 
-The sandbox block owns everything about the execution environment: provider, image, environment variables, secret bindings, and resource limits.
+The sandbox block owns everything about the execution environment: provider, image, environment variables, secret bindings, and resource limits. Omit the entire block for the managed E2B default sandbox, or include it when you need a Dockerfile, env vars, secrets, or resource overrides.
 
 ```yaml
 sandbox:
   provider: e2b
-  provider_api_key_secret: E2B_API_KEY
   dockerfile: Dockerfile            # optional; omit for the default E2B base image
   env:
     APP_ENV: production
@@ -63,7 +62,7 @@ sandbox:
 | Field | Required | Notes |
 | --- | --- | --- |
 | `provider` | yes | Only `e2b` is accepted today. |
-| `provider_api_key_secret` | yes | Name of a stored org credential holding your E2B API key. Must match `^[A-Z_][A-Z0-9_]*$`. Never put the raw key here. |
+| `provider_api_key_secret` | no | Name of a stored org credential holding your E2B API key. Omit to use Dari-managed E2B. If present, the credential must exist when you publish. Never put the raw key here. |
 | `dockerfile` | no | Repo-relative path to a Dockerfile inside the bundle. Defaults to the standard `Dockerfile` at the repo root, but any in-bundle path is accepted (e.g. `docker/Dockerfile.prod`). Must resolve to a real file; `..` and absolute paths are rejected. Omit to run on the default E2B base image (`e2bdev/base:latest`) with your bundle copied to `/bundle`. |
 | `env` | no | Non-secret environment variables. Keys must match `^[A-Z_][A-Z0-9_]*$`; values are strings. Never put secret values here. |
 | `secrets` | no | Names of stored credentials to inject at runtime. Each name must match `^[A-Z_][A-Z0-9_]*$` and resolve to a stored org credential. |
@@ -87,12 +86,10 @@ sandbox:
 
 ```yaml
 llm:
-  model: anthropic/claude-sonnet-4.6
-  base_url: https://openrouter.ai/api/v1
-  api_key_secret: OPENROUTER_API_KEY
+  model: openai/gpt-5.5
 ```
 
-`base_url` can be any OpenAI-compatible endpoint (OpenRouter, your own proxy, etc.). `api_key_secret` is a stored-credential reference — never a raw key.
+`model` is required. If `base_url` is omitted, Dari uses OpenRouter (`https://openrouter.ai/api/v1`). If `api_key_secret` is omitted, Dari uses a managed OpenRouter key. Provide `api_key_secret` to bring your own key, and always provide it when you set a custom `base_url`. `api_key_secret` is a stored-credential reference — never a raw key.
 
 ## Tools
 
@@ -248,10 +245,10 @@ description: Walk a support ticket through initial triage and tagging.
 ## Credential references
 
 <Warning>
-`llm.api_key_secret` and `sandbox.provider_api_key_secret` are credential *references*. Never put raw keys in `dari.yml`.
+`llm.api_key_secret`, `sandbox.provider_api_key_secret`, and entries under `sandbox.secrets` are credential *references*. Never put raw keys in `dari.yml`.
 </Warning>
 
-All secret and env names must match `^[A-Z_][A-Z0-9_]*$`. Beyond that, the manifest does not enforce what you wire where — if you want to reference the same stored credential from both `llm.api_key_secret` and `sandbox.secrets` (e.g. to let a custom tool handler call the same LLM), go ahead.
+All secret and env names must match `^[A-Z_][A-Z0-9_]*$`. Any explicit credential reference must exist when you publish. Omitted `llm.api_key_secret` means managed OpenRouter; omitted `sandbox.provider_api_key_secret` means managed E2B. Beyond that, the manifest does not enforce what you wire where — if you want to reference the same stored credential from both `llm.api_key_secret` and `sandbox.secrets` (e.g. to let a custom tool handler call the same LLM), go ahead.
 
 ## End-to-end example
 
@@ -267,7 +264,6 @@ instructions:
 
 sandbox:
   provider: e2b
-  provider_api_key_secret: E2B_API_KEY
   dockerfile: Dockerfile
   env:
     APP_ENV: production
@@ -278,9 +274,7 @@ sandbox:
     memory_mb: 4096
 
 llm:
-  model: anthropic/claude-sonnet-4.6
-  base_url: https://openrouter.ai/api/v1
-  api_key_secret: OPENROUTER_API_KEY
+  model: openai/gpt-5.5
 
 tools:
   - name: bash

@@ -286,17 +286,24 @@ class PiProviderCallRequest:
 
 
 @dataclass(frozen=True, slots=True)
-class PiNormalizedAssistantEvent:
-    """One normalized assistant event to feed back into PI completion."""
+class PiProviderCost:
+    """Safe provider cost metadata returned by external provider execution."""
 
-    event_json: dict
-
-
-@dataclass(frozen=True, slots=True)
-class PiCompactionResult:
-    """Opaque result returned by the external compaction activity."""
-
-    result_json: dict | list | str | int | float | bool | None
+    provider: Literal["openrouter"]
+    model: str
+    input_tokens: int
+    cached_input_tokens: int
+    reasoning_tokens: int
+    output_tokens: int
+    total_cost_usd: str
+    started_at: str
+    ended_at: str
+    provider_request_id: str | None = None
+    input_cost_usd: str | None = None
+    cached_input_cost_usd: str | None = None
+    reasoning_cost_usd: str | None = None
+    output_cost_usd: str | None = None
+    metadata_json: dict | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,6 +313,7 @@ class PiProviderCallResult:
     kind: Literal["assistant_message", "raw_result"]
     message_json: dict | None = None
     result_json: dict | list | str | int | float | bool | None = None
+    cost_json: PiProviderCost | dict | None = None
 
 
 @dataclass(frozen=True, slots=True)

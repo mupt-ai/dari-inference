@@ -96,7 +96,7 @@ class DatabaseCostTracker:
             ended_at=ended_at,
         )
         try:
-            return await self._repository.record(event)
+            return await self._repository.record_once_by_provider_request_id(event)
         except Exception:
             # Never let cost-tracking failures break a running turn — log and move on.
             logger.exception(
