@@ -15,16 +15,13 @@ async function main() {
 }
 
 async function importPiAi() {
-  const spec = process.env.DARI_PI_AI_IMPORT || '/opt/dari-pi-sdk/node_modules/@mariozechner/pi-ai';
+  const spec = process.env.DARI_PI_AI_IMPORT || '/opt/dari-pi-sdk/node_modules/@mupt-ai/pi-ai';
   if (spec.startsWith('/') || spec.startsWith('.')) {
     const resolved = path.resolve(spec);
     const modulePath = require('node:fs').existsSync(path.join(resolved, 'dist', 'index.js')) ? path.join(resolved, 'dist', 'index.js') : resolved;
     return await import(pathToFileURL(modulePath).href);
   }
-  try { return await import(spec); } catch (first) {
-    if (spec === '@mupt-ai/pi-ai') return await import('@mariozechner/pi-ai');
-    throw first;
-  }
+  return await import(spec);
 }
 
 async function runProviderCall(piAi, request, settings) {

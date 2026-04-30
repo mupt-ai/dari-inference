@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from http import HTTPStatus
 from pathlib import Path
+import shutil
 from tempfile import TemporaryDirectory
 from typing import Any
 
@@ -35,7 +36,8 @@ from ..storage.source_snapshots import (
 
 _MANAGED_TYPESCRIPT_RUNTIME = "typescript"
 _PINNED_TSX_VERSION = "4.20.6"
-_PINNED_PI_NPM_VERSION = "0.70.6"
+_PI_RUNTIME_PACKAGES_SOURCE_DIR = Path("/opt/dari-pi-sdk-packages")
+_PI_RUNTIME_PACKAGES_BUNDLE_DIR = Path(".dari/pi-runtime-packages")
 _MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX = "DARI_MANAGED_TYPESCRIPT_RUNTIME_ERROR:"
 _MANAGED_PI_RUNTIME_ERROR_PREFIX = "DARI_MANAGED_PI_RUNTIME_ERROR:"
 _AUGMENTED_DOCKERFILE_NAME = "Dockerfile.dari-managed"
@@ -158,6 +160,9 @@ class E2BPreparedRuntimeBuilder:
             archive_path.write_bytes(source_archive_bytes)
             bundle_root = temp_root / "bundle"
             extract_source_snapshot_archive(archive_path, bundle_root)
+
+            if install_pi_runtime:
+                _copy_pi_runtime_packages(bundle_root)
 
             if dockerfile_path is None:
                 template = _build_base_image_template(
@@ -333,29 +338,7 @@ def _managed_typescript_install_command() -> str:
 
 
 def _managed_pi_install_command() -> str:
-    return (
-        "set -eu; "
-        "if ! command -v node >/dev/null 2>&1; then "
-        f"echo '{_MANAGED_PI_RUNTIME_ERROR_PREFIX} final runtime image must provide node to run Pi harness.' >&2; "
-        "exit 1; "
-        "fi; "
-        "if ! command -v npm >/dev/null 2>&1; then "
-        f"echo '{_MANAGED_PI_RUNTIME_ERROR_PREFIX} final runtime image must provide npm to install Pi harness.' >&2; "
-        "exit 1; "
-        "fi; "
-        "rm -rf /opt/dari-pi-sdk; "
-        "mkdir -p /opt/dari-pi-sdk; "
-        "cd /opt/dari-pi-sdk; "
-        "npm init -y >/dev/null; "
-        "if ! npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save "
-        f"'@mariozechner/pi-ai@{_PINNED_PI_NPM_VERSION}' "
-        f"'@mariozechner/pi-coding-agent@{_PINNED_PI_NPM_VERSION}'; then "
-        f"echo '{_MANAGED_PI_RUNTIME_ERROR_PREFIX} failed to install pinned Pi packages.' >&2; "
-        "exit 1; "
-        "fi; "
-        "mkdir -p node_modules/@mupt-ai; "
-        "ln -s ../@mariozechner/pi-coding-agent node_modules/@mupt-ai/pi-coding-agent"
-    )
+    return _managed_pi_install_shell("/bundle/.dari/pi-runtime-packages")
 
 
 def _write_augmented_dockerfile(
@@ -410,28 +393,48 @@ def _build_managed_typescript_runtime_block() -> str:
 
 def _build_managed_pi_runtime_block() -> str:
     return (
-        "RUN set -eu; \\\n"
-        "    if ! command -v node >/dev/null 2>&1; then \\\n"
-        f"        echo '{_MANAGED_PI_RUNTIME_ERROR_PREFIX} final runtime image must provide node to run Pi harness.' >&2; \\\n"
-        "        exit 1; \\\n"
-        "    fi; \\\n"
-        "    if ! command -v npm >/dev/null 2>&1; then \\\n"
-        f"        echo '{_MANAGED_PI_RUNTIME_ERROR_PREFIX} final runtime image must provide npm to install Pi harness.' >&2; \\\n"
-        "        exit 1; \\\n"
-        "    fi; \\\n"
-        "    rm -rf /opt/dari-pi-sdk; \\\n"
-        "    mkdir -p /opt/dari-pi-sdk; \\\n"
-        "    cd /opt/dari-pi-sdk; \\\n"
-        "    npm init -y >/dev/null; \\\n"
-        "    if ! npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \\\n"
-        f"        '@mariozechner/pi-ai@{_PINNED_PI_NPM_VERSION}' \\\n"
-        f"        '@mariozechner/pi-coding-agent@{_PINNED_PI_NPM_VERSION}'; then \\\n"
-        f"        echo '{_MANAGED_PI_RUNTIME_ERROR_PREFIX} failed to install pinned Pi packages.' >&2; \\\n"
-        "        exit 1; \\\n"
-        "    fi; \\\n"
-        "    mkdir -p node_modules/@mupt-ai; \\\n"
-        "    ln -s ../@mariozechner/pi-coding-agent node_modules/@mupt-ai/pi-coding-agent\n"
+        f"COPY {_PI_RUNTIME_PACKAGES_BUNDLE_DIR.as_posix()} /tmp/dari-pi-runtime-packages\n"
+        "RUN "
+        + _managed_pi_install_shell("/tmp/dari-pi-runtime-packages").replace(
+            "; ", "; \\\n    "
+        )
+        + "\n"
     )
+
+
+def _managed_pi_install_shell(package_dir: str) -> str:
+    return (
+        "set -eu; "
+        "if ! command -v node >/dev/null 2>&1; then "
+        f"echo '{_MANAGED_PI_RUNTIME_ERROR_PREFIX} final runtime image must provide node to run Pi harness.' >&2; "
+        "exit 1; "
+        "fi; "
+        "if ! command -v npm >/dev/null 2>&1; then "
+        f"echo '{_MANAGED_PI_RUNTIME_ERROR_PREFIX} final runtime image must provide npm to install Pi harness.' >&2; "
+        "exit 1; "
+        "fi; "
+        f"test -n \"$(find {package_dir} -name '*.tgz' -type f -print -quit)\"; "
+        "rm -rf /opt/dari-pi-sdk; "
+        "mkdir -p /opt/dari-pi-sdk; "
+        "cd /opt/dari-pi-sdk; "
+        "npm init -y >/dev/null; "
+        f"if ! npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save {package_dir}/*.tgz; then "
+        f"echo '{_MANAGED_PI_RUNTIME_ERROR_PREFIX} failed to install vendored Pi packages.' >&2; "
+        "exit 1; "
+        "fi"
+    )
+
+
+def _copy_pi_runtime_packages(bundle_root: Path) -> None:
+    package_files = sorted(_PI_RUNTIME_PACKAGES_SOURCE_DIR.glob("*.tgz"))
+    if not package_files:
+        raise PreparedRuntimeBuildPlatformError(
+            "Pi runtime package tarballs are missing from API image."
+        )
+    destination = bundle_root / _PI_RUNTIME_PACKAGES_BUNDLE_DIR
+    destination.mkdir(parents=True, exist_ok=True)
+    for package_file in package_files:
+        shutil.copy2(package_file, destination / package_file.name)
 
 
 def _extract_managed_runtime_error(message: str) -> str | None:

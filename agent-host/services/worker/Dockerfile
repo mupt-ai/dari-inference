@@ -3,13 +3,13 @@
 FROM python:3.12-slim
 
 ARG GIT_SHA=""
-ARG PI_NPM_VERSION="0.70.6"
+ARG PI_NPM_VERSION="latest"
 ENV GIT_SHA=$GIT_SHA \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app/services/worker \
     PI_SDK_IMPORT=/opt/dari-pi-sdk/node_modules/@mupt-ai/pi-coding-agent \
-    DARI_PI_AI_IMPORT=/opt/dari-pi-sdk/node_modules/@mariozechner/pi-ai
+    DARI_PI_AI_IMPORT=/opt/dari-pi-sdk/node_modules/@mupt-ai/pi-ai
 
 WORKDIR /app
 
@@ -28,14 +28,17 @@ WORKDIR /app/services/worker
 
 RUN uv sync --frozen --no-dev
 
-RUN mkdir -p /opt/dari-pi-sdk \
-    && cd /opt/dari-pi-sdk \
-    && npm init -y >/dev/null \
-    && npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
-        "@mariozechner/pi-ai@${PI_NPM_VERSION}" \
-        "@mariozechner/pi-coding-agent@${PI_NPM_VERSION}" \
-    && mkdir -p node_modules/@mupt-ai \
-    && ln -s ../@mariozechner/pi-coding-agent node_modules/@mupt-ai/pi-coding-agent
+RUN --mount=type=secret,id=github_token \
+    set -eu; \
+    token="$(cat /run/secrets/github_token)"; \
+    printf '@mupt-ai:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$token" > /tmp/.npmrc; \
+    mkdir -p /opt/dari-pi-sdk; \
+    cd /opt/dari-pi-sdk; \
+    npm init -y >/dev/null; \
+    NPM_CONFIG_USERCONFIG=/tmp/.npmrc npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
+        "@mupt-ai/pi-ai@${PI_NPM_VERSION}" \
+        "@mupt-ai/pi-coding-agent@${PI_NPM_VERSION}"; \
+    rm -f /tmp/.npmrc
 
 COPY services/worker/app ./app
 RUN chown -R app:app /app

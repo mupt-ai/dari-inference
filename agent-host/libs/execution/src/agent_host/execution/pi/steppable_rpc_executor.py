@@ -152,10 +152,8 @@ mkdir -p {json.dumps(str(remote_root))}
 cd {json.dumps(str(remote_root))}
 npm init -y >/dev/null
 npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
-  @mariozechner/pi-ai@{package_version} \
-  @mariozechner/pi-coding-agent@{package_version}
-mkdir -p node_modules/@mupt-ai
-ln -s ../@mariozechner/pi-coding-agent node_modules/@mupt-ai/pi-coding-agent
+  @mupt-ai/pi-ai@{package_version} \
+  @mupt-ai/pi-coding-agent@{package_version}
 touch {json.dumps(str(remote_marker))}
 """
         result = await sandbox.run_command(
@@ -358,10 +356,7 @@ async function importPi() {
     const modulePath = fs.existsSync(path.join(resolved, 'dist', 'index.js')) ? path.join(resolved, 'dist', 'index.js') : resolved;
     return await import(pathToFileURL(modulePath).href);
   }
-  try { return await import(spec); } catch (first) {
-    if (spec === '@mupt-ai/pi-coding-agent') return await import('@mariozechner/pi-coding-agent');
-    throw first;
-  }
+  return await import(spec);
 }
 
 function tool(name, description, parameters) {
