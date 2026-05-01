@@ -31,7 +31,7 @@ async function runProviderCall(piAi, request, settings) {
   const startedAt = new Date();
   const message = await piAi.complete(model, context, options);
   const endedAt = new Date();
-  const cost = buildOpenRouterCost(message, model.id, startedAt, endedAt);
+  const cost = buildOpenRouterCost(message, model.id, startedAt, endedAt, settings);
   if (request.kind === 'compaction') return { kind: 'raw_result', result_json: message, cost_json: cost };
   return { kind: 'assistant_message', message_json: message, cost_json: cost };
 }
@@ -101,7 +101,7 @@ async function hydrateImageInputs(context, settings) {
   return { ...context, messages };
 }
 
-function buildOpenRouterCost(message, requestModelId, startedAt, endedAt) {
+function buildOpenRouterCost(message, requestModelId, startedAt, endedAt, settings) {
   const usage = message?.usage; const cost = usage?.cost;
   if (!usage || !cost || typeof cost.total !== 'number') return null;
   return {
