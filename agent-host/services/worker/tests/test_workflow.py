@@ -11,6 +11,7 @@ from agent_host.contracts import (
     PiSteppableAdvanceResult,
     PiSteppableState,
     PiWorkflowSnapshotRef,
+    PiProviderCallResult,
     PreparedSessionExecution,
     SessionTurnEvent,
     SessionTurnResult,
@@ -24,6 +25,7 @@ from app.activity_names import (
     PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
+    RUN_PROVIDER_CALL_ACTIVITY_NAME,
     SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
 )
 
@@ -36,7 +38,11 @@ def _build_message(message_id: str = "msg_1") -> ClaimedQueuedMessage:
     return ClaimedQueuedMessage(session_id="sess_123", message_id=message_id)
 
 
-def _build_prepared(message_id: str = "msg_1") -> PreparedSessionExecution:
+def _build_prepared(
+    message_id: str = "msg_1",
+    *,
+    llm_config_json: dict | None = None,
+) -> PreparedSessionExecution:
     return PreparedSessionExecution(
         session_id="sess_123",
         message_id=message_id,
@@ -44,6 +50,7 @@ def _build_prepared(message_id: str = "msg_1") -> PreparedSessionExecution:
         version_id="ver_123",
         message_parts=[{"type": "text", "text": "Hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
+        llm_config_json=llm_config_json,
     )
 
 
@@ -57,6 +64,27 @@ def _steppable_completed() -> PiSteppableAdvanceResult:
         ),
         events=(),
         next_action_json={"type": "wait_for_user"},
+    )
+
+
+def _steppable_call_llm() -> PiSteppableAdvanceResult:
+    return PiSteppableAdvanceResult(
+        state=PiSteppableState(
+            session_id="sess_123",
+            message_id="msg_1",
+            attempt=2,
+            snapshot_ref=PiWorkflowSnapshotRef(object_key="snap.json"),
+        ),
+        events=(),
+        next_action_json={
+            "type": "call_llm",
+            "callId": "call_123",
+            "request": {
+                "model": {"id": "openai/gpt-5.5"},
+                "context": {"messages": []},
+                "options": {},
+            },
+        },
     )
 
 
@@ -132,6 +160,79 @@ async def test_session_workflow_advances_steppable_pi_and_completes_message() ->
     assert completed_results == [
         SessionTurnResult(status="completed", output={"parts": []})
     ]
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_uses_manifest_retry_policy_for_provider_calls() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message()
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+    advance_results = [_steppable_call_llm(), _steppable_completed()]
+    provider_retry_attempts: list[int] = []
+    provider_schedule_timeouts = []
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return _build_prepared(
+                llm_config_json={
+                    "retry_policy": {
+                        "maximum_attempts": 5,
+                        "initial_interval_seconds": 2,
+                        "backoff_coefficient": 2.0,
+                        "maximum_interval_seconds": 10,
+                    }
+                }
+            ).as_pi_turn_prepared()
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            return None
+        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+            return advance_results.pop(0)
+        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+            return None
+        if name == RUN_PROVIDER_CALL_ACTIVITY_NAME:
+            provider_retry_attempts.append(kwargs["retry_policy"].maximum_attempts)
+            provider_schedule_timeouts.append(kwargs["schedule_to_close_timeout"])
+            return PiProviderCallResult(
+                kind="assistant_message",
+                message_json={"role": "assistant", "content": []},
+            )
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            return message
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            return None
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+    ):
+        await workflow_instance.run(
+            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+        )
+
+    assert provider_retry_attempts == [5]
+    assert provider_schedule_timeouts
+    assert provider_schedule_timeouts[0] > workflow_module.PI_ACTIVITY_TIMEOUT * 5
 
 
 @pytest.mark.asyncio

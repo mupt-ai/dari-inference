@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from temporalio import workflow
+from temporalio.common import RetryPolicy
 from temporalio.exceptions import (
     ActivityError,
     ApplicationError,
@@ -20,6 +21,8 @@ from app.workflow.retry_policies import (
     DB_ACTIVITY_RETRY_POLICY,
     SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
     SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
+    llm_provider_retry_policy_from_json,
+    llm_provider_schedule_to_close_timeout,
 )
 from app.workflow.timeouts import (
     CLAIM_ACTIVITY_TIMEOUT,
@@ -422,6 +425,13 @@ class SessionWorkflow:
                 schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
                 retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
             )
+            llm_provider_retry_policy = llm_provider_retry_policy_from_json(
+                prepared.llm_retry_policy_json
+            )
+            llm_provider_schedule_timeout = llm_provider_schedule_to_close_timeout(
+                retry_policy=llm_provider_retry_policy,
+                per_attempt_timeout=PI_ACTIVITY_TIMEOUT,
+            )
             state = PiSteppableState(
                 session_id=session_id,
                 message_id=message_id,
@@ -453,6 +463,8 @@ class SessionWorkflow:
                         session_id=session_id,
                         message_id=message_id,
                         action=action,
+                        retry_policy=llm_provider_retry_policy,
+                        schedule_to_close_timeout=llm_provider_schedule_timeout,
                     )
                     if provider_result.cost_json is not None:
                         await workflow.execute_activity(
@@ -559,6 +571,8 @@ class SessionWorkflow:
         session_id: str,
         message_id: str,
         action: dict[str, object],
+        retry_policy: RetryPolicy,
+        schedule_to_close_timeout: timedelta,
     ) -> PiProviderCallResult:
         request = action.get("request")
         if not isinstance(request, dict):
@@ -577,8 +591,8 @@ class SessionWorkflow:
             ],
             result_type=PiProviderCallResult,
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
-            schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
-            retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
+            schedule_to_close_timeout=schedule_to_close_timeout,
+            retry_policy=retry_policy,
         )
 
     async def _suspend_session_sandbox_if_present(self) -> None:

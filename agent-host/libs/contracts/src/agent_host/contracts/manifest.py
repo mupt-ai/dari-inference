@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+import math
 from pathlib import PurePosixPath
 from typing import Any, Literal
 
@@ -35,8 +36,21 @@ SANDBOX_FIELDS = {
     "resources",
 }
 SANDBOX_RESOURCES_FIELDS = {"cpu", "memory_mb"}
-LLM_FIELDS = {"model", "base_url", "api_key_secret"}
+LLM_FIELDS = {"model", "base_url", "api_key_secret", "retry_policy"}
+LLM_RETRY_POLICY_FIELDS = {
+    "maximum_attempts",
+    "initial_interval_seconds",
+    "backoff_coefficient",
+    "maximum_interval_seconds",
+}
 DEFAULT_LLM_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS = 3
+DEFAULT_LLM_RETRY_POLICY_INITIAL_INTERVAL_SECONDS = 1
+DEFAULT_LLM_RETRY_POLICY_BACKOFF_COEFFICIENT = 2.0
+DEFAULT_LLM_RETRY_POLICY_MAXIMUM_INTERVAL_SECONDS = 30
+MAX_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS = 10
+MAX_LLM_RETRY_POLICY_INTERVAL_SECONDS = 300
+MAX_LLM_RETRY_POLICY_BACKOFF_COEFFICIENT = 10.0
 BUILT_IN_TOOL_FIELDS = {"name", "execution_mode"}
 CUSTOM_TOOL_FIELDS = {
     "name",
@@ -84,12 +98,97 @@ class BundleInstructions:
 
 
 @dataclass(frozen=True, slots=True)
+class ManifestLlmRetryPolicy:
+    """Temporal-compatible retry policy for LLM provider calls."""
+
+    maximum_attempts: int = DEFAULT_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS
+    initial_interval_seconds: int = DEFAULT_LLM_RETRY_POLICY_INITIAL_INTERVAL_SECONDS
+    backoff_coefficient: float = DEFAULT_LLM_RETRY_POLICY_BACKOFF_COEFFICIENT
+    maximum_interval_seconds: int = DEFAULT_LLM_RETRY_POLICY_MAXIMUM_INTERVAL_SECONDS
+
+    @classmethod
+    def default(cls) -> ManifestLlmRetryPolicy:
+        return cls()
+
+    @classmethod
+    def from_object(cls, value: Any) -> ManifestLlmRetryPolicy:
+        if value is None:
+            return cls.default()
+        if not isinstance(value, Mapping):
+            raise ValueError("Manifest llm.retry_policy must be a mapping.")
+        _reject_unknown_keys(value, LLM_RETRY_POLICY_FIELDS, context="llm.retry_policy")
+        maximum_attempts = _optional_bounded_int(
+            value.get("maximum_attempts"),
+            label="llm.retry_policy.maximum_attempts",
+            minimum=1,
+            maximum=MAX_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS,
+        )
+        initial_interval_seconds = _optional_bounded_int(
+            value.get("initial_interval_seconds"),
+            label="llm.retry_policy.initial_interval_seconds",
+            minimum=1,
+            maximum=MAX_LLM_RETRY_POLICY_INTERVAL_SECONDS,
+        )
+        backoff_coefficient = _optional_bounded_float(
+            value.get("backoff_coefficient"),
+            label="llm.retry_policy.backoff_coefficient",
+            minimum=1.0,
+            maximum=MAX_LLM_RETRY_POLICY_BACKOFF_COEFFICIENT,
+        )
+        maximum_interval_seconds = _optional_bounded_int(
+            value.get("maximum_interval_seconds"),
+            label="llm.retry_policy.maximum_interval_seconds",
+            minimum=1,
+            maximum=MAX_LLM_RETRY_POLICY_INTERVAL_SECONDS,
+        )
+        policy = cls(
+            maximum_attempts=(
+                DEFAULT_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS
+                if maximum_attempts is None
+                else maximum_attempts
+            ),
+            initial_interval_seconds=(
+                DEFAULT_LLM_RETRY_POLICY_INITIAL_INTERVAL_SECONDS
+                if initial_interval_seconds is None
+                else initial_interval_seconds
+            ),
+            backoff_coefficient=(
+                DEFAULT_LLM_RETRY_POLICY_BACKOFF_COEFFICIENT
+                if backoff_coefficient is None
+                else backoff_coefficient
+            ),
+            maximum_interval_seconds=(
+                DEFAULT_LLM_RETRY_POLICY_MAXIMUM_INTERVAL_SECONDS
+                if maximum_interval_seconds is None
+                else maximum_interval_seconds
+            ),
+        )
+        if policy.maximum_interval_seconds < policy.initial_interval_seconds:
+            raise ValueError(
+                "Manifest llm.retry_policy.maximum_interval_seconds must be greater "
+                "than or equal to llm.retry_policy.initial_interval_seconds."
+            )
+        return policy
+
+    def to_dict(self) -> dict[str, int | float]:
+        return {
+            "maximum_attempts": self.maximum_attempts,
+            "initial_interval_seconds": self.initial_interval_seconds,
+            "backoff_coefficient": self.backoff_coefficient,
+            "maximum_interval_seconds": self.maximum_interval_seconds,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class ManifestLlm:
     """Provider-compatible LLM settings for one managed bundle."""
 
     model: str
     base_url: str | None = None
     api_key_secret: str | None = None
+    retry_policy: ManifestLlmRetryPolicy = field(
+        default_factory=ManifestLlmRetryPolicy.default
+    )
 
     @classmethod
     def from_object(cls, value: Any) -> ManifestLlm | None:
@@ -113,10 +212,14 @@ class ManifestLlm:
             model=_require_non_empty_string(value.get("model"), label="llm.model"),
             base_url=base_url,
             api_key_secret=api_key_secret,
+            retry_policy=ManifestLlmRetryPolicy.from_object(value.get("retry_policy")),
         )
 
-    def to_dict(self) -> dict[str, str]:
-        payload = {"model": self.model}
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "retry_policy": self.retry_policy.to_dict(),
+        }
         if self.base_url is not None:
             payload["base_url"] = self.base_url
         if self.api_key_secret is not None:
@@ -643,6 +746,41 @@ def _optional_positive_int(value: Any, *, label: str) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ValueError(f"Manifest {label} must be a positive integer.")
     return value
+
+
+def _optional_bounded_int(
+    value: Any,
+    *,
+    label: str,
+    minimum: int,
+    maximum: int,
+) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"Manifest {label} must be an integer.")
+    if value < minimum or value > maximum:
+        raise ValueError(f"Manifest {label} must be between {minimum} and {maximum}.")
+    return value
+
+
+def _optional_bounded_float(
+    value: Any,
+    *,
+    label: str,
+    minimum: float,
+    maximum: float,
+) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"Manifest {label} must be a number.")
+    resolved = float(value)
+    if not math.isfinite(resolved) or resolved < minimum or resolved > maximum:
+        raise ValueError(
+            f"Manifest {label} must be between {minimum:g} and {maximum:g}."
+        )
+    return resolved
 
 
 def _optional_bool(value: Any, *, label: str) -> bool | None:

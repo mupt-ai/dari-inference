@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from agent_host.contracts import (
     DEFAULT_LLM_BASE_URL,
     AgentManifest,
+    ManifestLlmRetryPolicy,
     ClaimedQueuedMessage,
     MessageResponse,
     PiWorkflowSnapshotRef,
@@ -423,6 +424,8 @@ def _extract_llm_config_json(manifest_json: object) -> dict | None:
     effective = deepcopy(llm_config)
     if "base_url" not in effective:
         effective["base_url"] = DEFAULT_LLM_BASE_URL
+    if "retry_policy" not in effective:
+        effective["retry_policy"] = ManifestLlmRetryPolicy.default().to_dict()
     return effective
 
 
