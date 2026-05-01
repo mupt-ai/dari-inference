@@ -80,9 +80,7 @@ async function main() {
   const session = result.session;
   session.agent.state.systemPrompt = [config.systemPrompt, config.agentsMd].filter(Boolean).join('\n\n');
   session.agent.state.tools = session.agent.state.tools.map((t) => ({ ...t, execution: 'external' }));
-  if (typeof session.bindExtensions === 'function') {
-    await session.bindExtensions({});
-  }
+  await session.bindExtensions({});
   const originalAdvance = session.advance.bind(session);
   session.advance = async (input) => {
     await applyBeforeAgentStart(session, input);
