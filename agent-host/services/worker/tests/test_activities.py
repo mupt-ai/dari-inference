@@ -1113,7 +1113,7 @@ async def test_load_session_attribution_returns_user_and_org(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """The attribution helper reads created_by_user_id and organization_id."""
-    from app.activities import _load_session_attribution
+    from app.activity_support import load_session_attribution
 
     await _seed_session_context(
         session_factory,
@@ -1121,7 +1121,7 @@ async def test_load_session_attribution_returns_user_and_org(
     )
 
     async with session_factory() as session:
-        attribution = await _load_session_attribution(session, "sess_123")
+        attribution = await load_session_attribution(session, "sess_123")
 
     assert attribution.user_id == "user_123"
     assert attribution.organization_id == "org_123"
@@ -1131,10 +1131,10 @@ async def test_load_session_attribution_returns_user_and_org(
 async def test_load_session_attribution_missing_session_returns_none(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    from app.activities import _load_session_attribution
+    from app.activity_support import load_session_attribution
 
     async with session_factory() as session:
-        attribution = await _load_session_attribution(session, "sess_missing")
+        attribution = await load_session_attribution(session, "sess_missing")
 
     assert attribution.user_id is None
     assert attribution.organization_id is None

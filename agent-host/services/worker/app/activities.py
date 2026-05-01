@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime
 import time
 
 from sqlalchemy import select
@@ -16,8 +14,6 @@ from agent_host.contracts import (
     MessageResponse,
     PiCompletedToolCall,
     PiTurnPrepared,
-    PiManagedCustomTool,
-    PiManagedSkill,
     PiProviderCallRequest,
     PiProviderCallResult,
     PiProviderCost,
@@ -30,9 +26,8 @@ from agent_host.contracts import (
     SessionTurnEvent,
     SessionTurnResult,
 )
-from agent_host.db import Session as SessionRecord, SessionSandbox
+from agent_host.db import SessionSandbox
 from agent_host.execution import (
-    CostAttribution,
     CostTracker,
     PiAiProviderExecutor,
     PiSteppableRpcExecutor,
@@ -51,6 +46,15 @@ from app.activity_names import (
     RUN_PROVIDER_CALL_ACTIVITY_NAME,
     RUN_TOOL_CALL_ACTIVITY_NAME,
     SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
+)
+from app.activity_support import (
+    coerce_prepared_execution,
+    coerce_provider_cost,
+    coerce_tool_execution_context,
+    load_cost_attribution,
+    load_session_attribution,
+    openrouter_response_json,
+    parse_datetime,
 )
 
 
@@ -180,8 +184,9 @@ class SessionWorkflowActivities:
         cost: PiProviderCost | dict[str, object],
     ) -> None:
         """Persist provider cost metadata returned by the TS PI provider activity."""
-        cost_payload = _coerce_provider_cost(cost)
-        attribution = await self._load_cost_attribution(
+        cost_payload = coerce_provider_cost(cost)
+        attribution = await load_cost_attribution(
+            self._session_factory,
             session_id=session_id,
             message_id=message_id,
         )
@@ -189,30 +194,12 @@ class SessionWorkflowActivities:
             return
         await self._cost_tracker.record_openrouter_llm_call(
             attribution=attribution,
-            response_json=_openrouter_response_json(cost_payload),
+            response_json=openrouter_response_json(cost_payload),
             model_id=cost_payload.model,
             managed=True,
-            started_at=_parse_datetime(cost_payload.started_at),
-            ended_at=_parse_datetime(cost_payload.ended_at),
+            started_at=parse_datetime(cost_payload.started_at),
+            ended_at=parse_datetime(cost_payload.ended_at),
         )
-
-    async def _load_cost_attribution(
-        self,
-        *,
-        session_id: str,
-        message_id: str,
-    ) -> CostAttribution | None:
-        async with self._session_factory() as session:
-            session_record = await session.get(SessionRecord, session_id)
-            if session_record is None:
-                return None
-            return CostAttribution(
-                organization_id=session_record.organization_id,
-                agent_id=session_record.agent_id,
-                version_id=session_record.version_id,
-                session_id=session_id,
-                message_id=message_id,
-            )
 
     @activity.defn(name=RUN_TOOL_CALL_ACTIVITY_NAME)
     async def run_tool_call(
@@ -243,13 +230,13 @@ class SessionWorkflowActivities:
         # contract, which passed the full PreparedSessionExecution payload.
         if not isinstance(message_id_or_request, PiToolExecutionRequest):
             raise RuntimeError("Expected tool execution request payload.")
-        prepared = _coerce_prepared_execution(session_id_or_context)
+        prepared = coerce_prepared_execution(session_id_or_context)
         if prepared is not None:
             return await self._pi_tool_sandbox_executor.execute_tool_call(
                 prepared=prepared,
                 request=message_id_or_request,
             )
-        resolved_tool_context = _coerce_tool_execution_context(session_id_or_context)
+        resolved_tool_context = coerce_tool_execution_context(session_id_or_context)
         return await self._pi_tool_sandbox_executor.execute_tool_call(
             tool_context=resolved_tool_context,
             request=message_id_or_request,
@@ -266,7 +253,7 @@ class SessionWorkflowActivities:
                 select(SessionSandbox.id).where(SessionSandbox.session_id == session_id)
             )
             session_sandbox_id = result.scalar_one_or_none()
-            attribution = await _load_session_attribution(session, session_id)
+            attribution = await load_session_attribution(session, session_id)
 
         if session_sandbox_id is None:
             return
@@ -295,7 +282,7 @@ class SessionWorkflowActivities:
             result=result,
         )
         async with self._session_factory() as session:
-            attribution = await _load_session_attribution(session, session_id)
+            attribution = await load_session_attribution(session, session_id)
         capture_event(
             "session.turn_completed",
             distinct_id=attribution.user_id or session_id,
@@ -307,283 +294,3 @@ class SessionWorkflowActivities:
             },
         )
         return response
-
-
-@dataclass(frozen=True, slots=True)
-class _ProviderCostPayload:
-    provider: str
-    model: str
-    input_tokens: int
-    cached_input_tokens: int
-    reasoning_tokens: int
-    output_tokens: int
-    total_cost_usd: str
-    provider_request_id: str | None = None
-    input_cost_usd: str | None = None
-    cached_input_cost_usd: str | None = None
-    reasoning_cost_usd: str | None = None
-    output_cost_usd: str | None = None
-    started_at: str | None = None
-    ended_at: str | None = None
-    metadata_json: dict | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class _SessionAttribution:
-    """Owner/user attribution loaded from one session row."""
-
-    user_id: str | None
-    organization_id: str | None
-
-
-async def _load_session_attribution(
-    session: AsyncSession, session_id: str
-) -> _SessionAttribution:
-    result = await session.execute(
-        select(
-            SessionRecord.created_by_user_id,
-            SessionRecord.organization_id,
-        ).where(SessionRecord.id == session_id)
-    )
-    row = result.one_or_none()
-    if row is None:
-        return _SessionAttribution(user_id=None, organization_id=None)
-    user_id, organization_id = row
-    return _SessionAttribution(user_id=user_id, organization_id=organization_id)
-
-
-def _coerce_provider_cost(
-    cost: PiProviderCost | dict[str, object],
-) -> _ProviderCostPayload:
-    if isinstance(cost, PiProviderCost):
-        return _ProviderCostPayload(
-            provider=cost.provider,
-            model=cost.model,
-            input_tokens=cost.input_tokens,
-            cached_input_tokens=cost.cached_input_tokens,
-            reasoning_tokens=cost.reasoning_tokens,
-            output_tokens=cost.output_tokens,
-            total_cost_usd=cost.total_cost_usd,
-            provider_request_id=cost.provider_request_id,
-            input_cost_usd=cost.input_cost_usd,
-            cached_input_cost_usd=cost.cached_input_cost_usd,
-            reasoning_cost_usd=cost.reasoning_cost_usd,
-            output_cost_usd=cost.output_cost_usd,
-            started_at=cost.started_at,
-            ended_at=cost.ended_at,
-            metadata_json=cost.metadata_json,
-        )
-    if not isinstance(cost, dict):
-        raise RuntimeError("Expected provider cost payload.")
-    return _ProviderCostPayload(
-        provider=_require_string(cost, "provider"),
-        model=_require_string(cost, "model"),
-        input_tokens=_require_int(cost, "input_tokens"),
-        cached_input_tokens=_require_int(cost, "cached_input_tokens"),
-        reasoning_tokens=_require_int(cost, "reasoning_tokens"),
-        output_tokens=_require_int(cost, "output_tokens"),
-        total_cost_usd=_require_string(cost, "total_cost_usd"),
-        provider_request_id=_optional_string(cost, "provider_request_id"),
-        input_cost_usd=_optional_string(cost, "input_cost_usd"),
-        cached_input_cost_usd=_optional_string(cost, "cached_input_cost_usd"),
-        reasoning_cost_usd=_optional_string(cost, "reasoning_cost_usd"),
-        output_cost_usd=_optional_string(cost, "output_cost_usd"),
-        started_at=_optional_string(cost, "started_at"),
-        ended_at=_optional_string(cost, "ended_at"),
-        metadata_json=(
-            cost.get("metadata_json")
-            if isinstance(cost.get("metadata_json"), dict)
-            else None
-        ),
-    )
-
-
-def _openrouter_response_json(cost: _ProviderCostPayload) -> dict[str, object]:
-    return {
-        "id": cost.provider_request_id,
-        "model": cost.model,
-        "usage": {
-            "cost": cost.total_cost_usd,
-            "prompt_tokens": cost.input_tokens,
-            "completion_tokens": cost.output_tokens,
-            "prompt_tokens_details": {"cached_tokens": cost.cached_input_tokens},
-            "completion_tokens_details": {"reasoning_tokens": cost.reasoning_tokens},
-            "cost_details": {
-                "prompt_cost": cost.input_cost_usd,
-                "cached_prompt_cost": cost.cached_input_cost_usd,
-                "reasoning_cost": cost.reasoning_cost_usd,
-                "completion_cost": cost.output_cost_usd,
-            },
-        },
-    }
-
-
-def _parse_datetime(value: str | None) -> datetime | None:
-    if value is None:
-        return None
-    try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise RuntimeError(
-            f"Expected ISO datetime provider cost field, got {value!r}."
-        ) from exc
-
-
-def _coerce_tool_execution_context(
-    payload: object,
-) -> PiToolExecutionContext:
-    if isinstance(payload, PiToolExecutionContext):
-        return payload
-    if isinstance(payload, PreparedSessionExecution):
-        return payload.as_tool_execution_context()
-    if isinstance(payload, dict):
-        return PiToolExecutionContext(
-            session_id=_require_string(payload, "session_id"),
-            message_id=_require_string(payload, "message_id"),
-            attempt=_require_int(payload, "attempt"),
-            version_id=_require_string(payload, "version_id"),
-            session_sandbox_id=_optional_string(payload, "session_sandbox_id"),
-            organization_id=_optional_string(payload, "organization_id"),
-            created_by_user_id=_optional_string(payload, "created_by_user_id"),
-        )
-    raise RuntimeError("Unexpected PI tool execution context payload.")
-
-
-def _coerce_prepared_execution(
-    payload: object,
-) -> PreparedSessionExecution | None:
-    if isinstance(payload, PreparedSessionExecution):
-        return payload
-    if not isinstance(payload, dict):
-        return None
-    required_keys = {
-        "session_id",
-        "message_id",
-        "attempt",
-        "version_id",
-        "message_parts",
-        "version_runtime_metadata_json",
-    }
-    if not required_keys.issubset(payload):
-        return None
-
-    snapshot_ref = None
-    snapshot_payload = payload.get("snapshot_ref")
-    if snapshot_payload is not None:
-        if not isinstance(snapshot_payload, dict):
-            raise RuntimeError("Expected object field 'snapshot_ref'.")
-        schema_version = snapshot_payload.get("schema_version")
-        snapshot_ref = PiWorkflowSnapshotRef(
-            object_key=_require_string(snapshot_payload, "object_key"),
-            bucket=_optional_string(snapshot_payload, "bucket"),
-            schema_version=schema_version if isinstance(schema_version, int) else 1,
-        )
-
-    managed_custom_tools_payload = payload.get("managed_custom_tools") or []
-    if not isinstance(managed_custom_tools_payload, list):
-        raise RuntimeError("Expected list field 'managed_custom_tools'.")
-    managed_custom_tools: list[PiManagedCustomTool] = []
-    for item in managed_custom_tools_payload:
-        if not isinstance(item, dict):
-            raise RuntimeError("Expected managed_custom_tools entries to be objects.")
-        input_schema_json = item.get("input_schema_json")
-        if not isinstance(input_schema_json, dict):
-            raise RuntimeError(
-                "Expected managed_custom_tools input_schema_json values to be objects."
-            )
-        managed_custom_tools.append(
-            PiManagedCustomTool(
-                name=_require_string(item, "name"),
-                description=_require_string(item, "description"),
-                input_schema_json=input_schema_json,
-                runtime=_require_string(item, "runtime"),
-                handler=_require_string(item, "handler"),
-                retries=(
-                    item.get("retries")
-                    if isinstance(item.get("retries"), int)
-                    else None
-                ),
-                timeout_seconds=(
-                    item.get("timeout_seconds")
-                    if isinstance(item.get("timeout_seconds"), int)
-                    else None
-                ),
-            )
-        )
-
-    managed_skills_payload = payload.get("managed_skills") or []
-    if not isinstance(managed_skills_payload, list):
-        raise RuntimeError("Expected list field 'managed_skills'.")
-    managed_skills: list[PiManagedSkill] = []
-    for item in managed_skills_payload:
-        if not isinstance(item, dict):
-            raise RuntimeError("Expected managed_skills entries to be objects.")
-        managed_skills.append(
-            PiManagedSkill(
-                name=_require_string(item, "name"),
-                description=_require_string(item, "description"),
-                location=_require_string(item, "location"),
-                base_dir=_require_string(item, "base_dir"),
-                content=_require_string_or_empty(item, "content"),
-                disable_model_invocation=(item.get("disable_model_invocation") is True),
-            )
-        )
-
-    message_parts = payload.get("message_parts")
-    if not isinstance(message_parts, list):
-        raise RuntimeError("Expected list field 'message_parts'.")
-    llm_config_json = payload.get("llm_config_json")
-    return PreparedSessionExecution(
-        session_id=_require_string(payload, "session_id"),
-        message_id=_require_string(payload, "message_id"),
-        attempt=_require_int(payload, "attempt"),
-        version_id=_require_string(payload, "version_id"),
-        message_parts=message_parts,
-        version_runtime_metadata_json=payload.get("version_runtime_metadata_json"),
-        session_sandbox_id=_optional_string(payload, "session_sandbox_id"),
-        snapshot_ref=snapshot_ref,
-        llm_config_json=llm_config_json if isinstance(llm_config_json, dict) else None,
-        managed_skills=tuple(managed_skills),
-        managed_custom_tools=tuple(managed_custom_tools),
-        organization_id=_optional_string(payload, "organization_id"),
-        created_by_user_id=_optional_string(payload, "created_by_user_id"),
-    )
-
-
-def _require_string(payload: dict[str, object], key: str) -> str:
-    value = payload.get(key)
-    if isinstance(value, str) and value:
-        return value
-    raise RuntimeError(f"Expected string field {key!r} in PI tool execution context.")
-
-
-def _optional_string(payload: dict[str, object], key: str) -> str | None:
-    value = payload.get(key)
-    if value is None:
-        return None
-    if isinstance(value, str):
-        return value
-    raise RuntimeError(f"Expected optional string field {key!r}.")
-
-
-def _require_int(payload: dict[str, object], key: str) -> int:
-    value = payload.get(key)
-    if isinstance(value, int):
-        return value
-    raise RuntimeError(f"Expected integer field {key!r} in PI tool execution context.")
-
-
-def _optional_int(payload: dict[str, object], key: str) -> int | None:
-    value = payload.get(key)
-    if value is None:
-        return None
-    if isinstance(value, int):
-        return value
-    raise RuntimeError(f"Expected optional integer field {key!r}.")
-
-
-def _require_string_or_empty(payload: dict[str, object], key: str) -> str:
-    value = payload.get(key)
-    if isinstance(value, str):
-        return value
-    raise RuntimeError(f"Expected string field {key!r} in PI tool execution context.")
