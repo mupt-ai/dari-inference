@@ -64,7 +64,7 @@ To validate that an example in `dari-dev-examples/` deploys and runs against the
    docker compose up -d --build postgres temporal db-migrate api session-worker
    ```
 
-   Set any compose-required env first, such as `PI_MONO_PATH` for the session worker's upstream Pi runtime.
+   For the session worker's upstream Pi runtime, set either `PI_MONO_PATH` to a local pi-mono checkout or `GITHUB_PACKAGES_TOKEN` to a GitHub Packages token that can read `@mupt-ai/*` packages.
 
 2. Get the local API URL/port and point the CLI at it:
 

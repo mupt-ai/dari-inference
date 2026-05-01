@@ -103,7 +103,9 @@ services:
       context: ./agent-host
       dockerfile: services/worker/Dockerfile.dev
       additional_contexts:
-        pi_mono: ${PI_MONO_PATH:?PI_MONO_PATH must point to a local pi-mono checkout}
+        pi_mono: ${PI_MONO_PATH:-./agent-host/.empty-pi-mono}
+      secrets:
+        - github_packages_token
     depends_on:
       db-migrate:
         condition: service_completed_successfully
@@ -158,6 +160,10 @@ services:
       # wins and host-side bun installs don't corrupt the container.
       - web-node-modules:/app/node_modules
     restart: unless-stopped
+
+secrets:
+  github_packages_token:
+    environment: GITHUB_PACKAGES_TOKEN
 
 volumes:
   agent-host-postgres-data:
