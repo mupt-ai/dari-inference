@@ -10,7 +10,7 @@ derived from your agent's prepared runtime.
 
 ## Configuration
 
-Declare E2B in `dari.yml`. Omit `provider_api_key_secret` to use Dari-managed E2B, or set it to bring your own E2B key:
+You can omit the entire `sandbox` block to use Dari-managed E2B with the default base image. Add `sandbox.provider: e2b` when you want to bring your own E2B key or customize the sandbox:
 
 ```yaml
 sandbox:
@@ -20,10 +20,10 @@ sandbox:
 
 | Field | Required | Notes |
 | --- | --- | --- |
-| `provider` | yes | Must be `e2b`. |
+| `provider` | yes, when `sandbox` is present | Must be `e2b`. |
 | `provider_api_key_secret` | no | Name of a stored org credential holding your E2B API key. Omit to use Dari-managed E2B. If present, the credential must exist when you publish. Never put the raw key here. |
 
-When `provider_api_key_secret` is present, that credential is resolved at publish and session start. When it is omitted, Dari uses its managed E2B key.
+When `provider_api_key_secret` is present, that credential is resolved at publish and session start. When the field is omitted, or when the whole `sandbox` block is omitted, Dari uses its managed E2B key.
 
 ## Base image
 

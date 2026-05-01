@@ -37,8 +37,8 @@ If you omit built-in entries entirely, the agent gets the default set:
 
 ## Notes
 
-- Built-ins always execute in the session sandbox — `kind` is ignored.
+- Built-ins always execute in the session sandbox. You can omit `kind`; if you include it, it must be `main`.
 - Unknown names fail publish with an error listing the valid set.
-- Duplicate entries collapse; the first occurrence wins.
+- Duplicate entries fail validation.
 - Entries with a `path` are treated as [custom tool](/tools/custom)
   overrides, not built-in selections.

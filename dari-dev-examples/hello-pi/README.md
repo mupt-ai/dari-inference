@@ -1,12 +1,11 @@
 # Hello Pi Example
 
 Minimal managed bundle targeting the `pi` harness. Exercises
-`dari manifest validate` and `dari deploy --dry-run`.
+`dari deploy --dry-run`.
 
 From the repo root:
 
 ```bash
-dari manifest validate hello-pi --json
 dari deploy hello-pi --dry-run
 ```
 
