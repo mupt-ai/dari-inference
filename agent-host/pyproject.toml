@@ -78,4 +78,4 @@ agent_host = "libs/db/src/agent_host"
 "agent_host.observability" = "libs/observability/src/agent_host/observability"
 
 [tool.setuptools.package-data]
-"agent_host.execution.pi" = ["cjs/*.cjs"]
+"agent_host.execution.pi" = ["runtime_assets/*.cjs", "runtime_assets/*.sh"]

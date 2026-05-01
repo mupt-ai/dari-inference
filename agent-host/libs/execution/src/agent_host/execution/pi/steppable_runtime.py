@@ -20,9 +20,11 @@ _IN = _RPC_DIR / "rpc.in"
 _OUT = _RPC_DIR / "rpc.out"
 _ERR = _RPC_DIR / "rpc.err"
 _PID = _RPC_DIR / "rpc.pid"
-_CJS_RESOURCE_DIR = "cjs"
+_STARTER = _RPC_DIR / "start.sh"
+_RUNTIME_ASSET_DIR = "runtime_assets"
 _SERVER_RESOURCE = "steppable_server.cjs"
 _CLIENT_RESOURCE = "steppable_client.cjs"
+_STARTER_RESOURCE = "steppable_start.sh"
 
 
 class PiSandboxRpcRuntime:
@@ -43,11 +45,15 @@ class PiSandboxRpcRuntime:
         await sandbox.make_dir(str(root / _RPC_DIR))
         await sandbox.write_file(
             str(root / _SERVER),
-            _read_cjs_resource(_SERVER_RESOURCE),
+            _read_runtime_asset(_SERVER_RESOURCE),
         )
         await sandbox.write_file(
             str(root / _CLIENT),
-            _read_cjs_resource(_CLIENT_RESOURCE),
+            _read_runtime_asset(_CLIENT_RESOURCE),
+        )
+        await sandbox.write_file(
+            str(root / _STARTER),
+            _read_runtime_asset(_STARTER_RESOURCE),
         )
 
     async def ensure_started(
@@ -71,23 +77,17 @@ class PiSandboxRpcRuntime:
         )
         if pi_sdk_import:
             envs["DARI_PI_SDK_IMPORT"] = pi_sdk_import
-        script = f"""
-set -eu
-mkdir -p {json.dumps(str(root / _RPC_DIR))}
-if [ -f {json.dumps(str(root / _PID))} ]; then
-  kill "$(cat {json.dumps(str(root / _PID))})" 2>/dev/null || true
-fi
-rm -f {json.dumps(str(root / _IN))} {json.dumps(str(root / _OUT))} {json.dumps(str(root / _ERR))} {json.dumps(str(root / _PID))}
-mkfifo {json.dumps(str(root / _IN))}
-: > {json.dumps(str(root / _OUT))}
-: > {json.dumps(str(root / _ERR))}
-nohup sh -c 'while true; do cat "$1"; done | node "$2" >> "$3" 2>> "$4"' sh {json.dumps(str(root / _IN))} {json.dumps(str(root / _SERVER))} {json.dumps(str(root / _OUT))} {json.dumps(str(root / _ERR))} >/dev/null 2>&1 &
-echo $! > {json.dumps(str(root / _PID))}
-sleep 0.2
-kill -0 "$(cat {json.dumps(str(root / _PID))})" 2>/dev/null || (cat {json.dumps(str(root / _ERR))} >&2; exit 1)
-"""
         result = await sandbox.run_command(
-            command=("bash", "-lc", script),
+            command=(
+                "bash",
+                str(root / _STARTER),
+                str(root / _RPC_DIR),
+                str(root / _IN),
+                str(root / _OUT),
+                str(root / _ERR),
+                str(root / _PID),
+                str(root / _SERVER),
+            ),
             envs=envs,
             timeout_seconds=30,
         )
@@ -227,9 +227,9 @@ def _remote_import_path(
     return remote
 
 
-def _read_cjs_resource(filename: str) -> str:
+def _read_runtime_asset(filename: str) -> str:
     return (
         resources.files("agent_host.execution.pi")
-        .joinpath(_CJS_RESOURCE_DIR, filename)
+        .joinpath(_RUNTIME_ASSET_DIR, filename)
         .read_text(encoding="utf-8")
     )
