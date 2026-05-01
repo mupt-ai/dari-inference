@@ -793,6 +793,11 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       }
 
       env {
+        name  = "SESSION_IDLE_TIMEOUT_SECONDS"
+        value = "900"
+      }
+
+      env {
         name  = "SOURCE_SNAPSHOT_BUCKET"
         value = google_storage_bucket.app_data.name
       }
