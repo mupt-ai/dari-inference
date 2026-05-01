@@ -19,10 +19,8 @@ from agent_host.contracts import (
     PiProviderCost,
     PiSteppableAdvanceRequest,
     PiSteppableAdvanceResult,
-    PiToolExecutionContext,
     PiToolExecutionRequest,
     PiWorkflowSnapshotRef,
-    PreparedSessionExecution,
     SessionTurnEvent,
     SessionTurnResult,
 )
@@ -48,9 +46,7 @@ from app.activity_names import (
     SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
 )
 from app.activity_support import (
-    coerce_prepared_execution,
     coerce_provider_cost,
-    coerce_tool_execution_context,
     load_cost_attribution,
     load_session_attribution,
     openrouter_response_json,
@@ -204,42 +200,18 @@ class SessionWorkflowActivities:
     @activity.defn(name=RUN_TOOL_CALL_ACTIVITY_NAME)
     async def run_tool_call(
         self,
-        session_id_or_context: str
-        | PreparedSessionExecution
-        | PiToolExecutionContext
-        | dict[str, object],
-        message_id_or_request: str | PiToolExecutionRequest,
-        request: PiToolExecutionRequest | None = None,
+        session_id: str,
+        message_id: str,
+        request: PiToolExecutionRequest,
     ) -> PiCompletedToolCall:
         """Execute one prepared PI tool call against the session sandbox."""
-        if isinstance(session_id_or_context, str):
-            if not isinstance(message_id_or_request, str) or request is None:
-                raise RuntimeError(
-                    "run_tool_call requires session_id, message_id, and request."
-                )
-            prepared = await self._execution_service.prepare_session_execution(
-                session_id=session_id_or_context,
-                message_id=message_id_or_request,
-            )
-            return await self._pi_tool_sandbox_executor.execute_tool_call(
-                prepared=prepared,
-                request=request,
-            )
-
-        # Compatibility for already-scheduled workflows from the previous
-        # contract, which passed the full PreparedSessionExecution payload.
-        if not isinstance(message_id_or_request, PiToolExecutionRequest):
-            raise RuntimeError("Expected tool execution request payload.")
-        prepared = coerce_prepared_execution(session_id_or_context)
-        if prepared is not None:
-            return await self._pi_tool_sandbox_executor.execute_tool_call(
-                prepared=prepared,
-                request=message_id_or_request,
-            )
-        resolved_tool_context = coerce_tool_execution_context(session_id_or_context)
+        prepared = await self._execution_service.prepare_session_execution(
+            session_id=session_id,
+            message_id=message_id,
+        )
         return await self._pi_tool_sandbox_executor.execute_tool_call(
-            tool_context=resolved_tool_context,
-            request=message_id_or_request,
+            prepared=prepared,
+            request=request,
         )
 
     @activity.defn(name=SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME)
