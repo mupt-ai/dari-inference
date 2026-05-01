@@ -39,7 +39,7 @@ class Settings(BaseSettings):
         validation_alias="TEMPORAL_TASK_QUEUE",
     )
     session_idle_timeout_seconds: int = Field(
-        default=86_400,
+        default=900,
         validation_alias="SESSION_IDLE_TIMEOUT_SECONDS",
     )
     source_snapshot_store_backend: Literal["memory", "filesystem", "gcs"] | None = (
