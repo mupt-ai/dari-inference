@@ -550,7 +550,7 @@ class SessionWorkflow:
             result_type=PiSteppableAdvanceResult,
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
             schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
-            retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+            retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
         )
 
     async def _run_provider_call(

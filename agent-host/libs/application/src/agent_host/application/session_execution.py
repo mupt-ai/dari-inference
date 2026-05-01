@@ -262,6 +262,11 @@ class SessionExecutionService:
                     f"Session {session_id!r} uses unsupported runtime {runtime_state.runtime_kind!r}."
                 )
             else:
+                if (
+                    runtime_state.snapshot_bucket == snapshot_ref.bucket
+                    and runtime_state.snapshot_object_key == snapshot_ref.object_key
+                ):
+                    return
                 runtime_state.snapshot_bucket = snapshot_ref.bucket
                 runtime_state.snapshot_object_key = snapshot_ref.object_key
                 runtime_state.updated_at = datetime.now(tz=UTC)

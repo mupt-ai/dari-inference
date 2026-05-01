@@ -373,6 +373,103 @@ async def test_processing_persists_ordered_session_and_message_events() -> None:
 
 
 @pytest.mark.asyncio
+async def test_start_next_queued_message_returns_existing_running_message_idempotently() -> (
+    None
+):
+    session, engine = await build_session()
+    await seed_session(session)
+    service = MessageService(CostEventService())
+
+    created = await service.send_session_events(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        events=[UserMessageEventRequest(content=[{"type": "text", "text": "hello"}])],
+    )
+    message_id = created[0].message_id
+    assert message_id is not None
+
+    first = await service.start_next_queued_message(session, session_id="sess_123")
+    second = await service.start_next_queued_message(session, session_id="sess_123")
+    events = (
+        await session.scalars(
+            select(SessionEvent)
+            .where(SessionEvent.session_id == "sess_123")
+            .order_by(SessionEvent.sequence_number.asc())
+        )
+    ).all()
+
+    assert first is not None
+    assert second is not None
+    assert first.id == message_id
+    assert second.id == message_id
+    assert [event.event_type for event in events].count("message.status") == 2
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_complete_processed_message_is_idempotent_for_terminal_message() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = MessageService(CostEventService())
+
+    created = await service.send_session_events(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        events=[UserMessageEventRequest(content=[{"type": "text", "text": "hello"}])],
+    )
+    message_id = created[0].message_id
+    assert message_id is not None
+    await service.start_next_queued_message(session, session_id="sess_123")
+
+    result = MessageProcessingResult(
+        status="completed",
+        output={"parts": [{"type": "text", "text": "done"}]},
+        events=(
+            MessageEventSpec(
+                event_type="message.output.delta",
+                data={"type": "text_delta", "text": "done"},
+            ),
+        ),
+    )
+    await service.complete_processed_message(
+        session,
+        session_id="sess_123",
+        message_id=message_id,
+        result=result,
+    )
+    await service.complete_processed_message(
+        session,
+        session_id="sess_123",
+        message_id=message_id,
+        result=result,
+    )
+    events = (
+        await session.scalars(
+            select(SessionEvent)
+            .where(SessionEvent.session_id == "sess_123")
+            .order_by(SessionEvent.sequence_number.asc())
+        )
+    ).all()
+
+    assert [event.event_type for event in events] == [
+        "user.message",
+        "session.status_running",
+        "message.status",
+        "message.status",
+        "message.output.delta",
+        "message.completed",
+        "session.status_idle",
+    ]
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_append_processing_events_persists_non_terminal_events() -> None:
     session, engine = await build_session()
     await seed_session(session)

@@ -12,6 +12,7 @@ from agent_host.contracts import (
     PiSteppableState,
     PiWorkflowSnapshotRef,
     PreparedSessionExecution,
+    SessionTurnEvent,
     SessionTurnResult,
     SessionWorkflowInput,
     SessionWorkflowWakeSignal,
@@ -84,6 +85,7 @@ async def test_session_workflow_advances_steppable_pi_and_completes_message() ->
             assert kwargs["args"] == ["sess_123", "msg_1"]
             return None
         if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+            assert kwargs["retry_policy"].maximum_attempts == 1
             advance_calls.append(args[0])
             return _steppable_completed()
         if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
@@ -129,6 +131,87 @@ async def test_session_workflow_advances_steppable_pi_and_completes_message() ->
     assert len(advance_calls) == 1
     assert completed_results == [
         SessionTurnResult(status="completed", output={"parts": []})
+    ]
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_does_not_duplicate_persisted_progress_events_on_completion() -> (
+    None
+):
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message()
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+    completed_results: list[SessionTurnResult] = []
+    persisted_events: list[SessionTurnEvent] = []
+    turn_event = SessionTurnEvent(
+        event_type="pi.agent_end",
+        data={
+            "messages": [
+                {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "done"}],
+                }
+            ]
+        },
+    )
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return _build_prepared().as_pi_turn_prepared()
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            return None
+        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+            return PiSteppableAdvanceResult(
+                state=PiSteppableState(
+                    session_id="sess_123",
+                    message_id="msg_1",
+                    attempt=2,
+                    snapshot_ref=PiWorkflowSnapshotRef(object_key="snap.json"),
+                ),
+                events=(turn_event,),
+                next_action_json={"type": "wait_for_user"},
+            )
+        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+            persisted_events.extend(kwargs["args"][3])
+            return None
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            completed_results.append(kwargs["args"][2])
+            return message
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            return None
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+        if completed_results:
+            raise TimeoutError
+        return None
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+    ):
+        run_result = await workflow_instance.run(
+            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+        )
+
+    assert run_result == "idle_timeout"
+    assert persisted_events == [turn_event]
+    assert completed_results == [
+        SessionTurnResult(
+            status="completed",
+            output={"parts": [{"type": "text", "text": "done"}]},
+        )
     ]
 
 

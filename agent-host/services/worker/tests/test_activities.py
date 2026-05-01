@@ -848,6 +848,43 @@ async def test_persist_pi_progress_activity_updates_runtime_state(
 
 
 @pytest.mark.asyncio
+async def test_persist_pi_progress_activity_is_idempotent_for_same_snapshot(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    activities = _build_activities(session_factory)
+    snapshot_ref = PiWorkflowSnapshotRef(
+        bucket="workflow-snapshots",
+        object_key="sessions/sess_123/snapshots/1.json",
+    )
+    event = SessionTurnEvent(event_type="message.output.delta", data={"text": "hi"})
+
+    await activities.persist_pi_progress(
+        seeded["session_id"],
+        "msg_1",
+        snapshot_ref,
+        (event,),
+    )
+    await activities.persist_pi_progress(
+        seeded["session_id"],
+        "msg_1",
+        snapshot_ref,
+        (event,),
+    )
+
+    async with session_factory() as session:
+        events = (
+            await session.scalars(
+                select(SessionEvent).where(SessionEvent.message_id == "msg_1")
+            )
+        ).all()
+
+    assert [(event.event_type, event.data) for event in events] == [
+        ("message.output.delta", {"text": "hi"})
+    ]
+
+
+@pytest.mark.asyncio
 async def test_run_tool_call_loads_context_from_session_and_message_id(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
