@@ -947,6 +947,8 @@ def _merge_manifest_extensions(
     manifest: AgentManifest,
 ) -> dict[str, Any]:
     extension_names = [extension.name for extension in manifest.extensions]
+    if not extension_names:
+        return runtime_metadata or {}
     return _set_managed_resource(
         runtime_metadata, key="extensions", value=extension_names
     )

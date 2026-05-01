@@ -625,8 +625,11 @@ class AgentManifest:
             "built_in_tools": [tool.to_dict() for tool in self.built_in_tools],
             "custom_tools": [tool.to_dict() for tool in self.custom_tools],
             "skills": [skill.to_dict() for skill in self.skills],
-            "extensions": [extension.to_dict() for extension in self.extensions],
         }
+        if self.extensions:
+            payload["extensions"] = [
+                extension.to_dict() for extension in self.extensions
+            ]
         if self.sandbox is not None:
             payload["sandbox"] = self.sandbox.to_dict()
         if self.llm is not None:
