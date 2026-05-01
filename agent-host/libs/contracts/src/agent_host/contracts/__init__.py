@@ -49,12 +49,14 @@ from .publishing import (
     PublishAgentVersionResponse,
     PublishInlineAgentVersionRequest,
 )
-from .manifest import (
+from .manifest_constants import (
     DEFAULT_LLM_BASE_URL,
     DEFAULT_LLM_RETRY_POLICY_BACKOFF_COEFFICIENT,
     DEFAULT_LLM_RETRY_POLICY_INITIAL_INTERVAL_SECONDS,
     DEFAULT_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS,
     DEFAULT_LLM_RETRY_POLICY_MAXIMUM_INTERVAL_SECONDS,
+)
+from .manifest import (
     AgentManifest,
     BundleSkill,
     BundleInstructions,
