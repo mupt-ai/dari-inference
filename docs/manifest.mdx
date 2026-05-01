@@ -4,19 +4,19 @@ description: "Every field in `dari.yml`, how tools enter the bundle, and what th
 icon: "file-code"
 ---
 
-An agent project is a directory containing `dari.yml` at the root plus a fixed layout. The `dari` CLI uploads the tree; Agent Host validates it, discovers tools and skills, and normalizes everything into the wire-format manifest used by the API.
+An agent project is a directory containing `dari.yml` at the root plus any files the manifest references. The `dari` CLI uploads the selected bundle files; Dari validates them, discovers tools and skills, and normalizes everything into the manifest stored for the published version.
 
 ```
 repo-root/
   dari.yml
-  prompts/system.md
-  tools/<name>/tool.yml
-  skills/<name>/SKILL.md
-  Dockerfile        # optional; see runtime section below
+  prompts/system.md          # or another path referenced by instructions.system
+  tools/<name>/tool.yml      # optional custom tool directories
+  skills/<name>/SKILL.md     # optional declared skills
+  Dockerfile                 # optional; only used if sandbox.dockerfile references it
 ```
 
 <Note>
-`dari.yml` is the user-facing manifest. The file served to the API contains fully normalized `built_in_tools`, `custom_tools`, and `skills` blocks. This page documents the file you write; see the API reference for the normalized payload.
+`dari.yml` is the user-facing manifest. During publish, Dari converts it into a normalized internal manifest with `built_in_tools`, `custom_tools`, and `skills` blocks. This page documents the file you write.
 </Note>
 
 ## Top-level fields
@@ -24,7 +24,7 @@ repo-root/
 | Field | Required | Purpose |
 | --- | --- | --- |
 | `name` | yes | Human-readable agent name. |
-| `harness` | yes | Harness selection. Only `pi` is supported today. |
+| `harness` | yes | Agent loop runtime. Only `pi` is supported today. |
 | `instructions` | yes | References the system prompt file. |
 | `sandbox` | no | Sandbox provider, image, env/secrets bindings, and resource limits. Omit for managed E2B defaults. |
 | `llm` | yes | Model, optional endpoint, and optional API key reference. |
@@ -61,9 +61,9 @@ sandbox:
 
 | Field | Required | Notes |
 | --- | --- | --- |
-| `provider` | yes | Only `e2b` is accepted today. |
+| `provider` | yes, when `sandbox` is present | Only `e2b` is accepted today. If you omit the entire `sandbox` block, Dari uses managed E2B. |
 | `provider_api_key_secret` | no | Name of a stored org credential holding your E2B API key. Omit to use Dari-managed E2B. If present, the credential must exist when you publish. Never put the raw key here. |
-| `dockerfile` | no | Repo-relative path to a Dockerfile inside the bundle. Defaults to the standard `Dockerfile` at the repo root, but any in-bundle path is accepted (e.g. `docker/Dockerfile.prod`). Must resolve to a real file; `..` and absolute paths are rejected. Omit to run on the default E2B base image (`e2bdev/base:latest`) with your bundle copied to `/bundle`. |
+| `dockerfile` | no | Repo-relative path to a Dockerfile inside the bundle. Must resolve to a real file; `..` and absolute paths are rejected. Omit to run on the default E2B base image (`e2bdev/base:latest`) with your bundle copied to `/bundle`. Dari does not automatically use a root `Dockerfile`; you must reference it with `sandbox.dockerfile`. |
 | `env` | no | Non-secret environment variables. Keys must match `^[A-Z_][A-Z0-9_]*$`; values are strings. Never put secret values here. |
 | `secrets` | no | Names of stored credentials to inject at runtime. Each name must match `^[A-Z_][A-Z0-9_]*$` and resolve to a stored org credential. |
 | `resources` | no | Per-sandbox resource limits. See below. |
@@ -107,11 +107,11 @@ Each entry accepts exactly three fields:
 | --- | --- | --- |
 | `name` | yes | Name the model sees. |
 | `path` | no | Repo-relative path to a tool directory. If set, must start with `tools/`. |
-| `kind` | no | Only `main` is supported. Ignored for built-ins; for custom tools, opts into platform-managed execution. |
+| `kind` | built-ins: no; custom tools with `path`: yes | Only `main` is supported. Built-ins default to `main`; custom tools use `kind: main` to opt into platform-managed execution. |
 
 ### Declared built-in tools
 
-An entry without `path` declares a platform-provided built-in — just its `name`. Built-ins always run inside the session sandbox; `kind` is accepted but ignored.
+An entry without `path` declares a platform-provided built-in. Built-ins always run inside the session sandbox. You can omit `kind`; if you include it, it must be `main`.
 
 ```yaml
 tools:
@@ -126,7 +126,7 @@ Supported built-in names: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`.
 
 - If you omit built-in entries entirely, the agent gets the default set: `read`, `bash`, `edit`, `write`.
 - Unknown names fail publish with an error listing the valid set.
-- Duplicate built-in entries are collapsed; the first occurrence wins.
+- Duplicate built-in entries fail validation.
 
 ### Declared custom tools
 
@@ -155,7 +155,7 @@ Every immediate subdirectory of `tools/` that contains a `tool.yml` is picked up
 | `client` | Executed by the API caller (tool calls return to the client). | Custom tools only. Default when a custom tool is auto-discovered. |
 | `main` | Executed in the session sandbox. | Built-ins (always) and custom tools declared with `kind: main`. |
 
-Built-ins cannot be `client`; custom tools opt into `main` by adding `kind: main` in the root entry.
+Built-ins cannot be `client`; custom tools opt into `main` by adding `kind: main` in the root entry. A root custom-tool entry with `path` must include `kind: main`.
 
 ### `tools/<name>/tool.yml` reference
 
@@ -181,7 +181,7 @@ timeout_seconds: 20
 | `retries` | no | Positive integer. |
 | `timeout_seconds` | no | Positive integer. |
 
-Managed TypeScript tools require the runtime image to provide `node` and `npm`. The default E2B base image already includes both; if you supply a custom `Dockerfile`, make sure it installs them. Agent Host installs its managed TypeScript runner during the prepared-runtime build.
+Managed TypeScript tools require the runtime image to provide `node` and `npm`. The default E2B base image already includes both; if you supply a custom `Dockerfile`, make sure it installs them. Dari installs its managed TypeScript runner during publish.
 
 ### Overriding a tool's name
 
@@ -316,7 +316,6 @@ description: Walk a support ticket through initial triage and tagging.
 <Warning>
 - Putting a raw API key in `dari.yml`. Use a stored-credential reference instead.
 - Using an invented built-in name. Supported names: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`.
-- Omitting `sandbox`. It is required, not optional.
 - Pointing `sandbox.dockerfile` at a path that doesn't exist in the bundle, or one that escapes the bundle root (`..`, absolute paths).
 - Declaring top-level `runtime:`, `env:`, or `secrets:`. All three now live under the `sandbox` block.
 - A `handler` or schema path that escapes its `tools/<name>/` directory.

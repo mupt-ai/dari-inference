@@ -4,30 +4,22 @@ description: "What gets uploaded at publish time and where it lives at runtime."
 icon: "box-archive"
 ---
 
-The **bundle** is your agent project tree — the directory containing
-`dari.yml` at its root, plus everything under it. When you publish, the
-`dari` CLI archives that tree and uploads it. At runtime, the sandbox
-receives it as `/bundle`.
+The **bundle** is the set of files uploaded from your agent project — the directory containing `dari.yml` at its root, plus the tracked or unignored files selected from that tree. When you publish, the `dari` CLI archives those files and uploads them. At runtime, the sandbox receives the bundle as `/bundle`.
 
 ## What gets uploaded
 
-The CLI archives the entire repo root. The manifest validator enforces
-rules on known paths:
+When the deploy root is inside a Git repository, the CLI uses `git ls-files --cached --others --exclude-standard`, so tracked files and unignored untracked files are included, while ignored files are skipped. Outside Git, the CLI walks the directory and skips common local-only paths such as `.git`, `.dari`, `.venv`, `node_modules`, `.pytest_cache`, `__pycache__`, and `.DS_Store`. The manifest validator enforces rules on known paths:
 
 - `dari.yml` at the root
 - `tools/<name>/tool.yml` for each custom tool
 - `skills/<name>/SKILL.md` for each declared skill
 - `prompts/system.md` (or whatever `instructions.system` points at)
-- `Dockerfile` at the root, if `sandbox.dockerfile` is set
+- the Dockerfile path named by `sandbox.dockerfile`, if set
 
-Everything else in the tree is passed through as-is. There is no
-`.dariignore` and no implicit filtering.
+Everything else selected by Git or by the fallback directory walk is passed through as-is. There is no `.dariignore`; use `.gitignore` when publishing from a Git checkout.
 
 <Warning>
-Whatever sits at your repo root ends up in the bundle. That includes
-`.git/`, `node_modules/`, local `.env` files, build artifacts, and
-anything else you haven't cleaned up. Be deliberate about what you
-publish from — secrets in the tree get baked into the sandbox template.
+Anything selected for upload ends up in the bundle. Be deliberate about tracked files and unignored local files; secrets in the tree get baked into the sandbox template.
 </Warning>
 
 ## Where it lives in the sandbox
@@ -40,9 +32,7 @@ This holds for both runtime modes:
 
 - **Default base image** (no `sandbox.dockerfile`) — Dari uses
   `e2bdev/base:latest` and layers the bundle copy on top.
-- **Custom Dockerfile** (`sandbox.dockerfile: Dockerfile`) — your image is
-  built first, then Dari copies the bundle to `/bundle` and sets
-  `WORKDIR /bundle` on top of it.
+- **Custom Dockerfile** (`sandbox.dockerfile: Dockerfile`, or another in-bundle Dockerfile path) — your image is built first, then Dari copies the bundle to `/bundle` and sets `WORKDIR /bundle` on top of it.
 
 ## How the agent sees it
 

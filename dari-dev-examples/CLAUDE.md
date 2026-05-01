@@ -3,8 +3,8 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 Runnable example bundles for [Dari](https://dari.dev). Each subdirectory is a
-minimal, self-contained agent project you can validate, dry-run, and publish
-with the public `dari` CLI. End-user docs: https://docs.dari.dev.
+minimal, self-contained agent project you can dry-run and publish with the
+public `dari` CLI. End-user docs: https://docs.dari.dev.
 
 **This directory is public.** It is force-pushed to
 `mupt-ai/dari-dev-examples` via a subtree split on every push to `main`. Keep
@@ -34,12 +34,11 @@ values today: `pi`.
 From this directory:
 
 ```bash
-dari manifest validate <example> --json
 dari deploy <example> --dry-run      # packages + renders publish request; no upload
 dari deploy <example>                # real publish (requires dari auth login)
 ```
 
-Always run at least `manifest validate` + `--dry-run` after editing any
+Always run at least `dari deploy <example> --dry-run` after editing any
 `dari.yml`, `tool.yml`, prompt file, or tool handler. These examples are what
 new users copy from, so a broken bundle here means broken onboarding.
 

@@ -2,7 +2,7 @@
 
 Runnable example bundles for [Dari](https://dari.dev) — a control plane for
 durable agent APIs. Each example is a minimal, self-contained project you can
-validate, dry-run, and publish with the `dari` CLI.
+dry-run and publish with the `dari` CLI.
 
 Full docs: https://docs.dari.dev
 
@@ -43,10 +43,7 @@ dari credentials list
 From the repo root:
 
 ```bash
-# 1. Validate the manifest
-dari manifest validate hello-pi --json
-
-# 2. Package + render a publish request without uploading
+# Package + render a publish request without uploading
 dari deploy hello-pi --dry-run
 ```
 
