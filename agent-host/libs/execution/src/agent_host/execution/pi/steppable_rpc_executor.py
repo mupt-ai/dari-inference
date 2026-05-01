@@ -28,15 +28,11 @@ class PiSteppableRpcExecutor:
         runtime_environment_resolver: SessionRuntimeEnvironmentResolver,
         snapshot_store: ObjectStorePiWorkflowSnapshotStore,
         timeout_seconds: int = 1800,
-        pi_sdk_import: str | None = None,
     ) -> None:
         self._session_sandbox_manager = session_sandbox_manager
         self._runtime_environment_resolver = runtime_environment_resolver
         self._snapshot_store = snapshot_store
-        self._runtime = PiSandboxRpcRuntime(
-            timeout_seconds=timeout_seconds,
-            pi_sdk_import=pi_sdk_import,
-        )
+        self._runtime = PiSandboxRpcRuntime(timeout_seconds=timeout_seconds)
 
     async def advance(
         self,

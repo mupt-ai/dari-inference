@@ -1,18 +1,14 @@
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
+const fs = require('node:fs');
+
+const BAKED_PI_SDK_IMPORT = '/opt/dari-pi-sdk/node_modules/@mupt-ai/pi-coding-agent';
 
 async function importPi() {
-  const spec = process.env.DARI_PI_SDK_IMPORT || '@mupt-ai/pi-coding-agent';
-  if (spec.startsWith('/') || spec.startsWith('.')) {
-    const resolved = path.resolve(spec);
-    const fs = require('node:fs');
-    const modulePath = fs.existsSync(path.join(resolved, 'dist', 'index.js')) ? path.join(resolved, 'dist', 'index.js') : resolved;
-    return await import(pathToFileURL(modulePath).href);
-  }
-  try { return await import(spec); } catch (first) {
-    if (spec === '@mupt-ai/pi-coding-agent') return await import('@mariozechner/pi-coding-agent');
-    throw first;
-  }
+  const modulePath = fs.existsSync(path.join(BAKED_PI_SDK_IMPORT, 'dist', 'index.js'))
+    ? path.join(BAKED_PI_SDK_IMPORT, 'dist', 'index.js')
+    : BAKED_PI_SDK_IMPORT;
+  return await import(pathToFileURL(modulePath).href);
 }
 
 function tool(name, description, parameters) {
@@ -38,17 +34,45 @@ function buildTools(config) {
   return defs;
 }
 
+function promptText(input) {
+  const content = input?.message?.content;
+  if (!Array.isArray(content)) return '';
+  return content.filter((part) => part?.type === 'text' && typeof part.text === 'string').map((part) => part.text).join('\n');
+}
+
+async function applyBeforeAgentStart(session, input) {
+  if (input?.type !== 'user_message') return;
+  const runner = session.extensionRunner;
+  if (!runner?.hasHandlers?.('before_agent_start')) return;
+  const result = await runner.emitBeforeAgentStart(
+    promptText(input),
+    undefined,
+    session.agent.state.systemPrompt || '',
+    {}
+  );
+  if (result?.systemPrompt) session.agent.state.systemPrompt = result.systemPrompt;
+}
+
 async function main() {
   const pi = await importPi();
   const config = JSON.parse(process.env.DARI_STEPPABLE_CONFIG_JSON || '{}');
   const cwd = process.env.DARI_SANDBOX_WORKSPACE_ROOT || '/workspace';
   const modelId = config.llmConfig?.model || 'gpt-5.4';
   const model = pi.getModel ? (pi.getModel('openai', modelId) || pi.getModel('openrouter', modelId)) : undefined;
+  const settingsManager = pi.SettingsManager.inMemory();
+  const extensionPaths = [
+    path.join(cwd, '.pi', 'extensions'),
+    path.join(cwd, '.dari', 'agent-resources', 'source-bundle', '.pi', 'extensions'),
+    path.join('/bundle', '.pi', 'extensions'),
+  ].filter((candidate) => fs.existsSync(candidate));
+  if (extensionPaths.length && typeof settingsManager.setProjectExtensionPaths === 'function') {
+    settingsManager.setProjectExtensionPaths(extensionPaths);
+  }
   const result = await pi.createSteppableSession({
     cwd,
     agentDir: path.join(cwd, '.pi', 'agent'),
     sessionManager: pi.SessionManager.inMemory(cwd),
-    settingsManager: pi.SettingsManager.inMemory(),
+    settingsManager,
     model: model || { provider: 'openai', id: modelId, api: 'openai-responses', input: ['text'] },
     tools: [...(config.builtinTools || ['read','bash','edit','write']), ...(config.managedCustomTools || []).map(t => t.name)],
     customTools: buildTools(config),
@@ -56,6 +80,14 @@ async function main() {
   const session = result.session;
   session.agent.state.systemPrompt = [config.systemPrompt, config.agentsMd].filter(Boolean).join('\n\n');
   session.agent.state.tools = session.agent.state.tools.map((t) => ({ ...t, execution: 'external' }));
+  if (typeof session.bindExtensions === 'function') {
+    await session.bindExtensions({});
+  }
+  const originalAdvance = session.advance.bind(session);
+  session.advance = async (input) => {
+    await applyBeforeAgentStart(session, input);
+    return originalAdvance(input);
+  };
   await pi.runSteppableRpcMode(result);
 }
 main().catch((error) => { console.error(error?.stack || String(error)); process.exit(1); });

@@ -111,7 +111,6 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
         runtime_environment_resolver=runtime_environment_resolver,
         snapshot_store=pi_snapshot_store,
         timeout_seconds=settings.pi_runner_timeout_seconds,
-        pi_sdk_import=settings.pi_sdk_import,
     )
     pi_provider_executor = PiAiProviderExecutor(
         runner_path=settings.pi_provider_runner_path,

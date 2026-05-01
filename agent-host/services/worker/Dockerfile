@@ -9,7 +9,6 @@ ENV GIT_SHA=$GIT_SHA \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app/services/worker \
-    PI_SDK_IMPORT=/opt/dari-pi-sdk/node_modules/@mupt-ai/pi-coding-agent \
     DARI_PI_AI_IMPORT=/opt/dari-pi-sdk/node_modules/@mariozechner/pi-ai
 
 WORKDIR /app
