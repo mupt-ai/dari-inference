@@ -100,7 +100,7 @@ def build_archive_bytes(
     sandbox: dict[str, str] | None = None,
     env: dict[str, str] | None = None,
     secrets: list[str] | None = None,
-    llm: dict[str, str] | None = None,
+    llm: dict[str, Any] | None = None,
     suffix: bytes = b"",
 ) -> bytes:
     """Create a small deterministic managed-bundle tar.gz source snapshot."""
@@ -130,6 +130,8 @@ def build_archive_bytes(
         manifest["llm"]["base_url"] = llm_config["base_url"]
     if "api_key_secret" in llm_config:
         manifest["llm"]["api_key_secret"] = llm_config["api_key_secret"]
+    if "retry_policy" in llm_config:
+        manifest["llm"]["retry_policy"] = llm_config["retry_policy"]
     manifest["tools"] = [
         {"name": "repo_search", "path": "tools/repo_search", "kind": "main"}
     ]
@@ -188,7 +190,15 @@ def build_manifest_payload(**overrides: Any) -> dict[str, object]:
         "name": "support-agent",
         "harness": "pi",
         "instructions": {"system": "prompts/system.md"},
-        "llm": {"model": "openai/gpt-5.5"},
+        "llm": {
+            "model": "openai/gpt-5.5",
+            "retry_policy": {
+                "maximum_attempts": 3,
+                "initial_interval_seconds": 1,
+                "backoff_coefficient": 2.0,
+                "maximum_interval_seconds": 30,
+            },
+        },
         "built_in_tools": [],
         "custom_tools": [
             {

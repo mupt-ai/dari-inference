@@ -18,6 +18,7 @@ from agent_host.contracts import (
     BuiltInTool,
     CustomTool,
     ManifestLlm,
+    ManifestLlmRetryPolicy,
     ManifestSandbox,
     ManifestSandboxResources,
 )
@@ -47,7 +48,7 @@ SANDBOX_FIELDS = {
     "resources",
 }
 SANDBOX_RESOURCES_FIELDS = {"cpu", "memory_mb"}
-LLM_FIELDS = {"model", "base_url", "api_key_secret"}
+LLM_FIELDS = {"model", "base_url", "api_key_secret", "retry_policy"}
 ROOT_TOOL_FIELDS = {"name", "path", "kind"}
 ROOT_SKILL_FIELDS = {"name", "path"}
 TOOL_FIELDS = {
@@ -325,14 +326,20 @@ def _parse_llm(value: Any, issues: list[str]) -> ManifestLlm | None:
         "llm.api_key_secret",
         issues,
     )
+    retry_policy = None
+    try:
+        retry_policy = ManifestLlmRetryPolicy.from_object(value.get("retry_policy"))
+    except ValueError as exc:
+        issues.append(str(exc).removeprefix("Manifest "))
     if base_url and not api_key_secret:
         issues.append("llm.api_key_secret: required when llm.base_url is set")
-    if not model or (base_url and not api_key_secret):
+    if not model or (base_url and not api_key_secret) or retry_policy is None:
         return None
     return ManifestLlm(
         model=model,
         base_url=base_url,
         api_key_secret=api_key_secret,
+        retry_policy=retry_policy,
     )
 
 

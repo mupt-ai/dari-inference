@@ -7,6 +7,7 @@ import time
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
+from temporalio.exceptions import ApplicationError
 
 from agent_host.application import SessionExecutionService
 from agent_host.contracts import (
@@ -154,10 +155,15 @@ class SessionWorkflowActivities:
         del message_id
         if self._pi_provider_executor is None:
             raise RuntimeError("PI provider executor is not configured.")
-        return await self._pi_provider_executor.run_provider_call(
-            request,
-            session_id=session_id,
-        )
+        try:
+            return await self._pi_provider_executor.run_provider_call(
+                request,
+                session_id=session_id,
+            )
+        except RuntimeError as exc:
+            if _is_non_retryable_provider_error(str(exc)):
+                raise ApplicationError(str(exc), non_retryable=True) from exc
+            raise
 
     @activity.defn(name=PERSIST_PI_PROGRESS_ACTIVITY_NAME)
     async def persist_pi_progress(
@@ -269,3 +275,35 @@ class SessionWorkflowActivities:
             },
         )
         return response
+
+
+def _is_non_retryable_provider_error(message: str) -> bool:
+    """Best-effort classification for permanent provider-call failures."""
+    normalized = message.lower()
+    non_retryable_markers = (
+        " 400 ",
+        "status 400",
+        "status: 400",
+        "http 400",
+        " 401 ",
+        "status 401",
+        "status: 401",
+        "http 401",
+        " 403 ",
+        "status 403",
+        "status: 403",
+        "http 403",
+        " 404 ",
+        "status 404",
+        "status: 404",
+        "http 404",
+        "api key",
+        "unauthorized",
+        "forbidden",
+        "permission denied",
+        "invalid request",
+        "context length",
+        "maximum context",
+        "model not found",
+    )
+    return any(marker in normalized for marker in non_retryable_markers)

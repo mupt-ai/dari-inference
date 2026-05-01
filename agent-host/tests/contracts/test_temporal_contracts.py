@@ -25,6 +25,12 @@ def test_pi_turn_prepared_turn_prunes_host_only_runtime_metadata() -> None:
             "model": "openai/gpt-5.5",
             "base_url": "https://openrouter.ai/api/v1",
             "api_key_secret": "OPENROUTER_API_KEY",
+            "retry_policy": {
+                "maximum_attempts": 5,
+                "initial_interval_seconds": 2,
+                "backoff_coefficient": 1.5,
+                "maximum_interval_seconds": 20,
+            },
         },
         version_runtime_metadata_json={
             "agent_host": {
@@ -46,6 +52,12 @@ def test_pi_turn_prepared_turn_prunes_host_only_runtime_metadata() -> None:
     assert pi_turn_prepared.llm_config_json == {
         "model": "openai/gpt-5.5",
         "base_url": "https://openrouter.ai/api/v1",
+    }
+    assert pi_turn_prepared.llm_retry_policy_json == {
+        "maximum_attempts": 5,
+        "initial_interval_seconds": 2,
+        "backoff_coefficient": 1.5,
+        "maximum_interval_seconds": 20,
     }
     assert pi_turn_prepared.version_runtime_metadata_json == {
         "agent_host": {

@@ -59,6 +59,7 @@ class PiTurnPrepared:
     version_runtime_metadata_json: dict | None
     snapshot_ref: PiWorkflowSnapshotRef | None = None
     llm_config_json: dict | None = None
+    llm_retry_policy_json: dict | None = None
     managed_skills: tuple[PiManagedSkill, ...] = ()
     managed_custom_tools: tuple[PiManagedCustomTool, ...] = ()
 
@@ -127,6 +128,7 @@ class PreparedSessionExecution:
             ),
             snapshot_ref=self.snapshot_ref,
             llm_config_json=_pi_turn_llm_config(self.llm_config_json),
+            llm_retry_policy_json=_pi_turn_llm_retry_policy(self.llm_config_json),
             managed_skills=self.managed_skills,
             managed_custom_tools=self.managed_custom_tools,
         )
@@ -155,6 +157,16 @@ def _pi_turn_llm_config(llm_config: dict | None) -> dict | None:
     if not isinstance(llm_config, dict):
         return None
     return {key: llm_config[key] for key in ("model", "base_url") if key in llm_config}
+
+
+def _pi_turn_llm_retry_policy(llm_config: dict | None) -> dict | None:
+    """Return host-only LLM retry settings for Temporal provider activities."""
+    if not isinstance(llm_config, dict):
+        return None
+    retry_policy = llm_config.get("retry_policy")
+    if not isinstance(retry_policy, dict):
+        return None
+    return dict(retry_policy)
 
 
 def _pi_turn_runtime_metadata(runtime_metadata: dict | None) -> dict | None:

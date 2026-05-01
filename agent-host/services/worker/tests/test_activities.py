@@ -392,6 +392,12 @@ async def test_prepare_session_execution_includes_snapshot_ref(
         "model": "openai/gpt-5.5",
         "base_url": "https://openrouter.ai/api/v1",
     }
+    assert prepared.llm_retry_policy_json == {
+        "maximum_attempts": 3,
+        "initial_interval_seconds": 1,
+        "backoff_coefficient": 2.0,
+        "maximum_interval_seconds": 30,
+    }
     assert prepared.managed_skills == ()
 
 
@@ -429,6 +435,12 @@ async def test_prepare_session_execution_includes_llm_config_json(
     assert prepared.llm_config_json == {
         "model": "gpt-4.1-mini",
         "base_url": "https://openai-compatible.example/v1",
+    }
+    assert prepared.llm_retry_policy_json == {
+        "maximum_attempts": 3,
+        "initial_interval_seconds": 1,
+        "backoff_coefficient": 2.0,
+        "maximum_interval_seconds": 30,
     }
 
 

@@ -91,6 +91,27 @@ llm:
 
 `model` is required. If `base_url` is omitted, Dari uses OpenRouter (`https://openrouter.ai/api/v1`). If `api_key_secret` is omitted, Dari uses a managed OpenRouter key. Provide `api_key_secret` to bring your own key, and always provide it when you set a custom `base_url`. `api_key_secret` is a stored-credential reference — never a raw key.
 
+Dari retries transient LLM provider calls by default using Temporal. You can omit `retry_policy` for the default policy, set only the fields you want to override, or set `maximum_attempts: 1` to disable retries.
+
+```yaml
+llm:
+  model: openai/gpt-5.5
+  retry_policy:
+    maximum_attempts: 3
+    initial_interval_seconds: 1
+    backoff_coefficient: 2.0
+    maximum_interval_seconds: 30
+```
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `maximum_attempts` | no | Total attempts including the first call. Integer from 1 to 10. Defaults to 3. Use 1 to disable retries. |
+| `initial_interval_seconds` | no | Delay before the first retry. Integer from 1 to 300. Defaults to 1. |
+| `backoff_coefficient` | no | Temporal backoff multiplier. Number from 1.0 to 10.0. Defaults to 2.0; use 1.0 for fixed-delay retries. |
+| `maximum_interval_seconds` | no | Maximum delay between retries. Integer from 1 to 300 and must be greater than or equal to `initial_interval_seconds`. Defaults to 30. |
+
+`retry_policy` applies to LLM calls for both managed OpenRouter credentials and bring-your-own-key configurations. Tool execution and Pi step advancement do not use this policy.
+
 ## Tools
 
 There are exactly three ways a tool ends up in the bundle:
