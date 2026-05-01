@@ -281,6 +281,7 @@ class PiProviderCost:
     reasoning_cost_usd: str | None = None
     output_cost_usd: str | None = None
     metadata_json: dict | None = None
+    managed: bool = True
 
 
 @dataclass(frozen=True, slots=True)

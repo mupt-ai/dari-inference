@@ -114,8 +114,8 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
     )
     pi_provider_executor = PiAiProviderExecutor(
         runner_path=settings.pi_provider_runner_path,
-        openrouter_api_key=settings.dari_managed_openrouter_api_key,
         timeout_seconds=settings.pi_runner_timeout_seconds,
+        runtime_environment_resolver=runtime_environment_resolver,
         object_store_bucket=settings.source_snapshot_bucket,
         object_store_filesystem_root=settings.source_snapshot_filesystem_root,
         pi_ai_import=settings.pi_ai_import,

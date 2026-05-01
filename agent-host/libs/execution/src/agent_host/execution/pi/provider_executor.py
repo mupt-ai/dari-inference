@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_host.contracts import PiProviderCallRequest, PiProviderCallResult
+from ..runtime.environment import SessionRuntimeEnvironmentResolver
 
 
 class PiAiProviderExecutor:
@@ -19,15 +20,15 @@ class PiAiProviderExecutor:
         self,
         *,
         runner_path: str,
-        openrouter_api_key: str | None,
         timeout_seconds: int,
+        runtime_environment_resolver: SessionRuntimeEnvironmentResolver | None = None,
         object_store_bucket: str | None = None,
         object_store_filesystem_root: str | None = None,
         pi_ai_import: str | None = None,
     ) -> None:
         self._runner_path = runner_path
-        self._openrouter_api_key = openrouter_api_key
         self._timeout_seconds = timeout_seconds
+        self._runtime_environment_resolver = runtime_environment_resolver
         self._object_store_bucket = object_store_bucket
         self._object_store_filesystem_root = object_store_filesystem_root
         self._pi_ai_import = pi_ai_import
@@ -35,11 +36,25 @@ class PiAiProviderExecutor:
     async def run_provider_call(
         self,
         request: PiProviderCallRequest,
+        *,
+        session_id: str,
     ) -> PiProviderCallResult:
+        llm_credential = None
+        if self._runtime_environment_resolver is not None:
+            llm_credential = (
+                await self._runtime_environment_resolver.resolve_llm_credential(
+                    session_id
+                )
+            )
         payload = {
             "request": asdict(request),
             "settings": {
-                "openrouter_api_key": self._openrouter_api_key,
+                "openrouter_api_key": (
+                    None if llm_credential is None else llm_credential.value
+                ),
+                "openrouter_api_key_managed": (
+                    llm_credential is None or llm_credential.managed
+                ),
                 "timeout_seconds": self._timeout_seconds,
                 "object_store_bucket": self._object_store_bucket,
                 "object_store_filesystem_root": self._object_store_filesystem_root,

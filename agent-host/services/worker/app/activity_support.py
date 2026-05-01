@@ -30,6 +30,7 @@ class ProviderCostPayload:
     started_at: str | None = None
     ended_at: str | None = None
     metadata_json: dict | None = None
+    managed: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +96,7 @@ def coerce_provider_cost(
             started_at=cost.started_at,
             ended_at=cost.ended_at,
             metadata_json=cost.metadata_json,
+            managed=cost.managed,
         )
     if not isinstance(cost, dict):
         raise RuntimeError("Expected provider cost payload.")
@@ -118,6 +120,7 @@ def coerce_provider_cost(
             if isinstance(cost.get("metadata_json"), dict)
             else None
         ),
+        managed=_optional_bool(cost, "managed", default=True),
     )
 
 
@@ -173,3 +176,17 @@ def require_int(payload: dict[str, object], key: str) -> int:
     if isinstance(value, int):
         return value
     raise RuntimeError(f"Expected integer field {key!r} in PI tool execution context.")
+
+
+def _optional_bool(
+    payload: dict[str, object],
+    key: str,
+    *,
+    default: bool,
+) -> bool:
+    value = payload.get(key)
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    raise RuntimeError(f"Expected optional boolean field {key!r}.")

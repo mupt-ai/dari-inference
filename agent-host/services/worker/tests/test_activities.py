@@ -1006,6 +1006,34 @@ async def test_record_provider_cost_delegates_to_cost_tracker(
 
 
 @pytest.mark.asyncio
+async def test_record_provider_cost_preserves_byok_cost_provenance(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    fake_cost_tracker = FakeCostTracker()
+    activities = _build_activities(session_factory, cost_tracker=fake_cost_tracker)
+
+    await activities.record_provider_cost(
+        str(seeded["session_id"]),
+        "msg_1",
+        {
+            "provider": "openrouter",
+            "model": "anthropic/claude-sonnet-4.6",
+            "input_tokens": 10,
+            "cached_input_tokens": 2,
+            "reasoning_tokens": 1,
+            "output_tokens": 3,
+            "total_cost_usd": "0.33",
+            "started_at": "2026-04-29T00:00:00.000Z",
+            "ended_at": "2026-04-29T00:00:01.000Z",
+            "managed": False,
+        },
+    )
+
+    assert fake_cost_tracker.openrouter_calls[0]["managed"] is False
+
+
+@pytest.mark.asyncio
 async def test_record_provider_cost_rejects_invalid_timestamps(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:

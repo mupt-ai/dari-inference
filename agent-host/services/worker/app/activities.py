@@ -151,10 +151,13 @@ class SessionWorkflowActivities:
         request: PiProviderCallRequest,
     ) -> PiProviderCallResult:
         """Execute a PI provider call through the Node pi-ai SDK."""
-        del session_id, message_id
+        del message_id
         if self._pi_provider_executor is None:
             raise RuntimeError("PI provider executor is not configured.")
-        return await self._pi_provider_executor.run_provider_call(request)
+        return await self._pi_provider_executor.run_provider_call(
+            request,
+            session_id=session_id,
+        )
 
     @activity.defn(name=PERSIST_PI_PROGRESS_ACTIVITY_NAME)
     async def persist_pi_progress(
@@ -192,7 +195,7 @@ class SessionWorkflowActivities:
             attribution=attribution,
             response_json=openrouter_response_json(cost_payload),
             model_id=cost_payload.model,
-            managed=True,
+            managed=cost_payload.managed,
             started_at=parse_datetime(cost_payload.started_at),
             ended_at=parse_datetime(cost_payload.ended_at),
         )
