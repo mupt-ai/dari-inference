@@ -6,7 +6,8 @@ import logging
 from datetime import datetime
 from typing import Any, Protocol
 
-from ..e2b import E2BPricing, compute_e2b_sandbox_cost
+from ..sandboxes.e2b.constants import E2BPricing
+from ..sandboxes.e2b.costs import compute_e2b_sandbox_cost
 from ..llm.openrouter import extract_openrouter_cost
 from .events import (
     CostAttribution,

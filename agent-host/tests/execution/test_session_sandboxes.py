@@ -44,16 +44,16 @@ from agent_host.execution import (
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
 )
-import agent_host.execution.e2b.session_backend as e2b_session_backend_module
-from agent_host.execution.e2b.session_backend import (
+import agent_host.execution.sandboxes.e2b.session_backend as e2b_session_backend_module
+from agent_host.execution.sandboxes.e2b.session_backend import (
     E2BSessionSandboxBackend,
     _resolve_e2b_launch_ref,
 )
-from agent_host.execution.sandboxes.sessions import (
+from agent_host.execution.sandboxes import (
     PreparedRuntimeDescriptor,
     SessionSandboxProvisionRequest,
-    _build_gcsfuse_mount_script,
 )
+from agent_host.execution.sandboxes.sessions import _build_gcsfuse_mount_script
 
 
 class FakeOrganizationCredentialResolver:

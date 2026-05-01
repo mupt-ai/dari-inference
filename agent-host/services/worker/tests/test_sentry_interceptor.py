@@ -11,7 +11,7 @@ from agent_host.application.errors import (
     OrganizationCredentialNotFoundError,
     SessionNotFoundError,
 )
-from app.sentry_interceptor import (
+from app.observability.temporal_interceptors import (
     SentryActivityInterceptor,
     UserErrorTranslationInterceptor,
     _should_report,
@@ -97,12 +97,15 @@ async def test_sentry_does_not_capture_non_retryable_application_error() -> None
     activity_info.attempt = 1
 
     with (
-        patch("app.sentry_interceptor.activity.info", return_value=activity_info),
         patch(
-            "app.sentry_interceptor.sentry_sdk.start_transaction"
+            "app.observability.temporal_interceptors.activity.info",
+            return_value=activity_info,
+        ),
+        patch(
+            "app.observability.temporal_interceptors.sentry_sdk.start_transaction"
         ) as start_transaction,
         patch(
-            "app.sentry_interceptor.sentry_sdk.capture_exception"
+            "app.observability.temporal_interceptors.sentry_sdk.capture_exception"
         ) as capture_exception,
     ):
         start_transaction.return_value.__enter__.return_value = MagicMock()

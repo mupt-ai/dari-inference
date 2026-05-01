@@ -37,7 +37,7 @@ from agent_host.execution import (
     SessionSandboxManager,
     SessionRuntimeEnvironmentResolver,
 )
-from app.activities import SessionWorkflowActivities
+from app.activities.session import SessionWorkflowActivities
 from app.settings import Settings
 
 

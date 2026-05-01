@@ -336,6 +336,67 @@ def test_load_bundle_from_directory_rejects_invalid_skill_name(
         load_bundle_from_directory(tmp_path)
 
 
+def test_load_bundle_from_directory_normalizes_declared_extensions(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["extensions"] = [{"name": "guardrails", "path": "extensions/guardrails"}]
+    _write_bundle(tmp_path, manifest=manifest)
+    (tmp_path / "extensions" / "guardrails").mkdir(parents=True)
+    (tmp_path / "extensions" / "guardrails" / "index.ts").write_text(
+        "export default function () {}\n", encoding="utf-8"
+    )
+
+    loaded = load_bundle_from_directory(tmp_path)
+
+    assert [extension.to_dict() for extension in loaded.extensions] == [
+        {"name": "guardrails", "source_path": "extensions/guardrails"}
+    ]
+
+
+def test_load_bundle_from_directory_rejects_undeclared_extensions_dir(
+    tmp_path: Path,
+) -> None:
+    _write_bundle(tmp_path)
+    (tmp_path / "extensions" / "guardrails").mkdir(parents=True)
+    (tmp_path / "extensions" / "guardrails" / "index.ts").write_text(
+        "export default function () {}\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ManifestValidationError, match="no extensions are declared"):
+        load_bundle_from_directory(tmp_path)
+
+
+def test_load_bundle_from_directory_rejects_undeclared_extension_folder(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["extensions"] = [{"name": "guardrails", "path": "extensions/guardrails"}]
+    _write_bundle(tmp_path, manifest=manifest)
+    for name in ("guardrails", "experimental"):
+        (tmp_path / "extensions" / name).mkdir(parents=True)
+        (tmp_path / "extensions" / name / "index.ts").write_text(
+            "export default function () {}\n", encoding="utf-8"
+        )
+
+    with pytest.raises(
+        ManifestValidationError, match="extension folder is not declared"
+    ):
+        load_bundle_from_directory(tmp_path)
+
+
+def test_load_bundle_from_directory_requires_pi_discoverable_extension(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["extensions"] = [{"name": "guardrails", "path": "extensions/guardrails"}]
+    _write_bundle(tmp_path, manifest=manifest)
+    (tmp_path / "extensions" / "guardrails").mkdir(parents=True)
+
+    with pytest.raises(ManifestValidationError, match="must contain index.ts"):
+        load_bundle_from_directory(tmp_path)
+
+
 def test_load_bundle_from_directory_rejects_overlong_skill_description(
     tmp_path: Path,
 ) -> None:

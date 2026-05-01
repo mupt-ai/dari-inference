@@ -46,7 +46,7 @@ from app.activity_names import (
     RUN_TOOL_CALL_ACTIVITY_NAME,
     SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
 )
-from app.activity_support import (
+from app.activities.support import (
     coerce_provider_cost,
     load_cost_attribution,
     load_session_attribution,

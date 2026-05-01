@@ -57,7 +57,7 @@ from agent_host.execution import (
     InMemoryObjectStore,
     SessionSandboxAcquireResult,
 )
-from app.activities import SessionWorkflowActivities
+from app.activities.session import SessionWorkflowActivities
 
 
 class FakeCostTracker:
@@ -1105,7 +1105,7 @@ async def test_load_session_attribution_returns_user_and_org(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """The attribution helper reads created_by_user_id and organization_id."""
-    from app.activity_support import load_session_attribution
+    from app.activities.support import load_session_attribution
 
     await _seed_session_context(
         session_factory,
@@ -1123,7 +1123,7 @@ async def test_load_session_attribution_returns_user_and_org(
 async def test_load_session_attribution_missing_session_returns_none(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    from app.activity_support import load_session_attribution
+    from app.activities.support import load_session_attribution
 
     async with session_factory() as session:
         attribution = await load_session_attribution(session, "sess_missing")

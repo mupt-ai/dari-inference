@@ -30,6 +30,7 @@ repo-root/
 | `llm` | yes | Model, optional endpoint, and optional API key reference. |
 | `tools` | no | Declares built-in tools and overrides for custom tools. |
 | `skills` | no | Declares skills bundled with the agent. |
+| `extensions` | no | Declares Pi extension folders bundled with the agent. |
 
 Unknown top-level keys are rejected.
 
@@ -263,6 +264,45 @@ description: Walk a support ticket through initial triage and tagging.
 - The declared `name`, the frontmatter `name`, and the directory name must all agree.
 - `description` is required and is capped at 1024 characters.
 
+## Extensions
+
+Extensions are Pi extension folders bundled with the agent and loaded inside the session sandbox. Extensions are **declaration-only**: if an `extensions/` directory exists, every immediate child folder must be listed in `dari.yml`.
+
+### Root `extensions:` entry shape
+
+```yaml
+extensions:
+  - name: guardrails
+    path: extensions/guardrails
+```
+
+Each entry accepts exactly two fields:
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `name` | yes | Must match the extension directory name. |
+| `path` | yes | Repo-relative path. Must be exactly `extensions/<name>`. |
+
+### Extension folder reference
+
+Each extension path must point to a folder that Pi can discover. Supported folder shapes are:
+
+```text
+extensions/guardrails/index.ts
+extensions/guardrails/index.js
+extensions/guardrails/package.json   # with a non-empty pi.extensions array
+```
+
+Dari copies declared extension folders into a sandbox-managed resource directory and points Pi at that directory. Users should not create or manage `.pi/extensions` in a Dari agent bundle.
+
+### Validation rules
+
+- `extensions/` may not exist unless `dari.yml` has an `extensions:` list.
+- Every immediate child folder under `extensions/` must be declared.
+- Each extension `name` and `path` must be unique.
+- `path` must be exactly `extensions/<name>`; nested extension paths are not supported.
+- The folder must contain `index.ts`, `index.js`, or `package.json` with a non-empty `pi.extensions` array.
+
 ## Credential references
 
 <Warning>
@@ -273,7 +313,7 @@ All secret and env names must match `^[A-Z_][A-Z0-9_]*$`. Any explicit credentia
 
 ## End-to-end example
 
-A project declaring a few built-ins, one custom tool with a root override (`repo_search`), one skill, and standard secrets/env.
+A project declaring a few built-ins, one custom tool with a root override (`repo_search`), one skill, one extension, and standard secrets/env.
 
 ```yaml
 # dari.yml
@@ -308,6 +348,10 @@ tools:
 skills:
   - name: triage-ticket
     path: skills/triage-ticket
+
+extensions:
+  - name: guardrails
+    path: extensions/guardrails
 ```
 
 ```yaml

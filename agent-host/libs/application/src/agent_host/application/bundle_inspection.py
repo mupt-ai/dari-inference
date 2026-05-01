@@ -14,6 +14,7 @@ import yaml
 from agent_host.contracts import (
     AgentManifest,
     BundleSkill,
+    BundleExtension,
     BundleInstructions,
     BuiltInTool,
     CustomTool,
@@ -37,6 +38,7 @@ TOP_LEVEL_FIELDS = {
     "llm",
     "tools",
     "skills",
+    "extensions",
 }
 INSTRUCTIONS_FIELDS = {"system"}
 SANDBOX_FIELDS = {
@@ -51,6 +53,7 @@ SANDBOX_RESOURCES_FIELDS = {"cpu", "memory_mb"}
 LLM_FIELDS = {"model", "base_url", "api_key_secret", "retry_policy"}
 ROOT_TOOL_FIELDS = {"name", "path", "kind"}
 ROOT_SKILL_FIELDS = {"name", "path"}
+ROOT_EXTENSION_FIELDS = {"name", "path"}
 TOOL_FIELDS = {
     "name",
     "description",
@@ -113,6 +116,14 @@ class RootSkillOverride:
     path: str
 
 
+@dataclass(frozen=True)
+class RootExtensionOverride:
+    """One declared extension path before normalization."""
+
+    name: str
+    path: str
+
+
 def load_bundle_from_archive_bytes(archive_bytes: bytes) -> AgentManifest:
     """Load and normalize one uploaded managed bundle archive."""
     return load_bundle_details_from_archive_bytes(archive_bytes).manifest
@@ -161,6 +172,7 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
     llm = _parse_llm(data.get("llm"), issues)
     root_tools = _parse_root_tools(data.get("tools"), issues)
     root_skills = _parse_root_skills(data.get("skills"), issues)
+    root_extensions = _parse_root_extensions(data.get("extensions"), issues)
     discovered = _discover_tools(repo_root, issues)
     built_in_tools, custom_tools = _build_effective_tools(
         root_tools=root_tools,
@@ -170,6 +182,12 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
     skills = _build_effective_skills(
         root_skills=root_skills,
         repo_root=repo_root,
+        issues=issues,
+    )
+    extensions = _build_effective_extensions(
+        root_extensions=root_extensions,
+        repo_root=repo_root,
+        extensions_declared="extensions" in data,
         issues=issues,
     )
     system_prompt = _load_instruction_text(
@@ -194,6 +212,7 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
             built_in_tools=tuple(built_in_tools),
             custom_tools=tuple(custom_tools),
             skills=tuple(skills),
+            extensions=tuple(extensions),
         ),
         system_prompt=system_prompt,
         agents_md=agents_md,
@@ -551,6 +570,52 @@ def _parse_root_skills(
     return tuple(parsed)
 
 
+def _parse_root_extensions(
+    value: Any,
+    issues: list[str],
+) -> tuple[RootExtensionOverride, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        issues.append("extensions: expected a list")
+        return ()
+
+    parsed: list[RootExtensionOverride] = []
+    seen_names: set[str] = set()
+    seen_paths: set[str] = set()
+    for index, item in enumerate(value):
+        label = f"extensions[{index}]"
+        if not isinstance(item, Mapping):
+            issues.append(f"{label}: expected an object")
+            continue
+        _report_unknown_keys(item, ROOT_EXTENSION_FIELDS, issues, prefix=label)
+        name = _coerce_non_empty_string(item.get("name"), f"{label}.name", issues)
+        path = _normalize_relative_path(
+            item.get("path"),
+            label=f"{label}.path",
+            issues=issues,
+        )
+        if path and not PurePosixPath(path).is_relative_to(PurePosixPath("extensions")):
+            issues.append(f"{label}.path: expected a path under extensions/")
+            continue
+        if not name or path is None:
+            continue
+        expected_path = (PurePosixPath("extensions") / name).as_posix()
+        if path != expected_path:
+            issues.append(f"{label}.path: expected extensions/{name}")
+            continue
+        if name in seen_names:
+            issues.append(f"{label}.name: duplicate declared extension name {name!r}")
+            continue
+        if path in seen_paths:
+            issues.append(f"{label}.path: duplicate declared extension path {path!r}")
+            continue
+        seen_names.add(name)
+        seen_paths.add(path)
+        parsed.append(RootExtensionOverride(name=name, path=path))
+    return tuple(parsed)
+
+
 def _discover_tools(repo_root: Path, issues: list[str]) -> dict[str, DiscoveredTool]:
     tools_root = repo_root / "tools"
     if not tools_root.exists():
@@ -774,6 +839,99 @@ def _build_effective_skills(
         if loaded_skill is not None:
             normalized.append(loaded_skill)
     return normalized
+
+
+def _build_effective_extensions(
+    *,
+    root_extensions: tuple[RootExtensionOverride, ...],
+    repo_root: Path,
+    extensions_declared: bool,
+    issues: list[str],
+) -> list[BundleExtension]:
+    extensions_root = repo_root / "extensions"
+    declared_names = {entry.name for entry in root_extensions}
+    if extensions_root.exists():
+        if not extensions_root.is_dir():
+            issues.append("extensions: expected extensions/ to be a directory")
+        elif not extensions_declared:
+            issues.append(
+                "extensions: extensions/ exists but no extensions are declared in dari.yml"
+            )
+        else:
+            for child in sorted(extensions_root.iterdir(), key=lambda path: path.name):
+                if child.name.startswith("."):
+                    continue
+                label = (PurePosixPath("extensions") / child.name).as_posix()
+                if not child.is_dir():
+                    issues.append(
+                        f"{label}: every immediate extensions/ entry must be a directory"
+                    )
+                    continue
+                if child.name not in declared_names:
+                    issues.append(
+                        f"{label}: extension folder is not declared in dari.yml"
+                    )
+
+    normalized: list[BundleExtension] = []
+    for index, entry in enumerate(root_extensions):
+        label = f"extensions[{index}]"
+        loaded_extension = _load_extension_dir(
+            extension_dir=repo_root / entry.path,
+            declared_name=entry.name,
+            repo_root=repo_root,
+            issues=issues,
+            label=label,
+        )
+        if loaded_extension is not None:
+            normalized.append(loaded_extension)
+    return normalized
+
+
+def _load_extension_dir(
+    *,
+    extension_dir: Path,
+    declared_name: str,
+    repo_root: Path,
+    issues: list[str],
+    label: str,
+) -> BundleExtension | None:
+    relative_dir = extension_dir.relative_to(repo_root).as_posix()
+    if not extension_dir.exists():
+        issues.append(f"{label}.path: directory does not exist")
+        return None
+    if not extension_dir.is_dir():
+        issues.append(f"{label}.path: expected a directory")
+        return None
+
+    if extension_dir.name != declared_name:
+        issues.append(
+            f"{label}.name: declared extension name {declared_name!r} did not match directory name {extension_dir.name!r}"
+        )
+    if not _has_pi_discoverable_extension_entry(extension_dir):
+        issues.append(
+            f"{relative_dir}: extension directory must contain index.ts, index.js, or package.json with pi.extensions"
+        )
+        return None
+    return BundleExtension(name=declared_name, source_path=relative_dir)
+
+
+def _has_pi_discoverable_extension_entry(extension_dir: Path) -> bool:
+    if (extension_dir / "index.ts").is_file() or (extension_dir / "index.js").is_file():
+        return True
+    package_json = extension_dir / "package.json"
+    if not package_json.is_file():
+        return False
+    try:
+        payload = json.loads(package_json.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    pi_manifest = payload.get("pi") if isinstance(payload, dict) else None
+    extensions = (
+        pi_manifest.get("extensions") if isinstance(pi_manifest, dict) else None
+    )
+    return isinstance(extensions, list) and any(
+        isinstance(item, str) and item.strip() for item in extensions
+    )
 
 
 def _load_skill_dir(

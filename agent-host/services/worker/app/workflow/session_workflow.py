@@ -61,6 +61,7 @@ with workflow.unsafe.imports_passed_through():
         SessionWorkflowState,
         SessionWorkflowWakeSignal,
     )
+    from agent_host.contracts.payload_helpers import require_dict, require_string
     from app.activity_names import (
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
         COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
@@ -194,20 +195,6 @@ def _extract_turn_output_parts(messages: list[object]) -> list[dict[str, object]
                 }
             )
     return parts
-
-
-def _require_action_string(payload: dict[str, object], key: str) -> str:
-    value = payload.get(key)
-    if not isinstance(value, str) or not value:
-        raise RuntimeError(f"PI action field {key!r} must be a string.")
-    return value
-
-
-def _require_action_dict(payload: dict[str, object], key: str) -> dict:
-    value = payload.get(key)
-    if not isinstance(value, dict):
-        raise RuntimeError(f"PI action field {key!r} must be an object.")
-    return value
 
 
 def _extract_failure_error(exc: BaseException) -> dict[str, object]:
@@ -480,7 +467,7 @@ class SessionWorkflow:
                         )
                     next_input = {
                         "type": "llm_result",
-                        "callId": _require_action_string(action, "callId"),
+                        "callId": require_string(action, "callId"),
                         "message": provider_result.message_json,
                     }
                     continue
@@ -492,10 +479,8 @@ class SessionWorkflow:
                             session_id,
                             message_id,
                             PiToolExecutionRequest(
-                                tool_call_id=_require_action_string(
-                                    action, "toolCallId"
-                                ),
-                                tool_name=_require_action_string(action, "tool"),
+                                tool_call_id=require_string(action, "toolCallId"),
+                                tool_name=require_string(action, "tool"),
                                 raw_arguments=action.get("input"),
                                 args=action.get("input"),
                             ),
@@ -507,7 +492,7 @@ class SessionWorkflow:
                     )
                     next_input = {
                         "type": "tool_result",
-                        "callId": _require_action_string(action, "callId"),
+                        "callId": require_string(action, "callId"),
                         "result": completed.result,
                         "isError": completed.is_error,
                     }
@@ -584,9 +569,9 @@ class SessionWorkflow:
                 message_id,
                 PiProviderCallRequest(
                     kind="provider",
-                    model_json=_require_action_dict(request, "model"),
-                    context_json=_require_action_dict(request, "context"),
-                    options_json=_require_action_dict(request, "options"),
+                    model_json=require_dict(request, "model"),
+                    context_json=require_dict(request, "context"),
+                    options_json=require_dict(request, "options"),
                 ),
             ],
             result_type=PiProviderCallResult,

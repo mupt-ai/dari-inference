@@ -59,6 +59,7 @@ from .manifest_constants import (
 from .manifest import (
     AgentManifest,
     BundleSkill,
+    BundleExtension,
     BundleInstructions,
     BuiltInTool,
     CustomTool,
@@ -200,6 +201,7 @@ __all__ = [
     "DEFAULT_LLM_RETRY_POLICY_MAXIMUM_INTERVAL_SECONDS",
     "AgentManifest",
     "BundleSkill",
+    "BundleExtension",
     "BundleInstructions",
     "BuiltInTool",
     "CustomTool",

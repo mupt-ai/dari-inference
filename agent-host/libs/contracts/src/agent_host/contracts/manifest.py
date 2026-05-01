@@ -4,15 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-import math
 from pathlib import PurePosixPath
 from typing import Any, Literal
 
 from agent_host.domain import ExecutionBackendProvider
 
-from .environment_variables import (
-    normalize_environment_variable_name as _normalize_environment_variable_name,
-)
 from .manifest_constants import (
     BUILT_IN_EXECUTION_MODES,
     BUILT_IN_TOOL_FIELDS,
@@ -22,6 +18,7 @@ from .manifest_constants import (
     DEFAULT_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS,
     DEFAULT_LLM_RETRY_POLICY_MAXIMUM_INTERVAL_SECONDS,
     EXECUTION_MODES,
+    EXTENSION_FIELDS,
     INSTRUCTIONS_FIELDS,
     LLM_FIELDS,
     LLM_RETRY_POLICY_FIELDS,
@@ -34,6 +31,20 @@ from .manifest_constants import (
     SKILL_FIELDS,
     SUPPORTED_HARNESSES,
     SUPPORTED_TOOL_RUNTIMES,
+)
+from .manifest_type_helpers import (
+    normalize_relative_path as _normalize_relative_path,
+    optional_bool as _optional_bool,
+    optional_bounded_float as _optional_bounded_float,
+    optional_bounded_int as _optional_bounded_int,
+    optional_environment_variable_name as _optional_environment_variable_name,
+    optional_non_empty_string as _optional_non_empty_string,
+    optional_positive_int as _optional_positive_int,
+    parse_sandbox_dockerfile as _parse_sandbox_dockerfile,
+    parse_sandbox_env as _parse_sandbox_env,
+    parse_sandbox_secrets as _parse_sandbox_secrets,
+    reject_unknown_keys as _reject_unknown_keys,
+    require_non_empty_string as _require_non_empty_string,
 )
 
 
@@ -517,6 +528,35 @@ class BundleSkill:
 
 
 @dataclass(frozen=True, slots=True)
+class BundleExtension:
+    """One normalized Pi extension bundled with a managed version."""
+
+    name: str
+    source_path: str
+
+    @classmethod
+    def from_object(cls, value: Any, *, label: str) -> BundleExtension:
+        if not isinstance(value, Mapping):
+            raise ValueError(f"Manifest {label} must be an object.")
+        _reject_unknown_keys(value, EXTENSION_FIELDS, context=label)
+        name = _require_non_empty_string(value.get("name"), label=f"{label}.name")
+        source_path = _normalize_relative_path(
+            _require_non_empty_string(
+                value.get("source_path"),
+                label=f"{label}.source_path",
+            ),
+            label=f"{label}.source_path",
+        )
+        expected_path = PurePosixPath("extensions") / name
+        if PurePosixPath(source_path) != expected_path:
+            raise ValueError(f"Manifest {label}.source_path must be extensions/{name}.")
+        return cls(name=name, source_path=source_path)
+
+    def to_dict(self) -> dict[str, str]:
+        return {"name": self.name, "source_path": self.source_path}
+
+
+@dataclass(frozen=True, slots=True)
 class AgentManifest:
     """Typed manifest shape used after transport parsing."""
 
@@ -528,6 +568,7 @@ class AgentManifest:
     built_in_tools: tuple[BuiltInTool, ...] = ()
     custom_tools: tuple[CustomTool, ...] = ()
     skills: tuple[BundleSkill, ...] = ()
+    extensions: tuple[BundleExtension, ...] = ()
 
     @classmethod
     def from_object(cls, value: Any) -> AgentManifest:
@@ -555,10 +596,13 @@ class AgentManifest:
         built_in_tools = _parse_built_in_tools(value.get("built_in_tools"))
         custom_tools = _parse_custom_tools(value.get("custom_tools"))
         skills = _parse_skills(value.get("skills"))
+        extensions = _parse_extensions(value.get("extensions"))
         _reject_duplicate_tool_names(built_in_tools, custom_tools)
         _reject_duplicate_custom_tool_paths(custom_tools)
         _reject_duplicate_skill_names(skills)
         _reject_duplicate_skill_paths(skills)
+        _reject_duplicate_extension_names(extensions)
+        _reject_duplicate_extension_paths(extensions)
 
         return cls(
             name=name,
@@ -569,6 +613,7 @@ class AgentManifest:
             built_in_tools=built_in_tools,
             custom_tools=custom_tools,
             skills=skills,
+            extensions=extensions,
         )
 
     @classmethod
@@ -591,6 +636,10 @@ class AgentManifest:
             "custom_tools": [tool.to_dict() for tool in self.custom_tools],
             "skills": [skill.to_dict() for skill in self.skills],
         }
+        if self.extensions:
+            payload["extensions"] = [
+                extension.to_dict() for extension in self.extensions
+            ]
         if self.sandbox is not None:
             payload["sandbox"] = self.sandbox.to_dict()
         if self.llm is not None:
@@ -652,6 +701,17 @@ def _reject_duplicate_custom_tool_paths(custom_tools: Sequence[CustomTool]) -> N
         seen.add(tool.source_path)
 
 
+def _parse_extensions(value: Any) -> tuple[BundleExtension, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise ValueError("Manifest extensions must be a list.")
+    return tuple(
+        BundleExtension.from_object(item, label=f"extensions[{index}]")
+        for index, item in enumerate(value)
+    )
+
+
 def _reject_duplicate_skill_names(skills: Sequence[BundleSkill]) -> None:
     seen: set[str] = set()
     for skill in skills:
@@ -670,170 +730,25 @@ def _reject_duplicate_skill_paths(skills: Sequence[BundleSkill]) -> None:
         seen.add(skill.source_path)
 
 
-def _require_non_empty_string(value: Any, *, label: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"Manifest {label} must be a non-empty string.")
-    return value.strip()
-
-
-def _optional_non_empty_string(value: Any, *, label: str) -> str | None:
-    if value is None:
-        return None
-    return _require_non_empty_string(value, label=label)
-
-
-def _require_environment_variable_name(value: Any, *, label: str) -> str:
-    normalized = _optional_environment_variable_name(value, label=label)
-    if normalized is None:
-        raise ValueError(f"Manifest {label} must be a string.")
-    return normalized
-
-
-def _optional_environment_variable_name(value: Any, *, label: str) -> str | None:
-    if value is None:
-        return None
-    return _normalize_environment_variable_name(
-        value,
-        non_string_error=f"Manifest {label} must be a string.",
-        invalid_error=lambda invalid_value: (
-            f"Manifest {label} {invalid_value!r} must match ^[A-Z_][A-Z0-9_]*$."
-        ),
-    )
-
-
-def _optional_positive_int(value: Any, *, label: str) -> int | None:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise ValueError(f"Manifest {label} must be a positive integer.")
-    return value
-
-
-def _optional_bounded_int(
-    value: Any,
-    *,
-    label: str,
-    minimum: int,
-    maximum: int,
-) -> int | None:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"Manifest {label} must be an integer.")
-    if value < minimum or value > maximum:
-        raise ValueError(f"Manifest {label} must be between {minimum} and {maximum}.")
-    return value
-
-
-def _optional_bounded_float(
-    value: Any,
-    *,
-    label: str,
-    minimum: float,
-    maximum: float,
-) -> float | None:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError(f"Manifest {label} must be a number.")
-    resolved = float(value)
-    if not math.isfinite(resolved) or resolved < minimum or resolved > maximum:
-        raise ValueError(
-            f"Manifest {label} must be between {minimum:g} and {maximum:g}."
-        )
-    return resolved
-
-
-def _optional_bool(value: Any, *, label: str) -> bool | None:
-    if value is None:
-        return None
-    if not isinstance(value, bool):
-        raise ValueError(f"Manifest {label} must be a boolean.")
-    return value
-
-
-def _parse_sandbox_dockerfile(value: Any) -> str | None:
-    if value is None:
-        return None
-    raw = _require_non_empty_string(value, label="sandbox.dockerfile")
-    return _normalize_relative_path(raw, label="sandbox.dockerfile")
-
-
-def _parse_sandbox_env(value: Any) -> dict[str, str]:
-    if value is None:
-        return {}
-    if not isinstance(value, Mapping):
-        raise ValueError("Manifest sandbox.env must be a mapping of string values.")
-
-    resolved: dict[str, str] = {}
-    for raw_name, raw_value in value.items():
-        if not isinstance(raw_name, str):
-            raise ValueError("Manifest sandbox.env keys must be strings.")
-        name = _normalize_environment_variable_name(
-            raw_name,
-            non_string_error="Manifest sandbox.env keys must be strings.",
-            invalid_error=lambda invalid_value: (
-                f"Manifest sandbox.env key {invalid_value!r} must match ^[A-Z_][A-Z0-9_]*$."
-            ),
-        )
-        if not isinstance(raw_value, str):
-            raise ValueError(
-                f"Manifest sandbox.env value for {name!r} must be a string."
-            )
-        if name in resolved:
-            raise ValueError(f"Manifest sandbox.env declares duplicate key {name!r}.")
-        resolved[name] = raw_value
-    return resolved
-
-
-def _parse_sandbox_secrets(value: Any) -> tuple[str, ...]:
-    if value is None:
-        return ()
-    if not isinstance(value, list):
-        raise ValueError(
-            "Manifest sandbox.secrets must be a list of env-var-safe names."
-        )
-
-    resolved: list[str] = []
+def _reject_duplicate_extension_names(extensions: Sequence[BundleExtension]) -> None:
     seen: set[str] = set()
-    for raw_name in value:
-        name = _normalize_environment_variable_name(
-            raw_name,
-            non_string_error="Manifest sandbox.secrets entries must be strings.",
-            invalid_error=lambda invalid_value: (
-                f"Manifest sandbox.secrets entry {invalid_value!r} must match ^[A-Z_][A-Z0-9_]*$."
-            ),
-        )
-        if name in seen:
+    for extension in extensions:
+        if extension.name in seen:
             raise ValueError(
-                f"Manifest sandbox.secrets declares duplicate entry {name!r}."
+                f"Manifest declares duplicate extension name {extension.name!r}."
             )
-        seen.add(name)
-        resolved.append(name)
-    return tuple(resolved)
+        seen.add(extension.name)
 
 
-def _reject_unknown_keys(
-    value: Mapping[str, Any],
-    known_fields: set[str],
-    *,
-    context: str,
-) -> None:
-    unsupported = sorted(key for key in value if key not in known_fields)
-    if unsupported:
-        quoted = ", ".join(repr(key) for key in unsupported)
-        raise ValueError(f"Manifest {context} contains unsupported fields: {quoted}.")
-
-
-def _normalize_relative_path(value: str, *, label: str) -> str:
-    candidate = PurePosixPath(value)
-    if candidate.is_absolute():
-        raise ValueError(f"Manifest {label} must be a relative path.")
-    if not candidate.parts or any(part in {"", ".", ".."} for part in candidate.parts):
-        raise ValueError(
-            f"Manifest {label} must not contain '.', '..', or empty path segments."
-        )
-    return candidate.as_posix()
+def _reject_duplicate_extension_paths(extensions: Sequence[BundleExtension]) -> None:
+    seen: set[str] = set()
+    for extension in extensions:
+        if extension.source_path in seen:
+            raise ValueError(
+                "Manifest declares duplicate extension source_path "
+                f"{extension.source_path!r}."
+            )
+        seen.add(extension.source_path)
 
 
 def _ensure_descends_from_source_path(

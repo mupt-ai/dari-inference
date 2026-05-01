@@ -9,6 +9,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.contracts import PiProviderCost
+from agent_host.contracts.payload_helpers import (
+    optional_bool,
+    optional_string,
+    require_int,
+    require_string,
+)
 from agent_host.db import Session as SessionRecord
 from agent_host.execution import CostAttribution
 
@@ -120,7 +126,7 @@ def coerce_provider_cost(
             if isinstance(cost.get("metadata_json"), dict)
             else None
         ),
-        managed=_optional_bool(cost, "managed", default=True),
+        managed=optional_bool(cost, "managed", default=True),
     )
 
 
@@ -153,40 +159,3 @@ def parse_datetime(value: str | None) -> datetime | None:
         raise RuntimeError(
             f"Expected ISO datetime provider cost field, got {value!r}."
         ) from exc
-
-
-def require_string(payload: dict[str, object], key: str) -> str:
-    value = payload.get(key)
-    if isinstance(value, str) and value:
-        return value
-    raise RuntimeError(f"Expected string field {key!r} in PI tool execution context.")
-
-
-def optional_string(payload: dict[str, object], key: str) -> str | None:
-    value = payload.get(key)
-    if value is None:
-        return None
-    if isinstance(value, str):
-        return value
-    raise RuntimeError(f"Expected optional string field {key!r}.")
-
-
-def require_int(payload: dict[str, object], key: str) -> int:
-    value = payload.get(key)
-    if isinstance(value, int):
-        return value
-    raise RuntimeError(f"Expected integer field {key!r} in PI tool execution context.")
-
-
-def _optional_bool(
-    payload: dict[str, object],
-    key: str,
-    *,
-    default: bool,
-) -> bool:
-    value = payload.get(key)
-    if value is None:
-        return default
-    if isinstance(value, bool):
-        return value
-    raise RuntimeError(f"Expected optional boolean field {key!r}.")

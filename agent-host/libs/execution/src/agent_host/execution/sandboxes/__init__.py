@@ -9,16 +9,17 @@ from .runtime import (
     RuntimeSandboxProvider,
     SandboxCommandResult,
 )
-from .sessions import (
-    LocalSessionSandboxBackend,
+from .backends import (
     PreparedRuntimeDescriptor,
     ResolvedSandboxCredentials,
     SessionSandboxAcquireResult,
     SessionSandboxBackend,
     SessionSandboxBackendRegistry,
-    SessionSandboxManager,
     SessionSandboxProvisionRequest,
+    build_basic_provider_handle,
+    require_provider_handle_sandbox_id,
 )
+from .local_backend import LocalSessionSandboxBackend
 
 __all__ = [
     "BUNDLE_ROOT",
@@ -34,6 +35,7 @@ __all__ = [
     "SessionSandboxAcquireResult",
     "SessionSandboxBackend",
     "SessionSandboxBackendRegistry",
-    "SessionSandboxManager",
     "SessionSandboxProvisionRequest",
+    "build_basic_provider_handle",
+    "require_provider_handle_sandbox_id",
 ]

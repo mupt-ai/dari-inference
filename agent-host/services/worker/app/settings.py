@@ -85,7 +85,7 @@ class Settings(BaseSettings):
         validation_alias="PI_AI_IMPORT",
     )
     pi_provider_runner_path: str = Field(
-        default="/app/services/worker/app/pi_provider_runner.cjs",
+        default="/app/services/worker/app/runtime_assets/pi_provider_runner.cjs",
         validation_alias="PI_PROVIDER_RUNNER_PATH",
     )
     max_concurrent_activities: int = Field(

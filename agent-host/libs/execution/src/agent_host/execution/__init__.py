@@ -19,7 +19,9 @@ from .storage import (
 )
 from .managed_skills import build_managed_skills
 from .source_bundle_paths import (
+    MANAGED_EXTENSIONS_ROOT,
     MANAGED_SOURCE_BUNDLE_ROOT,
+    build_managed_extensions_root,
     build_managed_source_bundle_root,
 )
 from .managed_custom_tools import build_managed_custom_tools
@@ -32,7 +34,7 @@ from .cost_tracking import (
     CostTracker,
     DatabaseCostTracker,
 )
-from .e2b import (
+from .sandboxes.e2b import (
     DEFAULT_E2B_PRICING,
     E2BPricing,
     E2BPreparedRuntimeBuilder,
@@ -86,16 +88,16 @@ from .sandboxes.runtime import (
     RuntimeSandboxProvider,
     SandboxCommandResult,
 )
-from .sandboxes.sessions import (
+from .sandboxes import (
     LocalSessionSandboxBackend,
     PreparedRuntimeDescriptor,
     ResolvedSandboxCredentials,
     SessionSandboxAcquireResult,
     SessionSandboxBackend,
     SessionSandboxBackendRegistry,
-    SessionSandboxManager,
     SessionSandboxProvisionRequest,
 )
+from .sandboxes.sessions import SessionSandboxManager
 from .temporal import connect_temporal_client
 
 __all__ = [
@@ -113,6 +115,7 @@ __all__ = [
     "E2BSandboxCostBreakdown",
     "MANAGED_E2B_CREDENTIAL_NAME",
     "MANAGED_OPENROUTER_CREDENTIAL_NAME",
+    "MANAGED_EXTENSIONS_ROOT",
     "MANAGED_SOURCE_BUNDLE_ROOT",
     "E2BRuntimeSandboxProvider",
     "E2BSessionSandboxBackend",
@@ -168,6 +171,7 @@ __all__ = [
     "build_managed_skills",
     "build_managed_runtime_manifest",
     "build_managed_custom_tools",
+    "build_managed_extensions_root",
     "build_managed_source_bundle_root",
     "build_prepared_runtime_ref",
     "clear_manifest_sandbox_prepared_runtime_metadata",

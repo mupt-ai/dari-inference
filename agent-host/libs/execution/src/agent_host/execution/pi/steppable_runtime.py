@@ -11,6 +11,8 @@ from uuid import uuid4
 
 from agent_host.contracts import PreparedSessionExecution
 
+from ..source_bundle_paths import build_managed_extensions_root
+
 _RPC_DIR = PurePosixPath(".dari") / "agent-resources" / "pi-steppable-rpc"
 _SERVER = _RPC_DIR / "server.cjs"
 _CLIENT = _RPC_DIR / "client.cjs"
@@ -66,7 +68,11 @@ class PiSandboxRpcRuntime:
             {
                 "DARI_SANDBOX_WORKSPACE_ROOT": sandbox.workspace_root,
                 "DARI_STEPPABLE_CONFIG_JSON": json.dumps(
-                    _build_steppable_config(prepared), separators=(",", ":")
+                    _build_steppable_config(
+                        prepared,
+                        workspace_root=sandbox.workspace_root,
+                    ),
+                    separators=(",", ":"),
                 ),
             }
         )
@@ -118,7 +124,11 @@ class PiSandboxRpcRuntime:
         return decoded
 
 
-def _build_steppable_config(prepared: PreparedSessionExecution) -> dict[str, Any]:
+def _build_steppable_config(
+    prepared: PreparedSessionExecution,
+    *,
+    workspace_root: str,
+) -> dict[str, Any]:
     metadata = prepared.version_runtime_metadata_json or {}
     managed = (
         ((metadata.get("agent_host") or {}).get("managed_resources") or {})
@@ -140,6 +150,7 @@ def _build_steppable_config(prepared: PreparedSessionExecution) -> dict[str, Any
         "llmConfig": prepared.llm_config_json,
         "managedCustomTools": [asdict(tool) for tool in prepared.managed_custom_tools],
         "managedSkills": [asdict(skill) for skill in prepared.managed_skills],
+        "extensionDirectory": build_managed_extensions_root(workspace_root),
     }
 
 

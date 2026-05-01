@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
 
 from agent_host.contracts import (
     PiSteppableAdvanceRequest,
@@ -11,6 +10,8 @@ from agent_host.contracts import (
     PreparedSessionExecution,
     SessionTurnEvent,
 )
+
+from agent_host.contracts.payload_helpers import require_dict
 
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..sandboxes.sessions import SessionSandboxManager
@@ -72,13 +73,13 @@ class PiSteppableRpcExecutor:
             sandbox,
             {"type": "advance", "input": request.input_json},
         )
-        result = _require_dict(response, "data")
-        state_json = _require_dict(result, "state")
+        result = require_dict(response, "data", label="PI steppable RPC field")
+        state_json = require_dict(result, "state", label="PI steppable RPC field")
         snapshot_ref = await self._snapshot_store.write_steppable_snapshot(
             session_id=request.state.session_id,
             snapshot=state_json,
         )
-        next_action = _require_dict(result, "nextAction")
+        next_action = require_dict(result, "nextAction", label="PI steppable RPC field")
         events = tuple(_normalize_events(result.get("events")))
         return PiSteppableAdvanceResult(
             state=PiSteppableState(
@@ -103,10 +104,3 @@ def _normalize_events(payload: object) -> list[SessionTurnEvent]:
             data.pop("type", None)
             events.append(SessionTurnEvent(event_type=f"pi.{event_type}", data=data))
     return events
-
-
-def _require_dict(payload: dict[str, Any], key: str) -> dict[str, Any]:
-    value = payload.get(key)
-    if not isinstance(value, dict):
-        raise RuntimeError(f"PI steppable RPC field {key!r} must be an object.")
-    return value

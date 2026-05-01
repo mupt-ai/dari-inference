@@ -13,6 +13,7 @@ from typing import Any
 from uuid import uuid4
 
 from agent_host.contracts import PiWorkflowSnapshotRef
+from agent_host.contracts.payload_helpers import require_dict, value_error
 
 from ..storage.object_store import ObjectStore
 
@@ -37,7 +38,9 @@ class PiSteppableSnapshotBundle:
     def from_json_dict(cls, payload: object) -> "PiSteppableSnapshotBundle":
         if not isinstance(payload, dict):
             raise ValueError("PI steppable snapshot bundle must be a JSON object.")
-        snapshot = _require_dict(payload, "snapshot")
+        snapshot = require_dict(
+            payload, "snapshot", label="PI workflow snapshot", error=value_error
+        )
         schema_version = payload.get("schemaVersion", SNAPSHOT_SCHEMA_VERSION)
         if not isinstance(schema_version, int):
             raise ValueError("PI steppable snapshot schemaVersion must be an integer.")
@@ -70,9 +73,15 @@ class PiWorkflowSnapshotBundle:
     def from_json_dict(cls, payload: object) -> "PiWorkflowSnapshotBundle":
         if not isinstance(payload, dict):
             raise ValueError("PI workflow snapshot bundle must be a JSON object.")
-        environment = _require_dict(payload, "environment")
-        session_log = _require_dict(payload, "sessionLog")
-        workflow_state = _require_dict(payload, "workflowState")
+        environment = require_dict(
+            payload, "environment", label="PI workflow snapshot", error=value_error
+        )
+        session_log = require_dict(
+            payload, "sessionLog", label="PI workflow snapshot", error=value_error
+        )
+        workflow_state = require_dict(
+            payload, "workflowState", label="PI workflow snapshot", error=value_error
+        )
         schema_version = payload.get("schemaVersion", SNAPSHOT_SCHEMA_VERSION)
         if not isinstance(schema_version, int):
             raise ValueError("PI workflow snapshot schemaVersion must be an integer.")
@@ -182,13 +191,6 @@ def build_snapshot_object_key(session_id: str, snapshot_id: str | None = None) -
         f"session-runtimes/pi/{normalized_session_id}/snapshots/"
         f"{normalized_snapshot_id}.json"
     )
-
-
-def _require_dict(payload: dict[str, Any], key: str) -> dict[str, Any]:
-    value = payload.get(key)
-    if not isinstance(value, dict):
-        raise ValueError(f"PI workflow snapshot {key} must be a JSON object.")
-    return value
 
 
 def _validate_snapshot_object_key(object_key: str) -> str:

@@ -6,12 +6,14 @@ from typing import Any
 
 from agent_host.domain import ExecutionBackendProvider
 
-from ..sandboxes.runtime import RuntimeSandbox
-from ..sandboxes.sessions import (
+from ..backends import (
     PreparedRuntimeDescriptor,
     ResolvedSandboxCredentials,
     SessionSandboxProvisionRequest,
+    build_basic_provider_handle,
+    require_provider_handle_sandbox_id,
 )
+from ..runtime import RuntimeSandbox
 from .sandbox import E2BRuntimeSandboxProvider
 
 
@@ -51,7 +53,7 @@ class E2BSessionSandboxBackend:
         timeout_seconds: int,
     ) -> RuntimeSandbox:
         _require_e2b_credentials(credentials)
-        sandbox_id = _require_provider_handle_sandbox_id(provider_handle_json)
+        sandbox_id = require_provider_handle_sandbox_id(provider_handle_json)
         provider = E2BRuntimeSandboxProvider(api_key=credentials.api_key)
         return await provider.connect_sandbox(
             sandbox_id=sandbox_id,
@@ -59,10 +61,7 @@ class E2BSessionSandboxBackend:
         )
 
     def build_provider_handle(self, sandbox: RuntimeSandbox) -> dict[str, Any]:
-        return {
-            "sandbox_id": sandbox.sandbox_id,
-            "backend_name": sandbox.backend_name,
-        }
+        return build_basic_provider_handle(sandbox)
 
 
 def _require_e2b_credentials(credentials: ResolvedSandboxCredentials) -> None:
@@ -80,12 +79,3 @@ def _resolve_e2b_launch_ref(
     if prepared_runtime is None:
         return fallback_template
     return prepared_runtime.template_id
-
-
-def _require_provider_handle_sandbox_id(provider_handle_json: dict[str, Any]) -> str:
-    sandbox_id = provider_handle_json.get("sandbox_id")
-    if not isinstance(sandbox_id, str) or not sandbox_id.strip():
-        raise RuntimeError(
-            "Session sandbox provider handle did not contain sandbox_id."
-        )
-    return sandbox_id
