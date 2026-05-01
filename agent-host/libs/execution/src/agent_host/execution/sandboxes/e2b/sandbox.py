@@ -13,7 +13,7 @@ from e2b.envd.process import process_pb2
 from e2b.exceptions import NotFoundException
 from e2b.sandbox.commands.command_handle import CommandExitException
 
-from ..sandboxes.runtime import (
+from ..runtime import (
     BUNDLE_ROOT,
     WORKSPACE_ROOT,
     RuntimeSandbox,

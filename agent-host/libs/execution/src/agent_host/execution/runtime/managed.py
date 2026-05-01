@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 DEFAULT_MANAGED_BUILTIN_TOOLS = ("read", "bash", "edit", "write")
@@ -27,6 +27,7 @@ class ManagedRuntimeConfig:
     tool_profile: ManagedToolProfile = ManagedToolProfile()
     system_prompt: str | None = None
     agents_md: str | None = None
+    extension_names: tuple[str, ...] = field(default_factory=tuple)
 
 
 def parse_managed_runtime_config(
@@ -58,11 +59,13 @@ def parse_managed_runtime_config(
         raw_resources.get("system_prompt"), key="system_prompt"
     )
     agents_md = _parse_managed_string(raw_resources.get("agents_md"), key="agents_md")
+    extension_names = _parse_extension_names(raw_resources.get("extensions"))
     return ManagedRuntimeConfig(
         execution_backend=execution_backend,
         tool_profile=tool_profile,
         system_prompt=system_prompt,
         agents_md=agents_md,
+        extension_names=extension_names,
     )
 
 
@@ -80,6 +83,8 @@ def build_managed_runtime_manifest(
         manifest["systemPrompt"] = config.system_prompt
     if config.agents_md is not None:
         manifest["agentsMd"] = config.agents_md
+    if config.extension_names:
+        manifest["extensions"] = list(config.extension_names)
     return manifest
 
 
@@ -140,6 +145,28 @@ def _parse_tool_profile(value: object) -> ManagedToolProfile:
             "runtime_metadata.agent_host.managed_resources.tool_profile.builtin_tools must not be empty."
         )
     return ManagedToolProfile(builtin_tools=tuple(parsed_tools))
+
+
+def _parse_extension_names(value: object) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
+        raise RuntimeError(
+            "runtime_metadata.agent_host.managed_resources.extensions must be a list."
+        )
+    parsed: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            raise RuntimeError(
+                "runtime_metadata.agent_host.managed_resources.extensions entries must be non-empty strings."
+            )
+        name = item.strip()
+        if name in seen:
+            continue
+        seen.add(name)
+        parsed.append(name)
+    return tuple(parsed)
 
 
 def _parse_managed_string(value: object, *, key: str) -> str | None:

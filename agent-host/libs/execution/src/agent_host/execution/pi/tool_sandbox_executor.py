@@ -16,6 +16,7 @@ from agent_host.contracts import (
     PiToolExecutionRequest,
     PreparedSessionExecution,
 )
+from agent_host.contracts.payload_helpers import optional_string, require_string
 from agent_host.observability import capture as capture_event
 
 from ..source_bundle_paths import (
@@ -248,7 +249,7 @@ class PiToolSandboxExecutor:
 
     async def _run_write_tool(self, *, sandbox, args: dict[str, object]) -> dict:
         file_path = _require_path_arg(args)
-        content = _require_string(args, "content")
+        content = require_string(args, "content", label="managed PI tool argument")
         _reject_source_bundle_mutation(file_path)
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, file_path)
         await sandbox.write_file(resolved_path, content)
@@ -284,7 +285,7 @@ class PiToolSandboxExecutor:
         args: dict[str, object],
         runtime_environment: dict[str, str],
     ) -> dict:
-        command = _require_string(args, "command")
+        command = require_string(args, "command", label="managed PI tool argument")
         timeout_seconds = _coerce_timeout(
             args.get("timeoutSeconds"),
             default=self._command_timeout_seconds,
@@ -318,8 +319,8 @@ class PiToolSandboxExecutor:
         args: dict[str, object],
         runtime_environment: dict[str, str],
     ) -> dict:
-        pattern = _require_string(args, "pattern")
-        path = _optional_string(args, "path") or "."
+        pattern = require_string(args, "pattern", label="managed PI tool argument")
+        path = optional_string(args, "path", label="managed PI tool argument") or "."
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, path)
         escaped_pattern = shlex.quote(pattern)
         escaped_path = shlex.quote(resolved_path)
@@ -350,8 +351,8 @@ class PiToolSandboxExecutor:
         args: dict[str, object],
         runtime_environment: dict[str, str],
     ) -> dict:
-        pattern = _require_string(args, "pattern")
-        path = _optional_string(args, "path") or "."
+        pattern = require_string(args, "pattern", label="managed PI tool argument")
+        path = optional_string(args, "path", label="managed PI tool argument") or "."
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, path)
         result = await sandbox.run_command(
             command=("find", resolved_path, "-name", pattern),
@@ -373,7 +374,7 @@ class PiToolSandboxExecutor:
         args: dict[str, object],
         runtime_environment: dict[str, str],
     ) -> dict:
-        path = _optional_string(args, "path") or "."
+        path = optional_string(args, "path", label="managed PI tool argument") or "."
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, path)
         result = await sandbox.run_command(
             command=("ls", "-la", resolved_path),
@@ -727,15 +728,6 @@ def _resolve_tool_context(
     raise RuntimeError("execute_tool_call requires tool_context or prepared.")
 
 
-def _require_string(payload: dict[str, object], key: str) -> str:
-    value = payload.get(key)
-    if not isinstance(value, str) or not value:
-        raise RuntimeError(
-            f"Managed PI tool argument {key!r} must be a non-empty string."
-        )
-    return value
-
-
 def _require_path_arg(payload: dict[str, object]) -> str:
     for key in ("path", "filePath"):
         value = payload.get(key)
@@ -749,17 +741,6 @@ def _require_path_arg(payload: dict[str, object]) -> str:
     raise RuntimeError("Managed PI tool argument 'path' must be a non-empty string.")
 
 
-def _optional_string(payload: dict[str, object], key: str) -> str | None:
-    value = payload.get(key)
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise RuntimeError(
-            f"Managed PI tool argument {key!r} must be a string when provided."
-        )
-    return value
-
-
 def _coerce_edit_replacements(
     payload: dict[str, object],
 ) -> list[tuple[str, str]]:
@@ -767,8 +748,8 @@ def _coerce_edit_replacements(
     if raw_edits is None:
         return [
             (
-                _require_string(payload, "oldText"),
-                _require_string(payload, "newText"),
+                require_string(payload, "oldText", label="managed PI tool argument"),
+                require_string(payload, "newText", label="managed PI tool argument"),
             )
         ]
     if not isinstance(raw_edits, list) or not raw_edits:
@@ -781,8 +762,8 @@ def _coerce_edit_replacements(
             raise RuntimeError(f"Managed PI tool edit {index} must be an object.")
         edits.append(
             (
-                _require_string(raw_edit, "oldText"),
-                _require_string(raw_edit, "newText"),
+                require_string(raw_edit, "oldText", label="managed PI tool argument"),
+                require_string(raw_edit, "newText", label="managed PI tool argument"),
             )
         )
     return edits

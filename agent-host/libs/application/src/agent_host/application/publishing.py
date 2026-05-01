@@ -941,6 +941,17 @@ def _merge_manifest_agents_md(
     return _set_managed_resource(runtime_metadata, key="agents_md", value=agents_md)
 
 
+def _merge_manifest_extensions(
+    runtime_metadata: dict[str, Any] | None,
+    *,
+    manifest: AgentManifest,
+) -> dict[str, Any]:
+    extension_names = [extension.name for extension in manifest.extensions]
+    return _set_managed_resource(
+        runtime_metadata, key="extensions", value=extension_names
+    )
+
+
 def _set_managed_resource(
     runtime_metadata: dict[str, Any] | None,
     *,
@@ -1023,6 +1034,7 @@ def _finalize_runtime_metadata(
         system_prompt=system_prompt,
     )
     merged = _merge_manifest_tool_profile(merged, manifest=manifest)
+    merged = _merge_manifest_extensions(merged, manifest=manifest)
     if agents_md is not None:
         merged = _merge_manifest_agents_md(merged, agents_md=agents_md)
     if prepared_runtime is None:

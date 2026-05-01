@@ -18,7 +18,7 @@ from agent_host.observability import (
 
 from app.bootstrap import build_worker_dependencies
 from app.health import start_health_server
-from app.sentry_interceptor import SentryWorkerInterceptor
+from app.observability.temporal_interceptors import SentryWorkerInterceptor
 from app.settings import Settings, get_settings
 from app.workflow import SessionWorkflow
 

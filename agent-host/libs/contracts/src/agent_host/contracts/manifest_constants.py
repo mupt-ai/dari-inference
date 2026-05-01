@@ -12,6 +12,7 @@ ROOT_FIELDS = {
     "built_in_tools",
     "custom_tools",
     "skills",
+    "extensions",
 }
 INSTRUCTIONS_FIELDS = {"system"}
 SANDBOX_FIELDS = {
@@ -51,6 +52,7 @@ SKILL_FIELDS = {
     "description",
     "disable_model_invocation",
 }
+EXTENSION_FIELDS = {"name", "source_path"}
 EXECUTION_MODES = ("client", "main")
 BUILT_IN_EXECUTION_MODES = ("main",)
 

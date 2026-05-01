@@ -8,7 +8,7 @@ import shlex
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
-from typing import Any, Protocol
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -35,138 +35,28 @@ from agent_host.domain import (
 
 from ..cost_tracking import CostAttribution, CostTracker
 from ..managed_keys import MANAGED_E2B_CREDENTIAL_NAME, ManagedCredentialResolver
-from ..source_bundle_paths import build_managed_source_bundle_root
+from ..source_bundle_paths import (
+    MANAGED_EXTENSIONS_ROOT,
+    MANAGED_SOURCE_BUNDLE_ROOT,
+    build_managed_extensions_root,
+    build_managed_source_bundle_root,
+)
 from ..organization_credentials import OrganizationCredentialResolver
 from ..runtime.prepared import extract_manifest_sandbox_prepared_runtime_metadata
 from ..storage.object_store import ObjectStore
-from .runtime import LocalRuntimeSandboxProvider, RuntimeSandbox
+from .backends import (
+    PreparedRuntimeDescriptor,
+    ResolvedSandboxCredentials,
+    SessionSandboxAcquireResult,
+    SessionSandboxBackendRegistry,
+    SessionSandboxProvisionRequest,
+)
+from .local_backend import LocalSessionSandboxBackend
+from .runtime import RuntimeSandbox
 
 _SESSION_BUNDLE_ARCHIVE = PurePosixPath(".dari") / "source-bundle.tar.gz"
 _CUSTOMER_WORKSPACE_PATH = PurePosixPath("customer")
 _GCSFUSE_CREDENTIALS_ROOT = PurePosixPath("/tmp/dari-gcsfuse")
-
-
-@dataclass(frozen=True, slots=True)
-class ResolvedSandboxCredentials:
-    """Runtime-only manifest-sandbox credentials resolved from an OrganizationCredential."""
-
-    provider: ExecutionBackendProvider
-    api_key: str
-    managed: bool = False
-
-
-@dataclass(frozen=True, slots=True)
-class PreparedRuntimeDescriptor:
-    """Manifest-backed prepared-runtime descriptor for sandbox provisioning."""
-
-    provider: ExecutionBackendProvider
-    template_id: str
-
-
-@dataclass(frozen=True, slots=True)
-class SessionSandboxAcquireResult:
-    """Active sandbox plus session-owned durable handle metadata."""
-
-    session_sandbox_id: str
-    sandbox: RuntimeSandbox
-    provisioned: bool
-
-
-@dataclass(frozen=True, slots=True)
-class SessionSandboxProvisionRequest:
-    """Inputs required to provision one provider-native session sandbox."""
-
-    session_id: str
-    message_id: str
-    attempt: int
-    runtime_environment: dict[str, str]
-    credentials: ResolvedSandboxCredentials
-    prepared_runtime: PreparedRuntimeDescriptor | None
-    timeout_seconds: int
-    metadata: dict[str, str]
-
-
-class SessionSandboxBackend(Protocol):
-    """Provision and reconnect provider-native session sandboxes."""
-
-    async def provision_sandbox(
-        self,
-        request: SessionSandboxProvisionRequest,
-    ) -> RuntimeSandbox:
-        """Provision one new runtime sandbox."""
-        ...
-
-    async def connect_sandbox(
-        self,
-        *,
-        credentials: ResolvedSandboxCredentials,
-        provider_handle_json: dict[str, Any],
-        timeout_seconds: int,
-    ) -> RuntimeSandbox:
-        """Reconnect one existing provider sandbox handle."""
-        ...
-
-    def build_provider_handle(self, sandbox: RuntimeSandbox) -> dict[str, Any]:
-        """Return the provider-native reconnect handle to persist."""
-        ...
-
-
-class LocalSessionSandboxBackend:
-    """Local tempdir-backed backend used in tests."""
-
-    def __init__(self) -> None:
-        self._provider = LocalRuntimeSandboxProvider()
-
-    async def provision_sandbox(
-        self,
-        request: SessionSandboxProvisionRequest,
-    ) -> RuntimeSandbox:
-        return await self._provider.create_sandbox(
-            session_id=request.session_id,
-            message_id=request.message_id,
-            attempt=request.attempt,
-            envs=request.runtime_environment,
-            metadata=request.metadata,
-            timeout_seconds=request.timeout_seconds,
-        )
-
-    async def connect_sandbox(
-        self,
-        *,
-        credentials: ResolvedSandboxCredentials,
-        provider_handle_json: dict[str, Any],
-        timeout_seconds: int,
-    ) -> RuntimeSandbox:
-        del credentials
-        sandbox_id = _require_provider_handle_sandbox_id(provider_handle_json)
-        return await self._provider.connect_sandbox(
-            sandbox_id=sandbox_id,
-            timeout_seconds=timeout_seconds,
-        )
-
-    def build_provider_handle(self, sandbox: RuntimeSandbox) -> dict[str, Any]:
-        return {
-            "sandbox_id": sandbox.sandbox_id,
-            "backend_name": sandbox.backend_name,
-        }
-
-
-class SessionSandboxBackendRegistry:
-    """Resolve the provider-specific backend for one execution provider."""
-
-    def __init__(self, backends: dict[ExecutionBackendProvider, SessionSandboxBackend]):
-        self._backends = dict(backends)
-
-    def get_backend(
-        self,
-        provider: ExecutionBackendProvider,
-    ) -> SessionSandboxBackend:
-        backend = self._backends.get(provider)
-        if backend is None:
-            raise RuntimeError(
-                f"Session sandbox provider {provider.value!r} is not supported yet."
-            )
-        return backend
 
 
 class SessionSandboxManager:
@@ -471,10 +361,50 @@ class SessionSandboxManager:
                         sandbox.workspace_root
                     ),
                 )
+                await self._materialize_managed_extensions(
+                    sandbox=sandbox,
+                    version=version,
+                )
         except Exception:
             await sandbox.close()
             raise
         return sandbox
+
+    async def _materialize_managed_extensions(
+        self,
+        *,
+        sandbox: RuntimeSandbox,
+        version: Version,
+    ) -> None:
+        extension_names = _managed_extension_names(version)
+        if not extension_names:
+            return
+        source_root = _sandbox_path(sandbox.workspace_root, MANAGED_SOURCE_BUNDLE_ROOT)
+        extensions_root = build_managed_extensions_root(sandbox.workspace_root)
+        commands = ["set -eu", "mkdir -p " + shlex.quote(extensions_root)]
+        for name in extension_names:
+            source = _sandbox_path(source_root, PurePosixPath("extensions") / name)
+            destination = _sandbox_path(
+                sandbox.workspace_root, MANAGED_EXTENSIONS_ROOT / name
+            )
+            quoted_destination = shlex.quote(destination)
+            commands.extend(
+                [
+                    "rm -rf " + quoted_destination,
+                    "cp -a " + shlex.quote(source) + " " + quoted_destination,
+                    _build_extension_dependency_install_command(destination),
+                ]
+            )
+        result = await sandbox.run_command(
+            command=("sh", "-c", " && ".join(commands)),
+            envs={},
+            timeout_seconds=self._sandbox_timeout_seconds,
+        )
+        if result.exit_code != 0 or result.error is not None:
+            raise RuntimeError(
+                "Failed to materialize managed extensions: "
+                + (result.stderr or result.stdout or result.error or "unknown error")
+            )
 
     async def _materialize_source_bundle(
         self,
@@ -1015,15 +945,6 @@ class _LoadedSessionSandboxContext:
     source_bundle_bucket: str
 
 
-def _require_provider_handle_sandbox_id(provider_handle_json: dict[str, Any]) -> str:
-    sandbox_id = provider_handle_json.get("sandbox_id")
-    if not isinstance(sandbox_id, str) or not sandbox_id.strip():
-        raise RuntimeError(
-            "Session sandbox provider handle did not contain sandbox_id."
-        )
-    return sandbox_id
-
-
 def _build_session_sandbox_metadata(
     *,
     source_bundle_bucket: str,
@@ -1231,8 +1152,29 @@ def _load_manifest_prepared_runtime_descriptor(
     )
 
 
+def _build_extension_dependency_install_command(extension_dir: str) -> str:
+    quoted_dir = shlex.quote(extension_dir)
+    return (
+        "if [ -f "
+        + shlex.quote(str(PurePosixPath(extension_dir) / "package.json"))
+        + " ]; then "
+        + "cd "
+        + quoted_dir
+        + " && "
+        + "if [ -f package-lock.json ]; then npm ci; else npm install; fi; "
+        + "fi"
+    )
+
+
+def _managed_extension_names(version: Version) -> tuple[str, ...]:
+    manifest = AgentManifest.from_stored_object(version.manifest_json)
+    return tuple(extension.name for extension in manifest.extensions)
+
+
 def _needs_managed_source_bundle(version: Version) -> bool:
     manifest = AgentManifest.from_stored_object(version.manifest_json)
-    return bool(manifest.skills) or any(
-        tool.execution_mode == "main" for tool in manifest.custom_tools
+    return (
+        bool(manifest.skills)
+        or bool(manifest.extensions)
+        or any(tool.execution_mode == "main" for tool in manifest.custom_tools)
     )

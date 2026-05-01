@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from agent_host.domain import ExecutionBackendProvider
-from agent_host.execution.e2b import E2BPreparedRuntimeBuilder
+from agent_host.execution.sandboxes.e2b import E2BPreparedRuntimeBuilder
 from agent_host.execution.runtime import (
     PreparedRuntimeBuildFailure,
     PreparedRuntimeBuildPlatformError,

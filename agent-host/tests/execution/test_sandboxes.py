@@ -7,11 +7,11 @@ from e2b.exceptions import NotFoundException
 from e2b.sandbox.commands.command_handle import CommandExitException
 
 from agent_host.execution import E2BRuntimeSandboxProvider
-from agent_host.execution.e2b import (
+from agent_host.execution.sandboxes.e2b import (
     E2BRuntimeSandbox,
     build_default_e2b_lifecycle,
 )
-from agent_host.execution.e2b import sandbox as e2b_sandbox_module
+from agent_host.execution.sandboxes.e2b import sandbox as e2b_sandbox_module
 
 
 @pytest.mark.asyncio

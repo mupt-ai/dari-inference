@@ -33,7 +33,7 @@ from agent_host.execution.cost_tracking import (
     CostEventRepository,
     DatabaseCostTracker,
 )
-from agent_host.execution.e2b import E2BPricing
+from agent_host.execution.sandboxes.e2b import E2BPricing
 
 
 @pytest.fixture

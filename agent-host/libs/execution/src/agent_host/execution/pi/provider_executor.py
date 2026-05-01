@@ -7,9 +7,9 @@ from dataclasses import asdict
 import json
 import os
 from pathlib import Path
-from typing import Any
 
 from agent_host.contracts import PiProviderCallRequest, PiProviderCallResult
+from agent_host.contracts.payload_helpers import optional_dict, require_string
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 
 
@@ -101,8 +101,10 @@ class PiAiProviderExecutor:
         if not isinstance(decoded, dict):
             raise RuntimeError("pi-ai provider runner response must be an object.")
         return PiProviderCallResult(
-            kind=_require_string(decoded, "kind"),
-            message_json=_optional_dict(decoded.get("message_json")),
+            kind=require_string(decoded, "kind", label="provider runner field"),
+            message_json=optional_dict(
+                decoded.get("message_json"), label="provider runner message_json"
+            ),
             result_json=decoded.get("result_json"),
             cost_json=decoded.get("cost_json"),
         )
@@ -114,20 +116,6 @@ def default_provider_runner_path() -> str:
         / "services"
         / "worker"
         / "app"
+        / "runtime_assets"
         / "pi_provider_runner.cjs"
     )
-
-
-def _require_string(payload: dict[str, Any], key: str) -> str:
-    value = payload.get(key)
-    if not isinstance(value, str) or not value:
-        raise RuntimeError(f"provider runner field {key!r} must be a string")
-    return value
-
-
-def _optional_dict(value: object) -> dict[str, Any] | None:
-    if value is None:
-        return None
-    if not isinstance(value, dict):
-        raise RuntimeError("provider runner message_json must be an object")
-    return value

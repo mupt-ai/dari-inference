@@ -21,7 +21,7 @@ from e2b.connection_config import ConnectionConfig
 
 from agent_host.domain import ExecutionBackendProvider
 
-from ..runtime.prepared import (
+from ...runtime.prepared import (
     PreparedRuntimeBuildFailure,
     PreparedRuntimeBuildPlatformError,
     PreparedRuntimeBuildRequest,
@@ -29,7 +29,7 @@ from ..runtime.prepared import (
     PreparedRuntimeCleanupRequest,
     build_prepared_runtime_ref,
 )
-from ..storage.source_snapshots import (
+from ...storage.source_snapshots import (
     build_source_snapshot_archive,
     extract_source_snapshot_archive,
 )

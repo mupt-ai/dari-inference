@@ -22,6 +22,7 @@ from .manifest_constants import (
     DEFAULT_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS,
     DEFAULT_LLM_RETRY_POLICY_MAXIMUM_INTERVAL_SECONDS,
     EXECUTION_MODES,
+    EXTENSION_FIELDS,
     INSTRUCTIONS_FIELDS,
     LLM_FIELDS,
     LLM_RETRY_POLICY_FIELDS,
@@ -517,6 +518,35 @@ class BundleSkill:
 
 
 @dataclass(frozen=True, slots=True)
+class BundleExtension:
+    """One normalized Pi extension bundled with a managed version."""
+
+    name: str
+    source_path: str
+
+    @classmethod
+    def from_object(cls, value: Any, *, label: str) -> BundleExtension:
+        if not isinstance(value, Mapping):
+            raise ValueError(f"Manifest {label} must be an object.")
+        _reject_unknown_keys(value, EXTENSION_FIELDS, context=label)
+        name = _require_non_empty_string(value.get("name"), label=f"{label}.name")
+        source_path = _normalize_relative_path(
+            _require_non_empty_string(
+                value.get("source_path"),
+                label=f"{label}.source_path",
+            ),
+            label=f"{label}.source_path",
+        )
+        expected_path = PurePosixPath("extensions") / name
+        if PurePosixPath(source_path) != expected_path:
+            raise ValueError(f"Manifest {label}.source_path must be extensions/{name}.")
+        return cls(name=name, source_path=source_path)
+
+    def to_dict(self) -> dict[str, str]:
+        return {"name": self.name, "source_path": self.source_path}
+
+
+@dataclass(frozen=True, slots=True)
 class AgentManifest:
     """Typed manifest shape used after transport parsing."""
 
@@ -528,6 +558,7 @@ class AgentManifest:
     built_in_tools: tuple[BuiltInTool, ...] = ()
     custom_tools: tuple[CustomTool, ...] = ()
     skills: tuple[BundleSkill, ...] = ()
+    extensions: tuple[BundleExtension, ...] = ()
 
     @classmethod
     def from_object(cls, value: Any) -> AgentManifest:
@@ -555,10 +586,13 @@ class AgentManifest:
         built_in_tools = _parse_built_in_tools(value.get("built_in_tools"))
         custom_tools = _parse_custom_tools(value.get("custom_tools"))
         skills = _parse_skills(value.get("skills"))
+        extensions = _parse_extensions(value.get("extensions"))
         _reject_duplicate_tool_names(built_in_tools, custom_tools)
         _reject_duplicate_custom_tool_paths(custom_tools)
         _reject_duplicate_skill_names(skills)
         _reject_duplicate_skill_paths(skills)
+        _reject_duplicate_extension_names(extensions)
+        _reject_duplicate_extension_paths(extensions)
 
         return cls(
             name=name,
@@ -569,6 +603,7 @@ class AgentManifest:
             built_in_tools=built_in_tools,
             custom_tools=custom_tools,
             skills=skills,
+            extensions=extensions,
         )
 
     @classmethod
@@ -590,6 +625,7 @@ class AgentManifest:
             "built_in_tools": [tool.to_dict() for tool in self.built_in_tools],
             "custom_tools": [tool.to_dict() for tool in self.custom_tools],
             "skills": [skill.to_dict() for skill in self.skills],
+            "extensions": [extension.to_dict() for extension in self.extensions],
         }
         if self.sandbox is not None:
             payload["sandbox"] = self.sandbox.to_dict()
@@ -652,6 +688,17 @@ def _reject_duplicate_custom_tool_paths(custom_tools: Sequence[CustomTool]) -> N
         seen.add(tool.source_path)
 
 
+def _parse_extensions(value: Any) -> tuple[BundleExtension, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise ValueError("Manifest extensions must be a list.")
+    return tuple(
+        BundleExtension.from_object(item, label=f"extensions[{index}]")
+        for index, item in enumerate(value)
+    )
+
+
 def _reject_duplicate_skill_names(skills: Sequence[BundleSkill]) -> None:
     seen: set[str] = set()
     for skill in skills:
@@ -668,6 +715,27 @@ def _reject_duplicate_skill_paths(skills: Sequence[BundleSkill]) -> None:
                 f"Manifest declares duplicate skill source_path {skill.source_path!r}."
             )
         seen.add(skill.source_path)
+
+
+def _reject_duplicate_extension_names(extensions: Sequence[BundleExtension]) -> None:
+    seen: set[str] = set()
+    for extension in extensions:
+        if extension.name in seen:
+            raise ValueError(
+                f"Manifest declares duplicate extension name {extension.name!r}."
+            )
+        seen.add(extension.name)
+
+
+def _reject_duplicate_extension_paths(extensions: Sequence[BundleExtension]) -> None:
+    seen: set[str] = set()
+    for extension in extensions:
+        if extension.source_path in seen:
+            raise ValueError(
+                "Manifest declares duplicate extension source_path "
+                f"{extension.source_path!r}."
+            )
+        seen.add(extension.source_path)
 
 
 def _require_non_empty_string(value: Any, *, label: str) -> str:
