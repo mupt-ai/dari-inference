@@ -1,0 +1,64 @@
+"""Manifest validation constants shared by contract parsers."""
+
+SUPPORTED_HARNESSES = ("pi",)
+SUPPORTED_TOOL_RUNTIMES = ("typescript", "python")
+
+ROOT_FIELDS = {
+    "name",
+    "harness",
+    "instructions",
+    "sandbox",
+    "llm",
+    "built_in_tools",
+    "custom_tools",
+    "skills",
+}
+INSTRUCTIONS_FIELDS = {"system"}
+SANDBOX_FIELDS = {
+    "provider",
+    "provider_api_key_secret",
+    "dockerfile",
+    "env",
+    "secrets",
+    "resources",
+}
+SANDBOX_RESOURCES_FIELDS = {"cpu", "memory_mb"}
+LLM_FIELDS = {"model", "base_url", "api_key_secret", "retry_policy"}
+LLM_RETRY_POLICY_FIELDS = {
+    "maximum_attempts",
+    "initial_interval_seconds",
+    "backoff_coefficient",
+    "maximum_interval_seconds",
+}
+BUILT_IN_TOOL_FIELDS = {"name", "execution_mode"}
+CUSTOM_TOOL_FIELDS = {
+    "name",
+    "source_name",
+    "source_path",
+    "description",
+    "input_schema",
+    "output_schema",
+    "runtime",
+    "handler",
+    "retries",
+    "timeout_seconds",
+    "execution_mode",
+}
+SKILL_FIELDS = {
+    "name",
+    "source_path",
+    "skill_file",
+    "description",
+    "disable_model_invocation",
+}
+EXECUTION_MODES = ("client", "main")
+BUILT_IN_EXECUTION_MODES = ("main",)
+
+DEFAULT_LLM_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS = 3
+DEFAULT_LLM_RETRY_POLICY_INITIAL_INTERVAL_SECONDS = 1
+DEFAULT_LLM_RETRY_POLICY_BACKOFF_COEFFICIENT = 2.0
+DEFAULT_LLM_RETRY_POLICY_MAXIMUM_INTERVAL_SECONDS = 30
+MAX_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS = 10
+MAX_LLM_RETRY_POLICY_INTERVAL_SECONDS = 300
+MAX_LLM_RETRY_POLICY_BACKOFF_COEFFICIENT = 10.0
