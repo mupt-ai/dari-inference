@@ -93,6 +93,196 @@ def test_orphan_pi_event_synthesizes_a_turn() -> None:
     assert transcript[0].assistant_content == [{"type": "text", "text": "lonely"}]
 
 
+def test_agent_end_populates_completed_assistant_turn() -> None:
+    events = [
+        _event(
+            sequence=1,
+            type_="user.message",
+            message_id="msg_1",
+            data={"content": [{"type": "text", "text": "run tool"}]},
+        ),
+        _event(
+            sequence=2,
+            type_="message.status",
+            message_id="msg_1",
+            data={"status": "running"},
+        ),
+        _event(
+            sequence=3,
+            type_="pi.agent_end",
+            message_id="msg_1",
+            data={
+                "messages": [
+                    {
+                        "role": "assistant",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "retry_tool final result: attempts=3",
+                            }
+                        ],
+                    }
+                ]
+            },
+        ),
+        _event(
+            sequence=4,
+            type_="message.completed",
+            message_id="msg_1",
+            data={"status": "completed"},
+        ),
+    ]
+
+    transcript = _build_session_transcript(events)
+
+    assert len(transcript) == 1
+    assert transcript[0].assistant_status == "completed"
+    assert transcript[0].assistant_content == [
+        {"type": "text", "text": "retry_tool final result: attempts=3"}
+    ]
+    assert transcript[0].assistant_created_at == events[3].created_at
+
+
+def test_agent_end_does_not_duplicate_incremental_pi_messages() -> None:
+    events = [
+        _event(
+            sequence=1,
+            type_="user.message",
+            message_id="msg_1",
+            data={"content": [{"type": "text", "text": "run tool"}]},
+        ),
+        _event(
+            sequence=2,
+            type_="pi.message_end",
+            message_id="msg_1",
+            data={
+                "message": {
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "type": "toolCall",
+                            "id": "call_1",
+                            "name": "retry_tool",
+                            "arguments": {"value": "x"},
+                        }
+                    ],
+                }
+            },
+        ),
+        _event(
+            sequence=3,
+            type_="pi.tool_execution_end",
+            message_id="msg_1",
+            data={
+                "toolCallId": "call_1",
+                "toolName": "retry_tool",
+                "result": {"content": [{"type": "text", "text": "ok"}]},
+                "isError": False,
+            },
+        ),
+        _event(
+            sequence=4,
+            type_="pi.message_end",
+            message_id="msg_1",
+            data={
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "done"}],
+                }
+            },
+        ),
+        _event(
+            sequence=5,
+            type_="pi.agent_end",
+            message_id="msg_1",
+            data={
+                "messages": [
+                    {
+                        "role": "assistant",
+                        "content": [
+                            {
+                                "type": "toolCall",
+                                "id": "call_1",
+                                "name": "retry_tool",
+                                "arguments": {"value": "x"},
+                            }
+                        ],
+                    },
+                    {
+                        "role": "toolResult",
+                        "toolCallId": "call_1",
+                        "toolName": "retry_tool",
+                        "content": [{"type": "text", "text": "ok"}],
+                    },
+                    {
+                        "role": "assistant",
+                        "content": [{"type": "text", "text": "done"}],
+                    },
+                ]
+            },
+        ),
+    ]
+
+    transcript = _build_session_transcript(events)
+
+    assert transcript[0].assistant_status == "completed"
+    assert transcript[0].assistant_content == [
+        {
+            "type": "toolCall",
+            "id": "call_1",
+            "name": "retry_tool",
+            "arguments": {"value": "x"},
+            "result": [{"type": "text", "text": "ok"}],
+            "result_details": None,
+            "is_error": False,
+            "status": "completed",
+        },
+        {"type": "text", "text": "done"},
+    ]
+
+
+def test_agent_end_does_not_override_failed_incremental_message() -> None:
+    events = [
+        _event(
+            sequence=1,
+            type_="user.message",
+            message_id="msg_1",
+            data={"content": [{"type": "text", "text": "run tool"}]},
+        ),
+        _event(
+            sequence=2,
+            type_="pi.message_end",
+            message_id="msg_1",
+            data={
+                "message": {
+                    "role": "assistant",
+                    "content": [],
+                    "errorMessage": "tool failed",
+                }
+            },
+        ),
+        _event(
+            sequence=3,
+            type_="pi.agent_end",
+            message_id="msg_1",
+            data={
+                "messages": [
+                    {
+                        "role": "assistant",
+                        "content": [{"type": "text", "text": "should not complete"}],
+                    }
+                ]
+            },
+        ),
+    ]
+
+    transcript = _build_session_transcript(events)
+
+    assert transcript[0].assistant_status == "failed"
+    assert transcript[0].error_message == "tool failed"
+    assert transcript[0].assistant_created_at == events[1].created_at
+
+
 def test_message_failed_routes_by_message_id() -> None:
     events = [
         _event(

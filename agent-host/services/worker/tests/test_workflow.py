@@ -10,11 +10,13 @@ from app.workflow import session_workflow as workflow_module
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     ExternalToolResultSignal,
+    PiCompletedToolCall,
     PiExternalCustomTool,
+    PiManagedCustomTool,
+    PiProviderCallResult,
     PiSteppableAdvanceResult,
     PiSteppableState,
     PiWorkflowSnapshotRef,
-    PiProviderCallResult,
     PreparedSessionExecution,
     SessionTurnEvent,
     SessionTurnResult,
@@ -31,6 +33,7 @@ from app.activity_names import (
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
     RUN_PROVIDER_CALL_ACTIVITY_NAME,
+    RUN_TOOL_CALL_ACTIVITY_NAME,
     SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
 )
 
@@ -117,6 +120,73 @@ def _steppable_call_external_tool() -> PiSteppableAdvanceResult:
             "toolCallId": "call_ext_1",
             "tool": "repo_search",
             "input": {"query": "external tools"},
+        },
+    )
+
+
+def _build_prepared_with_managed_custom_tool(
+    message_id: str = "msg_1",
+) -> PreparedSessionExecution:
+    return PreparedSessionExecution(
+        session_id="sess_123",
+        message_id=message_id,
+        attempt=2,
+        version_id="ver_123",
+        message_parts=[{"type": "text", "text": "Run tool"}],
+        version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
+        managed_custom_tools=(
+            PiManagedCustomTool(
+                name="flaky_tool",
+                description="Flaky managed tool",
+                input_schema_json={"type": "object"},
+                runtime="typescript",
+                handler="tools/flaky.ts:run",
+                retry_policy_json={
+                    "maximum_attempts": 4,
+                    "initial_interval_seconds": 2,
+                    "backoff_coefficient": 3.0,
+                    "maximum_interval_seconds": 10,
+                },
+                timeout_seconds=20,
+            ),
+        ),
+    )
+
+
+def _steppable_call_builtin_tool() -> PiSteppableAdvanceResult:
+    return PiSteppableAdvanceResult(
+        state=PiSteppableState(
+            session_id="sess_123",
+            message_id="msg_1",
+            attempt=2,
+            snapshot_ref=PiWorkflowSnapshotRef(object_key="snap-tool.json"),
+        ),
+        events=(),
+        next_action_json={
+            "type": "call_tool",
+            "callId": "call_read_1",
+            "toolCallId": "tool_read_1",
+            "tool": "read",
+            "input": {"path": "README.md"},
+        },
+    )
+
+
+def _steppable_call_managed_custom_tool() -> PiSteppableAdvanceResult:
+    return PiSteppableAdvanceResult(
+        state=PiSteppableState(
+            session_id="sess_123",
+            message_id="msg_1",
+            attempt=2,
+            snapshot_ref=PiWorkflowSnapshotRef(object_key="snap-tool.json"),
+        ),
+        events=(),
+        next_action_json={
+            "type": "call_tool",
+            "callId": "call_managed_1",
+            "toolCallId": "tool_managed_1",
+            "tool": "flaky_tool",
+            "input": {"value": 1},
         },
     )
 
@@ -314,6 +384,163 @@ async def test_session_workflow_waits_for_external_tool_result_and_resumes() -> 
     assert completed_results == [
         SessionTurnResult(status="completed", output={"parts": []})
     ]
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_preserves_schedule_timeout_for_builtin_tools() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message()
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+    advance_results = [_steppable_call_builtin_tool(), _steppable_completed()]
+    tool_timeouts = []
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return _build_prepared().as_pi_turn_prepared()
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            return None
+        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+            return advance_results.pop(0)
+        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+            return None
+        if name == RUN_TOOL_CALL_ACTIVITY_NAME:
+            tool_timeouts.append(
+                (
+                    kwargs["retry_policy"].maximum_attempts,
+                    kwargs["start_to_close_timeout"],
+                    kwargs["schedule_to_close_timeout"],
+                )
+            )
+            return PiCompletedToolCall(
+                tool_call_id="tool_read_1",
+                result={"content": [{"type": "text", "text": "ok"}]},
+                is_error=False,
+            )
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            return message
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            return None
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+    ):
+        await workflow_instance.run(
+            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+        )
+
+    assert tool_timeouts == [
+        (
+            1,
+            workflow_module.PI_ACTIVITY_TIMEOUT,
+            workflow_module.PI_SCHEDULE_TIMEOUT,
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_uses_manifest_retry_policy_for_managed_custom_tools() -> (
+    None
+):
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message()
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+    advance_results = [_steppable_call_managed_custom_tool(), _steppable_completed()]
+    tool_retry_attempts: list[int] = []
+    tool_timeouts = []
+    advance_inputs: list[dict[str, object]] = []
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return _build_prepared_with_managed_custom_tool().as_pi_turn_prepared()
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            return None
+        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+            advance_inputs.append(args[0].input_json)
+            return advance_results.pop(0)
+        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+            return None
+        if name == RUN_TOOL_CALL_ACTIVITY_NAME:
+            tool_retry_attempts.append(kwargs["retry_policy"].maximum_attempts)
+            tool_timeouts.append(
+                (
+                    kwargs["start_to_close_timeout"],
+                    kwargs["schedule_to_close_timeout"],
+                )
+            )
+            return PiCompletedToolCall(
+                tool_call_id="tool_managed_1",
+                result={"content": [{"type": "text", "text": "ok"}]},
+                is_error=False,
+            )
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            return message
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            return None
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+    ):
+        await workflow_instance.run(
+            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+        )
+
+    assert tool_retry_attempts == [4]
+    assert tool_timeouts == [
+        (
+            workflow_module.timedelta(seconds=22),
+            workflow_module.timedelta(seconds=116),
+        )
+    ]
+    assert advance_inputs[1] == {
+        "type": "tool_result",
+        "callId": "call_managed_1",
+        "result": {"content": [{"type": "text", "text": "ok"}]},
+        "isError": False,
+    }
 
 
 @pytest.mark.asyncio
