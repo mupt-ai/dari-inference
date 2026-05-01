@@ -288,6 +288,20 @@ class MessageService:
             session_id=session_id,
             lock_for_update=True,
         )
+        running_result = await session.execute(
+            select(Message)
+            .where(
+                Message.session_id == session_id,
+                Message.status == MessageStatus.RUNNING.value,
+            )
+            .order_by(Message.sequence_number.asc())
+            .limit(1)
+            .with_for_update()
+        )
+        running_message = running_result.scalar_one_or_none()
+        if running_message is not None:
+            return self._build_response(running_message)
+
         result = await session.execute(
             select(Message)
             .where(
@@ -356,6 +370,12 @@ class MessageService:
             raise MessageNotFoundError(
                 f"Unknown message {message_id!r} for session {session_id!r}."
             )
+
+        if message.status in {
+            MessageStatus.COMPLETED.value,
+            MessageStatus.FAILED.value,
+        }:
+            return self._build_response(message)
 
         completed_at = datetime.now(tz=UTC)
         terminal_status = (

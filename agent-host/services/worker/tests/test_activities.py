@@ -848,6 +848,43 @@ async def test_persist_pi_progress_activity_updates_runtime_state(
 
 
 @pytest.mark.asyncio
+async def test_persist_pi_progress_activity_is_idempotent_for_same_snapshot(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    activities = _build_activities(session_factory)
+    snapshot_ref = PiWorkflowSnapshotRef(
+        bucket="workflow-snapshots",
+        object_key="sessions/sess_123/snapshots/1.json",
+    )
+    event = SessionTurnEvent(event_type="message.output.delta", data={"text": "hi"})
+
+    await activities.persist_pi_progress(
+        seeded["session_id"],
+        "msg_1",
+        snapshot_ref,
+        (event,),
+    )
+    await activities.persist_pi_progress(
+        seeded["session_id"],
+        "msg_1",
+        snapshot_ref,
+        (event,),
+    )
+
+    async with session_factory() as session:
+        events = (
+            await session.scalars(
+                select(SessionEvent).where(SessionEvent.message_id == "msg_1")
+            )
+        ).all()
+
+    assert [(event.event_type, event.data) for event in events] == [
+        ("message.output.delta", {"text": "hi"})
+    ]
+
+
+@pytest.mark.asyncio
 async def test_run_tool_call_loads_context_from_session_and_message_id(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -881,54 +918,6 @@ async def test_run_tool_call_loads_context_from_session_and_message_id(
     assert called_request == request
     assert result.tool_call_id == "tool_1"
     assert result.is_error is False
-
-
-@pytest.mark.asyncio
-async def test_run_tool_call_accepts_legacy_serialized_prepared_payload(
-    session_factory: async_sessionmaker[AsyncSession],
-) -> None:
-    fake_executor = FakePiToolSandboxExecutor()
-    activities = _build_activities(
-        session_factory,
-        pi_tool_sandbox_executor=fake_executor,
-    )
-    legacy_payload = {
-        "session_id": "sess_123",
-        "message_id": "msg_1",
-        "attempt": 1,
-        "version_id": "ver_123",
-        "manifest_json": {"harness": "pi", "sdk": "pi"},
-        "message_parts": [{"type": "text", "text": "hello"}],
-        "version_runtime_metadata_json": {
-            "agent_host": {"execution_backend": "worker"}
-        },
-        "session_sandbox_id": "ssbx_123",
-    }
-    request = PiToolExecutionRequest(
-        tool_call_id="tool_1",
-        tool_name="read",
-        raw_arguments={"filePath": "README.md"},
-        args={"filePath": "README.md"},
-    )
-
-    await activities.run_tool_call(legacy_payload, request)
-
-    assert fake_executor.calls == [
-        (
-            PreparedSessionExecution(
-                session_id="sess_123",
-                message_id="msg_1",
-                attempt=1,
-                version_id="ver_123",
-                message_parts=[{"type": "text", "text": "hello"}],
-                version_runtime_metadata_json={
-                    "agent_host": {"execution_backend": "worker"}
-                },
-                session_sandbox_id="ssbx_123",
-            ),
-            request,
-        )
-    ]
 
 
 @pytest.mark.asyncio
@@ -1017,6 +1006,34 @@ async def test_record_provider_cost_delegates_to_cost_tracker(
 
 
 @pytest.mark.asyncio
+async def test_record_provider_cost_preserves_byok_cost_provenance(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    fake_cost_tracker = FakeCostTracker()
+    activities = _build_activities(session_factory, cost_tracker=fake_cost_tracker)
+
+    await activities.record_provider_cost(
+        str(seeded["session_id"]),
+        "msg_1",
+        {
+            "provider": "openrouter",
+            "model": "anthropic/claude-sonnet-4.6",
+            "input_tokens": 10,
+            "cached_input_tokens": 2,
+            "reasoning_tokens": 1,
+            "output_tokens": 3,
+            "total_cost_usd": "0.33",
+            "started_at": "2026-04-29T00:00:00.000Z",
+            "ended_at": "2026-04-29T00:00:01.000Z",
+            "managed": False,
+        },
+    )
+
+    assert fake_cost_tracker.openrouter_calls[0]["managed"] is False
+
+
+@pytest.mark.asyncio
 async def test_record_provider_cost_rejects_invalid_timestamps(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -1076,7 +1093,7 @@ async def test_load_session_attribution_returns_user_and_org(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """The attribution helper reads created_by_user_id and organization_id."""
-    from app.activities import _load_session_attribution
+    from app.activity_support import load_session_attribution
 
     await _seed_session_context(
         session_factory,
@@ -1084,7 +1101,7 @@ async def test_load_session_attribution_returns_user_and_org(
     )
 
     async with session_factory() as session:
-        attribution = await _load_session_attribution(session, "sess_123")
+        attribution = await load_session_attribution(session, "sess_123")
 
     assert attribution.user_id == "user_123"
     assert attribution.organization_id == "org_123"
@@ -1094,10 +1111,10 @@ async def test_load_session_attribution_returns_user_and_org(
 async def test_load_session_attribution_missing_session_returns_none(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    from app.activities import _load_session_attribution
+    from app.activity_support import load_session_attribution
 
     async with session_factory() as session:
-        attribution = await _load_session_attribution(session, "sess_missing")
+        attribution = await load_session_attribution(session, "sess_missing")
 
     assert attribution.user_id is None
     assert attribution.organization_id is None

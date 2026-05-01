@@ -116,6 +116,7 @@ function buildOpenRouterCost(message, requestModelId, startedAt, endedAt) {
     input_cost_usd: optionalCostString(cost.input), cached_input_cost_usd: optionalCostString(cost.cacheRead),
     reasoning_cost_usd: '0', output_cost_usd: optionalCostString(cost.output),
     metadata_json: { api: optionalString(message.api), provider: optionalString(message.provider) },
+    managed: settings.openrouter_api_key_managed !== false,
   };
 }
 
