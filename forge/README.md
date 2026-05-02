@@ -25,6 +25,13 @@ forge build
 forge deploy --target managed
 ```
 
+## Examples
+
+- `examples/hello-world` — minimal prompt-based Forge agent.
+- `examples/pi-extension` — snapshots and loads a real Pi extension tool.
+- `examples/support-agent` — practical support workflow with a local knowledge base, custom tool, detached `task()`, and Markdown `skill()`.
+- `examples/approval-step` — explicit `session.step()` / `session.advance()` flow for human approval or custom model routing.
+
 ## Packages
 
 - `packages/sdk` — TypeScript authoring API published as `@mupt-ai/forge`.

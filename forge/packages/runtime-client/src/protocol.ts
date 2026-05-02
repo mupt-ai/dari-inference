@@ -1,12 +1,12 @@
 import type { AgentInit, PromptOptions, Step, StepInput } from "@mupt-ai/forge";
 
-export type PiSessionOptions = AgentInit & { sessionId?: string };
+export type RuntimeSessionOptions = AgentInit & { sessionId?: string };
 
-export interface PiClient {
-  createSession(options: PiSessionOptions): Promise<PiSession>;
+export interface RuntimeClient {
+  createSession(options: RuntimeSessionOptions): Promise<RuntimeSession>;
 }
 
-export interface PiSession {
+export interface RuntimeSession {
   id: string;
   prompt(text: string, options?: PromptOptions): Promise<Step>;
   advance(input: StepInput): Promise<Step>;
@@ -14,3 +14,4 @@ export interface PiSession {
   restore(snapshot: unknown): Promise<void>;
   dispose(): Promise<void>;
 }
+

@@ -1,0 +1,7 @@
+name: approval-step
+entrypoint: agent.ts
+runtime: node20
+harness: pi-steppable
+include:
+  - AGENTS.md
+  - CLAUDE.md

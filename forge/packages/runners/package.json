@@ -10,7 +10,8 @@
   "scripts": { "build": "tsc -p tsconfig.json" },
   "dependencies": {
     "@mupt-ai/forge": "file:../sdk",
-    "@mupt-ai/forge-pi-client": "file:../pi-client",
+    "@mupt-ai/forge-pi": "file:../pi",
+    "@mupt-ai/forge-runtime-client": "file:../runtime-client",
     "@mupt-ai/forge-tools": "file:../tools"
   }
 }
