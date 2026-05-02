@@ -1,0 +1,21 @@
+{
+  "name": "forge-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Forge is an open-source framework for building deployable Pi-powered agents.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "tsc -b --force packages/sdk && tsc -b --force packages/pi-client && tsc -b --force packages/tools && tsc -b --force packages/bundler && tsc -b --force packages/runners && tsc -b --force packages/runtime && tsc -b --force packages/cli",
+    "typecheck": "tsc -b --force --pretty false packages/sdk && tsc -b --force --pretty false packages/pi-client && tsc -b --force --pretty false packages/tools && tsc -b --force --pretty false packages/bundler && tsc -b --force --pretty false packages/runners && tsc -b --force --pretty false packages/runtime && tsc -b --force --pretty false packages/cli",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "clean": "rm -rf packages/*/dist packages/*/*.tsbuildinfo .forge"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "typescript": "^5.8.3"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@mupt-ai/forge-cli",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": { "forge": "dist/index.js" },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": { "build": "tsc -p tsconfig.json" },
+  "dependencies": {
+    "@mupt-ai/forge": "file:../sdk",
+    "@mupt-ai/forge-bundler": "file:../bundler",
+    "@mupt-ai/forge-runtime": "file:../runtime",
+    "@mupt-ai/forge-runners": "file:../runners"
+  }
+}

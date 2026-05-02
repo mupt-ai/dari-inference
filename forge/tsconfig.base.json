@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2022"],
+    "strict": true,
+    "declaration": true,
+    "sourceMap": true,
+    "declarationMap": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "baseUrl": ".",
+    "paths": {
+      "@mupt-ai/forge": ["packages/sdk/src/index.ts"],
+      "@mupt-ai/forge-bundler": ["packages/bundler/src/index.ts"],
+      "@mupt-ai/forge-runtime": ["packages/runtime/src/index.ts"],
+      "@mupt-ai/forge-pi-client": ["packages/pi-client/src/index.ts"],
+      "@mupt-ai/forge-runners": ["packages/runners/src/index.ts"],
+      "@mupt-ai/forge-tools": ["packages/tools/src/index.ts"]
+    }
+  }
+}

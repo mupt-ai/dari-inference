@@ -1,0 +1,15 @@
+{
+  "name": "@mupt-ai/forge-runtime",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "files": ["dist"],
+  "scripts": { "build": "tsc -p tsconfig.json" },
+  "dependencies": {
+    "@mupt-ai/forge": "file:../sdk",
+    "@mupt-ai/forge-runners": "file:../runners"
+  }
+}
