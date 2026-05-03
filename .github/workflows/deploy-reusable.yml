@@ -294,11 +294,8 @@ jobs:
           echo "api_image=${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-api:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Build and push API image
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
           docker buildx build \
-            --secret id=github_token,env=GITHUB_TOKEN \
             --build-arg "GIT_SHA=${GITHUB_SHA}" \
             -f agent-host/services/api/Dockerfile \
             -t "${{ steps.api-image.outputs.api_image }}" \
@@ -311,11 +308,8 @@ jobs:
           echo "session_worker_image=${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-session-worker:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Build and push session worker image
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
           docker buildx build \
-            --secret id=github_token,env=GITHUB_TOKEN \
             --build-arg "GIT_SHA=${GITHUB_SHA}" \
             -f agent-host/services/worker/Dockerfile \
             -t "${{ steps.session-worker-image.outputs.session_worker_image }}" \

@@ -24,7 +24,6 @@ WORKDIR /app/services/worker
 RUN uv sync --group dev --frozen
 
 RUN --mount=type=bind,from=pi_mono,source=.,target=/mnt/pi_mono,readonly \
-    --mount=type=secret,id=github_packages_token,required=false \
     set -eu; \
     has_pi_mono=true; \
     for f in package.json package-lock.json tsconfig.base.json \
@@ -67,25 +66,14 @@ RUN --mount=type=bind,from=pi_mono,source=.,target=/mnt/pi_mono,readonly \
         fi; \
         rm -rf "${pack_dir}"; \
     else \
-        github_packages_token=""; \
-        if [ -f /run/secrets/github_packages_token ]; then \
-            github_packages_token="$(cat /run/secrets/github_packages_token)"; \
-        fi; \
-        if [ -n "$github_packages_token" ]; then \
-            echo "PI_MONO_PATH is not set; installing published Pi packages from GitHub Packages"; \
-            printf '@mupt-ai:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$github_packages_token" > /tmp/.npmrc; \
-            mkdir -p /opt/dari-pi-sdk; \
-            cd /opt/dari-pi-sdk; \
-            npm init -y >/dev/null; \
-            NPM_CONFIG_USERCONFIG=/tmp/.npmrc npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
-                "@mariozechner/pi-ai" \
-                "@mupt-ai/pi-agent-core" \
-                "@mupt-ai/pi-coding-agent"; \
-            rm -f /tmp/.npmrc; \
-        else \
-            echo "Either set PI_MONO_PATH to a pi-mono checkout or set GITHUB_PACKAGES_TOKEN for @mupt-ai package installs." >&2; \
-            exit 1; \
-        fi; \
+        echo "PI_MONO_PATH is not set; installing published Pi packages from npm"; \
+        mkdir -p /opt/dari-pi-sdk; \
+        cd /opt/dari-pi-sdk; \
+        npm init -y >/dev/null; \
+        npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
+            "@mariozechner/pi-ai" \
+            "@mupt-ai/pi-agent-core" \
+            "@mupt-ai/pi-coding-agent"; \
     fi
 
 COPY services/worker/app ./app

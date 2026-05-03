@@ -28,18 +28,14 @@ WORKDIR /app/services/worker
 
 RUN uv sync --frozen --no-dev
 
-RUN --mount=type=secret,id=github_token \
-    set -eu; \
-    token="$(cat /run/secrets/github_token)"; \
-    printf '@mupt-ai:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$token" > /tmp/.npmrc; \
+RUN set -eu; \
     mkdir -p /opt/dari-pi-sdk; \
     cd /opt/dari-pi-sdk; \
     npm init -y >/dev/null; \
-    NPM_CONFIG_USERCONFIG=/tmp/.npmrc npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
+    npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
         "@mariozechner/pi-ai@${PI_AI_NPM_VERSION}" \
         "@mupt-ai/pi-agent-core@${MUPT_PI_NPM_VERSION}" \
-        "@mupt-ai/pi-coding-agent@${MUPT_PI_NPM_VERSION}"; \
-    rm -f /tmp/.npmrc
+        "@mupt-ai/pi-coding-agent@${MUPT_PI_NPM_VERSION}"
 
 COPY services/worker/app ./app
 RUN chown -R app:app /app
