@@ -1,5 +1,5 @@
 {
-  "name": "@mupt-ai/forge-pi-client",
+  "name": "@mupt-ai/forge-pi",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
@@ -8,7 +8,10 @@
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
   "files": ["dist"],
   "scripts": { "build": "tsc -p tsconfig.json" },
-  "dependencies": { "@mupt-ai/forge": "file:../sdk" },
+  "dependencies": {
+    "@mupt-ai/forge-runtime-client": "file:../runtime-client",
+    "@mupt-ai/forge": "file:../sdk"
+  },
   "peerDependencies": { "@mupt-ai/pi-coding-agent": "*" },
   "peerDependenciesMeta": { "@mupt-ai/pi-coding-agent": { "optional": true } }
 }
