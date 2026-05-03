@@ -14,8 +14,36 @@
     "./types": {
       "types": "./dist/types.d.ts",
       "import": "./dist/types.js"
+    },
+    "./bundler": {
+      "types": "./dist/bundler/index.d.ts",
+      "import": "./dist/bundler/index.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime/index.d.ts",
+      "import": "./dist/runtime/index.js"
+    },
+    "./runtime-client": {
+      "types": "./dist/runtime-client/index.d.ts",
+      "import": "./dist/runtime-client/index.js"
+    },
+    "./pi": {
+      "types": "./dist/pi/index.d.ts",
+      "import": "./dist/pi/index.js"
+    },
+    "./runners": {
+      "types": "./dist/runners/index.d.ts",
+      "import": "./dist/runners/index.js"
+    },
+    "./tools": {
+      "types": "./dist/tools/index.d.ts",
+      "import": "./dist/tools/index.js"
     }
   },
-  "files": ["dist"],
-  "scripts": { "build": "tsc -p tsconfig.json" }
+  "files": ["dist", "src/runtime-client/runtime-assets"],
+  "scripts": { "build": "tsc -p tsconfig.json" },
+  "dependencies": {
+    "esbuild": "^0.25.4",
+    "minimatch": "^10.0.1"
+  }
 }

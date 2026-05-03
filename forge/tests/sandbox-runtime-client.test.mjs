@@ -4,8 +4,8 @@ import { cp, mkdtemp, realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { SandboxRuntimeClient } from "../packages/runtime-client/dist/index.js";
-import { LocalSandbox } from "../packages/tools/dist/index.js";
+import { SandboxRuntimeClient } from "../packages/sdk/dist/runtime-client/index.js";
+import { LocalSandbox } from "../packages/sdk/dist/tools/index.js";
 
 test("SandboxRuntimeClient runs the runtime session implementation inside the sandbox over RPC", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "forge-sandbox-runtime-"));

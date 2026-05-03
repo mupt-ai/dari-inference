@@ -34,12 +34,7 @@ forge deploy --target managed
 
 ## Packages
 
-- `packages/sdk` — TypeScript authoring API published as `@mupt-ai/forge`.
+- `packages/sdk` — TypeScript authoring API published as `@mupt-ai/forge`. It also owns Forge's internal build/runtime modules, exposed as package subpaths such as `@mupt-ai/forge/bundler`, `@mupt-ai/forge/runtime`, and `@mupt-ai/forge/runners`.
 - `packages/cli` — `forge` command.
-- `packages/bundler` — `forge.yml` parsing, bundling, and snapshot creation.
-- `packages/runtime` — runtime loader for built agents.
-- `packages/pi-client` — the only package that imports `@mupt-ai/pi-coding-agent`.
-- `packages/runners` — local, managed cloud, and self-hosted runner abstractions.
-- `packages/tools` — local sandbox and built-in tool execution helpers.
 
 This directory is standalone and does not import from any other part of the monorepo.

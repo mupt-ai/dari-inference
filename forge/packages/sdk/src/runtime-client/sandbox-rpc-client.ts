@@ -97,7 +97,7 @@ async function readAsset(name: string): Promise<string> {
     return await readFile(new URL(`./runtime-assets/${name}`, import.meta.url), "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    return readFile(new URL(`../src/runtime-assets/${name}`, import.meta.url), "utf8");
+    return readFile(new URL(`../../src/runtime-client/runtime-assets/${name}`, import.meta.url), "utf8");
   }
 }
 

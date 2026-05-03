@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { LocalSandbox, LocalToolExecutor, builtinToolSchemas } from "../packages/tools/dist/index.js";
+import { LocalSandbox, LocalToolExecutor, builtinToolSchemas } from "../packages/sdk/dist/tools/index.js";
 
 test("builtin tool schemas expose expected coding tools", () => {
   const names = builtinToolSchemas.map((tool) => tool.name).sort();
