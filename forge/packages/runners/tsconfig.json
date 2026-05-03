@@ -1,6 +1,0 @@
-{
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "rootDir": "src", "outDir": "dist", "composite": true },
-  "references": [{ "path": "../sdk" }, { "path": "../runtime-client" }, { "path": "../pi" }, { "path": "../tools" }],
-  "include": ["src/**/*.ts"]
-}

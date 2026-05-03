@@ -1,7 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { AgentHandler } from "@mupt-ai/forge";
-import type { Runner } from "@mupt-ai/forge-runners";
+import type { Runner } from "@mupt-ai/forge/runners";
 import { createRuntimeContext } from "./context.js";
 
 export type Invocation<TPayload = unknown, TEnv = Record<string, unknown>> = {

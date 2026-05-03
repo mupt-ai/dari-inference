@@ -15,12 +15,7 @@
     "baseUrl": ".",
     "paths": {
       "@mupt-ai/forge": ["packages/sdk/src/index.ts"],
-      "@mupt-ai/forge-bundler": ["packages/bundler/src/index.ts"],
-      "@mupt-ai/forge-runtime": ["packages/runtime/src/index.ts"],
-      "@mupt-ai/forge-runtime-client": ["packages/runtime-client/src/index.ts"],
-      "@mupt-ai/forge-pi": ["packages/pi/src/index.ts"],
-      "@mupt-ai/forge-runners": ["packages/runners/src/index.ts"],
-      "@mupt-ai/forge-tools": ["packages/tools/src/index.ts"]
+      "@mupt-ai/forge/*": ["packages/sdk/src/*/index.ts"]
     }
   }
 }

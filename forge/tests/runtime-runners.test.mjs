@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { invokeAgent } from "../packages/runtime/dist/index.js";
-import { LocalRunner } from "../packages/runners/dist/index.js";
+import { invokeAgent } from "../packages/sdk/dist/runtime/index.js";
+import { LocalRunner } from "../packages/sdk/dist/runners/index.js";
 
 class FakeRunnerAgent {
   constructor(id) { this.id = id; }

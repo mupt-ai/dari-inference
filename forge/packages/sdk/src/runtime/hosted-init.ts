@@ -1,4 +1,4 @@
-import { CloudRunner, SelfHostedRunner } from "@mupt-ai/forge-runners";
+import { CloudRunner, SelfHostedRunner } from "@mupt-ai/forge/runners";
 
 export function createManagedRunner(apiUrl: string, token?: string): CloudRunner {
   return new CloudRunner({ apiUrl, token });

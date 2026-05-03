@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeStep } from "../packages/runtime-client/dist/index.js";
+import { normalizeStep } from "../packages/sdk/dist/runtime-client/index.js";
 
 test("normalizeStep maps model requests into Forge-owned protocol", () => {
   const step = normalizeStep({ type: "model_request", requestId: "r1", request: { model: "m", system: "s", messages: [], tools: [] } }, "session");

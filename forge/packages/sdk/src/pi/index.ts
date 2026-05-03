@@ -1,5 +1,5 @@
 import type { Sandbox } from "@mupt-ai/forge";
-import { SandboxRuntimeClient, SteppableRuntimeClient } from "@mupt-ai/forge-runtime-client";
+import { SandboxRuntimeClient, SteppableRuntimeClient } from "@mupt-ai/forge/runtime-client";
 
 export const DEFAULT_PI_RUNTIME_PACKAGE = "@mupt-ai/pi-coding-agent";
 
@@ -19,4 +19,4 @@ export type {
   RuntimeClient as PiClient,
   RuntimeSession as PiSession,
   RuntimeSessionOptions as PiSessionOptions,
-} from "@mupt-ai/forge-runtime-client";
+} from "@mupt-ai/forge/runtime-client";

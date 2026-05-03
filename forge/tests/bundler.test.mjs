@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildForgeProject, loadManifest } from "../packages/bundler/dist/index.js";
+import { buildForgeProject, loadManifest } from "../packages/sdk/dist/bundler/index.js";
 
 test("loadManifest parses forge.yml with include list", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "forge-manifest-"));

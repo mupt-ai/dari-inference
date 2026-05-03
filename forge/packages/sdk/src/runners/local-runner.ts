@@ -1,7 +1,7 @@
 import type { Agent, AgentInit, PromptOptions, PromptResponse, Sandbox, Session, ShellOptions, SkillOptions, Step, StepInput, TaskOptions } from "@mupt-ai/forge";
-import { SandboxPiClient } from "@mupt-ai/forge-pi";
-import type { RuntimeClient, RuntimeSession } from "@mupt-ai/forge-runtime-client";
-import { LocalSandbox, LocalToolExecutor } from "@mupt-ai/forge-tools";
+import { SandboxPiClient } from "@mupt-ai/forge/pi";
+import type { RuntimeClient, RuntimeSession } from "@mupt-ai/forge/runtime-client";
+import { LocalSandbox, LocalToolExecutor } from "@mupt-ai/forge/tools";
 import type { ModelExecutor, Runner, RunnerAgent } from "./interfaces.js";
 
 export type LocalRunnerOptions = {

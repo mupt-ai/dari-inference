@@ -1,4 +1,4 @@
-import { buildForgeProject } from "@mupt-ai/forge-bundler";
+import { buildForgeProject } from "@mupt-ai/forge/bundler";
 
 export async function buildCommand(projectDir = process.cwd()): Promise<void> {
   const result = await buildForgeProject({ projectDir });

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { buildForgeProject } from "@mupt-ai/forge-bundler";
+import { buildForgeProject } from "@mupt-ai/forge/bundler";
 
 export type DeployOptions = { projectDir?: string; target?: string; url?: string; token?: string };
 

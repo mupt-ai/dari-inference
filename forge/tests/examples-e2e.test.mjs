@@ -4,8 +4,8 @@ import { cp, mkdtemp, symlink } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildForgeProject } from "../packages/bundler/dist/index.js";
-import { invokeAgent } from "../packages/runtime/dist/index.js";
+import { buildForgeProject } from "../packages/sdk/dist/bundler/index.js";
+import { invokeAgent } from "../packages/sdk/dist/runtime/index.js";
 
 test("support-agent example researches in a task and answers with a real markdown skill", async () => {
   const { projectDir } = await copyExample("support-agent");

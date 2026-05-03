@@ -1,5 +1,5 @@
 import type { AgentContext, AgentInit } from "@mupt-ai/forge";
-import { createForgeAgent, type Runner } from "@mupt-ai/forge-runners";
+import { createForgeAgent, type Runner } from "@mupt-ai/forge/runners";
 
 export type RuntimeContextOptions<TPayload = unknown, TEnv = Record<string, unknown>> = {
   id: string;

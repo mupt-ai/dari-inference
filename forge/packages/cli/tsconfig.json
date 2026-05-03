@@ -1,6 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "rootDir": "src", "outDir": "dist", "composite": true },
-  "references": [{ "path": "../sdk" }, { "path": "../bundler" }, { "path": "../runtime" }, { "path": "../runners" }],
+  "references": [{ "path": "../sdk" }],
   "include": ["src/**/*.ts"]
 }

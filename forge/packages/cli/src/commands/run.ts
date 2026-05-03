@@ -1,7 +1,7 @@
 import path from "node:path";
-import { buildForgeProject } from "@mupt-ai/forge-bundler";
-import { invokeAgent } from "@mupt-ai/forge-runtime";
-import { LocalRunner } from "@mupt-ai/forge-runners";
+import { buildForgeProject } from "@mupt-ai/forge/bundler";
+import { invokeAgent } from "@mupt-ai/forge/runtime";
+import { LocalRunner } from "@mupt-ai/forge/runners";
 
 export type RunCommandOptions = { projectDir?: string; message?: string; sessionId?: string };
 
