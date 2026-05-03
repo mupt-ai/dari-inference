@@ -140,7 +140,7 @@ export async function createForgeAgent(init: AgentInit, runner: Runner): Promise
   const agent = await runner.createAgent(init);
   return {
     id: agent.id,
-    session: (id, options) => agent.getSession(id),
+    session: (id) => agent.getSession(id),
     sessions: { get: (id) => agent.getSession(id), create: (id) => agent.createSession(id), delete: (id) => agent.deleteSession(id) },
     destroy: () => agent.destroy(),
   };

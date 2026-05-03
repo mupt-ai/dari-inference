@@ -3,14 +3,18 @@ import { SandboxRuntimeClient, SteppableRuntimeClient } from "@mupt-ai/forge/run
 
 export const DEFAULT_PI_RUNTIME_PACKAGE = "@mupt-ai/pi-coding-agent";
 
+function defaultRuntimePackage(): string {
+  return process.env.FORGE_RUNTIME_PACKAGE || DEFAULT_PI_RUNTIME_PACKAGE;
+}
+
 export class SandboxPiClient extends SandboxRuntimeClient {
-  constructor(sandbox: Sandbox, runtimePackage = DEFAULT_PI_RUNTIME_PACKAGE) {
+  constructor(sandbox: Sandbox, runtimePackage = defaultRuntimePackage()) {
     super(sandbox, runtimePackage);
   }
 }
 
 export class SteppablePiClient extends SteppableRuntimeClient {
-  constructor(runtimePackage = DEFAULT_PI_RUNTIME_PACKAGE) {
+  constructor(runtimePackage = defaultRuntimePackage()) {
     super(runtimePackage);
   }
 }

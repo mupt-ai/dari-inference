@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { SandboxRuntimeClient } from "../packages/sdk/dist/runtime-client/index.js";
 import { LocalSandbox } from "../packages/sdk/dist/tools/index.js";
 
-test("SandboxRuntimeClient runs the runtime session implementation inside the sandbox over RPC", async () => {
+test("SandboxRuntimeClient runs the runtime session implementation inside the sandbox over HTTP", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "forge-sandbox-runtime-"));
   const runtimeDir = path.join(dir, "fake-steppable-runtime");
   await cp(path.resolve("tests/fixtures/fake-steppable-runtime"), runtimeDir, { recursive: true });
