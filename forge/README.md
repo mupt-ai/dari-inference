@@ -1,8 +1,6 @@
 # Forge
 
-Forge is an open-source framework for building deployable Pi-powered agents.
-
-Build Pi-powered agents locally, self-hosted, or on managed cloud infrastructure.
+Forge is an open-source framework for building Pi-powered agents locally.
 
 ```ts
 import { defineAgent } from "@mupt-ai/forge";
@@ -22,7 +20,6 @@ export default defineAgent(async ({ init, payload }) => {
 forge init
 forge run --message "hello"
 forge build
-forge deploy --target managed
 ```
 
 ## Examples
@@ -34,7 +31,7 @@ forge deploy --target managed
 
 ## Packages
 
-- `packages/sdk` — TypeScript authoring API published as `@mupt-ai/forge`. It also owns Forge's internal build/runtime modules, exposed as package subpaths such as `@mupt-ai/forge/bundler`, `@mupt-ai/forge/runtime`, and `@mupt-ai/forge/runners`.
+- `packages/sdk` — TypeScript authoring API published as `@mupt-ai/forge`. It also owns Forge's local build/runtime modules, exposed as package subpaths such as `@mupt-ai/forge/bundler`, `@mupt-ai/forge/runtime`, and `@mupt-ai/forge/runners`.
 - `packages/cli` — `forge` command.
 
 This directory is standalone and does not import from any other part of the monorepo.

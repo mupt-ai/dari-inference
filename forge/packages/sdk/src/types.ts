@@ -21,12 +21,12 @@ export type AgentInit = {
   extensions?: string[];
   tools?: ToolDef[];
   toolMode?: "external" | "local" | "hybrid";
-  sandbox?: "managed" | "local" | Sandbox;
+  sandbox?: "local" | Sandbox;
 };
 
 export interface Agent {
   id: string;
-  session(id?: string, options?: SessionOptions): Promise<Session>;
+  session(id?: string): Promise<Session>;
   sessions: {
     get(id?: string): Promise<Session>;
     create(id?: string): Promise<Session>;
@@ -60,7 +60,6 @@ export type Message = {
 };
 
 export type PromptOptions = Record<string, unknown>;
-export type SessionOptions = Record<string, unknown>;
 export type SkillOptions = Record<string, unknown>;
 export type TaskOptions = Record<string, unknown>;
 export type ShellOptions = ExecOptions;

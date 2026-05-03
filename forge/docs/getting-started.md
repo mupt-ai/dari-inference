@@ -1,6 +1,6 @@
 # Getting started
 
-Forge is an open-source framework for building deployable Pi-powered agents.
+Forge is an open-source framework for building Pi-powered agents locally.
 
 ## Install
 

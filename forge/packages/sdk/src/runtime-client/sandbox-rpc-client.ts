@@ -1,21 +1,22 @@
 import { readFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import type { PromptOptions, Sandbox, Step, StepInput } from "@mupt-ai/forge";
 import { normalizeStep } from "./normalize.js";
 import type { RuntimeClient, RuntimeSession, RuntimeSessionOptions } from "./protocol.js";
 
 const RPC_DIR = ".forge/runtime-rpc";
 const SERVER = `${RPC_DIR}/server.mjs`;
-const CLIENT = `${RPC_DIR}/client.mjs`;
-const IN = `${RPC_DIR}/rpc.in`;
-const OUT = `${RPC_DIR}/rpc.out`;
 const ERR = `${RPC_DIR}/rpc.err`;
 const PID = `${RPC_DIR}/rpc.pid`;
+
+const REQUEST_TIMEOUT_MS = 180_000;
 
 type RpcResponse = { success?: boolean; error?: string; data?: unknown };
 
 export class SandboxRuntimeClient implements RuntimeClient {
   private installed = false;
   private started = false;
+  private port: number | undefined;
 
   constructor(private sandbox: Sandbox, private runtimePackage: string) {}
 
@@ -31,7 +32,7 @@ export class SandboxRuntimeClient implements RuntimeClient {
       await this.install();
       this.installed = true;
     }
-    if (this.started && await this.isRunning()) return;
+    if (this.started && await this.isRunning() && await this.isHealthy()) return;
     await this.start();
     this.started = true;
   }
@@ -39,18 +40,19 @@ export class SandboxRuntimeClient implements RuntimeClient {
   private async install(): Promise<void> {
     await this.sandbox.mkdir(RPC_DIR, { recursive: true });
     await this.sandbox.writeFile(SERVER, await readAsset("server.mjs"));
-    await this.sandbox.writeFile(CLIENT, await readAsset("client.mjs"));
   }
 
   private async start(): Promise<void> {
-    await this.sandbox.exec(`rm -f ${q(IN)} ${q(OUT)} ${q(ERR)} ${q(PID)}; : > ${q(IN)}; : > ${q(OUT)}; : > ${q(ERR)}; nohup node ${q(SERVER)} ${q(IN)} ${q(OUT)} </dev/null >> ${q(ERR)} 2>&1 & echo $! > ${q(PID)}; exit 0`, {
-      env: { FORGE_RUNTIME_PACKAGE: this.runtimePackage },
+    this.port = await getFreePort();
+    await this.sandbox.exec(`if [ -f ${q(PID)} ]; then kill $(cat ${q(PID)}) 2>/dev/null || true; fi; rm -f ${q(ERR)} ${q(PID)}; : > ${q(ERR)}; nohup node ${q(SERVER)} </dev/null >> ${q(ERR)} 2>&1 & echo $! > ${q(PID)}; exit 0`, {
+      env: { FORGE_RUNTIME_PACKAGE: this.runtimePackage, PORT: String(this.port) },
     });
     const check = await this.sandbox.exec(`sleep 0.2; kill -0 $(cat ${q(PID)}) 2>/dev/null`);
     if (check.exitCode !== 0) {
       const stderr = await this.sandbox.exists(ERR) ? await this.sandbox.readFile(ERR) : "";
-      throw new Error(`Failed to start sandbox runtime RPC server: ${stderr || check.stderr || check.stdout}`);
+      throw new Error(`Failed to start sandbox runtime HTTP server: ${stderr || check.stderr || check.stdout}`);
     }
+    await this.waitForHealth();
   }
 
   private async isRunning(): Promise<boolean> {
@@ -59,18 +61,44 @@ export class SandboxRuntimeClient implements RuntimeClient {
     return result.exitCode === 0;
   }
 
+  private async isHealthy(): Promise<boolean> {
+    if (!this.port) return false;
+    try {
+      const response = await fetch(`${this.baseUrl()}/health`, { signal: AbortSignal.timeout(1_000) });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  private async waitForHealth(): Promise<void> {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      if (await this.isHealthy()) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const stderr = await this.sandbox.exists(ERR) ? await this.sandbox.readFile(ERR) : "";
+    throw new Error(`Sandbox runtime HTTP server did not become healthy: ${stderr}`);
+  }
+
   private async request(command: Record<string, unknown>): Promise<unknown> {
     await this.ensureStarted();
-    const id = crypto.randomUUID();
-    const payload = JSON.stringify({ id, ...command });
-    const result = await this.sandbox.exec(`node ${q(CLIENT)} ${q(IN)} ${q(OUT)} ${q(id)}`, { timeoutMs: 180_000, env: { FORGE_RUNTIME_RPC_PAYLOAD: payload } });
-    if (result.exitCode !== 0) {
-      const serverErr = await this.sandbox.exists(ERR) ? await this.sandbox.readFile(ERR) : "";
-      throw new Error(`Sandbox runtime RPC request failed: ${result.stderr || result.stdout || serverErr}`);
-    }
-    const response = JSON.parse(result.stdout || "{}") as RpcResponse;
-    if (response.success === false) throw new Error(response.error || "Sandbox runtime RPC failed");
-    return response.data;
+    const response = await fetch(`${this.baseUrl()}/rpc`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(command),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    const text = await response.text();
+    if (!response.ok) throw new Error(`Sandbox runtime HTTP request failed (${response.status}): ${text}`);
+    const decoded = JSON.parse(text || "{}") as RpcResponse;
+    if (decoded.success === false) throw new Error(decoded.error || "Sandbox runtime HTTP request failed");
+    return decoded.data;
+  }
+
+  private baseUrl(): string {
+    if (!this.port) throw new Error("Sandbox runtime HTTP server has not started");
+    return `http://127.0.0.1:${this.port}`;
   }
 }
 
@@ -99,6 +127,20 @@ async function readAsset(name: string): Promise<string> {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return readFile(new URL(`../../src/runtime-client/runtime-assets/${name}`, import.meta.url), "utf8");
   }
+}
+
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => {
+        if (address && typeof address === "object") resolve(address.port);
+        else reject(new Error("Unable to allocate a runtime HTTP port"));
+      });
+    });
+    server.on("error", reject);
+  });
 }
 
 function q(value: string): string { return `'${value.replaceAll("'", "'\\''")}'`; }

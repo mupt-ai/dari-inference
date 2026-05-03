@@ -1,19 +1,25 @@
-import fs from "node:fs";
+import http from "node:http";
 
 const runtimePackage = process.env.FORGE_RUNTIME_PACKAGE;
+const port = Number(process.env.PORT || 0);
+
 if (!runtimePackage) {
   console.error("FORGE_RUNTIME_PACKAGE is required");
   process.exit(2);
 }
-const [requestPath, responsePath] = process.argv.slice(2);
+if (!port) {
+  console.error("PORT is required");
+  process.exit(2);
+}
+
 const sessions = new Map();
+let runtimePromise;
 
 async function loadRuntime() {
-  try {
-    return await import(runtimePackage);
-  } catch (cause) {
+  runtimePromise ??= import(runtimePackage).catch((cause) => {
     throw new Error(`Unable to load ${runtimePackage} inside sandbox. Install it in the workspace before running Forge.`, { cause });
-  }
+  });
+  return runtimePromise;
 }
 
 async function createSession(request) {
@@ -50,30 +56,39 @@ async function handle(request) {
   throw new Error(`Unsupported RPC request type ${request.type}`);
 }
 
-let offset = 0;
-async function poll() {
-  const text = fs.existsSync(requestPath) ? fs.readFileSync(requestPath, "utf8") : "";
-  if (text.length <= offset) return;
-  const chunk = text.slice(offset);
-  offset = text.length;
-  for (const line of chunk.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    let request;
-    try {
-      request = JSON.parse(line);
-      const data = await handle(request);
-      fs.appendFileSync(responsePath, JSON.stringify({ id: request.id, success: true, data }) + "\n");
-    } catch (error) {
-      fs.appendFileSync(responsePath, JSON.stringify({ id: request?.id, success: false, error: error?.stack || String(error) }) + "\n");
+async function readJson(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const text = Buffer.concat(chunks).toString("utf8");
+  return text ? JSON.parse(text) : {};
+}
+
+function send(res, status, payload) {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(payload));
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    if (req.method === "GET" && req.url === "/health") {
+      send(res, 200, { ok: true });
+      return;
     }
+    if (req.method === "POST" && req.url === "/rpc") {
+      const request = await readJson(req);
+      const data = await handle(request);
+      send(res, 200, { success: true, data });
+      return;
+    }
+    send(res, 404, { success: false, error: "not found" });
+  } catch (error) {
+    send(res, 500, { success: false, error: error?.stack || String(error) });
   }
-}
+});
 
-if (!requestPath || !responsePath) {
-  console.error("Usage: server <requests-file> <responses-file>");
-  process.exit(2);
-}
+server.listen(port, "127.0.0.1", () => {
+  console.error(`Forge runtime HTTP server listening on 127.0.0.1:${port}`);
+});
 
-setInterval(() => {
-  poll().catch((error) => console.error(error?.stack || String(error)));
-}, 20);
+process.on("SIGTERM", () => server.close(() => process.exit(0)));
+process.on("SIGINT", () => server.close(() => process.exit(0)));
