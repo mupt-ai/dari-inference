@@ -64,6 +64,7 @@ with workflow.unsafe.imports_passed_through():
         SessionWorkflowState,
         SessionWorkflowWakeSignal,
     )
+    from agent_host.contracts.json_schema_validation import validate_json_schema_value
     from agent_host.contracts.payload_helpers import require_dict, require_string
     from app.activity_names import (
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
@@ -262,52 +263,7 @@ def _external_tool_by_name(prepared: PiTurnPrepared, tool_name: str):
 
 
 def _validate_external_tool_arguments(schema: dict, value: object) -> str | None:
-    return _validate_simple_json_schema(schema, value)
-
-
-def _validate_simple_json_schema(
-    schema: object, value: object, path: str = "result"
-) -> str | None:
-    if not isinstance(schema, dict):
-        return None
-    schema_type = schema.get("type")
-    if schema_type == "object":
-        if not isinstance(value, dict):
-            return f"{path} must be an object"
-        required = schema.get("required")
-        if isinstance(required, list):
-            for key in required:
-                if isinstance(key, str) and key not in value:
-                    return f"{path} missing required property {key!r}"
-        properties = schema.get("properties")
-        if isinstance(properties, dict):
-            for key, child_schema in properties.items():
-                if isinstance(key, str) and key in value:
-                    error = _validate_simple_json_schema(
-                        child_schema, value[key], f"{path}.{key}"
-                    )
-                    if error is not None:
-                        return error
-    elif schema_type == "array":
-        if not isinstance(value, list):
-            return f"{path} must be an array"
-        item_schema = schema.get("items")
-        if isinstance(item_schema, dict):
-            for index, item in enumerate(value):
-                error = _validate_simple_json_schema(
-                    item_schema, item, f"{path}[{index}]"
-                )
-                if error is not None:
-                    return error
-    elif schema_type == "string" and not isinstance(value, str):
-        return f"{path} must be a string"
-    elif schema_type == "number" and not isinstance(value, int | float):
-        return f"{path} must be a number"
-    elif schema_type == "integer" and not isinstance(value, int):
-        return f"{path} must be an integer"
-    elif schema_type == "boolean" and not isinstance(value, bool):
-        return f"{path} must be a boolean"
-    return None
+    return validate_json_schema_value(schema, value, path="arguments")
 
 
 def _tool_error_result(message: str) -> dict[str, object]:

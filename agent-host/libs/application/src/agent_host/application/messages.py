@@ -28,6 +28,7 @@ from agent_host.db import (
     lookup_file_for_principal,
     lookup_session_for_principal,
 )
+from agent_host.contracts.json_schema_validation import validate_json_schema_value
 from agent_host.domain import MessageStatus, SessionStatus, generate_prefixed_id
 
 from ._utils import _normalize_utc
@@ -219,7 +220,9 @@ class MessageService:
 
         if not event.is_error:
             output_schema = request_event.data.get("output_schema")
-            validation_error = _validate_simple_json_schema(output_schema, event.result)
+            validation_error = validate_json_schema_value(
+                output_schema, event.result, path="result"
+            )
             if validation_error is not None:
                 raise ValueError(
                     f"tool.result failed output schema validation: {validation_error}"
@@ -837,52 +840,3 @@ class MessageService:
         session.add(event)
         await session.flush()
         return event
-
-
-def _validate_simple_json_schema(
-    schema: object, value: object, path: str = "result"
-) -> str | None:
-    if not isinstance(schema, dict):
-        return None
-    schema_type = schema.get("type")
-    if schema_type == "object":
-        if not isinstance(value, dict):
-            return f"{path} must be an object"
-        required = schema.get("required")
-        if isinstance(required, list):
-            for key in required:
-                if isinstance(key, str) and key not in value:
-                    return f"{path} missing required property {key!r}"
-        properties = schema.get("properties")
-        if isinstance(properties, dict):
-            for key, child_schema in properties.items():
-                if isinstance(key, str) and key in value:
-                    error = _validate_simple_json_schema(
-                        child_schema, value[key], f"{path}.{key}"
-                    )
-                    if error is not None:
-                        return error
-    elif schema_type == "array":
-        if not isinstance(value, list):
-            return f"{path} must be an array"
-        item_schema = schema.get("items")
-        if isinstance(item_schema, dict):
-            for index, item in enumerate(value):
-                error = _validate_simple_json_schema(
-                    item_schema, item, f"{path}[{index}]"
-                )
-                if error is not None:
-                    return error
-    elif schema_type == "string" and not isinstance(value, str):
-        return f"{path} must be a string"
-    elif schema_type == "number" and (
-        not isinstance(value, int | float) or isinstance(value, bool)
-    ):
-        return f"{path} must be a number"
-    elif schema_type == "integer" and (
-        not isinstance(value, int) or isinstance(value, bool)
-    ):
-        return f"{path} must be an integer"
-    elif schema_type == "boolean" and not isinstance(value, bool):
-        return f"{path} must be a boolean"
-    return None

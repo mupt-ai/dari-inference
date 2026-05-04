@@ -23,6 +23,7 @@ from agent_host.contracts import (
     ManifestSandbox,
     ManifestSandboxResources,
 )
+from agent_host.contracts.json_schema_validation import check_json_schema
 from agent_host.contracts.payload_helpers import (
     coerce_non_empty_string as _coerce_non_empty_string,
     coerce_optional_non_empty_string as _coerce_optional_non_empty_string,
@@ -1097,8 +1098,9 @@ def _validate_json_schema_file(
     except json.JSONDecodeError:
         issues.append(f"{field_name}: referenced file must contain valid JSON")
         return
-    if not isinstance(parsed, dict):
-        issues.append(f"{field_name}: referenced file must contain a JSON object")
+    validation_error = check_json_schema(parsed, label=field_name)
+    if validation_error is not None:
+        issues.append(validation_error)
 
 
 def _normalize_relative_path(
