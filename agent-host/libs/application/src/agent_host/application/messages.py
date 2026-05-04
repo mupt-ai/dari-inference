@@ -156,22 +156,19 @@ class MessageService:
         await session.commit()
         return persisted_events
 
-    async def submit_tool_result_events(
+    async def submit_tool_result_event(
         self,
         session: AsyncSession,
         *,
         session_id: str,
         principal_id: str,
-        events: list[ToolResultEventRequest],
+        event: ToolResultEventRequest,
     ) -> tuple[list[SessionEventRecord], bool]:
         """Append one validated external tool result event.
 
         Returns persisted events and whether the caller should signal Temporal.
         Identical duplicate submissions are accepted without appending/signaling.
         """
-        if len(events) != 1:
-            raise ValueError("tool.result batches must contain exactly one event.")
-        event = events[0]
         session_record = await self._require_accessible_session(
             session,
             session_id,

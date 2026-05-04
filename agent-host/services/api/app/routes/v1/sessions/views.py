@@ -125,26 +125,27 @@ async def send_session_events(
                 ],
             )
         else:
-            tool_results = [
-                ToolResultEventRequest(
-                    message_id=event.message_id,
-                    tool_call_id=event.tool_call_id,
-                    result=event.result,
-                    is_error=event.is_error,
+            if len(payload.events) != 1:
+                raise HTTPException(
+                    status_code=400,
+                    detail="tool.result batches must contain exactly one event.",
                 )
-                for event in payload.events
-                if event.type == "tool.result"
-            ]
+            submitted_payload = payload.events[0]
+            submitted = ToolResultEventRequest(
+                message_id=submitted_payload.message_id,
+                tool_call_id=submitted_payload.tool_call_id,
+                result=submitted_payload.result,
+                is_error=submitted_payload.is_error,
+            )
             (
                 created,
                 should_signal_tool_result,
-            ) = await message_service.submit_tool_result_events(
+            ) = await message_service.submit_tool_result_event(
                 session,
                 session_id=session_id,
                 principal_id=principal_id,
-                events=tool_results,
+                event=submitted,
             )
-            submitted = tool_results[0]
             tool_result_signal = ExternalToolResultSignal(
                 session_id=session_id,
                 message_id=submitted.message_id,
