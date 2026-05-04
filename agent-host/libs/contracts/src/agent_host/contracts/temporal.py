@@ -37,6 +37,28 @@ class PiManagedCustomTool:
 
 
 @dataclass(frozen=True, slots=True)
+class PiExternalCustomTool:
+    """One caller-executed custom tool exposed to Pi."""
+
+    name: str
+    description: str
+    input_schema_json: dict
+    output_schema_json: dict | None = None
+    timeout_seconds: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ExternalToolResultSignal:
+    """Validated external tool result submitted by the API caller."""
+
+    session_id: str
+    message_id: str
+    tool_call_id: str
+    result: dict | list | str | int | float | bool | None
+    is_error: bool
+
+
+@dataclass(frozen=True, slots=True)
 class PiManagedSkill:
     """One managed skill registration passed into the Pi bootstrap."""
 
@@ -62,6 +84,7 @@ class PiTurnPrepared:
     llm_retry_policy_json: dict | None = None
     managed_skills: tuple[PiManagedSkill, ...] = ()
     managed_custom_tools: tuple[PiManagedCustomTool, ...] = ()
+    external_custom_tools: tuple[PiExternalCustomTool, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +136,7 @@ class PreparedSessionExecution:
     llm_config_json: dict | None = None
     managed_skills: tuple[PiManagedSkill, ...] = ()
     managed_custom_tools: tuple[PiManagedCustomTool, ...] = ()
+    external_custom_tools: tuple[PiExternalCustomTool, ...] = ()
     organization_id: str | None = None
     created_by_user_id: str | None = None
 
@@ -131,6 +155,7 @@ class PreparedSessionExecution:
             llm_retry_policy_json=_pi_turn_llm_retry_policy(self.llm_config_json),
             managed_skills=self.managed_skills,
             managed_custom_tools=self.managed_custom_tools,
+            external_custom_tools=self.external_custom_tools,
         )
 
     def as_tool_execution_context(self) -> "PiToolExecutionContext":

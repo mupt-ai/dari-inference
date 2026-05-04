@@ -146,9 +146,14 @@ def _build_steppable_config(
         if isinstance(managed, dict)
         else None,
         "agentsMd": managed.get("agents_md") if isinstance(managed, dict) else None,
-        "builtinTools": builtin_tools or ["read", "bash", "edit", "write"],
+        "builtinTools": builtin_tools
+        if builtin_tools is not None
+        else ["read", "bash", "edit", "write"],
         "llmConfig": prepared.llm_config_json,
         "managedCustomTools": [asdict(tool) for tool in prepared.managed_custom_tools],
+        "externalCustomTools": [
+            asdict(tool) for tool in prepared.external_custom_tools
+        ],
         "managedSkills": [asdict(skill) for skill in prepared.managed_skills],
         "extensionDirectory": build_managed_extensions_root(workspace_root),
     }

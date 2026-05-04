@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -8,6 +9,8 @@ from temporalio.exceptions import ApplicationError
 from app.workflow import session_workflow as workflow_module
 from agent_host.contracts import (
     ClaimedQueuedMessage,
+    ExternalToolResultSignal,
+    PiExternalCustomTool,
     PiSteppableAdvanceResult,
     PiSteppableState,
     PiWorkflowSnapshotRef,
@@ -21,6 +24,7 @@ from agent_host.contracts import (
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+    PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
     PERSIST_PI_PROGRESS_ACTIVITY_NAME,
     PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
@@ -64,6 +68,55 @@ def _steppable_completed() -> PiSteppableAdvanceResult:
         ),
         events=(),
         next_action_json={"type": "wait_for_user"},
+    )
+
+
+def _build_prepared_with_external_tool(
+    message_id: str = "msg_1",
+) -> PreparedSessionExecution:
+    return PreparedSessionExecution(
+        session_id="sess_123",
+        message_id=message_id,
+        attempt=2,
+        version_id="ver_123",
+        message_parts=[{"type": "text", "text": "Search docs"}],
+        version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
+        external_custom_tools=(
+            PiExternalCustomTool(
+                name="repo_search",
+                description="Search docs",
+                input_schema_json={
+                    "type": "object",
+                    "properties": {"query": {"type": "string"}},
+                    "required": ["query"],
+                },
+                output_schema_json={
+                    "type": "object",
+                    "properties": {"matches": {"type": "array"}},
+                    "required": ["matches"],
+                },
+                timeout_seconds=30,
+            ),
+        ),
+    )
+
+
+def _steppable_call_external_tool() -> PiSteppableAdvanceResult:
+    return PiSteppableAdvanceResult(
+        state=PiSteppableState(
+            session_id="sess_123",
+            message_id="msg_1",
+            attempt=2,
+            snapshot_ref=PiWorkflowSnapshotRef(object_key="snap-tool.json"),
+        ),
+        events=(),
+        next_action_json={
+            "type": "call_tool",
+            "callId": "call_ext_1",
+            "toolCallId": "call_ext_1",
+            "tool": "repo_search",
+            "input": {"query": "external tools"},
+        },
     )
 
 
@@ -157,6 +210,104 @@ async def test_session_workflow_advances_steppable_pi_and_completes_message() ->
 
     assert run_result == "idle_timeout"
     assert len(advance_calls) == 1
+    assert completed_results == [
+        SessionTurnResult(status="completed", output={"parts": []})
+    ]
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_waits_for_external_tool_result_and_resumes() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message()
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+    advance_results = [_steppable_call_external_tool(), _steppable_completed()]
+    requested_events: list[SessionTurnEvent] = []
+    completed_results: list[SessionTurnResult] = []
+    advance_inputs: list[dict[str, object]] = []
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return _build_prepared_with_external_tool().as_pi_turn_prepared()
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            return None
+        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+            advance_inputs.append(args[0].input_json)
+            return advance_results.pop(0)
+        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+            return None
+        if name == PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME:
+            requested_events.extend(kwargs["args"][2])
+            return None
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            completed_results.append(kwargs["args"][2])
+            return message
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            return None
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(predicate, *args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        if wait_calls == 2:
+            assert not predicate()
+            workflow_instance.external_tool_result(
+                ExternalToolResultSignal(
+                    session_id="sess_123",
+                    message_id="msg_1",
+                    tool_call_id="call_ext_1",
+                    result={"matches": ["docs/tools/custom.mdx"]},
+                    is_error=False,
+                )
+            )
+            assert predicate()
+            return None
+        raise TimeoutError
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "now",
+            MagicMock(return_value=datetime(2026, 5, 4, tzinfo=UTC)),
+        ),
+    ):
+        run_result = await workflow_instance.run(
+            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+        )
+
+    assert run_result == "idle_timeout"
+    assert [event.event_type for event in requested_events] == ["tool.call_requested"]
+    assert requested_events[0].data["tool_name"] == "repo_search"
+    assert advance_inputs[1] == {
+        "type": "tool_result",
+        "callId": "call_ext_1",
+        "result": {
+            "content": [
+                {
+                    "type": "text",
+                    "text": '{"matches":["docs/tools/custom.mdx"]}',
+                }
+            ],
+            "details": {"matches": ["docs/tools/custom.mdx"]},
+        },
+        "isError": False,
+    }
     assert completed_results == [
         SessionTurnResult(status="completed", output={"parts": []})
     ]

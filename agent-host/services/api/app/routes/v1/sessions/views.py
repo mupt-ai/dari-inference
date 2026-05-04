@@ -17,12 +17,15 @@ from agent_host.application import (
     OrganizationCreditExhaustedError,
     SessionAccessError,
     SessionNotFoundError,
+    ToolResultConflictError,
     SessionService,
 )
 from agent_host.contracts import (
+    ExternalToolResultSignal,
     SendSessionEventsPayload,
     SessionEventsResponseBody,
     SessionResponseBody,
+    ToolResultEventRequest,
     UserMessageEventRequest,
 )
 from agent_host.domain import SessionStatus
@@ -49,6 +52,7 @@ from app.temporal import (
     TemporalClientLike,
     TemporalNotConfiguredError,
     require_temporal_client,
+    signal_external_tool_result,
     start_or_signal_session_workflow,
 )
 
@@ -96,20 +100,58 @@ async def send_session_events(
     settings: Settings = Depends(get_app_settings),
 ) -> SessionEventsResponseBody:
     """Append user-facing events to a durable session."""
+    event_types = {event.type for event in payload.events}
+    if len(event_types) != 1:
+        raise HTTPException(
+            status_code=400, detail="Event batches must contain one type."
+        )
+    event_type = next(iter(event_types))
+    should_signal_tool_result = False
+    tool_result_signal: ExternalToolResultSignal | None = None
     try:
         require_temporal_client(temporal_client)
-        created = await message_service.send_session_events(
-            session,
-            session_id=session_id,
-            principal_id=principal_id,
-            events=[
-                UserMessageEventRequest(
-                    content=[block.model_dump() for block in event.content],
-                    metadata=event.metadata,
+        if event_type == "user.message":
+            created = await message_service.send_session_events(
+                session,
+                session_id=session_id,
+                principal_id=principal_id,
+                events=[
+                    UserMessageEventRequest(
+                        content=[block.model_dump() for block in event.content],
+                        metadata=event.metadata,
+                    )
+                    for event in payload.events
+                    if event.type == "user.message"
+                ],
+            )
+        else:
+            tool_results = [
+                ToolResultEventRequest(
+                    message_id=event.message_id,
+                    tool_call_id=event.tool_call_id,
+                    result=event.result,
+                    is_error=event.is_error,
                 )
                 for event in payload.events
-            ],
-        )
+                if event.type == "tool.result"
+            ]
+            (
+                created,
+                should_signal_tool_result,
+            ) = await message_service.submit_tool_result_events(
+                session,
+                session_id=session_id,
+                principal_id=principal_id,
+                events=tool_results,
+            )
+            submitted = tool_results[0]
+            tool_result_signal = ExternalToolResultSignal(
+                session_id=session_id,
+                message_id=submitted.message_id,
+                tool_call_id=submitted.tool_call_id,
+                result=submitted.result,
+                is_error=submitted.is_error,
+            )
     except TemporalNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except SessionNotFoundError as exc:
@@ -124,15 +166,24 @@ async def send_session_events(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except FileAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ToolResultConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     try:
-        await start_or_signal_session_workflow(
-            temporal_client,
-            settings=settings,
-            session_id=session_id,
-        )
+        if should_signal_tool_result and tool_result_signal is not None:
+            await signal_external_tool_result(
+                temporal_client,
+                session_id=session_id,
+                signal=tool_result_signal,
+            )
+        elif event_type == "user.message":
+            await start_or_signal_session_workflow(
+                temporal_client,
+                settings=settings,
+                session_id=session_id,
+            )
     except TemporalNotConfiguredError:
         raise
     except Exception:

@@ -382,7 +382,13 @@ def _build_session_transcript(
 
         if event.type == "message.status":
             status = _string_value(event.data.get("status"))
-            if status in {"queued", "running", "completed", "failed"}:
+            if status in {
+                "queued",
+                "running",
+                "waiting_for_tool",
+                "completed",
+                "failed",
+            }:
                 turn.assistant_status = status
             continue
 

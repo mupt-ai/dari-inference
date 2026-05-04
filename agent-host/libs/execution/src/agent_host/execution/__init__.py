@@ -24,6 +24,7 @@ from .source_bundle_paths import (
     build_managed_extensions_root,
     build_managed_source_bundle_root,
 )
+from .external_custom_tools import build_external_custom_tools
 from .managed_custom_tools import build_managed_custom_tools
 from .cost_tracking import (
     CostAttribution,
@@ -170,6 +171,7 @@ __all__ = [
     "SUPPORTED_MANAGED_BUILTIN_TOOLS",
     "build_managed_skills",
     "build_managed_runtime_manifest",
+    "build_external_custom_tools",
     "build_managed_custom_tools",
     "build_managed_extensions_root",
     "build_managed_source_bundle_root",

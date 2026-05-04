@@ -917,7 +917,7 @@ def _collect_managed_tool_runtimes(manifest: AgentManifest) -> tuple[str, ...]:
             {
                 tool.runtime
                 for tool in manifest.custom_tools
-                if tool.execution_mode == "main"
+                if tool.execution_mode == "main" and tool.runtime is not None
             }
         )
     )
@@ -1002,7 +1002,7 @@ def _merge_manifest_tool_profile(
         seen.add(name)
         selected.append(name)
 
-    if not selected:
+    if not selected and not manifest.custom_tools:
         return merged
 
     raw_agent_host = merged.get("agent_host")

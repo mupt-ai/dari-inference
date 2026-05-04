@@ -64,7 +64,7 @@ TOOL_FIELDS = {
     "retries",
     "timeout_seconds",
 }
-ROOT_TOOL_KINDS = ("main",)
+ROOT_TOOL_KINDS = ("main", "external")
 SKILL_FRONTMATTER_FIELDS = {
     "name",
     "description",
@@ -80,7 +80,7 @@ class RootToolOverride:
     """One root tool entry before normalization."""
 
     name: str
-    kind: Literal["main"]
+    kind: Literal["main", "external"]
     path: str | None = None
 
 
@@ -92,8 +92,8 @@ class DiscoveredTool:
     source_path: str
     description: str
     input_schema: str
-    runtime: Literal["typescript", "python"]
-    handler: str
+    runtime: Literal["typescript", "python"] | None
+    handler: str | None
     output_schema: str | None = None
     retries: int | None = None
     timeout_seconds: int | None = None
@@ -173,7 +173,13 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
     root_tools = _parse_root_tools(data.get("tools"), issues)
     root_skills = _parse_root_skills(data.get("skills"), issues)
     root_extensions = _parse_root_extensions(data.get("extensions"), issues)
-    discovered = _discover_tools(repo_root, issues)
+    discovered = _discover_tools(
+        repo_root,
+        issues,
+        referenced_tools={
+            tool.path: tool.kind for tool in root_tools if tool.path is not None
+        },
+    )
     built_in_tools, custom_tools = _build_effective_tools(
         root_tools=root_tools,
         discovered_tools=discovered,
@@ -517,7 +523,7 @@ def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, 
         else:
             kind = _coerce_non_empty_string(item.get("kind"), f"{label}.kind", issues)
             if kind and kind not in ROOT_TOOL_KINDS:
-                issues.append(f"{label}.kind: expected 'main'")
+                issues.append(f"{label}.kind: expected one of 'main', 'external'")
         parsed.append(
             RootToolOverride(
                 name=name,
@@ -616,21 +622,37 @@ def _parse_root_extensions(
     return tuple(parsed)
 
 
-def _discover_tools(repo_root: Path, issues: list[str]) -> dict[str, DiscoveredTool]:
+def _discover_tools(
+    repo_root: Path,
+    issues: list[str],
+    *,
+    referenced_tools: Mapping[str, Literal["main", "external"]],
+) -> dict[str, DiscoveredTool]:
+    if not referenced_tools:
+        return {}
     tools_root = repo_root / "tools"
     if not tools_root.exists():
+        issues.append("tools: expected tools/ to be a directory")
         return {}
     if not tools_root.is_dir():
         issues.append("tools: expected tools/ to be a directory")
         return {}
 
     discovered: dict[str, DiscoveredTool] = {}
-    for child in sorted(tools_root.iterdir(), key=lambda path: path.name):
-        label = (PurePosixPath("tools") / child.name).as_posix()
-        if not child.is_dir():
-            issues.append(f"{label}: every immediate tools/ entry must be a directory")
+    for relative_path, execution_kind in sorted(referenced_tools.items()):
+        tool_dir = repo_root / relative_path
+        if not tool_dir.exists():
+            issues.append(f"{relative_path}: referenced tool directory does not exist")
             continue
-        tool = _load_tool_dir(tool_dir=child, repo_root=repo_root, issues=issues)
+        if not tool_dir.is_dir():
+            issues.append(f"{relative_path}: referenced tool path must be a directory")
+            continue
+        tool = _load_tool_dir(
+            tool_dir=tool_dir,
+            repo_root=repo_root,
+            execution_kind=execution_kind,
+            issues=issues,
+        )
         if tool is not None:
             discovered[tool.source_path] = tool
     return discovered
@@ -640,6 +662,7 @@ def _load_tool_dir(
     *,
     tool_dir: Path,
     repo_root: Path,
+    execution_kind: Literal["main", "external"],
     issues: list[str],
 ) -> DiscoveredTool | None:
     relative_dir = tool_dir.relative_to(repo_root).as_posix()
@@ -663,25 +686,37 @@ def _load_tool_dir(
         f"{relative_dir}.tool.description",
         issues,
     )
-    runtime = _coerce_non_empty_string(
-        tool_data.get("runtime"),
-        f"{relative_dir}.tool.runtime",
-        issues,
-    )
-    if runtime and runtime not in ("typescript", "python"):
+    runtime: str | None = None
+    if execution_kind == "main":
+        runtime = _coerce_non_empty_string(
+            tool_data.get("runtime"),
+            f"{relative_dir}.tool.runtime",
+            issues,
+        )
+        if runtime and runtime not in ("typescript", "python"):
+            issues.append(
+                f"{relative_dir}.tool.runtime: expected one of 'typescript', 'python'"
+            )
+    elif tool_data.get("runtime") is not None:
         issues.append(
-            f"{relative_dir}.tool.runtime: expected one of 'typescript', 'python'"
+            f"{relative_dir}.tool.runtime: external tools must not set runtime"
         )
     input_schema = _coerce_non_empty_string(
         tool_data.get("input_schema"),
         f"{relative_dir}.tool.input_schema",
         issues,
     )
-    handler = _coerce_non_empty_string(
-        tool_data.get("handler"),
-        f"{relative_dir}.tool.handler",
-        issues,
-    )
+    handler: str | None = None
+    if execution_kind == "main":
+        handler = _coerce_non_empty_string(
+            tool_data.get("handler"),
+            f"{relative_dir}.tool.handler",
+            issues,
+        )
+    elif tool_data.get("handler") is not None:
+        issues.append(
+            f"{relative_dir}.tool.handler: external tools must not set handler"
+        )
     resolved_input_schema = _validate_tool_file_reference(
         field_name=f"{relative_dir}.tool.input_schema",
         raw_value=input_schema,
@@ -689,13 +724,15 @@ def _load_tool_dir(
         repo_root=repo_root,
         issues=issues,
     )
-    resolved_handler = _validate_handler_reference(
-        field_name=f"{relative_dir}.tool.handler",
-        raw_value=handler,
-        tool_dir=tool_dir,
-        repo_root=repo_root,
-        issues=issues,
-    )
+    resolved_handler = None
+    if execution_kind == "main":
+        resolved_handler = _validate_handler_reference(
+            field_name=f"{relative_dir}.tool.handler",
+            raw_value=handler,
+            tool_dir=tool_dir,
+            repo_root=repo_root,
+            issues=issues,
+        )
     resolved_output_schema = None
     if tool_data.get("output_schema") is not None:
         output_schema = _coerce_non_empty_string(
@@ -725,22 +762,26 @@ def _load_tool_dir(
             relative_path=resolved_output_schema,
             issues=issues,
         )
-    retries = _optional_positive_int(
-        f"{relative_dir}.tool.retries",
-        tool_data.get("retries"),
-        issues,
-    )
+    retries = None
+    if execution_kind == "main":
+        retries = _optional_positive_int(
+            f"{relative_dir}.tool.retries",
+            tool_data.get("retries"),
+            issues,
+        )
+    elif tool_data.get("retries") is not None:
+        issues.append(
+            f"{relative_dir}.tool.retries: external tools must not set retries"
+        )
     timeout_seconds = _optional_positive_int(
         f"{relative_dir}.tool.timeout_seconds",
         tool_data.get("timeout_seconds"),
         issues,
     )
-    if not (
-        source_name
-        and description
-        and runtime in ("typescript", "python")
-        and resolved_input_schema
-        and resolved_handler
+    if not (source_name and description and resolved_input_schema):
+        return None
+    if execution_kind == "main" and not (
+        runtime in ("typescript", "python") and resolved_handler
     ):
         return None
     return DiscoveredTool(
@@ -768,6 +809,9 @@ def _build_effective_tools(
     for index, entry in enumerate(root_tools):
         label = f"tools[{index}]"
         if entry.path is None:
+            if entry.kind != "main":
+                issues.append(f"{label}.kind: built-in tools only support 'main'")
+                continue
             built_in_tools.append(
                 BuiltInTool(name=entry.name, execution_mode=entry.kind)
             )
@@ -787,9 +831,11 @@ def _build_effective_tools(
     custom_tools: list[CustomTool] = []
     for source_path, tool in sorted(discovered_tools.items()):
         override = overrides_by_path.get(source_path)
+        if override is None:
+            continue
         custom_tools.append(
             CustomTool(
-                name=tool.source_name if override is None else override.name,
+                name=override.name,
                 source_name=tool.source_name,
                 source_path=tool.source_path,
                 description=tool.description,
@@ -799,7 +845,7 @@ def _build_effective_tools(
                 handler=tool.handler,
                 retries=tool.retries,
                 timeout_seconds=tool.timeout_seconds,
-                execution_mode="client" if override is None else override.kind,
+                execution_mode=override.kind,
             )
         )
 

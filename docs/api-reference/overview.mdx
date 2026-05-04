@@ -42,7 +42,7 @@ See [Authentication](/authentication) for how to create one.
 
 ## Sending work
 
-- `POST /v1/sessions/{session_id}/events` accepts one or more `user.message` events and returns `202 Accepted` with a derived `message_id`.
+- `POST /v1/sessions/{session_id}/events` accepts one or more `user.message` events and returns `202 Accepted` with a derived `message_id`. The same endpoint accepts `tool.result` to answer a pending external custom tool call.
 
 ## Observing execution
 

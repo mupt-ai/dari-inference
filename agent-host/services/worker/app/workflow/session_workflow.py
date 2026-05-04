@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+import json
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
@@ -37,6 +38,7 @@ from app.workflow.timeouts import (
 
 with workflow.unsafe.imports_passed_through():
     from agent_host.application import (
+        SESSION_WORKFLOW_EXTERNAL_TOOL_RESULT_SIGNAL,
         SESSION_WORKFLOW_NAME,
         SESSION_WORKFLOW_SHUTDOWN_SIGNAL,
         SESSION_WORKFLOW_STATE_QUERY,
@@ -44,6 +46,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from agent_host.contracts import (
         ClaimedQueuedMessage,
+        ExternalToolResultSignal,
         PiCompletedToolCall,
         PiTurnPrepared,
         PiManagedCustomTool,
@@ -65,6 +68,8 @@ with workflow.unsafe.imports_passed_through():
     from app.activity_names import (
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
         COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+        PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
+        PERSIST_PI_EVENTS_ACTIVITY_NAME,
         PERSIST_PI_PROGRESS_ACTIVITY_NAME,
         PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
         PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
@@ -76,6 +81,7 @@ with workflow.unsafe.imports_passed_through():
     )
 
 _TEMPORAL_TYPE_HINT_IMPORTS = (
+    ExternalToolResultSignal,
     PiCompletedToolCall,
     PiTurnPrepared,
     PiManagedCustomTool,
@@ -248,6 +254,82 @@ def _extract_failure_error(exc: BaseException) -> dict[str, object]:
     return payload
 
 
+def _external_tool_by_name(prepared: PiTurnPrepared, tool_name: str):
+    for tool in prepared.external_custom_tools:
+        if tool.name == tool_name:
+            return tool
+    return None
+
+
+def _validate_external_tool_arguments(schema: dict, value: object) -> str | None:
+    return _validate_simple_json_schema(schema, value)
+
+
+def _validate_simple_json_schema(
+    schema: object, value: object, path: str = "result"
+) -> str | None:
+    if not isinstance(schema, dict):
+        return None
+    schema_type = schema.get("type")
+    if schema_type == "object":
+        if not isinstance(value, dict):
+            return f"{path} must be an object"
+        required = schema.get("required")
+        if isinstance(required, list):
+            for key in required:
+                if isinstance(key, str) and key not in value:
+                    return f"{path} missing required property {key!r}"
+        properties = schema.get("properties")
+        if isinstance(properties, dict):
+            for key, child_schema in properties.items():
+                if isinstance(key, str) and key in value:
+                    error = _validate_simple_json_schema(
+                        child_schema, value[key], f"{path}.{key}"
+                    )
+                    if error is not None:
+                        return error
+    elif schema_type == "array":
+        if not isinstance(value, list):
+            return f"{path} must be an array"
+        item_schema = schema.get("items")
+        if isinstance(item_schema, dict):
+            for index, item in enumerate(value):
+                error = _validate_simple_json_schema(
+                    item_schema, item, f"{path}[{index}]"
+                )
+                if error is not None:
+                    return error
+    elif schema_type == "string" and not isinstance(value, str):
+        return f"{path} must be a string"
+    elif schema_type == "number" and not isinstance(value, int | float):
+        return f"{path} must be a number"
+    elif schema_type == "integer" and not isinstance(value, int):
+        return f"{path} must be an integer"
+    elif schema_type == "boolean" and not isinstance(value, bool):
+        return f"{path} must be a boolean"
+    return None
+
+
+def _tool_error_result(message: str) -> dict[str, object]:
+    return {
+        "content": [{"type": "text", "text": message}],
+        "details": {"message": message},
+    }
+
+
+def _render_tool_result(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+def _normalize_external_tool_result(value: object) -> dict[str, object]:
+    return {
+        "content": [{"type": "text", "text": _render_tool_result(value)}],
+        "details": value,
+    }
+
+
 # Workflow versioning rule:
 # Every behavioral change that alters the sequence of activities, commands,
 # signals, or state transitions MUST be gated behind workflow.patched(...)
@@ -267,6 +349,12 @@ class SessionWorkflow:
         self._shutdown_requested = False
         self._current_message_id: str | None = None
         self._processed_message_count = 0
+        self._external_tool_result: ExternalToolResultSignal | None = None
+
+    @workflow.signal(name=SESSION_WORKFLOW_EXTERNAL_TOOL_RESULT_SIGNAL)
+    def external_tool_result(self, signal: ExternalToolResultSignal) -> None:
+        """Receive a caller-executed tool result for the current wait boundary."""
+        self._external_tool_result = signal
 
     @workflow.signal(name=SESSION_WORKFLOW_WAKE_SIGNAL)
     def wake(self, signal: SessionWorkflowWakeSignal) -> None:
@@ -473,14 +561,136 @@ class SessionWorkflow:
                     continue
 
                 if action_type == "call_tool":
+                    tool_call_id = require_string(action, "toolCallId")
+                    tool_call_id_for_result = require_string(action, "callId")
+                    tool_name = require_string(action, "tool")
+                    external_tool = _external_tool_by_name(prepared, tool_name)
+                    if external_tool is not None:
+                        args = action.get("input")
+                        validation_error = _validate_external_tool_arguments(
+                            external_tool.input_schema_json,
+                            args,
+                        )
+                        if validation_error is not None:
+                            error_message = (
+                                f"External tool {tool_name} arguments failed input schema validation: "
+                                f"{validation_error}"
+                            )
+                            failure_event = SessionTurnEvent(
+                                event_type="tool.call_failed",
+                                data={
+                                    "tool_call_id": tool_call_id,
+                                    "tool_name": tool_name,
+                                    "reason": "input_schema_validation_failed",
+                                    "error": error_message,
+                                    "arguments": args,
+                                },
+                            )
+                            all_events.append(failure_event)
+                            await workflow.execute_activity(
+                                PERSIST_PI_EVENTS_ACTIVITY_NAME,
+                                args=[session_id, message_id, (failure_event,)],
+                                start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+                                schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+                                retry_policy=DB_ACTIVITY_RETRY_POLICY,
+                            )
+                            next_input = {
+                                "type": "tool_result",
+                                "callId": tool_call_id_for_result,
+                                "result": _tool_error_result(error_message),
+                                "isError": True,
+                            }
+                            continue
+
+                        timeout_seconds = min(
+                            external_tool.timeout_seconds or 600, 3600
+                        )
+                        expires_at = workflow.now() + timedelta(seconds=timeout_seconds)
+                        request_event = SessionTurnEvent(
+                            event_type="tool.call_requested",
+                            data={
+                                "tool_call_id": tool_call_id,
+                                "tool_name": tool_name,
+                                "arguments": args,
+                                "input_schema": external_tool.input_schema_json,
+                                "output_schema": external_tool.output_schema_json,
+                                "expires_at": expires_at.isoformat().replace(
+                                    "+00:00", "Z"
+                                ),
+                                "attempt": prepared.attempt,
+                            },
+                        )
+                        all_events.append(request_event)
+                        self._external_tool_result = None
+                        await workflow.execute_activity(
+                            PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
+                            args=[session_id, message_id, (request_event,)],
+                            start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+                            schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+                            retry_policy=DB_ACTIVITY_RETRY_POLICY,
+                        )
+                        try:
+                            await workflow.wait_condition(
+                                lambda: (
+                                    self._shutdown_requested
+                                    or (
+                                        self._external_tool_result is not None
+                                        and self._external_tool_result.session_id
+                                        == session_id
+                                        and self._external_tool_result.message_id
+                                        == message_id
+                                        and self._external_tool_result.tool_call_id
+                                        == tool_call_id
+                                    )
+                                ),
+                                timeout=timedelta(seconds=timeout_seconds),
+                            )
+                        except TimeoutError:
+                            timeout_message = f"External tool {tool_name} timed out."
+                            timeout_event = SessionTurnEvent(
+                                event_type="tool.call_timed_out",
+                                data={
+                                    "tool_call_id": tool_call_id,
+                                    "tool_name": tool_name,
+                                    "error": timeout_message,
+                                },
+                            )
+                            all_events.append(timeout_event)
+                            await workflow.execute_activity(
+                                PERSIST_PI_EVENTS_ACTIVITY_NAME,
+                                args=[session_id, message_id, (timeout_event,)],
+                                start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+                                schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+                                retry_policy=DB_ACTIVITY_RETRY_POLICY,
+                            )
+                            next_input = {
+                                "type": "tool_result",
+                                "callId": tool_call_id_for_result,
+                                "result": _tool_error_result(timeout_message),
+                                "isError": True,
+                            }
+                            continue
+                        if self._shutdown_requested:
+                            break
+                        submitted = self._external_tool_result
+                        if submitted is None:
+                            continue
+                        next_input = {
+                            "type": "tool_result",
+                            "callId": tool_call_id_for_result,
+                            "result": _normalize_external_tool_result(submitted.result),
+                            "isError": submitted.is_error,
+                        }
+                        continue
+
                     completed = await workflow.execute_activity(
                         RUN_TOOL_CALL_ACTIVITY_NAME,
                         args=[
                             session_id,
                             message_id,
                             PiToolExecutionRequest(
-                                tool_call_id=require_string(action, "toolCallId"),
-                                tool_name=require_string(action, "tool"),
+                                tool_call_id=tool_call_id,
+                                tool_name=tool_name,
                                 raw_arguments=action.get("input"),
                                 args=action.get("input"),
                             ),
@@ -492,7 +702,7 @@ class SessionWorkflow:
                     )
                     next_input = {
                         "type": "tool_result",
-                        "callId": require_string(action, "callId"),
+                        "callId": tool_call_id_for_result,
                         "result": completed.result,
                         "isError": completed.is_error,
                     }

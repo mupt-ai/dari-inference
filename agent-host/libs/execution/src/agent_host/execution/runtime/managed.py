@@ -140,10 +140,6 @@ def _parse_tool_profile(value: object) -> ManagedToolProfile:
         seen.add(tool_name)
         parsed_tools.append(tool_name)
 
-    if not parsed_tools:
-        raise RuntimeError(
-            "runtime_metadata.agent_host.managed_resources.tool_profile.builtin_tools must not be empty."
-        )
     return ManagedToolProfile(builtin_tools=tuple(parsed_tools))
 
 

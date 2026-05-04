@@ -10,6 +10,7 @@ from .errors import (
     FileTooLargeError,
     ManifestValidationError,
     MessageNotFoundError,
+    ToolResultConflictError,
     OrganizationAccessError,
     OrganizationApiKeyNotFoundError,
     OrganizationCredentialNotFoundError,
@@ -51,6 +52,7 @@ from .organizations import AuthenticatedOrganizationApiKey, OrganizationService
 from .publishing import AgentPublishingService, AgentSummary
 from .session_execution import SessionExecutionService
 from .session_workflow import (
+    SESSION_WORKFLOW_EXTERNAL_TOOL_RESULT_SIGNAL,
     SESSION_WORKFLOW_NAME,
     SESSION_WORKFLOW_SHUTDOWN_SIGNAL,
     SESSION_WORKFLOW_STATE_QUERY,
@@ -82,6 +84,7 @@ __all__ = [
     "LlmCostBreakdown",
     "MessageEventSpec",
     "MessageNotFoundError",
+    "ToolResultConflictError",
     "MessageProcessingResult",
     "MessageService",
     "AuthenticatedOrganizationApiKey",
@@ -107,6 +110,7 @@ __all__ = [
     "StorageBindingNotFoundError",
     "StorageBindingService",
     "StorageBindingValidationError",
+    "SESSION_WORKFLOW_EXTERNAL_TOOL_RESULT_SIGNAL",
     "SESSION_WORKFLOW_NAME",
     "SESSION_WORKFLOW_SHUTDOWN_SIGNAL",
     "SESSION_WORKFLOW_STATE_QUERY",

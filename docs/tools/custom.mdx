@@ -1,40 +1,86 @@
 ---
 title: "Custom Tools"
-description: "Define your own tools and let Dari run them in the sandbox."
+description: "Define tools that Dari can run in the sandbox or ask your API caller to run externally."
 icon: "screwdriver-wrench"
 ---
 
-Custom tools live under `tools/<name>/` in your agent project. Each one
-declares its own runtime, handler, and I/O schema in a `tool.yml`.
+Custom tools live under `tools/<name>/`. List each tool in `dari.yml`; unlisted directories are ignored.
 
-## How it works
+## Choose where the tool runs
 
-Dari parses the tool call emitted by the LLM and runs your handler inside
-the session sandbox. You don't need to host the tool yourself — the handler
-source ships with the published version and executes alongside the agent.
-
-## Declaring a custom tool
-
-Add an entry under `tools:` in `dari.yml` with a `path:` pointing at the
-tool directory, and set `kind: main` to opt it into platform-managed
-execution.
+| `kind` | Runs where? | Tool files |
+| --- | --- | --- |
+| `main` | Dari's session sandbox | Schema + handler |
+| `external` | Your infrastructure | Schema only |
 
 ```yaml
+# dari.yml
 tools:
   - name: repo_search
     path: tools/repo_search
-    kind: main
+    kind: external
 ```
 
-Discovered custom tools that are not listed in the root manifest still
-exist and default to client-executed behavior.
+## External tool
 
-## `tools/<name>/tool.yml`
-
-Every custom tool directory needs a `tool.yml`. Supported runtimes are
-`typescript` and `python`.
+External tools are for calls your app executes. Do not include `runtime`, `handler`, or `retries`.
 
 ```yaml
+# tools/repo_search/tool.yml
+name: repo_search
+description: Search the checked-out repository for matching content.
+input_schema: input.schema.json
+output_schema: output.schema.json # optional
+timeout_seconds: 60 # optional
+```
+
+```json
+// tools/repo_search/input.schema.json
+{
+  "type": "object",
+  "properties": {
+    "query": { "type": "string" }
+  },
+  "required": ["query"]
+}
+```
+
+When the model calls the tool, Dari emits `tool.call_requested` and waits for your app to submit `tool.result`.
+
+```json
+{
+  "events": [
+    {
+      "type": "tool.result",
+      "message_id": "msg_123",
+      "tool_call_id": "call_abc",
+      "is_error": false,
+      "result": { "matches": ["docs/manifest.mdx"] }
+    }
+  ]
+}
+```
+
+Submit the result to:
+
+```http
+POST /v1/sessions/{session_id}/events
+```
+
+Notes:
+
+- `result` is raw JSON. Dari wraps it for the model.
+- Successful results are validated against `output_schema` when present.
+- Error results use `is_error: true` and skip output-schema validation.
+- While waiting, the message status is `waiting_for_tool`.
+- If `timeout_seconds` expires, Dari returns a timeout error to the model.
+
+## Main tool
+
+Main tools run inside Dari's sandbox and include executable code.
+
+```yaml
+# tools/repo_search/tool.yml
 name: repo_search
 description: Search the checked-out repository for matching content.
 input_schema: input.schema.json
@@ -44,8 +90,4 @@ retries: 3
 timeout_seconds: 20
 ```
 
-<Note>
-Managed TypeScript tools require the runtime image to provide `node` and
-`npm`. Dari installs its managed TypeScript runner during prepared-runtime
-build.
-</Note>
+Supported runtimes: `typescript`, `python`.

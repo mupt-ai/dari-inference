@@ -13,6 +13,7 @@ from agent_host.contracts import (
     MessageEventRecord,
     MessageResponse,
     SessionEventRecord,
+    ToolResultEventRequest,
     UserMessageEventRequest,
 )
 from agent_host.db import (
@@ -37,6 +38,7 @@ from .errors import (
     FileNotFoundError,
     MessageNotFoundError,
     SessionAccessError,
+    ToolResultConflictError,
     SessionNotFoundError,
 )
 
@@ -153,6 +155,88 @@ class MessageService:
 
         await session.commit()
         return persisted_events
+
+    async def submit_tool_result_events(
+        self,
+        session: AsyncSession,
+        *,
+        session_id: str,
+        principal_id: str,
+        events: list[ToolResultEventRequest],
+    ) -> tuple[list[SessionEventRecord], bool]:
+        """Append one validated external tool result event.
+
+        Returns persisted events and whether the caller should signal Temporal.
+        Identical duplicate submissions are accepted without appending/signaling.
+        """
+        if len(events) != 1:
+            raise ValueError("tool.result batches must contain exactly one event.")
+        event = events[0]
+        session_record = await self._require_accessible_session(
+            session,
+            session_id,
+            principal_id=principal_id,
+            lock_for_update=True,
+        )
+        if session_record.status != SessionStatus.RUNNING.value:
+            raise ToolResultConflictError("Session is not running.")
+        message = await get_message(
+            session,
+            session_id=session_id,
+            message_id=event.message_id,
+            lock_for_update=True,
+        )
+        if message is None:
+            raise MessageNotFoundError(
+                f"Unknown message {event.message_id!r} for session {session_id!r}."
+            )
+        new_data = {
+            "message_id": event.message_id,
+            "tool_call_id": event.tool_call_id,
+            "result": event.result,
+            "is_error": event.is_error,
+        }
+        existing_result = await self._find_latest_tool_result_event(
+            session,
+            session_id=session_id,
+            message_id=event.message_id,
+            tool_call_id=event.tool_call_id,
+        )
+        if existing_result is not None:
+            if existing_result.data == new_data:
+                return [self._build_session_event_record(existing_result)], False
+            raise ToolResultConflictError(
+                "A different result was already submitted for this tool call."
+            )
+        if message.status != MessageStatus.WAITING_FOR_TOOL.value:
+            raise ToolResultConflictError("Message is not waiting for a tool result.")
+
+        request_event = await self._find_latest_tool_call_requested_event(
+            session,
+            session_id=session_id,
+            message_id=event.message_id,
+            tool_call_id=event.tool_call_id,
+        )
+        if request_event is None:
+            raise ToolResultConflictError("No matching pending tool call was found.")
+
+        if not event.is_error:
+            output_schema = request_event.data.get("output_schema")
+            validation_error = _validate_simple_json_schema(output_schema, event.result)
+            if validation_error is not None:
+                raise ValueError(
+                    f"tool.result failed output schema validation: {validation_error}"
+                )
+
+        persisted = await self._append_session_event(
+            session,
+            session_id=session_id,
+            message_id=event.message_id,
+            event_type="tool.result",
+            data=new_data,
+        )
+        await session.commit()
+        return [self._build_session_event_record(persisted)], True
 
     async def list_messages(
         self,
@@ -623,6 +707,50 @@ class MessageService:
         )
         return record
 
+    async def _find_latest_tool_call_requested_event(
+        self,
+        session: AsyncSession,
+        *,
+        session_id: str,
+        message_id: str,
+        tool_call_id: str,
+    ) -> SessionEvent | None:
+        result = await session.execute(
+            select(SessionEvent)
+            .where(
+                SessionEvent.session_id == session_id,
+                SessionEvent.message_id == message_id,
+                SessionEvent.event_type == "tool.call_requested",
+            )
+            .order_by(SessionEvent.sequence_number.desc())
+        )
+        for event in result.scalars():
+            if event.data.get("tool_call_id") == tool_call_id:
+                return event
+        return None
+
+    async def _find_latest_tool_result_event(
+        self,
+        session: AsyncSession,
+        *,
+        session_id: str,
+        message_id: str,
+        tool_call_id: str,
+    ) -> SessionEvent | None:
+        result = await session.execute(
+            select(SessionEvent)
+            .where(
+                SessionEvent.session_id == session_id,
+                SessionEvent.message_id == message_id,
+                SessionEvent.event_type == "tool.result",
+            )
+            .order_by(SessionEvent.sequence_number.desc())
+        )
+        for event in result.scalars():
+            if event.data.get("tool_call_id") == tool_call_id:
+                return event
+        return None
+
     async def _session_has_pending_work(
         self,
         session: AsyncSession,
@@ -712,3 +840,52 @@ class MessageService:
         session.add(event)
         await session.flush()
         return event
+
+
+def _validate_simple_json_schema(
+    schema: object, value: object, path: str = "result"
+) -> str | None:
+    if not isinstance(schema, dict):
+        return None
+    schema_type = schema.get("type")
+    if schema_type == "object":
+        if not isinstance(value, dict):
+            return f"{path} must be an object"
+        required = schema.get("required")
+        if isinstance(required, list):
+            for key in required:
+                if isinstance(key, str) and key not in value:
+                    return f"{path} missing required property {key!r}"
+        properties = schema.get("properties")
+        if isinstance(properties, dict):
+            for key, child_schema in properties.items():
+                if isinstance(key, str) and key in value:
+                    error = _validate_simple_json_schema(
+                        child_schema, value[key], f"{path}.{key}"
+                    )
+                    if error is not None:
+                        return error
+    elif schema_type == "array":
+        if not isinstance(value, list):
+            return f"{path} must be an array"
+        item_schema = schema.get("items")
+        if isinstance(item_schema, dict):
+            for index, item in enumerate(value):
+                error = _validate_simple_json_schema(
+                    item_schema, item, f"{path}[{index}]"
+                )
+                if error is not None:
+                    return error
+    elif schema_type == "string" and not isinstance(value, str):
+        return f"{path} must be a string"
+    elif schema_type == "number" and (
+        not isinstance(value, int | float) or isinstance(value, bool)
+    ):
+        return f"{path} must be a number"
+    elif schema_type == "integer" and (
+        not isinstance(value, int) or isinstance(value, bool)
+    ):
+        return f"{path} must be an integer"
+    elif schema_type == "boolean" and not isinstance(value, bool):
+        return f"{path} must be a boolean"
+    return None

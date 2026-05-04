@@ -133,7 +133,11 @@ def build_archive_bytes(
     if "retry_policy" in llm_config:
         manifest["llm"]["retry_policy"] = llm_config["retry_policy"]
     manifest["tools"] = [
-        {"name": "repo_search", "path": "tools/repo_search", "kind": "main"}
+        {"name": "read"},
+        {"name": "bash"},
+        {"name": "edit"},
+        {"name": "write"},
+        {"name": "repo_search", "path": "tools/repo_search", "kind": "main"},
     ]
     manifest["skills"] = [{"name": "review", "path": "skills/review"}]
     with tarfile.open(
@@ -199,7 +203,12 @@ def build_manifest_payload(**overrides: Any) -> dict[str, object]:
                 "maximum_interval_seconds": 30,
             },
         },
-        "built_in_tools": [],
+        "built_in_tools": [
+            {"name": "read", "execution_mode": "main"},
+            {"name": "bash", "execution_mode": "main"},
+            {"name": "edit", "execution_mode": "main"},
+            {"name": "write", "execution_mode": "main"},
+        ],
         "custom_tools": [
             {
                 "name": "repo_search",

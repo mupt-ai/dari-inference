@@ -97,11 +97,16 @@ from .organizations_api import (
     OrganizationsResponseBody,
 )
 from .sessions_api import CreateSessionPayload, SessionResponseBody
-from .session_events import SessionEventRecord, UserMessageEventRequest
+from .session_events import (
+    SessionEventRecord,
+    ToolResultEventRequest,
+    UserMessageEventRequest,
+)
 from .session_events_api import (
     SendSessionEventsPayload,
     SessionEventResponseBody,
     SessionEventsResponseBody,
+    ToolResultEventPayload,
     UserMessageEventPayload,
 )
 from .storage_bindings import CreateStorageBindingRequest, StorageBindingSummary
@@ -112,8 +117,10 @@ from .storage_bindings_api import (
 )
 from .temporal import (
     ClaimedQueuedMessage,
+    ExternalToolResultSignal,
     PiCompletedToolCall,
     PiTurnPrepared,
+    PiExternalCustomTool,
     PiManagedCustomTool,
     PiManagedSkill,
     PiPreparedCompactionRequest,
@@ -213,6 +220,7 @@ __all__ = [
     "SessionEventRecord",
     "SessionEventResponseBody",
     "SessionEventsResponseBody",
+    "ToolResultEventPayload",
     "AuthConfigResponseBody",
     "BootstrapUserRequest",
     "BootstrapUserResponse",
@@ -237,8 +245,10 @@ __all__ = [
     "PublishAgentVersionResponseBody",
     "PublishInlineAgentVersionRequest",
     "ClaimedQueuedMessage",
+    "ExternalToolResultSignal",
     "PiCompletedToolCall",
     "PiTurnPrepared",
+    "PiExternalCustomTool",
     "PiManagedCustomTool",
     "PiManagedSkill",
     "PiPreparedCompactionRequest",
@@ -255,6 +265,7 @@ __all__ = [
     "PreparedSessionExecution",
     "SessionResponseBody",
     "StorageBindingResponseBody",
+    "ToolResultEventRequest",
     "StorageBindingSummary",
     "StorageBindingsResponseBody",
     "SessionTurnEvent",

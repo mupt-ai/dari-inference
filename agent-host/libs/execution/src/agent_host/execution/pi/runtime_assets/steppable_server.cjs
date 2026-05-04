@@ -42,7 +42,7 @@ function buildTools(config) {
   if (builtins.has('grep')) defs.push(tool('grep', 'Search file contents', anyObj));
   if (builtins.has('find')) defs.push(tool('find', 'Find files by name or path', anyObj));
   if (builtins.has('ls')) defs.push(tool('ls', 'List directory contents', anyObj));
-  for (const custom of config.managedCustomTools || []) {
+  for (const custom of [...(config.managedCustomTools || []), ...(config.externalCustomTools || [])]) {
     defs.push(tool(custom.name, custom.description || custom.name, custom.input_schema_json || anyObj));
   }
   return defs;
@@ -133,14 +133,18 @@ async function main() {
   if (extensionPaths.length && typeof settingsManager.setProjectExtensionPaths === 'function') {
     settingsManager.setProjectExtensionPaths(extensionPaths);
   }
-  const runtime = await pi.createAgentSession({
+  const runtime = await pi.createSteppableSession({
     cwd,
     agentDir: path.join(cwd, '.pi', 'agent'),
     authStorage,
     sessionManager: pi.SessionManager.inMemory(cwd),
     settingsManager,
     model,
-    tools: [...(config.builtinTools || ['read', 'bash', 'edit', 'write']), ...(config.managedCustomTools || []).map((t) => t.name)],
+    tools: [
+      ...(config.builtinTools || ['read', 'bash', 'edit', 'write']),
+      ...(config.managedCustomTools || []).map((t) => t.name),
+      ...(config.externalCustomTools || []).map((t) => t.name),
+    ],
     customTools: buildTools(config),
   });
   const session = runtime.session;
@@ -149,92 +153,7 @@ async function main() {
   session.agent.state.tools = session.agent.state.tools.map((t) => ({ ...t, executionOwner: 'host' }));
   if (typeof session.bindExtensions === 'function') await session.bindExtensions({});
 
-  let state;
-
-  async function advance(input) {
-    const events = [];
-    let command;
-    if (input?.type === 'user_message') {
-      await applyBeforeAgentStart(session, input);
-      state = await pi.initializeSessionLoopState([input.message], runtime);
-      command = { type: 'prepare_prompt' };
-    } else if (input?.type === 'llm_result') {
-      command = { type: 'complete_provider_response', message: input.message };
-    } else if (input?.type === 'tool_result') {
-      command = {
-        type: 'complete_tool_call',
-        toolCallId: input.callId,
-        result: normalizeToolResult(input.result),
-        isError: !!input.isError,
-      };
-    } else {
-      throw new Error(`Unsupported advance input type ${input?.type}`);
-    }
-    if (!state) throw new Error('PI steppable state is missing.');
-
-    for (let i = 0; i < 100; i += 1) {
-      const result = await pi.stepSessionLoop(state, command, runtime);
-      state = result.state;
-      events.push(...(result.coreEvents || []).map(eventPayload));
-      events.push(...(result.sessionEvents || []).map(eventPayload));
-
-      if (result.providerRequest) {
-        return {
-          state,
-          events,
-          nextAction: {
-            type: 'call_llm',
-            callId: 'provider',
-            request: result.providerRequest,
-          },
-        };
-      }
-      if (result.toolExecutionRequests?.length) {
-        return {
-          state,
-          events,
-          nextAction: toolAction(result.toolExecutionRequests[0]),
-        };
-      }
-      if (result.nextAction === 'completed') {
-        return { state, events, nextAction: { type: 'wait_for_user' } };
-      }
-      if (result.nextAction === 'failed') {
-        return {
-          state,
-          events,
-          nextAction: {
-            type: 'error',
-            error: { message: 'PI stepped session failed.' },
-          },
-        };
-      }
-      command = commandForNextAction(result.nextAction);
-      if (!command) throw new Error(`Unsupported PI next action ${result.nextAction}`);
-    }
-    throw new Error('PI stepped session exceeded maximum internal steps.');
-  }
-
-  const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-  for await (const line of rl) {
-    if (!line.trim()) continue;
-    let request;
-    try {
-      request = JSON.parse(line);
-      let data;
-      if (request.type === 'restore') {
-        state = request.snapshot?.state || request.snapshot;
-        data = { restored: true };
-      } else if (request.type === 'advance') {
-        data = await advance(request.input);
-      } else {
-        throw new Error(`Unsupported PI RPC request ${request.type}`);
-      }
-      process.stdout.write(JSON.stringify({ id: request.id, success: true, data }) + '\n');
-    } catch (error) {
-      process.stdout.write(JSON.stringify({ id: request?.id, success: false, error: error?.stack || String(error) }) + '\n');
-    }
-  }
+  await pi.runSteppableRpcMode(runtime);
 }
 
 main().catch((error) => { console.error(error?.stack || String(error)); process.exit(1); });

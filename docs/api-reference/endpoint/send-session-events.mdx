@@ -6,7 +6,10 @@ description: "Append user-facing events to a session"
 
 Accepts one or more session events and returns after they are durably recorded.
 
-The current public write surface supports `user.message` only.
+The public write surface supports:
+
+- `user.message` to start or enqueue a user turn.
+- `tool.result` to answer a pending external custom tool call that Dari previously emitted as `tool.call_requested`.
 
 ## Path Parameters
 
@@ -31,13 +34,25 @@ The current public write surface supports `user.message` only.
 
   <Expandable title="Supported Event Types">
     <ParamField body="events[].type" type="string" required>
-      Currently `user.message`.
+      `user.message` or `tool.result`.
     </ParamField>
-    <ParamField body="events[].content" type="object[]" required>
-      Ordered list of content blocks. Blocks support `text`, `file`, and `image`.
+    <ParamField body="events[].content" type="object[]">
+      Required for `user.message`. Ordered list of content blocks. Blocks support `text`, `file`, and `image`.
     </ParamField>
     <ParamField body="events[].metadata" type="object">
-      Optional metadata attached to the derived message.
+      Optional metadata attached to the derived message for `user.message`.
+    </ParamField>
+    <ParamField body="events[].message_id" type="string">
+      Required for `tool.result`. The message ID from the matching `tool.call_requested` event.
+    </ParamField>
+    <ParamField body="events[].tool_call_id" type="string">
+      Required for `tool.result`. The tool call ID from the matching `tool.call_requested` event.
+    </ParamField>
+    <ParamField body="events[].result" type="object">
+      Required for successful `tool.result` events. Raw JSON result returned by your infrastructure. If the external tool defines an `output_schema`, Dari validates this object before resuming the agent.
+    </ParamField>
+    <ParamField body="events[].is_error" type="boolean">
+      Optional for `tool.result`. Set to `true` to return an error result to the model.
     </ParamField>
   </Expandable>
 </ParamField>
@@ -75,6 +90,25 @@ curl -X POST https://api.dari.dev/v1/sessions/sess_123/events \
         ],
         "metadata": {
           "ticket_id": "T-1042"
+        }
+      }
+    ]
+  }'
+```
+
+```bash cURL tool.result
+curl -X POST https://api.dari.dev/v1/sessions/sess_123/events \
+  -H "Authorization: Bearer $DARI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "events": [
+      {
+        "type": "tool.result",
+        "message_id": "msg_123",
+        "tool_call_id": "call_abc",
+        "is_error": false,
+        "result": {
+          "forecast": "Sunny and 68F"
         }
       }
     ]
