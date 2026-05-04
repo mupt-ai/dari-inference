@@ -664,11 +664,12 @@ class OrganizationService:
                 role=membership_role,
             )
         )
-        self._add_initial_trial_credit_grant(
-            session,
-            organization_id=organization.id,
-            created_by_user_id=created_by_user_id,
-        )
+        if personal_owner_user_id is not None:
+            self._add_initial_trial_credit_grant(
+                session,
+                organization_id=organization.id,
+                created_by_user_id=created_by_user_id,
+            )
         await session.flush()
         return organization
 
