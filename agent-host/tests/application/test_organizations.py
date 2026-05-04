@@ -15,9 +15,10 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from agent_host.application import OrganizationService
-from agent_host.contracts import BootstrapUserRequest
+from agent_host.contracts import BootstrapUserRequest, CreateOrganizationRequest
 from agent_host.db import (
     Organization,
+    OrganizationCreditGrant,
     OrganizationMembership,
     User,
     metadata,
@@ -81,6 +82,80 @@ def _postgres_test_url() -> str | None:
         return None
     port = os.environ.get("DATABASE_PORT", "5432")
     return f"postgresql+asyncpg://{user}:{password}@{host}:{port}/{name}"
+
+
+@pytest.mark.asyncio
+async def test_personal_organization_gets_initial_trial_credit_grant() -> None:
+    engine, session_factory = await build_sqlite_engine_and_factory()
+    service = OrganizationService()
+    try:
+        async with session_factory() as session:
+            response = await service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_personal_credit",
+                    email="personal-credit@example.test",
+                    display_name="Personal Credit",
+                ),
+            )
+            organization = response.organizations[0]
+            grants = (
+                (
+                    await session.execute(
+                        select(OrganizationCreditGrant).where(
+                            OrganizationCreditGrant.organization_id == organization.id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+    finally:
+        await engine.dispose()
+
+    assert organization.is_personal is True
+    assert len(grants) == 1
+    assert grants[0].amount_usd > 0
+    assert grants[0].grant_kind == "trial"
+
+
+@pytest.mark.asyncio
+async def test_created_non_personal_organization_gets_no_initial_trial_credit_grant() -> (
+    None
+):
+    engine, session_factory = await build_sqlite_engine_and_factory()
+    service = OrganizationService()
+    try:
+        async with session_factory() as session:
+            response = await service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_team_credit",
+                    email="team-credit@example.test",
+                    display_name="Team Credit",
+                ),
+            )
+            created = await service.create_organization(
+                session,
+                CreateOrganizationRequest(name="Extra Team"),
+                user_id=response.user_id,
+            )
+            grants = (
+                (
+                    await session.execute(
+                        select(OrganizationCreditGrant).where(
+                            OrganizationCreditGrant.organization_id == created.id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+    finally:
+        await engine.dispose()
+
+    assert created.is_personal is False
+    assert grants == []
 
 
 @pytest.mark.asyncio

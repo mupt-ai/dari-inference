@@ -64,7 +64,9 @@ export default function Usage() {
             <CardHeader>
               <CardTitle>Credit balance</CardTitle>
               <CardDescription>
-                Each organization starts with {formatUsd(granted)} in trial credits.
+                {ctx.currentOrg.is_personal
+                  ? `Personal organizations start with ${formatUsd(granted)} in trial credits.`
+                  : "Trial credits are only automatically granted to personal organizations."}
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
