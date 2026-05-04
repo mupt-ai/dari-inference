@@ -103,7 +103,7 @@ services:
       context: ./agent-host
       dockerfile: services/worker/Dockerfile.dev
       additional_contexts:
-        pi_mono: ${PI_MONO_PATH:-./agent-host/.empty-pi-mono}
+        pi_mono: ${PI_MONO_PATH:-./agent-host}
     depends_on:
       db-migrate:
         condition: service_completed_successfully
