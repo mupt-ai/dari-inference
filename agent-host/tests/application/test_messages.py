@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -22,8 +22,9 @@ from agent_host.application import (
     OrganizationCreditExhaustedError,
     SessionAccessError,
     SessionNotFoundError,
+    ToolResultConflictError,
 )
-from agent_host.contracts import UserMessageEventRequest
+from agent_host.contracts import ToolResultEventRequest, UserMessageEventRequest
 from agent_host.db import (
     Agent,
     CostEvent,
@@ -119,6 +120,63 @@ async def seed_session(session: AsyncSession) -> Session:
     )
     await session.commit()
     return session_record
+
+
+async def seed_waiting_tool_call(
+    session: AsyncSession,
+    service: MessageService,
+    *,
+    tool_call_id: str = "call_ext_1",
+    expires_at: datetime | None = None,
+    output_schema: dict[str, object] | None = None,
+) -> str:
+    created = await service.send_session_events(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        events=[
+            UserMessageEventRequest(content=[{"type": "text", "text": "use a tool"}])
+        ],
+    )
+    message_id = created[0].message_id
+    assert message_id is not None
+    await service.start_next_queued_message(session, session_id="sess_123")
+
+    message = await session.get(Message, message_id)
+    session_record = await session.get(Session, "sess_123")
+    assert message is not None
+    assert session_record is not None
+    message.status = MessageStatus.WAITING_FOR_TOOL.value
+    session_record.last_message_status = MessageStatus.WAITING_FOR_TOOL.value
+    request_expires_at = expires_at or datetime.now(timezone.utc) + timedelta(hours=1)
+    await service.append_processing_events(
+        session,
+        session_id="sess_123",
+        message_id=message_id,
+        events=(
+            MessageEventSpec(
+                event_type="tool.call_requested",
+                data={
+                    "tool_call_id": tool_call_id,
+                    "tool_name": "repo_search",
+                    "arguments": {"query": "docs"},
+                    "output_schema": output_schema,
+                    "expires_at": request_expires_at.isoformat().replace("+00:00", "Z"),
+                },
+            ),
+            MessageEventSpec(
+                event_type="message.status",
+                data={
+                    "id": message_id,
+                    "status": MessageStatus.WAITING_FOR_TOOL.value,
+                    "attempt": message.attempt,
+                },
+            ),
+        ),
+        commit=False,
+    )
+    await session.commit()
+    return message_id
 
 
 @pytest.mark.asyncio
@@ -520,6 +578,209 @@ async def test_append_processing_events_persists_non_terminal_events() -> None:
         "assistant.turn.start",
         "tool.call.prepared",
     ]
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_submit_tool_result_duplicate_resignals_waiting_message() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = MessageService(CostEventService())
+    message_id = await seed_waiting_tool_call(session, service)
+    request = ToolResultEventRequest(
+        message_id=message_id,
+        tool_call_id="call_ext_1",
+        result={"matches": ["docs/tools/custom.mdx"]},
+        is_error=False,
+    )
+
+    created, should_signal = await service.submit_tool_result_event(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        event=request,
+    )
+    duplicate, duplicate_should_signal = await service.submit_tool_result_event(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        event=request,
+    )
+    result_events = (
+        await session.scalars(
+            select(SessionEvent).where(SessionEvent.event_type == "tool.result")
+        )
+    ).all()
+
+    assert should_signal is True
+    assert duplicate_should_signal is True
+    assert [event.event_id for event in duplicate] == [created[0].event_id]
+    assert len(result_events) == 1
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_submit_tool_result_duplicate_for_previous_call_is_idempotent() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = MessageService(CostEventService())
+    message_id = await seed_waiting_tool_call(session, service, tool_call_id="call_old")
+    request = ToolResultEventRequest(
+        message_id=message_id,
+        tool_call_id="call_old",
+        result={"matches": ["docs/tools/custom.mdx"]},
+        is_error=False,
+    )
+    created, should_signal = await service.submit_tool_result_event(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        event=request,
+    )
+    await service.append_processing_events(
+        session,
+        session_id="sess_123",
+        message_id=message_id,
+        events=(
+            MessageEventSpec(
+                event_type="tool.call_requested",
+                data={
+                    "tool_call_id": "call_current",
+                    "tool_name": "repo_search",
+                    "arguments": {"query": "current"},
+                    "output_schema": None,
+                    "expires_at": (datetime.now(timezone.utc) + timedelta(hours=1))
+                    .isoformat()
+                    .replace("+00:00", "Z"),
+                },
+            ),
+        ),
+    )
+
+    duplicate, duplicate_should_signal = await service.submit_tool_result_event(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        event=request,
+    )
+
+    assert should_signal is True
+    assert duplicate_should_signal is False
+    assert [event.event_id for event in duplicate] == [created[0].event_id]
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_submit_tool_result_rejects_timed_out_call() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = MessageService(CostEventService())
+    message_id = await seed_waiting_tool_call(session, service)
+    await service.append_processing_events(
+        session,
+        session_id="sess_123",
+        message_id=message_id,
+        events=(
+            MessageEventSpec(
+                event_type="tool.call_timed_out",
+                data={
+                    "tool_call_id": "call_ext_1",
+                    "tool_name": "repo_search",
+                    "error": "External tool repo_search timed out.",
+                },
+            ),
+        ),
+    )
+
+    with pytest.raises(ToolResultConflictError, match="No matching pending"):
+        await service.submit_tool_result_event(
+            session,
+            session_id="sess_123",
+            principal_id="org_123",
+            event=ToolResultEventRequest(
+                message_id=message_id,
+                tool_call_id="call_ext_1",
+                result={"matches": []},
+                is_error=False,
+            ),
+        )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_submit_tool_result_rejects_old_call_when_later_call_is_pending() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = MessageService(CostEventService())
+    message_id = await seed_waiting_tool_call(session, service, tool_call_id="call_old")
+    await service.append_processing_events(
+        session,
+        session_id="sess_123",
+        message_id=message_id,
+        events=(
+            MessageEventSpec(
+                event_type="tool.call_requested",
+                data={
+                    "tool_call_id": "call_current",
+                    "tool_name": "repo_search",
+                    "arguments": {"query": "current"},
+                    "output_schema": None,
+                    "expires_at": (datetime.now(timezone.utc) + timedelta(hours=1))
+                    .isoformat()
+                    .replace("+00:00", "Z"),
+                },
+            ),
+        ),
+    )
+
+    with pytest.raises(ToolResultConflictError, match="No matching pending"):
+        await service.submit_tool_result_event(
+            session,
+            session_id="sess_123",
+            principal_id="org_123",
+            event=ToolResultEventRequest(
+                message_id=message_id,
+                tool_call_id="call_old",
+                result={"matches": []},
+                is_error=False,
+            ),
+        )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_submit_tool_result_rejects_expired_call() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = MessageService(CostEventService())
+    message_id = await seed_waiting_tool_call(
+        session,
+        service,
+        expires_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+    )
+
+    with pytest.raises(ToolResultConflictError, match="No matching pending"):
+        await service.submit_tool_result_event(
+            session,
+            session_id="sess_123",
+            principal_id="org_123",
+            event=ToolResultEventRequest(
+                message_id=message_id,
+                tool_call_id="call_ext_1",
+                result={"matches": []},
+                is_error=False,
+            ),
+        )
 
     await session.close()
     await engine.dispose()

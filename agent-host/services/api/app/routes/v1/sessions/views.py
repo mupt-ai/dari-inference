@@ -13,6 +13,7 @@ from agent_host.application import (
     AgentDeletedError,
     FileAccessError,
     FileNotFoundError,
+    MessageNotFoundError,
     MessageService,
     OrganizationCreditExhaustedError,
     SessionAccessError,
@@ -167,6 +168,8 @@ async def send_session_events(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except FileAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except MessageNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ToolResultConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
@@ -185,9 +188,9 @@ async def send_session_events(
                 settings=settings,
                 session_id=session_id,
             )
-    except TemporalNotConfiguredError:
-        raise
-    except Exception:
+    except TemporalNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
         logger.exception(
             "session.events_workflow_wakeup_failed",
             extra={
@@ -196,6 +199,11 @@ async def send_session_events(
                 "temporal_task_queue": settings.temporal_task_queue,
             },
         )
+        if event_type == "tool.result":
+            raise HTTPException(
+                status_code=503,
+                detail="Failed to signal session workflow with tool result.",
+            ) from exc
 
     return build_session_events_response(created)
 

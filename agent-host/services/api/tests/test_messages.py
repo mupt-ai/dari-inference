@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import json
 import logging
 from unittest.mock import AsyncMock
 
 from app.temporal import DisabledTemporalClient
-from agent_host.db import CostEvent, Session as SessionRecord
+from agent_host.db import CostEvent, Message, Session as SessionRecord, SessionEvent
+from agent_host.domain import MessageStatus, SessionStatus
 from tests.helpers import (
     build_archive_bytes,
     build_test_client,
@@ -90,6 +92,121 @@ def _send_user_message_event(
             ]
         },
     )
+
+
+def _send_tool_result_event(
+    client,
+    *,
+    session_id: str,
+    message_id: str,
+    tool_call_id: str = "call_ext_1",
+    api_key: str = "test-api-key",
+    result: object | None = None,
+):
+    return client.post(
+        f"/v1/sessions/{session_id}/events",
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={
+            "events": [
+                {
+                    "type": "tool.result",
+                    "message_id": message_id,
+                    "tool_call_id": tool_call_id,
+                    "result": result if result is not None else {"matches": []},
+                    "is_error": False,
+                }
+            ]
+        },
+    )
+
+
+def _mark_session_running(app, *, session_id: str) -> None:
+    async def seed() -> None:
+        async with app.state.db_session_factory() as db_session:
+            session_record = await db_session.get(SessionRecord, session_id)
+            assert session_record is not None
+            session_record.status = SessionStatus.RUNNING.value
+            await db_session.commit()
+
+    asyncio.run(seed())
+
+
+def _seed_waiting_tool_call(
+    app,
+    *,
+    session_id: str,
+    tool_call_id: str = "call_ext_1",
+) -> str:
+    async def seed() -> str:
+        now = datetime.now(timezone.utc)
+        async with app.state.db_session_factory() as db_session:
+            session_record = await db_session.get(SessionRecord, session_id)
+            assert session_record is not None
+            message = Message(
+                id=f"msg_waiting_{tool_call_id}",
+                session_id=session_id,
+                sequence_number=1,
+                parts=[{"type": "text", "text": "use a tool"}],
+                message_metadata=None,
+                status=MessageStatus.WAITING_FOR_TOOL.value,
+                attempt=1,
+                output=None,
+                created_at=now,
+                completed_at=None,
+            )
+            db_session.add(message)
+            await db_session.flush()
+            session_record.status = SessionStatus.RUNNING.value
+            session_record.last_message_id = message.id
+            session_record.last_message_status = MessageStatus.WAITING_FOR_TOOL.value
+            db_session.add_all(
+                [
+                    SessionEvent(
+                        session_id=session_id,
+                        sequence_number=1,
+                        message_id=message.id,
+                        event_type="user.message",
+                        data={
+                            "message_id": message.id,
+                            "content": list(message.parts),
+                            "metadata": None,
+                        },
+                        created_at=now,
+                    ),
+                    SessionEvent(
+                        session_id=session_id,
+                        sequence_number=2,
+                        message_id=message.id,
+                        event_type="tool.call_requested",
+                        data={
+                            "tool_call_id": tool_call_id,
+                            "tool_name": "repo_search",
+                            "arguments": {"query": "docs"},
+                            "output_schema": None,
+                            "expires_at": (now + timedelta(hours=1))
+                            .isoformat()
+                            .replace("+00:00", "Z"),
+                        },
+                        created_at=now,
+                    ),
+                    SessionEvent(
+                        session_id=session_id,
+                        sequence_number=3,
+                        message_id=message.id,
+                        event_type="message.status",
+                        data={
+                            "id": message.id,
+                            "status": MessageStatus.WAITING_FOR_TOOL.value,
+                            "attempt": 1,
+                        },
+                        created_at=now,
+                    ),
+                ]
+            )
+            await db_session.commit()
+            return message.id
+
+    return asyncio.run(seed())
 
 
 def _seed_session_credit_usage(app, *, session_id: str, total: Decimal) -> None:
@@ -387,6 +504,21 @@ def test_send_session_events_returns_404_for_unknown_session() -> None:
     assert response.json()["detail"] == "Unknown session 'sess_missing'."
 
 
+def test_send_session_events_returns_404_for_unknown_tool_result_message() -> None:
+    with build_test_client() as client:
+        session = _create_session(client)
+        _mark_session_running(client.app, session_id=session["id"])
+
+        response = _send_tool_result_event(
+            client,
+            session_id=session["id"],
+            message_id="msg_missing",
+        )
+
+    assert response.status_code == 404
+    assert "Unknown message 'msg_missing'" in response.json()["detail"]
+
+
 def test_send_session_events_validates_unknown_file_reference() -> None:
     with build_test_client() as client:
         session = _create_session(client)
@@ -461,6 +593,58 @@ def test_send_session_events_returns_202_when_temporal_wakeup_fails_after_append
     assert error_logs
     assert getattr(error_logs[-1], "session_id", None) == session["id"]
     assert getattr(error_logs[-1], "event_count", None) == 1
+
+
+def test_send_tool_result_signal_failure_returns_503_and_retry_resignals(
+    monkeypatch,
+) -> None:
+    signal_should_fail = True
+    signals: list[object] = []
+
+    async def flaky_signal(_client, *, session_id, signal):  # noqa: ANN001
+        del session_id
+        signals.append(signal)
+        if signal_should_fail:
+            raise RuntimeError("temporal unavailable")
+
+    monkeypatch.setattr(
+        "app.routes.v1.sessions.views.signal_external_tool_result",
+        flaky_signal,
+    )
+
+    with build_test_client() as client:
+        session = _create_session(client)
+        message_id = _seed_waiting_tool_call(client.app, session_id=session["id"])
+
+        failed = _send_tool_result_event(
+            client,
+            session_id=session["id"],
+            message_id=message_id,
+            result={"matches": ["docs/tools/custom.mdx"]},
+        )
+        signal_should_fail = False
+        retry = _send_tool_result_event(
+            client,
+            session_id=session["id"],
+            message_id=message_id,
+            result={"matches": ["docs/tools/custom.mdx"]},
+        )
+        events_response = client.get(
+            f"/v1/sessions/{session['id']}/events",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+
+    assert failed.status_code == 503
+    assert failed.json()["detail"] == (
+        "Failed to signal session workflow with tool result."
+    )
+    assert retry.status_code == 202
+    assert len(signals) == 2
+    assert [
+        event["type"]
+        for event in events_response.json()["events"]
+        if event["type"] == "tool.result"
+    ] == ["tool.result"]
 
 
 def test_send_session_events_returns_503_when_temporal_is_not_configured(

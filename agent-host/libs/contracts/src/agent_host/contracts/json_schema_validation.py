@@ -16,6 +16,8 @@ def check_json_schema(schema: object, *, label: str) -> str | None:
         Draft202012Validator.check_schema(schema)
     except SchemaError as exc:
         return f"{label}: invalid JSON Schema: {exc.message}"
+    except Exception as exc:
+        return f"{label}: invalid JSON Schema: {_schema_exception_message(exc)}"
     return None
 
 
@@ -29,14 +31,28 @@ def validate_json_schema_value(
     if not isinstance(schema, dict):
         return None
     try:
-        validator = Draft202012Validator(schema)
+        Draft202012Validator.check_schema(schema)
     except SchemaError as exc:
         return f"{path} schema is invalid: {exc.message}"
+    except Exception as exc:
+        return f"{path} schema is invalid: {_schema_exception_message(exc)}"
 
-    error = next(validator.iter_errors(value), None)
+    validator = Draft202012Validator(schema)
+    try:
+        error = next(validator.iter_errors(value), None)
+    except Exception as exc:
+        return f"{path} schema is invalid: {_schema_exception_message(exc)}"
     if error is None:
         return None
     return _format_validation_error(error, root_path=path)
+
+
+def _schema_exception_message(exc: Exception) -> str:
+    message = getattr(exc, "message", None)
+    if isinstance(message, str) and message:
+        return message
+    rendered = str(exc)
+    return rendered if rendered else exc.__class__.__name__
 
 
 def _format_validation_error(error: ValidationError, *, root_path: str) -> str:
