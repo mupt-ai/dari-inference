@@ -104,6 +104,40 @@ def optional_dict(
     raise error(f"Expected optional object {label}.")
 
 
+def coerce_non_empty_string(
+    value: object,
+    field_name: str,
+    issues: list[str],
+) -> str:
+    if not isinstance(value, str) or not value.strip():
+        issues.append(f"{field_name}: expected a non-empty string")
+        return ""
+    return value.strip()
+
+
+def coerce_optional_non_empty_string(
+    value: object,
+    field_name: str,
+    issues: list[str],
+) -> str | None:
+    if value is None:
+        return None
+    coerced = coerce_non_empty_string(value, field_name, issues)
+    return coerced or None
+
+
+def require_non_empty_string_field(
+    mapping: Mapping[str, object],
+    field_name: str,
+    issues: list[str],
+) -> str:
+    value = mapping.get(field_name)
+    if value is None:
+        issues.append(f"{field_name}: field is required")
+        return ""
+    return coerce_non_empty_string(value, field_name, issues)
+
+
 def coerce_optional_string(value: object, *, strip: bool = False) -> str | None:
     if not isinstance(value, str):
         return None

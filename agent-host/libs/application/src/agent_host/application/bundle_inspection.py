@@ -23,6 +23,11 @@ from agent_host.contracts import (
     ManifestSandbox,
     ManifestSandboxResources,
 )
+from agent_host.contracts.payload_helpers import (
+    coerce_non_empty_string as _coerce_non_empty_string,
+    coerce_optional_non_empty_string as _coerce_optional_non_empty_string,
+    require_non_empty_string_field as _require_non_empty_string,
+)
 from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import extract_source_snapshot_archive
 
@@ -252,40 +257,6 @@ def _report_unknown_keys(
         if key not in allowed:
             path = f"{prefix}.{key}" if prefix else str(key)
             issues.append(f"{path}: unsupported field")
-
-
-def _require_non_empty_string(
-    mapping: Mapping[str, Any],
-    field_name: str,
-    issues: list[str],
-) -> str:
-    value = mapping.get(field_name)
-    if value is None:
-        issues.append(f"{field_name}: field is required")
-        return ""
-    return _coerce_non_empty_string(value, field_name, issues)
-
-
-def _coerce_non_empty_string(
-    value: Any,
-    field_name: str,
-    issues: list[str],
-) -> str:
-    if not isinstance(value, str) or not value.strip():
-        issues.append(f"{field_name}: expected a non-empty string")
-        return ""
-    return value.strip()
-
-
-def _coerce_optional_non_empty_string(
-    value: Any,
-    field_name: str,
-    issues: list[str],
-) -> str | None:
-    if value is None:
-        return None
-    coerced = _coerce_non_empty_string(value, field_name, issues)
-    return coerced or None
 
 
 def _require_harness(
