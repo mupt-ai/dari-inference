@@ -603,9 +603,6 @@ def _discover_tools(
     if not referenced_tools:
         return {}
     tools_root = repo_root / "tools"
-    if not tools_root.exists():
-        issues.append("tools: expected tools/ to be a directory")
-        return {}
     if not tools_root.is_dir():
         issues.append("tools: expected tools/ to be a directory")
         return {}
