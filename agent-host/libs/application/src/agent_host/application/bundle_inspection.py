@@ -25,9 +25,10 @@ from agent_host.contracts import (
 )
 from agent_host.contracts.json_schema_validation import check_json_schema
 from agent_host.contracts.payload_helpers import (
-    coerce_non_empty_string as _coerce_non_empty_string,
-    coerce_optional_non_empty_string as _coerce_optional_non_empty_string,
-    require_non_empty_string_field as _require_non_empty_string,
+    coerce_non_empty_string,
+    coerce_optional_non_empty_string,
+    optional_positive_int_field,
+    require_non_empty_string_field,
 )
 from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import extract_source_snapshot_archive
@@ -171,7 +172,7 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
             "entrypoint: agent-level entrypoints are no longer supported; remove the root entrypoint and define per-tool handlers in tools/<name>/tool.yml"
         )
 
-    name = _require_non_empty_string(data, "name", issues)
+    name = require_non_empty_string_field(data, "name", issues)
     harness = _require_harness(data, issues)
     instructions = _parse_instructions(data.get("instructions"), repo_root, issues)
     sandbox = _parse_sandbox(data.get("sandbox"), repo_root, issues)
@@ -264,7 +265,7 @@ def _require_harness(
     data: Mapping[str, Any],
     issues: list[str],
 ) -> str:
-    raw_harness = _require_non_empty_string(data, "harness", issues)
+    raw_harness = require_non_empty_string_field(data, "harness", issues)
     if not raw_harness:
         return ""
     if raw_harness not in SUPPORTED_HARNESSES:
@@ -288,7 +289,7 @@ def _parse_instructions(
         issues.append("instructions: expected a mapping")
         return None
     _report_unknown_keys(value, INSTRUCTIONS_FIELDS, issues, prefix="instructions")
-    system_value = _coerce_non_empty_string(
+    system_value = coerce_non_empty_string(
         value.get("system"),
         "instructions.system",
         issues,
@@ -314,8 +315,8 @@ def _parse_llm(value: Any, issues: list[str]) -> ManifestLlm | None:
         issues.append("llm: expected a mapping")
         return None
     _report_unknown_keys(value, LLM_FIELDS, issues, prefix="llm")
-    model = _coerce_non_empty_string(value.get("model"), "llm.model", issues)
-    base_url = _coerce_optional_non_empty_string(
+    model = coerce_non_empty_string(value.get("model"), "llm.model", issues)
+    base_url = coerce_optional_non_empty_string(
         value.get("base_url"), "llm.base_url", issues
     )
     api_key_secret = _coerce_optional_env_name(
@@ -351,7 +352,7 @@ def _parse_sandbox(
         issues.append("sandbox: expected a mapping")
         return None
     _report_unknown_keys(value, SANDBOX_FIELDS, issues, prefix="sandbox")
-    provider_raw = _coerce_non_empty_string(
+    provider_raw = coerce_non_empty_string(
         value.get("provider"), "sandbox.provider", issues
     )
     provider: ExecutionBackendProvider | None = None
@@ -395,7 +396,7 @@ def _parse_sandbox_dockerfile(
 ) -> str | None:
     if value is None:
         return None
-    raw = _coerce_non_empty_string(value, "sandbox.dockerfile", issues)
+    raw = coerce_non_empty_string(value, "sandbox.dockerfile", issues)
     if not raw:
         return None
     dockerfile_path = _normalize_relative_path(
@@ -423,8 +424,8 @@ def _parse_sandbox_resources(
     _report_unknown_keys(
         value, SANDBOX_RESOURCES_FIELDS, issues, prefix="sandbox.resources"
     )
-    cpu = _optional_positive_int("sandbox.resources.cpu", value.get("cpu"), issues)
-    memory_mb = _optional_positive_int(
+    cpu = optional_positive_int_field("sandbox.resources.cpu", value.get("cpu"), issues)
+    memory_mb = optional_positive_int_field(
         "sandbox.resources.memory_mb", value.get("memory_mb"), issues
     )
     if cpu is None and memory_mb is None:
@@ -477,7 +478,7 @@ def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, 
             issues.append(f"{label}: expected an object")
             continue
         _report_unknown_keys(item, ROOT_TOOL_FIELDS, issues, prefix=label)
-        name = _coerce_non_empty_string(item.get("name"), f"{label}.name", issues)
+        name = coerce_non_empty_string(item.get("name"), f"{label}.name", issues)
         raw_path = item.get("path")
         normalized_path: str | None = None
         if raw_path is not None:
@@ -493,7 +494,7 @@ def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, 
         if item.get("kind") is None and normalized_path is None:
             kind: str | None = "main"
         else:
-            kind = _coerce_non_empty_string(item.get("kind"), f"{label}.kind", issues)
+            kind = coerce_non_empty_string(item.get("kind"), f"{label}.kind", issues)
             if kind and kind not in ROOT_TOOL_KINDS:
                 issues.append(f"{label}.kind: expected one of 'main', 'external'")
         parsed.append(
@@ -525,7 +526,7 @@ def _parse_root_skills(
             issues.append(f"{label}: expected an object")
             continue
         _report_unknown_keys(item, ROOT_SKILL_FIELDS, issues, prefix=label)
-        name = _coerce_non_empty_string(item.get("name"), f"{label}.name", issues)
+        name = coerce_non_empty_string(item.get("name"), f"{label}.name", issues)
         path = _normalize_relative_path(
             item.get("path"),
             label=f"{label}.path",
@@ -567,7 +568,7 @@ def _parse_root_extensions(
             issues.append(f"{label}: expected an object")
             continue
         _report_unknown_keys(item, ROOT_EXTENSION_FIELDS, issues, prefix=label)
-        name = _coerce_non_empty_string(item.get("name"), f"{label}.name", issues)
+        name = coerce_non_empty_string(item.get("name"), f"{label}.name", issues)
         path = _normalize_relative_path(
             item.get("path"),
             label=f"{label}.path",
@@ -645,19 +646,19 @@ def _load_tool_dir(
         tool_manifest_path,
     )
     _report_unknown_keys(tool_data, TOOL_FIELDS, issues, prefix=f"{relative_dir}.tool")
-    source_name = _coerce_non_empty_string(
+    source_name = coerce_non_empty_string(
         tool_data.get("name"),
         f"{relative_dir}.tool.name",
         issues,
     )
-    description = _coerce_non_empty_string(
+    description = coerce_non_empty_string(
         tool_data.get("description"),
         f"{relative_dir}.tool.description",
         issues,
     )
     runtime: str | None = None
     if execution_kind == "main":
-        runtime = _coerce_non_empty_string(
+        runtime = coerce_non_empty_string(
             tool_data.get("runtime"),
             f"{relative_dir}.tool.runtime",
             issues,
@@ -670,14 +671,14 @@ def _load_tool_dir(
         issues.append(
             f"{relative_dir}.tool.runtime: external tools must not set runtime"
         )
-    input_schema = _coerce_non_empty_string(
+    input_schema = coerce_non_empty_string(
         tool_data.get("input_schema"),
         f"{relative_dir}.tool.input_schema",
         issues,
     )
     handler: str | None = None
     if execution_kind == "main":
-        handler = _coerce_non_empty_string(
+        handler = coerce_non_empty_string(
             tool_data.get("handler"),
             f"{relative_dir}.tool.handler",
             issues,
@@ -704,7 +705,7 @@ def _load_tool_dir(
         )
     resolved_output_schema = None
     if tool_data.get("output_schema") is not None:
-        output_schema = _coerce_non_empty_string(
+        output_schema = coerce_non_empty_string(
             tool_data.get("output_schema"),
             f"{relative_dir}.tool.output_schema",
             issues,
@@ -733,7 +734,7 @@ def _load_tool_dir(
         )
     retries = None
     if execution_kind == "main":
-        retries = _optional_positive_int(
+        retries = optional_positive_int_field(
             f"{relative_dir}.tool.retries",
             tool_data.get("retries"),
             issues,
@@ -742,7 +743,7 @@ def _load_tool_dir(
         issues.append(
             f"{relative_dir}.tool.retries: external tools must not set retries"
         )
-    timeout_seconds = _optional_positive_int(
+    timeout_seconds = optional_positive_int_field(
         f"{relative_dir}.tool.timeout_seconds",
         tool_data.get("timeout_seconds"),
         issues,
@@ -990,7 +991,7 @@ def _load_skill_dir(
         issues,
         relative_dir,
     )
-    description = _coerce_non_empty_string(
+    description = coerce_non_empty_string(
         frontmatter.get("description"),
         f"{relative_dir}/SKILL.md.description",
         issues,
@@ -1163,7 +1164,7 @@ def _parse_skill_name(
     if value is None:
         name = default_name
     else:
-        name = _coerce_non_empty_string(value, field_name, issues) or default_name
+        name = coerce_non_empty_string(value, field_name, issues) or default_name
         if name != default_name:
             issues.append(
                 f"{field_name}: skill name must match parent directory name {default_name!r}"
@@ -1189,17 +1190,6 @@ def _parse_optional_bool(
         return None
     if not isinstance(value, bool):
         issues.append(f"{field_name}: expected a boolean")
-        return None
-    return value
-
-
-def _optional_positive_int(
-    field_name: str, value: Any, issues: list[str]
-) -> int | None:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        issues.append(f"{field_name}: expected a positive integer")
         return None
     return value
 

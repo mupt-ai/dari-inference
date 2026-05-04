@@ -62,6 +62,19 @@ def require_int(
     raise error(f"Expected integer {label} {key!r}.")
 
 
+def optional_positive_int_field(
+    field_name: str,
+    value: object,
+    issues: list[str],
+) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        issues.append(f"{field_name}: expected a positive integer")
+        return None
+    return value
+
+
 def optional_bool(
     payload: Mapping[str, object],
     key: str,
