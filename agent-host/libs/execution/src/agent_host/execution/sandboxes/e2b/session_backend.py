@@ -20,9 +20,6 @@ from .sandbox import E2BRuntimeSandboxProvider
 class E2BSessionSandboxBackend:
     """E2B-backed session sandbox backend using manifest-built templates."""
 
-    def __init__(self, *, fallback_template: str | None = None) -> None:
-        self._fallback_template = fallback_template
-
     async def provision_sandbox(
         self,
         request: SessionSandboxProvisionRequest,
@@ -30,7 +27,6 @@ class E2BSessionSandboxBackend:
         _require_e2b_credentials(request.credentials)
         template = _resolve_e2b_launch_ref(
             prepared_runtime=request.prepared_runtime,
-            fallback_template=self._fallback_template,
         )
         provider = E2BRuntimeSandboxProvider(
             template=template,
@@ -74,8 +70,9 @@ def _require_e2b_credentials(credentials: ResolvedSandboxCredentials) -> None:
 def _resolve_e2b_launch_ref(
     *,
     prepared_runtime: PreparedRuntimeDescriptor | None,
-    fallback_template: str | None,
-) -> str | None:
+) -> str:
     if prepared_runtime is None:
-        return fallback_template
+        raise RuntimeError(
+            "E2B session sandbox provisioning requires a prepared runtime template."
+        )
     return prepared_runtime.template_id

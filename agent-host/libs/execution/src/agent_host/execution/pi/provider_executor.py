@@ -8,8 +8,18 @@ import json
 import os
 from pathlib import Path
 
-from agent_host.contracts import PiProviderCallRequest, PiProviderCallResult
-from agent_host.contracts.payload_helpers import optional_dict, require_string
+from agent_host.contracts import (
+    PiProviderCallRequest,
+    PiProviderCallResult,
+    PiProviderCost,
+)
+from agent_host.contracts.payload_helpers import (
+    optional_bool,
+    optional_dict,
+    optional_string,
+    require_int,
+    require_string,
+)
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 
 
@@ -106,8 +116,56 @@ class PiAiProviderExecutor:
                 decoded.get("message_json"), label="provider runner message_json"
             ),
             result_json=decoded.get("result_json"),
-            cost_json=decoded.get("cost_json"),
+            cost_json=parse_provider_cost(decoded.get("cost_json")),
         )
+
+
+def parse_provider_cost(value: object) -> PiProviderCost | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise RuntimeError("Expected provider runner cost_json to be an object.")
+    provider = require_string(value, "provider", label="provider cost field")
+    if provider != "openrouter":
+        raise RuntimeError(f"Unsupported provider cost provider {provider!r}.")
+    return PiProviderCost(
+        provider="openrouter",
+        model=require_string(value, "model", label="provider cost field"),
+        input_tokens=require_int(value, "input_tokens", label="provider cost field"),
+        cached_input_tokens=require_int(
+            value, "cached_input_tokens", label="provider cost field"
+        ),
+        reasoning_tokens=require_int(
+            value, "reasoning_tokens", label="provider cost field"
+        ),
+        output_tokens=require_int(value, "output_tokens", label="provider cost field"),
+        total_cost_usd=require_string(
+            value, "total_cost_usd", label="provider cost field"
+        ),
+        started_at=require_string(value, "started_at", label="provider cost field"),
+        ended_at=require_string(value, "ended_at", label="provider cost field"),
+        provider_request_id=optional_string(
+            value, "provider_request_id", label="provider cost field"
+        ),
+        input_cost_usd=optional_string(
+            value, "input_cost_usd", label="provider cost field"
+        ),
+        cached_input_cost_usd=optional_string(
+            value, "cached_input_cost_usd", label="provider cost field"
+        ),
+        reasoning_cost_usd=optional_string(
+            value, "reasoning_cost_usd", label="provider cost field"
+        ),
+        output_cost_usd=optional_string(
+            value, "output_cost_usd", label="provider cost field"
+        ),
+        metadata_json=optional_dict(
+            value.get("metadata_json"), label="provider cost metadata_json"
+        ),
+        managed=optional_bool(
+            value, "managed", default=True, label="provider cost field"
+        ),
+    )
 
 
 def default_provider_runner_path() -> str:

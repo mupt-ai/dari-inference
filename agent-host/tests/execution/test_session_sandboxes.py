@@ -241,23 +241,12 @@ def test_resolve_e2b_launch_ref_uses_manifest_template_id() -> None:
         provider=ExecutionBackendProvider.E2B,
         template_id="tpl_manifest",
     )
-    assert (
-        _resolve_e2b_launch_ref(
-            prepared_runtime=descriptor,
-            fallback_template=None,
-        )
-        == "tpl_manifest"
-    )
+    assert _resolve_e2b_launch_ref(prepared_runtime=descriptor) == "tpl_manifest"
 
 
-def test_resolve_e2b_launch_ref_falls_back_when_no_prepared_runtime() -> None:
-    assert (
-        _resolve_e2b_launch_ref(
-            prepared_runtime=None,
-            fallback_template="fallback-template",
-        )
-        == "fallback-template"
-    )
+def test_resolve_e2b_launch_ref_requires_prepared_runtime() -> None:
+    with pytest.raises(RuntimeError, match="requires a prepared runtime template"):
+        _resolve_e2b_launch_ref(prepared_runtime=None)
 
 
 @pytest.mark.asyncio
@@ -301,7 +290,7 @@ async def test_e2b_session_sandbox_backend_provisions_with_manifest_template(
         FakeProvider,
     )
 
-    backend = E2BSessionSandboxBackend(fallback_template="fallback-template")
+    backend = E2BSessionSandboxBackend()
     sandbox = await backend.provision_sandbox(
         SessionSandboxProvisionRequest(
             session_id="sess_123",

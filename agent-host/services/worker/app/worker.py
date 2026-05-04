@@ -19,57 +19,50 @@ from agent_host.observability import (
 from app.bootstrap import build_worker_dependencies
 from app.health import start_health_server
 from app.observability.temporal_interceptors import SentryWorkerInterceptor
-from app.settings import Settings, get_settings
+from app.settings import Settings
 from app.workflow import SessionWorkflow
 
 logger = logging.getLogger(__name__)
 
 
-async def main(settings: Settings | None = None) -> None:
+async def main(settings: Settings) -> None:
     """Connect to Temporal and start polling for session workflows."""
-    resolved_settings = settings or get_settings()
     init_sentry(
-        dsn=resolved_settings.sentry_dsn,
-        environment=resolved_settings.dari_env,
-        release=resolved_settings.sentry_release,
+        dsn=settings.sentry_dsn,
+        environment=settings.dari_env,
+        release=settings.sentry_release,
         service="worker",
-        traces_sample_rate=resolved_settings.sentry_traces_sample_rate,
+        traces_sample_rate=settings.sentry_traces_sample_rate,
     )
-    logging.basicConfig(level=resolved_settings.log_level)
-    start_health_server(resolved_settings.health_port)
+    logging.basicConfig(level=settings.log_level)
+    start_health_server(settings.health_port)
     init_posthog(
-        api_key=resolved_settings.posthog_api_key,
-        host=resolved_settings.posthog_host,
+        api_key=settings.posthog_api_key,
+        host=settings.posthog_host,
     )
 
     logger.info(
         "session_worker.startup",
         extra={
-            "temporal_address": resolved_settings.temporal_address,
-            "temporal_namespace": resolved_settings.temporal_namespace,
-            "temporal_task_queue": resolved_settings.temporal_task_queue,
-            "session_sandbox_backend": resolved_settings.session_sandbox_backend,
-            "credentials_cipher_backend": (
-                resolved_settings.credentials_cipher_backend
-            ),
-            "source_snapshot_store_backend": (
-                resolved_settings.source_snapshot_store_backend
-            ),
-            "session_idle_timeout_seconds": (
-                resolved_settings.session_idle_timeout_seconds
-            ),
+            "temporal_address": settings.temporal_address,
+            "temporal_namespace": settings.temporal_namespace,
+            "temporal_task_queue": settings.temporal_task_queue,
+            "session_sandbox_backend": settings.session_sandbox_backend,
+            "credentials_cipher_backend": settings.credentials_cipher_backend,
+            "source_snapshot_store_backend": settings.source_snapshot_store_backend,
+            "session_idle_timeout_seconds": settings.session_idle_timeout_seconds,
         },
     )
 
-    dependencies = build_worker_dependencies(resolved_settings)
+    dependencies = build_worker_dependencies(settings)
     client = await connect_temporal_client(
-        address=resolved_settings.temporal_address,
-        namespace=resolved_settings.temporal_namespace,
-        api_key=resolved_settings.temporal_api_key,
+        address=settings.temporal_address,
+        namespace=settings.temporal_namespace,
+        api_key=settings.temporal_api_key,
     )
     worker = Worker(
         client,
-        task_queue=resolved_settings.temporal_task_queue,
+        task_queue=settings.temporal_task_queue,
         activities=[
             dependencies.activities.claim_next_queued_message,
             dependencies.activities.prepare_session_execution,
@@ -84,14 +77,14 @@ async def main(settings: Settings | None = None) -> None:
         ],
         workflows=[SessionWorkflow],
         interceptors=[SentryWorkerInterceptor()],
-        max_concurrent_activities=resolved_settings.max_concurrent_activities,
-        max_concurrent_workflow_tasks=(resolved_settings.max_concurrent_workflow_tasks),
+        max_concurrent_activities=settings.max_concurrent_activities,
+        max_concurrent_workflow_tasks=settings.max_concurrent_workflow_tasks,
     )
     heartbeat_task = (
         start_sentry_heartbeat(
-            monitor_slug=f"session-worker-{resolved_settings.dari_env}",
+            monitor_slug=f"session-worker-{settings.dari_env}",
         )
-        if resolved_settings.sentry_dsn
+        if settings.sentry_dsn
         else None
     )
     try:

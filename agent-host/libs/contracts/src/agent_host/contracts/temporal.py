@@ -303,7 +303,7 @@ class PiProviderCallResult:
     kind: Literal["assistant_message", "raw_result"]
     message_json: dict | None = None
     result_json: dict | list | str | int | float | bool | None = None
-    cost_json: PiProviderCost | dict | None = None
+    cost_json: PiProviderCost | None = None
 
 
 @dataclass(frozen=True, slots=True)
