@@ -3,6 +3,8 @@
 FROM python:3.12-slim
 
 ARG GIT_SHA=""
+ARG MUPT_PI_NPM_VERSION
+ARG PI_AI_NPM_VERSION
 ENV GIT_SHA=$GIT_SHA \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -27,13 +29,15 @@ WORKDIR /app/services/worker
 RUN uv sync --frozen --no-dev
 
 RUN set -eu; \
+    test -n "$MUPT_PI_NPM_VERSION"; \
+    test -n "$PI_AI_NPM_VERSION"; \
     mkdir -p /opt/dari-pi-sdk; \
     cd /opt/dari-pi-sdk; \
     npm init -y >/dev/null; \
     npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
-        "@mariozechner/pi-ai@latest" \
-        "@mupt-ai/pi-agent-core@latest" \
-        "@mupt-ai/pi-coding-agent@latest"
+        "@mariozechner/pi-ai@${PI_AI_NPM_VERSION}" \
+        "@mupt-ai/pi-agent-core@${MUPT_PI_NPM_VERSION}" \
+        "@mupt-ai/pi-coding-agent@${MUPT_PI_NPM_VERSION}"
 
 COPY services/worker/app ./app
 RUN chown -R app:app /app

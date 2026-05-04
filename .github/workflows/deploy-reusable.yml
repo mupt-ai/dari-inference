@@ -295,8 +295,12 @@ jobs:
 
       - name: Build and push API image
         run: |
+          set -eu
+          source agent-host/pi-runtime-packages.env
           docker buildx build \
             --build-arg "GIT_SHA=${GITHUB_SHA}" \
+            --build-arg "MUPT_PI_NPM_VERSION=${MUPT_PI_NPM_VERSION}" \
+            --build-arg "PI_AI_NPM_VERSION=${PI_AI_NPM_VERSION}" \
             -f agent-host/services/api/Dockerfile \
             -t "${{ steps.api-image.outputs.api_image }}" \
             --push \
@@ -309,8 +313,12 @@ jobs:
 
       - name: Build and push session worker image
         run: |
+          set -eu
+          source agent-host/pi-runtime-packages.env
           docker buildx build \
             --build-arg "GIT_SHA=${GITHUB_SHA}" \
+            --build-arg "MUPT_PI_NPM_VERSION=${MUPT_PI_NPM_VERSION}" \
+            --build-arg "PI_AI_NPM_VERSION=${PI_AI_NPM_VERSION}" \
             -f agent-host/services/worker/Dockerfile \
             -t "${{ steps.session-worker-image.outputs.session_worker_image }}" \
             --push \
