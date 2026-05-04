@@ -53,7 +53,7 @@ SKILL_FIELDS = {
     "disable_model_invocation",
 }
 EXTENSION_FIELDS = {"name", "source_path"}
-EXECUTION_MODES = ("client", "main")
+EXECUTION_MODES = ("external", "main")
 BUILT_IN_EXECUTION_MODES = ("main",)
 
 DEFAULT_LLM_BASE_URL = "https://openrouter.ai/api/v1"

@@ -254,6 +254,11 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
         {
             "language": "typescript",
             "agent_host": {
+                "managed_resources": {
+                    "tool_profile": {
+                        "builtin_tools": ["read", "bash", "edit", "write"]
+                    },
+                },
                 "manifest_sandbox_prepared_runtime": {
                     "provider": "e2b",
                     "template_id": (

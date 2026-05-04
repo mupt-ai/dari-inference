@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,12 +20,30 @@ class UserMessageEventPayload(BaseModel):
     metadata: dict[str, Any] | None = None
 
 
+class ToolResultEventPayload(BaseModel):
+    """One caller-executed tool result submitted through the session event API."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["tool.result"]
+    message_id: str
+    tool_call_id: str
+    result: Any = None
+    is_error: bool = False
+
+
+SessionEventPayload = Annotated[
+    UserMessageEventPayload | ToolResultEventPayload,
+    Field(discriminator="type"),
+]
+
+
 class SendSessionEventsPayload(BaseModel):
     """Append one or more events to a session."""
 
     model_config = ConfigDict(extra="forbid")
 
-    events: list[UserMessageEventPayload] = Field(min_length=1)
+    events: list[SessionEventPayload] = Field(min_length=1)
 
 
 class SessionEventResponseBody(BaseModel):

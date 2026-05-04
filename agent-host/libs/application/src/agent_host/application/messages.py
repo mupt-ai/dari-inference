@@ -13,6 +13,7 @@ from agent_host.contracts import (
     MessageEventRecord,
     MessageResponse,
     SessionEventRecord,
+    ToolResultEventRequest,
     UserMessageEventRequest,
 )
 from agent_host.db import (
@@ -27,6 +28,7 @@ from agent_host.db import (
     lookup_file_for_principal,
     lookup_session_for_principal,
 )
+from agent_host.contracts.json_schema_validation import validate_json_schema_value
 from agent_host.domain import MessageStatus, SessionStatus, generate_prefixed_id
 
 from ._utils import _normalize_utc
@@ -37,6 +39,7 @@ from .errors import (
     FileNotFoundError,
     MessageNotFoundError,
     SessionAccessError,
+    ToolResultConflictError,
     SessionNotFoundError,
 )
 
@@ -153,6 +156,114 @@ class MessageService:
 
         await session.commit()
         return persisted_events
+
+    async def submit_tool_result_event(
+        self,
+        session: AsyncSession,
+        *,
+        session_id: str,
+        principal_id: str,
+        event: ToolResultEventRequest,
+    ) -> tuple[list[SessionEventRecord], bool]:
+        """Append one validated external tool result event.
+
+        Returns persisted events and whether the caller should signal Temporal.
+        Identical duplicate submissions are accepted without appending; duplicates
+        for a still-waiting message should signal again.
+        """
+        session_record = await self._require_accessible_session(
+            session,
+            session_id,
+            principal_id=principal_id,
+            lock_for_update=True,
+        )
+        if session_record.status != SessionStatus.RUNNING.value:
+            raise ToolResultConflictError("Session is not running.")
+        message = await get_message(
+            session,
+            session_id=session_id,
+            message_id=event.message_id,
+            lock_for_update=True,
+        )
+        if message is None:
+            raise MessageNotFoundError(
+                f"Unknown message {event.message_id!r} for session {session_id!r}."
+            )
+        new_data = {
+            "message_id": event.message_id,
+            "tool_call_id": event.tool_call_id,
+            "result": event.result,
+            "is_error": event.is_error,
+        }
+        if message.status != MessageStatus.WAITING_FOR_TOOL.value:
+            existing_result = await self._find_latest_tool_result_event(
+                session,
+                session_id=session_id,
+                message_id=event.message_id,
+                tool_call_id=event.tool_call_id,
+            )
+            if existing_result is not None:
+                if existing_result.data == new_data:
+                    return [self._build_session_event_record(existing_result)], False
+                raise ToolResultConflictError(
+                    "A different result was already submitted for this tool call."
+                )
+            raise ToolResultConflictError("Message is not waiting for a tool result.")
+
+        request_event = await self._find_current_tool_call_requested_event(
+            session,
+            session_id=session_id,
+            message_id=event.message_id,
+            tool_call_id=event.tool_call_id,
+        )
+        if request_event is None:
+            existing_result = await self._find_latest_tool_result_event(
+                session,
+                session_id=session_id,
+                message_id=event.message_id,
+                tool_call_id=event.tool_call_id,
+            )
+            if existing_result is not None:
+                if existing_result.data == new_data:
+                    return [self._build_session_event_record(existing_result)], False
+                raise ToolResultConflictError(
+                    "A different result was already submitted for this tool call."
+                )
+            raise ToolResultConflictError("No matching pending tool call was found.")
+
+        existing_result = await self._find_latest_tool_result_event(
+            session,
+            session_id=session_id,
+            message_id=event.message_id,
+            tool_call_id=event.tool_call_id,
+            after_sequence=request_event.sequence_number,
+        )
+        if existing_result is not None:
+            if existing_result.data == new_data:
+                return [self._build_session_event_record(existing_result)], True
+            raise ToolResultConflictError(
+                "A different result was already submitted for this tool call."
+            )
+
+        if not event.is_error:
+            output_schema = request_event.data.get("output_schema")
+            validation_error = validate_json_schema_value(
+                output_schema, event.result, path="result"
+            )
+            if validation_error is not None:
+                raise ValueError(
+                    f"tool.result failed output schema validation: {validation_error}"
+                )
+
+        persisted = await self._append_session_event(
+            session,
+            session_id=session_id,
+            message_id=event.message_id,
+            event_type="tool.result",
+            data=new_data,
+        )
+        await session.commit()
+        return [self._build_session_event_record(persisted)], True
 
     async def list_messages(
         self,
@@ -622,6 +733,116 @@ class MessageService:
             lock_for_update=False,
         )
         return record
+
+    async def _find_current_tool_call_requested_event(
+        self,
+        session: AsyncSession,
+        *,
+        session_id: str,
+        message_id: str,
+        tool_call_id: str,
+    ) -> SessionEvent | None:
+        request_event = await self._find_latest_tool_call_requested_event(
+            session,
+            session_id=session_id,
+            message_id=message_id,
+        )
+        if request_event is None:
+            return None
+        if request_event.data.get("tool_call_id") != tool_call_id:
+            return None
+        if self._tool_call_request_is_expired(request_event):
+            return None
+        if await self._tool_call_timed_out_after(
+            session,
+            session_id=session_id,
+            message_id=message_id,
+            tool_call_id=tool_call_id,
+            after_sequence=request_event.sequence_number,
+        ):
+            return None
+        return request_event
+
+    async def _find_latest_tool_call_requested_event(
+        self,
+        session: AsyncSession,
+        *,
+        session_id: str,
+        message_id: str,
+    ) -> SessionEvent | None:
+        result = await session.execute(
+            select(SessionEvent)
+            .where(
+                SessionEvent.session_id == session_id,
+                SessionEvent.message_id == message_id,
+                SessionEvent.event_type == "tool.call_requested",
+            )
+            .order_by(SessionEvent.sequence_number.desc())
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
+    async def _find_latest_tool_result_event(
+        self,
+        session: AsyncSession,
+        *,
+        session_id: str,
+        message_id: str,
+        tool_call_id: str,
+        after_sequence: int | None = None,
+    ) -> SessionEvent | None:
+        conditions = [
+            SessionEvent.session_id == session_id,
+            SessionEvent.message_id == message_id,
+            SessionEvent.event_type == "tool.result",
+        ]
+        if after_sequence is not None:
+            conditions.append(SessionEvent.sequence_number > after_sequence)
+        result = await session.execute(
+            select(SessionEvent)
+            .where(*conditions)
+            .order_by(SessionEvent.sequence_number.desc())
+        )
+        for event in result.scalars():
+            if event.data.get("tool_call_id") == tool_call_id:
+                return event
+        return None
+
+    async def _tool_call_timed_out_after(
+        self,
+        session: AsyncSession,
+        *,
+        session_id: str,
+        message_id: str,
+        tool_call_id: str,
+        after_sequence: int,
+    ) -> bool:
+        result = await session.execute(
+            select(SessionEvent)
+            .where(
+                SessionEvent.session_id == session_id,
+                SessionEvent.message_id == message_id,
+                SessionEvent.event_type == "tool.call_timed_out",
+                SessionEvent.sequence_number > after_sequence,
+            )
+            .order_by(SessionEvent.sequence_number.desc())
+        )
+        return any(
+            event.data.get("tool_call_id") == tool_call_id for event in result.scalars()
+        )
+
+    @staticmethod
+    def _tool_call_request_is_expired(event: SessionEvent) -> bool:
+        expires_at = event.data.get("expires_at")
+        if not isinstance(expires_at, str):
+            return False
+        try:
+            parsed = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+        except ValueError:
+            return True
+        normalized = _normalize_utc(parsed)
+        assert normalized is not None
+        return datetime.now(tz=UTC) >= normalized
 
     async def _session_has_pending_work(
         self,

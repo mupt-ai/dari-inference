@@ -30,9 +30,10 @@ from agent_host.db import (
     Version,
     lookup_file_for_principal,
 )
-from agent_host.domain import normalize_uploaded_filename
+from agent_host.domain import MessageStatus, normalize_uploaded_filename
 from agent_host.execution import (
     ObjectStore,
+    build_external_custom_tools,
     build_managed_custom_tools,
     build_managed_skills,
 )
@@ -145,6 +146,10 @@ class SessionExecutionService:
                 manifest=manifest,
                 source_archive_bytes=source_archive_bytes,
             )
+            external_custom_tools = self._build_external_custom_tools_payload(
+                manifest=manifest,
+                source_archive_bytes=source_archive_bytes,
+            )
             return PreparedSessionExecution(
                 session_id=session_id,
                 message_id=message_id,
@@ -159,6 +164,7 @@ class SessionExecutionService:
                 snapshot_ref=snapshot_ref,
                 managed_skills=managed_skills,
                 managed_custom_tools=managed_custom_tools,
+                external_custom_tools=external_custom_tools,
                 organization_id=session_record.organization_id,
                 created_by_user_id=session_record.created_by_user_id,
             )
@@ -170,9 +176,7 @@ class SessionExecutionService:
         version: Version,
         manifest: AgentManifest,
     ) -> bytes | None:
-        if not manifest.skills and not any(
-            tool.execution_mode == "main" for tool in manifest.custom_tools
-        ):
+        if not manifest.skills and not manifest.custom_tools:
             return None
         if version.source_snapshot_id is None:
             raise RuntimeError(
@@ -225,6 +229,97 @@ class SessionExecutionService:
             source_archive_bytes=source_archive_bytes,
             manifest=manifest,
         )
+
+    def _build_external_custom_tools_payload(
+        self,
+        *,
+        manifest: AgentManifest,
+        source_archive_bytes: bytes | None,
+    ):
+        if not any(tool.execution_mode == "external" for tool in manifest.custom_tools):
+            return ()
+        if source_archive_bytes is None:
+            raise RuntimeError(
+                "External custom tools require the version to pin a source snapshot."
+            )
+        return build_external_custom_tools(
+            source_archive_bytes=source_archive_bytes,
+            manifest=manifest,
+        )
+
+    async def persist_external_tool_request(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+        events: tuple[SessionTurnEvent, ...],
+    ) -> None:
+        """Persist an external tool wait boundary and mark the message waiting."""
+        async with self._session_factory() as session:
+            session_record = await session.get(Session, session_id)
+            if session_record is None:
+                raise RuntimeError(f"Unknown session {session_id!r}.")
+            message = await session.get(Message, message_id)
+            if message is None or message.session_id != session_id:
+                raise RuntimeError(
+                    f"Unknown message {message_id!r} for session {session_id!r}."
+                )
+            message.status = MessageStatus.WAITING_FOR_TOOL.value
+            if session_record.last_message_id == message.id:
+                session_record.last_message_status = (
+                    MessageStatus.WAITING_FOR_TOOL.value
+                )
+            await session.flush()
+            await self._message_service.append_processing_events(
+                session,
+                session_id=session_id,
+                message_id=message_id,
+                events=(
+                    *(
+                        MessageEventSpec(
+                            event_type=event.event_type,
+                            data=deepcopy(event.data),
+                        )
+                        for event in events
+                    ),
+                    MessageEventSpec(
+                        event_type="message.status",
+                        data={
+                            "id": message_id,
+                            "status": MessageStatus.WAITING_FOR_TOOL.value,
+                            "attempt": message.attempt,
+                        },
+                    ),
+                ),
+                commit=False,
+            )
+            await session.commit()
+
+    async def persist_pi_events(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+        events: tuple[SessionTurnEvent, ...],
+    ) -> None:
+        """Persist PI events without changing the stored workflow snapshot."""
+        if not events:
+            return
+        async with self._session_factory() as session:
+            await self._message_service.append_processing_events(
+                session,
+                session_id=session_id,
+                message_id=message_id,
+                events=tuple(
+                    MessageEventSpec(
+                        event_type=event.event_type,
+                        data=deepcopy(event.data),
+                    )
+                    for event in events
+                ),
+                commit=False,
+            )
+            await session.commit()
 
     async def persist_pi_progress(
         self,

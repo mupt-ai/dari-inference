@@ -121,3 +121,7 @@ class SessionAccessError(PermissionError):
 
 class MessageNotFoundError(LookupError):
     """Raised when a message does not exist for a session."""
+
+
+class ToolResultConflictError(RuntimeError):
+    """Raised when an external tool result does not match a pending call."""

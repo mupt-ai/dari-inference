@@ -32,12 +32,6 @@
             ]
           },
           {
-            "group": "Integrations",
-            "pages": [
-              "integrations"
-            ]
-          },
-          {
             "group": "Harnesses",
             "pages": [
               "harnesses"

@@ -38,6 +38,8 @@ from agent_host.observability import capture as capture_event
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+    PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
+    PERSIST_PI_EVENTS_ACTIVITY_NAME,
     PERSIST_PI_PROGRESS_ACTIVITY_NAME,
     PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
@@ -177,6 +179,34 @@ class SessionWorkflowActivities:
             session_id=session_id,
             message_id=message_id,
             snapshot_ref=snapshot_ref,
+            events=events,
+        )
+
+    @activity.defn(name=PERSIST_PI_EVENTS_ACTIVITY_NAME)
+    async def persist_pi_events(
+        self,
+        session_id: str,
+        message_id: str,
+        events: tuple[SessionTurnEvent, ...],
+    ) -> None:
+        """Persist PI events without changing the workflow snapshot."""
+        await self._execution_service.persist_pi_events(
+            session_id=session_id,
+            message_id=message_id,
+            events=events,
+        )
+
+    @activity.defn(name=PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME)
+    async def persist_external_tool_request(
+        self,
+        session_id: str,
+        message_id: str,
+        events: tuple[SessionTurnEvent, ...],
+    ) -> None:
+        """Persist a caller-executed tool request and mark the message waiting."""
+        await self._execution_service.persist_external_tool_request(
+            session_id=session_id,
+            message_id=message_id,
             events=events,
         )
 

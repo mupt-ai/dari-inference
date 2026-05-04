@@ -15,11 +15,13 @@ from agent_host.application import (
     MessageEventSpec,
     MessageProcessingResult,
     MessageService,
+    SESSION_WORKFLOW_EXTERNAL_TOOL_RESULT_SIGNAL,
     SESSION_WORKFLOW_NAME,
     SESSION_WORKFLOW_WAKE_SIGNAL,
 )
 from agent_host.contracts import (
     AgentManifest,
+    ExternalToolResultSignal,
     SessionWorkflowInput,
     SessionWorkflowWakeSignal,
 )
@@ -132,6 +134,18 @@ def require_temporal_client(client: TemporalClientLike) -> None:
     if isinstance(client, DisabledTemporalClient):
         msg = "Temporal session execution is not configured."
         raise TemporalNotConfiguredError(msg)
+
+
+async def signal_external_tool_result(
+    client: TemporalClientLike,
+    *,
+    session_id: str,
+    signal: ExternalToolResultSignal,
+) -> None:
+    """Signal a waiting session workflow with a caller-executed tool result."""
+    require_temporal_client(client)
+    handle = client.get_workflow_handle(session_id)
+    await handle.signal(SESSION_WORKFLOW_EXTERNAL_TOOL_RESULT_SIGNAL, signal)
 
 
 async def start_or_signal_session_workflow(

@@ -80,7 +80,9 @@ class SessionTranscriptTurnBody(BaseModel):
     user_created_at: datetime
     user_content: list[Any]
     assistant_created_at: datetime | None = None
-    assistant_status: Literal["queued", "running", "completed", "failed"] = "queued"
+    assistant_status: Literal[
+        "queued", "running", "waiting_for_tool", "completed", "failed"
+    ] = "queued"
     assistant_content: list[Any] = Field(default_factory=list)
     error_message: str | None = None
 

@@ -37,6 +37,7 @@ from app.workflow.timeouts import (
 
 with workflow.unsafe.imports_passed_through():
     from agent_host.application import (
+        SESSION_WORKFLOW_EXTERNAL_TOOL_RESULT_SIGNAL,
         SESSION_WORKFLOW_NAME,
         SESSION_WORKFLOW_SHUTDOWN_SIGNAL,
         SESSION_WORKFLOW_STATE_QUERY,
@@ -44,6 +45,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from agent_host.contracts import (
         ClaimedQueuedMessage,
+        ExternalToolResultSignal,
         PiCompletedToolCall,
         PiTurnPrepared,
         PiManagedCustomTool,
@@ -61,10 +63,18 @@ with workflow.unsafe.imports_passed_through():
         SessionWorkflowState,
         SessionWorkflowWakeSignal,
     )
+    from agent_host.contracts.external_custom_tools import (
+        external_tool_by_name,
+        external_tool_error_result,
+        normalize_external_tool_result,
+        validate_external_tool_arguments,
+    )
     from agent_host.contracts.payload_helpers import require_dict, require_string
     from app.activity_names import (
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
         COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+        PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
+        PERSIST_PI_EVENTS_ACTIVITY_NAME,
         PERSIST_PI_PROGRESS_ACTIVITY_NAME,
         PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
         PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
@@ -76,6 +86,7 @@ with workflow.unsafe.imports_passed_through():
     )
 
 _TEMPORAL_TYPE_HINT_IMPORTS = (
+    ExternalToolResultSignal,
     PiCompletedToolCall,
     PiTurnPrepared,
     PiManagedCustomTool,
@@ -267,6 +278,12 @@ class SessionWorkflow:
         self._shutdown_requested = False
         self._current_message_id: str | None = None
         self._processed_message_count = 0
+        self._external_tool_result: ExternalToolResultSignal | None = None
+
+    @workflow.signal(name=SESSION_WORKFLOW_EXTERNAL_TOOL_RESULT_SIGNAL)
+    def external_tool_result(self, signal: ExternalToolResultSignal) -> None:
+        """Receive a caller-executed tool result for the current wait boundary."""
+        self._external_tool_result = signal
 
     @workflow.signal(name=SESSION_WORKFLOW_WAKE_SIGNAL)
     def wake(self, signal: SessionWorkflowWakeSignal) -> None:
@@ -473,14 +490,136 @@ class SessionWorkflow:
                     continue
 
                 if action_type == "call_tool":
+                    tool_call_id = require_string(action, "toolCallId")
+                    tool_call_id_for_result = require_string(action, "callId")
+                    tool_name = require_string(action, "tool")
+                    external_tool = external_tool_by_name(prepared, tool_name)
+                    if external_tool is not None:
+                        args = action.get("input")
+                        validation_error = validate_external_tool_arguments(
+                            external_tool.input_schema_json,
+                            args,
+                        )
+                        if validation_error is not None:
+                            error_message = (
+                                f"External tool {tool_name} arguments failed input schema validation: "
+                                f"{validation_error}"
+                            )
+                            failure_event = SessionTurnEvent(
+                                event_type="tool.call_failed",
+                                data={
+                                    "tool_call_id": tool_call_id,
+                                    "tool_name": tool_name,
+                                    "reason": "input_schema_validation_failed",
+                                    "error": error_message,
+                                    "arguments": args,
+                                },
+                            )
+                            all_events.append(failure_event)
+                            await workflow.execute_activity(
+                                PERSIST_PI_EVENTS_ACTIVITY_NAME,
+                                args=[session_id, message_id, (failure_event,)],
+                                start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+                                schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+                                retry_policy=DB_ACTIVITY_RETRY_POLICY,
+                            )
+                            next_input = {
+                                "type": "tool_result",
+                                "callId": tool_call_id_for_result,
+                                "result": external_tool_error_result(error_message),
+                                "isError": True,
+                            }
+                            continue
+
+                        timeout_seconds = min(
+                            external_tool.timeout_seconds or 600, 3600
+                        )
+                        expires_at = workflow.now() + timedelta(seconds=timeout_seconds)
+                        request_event = SessionTurnEvent(
+                            event_type="tool.call_requested",
+                            data={
+                                "tool_call_id": tool_call_id,
+                                "tool_name": tool_name,
+                                "arguments": args,
+                                "input_schema": external_tool.input_schema_json,
+                                "output_schema": external_tool.output_schema_json,
+                                "expires_at": expires_at.isoformat().replace(
+                                    "+00:00", "Z"
+                                ),
+                                "attempt": prepared.attempt,
+                            },
+                        )
+                        all_events.append(request_event)
+                        self._external_tool_result = None
+                        await workflow.execute_activity(
+                            PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
+                            args=[session_id, message_id, (request_event,)],
+                            start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+                            schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+                            retry_policy=DB_ACTIVITY_RETRY_POLICY,
+                        )
+                        try:
+                            await workflow.wait_condition(
+                                lambda: (
+                                    self._shutdown_requested
+                                    or (
+                                        self._external_tool_result is not None
+                                        and self._external_tool_result.session_id
+                                        == session_id
+                                        and self._external_tool_result.message_id
+                                        == message_id
+                                        and self._external_tool_result.tool_call_id
+                                        == tool_call_id
+                                    )
+                                ),
+                                timeout=timedelta(seconds=timeout_seconds),
+                            )
+                        except TimeoutError:
+                            timeout_message = f"External tool {tool_name} timed out."
+                            timeout_event = SessionTurnEvent(
+                                event_type="tool.call_timed_out",
+                                data={
+                                    "tool_call_id": tool_call_id,
+                                    "tool_name": tool_name,
+                                    "error": timeout_message,
+                                },
+                            )
+                            all_events.append(timeout_event)
+                            await workflow.execute_activity(
+                                PERSIST_PI_EVENTS_ACTIVITY_NAME,
+                                args=[session_id, message_id, (timeout_event,)],
+                                start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+                                schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+                                retry_policy=DB_ACTIVITY_RETRY_POLICY,
+                            )
+                            next_input = {
+                                "type": "tool_result",
+                                "callId": tool_call_id_for_result,
+                                "result": external_tool_error_result(timeout_message),
+                                "isError": True,
+                            }
+                            continue
+                        if self._shutdown_requested:
+                            break
+                        submitted = self._external_tool_result
+                        if submitted is None:
+                            continue
+                        next_input = {
+                            "type": "tool_result",
+                            "callId": tool_call_id_for_result,
+                            "result": normalize_external_tool_result(submitted.result),
+                            "isError": submitted.is_error,
+                        }
+                        continue
+
                     completed = await workflow.execute_activity(
                         RUN_TOOL_CALL_ACTIVITY_NAME,
                         args=[
                             session_id,
                             message_id,
                             PiToolExecutionRequest(
-                                tool_call_id=require_string(action, "toolCallId"),
-                                tool_name=require_string(action, "tool"),
+                                tool_call_id=tool_call_id,
+                                tool_name=tool_name,
                                 raw_arguments=action.get("input"),
                                 args=action.get("input"),
                             ),
@@ -492,7 +631,7 @@ class SessionWorkflow:
                     )
                     next_input = {
                         "type": "tool_result",
-                        "callId": require_string(action, "callId"),
+                        "callId": tool_call_id_for_result,
                         "result": completed.result,
                         "isError": completed.is_error,
                     }

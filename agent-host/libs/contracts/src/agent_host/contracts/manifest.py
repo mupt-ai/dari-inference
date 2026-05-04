@@ -336,9 +336,9 @@ class CustomTool:
     source_path: str
     description: str
     input_schema: str
-    runtime: Literal["typescript", "python"]
-    handler: str
-    execution_mode: Literal["client", "main"]
+    runtime: Literal["typescript", "python"] | None = None
+    handler: str | None = None
+    execution_mode: Literal["external", "main"] = "external"
     output_schema: str | None = None
     retries: int | None = None
     timeout_seconds: int | None = None
@@ -394,26 +394,13 @@ class CustomTool:
                 label=f"{label}.output_schema",
             )
 
-        runtime = _require_non_empty_string(
-            value.get("runtime"), label=f"{label}.runtime"
-        )
-        if runtime not in SUPPORTED_TOOL_RUNTIMES:
-            raise ValueError(
-                "Manifest "
-                f"{label}.runtime must be one of "
-                + ", ".join(repr(item) for item in SUPPORTED_TOOL_RUNTIMES)
-                + "."
-            )
-
-        handler = _normalize_handler_reference(
-            value.get("handler"),
-            label=f"{label}.handler",
-            source_path=source_path,
-        )
         execution_mode = _require_non_empty_string(
             value.get("execution_mode"),
             label=f"{label}.execution_mode",
         )
+        legacy_client_mode = execution_mode == "client"
+        if legacy_client_mode:
+            execution_mode = "external"
         if execution_mode not in EXECUTION_MODES:
             raise ValueError(
                 "Manifest "
@@ -421,6 +408,39 @@ class CustomTool:
                 + ", ".join(repr(item) for item in EXECUTION_MODES)
                 + "."
             )
+
+        runtime: str | None = None
+        handler: str | None = None
+        if execution_mode == "main":
+            runtime = _require_non_empty_string(
+                value.get("runtime"), label=f"{label}.runtime"
+            )
+            if runtime not in SUPPORTED_TOOL_RUNTIMES:
+                raise ValueError(
+                    "Manifest "
+                    f"{label}.runtime must be one of "
+                    + ", ".join(repr(item) for item in SUPPORTED_TOOL_RUNTIMES)
+                    + "."
+                )
+
+            handler = _normalize_handler_reference(
+                value.get("handler"),
+                label=f"{label}.handler",
+                source_path=source_path,
+            )
+        elif not legacy_client_mode:
+            if value.get("runtime") is not None:
+                raise ValueError(
+                    f"Manifest {label}.runtime is not allowed for external tools."
+                )
+            if value.get("handler") is not None:
+                raise ValueError(
+                    f"Manifest {label}.handler is not allowed for external tools."
+                )
+            if value.get("retries") is not None:
+                raise ValueError(
+                    f"Manifest {label}.retries is not allowed for external tools."
+                )
 
         retries = _optional_positive_int(value.get("retries"), label=f"{label}.retries")
         timeout_seconds = _optional_positive_int(
@@ -448,10 +468,12 @@ class CustomTool:
             "source_path": self.source_path,
             "description": self.description,
             "input_schema": self.input_schema,
-            "runtime": self.runtime,
-            "handler": self.handler,
             "execution_mode": self.execution_mode,
         }
+        if self.runtime is not None:
+            payload["runtime"] = self.runtime
+        if self.handler is not None:
+            payload["handler"] = self.handler
         if self.output_schema is not None:
             payload["output_schema"] = self.output_schema
         if self.retries is not None:

@@ -16,6 +16,16 @@ class UserMessageEventRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class ToolResultEventRequest:
+    """Canonical request to append one external tool result event."""
+
+    message_id: str
+    tool_call_id: str
+    result: dict | list | str | int | float | bool | None
+    is_error: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class SessionEventRecord:
     """Canonical persisted session event."""
 
