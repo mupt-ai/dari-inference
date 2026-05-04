@@ -88,9 +88,7 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
                 ExecutionBackendProvider.E2B: (
                     LocalSessionSandboxBackend()
                     if settings.session_sandbox_backend == "local"
-                    else E2BSessionSandboxBackend(
-                        fallback_template=settings.e2b_template
-                    )
+                    else E2BSessionSandboxBackend()
                 )
             }
         ),

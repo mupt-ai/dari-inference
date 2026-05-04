@@ -25,6 +25,7 @@ from agent_host.contracts import (
     SessionTurnEvent,
     SessionTurnResult,
 )
+from agent_host.contracts.payload_helpers import parse_datetime
 from agent_host.db import SessionSandbox
 from agent_host.execution import (
     CostTracker,
@@ -47,11 +48,9 @@ from app.activity_names import (
     SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
 )
 from app.activities.support import (
-    coerce_provider_cost,
     load_cost_attribution,
     load_session_attribution,
     openrouter_response_json,
-    parse_datetime,
 )
 
 
@@ -186,24 +185,24 @@ class SessionWorkflowActivities:
         self,
         session_id: str,
         message_id: str,
-        cost: PiProviderCost | dict[str, object],
+        cost: PiProviderCost,
     ) -> None:
         """Persist provider cost metadata returned by the TS PI provider activity."""
-        cost_payload = coerce_provider_cost(cost)
-        attribution = await load_cost_attribution(
-            self._session_factory,
-            session_id=session_id,
-            message_id=message_id,
-        )
+        async with self._session_factory() as session:
+            attribution = await load_cost_attribution(
+                session,
+                session_id=session_id,
+                message_id=message_id,
+            )
         if attribution is None:
             return
         await self._cost_tracker.record_openrouter_llm_call(
             attribution=attribution,
-            response_json=openrouter_response_json(cost_payload),
-            model_id=cost_payload.model,
-            managed=cost_payload.managed,
-            started_at=parse_datetime(cost_payload.started_at),
-            ended_at=parse_datetime(cost_payload.ended_at),
+            response_json=openrouter_response_json(cost),
+            model_id=cost.model,
+            managed=cost.managed,
+            started_at=parse_datetime(cost.started_at),
+            ended_at=parse_datetime(cost.ended_at),
         )
 
     @activity.defn(name=RUN_TOOL_CALL_ACTIVITY_NAME)

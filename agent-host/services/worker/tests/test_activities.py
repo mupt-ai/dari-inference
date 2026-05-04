@@ -20,6 +20,7 @@ from agent_host.contracts import (
     PiCompletedToolCall,
     PiManagedCustomTool,
     PiManagedSkill,
+    PiProviderCost,
     PiToolExecutionContext,
     PiToolExecutionRequest,
     PiWorkflowSnapshotRef,
@@ -973,22 +974,22 @@ async def test_record_provider_cost_delegates_to_cost_tracker(
     await activities.record_provider_cost(
         str(seeded["session_id"]),
         "msg_1",
-        {
-            "provider": "openrouter",
-            "provider_request_id": "or_req_123",
-            "model": "anthropic/claude-sonnet-4.6",
-            "input_tokens": 10,
-            "cached_input_tokens": 2,
-            "reasoning_tokens": 1,
-            "output_tokens": 3,
-            "input_cost_usd": "0.1",
-            "cached_input_cost_usd": "0.01",
-            "reasoning_cost_usd": "0.02",
-            "output_cost_usd": "0.2",
-            "total_cost_usd": "0.33",
-            "started_at": "2026-04-29T00:00:00.000Z",
-            "ended_at": "2026-04-29T00:00:01.000Z",
-        },
+        PiProviderCost(
+            provider="openrouter",
+            provider_request_id="or_req_123",
+            model="anthropic/claude-sonnet-4.6",
+            input_tokens=10,
+            cached_input_tokens=2,
+            reasoning_tokens=1,
+            output_tokens=3,
+            input_cost_usd="0.1",
+            cached_input_cost_usd="0.01",
+            reasoning_cost_usd="0.02",
+            output_cost_usd="0.2",
+            total_cost_usd="0.33",
+            started_at="2026-04-29T00:00:00.000Z",
+            ended_at="2026-04-29T00:00:01.000Z",
+        ),
     )
 
     assert len(fake_cost_tracker.openrouter_calls) == 1
@@ -1028,18 +1029,18 @@ async def test_record_provider_cost_preserves_byok_cost_provenance(
     await activities.record_provider_cost(
         str(seeded["session_id"]),
         "msg_1",
-        {
-            "provider": "openrouter",
-            "model": "anthropic/claude-sonnet-4.6",
-            "input_tokens": 10,
-            "cached_input_tokens": 2,
-            "reasoning_tokens": 1,
-            "output_tokens": 3,
-            "total_cost_usd": "0.33",
-            "started_at": "2026-04-29T00:00:00.000Z",
-            "ended_at": "2026-04-29T00:00:01.000Z",
-            "managed": False,
-        },
+        PiProviderCost(
+            provider="openrouter",
+            model="anthropic/claude-sonnet-4.6",
+            input_tokens=10,
+            cached_input_tokens=2,
+            reasoning_tokens=1,
+            output_tokens=3,
+            total_cost_usd="0.33",
+            started_at="2026-04-29T00:00:00.000Z",
+            ended_at="2026-04-29T00:00:01.000Z",
+            managed=False,
+        ),
     )
 
     assert fake_cost_tracker.openrouter_calls[0]["managed"] is False
@@ -1056,17 +1057,17 @@ async def test_record_provider_cost_rejects_invalid_timestamps(
         await activities.record_provider_cost(
             str(seeded["session_id"]),
             "msg_1",
-            {
-                "provider": "openrouter",
-                "model": "anthropic/claude-sonnet-4.6",
-                "input_tokens": 10,
-                "cached_input_tokens": 2,
-                "reasoning_tokens": 1,
-                "output_tokens": 3,
-                "total_cost_usd": "0.33",
-                "started_at": "not-a-date",
-                "ended_at": "2026-04-29T00:00:01.000Z",
-            },
+            PiProviderCost(
+                provider="openrouter",
+                model="anthropic/claude-sonnet-4.6",
+                input_tokens=10,
+                cached_input_tokens=2,
+                reasoning_tokens=1,
+                output_tokens=3,
+                total_cost_usd="0.33",
+                started_at="not-a-date",
+                ended_at="2026-04-29T00:00:01.000Z",
+            ),
         )
 
 

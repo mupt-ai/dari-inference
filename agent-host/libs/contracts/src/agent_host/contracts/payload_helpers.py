@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from datetime import datetime
 from typing import Any, TypeVar
 
 _ExceptionT = TypeVar("_ExceptionT", bound=Exception)
@@ -113,3 +114,14 @@ def coerce_optional_string(value: object, *, strip: bool = False) -> str | None:
 
 def coerce_optional_bool(value: object) -> bool | None:
     return value if isinstance(value, bool) else None
+
+
+def parse_datetime(value: str | None) -> datetime | None:
+    if value is None:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise RuntimeError(
+            f"Expected ISO datetime provider cost field, got {value!r}."
+        ) from exc

@@ -68,10 +68,6 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="CREDENTIALS_KMS_KEY_NAME",
     )
-    e2b_template: str | None = Field(
-        default=None,
-        validation_alias="E2B_TEMPLATE",
-    )
     sandbox_timeout_seconds: int = Field(
         default=1800,
         validation_alias="SANDBOX_TIMEOUT_SECONDS",

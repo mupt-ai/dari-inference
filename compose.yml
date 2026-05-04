@@ -103,7 +103,7 @@ services:
       context: ./agent-host
       dockerfile: services/worker/Dockerfile.dev
       additional_contexts:
-        pi_mono: ${PI_MONO_PATH:-./agent-host/.empty-pi-mono}
+        pi_mono: ${PI_MONO_PATH:-./agent-host}
     depends_on:
       db-migrate:
         condition: service_completed_successfully
@@ -129,7 +129,6 @@ services:
       DARI_ENV: ${DARI_ENV:-local}
       DARI_MANAGED_OPENROUTER_API_KEY: ${DARI_MANAGED_OPENROUTER_API_KEY:-${OPENROUTER_API_KEY:-}}
       DARI_MANAGED_E2B_API_KEY: ${DARI_MANAGED_E2B_API_KEY:-${E2B_API_KEY:-}}
-      E2B_TEMPLATE: ${E2B_TEMPLATE:-}
     ports:
       - "127.0.0.1:${SESSION_WORKER_HEALTH_HOST_PORT:-}:8080"
     volumes:
