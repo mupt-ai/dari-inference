@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any, TypeVar
 
+from .environment_variables import normalize_environment_variable_name
+
 _ExceptionT = TypeVar("_ExceptionT", bound=Exception)
 ErrorFactory = Callable[[str], _ExceptionT]
 
@@ -91,6 +93,20 @@ def optional_bool(
     raise error(f"Expected optional boolean {label} {key!r}.")
 
 
+def optional_bool_field(
+    value: object,
+    *,
+    field_name: str,
+    issues: list[str],
+) -> bool | None:
+    if value is None:
+        return None
+    if not isinstance(value, bool):
+        issues.append(f"{field_name}: expected a boolean")
+        return None
+    return value
+
+
 def require_dict(
     payload: Mapping[str, object],
     key: str,
@@ -149,6 +165,47 @@ def require_non_empty_string_field(
         issues.append(f"{field_name}: field is required")
         return ""
     return coerce_non_empty_string(value, field_name, issues)
+
+
+def coerce_environment_variable_name_field(
+    value: object,
+    field_name: str,
+    issues: list[str],
+    *,
+    expected_label: str = "name",
+) -> str:
+    return (
+        coerce_optional_environment_variable_name_field(
+            value,
+            field_name,
+            issues,
+            expected_label=expected_label,
+        )
+        or ""
+    )
+
+
+def coerce_optional_environment_variable_name_field(
+    value: object,
+    field_name: str,
+    issues: list[str],
+    *,
+    expected_label: str = "name",
+) -> str | None:
+    if value is None:
+        return None
+    try:
+        return normalize_environment_variable_name(
+            value,
+            non_string_error=f"{field_name}: expected a non-empty string",
+            empty_error=f"{field_name}: expected a non-empty string",
+            invalid_error=(
+                f"{field_name}: expected a {expected_label} matching ^[A-Z_][A-Z0-9_]*$"
+            ),
+        )
+    except ValueError as exc:
+        issues.append(str(exc))
+        return None
 
 
 def coerce_optional_string(value: object, *, strip: bool = False) -> str | None:

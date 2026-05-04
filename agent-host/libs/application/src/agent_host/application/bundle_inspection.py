@@ -26,7 +26,9 @@ from agent_host.contracts import (
 from agent_host.contracts.json_schema_validation import check_json_schema
 from agent_host.contracts.payload_helpers import (
     coerce_non_empty_string,
+    coerce_optional_environment_variable_name_field,
     coerce_optional_non_empty_string,
+    optional_bool_field,
     optional_positive_int_field,
     require_non_empty_string_field,
 )
@@ -36,7 +38,6 @@ from agent_host.execution import extract_source_snapshot_archive
 from .errors import ManifestValidationError
 
 SUPPORTED_HARNESSES = ("pi",)
-ENVIRONMENT_VARIABLE_NAME_PATTERN = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 TOP_LEVEL_FIELDS = {
     "name",
     "harness",
@@ -319,10 +320,11 @@ def _parse_llm(value: Any, issues: list[str]) -> ManifestLlm | None:
     base_url = coerce_optional_non_empty_string(
         value.get("base_url"), "llm.base_url", issues
     )
-    api_key_secret = _coerce_optional_env_name(
+    api_key_secret = coerce_optional_environment_variable_name_field(
         value.get("api_key_secret"),
         "llm.api_key_secret",
         issues,
+        expected_label="secret name",
     )
     retry_policy = None
     try:
@@ -368,10 +370,11 @@ def _parse_sandbox(
         issues.append(
             f"sandbox.provider: provider {provider.value!r} is not supported yet"
         )
-    provider_api_key_secret = _coerce_optional_env_name(
+    provider_api_key_secret = coerce_optional_environment_variable_name_field(
         value.get("provider_api_key_secret"),
         "sandbox.provider_api_key_secret",
         issues,
+        expected_label="secret name",
     )
     dockerfile = _parse_sandbox_dockerfile(value.get("dockerfile"), repo_root, issues)
     env = _parse_sandbox_env(value.get("env"), issues)
@@ -1006,7 +1009,7 @@ def _load_skill_dir(
         issues.append(
             f"{relative_dir}/SKILL.md.description: description must be at most {SKILL_DESCRIPTION_MAX_LENGTH} characters"
         )
-    disable_model_invocation = _parse_optional_bool(
+    disable_model_invocation = optional_bool_field(
         frontmatter.get("disable-model-invocation"),
         field_name=f"{relative_dir}/SKILL.md.disable-model-invocation",
         issues=issues,
@@ -1180,20 +1183,6 @@ def _parse_skill_name(
     return name
 
 
-def _parse_optional_bool(
-    value: Any,
-    *,
-    field_name: str,
-    issues: list[str],
-) -> bool | None:
-    if value is None:
-        return None
-    if not isinstance(value, bool):
-        issues.append(f"{field_name}: expected a boolean")
-        return None
-    return value
-
-
 def _parse_sandbox_env(value: Any, issues: list[str]) -> dict[str, str]:
     if value is None:
         return {}
@@ -1206,11 +1195,13 @@ def _parse_sandbox_env(value: Any, issues: list[str]) -> dict[str, str]:
         if not isinstance(raw_name, str):
             issues.append("sandbox.env: expected string keys")
             continue
-        name = raw_name.strip()
-        if not ENVIRONMENT_VARIABLE_NAME_PATTERN.fullmatch(name):
-            issues.append(
-                f"sandbox.env.{raw_name}: expected a name matching ^[A-Z_][A-Z0-9_]*$"
-            )
+        name = coerce_optional_environment_variable_name_field(
+            raw_name,
+            f"sandbox.env.{raw_name}",
+            issues,
+            expected_label="name",
+        )
+        if name is None:
             continue
         if not isinstance(raw_value, str):
             issues.append(f"sandbox.env.{raw_name}: expected a string value")
@@ -1232,39 +1223,17 @@ def _parse_sandbox_secrets(value: Any, issues: list[str]) -> list[str]:
     secrets: list[str] = []
     seen: set[str] = set()
     for index, item in enumerate(value):
-        if not isinstance(item, str) or not ENVIRONMENT_VARIABLE_NAME_PATTERN.fullmatch(
-            item.strip()
-        ):
-            issues.append(
-                f"sandbox.secrets[{index}]: expected a secret name matching ^[A-Z_][A-Z0-9_]*$"
-            )
+        name = coerce_optional_environment_variable_name_field(
+            item,
+            f"sandbox.secrets[{index}]",
+            issues,
+            expected_label="secret name",
+        )
+        if name is None:
             continue
-        name = item.strip()
         if name in seen:
             issues.append(f"sandbox.secrets[{index}]: duplicate secret name {name!r}")
             continue
         seen.add(name)
         secrets.append(name)
     return secrets
-
-
-def _coerce_env_name(value: Any, field_name: str, issues: list[str]) -> str:
-    normalized = _coerce_optional_env_name(value, field_name, issues)
-    return normalized or ""
-
-
-def _coerce_optional_env_name(
-    value: Any, field_name: str, issues: list[str]
-) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str) or not value.strip():
-        issues.append(f"{field_name}: expected a non-empty string")
-        return None
-    normalized = value.strip()
-    if not ENVIRONMENT_VARIABLE_NAME_PATTERN.fullmatch(normalized):
-        issues.append(
-            f"{field_name}: expected a secret name matching ^[A-Z_][A-Z0-9_]*$"
-        )
-        return None
-    return normalized
