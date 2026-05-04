@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import timedelta
-import json
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
@@ -64,7 +63,12 @@ with workflow.unsafe.imports_passed_through():
         SessionWorkflowState,
         SessionWorkflowWakeSignal,
     )
-    from agent_host.contracts.json_schema_validation import validate_json_schema_value
+    from agent_host.contracts.external_custom_tools import (
+        external_tool_by_name,
+        external_tool_error_result,
+        normalize_external_tool_result,
+        validate_external_tool_arguments,
+    )
     from agent_host.contracts.payload_helpers import require_dict, require_string
     from app.activity_names import (
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
@@ -253,37 +257,6 @@ def _extract_failure_error(exc: BaseException) -> dict[str, object]:
         payload["cause_chain"] = cause_chain
 
     return payload
-
-
-def _external_tool_by_name(prepared: PiTurnPrepared, tool_name: str):
-    for tool in prepared.external_custom_tools:
-        if tool.name == tool_name:
-            return tool
-    return None
-
-
-def _validate_external_tool_arguments(schema: dict, value: object) -> str | None:
-    return validate_json_schema_value(schema, value, path="arguments")
-
-
-def _tool_error_result(message: str) -> dict[str, object]:
-    return {
-        "content": [{"type": "text", "text": message}],
-        "details": {"message": message},
-    }
-
-
-def _render_tool_result(value: object) -> str:
-    if isinstance(value, str):
-        return value
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
-
-
-def _normalize_external_tool_result(value: object) -> dict[str, object]:
-    return {
-        "content": [{"type": "text", "text": _render_tool_result(value)}],
-        "details": value,
-    }
 
 
 # Workflow versioning rule:
@@ -520,10 +493,10 @@ class SessionWorkflow:
                     tool_call_id = require_string(action, "toolCallId")
                     tool_call_id_for_result = require_string(action, "callId")
                     tool_name = require_string(action, "tool")
-                    external_tool = _external_tool_by_name(prepared, tool_name)
+                    external_tool = external_tool_by_name(prepared, tool_name)
                     if external_tool is not None:
                         args = action.get("input")
-                        validation_error = _validate_external_tool_arguments(
+                        validation_error = validate_external_tool_arguments(
                             external_tool.input_schema_json,
                             args,
                         )
@@ -553,7 +526,7 @@ class SessionWorkflow:
                             next_input = {
                                 "type": "tool_result",
                                 "callId": tool_call_id_for_result,
-                                "result": _tool_error_result(error_message),
+                                "result": external_tool_error_result(error_message),
                                 "isError": True,
                             }
                             continue
@@ -622,7 +595,7 @@ class SessionWorkflow:
                             next_input = {
                                 "type": "tool_result",
                                 "callId": tool_call_id_for_result,
-                                "result": _tool_error_result(timeout_message),
+                                "result": external_tool_error_result(timeout_message),
                                 "isError": True,
                             }
                             continue
@@ -634,7 +607,7 @@ class SessionWorkflow:
                         next_input = {
                             "type": "tool_result",
                             "callId": tool_call_id_for_result,
-                            "result": _normalize_external_tool_result(submitted.result),
+                            "result": normalize_external_tool_result(submitted.result),
                             "isError": submitted.is_error,
                         }
                         continue
