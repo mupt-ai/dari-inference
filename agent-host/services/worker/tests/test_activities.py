@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
+    AgentWebhookService,
     CostEventService,
     MessageService,
     SessionExecutionService,
@@ -56,6 +57,7 @@ from agent_host.domain import (
 from agent_host.execution import (
     CostAttribution,
     InMemoryObjectStore,
+    InsecureTestCredentialCipher,
     SessionSandboxAcquireResult,
 )
 from app.activities.session import SessionWorkflowActivities
@@ -71,6 +73,11 @@ class FakeCostTracker:
 
     async def record_e2b_sandbox_runtime(self, **kwargs: object) -> str | None:
         return "cost_e2b_123"
+
+
+class FakeWebhookDispatcher:
+    async def post_json(self, **kwargs: object) -> None:
+        return None
 
 
 class FakePiToolSandboxExecutor:
@@ -247,6 +254,10 @@ def _build_activities(
             session_factory,
             message_service=MessageService(CostEventService()),
             object_store=object_store or InMemoryObjectStore(),
+        ),
+        agent_webhook_service=AgentWebhookService(
+            credential_cipher=InsecureTestCredentialCipher(),
+            dispatcher=FakeWebhookDispatcher(),
         ),
         cost_tracker=cost_tracker or FakeCostTracker(),
         pi_tool_sandbox_executor=(

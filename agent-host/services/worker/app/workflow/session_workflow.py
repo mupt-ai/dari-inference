@@ -73,6 +73,7 @@ with workflow.unsafe.imports_passed_through():
     from app.activity_names import (
         CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
         COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+        DELIVER_TOOL_CALL_WEBHOOK_ACTIVITY_NAME,
         PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
         PERSIST_PI_EVENTS_ACTIVITY_NAME,
         PERSIST_PI_PROGRESS_ACTIVITY_NAME,
@@ -80,6 +81,7 @@ with workflow.unsafe.imports_passed_through():
         PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
         PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
         RECORD_PROVIDER_COST_ACTIVITY_NAME,
+        RECORD_WEBHOOK_DELIVERY_FAILED_ACTIVITY_NAME,
         RUN_PROVIDER_CALL_ACTIVITY_NAME,
         RUN_TOOL_CALL_ACTIVITY_NAME,
         SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
@@ -102,6 +104,14 @@ _TEMPORAL_TYPE_HINT_IMPORTS = (
 
 
 CONTINUE_AS_NEW_PATCH_ID = "session_workflow_continue_as_new"
+WEBHOOK_DELIVERY_RETRY_POLICY = RetryPolicy(
+    initial_interval=timedelta(seconds=2),
+    backoff_coefficient=2.0,
+    maximum_interval=timedelta(seconds=30),
+    maximum_attempts=5,
+)
+WEBHOOK_DELIVERY_ACTIVITY_TIMEOUT = timedelta(seconds=10)
+WEBHOOK_DELIVERY_SCHEDULE_TIMEOUT = timedelta(minutes=2)
 
 
 def _is_non_retryable_failure(exc: BaseException) -> bool:
@@ -558,6 +568,27 @@ class SessionWorkflow:
                             schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
                             retry_policy=DB_ACTIVITY_RETRY_POLICY,
                         )
+                        try:
+                            # Simple v1: delivery retries are not cancelled if a
+                            # matching tool.result signal arrives while this activity
+                            # is retrying. The webhook payload is idempotent, so late
+                            # duplicate deliveries are safe. If this becomes noisy,
+                            # race delivery against the signal in a cancellation scope.
+                            await workflow.execute_activity(
+                                DELIVER_TOOL_CALL_WEBHOOK_ACTIVITY_NAME,
+                                args=[session_id, message_id, tool_call_id],
+                                start_to_close_timeout=WEBHOOK_DELIVERY_ACTIVITY_TIMEOUT,
+                                schedule_to_close_timeout=WEBHOOK_DELIVERY_SCHEDULE_TIMEOUT,
+                                retry_policy=WEBHOOK_DELIVERY_RETRY_POLICY,
+                            )
+                        except ActivityError as exc:
+                            await workflow.execute_activity(
+                                RECORD_WEBHOOK_DELIVERY_FAILED_ACTIVITY_NAME,
+                                args=[session_id, message_id, tool_call_id, str(exc)],
+                                start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+                                schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+                                retry_policy=DB_ACTIVITY_RETRY_POLICY,
+                            )
                         try:
                             await workflow.wait_condition(
                                 lambda: (

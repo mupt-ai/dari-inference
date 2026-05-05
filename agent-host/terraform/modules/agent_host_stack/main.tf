@@ -802,6 +802,15 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
         value = google_storage_bucket.app_data.name
       }
 
+      dynamic "env" {
+        for_each = local.public_api_base_url == null ? [] : [local.public_api_base_url]
+
+        content {
+          name  = "PUBLIC_API_BASE_URL"
+          value = env.value
+        }
+      }
+
       env {
         name  = "DATABASE_HOST"
         value = google_sql_database_instance.postgres.private_ip_address

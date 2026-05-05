@@ -643,9 +643,47 @@ class Agent(Base):
         back_populates="agent",
         foreign_keys="Session.agent_id",
     )
+    webhook: Mapped["AgentWebhook | None"] = relationship(
+        back_populates="agent",
+        uselist=False,
+    )
     active_version: Mapped["Version | None"] = relationship(
         foreign_keys=[active_version_id],
         post_update=True,
+    )
+
+
+class AgentWebhook(Base):
+    """One agent-level webhook endpoint for caller-executed tool requests."""
+
+    __tablename__ = "agent_webhooks"
+
+    agent_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "agents.id",
+            name="fk_agent_webhooks_agent_id_agents",
+            ondelete="RESTRICT",
+        ),
+        primary_key=True,
+    )
+    webhook_url: Mapped[str] = mapped_column(Text, nullable=False)
+    signing_secret_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    signing_secret_key_name: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    agent: Mapped[Agent] = relationship(
+        back_populates="webhook",
+        foreign_keys=[agent_id],
     )
 
 

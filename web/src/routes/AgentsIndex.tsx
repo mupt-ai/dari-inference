@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
-import { Check, ChevronDown, Copy, MoreVertical, Search } from "lucide-react";
+import { Check, ChevronDown, Copy, Search } from "lucide-react";
 
 import {
   Card,
@@ -10,18 +10,15 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
-import { deleteAgent } from "@/lib/auth";
 import type { AppContext } from "@/routes/AppLayout";
 
 const STARTER_PROMPT =
@@ -53,9 +50,6 @@ export default function AgentsIndex() {
   const ctx = useOutletContext<AppContext>();
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<Agent | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortOption>("newest");
 
@@ -90,31 +84,6 @@ export default function AgentsIndex() {
     return [...filtered].sort((a, b) => compareAgents(a, b, sortBy));
   }, [agents, searchQuery, sortBy]);
 
-  const handleConfirmDelete = async () => {
-    if (!pendingDelete) return;
-    const agent = pendingDelete;
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      await deleteAgent(ctx.currentOrg.id, agent.id);
-      setAgents((prev) =>
-        prev ? prev.filter((a) => a.id !== agent.id) : prev
-      );
-      setPendingDelete(null);
-    } catch (e) {
-      setDeleteError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setDeleting(false);
-    }
-  };
-
-  const handleDialogOpenChange = (open: boolean) => {
-    if (!open && !deleting) {
-      setPendingDelete(null);
-      setDeleteError(null);
-    }
-  };
-
   return (
     <div className="px-6 py-6">
       <div className="mb-6">
@@ -129,21 +98,6 @@ export default function AgentsIndex() {
           {error}
         </div>
       )}
-
-      <ConfirmDialog
-        open={pendingDelete !== null}
-        onOpenChange={handleDialogOpenChange}
-        title={
-          pendingDelete ? `Delete agent "${pendingDelete.name}"?` : "Delete agent?"
-        }
-        description="This hides the agent from your dashboard and stops its existing sessions from accepting new messages. Published versions are preserved, but no new sessions can be created."
-        confirmLabel="Delete"
-        cancelLabel="Cancel"
-        variant="destructive"
-        confirming={deleting}
-        onConfirm={handleConfirmDelete}
-        error={deleteError}
-      />
 
       {agents === null && !error ? (
         <div className="text-sm text-muted-foreground">loading…</div>
@@ -209,29 +163,11 @@ export default function AgentsIndex() {
                     aria-label={`Open ${agent.name}`}
                     className="absolute inset-0 z-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   />
-                  <CardHeader className="pointer-events-none relative z-10 flex flex-row items-start justify-between gap-2 space-y-0">
-                    <div className="flex flex-col gap-1.5">
-                      <CardTitle data-card-title>{agent.name}</CardTitle>
-                      <CardDescription>
-                        created {formatDate(agent.created_at)}
-                      </CardDescription>
-                    </div>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        aria-label="Agent actions"
-                        className="pointer-events-auto -mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                      >
-                        <MoreVertical className="h-4 w-4" />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          onSelect={() => setPendingDelete(agent)}
-                          className="text-destructive-foreground focus:bg-destructive/10 focus:text-destructive-foreground"
-                        >
-                          Delete
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                  <CardHeader className="pointer-events-none relative z-10 flex flex-col gap-1.5 space-y-0">
+                    <CardTitle data-card-title>{agent.name}</CardTitle>
+                    <CardDescription>
+                      created {formatDate(agent.created_at)}
+                    </CardDescription>
                   </CardHeader>
                   <CardContent className="pointer-events-none relative z-10 flex flex-col gap-1 text-xs text-muted-foreground">
                     <div>

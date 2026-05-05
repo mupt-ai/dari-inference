@@ -3,6 +3,7 @@
 from .base import Base, metadata
 from .models import (
     Agent,
+    AgentWebhook,
     COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
     COST_EVENT_KIND_OPENROUTER_LLM_CALL,
     COST_EVENT_KIND_VALUES,
@@ -60,6 +61,7 @@ __all__ = [
     "AccessLookup",
     "ActiveCreditGrantSummary",
     "Agent",
+    "AgentWebhook",
     "Base",
     "COST_EVENT_KIND_E2B_SANDBOX_RUNTIME",
     "COST_EVENT_KIND_OPENROUTER_LLM_CALL",

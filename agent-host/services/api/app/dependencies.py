@@ -12,6 +12,7 @@ import jwt
 
 from agent_host.application import (
     AgentPublishingService,
+    AgentWebhookService,
     AuthenticatedOrganizationApiKey,
     CostEventService,
     FileService,
@@ -151,6 +152,14 @@ def get_agent_publishing_service(request: Request) -> AgentPublishingService:
     service = getattr(request.app.state, "agent_publishing_service", None)
     if service is None:
         raise RuntimeError("Agent publishing service is not configured.")
+    return service
+
+
+def get_agent_webhook_service(request: Request) -> AgentWebhookService:
+    """Return the shared agent webhook application service."""
+    service = getattr(request.app.state, "agent_webhook_service", None)
+    if service is None:
+        raise RuntimeError("Agent webhook service is not configured.")
     return service
 
 

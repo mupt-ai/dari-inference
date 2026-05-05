@@ -124,6 +124,7 @@ services:
       SOURCE_SNAPSHOT_STORE_BACKEND: filesystem
       SOURCE_SNAPSHOT_BUCKET: local-source-snapshots
       SOURCE_SNAPSHOT_FILESYSTEM_ROOT: /tmp/agent-host-object-store
+      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-}
       CREDENTIALS_CIPHER_BACKEND: insecure
       SENTRY_DSN: ${SENTRY_DSN:-}
       DARI_ENV: ${DARI_ENV:-local}

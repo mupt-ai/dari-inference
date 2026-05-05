@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, useOutletContext, useParams } from "react-router-dom";
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 
 import { apiFetch } from "@/lib/api";
+import { AgentLayout } from "@/routes/AgentLayout";
 import type { AppContext } from "@/routes/AppLayout";
 
 type Agent = {
@@ -51,22 +52,7 @@ export default function AgentSessions() {
   }, [ctx.currentOrg.id, agentId]);
 
   return (
-    <div className="px-6 py-6">
-      <Link
-        to="/agents"
-        className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        Agents
-      </Link>
-
-      <div className="mb-6">
-        <h1 className="text-xl font-medium">{data?.agent.name ?? "Agent"}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Sessions for this agent.
-        </p>
-      </div>
-
+    <AgentLayout activeTab="sessions" agent={data?.agent ?? null}>
       {error && (
         <div className="mb-6 border border-destructive/50 bg-destructive/10 p-3 text-sm">
           {error}
@@ -101,6 +87,6 @@ export default function AgentSessions() {
           ))}
         </div>
       )}
-    </div>
+    </AgentLayout>
   );
 }
