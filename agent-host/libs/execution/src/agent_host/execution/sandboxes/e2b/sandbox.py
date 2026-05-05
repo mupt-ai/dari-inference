@@ -82,6 +82,9 @@ class E2BRuntimeSandbox:
     async def write_file(self, path: str, data: bytes | str) -> None:
         await asyncio.to_thread(self._sandbox.files.write, path, data)
 
+    def get_host(self, port: int) -> str:
+        return str(self._sandbox.get_host(port))
+
     async def close(self) -> None:
         with suppress(Exception):
             await asyncio.to_thread(self._sandbox.kill)

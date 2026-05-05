@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 import os
+import signal
+import socket
 import tempfile
+import threading
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +22,11 @@ from agent_host.domain import generate_prefixed_id
 # main custom-tool source root in prepared-runtime sessions.
 BUNDLE_ROOT = "/bundle"
 WORKSPACE_ROOT = "/workspace"
+_LOCAL_PORT_LOCK = threading.Lock()
+_LOCAL_RESERVED_PORTS: set[int] = set()
+_LOCAL_PI_RPC_PID_FILE = (
+    Path("workspace") / ".dari" / "agent-resources" / "pi-steppable-rpc" / "rpc.pid"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +63,8 @@ class RuntimeSandbox(Protocol):
     async def read_file(self, path: str) -> bytes: ...
 
     async def write_file(self, path: str, data: bytes | str) -> None: ...
+
+    def get_host(self, port: int) -> str: ...
 
     async def pause(self) -> None: ...
 
@@ -102,6 +114,8 @@ class LocalRuntimeSandbox:
         self.bundle_root = str(self._bundle_dir)
         self.workspace_root = str(self._workspace_dir)
         self._registry = registry
+        self._host_ports: dict[int, int] = {}
+        self._host_ports_lock = threading.Lock()
 
     async def run_command(
         self,
@@ -164,12 +178,35 @@ class LocalRuntimeSandbox:
             return
         await asyncio.to_thread(file_path.write_bytes, data)
 
+    def get_host(self, port: int) -> str:
+        with self._host_ports_lock:
+            host_port = self._host_ports.get(port)
+            if host_port is None:
+                host_port = _reserve_local_port()
+                self._host_ports[port] = host_port
+        return f"localhost:{host_port}"
+
     async def close(self) -> None:
         self._registry.pop(self.sandbox_id, None)
-        await asyncio.to_thread(_cleanup_local_root, self._root_dir)
+        try:
+            await asyncio.to_thread(
+                _stop_local_process_from_pid_file,
+                self._root_dir / _LOCAL_PI_RPC_PID_FILE,
+            )
+            await asyncio.to_thread(_cleanup_local_root, self._root_dir)
+        finally:
+            self._release_host_ports()
 
     async def pause(self) -> None:
         return None
+
+    def _release_host_ports(self) -> None:
+        with self._host_ports_lock:
+            host_ports = tuple(self._host_ports.values())
+            self._host_ports.clear()
+        with _LOCAL_PORT_LOCK:
+            for host_port in host_ports:
+                _LOCAL_RESERVED_PORTS.discard(host_port)
 
 
 class LocalRuntimeSandboxProvider:
@@ -219,6 +256,46 @@ def _cleanup_local_root(root_dir: Path) -> None:
         elif child.is_dir():
             child.rmdir()
     root_dir.rmdir()
+
+
+def _stop_local_process_from_pid_file(pid_path: Path) -> None:
+    try:
+        pid = int(pid_path.read_text(encoding="utf-8").strip())
+    except (FileNotFoundError, OSError, ValueError):
+        return
+    if pid <= 0:
+        return
+
+    with suppress(ProcessLookupError, PermissionError):
+        os.kill(pid, signal.SIGTERM)
+    if not _process_exited(pid, timeout_seconds=2.0):
+        with suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, signal.SIGKILL)
+    with suppress(OSError):
+        pid_path.unlink(missing_ok=True)
+
+
+def _process_exited(pid: int, *, timeout_seconds: float) -> bool:
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except (ProcessLookupError, PermissionError):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _reserve_local_port() -> int:
+    for _ in range(100):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            host_port = int(sock.getsockname()[1])
+        with _LOCAL_PORT_LOCK:
+            if host_port not in _LOCAL_RESERVED_PORTS:
+                _LOCAL_RESERVED_PORTS.add(host_port)
+                return host_port
+    raise RuntimeError("Could not reserve a local sandbox host port.")
 
 
 def _local_sandbox_base_env() -> dict[str, str]:
