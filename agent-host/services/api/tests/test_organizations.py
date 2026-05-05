@@ -134,6 +134,15 @@ def test_admin_overview_and_credit_grant_require_hardcoded_admin() -> None:
             "/v1/admin/overview",
             headers=_auth_headers(admin_token),
         )
+        org_search = client.get(
+            "/v1/admin/organizations/search",
+            headers=_auth_headers(admin_token),
+            params={"q": "Regular User Personal"},
+        )
+        org_detail = client.get(
+            f"/v1/admin/organizations/{organization_id}",
+            headers=_auth_headers(admin_token),
+        )
         grant = client.post(
             "/v1/admin/credits",
             headers=_auth_headers(admin_token),
@@ -164,6 +173,15 @@ def test_admin_overview_and_credit_grant_require_hardcoded_admin() -> None:
         "regular-admin-test@example.test",
     }
     assert any(org["id"] == organization_id for org in overview.json()["organizations"])
+    assert org_search.status_code == 200
+    assert [org["id"] for org in org_search.json()["organizations"]] == [
+        organization_id
+    ]
+    assert org_detail.status_code == 200
+    assert org_detail.json()["organization"]["id"] == organization_id
+    assert [user["email"] for user in org_detail.json()["users"]] == [
+        "regular-admin-test@example.test"
+    ]
     assert grant.status_code == 201
     assert Decimal(grant.json()["amount_usd"]) == Decimal("25.50")
 

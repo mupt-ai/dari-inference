@@ -51,6 +51,20 @@ class AdminOrganizationSummaryResponseBody(BaseModel):
     session_count: int
 
 
+class AdminOrganizationSearchResponseBody(BaseModel):
+    """Search results for platform admin organization lookup."""
+
+    organizations: list[AdminOrganizationSummaryResponseBody]
+
+
+class AdminOrganizationDetailResponseBody(BaseModel):
+    """Admin dashboard data scoped to one organization."""
+
+    organization: AdminOrganizationSummaryResponseBody
+    users: list[AdminUserSummaryResponseBody]
+    agents: list[AdminAgentSummaryResponseBody]
+
+
 class AdminOverviewResponseBody(BaseModel):
     """Platform admin dashboard overview."""
 

@@ -5,7 +5,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
-import { Bot, Building2, Plus, Users } from "lucide-react";
+import { Bot, Building2, Plus, Search, Users } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -14,14 +14,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
@@ -33,51 +25,82 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  getAdminOverview,
+  getAdminOrganizationDetail,
   grantAdminCredits,
+  searchAdminOrganizations,
+  type AdminOrganizationDetail,
   type AdminOrganizationSummary,
-  type AdminOverview,
 } from "@/lib/admin";
 
 type GrantTarget = { id: string; name: string };
 
 export default function Admin() {
-  const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<AdminOrganizationSummary[]>([]);
+  const [detail, setDetail] = useState<AdminOrganizationDetail | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
-  const [grantTarget, setGrantTarget] = useState<GrantTarget | null>(null);
   const [grantOpen, setGrantOpen] = useState(false);
 
-  const refresh = async () => {
-    const next = await getAdminOverview();
-    setOverview(next);
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      setResults([]);
+      setHasSearched(false);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setSearching(true);
+      setHasSearched(true);
+      searchAdminOrganizations(trimmed)
+        .then((next) => {
+          if (!controller.signal.aborted) setResults(next.organizations);
+        })
+        .catch((e) => {
+          if (!controller.signal.aborted) {
+            setError(e instanceof Error ? e.message : String(e));
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSearching(false);
+        });
+    }, 250);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [query]);
+
+  const selectOrganization = async (org: AdminOrganizationSummary) => {
+    setError(null);
+    setInfo(null);
+    setLoadingDetail(true);
+    try {
+      setDetail(await getAdminOrganizationDetail(org.id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoadingDetail(false);
+    }
   };
 
-  useEffect(() => {
-    let cancelled = false;
-    getAdminOverview()
-      .then((next) => {
-        if (!cancelled) setOverview(next);
-      })
-      .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const openGrant = (target: GrantTarget | null) => {
-    setGrantTarget(target);
-    setGrantOpen(true);
+  const refreshDetail = async () => {
+    if (!detail) return;
+    setDetail(await getAdminOrganizationDetail(detail.organization.id));
   };
 
   const handleGranted = (orgName: string, amount: string) => {
     setError(null);
     setInfo(`Granted ${formatUsd(amount)} to ${orgName}.`);
     setGrantOpen(false);
-    void refresh();
+    void refreshDetail();
   };
+
+  const selected = detail?.organization ?? null;
 
   return (
     <div className="px-6 py-6">
@@ -85,13 +108,14 @@ export default function Admin() {
         <div>
           <h1 className="text-xl font-medium">Admin</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Platform users, agents, usage, and credit grants.
+            Search for an organization, select it, then inspect users, agents,
+            usage, and credit grants.
           </p>
         </div>
         <Button
           type="button"
-          onClick={() => openGrant(null)}
-          disabled={!overview || overview.organizations.length === 0}
+          onClick={() => setGrantOpen(true)}
+          disabled={!selected}
           className="gap-2"
         >
           <Plus className="h-4 w-4" />
@@ -110,157 +134,179 @@ export default function Admin() {
         </Banner>
       ) : null}
 
-      {!overview ? (
-        <LoadingSkeleton />
-      ) : (
-        <div className="space-y-6">
-          <Section
-            title="Organizations"
-            count={overview.organizations.length}
-            icon={Building2}
-          >
-            <DataTable
-              empty="No organizations yet."
-              headers={[
-                { key: "org", label: "Organization" },
-                { key: "owner", label: "Created by" },
-                { key: "credits", label: "Credits", align: "right" },
-                { key: "spent", label: "Spent", align: "right" },
-                { key: "agents", label: "Agents", align: "right" },
-                { key: "sessions", label: "Sessions", align: "right" },
-                { key: "actions", label: "", align: "right" },
-              ]}
-              rows={overview.organizations.map((org) => ({
-                key: org.id,
-                cells: {
-                  org: <NameWithId name={org.name} id={org.id} />,
-                  owner: org.created_by_email,
-                  credits: <CreditsCell org={org} />,
-                  spent: (
-                    <span className="tabular-nums">
-                      {formatUsd(org.credit_used_usd)}
-                    </span>
-                  ),
-                  agents: (
-                    <span className="tabular-nums">
-                      {formatCount(org.agent_count)}
-                    </span>
-                  ),
-                  sessions: (
-                    <span className="tabular-nums">
-                      {formatCount(org.session_count)}
-                    </span>
-                  ),
-                  actions: (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        openGrant({ id: org.id, name: org.name })
-                      }
-                    >
-                      Grant
-                    </Button>
-                  ),
-                },
-              }))}
+      <div className="space-y-6">
+        <Card>
+          <CardHeader className="flex-row items-center gap-2 space-y-0">
+            <Search className="h-4 w-4 text-muted-foreground" />
+            <CardTitle className="text-base">Find organization</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search name, slug, id, or creator email"
+              autoFocus
             />
-          </Section>
+            <div className="space-y-2">
+              {searching ? (
+                <SearchSkeleton />
+              ) : results.length > 0 ? (
+                <DataTable
+                  empty="No matching organizations."
+                  headers={[
+                    { key: "org", label: "Organization" },
+                    { key: "owner", label: "Created by" },
+                    { key: "agents", label: "Agents", align: "right" },
+                    { key: "sessions", label: "Sessions", align: "right" },
+                  ]}
+                  rows={results.map((org) => ({
+                    key: org.id,
+                    cells: {
+                      org: (
+                        <button
+                          type="button"
+                          onClick={() => void selectOrganization(org)}
+                          className="text-left hover:text-foreground"
+                        >
+                          <NameWithId name={org.name} id={org.id} />
+                        </button>
+                      ),
+                      owner: org.created_by_email,
+                      agents: <span className="tabular-nums">{formatCount(org.agent_count)}</span>,
+                      sessions: <span className="tabular-nums">{formatCount(org.session_count)}</span>,
+                    },
+                  }))}
+                />
+              ) : hasSearched ? (
+                <div className="py-2 text-sm text-muted-foreground">
+                  No matching organizations.
+                </div>
+              ) : (
+                <div className="py-2 text-sm text-muted-foreground">
+                  Type at least 2 characters to search. Results are limited so
+                  the admin page never loads every organization.
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
 
-          <Section
-            title="Users"
-            count={overview.users.length}
-            icon={Users}
-          >
-            <DataTable
-              empty="No users yet."
-              headers={[
-                { key: "user", label: "User" },
-                { key: "orgs", label: "Orgs", align: "right" },
-                { key: "agents", label: "Agents", align: "right" },
-                { key: "sessions", label: "Sessions", align: "right" },
-                { key: "spend", label: "Spend", align: "right" },
-              ]}
-              rows={overview.users.map((user) => ({
-                key: user.user_id,
-                cells: {
-                  user: (
-                    <div>
-                      <div>{user.display_name ?? user.email}</div>
-                      {user.display_name ? (
-                        <div className="text-xs text-muted-foreground">
-                          {user.email}
-                        </div>
-                      ) : null}
-                    </div>
-                  ),
-                  orgs: (
-                    <span className="tabular-nums">
-                      {formatCount(user.organization_count)}
-                    </span>
-                  ),
-                  agents: (
-                    <span className="tabular-nums">
-                      {formatCount(user.agent_count)}
-                    </span>
-                  ),
-                  sessions: (
-                    <span className="tabular-nums">
-                      {formatCount(user.session_count)}
-                    </span>
-                  ),
-                  spend: (
-                    <span className="tabular-nums">
-                      {formatUsd(user.total_cost_usd)}
-                    </span>
-                  ),
-                },
-              }))}
-            />
-          </Section>
+        {loadingDetail ? (
+          <LoadingSkeleton />
+        ) : detail ? (
+          <OrganizationDetail
+            detail={detail}
+            onGrant={() => setGrantOpen(true)}
+          />
+        ) : (
+          <Card>
+            <CardContent className="py-10 text-sm text-muted-foreground">
+              Select an organization to view its users, agents, sessions, and
+              credit balance.
+            </CardContent>
+          </Card>
+        )}
+      </div>
 
-          <Section title="Agents" count={overview.agents.length} icon={Bot}>
-            <DataTable
-              empty="No agents yet."
-              headers={[
-                { key: "agent", label: "Agent" },
-                { key: "org", label: "Organization" },
-                { key: "sessions", label: "Sessions", align: "right" },
-                { key: "spend", label: "Spend", align: "right" },
-              ]}
-              rows={overview.agents.map((agent) => ({
-                key: agent.id,
-                cells: {
-                  agent: <NameWithId name={agent.name} id={agent.id} />,
-                  org: agent.organization_name,
-                  sessions: (
-                    <span className="tabular-nums">
-                      {formatCount(agent.session_count)}
-                    </span>
-                  ),
-                  spend: (
-                    <span className="tabular-nums">
-                      {formatUsd(agent.total_cost_usd)}
-                    </span>
-                  ),
-                },
-              }))}
-            />
-          </Section>
-        </div>
-      )}
-
-      {overview ? (
+      {selected ? (
         <GrantSheet
           open={grantOpen}
           onOpenChange={setGrantOpen}
-          target={grantTarget}
-          organizations={overview.organizations}
-          onSelectTarget={setGrantTarget}
+          target={{ id: selected.id, name: selected.name }}
           onGranted={handleGranted}
         />
       ) : null}
+    </div>
+  );
+}
+
+function OrganizationDetail({
+  detail,
+  onGrant,
+}: {
+  detail: AdminOrganizationDetail;
+  onGrant: () => void;
+}) {
+  const org = detail.organization;
+  return (
+    <div className="space-y-6">
+      <Section title="Organization" count={1} icon={Building2}>
+        <DataTable
+          empty="No organization selected."
+          headers={[
+            { key: "org", label: "Organization" },
+            { key: "owner", label: "Created by" },
+            { key: "credits", label: "Remaining credits", align: "right" },
+            { key: "spent", label: "Spent", align: "right" },
+            { key: "agents", label: "Agents", align: "right" },
+            { key: "sessions", label: "Sessions", align: "right" },
+            { key: "actions", label: "", align: "right" },
+          ]}
+          rows={[
+            {
+              key: org.id,
+              cells: {
+                org: <NameWithId name={org.name} id={org.id} />,
+                owner: org.created_by_email,
+                credits: <CreditsCell org={org} />,
+                spent: <span className="tabular-nums">{formatUsd(org.credit_used_usd)}</span>,
+                agents: <span className="tabular-nums">{formatCount(org.agent_count)}</span>,
+                sessions: <span className="tabular-nums">{formatCount(org.session_count)}</span>,
+                actions: (
+                  <Button type="button" variant="outline" size="sm" onClick={onGrant}>
+                    Grant
+                  </Button>
+                ),
+              },
+            },
+          ]}
+        />
+      </Section>
+
+      <Section title="Users" count={detail.users.length} icon={Users}>
+        <DataTable
+          empty="No users in this organization."
+          headers={[
+            { key: "user", label: "User" },
+            { key: "sessions", label: "Sessions", align: "right" },
+            { key: "spend", label: "Spend", align: "right" },
+          ]}
+          rows={detail.users.map((user) => ({
+            key: user.user_id,
+            cells: {
+              user: (
+                <div>
+                  <div>{user.display_name ?? user.email}</div>
+                  {user.display_name ? (
+                    <div className="text-xs text-muted-foreground">{user.email}</div>
+                  ) : null}
+                </div>
+              ),
+              sessions: <span className="tabular-nums">{formatCount(user.session_count)}</span>,
+              spend: <span className="tabular-nums">{formatUsd(user.total_cost_usd)}</span>,
+            },
+          }))}
+        />
+      </Section>
+
+      <Section title="Agents" count={detail.agents.length} icon={Bot}>
+        <DataTable
+          empty="No agents yet."
+          headers={[
+            { key: "agent", label: "Agent" },
+            { key: "sessions", label: "Sessions", align: "right" },
+            { key: "spend", label: "Spend", align: "right" },
+          ]}
+          rows={detail.agents.map((agent) => ({
+            key: agent.id,
+            cells: {
+              agent: <NameWithId name={agent.name} id={agent.id} />,
+              sessions: <span className="tabular-nums">{formatCount(agent.session_count)}</span>,
+              spend: <span className="tabular-nums">{formatUsd(agent.total_cost_usd)}</span>,
+            },
+          }))}
+        />
+      </Section>
     </div>
   );
 }
@@ -313,6 +359,16 @@ function LoadingSkeleton() {
   );
 }
 
+function SearchSkeleton() {
+  return (
+    <div className="space-y-2">
+      <Skeleton className="h-16 w-full" />
+      <Skeleton className="h-16 w-full" />
+      <Skeleton className="h-16 w-full" />
+    </div>
+  );
+}
+
 function NameWithId({ name, id }: { name: string; id: string }) {
   return (
     <div>
@@ -323,25 +379,10 @@ function NameWithId({ name, id }: { name: string; id: string }) {
 }
 
 function CreditsCell({ org }: { org: AdminOrganizationSummary }) {
-  const granted = Number(org.credit_granted_usd);
-  const used = Number(org.credit_used_usd);
-  const remaining = Number(org.credit_remaining_usd);
-  const usedPct =
-    granted > 0 ? Math.min(100, Math.max(0, (used / granted) * 100)) : 0;
-  const exhausted = granted > 0 && remaining <= 0;
   return (
-    <div className="ml-auto flex w-32 flex-col items-end gap-1">
-      <div className="tabular-nums">{formatUsd(remaining)}</div>
-      <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
-        <div
-          className={exhausted ? "h-full bg-destructive" : "h-full bg-brand"}
-          style={{ width: `${usedPct}%` }}
-        />
-      </div>
-      <div className="text-[11px] text-muted-foreground">
-        of {formatUsd(granted)}
-      </div>
-    </div>
+    <span className="tabular-nums">
+      {formatUsd(org.credit_remaining_usd)}
+    </span>
   );
 }
 
@@ -383,9 +424,7 @@ function DataTable({
   empty: string;
 }) {
   if (rows.length === 0) {
-    return (
-      <div className="py-2 text-sm text-muted-foreground">{empty}</div>
-    );
+    return <div className="py-2 text-sm text-muted-foreground">{empty}</div>;
   }
   return (
     <div className="overflow-x-auto">
@@ -431,15 +470,11 @@ function GrantSheet({
   open,
   onOpenChange,
   target,
-  organizations,
-  onSelectTarget,
   onGranted,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  target: GrantTarget | null;
-  organizations: AdminOrganizationSummary[];
-  onSelectTarget: (target: GrantTarget | null) => void;
+  target: GrantTarget;
   onGranted: (orgName: string, amount: string) => void;
 }) {
   const [amountUsd, setAmountUsd] = useState("");
@@ -457,10 +492,6 @@ function GrantSheet({
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!target) {
-      setSheetError("Select an organization.");
-      return;
-    }
     setBusy(true);
     setSheetError(null);
     try {
@@ -483,7 +514,7 @@ function GrantSheet({
         <SheetHeader>
           <SheetTitle>Grant credits</SheetTitle>
           <SheetDescription>
-            Add managed-runtime credits to an organization.
+            Add managed-runtime credits to {target.name}.
           </SheetDescription>
         </SheetHeader>
 
@@ -492,48 +523,7 @@ function GrantSheet({
           className="flex flex-1 flex-col gap-5 overflow-y-auto"
         >
           <Field label="Organization">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full justify-between font-normal"
-                  disabled={organizations.length === 0}
-                >
-                  <span className="truncate text-left">
-                    {target ? target.name : "Select organization"}
-                  </span>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="start"
-                className="max-h-72 w-72 overflow-y-auto"
-              >
-                <DropdownMenuLabel className="text-xs uppercase tracking-widest text-muted-foreground">
-                  Organizations
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                {organizations.map((org) => (
-                  <DropdownMenuItem
-                    key={org.id}
-                    onSelect={() =>
-                      onSelectTarget({ id: org.id, name: org.name })
-                    }
-                    className="flex flex-col items-start gap-0.5"
-                  >
-                    <span>{org.name}</span>
-                    <span className="font-mono text-[11px] text-muted-foreground">
-                      {org.id}
-                    </span>
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-            {target ? (
-              <div className="font-mono text-[11px] text-muted-foreground">
-                {target.id}
-              </div>
-            ) : null}
+            <NameWithId name={target.name} id={target.id} />
           </Field>
 
           <Field label="Amount (USD)" htmlFor="grant-amount">
@@ -572,10 +562,7 @@ function GrantSheet({
             >
               Cancel
             </Button>
-            <Button
-              type="submit"
-              disabled={busy || !target || !amountUsd.trim()}
-            >
+            <Button type="submit" disabled={busy || !amountUsd.trim()}>
               {busy ? "Granting…" : "Grant credits"}
             </Button>
           </SheetFooter>

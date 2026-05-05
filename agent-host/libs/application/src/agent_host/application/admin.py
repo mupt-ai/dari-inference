@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.db import (
@@ -74,6 +74,13 @@ class AdminOverview:
 
 
 @dataclass(frozen=True, slots=True)
+class AdminOrganizationDetail:
+    organization: AdminOrganizationSummary
+    users: list[AdminUserSummary]
+    agents: list[AdminAgentSummary]
+
+
+@dataclass(frozen=True, slots=True)
 class AdminCreditGrant:
     id: str
     organization_id: str
@@ -116,6 +123,54 @@ class AdminService:
         organizations = await self._list_organizations(session)
         agents = await self._list_agents(session)
         return AdminOverview(users=users, organizations=organizations, agents=agents)
+
+    async def search_organizations(
+        self,
+        session: AsyncSession,
+        *,
+        query: str,
+        limit: int = 20,
+    ) -> list[AdminOrganizationSummary]:
+        """Search organizations without loading the whole platform."""
+        normalized = query.strip()
+        if not normalized:
+            return []
+        pattern = f"%{normalized}%"
+        safe_limit = max(1, min(limit, 50))
+        return await self._list_organizations(
+            session,
+            filters=(
+                or_(
+                    Organization.id.ilike(pattern),
+                    Organization.name.ilike(pattern),
+                    Organization.slug.ilike(pattern),
+                    User.email.ilike(pattern),
+                )
+            ),
+            limit=safe_limit,
+        )
+
+    async def get_organization_detail(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+    ) -> AdminOrganizationDetail:
+        """Return admin data scoped to one organization."""
+        organizations = await self._list_organizations(
+            session,
+            filters=(Organization.id == organization_id),
+            limit=1,
+        )
+        if not organizations:
+            raise LookupError(f"Unknown organization {organization_id!r}.")
+        return AdminOrganizationDetail(
+            organization=organizations[0],
+            users=await self._list_users_for_organization(
+                session, organization_id=organization_id
+            ),
+            agents=await self._list_agents(session, organization_id=organization_id),
+        )
 
     async def grant_credits(
         self,
@@ -192,9 +247,12 @@ class AdminService:
     async def _list_organizations(
         self,
         session: AsyncSession,
+        *,
+        filters=None,
+        limit: int | None = None,
     ) -> list[AdminOrganizationSummary]:
         now = datetime.now(tz=UTC)
-        result = await session.execute(
+        stmt = (
             select(
                 Organization,
                 User.email,
@@ -207,6 +265,11 @@ class AdminService:
             .group_by(Organization.id, User.email)
             .order_by(Organization.created_at.desc(), Organization.id.desc())
         )
+        if filters is not None:
+            stmt = stmt.where(filters)
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        result = await session.execute(stmt)
         summaries: list[AdminOrganizationSummary] = []
         for organization, email, agent_count, session_count in result.all():
             credit_grants = await summarize_active_credit_grants(
@@ -246,8 +309,50 @@ class AdminService:
             )
         return summaries
 
-    async def _list_agents(self, session: AsyncSession) -> list[AdminAgentSummary]:
+    async def _list_users_for_organization(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+    ) -> list[AdminUserSummary]:
         result = await session.execute(
+            select(
+                User,
+                func.count(func.distinct(Session.id)),
+                func.coalesce(func.sum(CostEvent.total_cost_usd), 0),
+            )
+            .join(OrganizationMembership, OrganizationMembership.user_id == User.id)
+            .outerjoin(
+                Session,
+                (Session.organization_id == OrganizationMembership.organization_id)
+                & (Session.created_by_user_id == User.id),
+            )
+            .outerjoin(CostEvent, CostEvent.session_id == Session.id)
+            .where(OrganizationMembership.organization_id == organization_id)
+            .group_by(User.id)
+            .order_by(User.created_at.desc(), User.id.desc())
+        )
+        return [
+            AdminUserSummary(
+                user_id=user.id,
+                email=user.email,
+                display_name=user.display_name,
+                created_at=_normalize_utc(user.created_at),
+                organization_count=1,
+                agent_count=0,
+                session_count=int(session_count),
+                total_cost_usd=Decimal(total_cost),
+            )
+            for user, session_count, total_cost in result.all()
+        ]
+
+    async def _list_agents(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str | None = None,
+    ) -> list[AdminAgentSummary]:
+        stmt = (
             select(
                 Agent,
                 Organization.name,
@@ -260,6 +365,9 @@ class AdminService:
             .group_by(Agent.id, Organization.name)
             .order_by(Agent.created_at.desc(), Agent.id.desc())
         )
+        if organization_id is not None:
+            stmt = stmt.where(Agent.organization_id == organization_id)
+        result = await session.execute(stmt)
         return [
             AdminAgentSummary(
                 id=agent.id,

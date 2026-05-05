@@ -43,6 +43,16 @@ export type AdminOverview = {
   agents: AdminAgentSummary[];
 };
 
+export type AdminOrganizationSearch = {
+  organizations: AdminOrganizationSummary[];
+};
+
+export type AdminOrganizationDetail = {
+  organization: AdminOrganizationSummary;
+  users: AdminUserSummary[];
+  agents: AdminAgentSummary[];
+};
+
 export type AdminCreditGrant = {
   id: string;
   organization_id: string;
@@ -55,6 +65,23 @@ export type AdminCreditGrant = {
 
 export async function getAdminOverview(): Promise<AdminOverview> {
   return apiFetch<AdminOverview>("/v1/admin/overview");
+}
+
+export async function searchAdminOrganizations(
+  query: string,
+): Promise<AdminOrganizationSearch> {
+  const params = new URLSearchParams({ q: query });
+  return apiFetch<AdminOrganizationSearch>(
+    `/v1/admin/organizations/search?${params.toString()}`,
+  );
+}
+
+export async function getAdminOrganizationDetail(
+  organizationId: string,
+): Promise<AdminOrganizationDetail> {
+  return apiFetch<AdminOrganizationDetail>(
+    `/v1/admin/organizations/${encodeURIComponent(organizationId)}`,
+  );
 }
 
 export async function grantAdminCredits(params: {
