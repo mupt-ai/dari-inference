@@ -5,8 +5,6 @@ export type AdminUserSummary = {
   email: string;
   display_name: string | null;
   created_at: string;
-  organization_count: number;
-  agent_count: number;
   session_count: number;
   total_cost_usd: string;
 };

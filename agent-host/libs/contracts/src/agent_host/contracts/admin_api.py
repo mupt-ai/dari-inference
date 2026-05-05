@@ -22,14 +22,12 @@ class AdminAgentSummaryResponseBody(BaseModel):
 
 
 class AdminUserSummaryResponseBody(BaseModel):
-    """One platform user shown in the admin dashboard."""
+    """One organization member shown in the admin dashboard."""
 
     user_id: str
     email: str
     display_name: str | None = None
     created_at: datetime
-    organization_count: int
-    agent_count: int
     session_count: int
     total_cost_usd: Decimal
 

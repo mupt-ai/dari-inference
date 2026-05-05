@@ -105,15 +105,15 @@ def test_admin_search_detail_and_credit_grant_require_hardcoded_admin() -> None:
     with build_test_client() as client:
         admin_token = install_test_supabase_user(
             client.app,
-            token="header.admin.overview",
-            subject="sup_admin_overview",
+            token="header.admin.lookup",
+            subject="sup_admin_lookup",
             email="ben@mupt.ai",
             display_name="Ben Admin",
         )
         user_token = install_test_supabase_user(
             client.app,
-            token="header.regular.overview",
-            subject="sup_regular_overview",
+            token="header.regular.lookup",
+            subject="sup_regular_lookup",
             email="regular-admin-test@example.test",
             display_name="Regular User",
         )

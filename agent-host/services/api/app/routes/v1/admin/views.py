@@ -43,8 +43,6 @@ def _user_body(user) -> AdminUserSummaryResponseBody:
         email=user.email,
         display_name=user.display_name,
         created_at=user.created_at,
-        organization_count=user.organization_count,
-        agent_count=user.agent_count,
         session_count=user.session_count,
         total_cost_usd=user.total_cost_usd,
     )

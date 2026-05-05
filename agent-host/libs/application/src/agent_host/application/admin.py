@@ -32,8 +32,6 @@ class AdminUserSummary:
     email: str
     display_name: str | None
     created_at: datetime
-    organization_count: int
-    agent_count: int
     session_count: int
     total_cost_usd: Decimal
 
@@ -291,8 +289,6 @@ class AdminService:
                 email=user.email,
                 display_name=user.display_name,
                 created_at=_normalize_utc(user.created_at),
-                organization_count=1,
-                agent_count=0,
                 session_count=int(session_count),
                 total_cost_usd=Decimal(total_cost),
             )
