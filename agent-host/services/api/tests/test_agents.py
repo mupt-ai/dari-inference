@@ -33,9 +33,14 @@ from tests.helpers import (
     build_test_app,
     create_ready_source_snapshot,
     ensure_test_manifest_sandbox_credential,
+    install_test_supabase_user,
 )
 
 _MANIFEST_SANDBOX = {"provider": "e2b", "provider_api_key_secret": "E2B_API_KEY"}
+
+
+def _user_auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
 
 
 class SourceUploadPayloadLike(Protocol):
@@ -819,6 +824,49 @@ def _create_agent_for_api_key(
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def test_dashboard_can_create_starter_agent_without_cli() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.user.payload",
+            subject="sup_starter_user",
+            email="starter@example.test",
+            display_name="Starter User",
+        )
+        bootstrapped = client.post(
+            "/v1/me/bootstrap",
+            headers=_user_auth_headers(user_token),
+        )
+        assert bootstrapped.status_code == 200
+        organization_id = bootstrapped.json()["organizations"][0]["id"]
+
+        created = client.post(
+            f"/v1/organizations/{organization_id}/agents/starter",
+            headers=_user_auth_headers(user_token),
+        )
+        listed = client.get(
+            f"/v1/organizations/{organization_id}/agents",
+            headers=_user_auth_headers(user_token),
+        )
+        repeated = client.post(
+            f"/v1/organizations/{organization_id}/agents/starter",
+            headers=_user_auth_headers(user_token),
+        )
+
+    assert created.status_code == 201, created.text
+    created_payload = created.json()
+    assert created_payload["agent_id"].startswith("agt_")
+    assert created_payload["active_version_id"] == created_payload["version_id"]
+    assert listed.status_code == 200
+    agents = listed.json()["agents"]
+    assert [agent["name"] for agent in agents] == ["hello-pi"]
+    assert agents[0]["id"] == created_payload["agent_id"]
+    assert repeated.status_code == 201, repeated.text
+    assert repeated.json()["agent_id"] == created_payload["agent_id"]
 
 
 def test_list_agents_returns_only_caller_org_agents() -> None:

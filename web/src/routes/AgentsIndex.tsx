@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import { Check, ChevronDown, Copy, Search } from "lucide-react";
 
 import {
@@ -46,12 +46,18 @@ type AgentsResponse = {
   agents: Agent[];
 };
 
+type CreateStarterResponse = {
+  agent_id: string;
+};
+
 export default function AgentsIndex() {
   const ctx = useOutletContext<AppContext>();
+  const navigate = useNavigate();
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortOption>("newest");
+  const [creatingStarter, setCreatingStarter] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -84,6 +90,21 @@ export default function AgentsIndex() {
     return [...filtered].sort((a, b) => compareAgents(a, b, sortBy));
   }, [agents, searchQuery, sortBy]);
 
+  const handleCreateStarter = async () => {
+    setCreatingStarter(true);
+    setError(null);
+    try {
+      const resp = await apiFetch<CreateStarterResponse>(
+        `/v1/organizations/${ctx.currentOrg.id}/agents/starter`,
+        { method: "POST" }
+      );
+      navigate(`/agents/${resp.agent_id}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setCreatingStarter(false);
+    }
+  };
+
   return (
     <div className="px-6 py-6">
       <div className="mb-6">
@@ -102,7 +123,11 @@ export default function AgentsIndex() {
       {agents === null && !error ? (
         <div className="text-sm text-muted-foreground">loading…</div>
       ) : agents && agents.length === 0 ? (
-        <EmptyState />
+        <EmptyState
+          orgName={ctx.currentOrg.name}
+          creating={creatingStarter}
+          onCreateStarter={handleCreateStarter}
+        />
       ) : agents ? (
         <>
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -209,42 +234,79 @@ function NoSearchResults({ onClear }: { onClear: () => void }) {
   );
 }
 
-function EmptyState() {
+function EmptyState({
+  orgName,
+  creating,
+  onCreateStarter,
+}: {
+  orgName: string;
+  creating: boolean;
+  onCreateStarter: () => void;
+}) {
+  return (
+    <div className="mx-auto max-w-2xl space-y-10 py-4">
+      <Card className="border-brand/40 bg-brand/5">
+        <CardHeader>
+          <CardTitle className="text-2xl">Start with Hello Pi</CardTitle>
+          <CardDescription className="text-sm leading-relaxed">
+            A working Pi agent in {orgName}, ready to run. System prompt,
+            built-in file tools, and a custom{" "}
+            <code className="rounded bg-background px-1.5 py-0.5 text-xs">
+              repo_search
+            </code>{" "}
+            tool — no CLI required.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button
+            type="button"
+            size="lg"
+            onClick={onCreateStarter}
+            disabled={creating}
+          >
+            {creating ? "Creating Hello Pi…" : "Create Hello Pi"}
+          </Button>
+        </CardContent>
+      </Card>
+
+      <div className="space-y-3">
+        <h2 className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+          Or build your own
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Paste this into Claude Code, Codex, or any coding agent to scaffold
+          one tailored to your product.
+        </p>
+        <CopyableInlinePrompt value={STARTER_PROMPT} />
+      </div>
+    </div>
+  );
+}
+
+function CopyableInlinePrompt({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(STARTER_PROMPT);
+    await navigator.clipboard.writeText(value);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   return (
-    <Card>
-      <CardHeader className="pb-4">
-        <CardTitle>Deploy your first agent</CardTitle>
-        <CardDescription>
-          Paste this prompt into Claude Code, Codex, or whatever you use.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="group flex w-full items-center gap-3 rounded-md border border-border bg-muted/40 p-4 text-left transition-colors hover:border-brand-dark hover:bg-muted/60"
-        >
-          <code className="flex-1 text-sm text-foreground">
-            {STARTER_PROMPT}
-          </code>
-          <span className="shrink-0 text-muted-foreground group-hover:text-foreground">
-            {copied ? (
-              <Check className="h-4 w-4 text-brand" />
-            ) : (
-              <Copy className="h-4 w-4" />
-            )}
-          </span>
-        </button>
-      </CardContent>
-    </Card>
+    <button
+      type="button"
+      onClick={handleCopy}
+      className="group flex w-full items-center gap-3 rounded-md border border-border bg-muted/40 p-4 text-left transition-colors hover:border-brand-dark hover:bg-muted/60"
+    >
+      <code className="flex-1 text-sm text-foreground">{value}</code>
+      <span className="shrink-0 text-muted-foreground group-hover:text-foreground">
+        {copied ? (
+          <Check className="h-4 w-4 text-brand" />
+        ) : (
+          <Copy className="h-4 w-4" />
+        )}
+      </span>
+    </button>
   );
 }
 
