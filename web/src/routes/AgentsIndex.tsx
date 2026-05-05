@@ -118,16 +118,18 @@ export default function AgentsIndex() {
             Agents published to {ctx.currentOrg.name}.
           </p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setAddOpen(true)}
-          className="shrink-0"
-        >
-          <Plus className="mr-1 h-4 w-4" />
-          Add
-        </Button>
+        {agents && agents.length > 0 ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setAddOpen(true)}
+            className="shrink-0 bg-white text-black hover:bg-white/90"
+          >
+            <Plus className="mr-1 h-4 w-4" />
+            New Agent
+          </Button>
+        ) : null}
       </div>
 
       {error && (
@@ -262,27 +264,42 @@ function EmptyState({
   onCreateStarter: () => void;
 }) {
   return (
-    <div className="flex flex-col gap-3 border border-brand/40 bg-brand/5 p-4 sm:flex-row sm:items-center sm:justify-between">
-      <div className="space-y-1">
-        <h3 className="text-sm font-medium">Try a sample agent</h3>
-        <p className="text-sm text-muted-foreground">
-          A ready-to-run Pi agent in {orgName} with built-in file tools and a
-          custom{" "}
-          <code className="rounded bg-background px-1 py-0.5 text-xs">
-            repo_search
-          </code>{" "}
-          tool.
-        </p>
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4 border border-destructive/50 bg-destructive/10 p-4">
+        <div className="space-y-1">
+          <h3 className="text-sm font-medium">Try a Sample Agent</h3>
+          <p className="text-sm text-muted-foreground">
+            A ready-to-run Pi agent in {orgName} with built-in file tools and a
+            custom{" "}
+            <code className="rounded bg-background px-1 py-0.5 text-xs">
+              repo_search
+            </code>{" "}
+            tool.
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          onClick={onCreateStarter}
+          disabled={creating}
+          className="w-fit shrink-0"
+        >
+          {creating ? "Creating…" : "Create Sample Agent"}
+        </Button>
       </div>
-      <Button
-        type="button"
-        size="sm"
-        onClick={onCreateStarter}
-        disabled={creating}
-        className="shrink-0 sm:self-center"
-      >
-        {creating ? "Creating…" : "Create sample agent"}
-      </Button>
+
+      <div className="flex flex-col gap-4 p-4">
+        <div className="space-y-1">
+          <h3 className="text-sm font-medium">
+            …or copy and paste a prompt to your coding agent
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            Paste this into Claude Code, Codex, Pi, OpenCode, or any coding
+            agent to scaffold one tailored to your product.
+          </p>
+        </div>
+        <CopyableInlinePrompt value={STARTER_PROMPT} />
+      </div>
     </div>
   );
 }
@@ -306,8 +323,8 @@ function BuildYourOwnDialog({
         />
         <DialogPrimitive.Content
           className={cn(
-            "fixed left-1/2 top-1/2 z-50 w-full max-w-lg -translate-x-1/2 -translate-y-1/2",
-            "border border-border bg-card p-6 shadow-lg",
+            "fixed left-1/2 top-1/2 z-50 w-full max-w-xl -translate-x-1/2 -translate-y-1/2",
+            "border border-border bg-card p-8 shadow-lg",
             "focus:outline-none",
             "data-[state=open]:animate-in data-[state=closed]:animate-out",
             "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
