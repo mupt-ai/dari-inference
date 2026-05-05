@@ -8,21 +8,38 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Input } from "@/components/ui/input";
+import {
+  createCreditCheckoutSession,
+  getCreditPurchaseConfig,
+  type CreditPurchaseConfig,
+} from "@/lib/billing";
 import { getOrganizationUsage, type OrganizationUsage } from "@/lib/usage";
 import type { AppContext } from "@/routes/AppLayout";
 
 export default function Usage() {
   const ctx = useOutletContext<AppContext>();
   const [usage, setUsage] = useState<OrganizationUsage | null>(null);
+  const [purchaseConfig, setPurchaseConfig] = useState<CreditPurchaseConfig | null>(null);
+  const [creditAmount, setCreditAmount] = useState("25.00");
+  const [buyOpen, setBuyOpen] = useState(false);
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setUsage(null);
     setError(null);
-    getOrganizationUsage(ctx.currentOrg.id)
-      .then((u) => {
-        if (!cancelled) setUsage(u);
+    Promise.all([getOrganizationUsage(ctx.currentOrg.id), getCreditPurchaseConfig()])
+      .then(([u, config]) => {
+        if (!cancelled) {
+          setUsage(u);
+          setPurchaseConfig(config);
+          setCreditAmount(config.minimum_amount_usd);
+        }
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -40,6 +57,35 @@ export default function Usage() {
   const usedPct =
     granted > 0 ? Math.min(100, Math.max(0, (spent / granted) * 100)) : 0;
   const exhausted = usage?.credit_exhausted ?? false;
+  const requestedAmount = moneyValue(creditAmount);
+  const minimumAmount = moneyValue(purchaseConfig?.minimum_amount_usd);
+  const maximumAmount = moneyValue(purchaseConfig?.maximum_amount_usd);
+  const amountInvalid =
+    !purchaseConfig ||
+    requestedAmount < minimumAmount ||
+    requestedAmount > maximumAmount ||
+    !/^\d+(\.\d{1,2})?$/.test(creditAmount.trim());
+
+  const startCheckout = async () => {
+    if (amountInvalid) {
+      setCheckoutError(
+        `Enter an amount between ${formatUsd(minimumAmount)} and ${formatUsd(maximumAmount)}.`
+      );
+      return;
+    }
+    setCheckingOut(true);
+    setCheckoutError(null);
+    try {
+      const checkout = await createCreditCheckoutSession(
+        ctx.currentOrg.id,
+        Number(creditAmount).toFixed(2)
+      );
+      window.location.assign(checkout.checkout_url);
+    } catch (e) {
+      setCheckoutError(e instanceof Error ? e.message : String(e));
+      setCheckingOut(false);
+    }
+  };
 
   return (
     <div className="px-6 py-6">
@@ -70,13 +116,26 @@ export default function Usage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
-              <div className="flex items-baseline justify-between">
-                <span className="text-3xl font-medium tracking-tight">
-                  {formatUsd(remaining)}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  remaining of {formatUsd(granted)} granted
-                </span>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <div className="text-3xl font-medium tracking-tight">
+                    {formatUsd(remaining)}
+                  </div>
+                  <div className="mt-1 text-xs text-muted-foreground">
+                    remaining of {formatUsd(granted)} granted
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!purchaseConfig}
+                  onClick={() => {
+                    setCheckoutError(null);
+                    setBuyOpen(true);
+                  }}
+                >
+                  Buy credits
+                </Button>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
                 <div
@@ -98,6 +157,47 @@ export default function Usage() {
               )}
             </CardContent>
           </Card>
+
+          <ConfirmDialog
+            open={buyOpen}
+            onOpenChange={setBuyOpen}
+            title="Buy Dari credits"
+            confirmLabel="Checkout"
+            confirming={checkingOut}
+            onConfirm={startCheckout}
+            error={checkoutError}
+            description={
+              <span className="flex flex-col gap-3">
+                <span>
+                  Credits are added to {ctx.currentOrg.name} after Stripe confirms
+                  payment.
+                </span>
+                {purchaseConfig ? (
+                  <span className="flex flex-col gap-2">
+                    <label className="text-xs uppercase tracking-widest text-muted-foreground">
+                      Credits to buy
+                    </label>
+                    <Input
+                      type="number"
+                      min={purchaseConfig.minimum_amount_usd}
+                      max={purchaseConfig.maximum_amount_usd}
+                      step="0.01"
+                      value={creditAmount}
+                      onChange={(event) => setCreditAmount(event.target.value)}
+                    />
+                    <span className="text-xs">
+                      Choose between {formatUsd(minimumAmount)} and {formatUsd(maximumAmount)}.
+                    </span>
+                    <span className="text-xs text-foreground">
+                      You will be redirected to Stripe for {formatUsd(requestedAmount)} in credits.
+                    </span>
+                  </span>
+                ) : (
+                  <span>Credit purchases are not currently configured.</span>
+                )}
+              </span>
+            }
+          />
 
           <Card>
             <CardHeader>

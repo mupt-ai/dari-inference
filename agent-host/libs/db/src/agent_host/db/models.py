@@ -379,6 +379,14 @@ class OrganizationCreditGrant(Base):
             name="ck_organization_credit_grants_grant_kind_non_empty",
         ),
         Index(
+            "uq_organization_credit_grants_stripe_checkout_session",
+            "source_type",
+            "source_id",
+            unique=True,
+            postgresql_where=text("source_type = 'stripe_checkout_session'"),
+            sqlite_where=text("source_type = 'stripe_checkout_session'"),
+        ),
+        Index(
             "ix_organization_credit_grants_organization_id_expires_at",
             "organization_id",
             "expires_at",

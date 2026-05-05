@@ -140,6 +140,20 @@ variable "openrouter_api_key" {
   sensitive   = true
 }
 
+variable "stripe_secret_key" {
+  description = "Stripe secret key for dev credit purchases."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "stripe_webhook_secret" {
+  description = "Stripe webhook endpoint secret for dev credit purchase fulfillment."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
 variable "sentry_dsn_api" {
   description = "Sentry DSN for the dev API service. Not secret; configure through GitHub environment/repository variables."
   type        = string

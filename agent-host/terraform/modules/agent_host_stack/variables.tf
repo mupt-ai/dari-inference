@@ -142,6 +142,20 @@ variable "posthog_host" {
   default     = null
 }
 
+variable "stripe_secret_key" {
+  description = "Stripe secret key used by the API to create credit-purchase Checkout sessions."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "stripe_webhook_secret" {
+  description = "Stripe webhook endpoint secret used by the API to verify incoming Stripe webhooks."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
 variable "temporal_require_api_key" {
   description = "Whether runtime services should wait for a Temporal API key before enabling Temporal."
   type        = bool

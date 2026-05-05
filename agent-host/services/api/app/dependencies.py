@@ -15,6 +15,7 @@ from agent_host.application import (
     AgentPublishingService,
     AgentWebhookService,
     AuthenticatedOrganizationApiKey,
+    BillingService,
     CostEventService,
     FileService,
     MessageService,
@@ -293,6 +294,14 @@ def get_cost_event_service(request: Request) -> CostEventService:
     service = getattr(request.app.state, "cost_event_service", None)
     if service is None:
         raise RuntimeError("Cost event service is not configured.")
+    return service
+
+
+def get_billing_service(request: Request) -> BillingService:
+    """Return the shared billing application service."""
+    service = getattr(request.app.state, "billing_service", None)
+    if service is None:
+        raise RuntimeError("Billing service is not configured.")
     return service
 
 

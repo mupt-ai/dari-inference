@@ -16,6 +16,7 @@ from agent_host.application import (
     AdminService,
     AgentPublishingService,
     AgentWebhookService,
+    BillingService,
     CostEventService,
     FileService,
     MessageService,
@@ -24,6 +25,7 @@ from agent_host.application import (
     SessionService,
     StorageBindingService,
     SourceSnapshotService,
+    UrlLibStripeCheckoutClient,
     UrlLibWebhookHttpDispatcher,
 )
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
@@ -64,6 +66,7 @@ class ApiDependencies:
     session_service: SessionService
     cost_event_service: CostEventService
     admin_service: AdminService
+    billing_service: BillingService
 
 
 async def build_api_dependencies(settings: Settings) -> ApiDependencies:
@@ -84,6 +87,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     )
     prepared_runtime_builder = build_prepared_runtime_builder(settings)
     cost_event_service = CostEventService()
+    billing_service = build_billing_service(settings)
     message_service = MessageService(cost_event_service)
     runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
         session_factory,
@@ -142,6 +146,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         ),
         cost_event_service=cost_event_service,
         admin_service=AdminService(),
+        billing_service=billing_service,
     )
 
 
@@ -171,6 +176,7 @@ def apply_app_state(
     app.state.session_service = dependencies.session_service
     app.state.cost_event_service = dependencies.cost_event_service
     app.state.admin_service = dependencies.admin_service
+    app.state.billing_service = dependencies.billing_service
 
 
 def build_engine(settings: Settings) -> AsyncEngine:
@@ -208,6 +214,23 @@ def build_object_store(
         upload_url_ttl=timedelta(
             seconds=settings.source_snapshot_upload_url_ttl_seconds
         ),
+    )
+
+
+def build_billing_service(settings: Settings) -> BillingService:
+    stripe_client = None
+    if settings.stripe_secret_key is not None:
+        if settings.stripe_webhook_secret is None:
+            raise ValueError(
+                "STRIPE_WEBHOOK_SECRET is required when STRIPE_SECRET_KEY is set."
+            )
+        stripe_client = UrlLibStripeCheckoutClient(
+            secret_key=settings.stripe_secret_key,
+            webhook_secret=settings.stripe_webhook_secret,
+        )
+    return BillingService(
+        stripe_client=stripe_client,
+        web_app_url=settings.web_app_url,
     )
 
 
