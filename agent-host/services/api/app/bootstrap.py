@@ -14,6 +14,7 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
     AgentPublishingService,
+    AgentWebhookService,
     CostEventService,
     FileService,
     MessageService,
@@ -22,6 +23,7 @@ from agent_host.application import (
     SessionService,
     StorageBindingService,
     SourceSnapshotService,
+    UrlLibWebhookHttpDispatcher,
 )
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
@@ -53,6 +55,7 @@ class ApiDependencies:
     source_snapshot_service: SourceSnapshotService
     file_service: FileService
     agent_publishing_service: AgentPublishingService
+    agent_webhook_service: AgentWebhookService
     organization_service: OrganizationService
     organization_credential_service: OrganizationCredentialService
     message_service: MessageService
@@ -116,6 +119,14 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             organization_credential_resolver=managed_credential_resolver,
             prepared_runtime_builder=prepared_runtime_builder,
         ),
+        agent_webhook_service=AgentWebhookService(
+            credential_cipher=credential_cipher,
+            dispatcher=UrlLibWebhookHttpDispatcher(
+                allow_private_networks=settings.dari_env != "prod",
+                require_https=settings.dari_env == "prod",
+            ),
+            public_api_base_url=settings.public_api_base_url,
+        ),
         organization_service=OrganizationService(),
         organization_credential_service=OrganizationCredentialService(
             cipher=credential_cipher
@@ -147,6 +158,7 @@ def apply_app_state(
     app.state.source_snapshot_service = dependencies.source_snapshot_service
     app.state.file_service = dependencies.file_service
     app.state.agent_publishing_service = dependencies.agent_publishing_service
+    app.state.agent_webhook_service = dependencies.agent_webhook_service
     app.state.organization_service = dependencies.organization_service
     app.state.organization_credential_service = (
         dependencies.organization_credential_service

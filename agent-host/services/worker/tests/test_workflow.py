@@ -24,6 +24,7 @@ from agent_host.contracts import (
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+    DELIVER_TOOL_CALL_WEBHOOK_ACTIVITY_NAME,
     PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
     PERSIST_PI_PROGRESS_ACTIVITY_NAME,
     PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
@@ -239,6 +240,8 @@ async def test_session_workflow_waits_for_external_tool_result_and_resumes() -> 
             return None
         if name == PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME:
             requested_events.extend(kwargs["args"][2])
+            return None
+        if name == DELIVER_TOOL_CALL_WEBHOOK_ACTIVITY_NAME:
             return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             completed_results.append(kwargs["args"][2])

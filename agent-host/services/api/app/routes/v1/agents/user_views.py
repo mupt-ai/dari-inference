@@ -16,6 +16,7 @@ from agent_host.application import (
     AgentAccessError,
     AgentNotFoundError,
     AgentPublishingService,
+    AgentWebhookService,
     OrganizationService,
     SessionAccessError,
     SessionNotFoundError,
@@ -25,17 +26,24 @@ from agent_host.contracts import (
     AgentResponseBody,
     AgentSessionDetailResponseBody,
     AgentSessionsResponseBody,
+    AgentWebhookConfigPayload,
+    AgentWebhookConfigResponseBody,
     AgentsResponseBody,
 )
 
 from app.dependencies import (
     get_agent_publishing_service,
+    get_agent_webhook_service,
     get_current_user_id,
     get_db_session,
     get_organization_service,
     get_session_service,
 )
-from app.routes.v1.agents.views import build_agent_response, list_agents_for_principal
+from app.routes.v1.agents.views import (
+    build_agent_response,
+    build_webhook_config_response,
+    list_agents_for_principal,
+)
 
 router = APIRouter(prefix="/organizations", tags=["agents"])
 
@@ -131,6 +139,138 @@ async def get_organization_agent_session_detail(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
+@router.get(
+    "/{organization_id}/agents/{agent_id}/webhook",
+    response_model=AgentWebhookConfigResponseBody,
+)
+async def get_organization_agent_webhook(
+    organization_id: str,
+    agent_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    webhook_service: AgentWebhookService = Depends(get_agent_webhook_service),
+) -> AgentWebhookConfigResponseBody:
+    """Return one dashboard agent's webhook config."""
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+    try:
+        config = await webhook_service.get_config(
+            session,
+            agent_id=agent_id,
+            principal_id=organization_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return build_webhook_config_response(config)
+
+
+@router.put(
+    "/{organization_id}/agents/{agent_id}/webhook",
+    response_model=AgentWebhookConfigResponseBody,
+)
+async def put_organization_agent_webhook(
+    organization_id: str,
+    agent_id: str,
+    payload: AgentWebhookConfigPayload,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    webhook_service: AgentWebhookService = Depends(get_agent_webhook_service),
+) -> AgentWebhookConfigResponseBody:
+    """Create or update one dashboard agent's webhook config."""
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+    try:
+        config = await webhook_service.upsert_config(
+            session,
+            agent_id=agent_id,
+            principal_id=organization_id,
+            webhook_url=payload.webhook_url,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return build_webhook_config_response(config)
+
+
+@router.delete(
+    "/{organization_id}/agents/{agent_id}/webhook",
+    response_model=AgentWebhookConfigResponseBody,
+)
+async def delete_organization_agent_webhook(
+    organization_id: str,
+    agent_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    webhook_service: AgentWebhookService = Depends(get_agent_webhook_service),
+) -> AgentWebhookConfigResponseBody:
+    """Clear one dashboard agent's webhook config."""
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+    try:
+        config = await webhook_service.delete_config(
+            session,
+            agent_id=agent_id,
+            principal_id=organization_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return build_webhook_config_response(config)
+
+
+@router.post(
+    "/{organization_id}/agents/{agent_id}/webhook/rotate-secret",
+    response_model=AgentWebhookConfigResponseBody,
+)
+async def rotate_organization_agent_webhook_secret(
+    organization_id: str,
+    agent_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    webhook_service: AgentWebhookService = Depends(get_agent_webhook_service),
+) -> AgentWebhookConfigResponseBody:
+    """Rotate and return one dashboard agent's webhook signing secret."""
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+    try:
+        config = await webhook_service.rotate_secret(
+            session,
+            agent_id=agent_id,
+            principal_id=organization_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return build_webhook_config_response(config)
+
+
 @router.delete(
     "/{organization_id}/agents/{agent_id}",
     response_model=AgentResponseBody,
@@ -163,3 +303,20 @@ async def delete_organization_agent(
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return build_agent_response(deleted)
+
+
+async def _require_organization_membership(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    user_id: str,
+    organization_service: OrganizationService,
+) -> None:
+    memberships = await organization_service.list_organizations(session, user_id)
+    if not any(org.id == organization_id for org in memberships):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"User {user_id!r} cannot access organization {organization_id!r}."
+            ),
+        )

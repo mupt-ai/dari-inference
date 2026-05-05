@@ -96,6 +96,10 @@ class Settings(BaseSettings):
         default="dev",
         validation_alias="DARI_ENV",
     )
+    public_api_base_url: str | None = Field(
+        default=None,
+        validation_alias="PUBLIC_API_BASE_URL",
+    )
     sentry_dsn: str | None = Field(
         default=None,
         validation_alias="SENTRY_DSN",

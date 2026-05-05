@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .session_events_api import SessionEventResponseBody
 from .sessions_api import SessionResponseBody
@@ -46,6 +47,39 @@ class PublishAgentVersionResponseBody(BaseModel):
     agent_id: str
     version_id: str
     agent_url: str
+
+
+class AgentWebhookConfigPayload(BaseModel):
+    """Configure the agent webhook endpoint for external tool requests."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    webhook_url: str
+
+    @field_validator("webhook_url")
+    @classmethod
+    def validate_webhook_url(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("webhook_url must be non-empty.")
+        parsed = urlsplit(normalized)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("webhook_url must be an absolute http(s) URL.")
+        if parsed.username is not None or parsed.password is not None:
+            raise ValueError("webhook_url must not contain userinfo.")
+        try:
+            parsed.port
+        except ValueError as exc:
+            raise ValueError("webhook_url contains an invalid port.") from exc
+        return normalized
+
+
+class AgentWebhookConfigResponseBody(BaseModel):
+    """Current agent webhook configuration."""
+
+    webhook_url: str | None
+    signing_enabled: bool
+    signing_secret: str | None = None
 
 
 class AgentResponseBody(BaseModel):

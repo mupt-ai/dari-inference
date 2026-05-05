@@ -3,6 +3,8 @@
 from .auth_api import AuthConfigResponseBody
 from .agents_api import (
     AgentResponseBody,
+    AgentWebhookConfigPayload,
+    AgentWebhookConfigResponseBody,
     AgentSessionDetailResponseBody,
     AgentSessionSummaryResponseBody,
     AgentSessionsResponseBody,
@@ -155,6 +157,8 @@ from .source_snapshots_api import (
 
 __all__ = [
     "AgentResponseBody",
+    "AgentWebhookConfigPayload",
+    "AgentWebhookConfigResponseBody",
     "AgentSessionDetailResponseBody",
     "AgentSessionSummaryResponseBody",
     "SessionTranscriptTurnBody",
