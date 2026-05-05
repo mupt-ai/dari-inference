@@ -92,7 +92,7 @@ class Settings(BaseSettings):
         default=20,
         validation_alias="MAX_CONCURRENT_WORKFLOW_TASKS",
     )
-    dari_env: str = Field(
+    dari_env: Literal["local", "dev", "prod"] = Field(
         default="dev",
         validation_alias="DARI_ENV",
     )
@@ -202,6 +202,11 @@ class Settings(BaseSettings):
         ):
             raise ValueError("CREDENTIALS_KMS_KEY_NAME is required.")
         return self
+
+    @property
+    def is_prod(self) -> bool:
+        """Return whether this service is running with production policy."""
+        return self.dari_env == "prod"
 
 
 @lru_cache(maxsize=1)
