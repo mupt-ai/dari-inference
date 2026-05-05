@@ -8,6 +8,7 @@ import yaml
 
 from agent_host.application.bundle_inspection import load_bundle_from_directory
 from agent_host.application.errors import ManifestValidationError
+from agent_host.execution.runtime.managed import DEFAULT_MANAGED_BUILTIN_TOOLS
 
 
 def _default_manifest() -> dict[str, Any]:
@@ -77,6 +78,131 @@ def _write_bundle(
     (root / "dari.yml").write_text(
         yaml.safe_dump(manifest_payload, sort_keys=False), encoding="utf-8"
     )
+
+
+def _write_tool(root: Path, *, name: str) -> None:
+    tool_dir = root / "tools" / "repo_search"
+    tool_dir.mkdir(parents=True, exist_ok=True)
+    (tool_dir / "tool.yml").write_text(
+        yaml.safe_dump(
+            {
+                "name": name,
+                "description": "Search the repository.",
+                "runtime": "typescript",
+                "handler": "handler.ts:main",
+                "input_schema": "input.schema.json",
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    (tool_dir / "input.schema.json").write_text('{"type":"object"}\n', encoding="utf-8")
+    (tool_dir / "handler.ts").write_text(
+        "export function main(input: unknown) { return input; }\n",
+        encoding="utf-8",
+    )
+
+
+def test_load_bundle_from_directory_defaults_built_in_tools_when_omitted(
+    tmp_path: Path,
+) -> None:
+    _write_bundle(tmp_path)
+
+    loaded = load_bundle_from_directory(tmp_path)
+
+    assert (
+        tuple(tool.name for tool in loaded.built_in_tools)
+        == DEFAULT_MANAGED_BUILTIN_TOOLS
+    )
+
+
+def test_load_bundle_from_directory_accepts_explicit_empty_built_in_tools(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["built_in_tools"] = []
+    _write_bundle(tmp_path, manifest=manifest)
+
+    loaded = load_bundle_from_directory(tmp_path)
+
+    assert loaded.built_in_tools == ()
+
+
+def test_load_bundle_from_directory_accepts_selected_built_in_tools(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["built_in_tools"] = ["read"]
+    _write_bundle(tmp_path, manifest=manifest)
+
+    loaded = load_bundle_from_directory(tmp_path)
+
+    assert tuple(tool.name for tool in loaded.built_in_tools) == ("read",)
+
+
+def test_load_bundle_from_directory_rejects_legacy_tools_key(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["tools"] = [
+        {"name": "repo_search", "path": "tools/repo_search", "kind": "main"}
+    ]
+    _write_bundle(tmp_path, manifest=manifest)
+
+    with pytest.raises(ManifestValidationError) as excinfo:
+        load_bundle_from_directory(tmp_path)
+
+    assert "tools: unsupported field" in str(excinfo.value)
+
+
+def test_load_bundle_from_directory_rejects_built_ins_in_custom_tools(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["custom_tools"] = [{"name": "read", "kind": "main"}]
+    _write_bundle(tmp_path, manifest=manifest)
+
+    with pytest.raises(ManifestValidationError) as excinfo:
+        load_bundle_from_directory(tmp_path)
+
+    assert "custom_tools[0].path" in str(excinfo.value)
+    assert "built_in_tools" in str(excinfo.value)
+
+
+def test_load_bundle_from_directory_rejects_custom_tool_named_like_builtin(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["built_in_tools"] = []
+    manifest["custom_tools"] = [
+        {"name": "read", "path": "tools/repo_search", "kind": "main"}
+    ]
+    _write_bundle(tmp_path, manifest=manifest)
+    _write_tool(tmp_path, name="repo_search")
+
+    with pytest.raises(ManifestValidationError) as excinfo:
+        load_bundle_from_directory(tmp_path)
+
+    assert "custom_tools[0].name" in str(excinfo.value)
+    assert "reserved" in str(excinfo.value)
+
+
+def test_load_bundle_from_directory_rejects_tool_manifest_named_like_builtin(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["built_in_tools"] = []
+    manifest["custom_tools"] = [
+        {"name": "repo_search", "path": "tools/repo_search", "kind": "main"}
+    ]
+    _write_bundle(tmp_path, manifest=manifest)
+    _write_tool(tmp_path, name="read")
+
+    with pytest.raises(ManifestValidationError) as excinfo:
+        load_bundle_from_directory(tmp_path)
+
+    assert "tools/repo_search.tool.name" in str(excinfo.value)
+    assert "reserved" in str(excinfo.value)
 
 
 def test_load_bundle_from_directory_accepts_omitted_sandbox_dockerfile(

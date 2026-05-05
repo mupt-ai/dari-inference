@@ -832,7 +832,7 @@ async def test_create_agent_only_requests_managed_tool_runtimes_for_main_tools()
     session, engine, object_store = await build_session()
     try:
         manifest_yaml = _manifest_yaml(
-            tools=[
+            custom_tools=[
                 {"name": "repo_search", "path": "tools/repo_search", "kind": "main"},
                 {"name": "py_lookup", "path": "tools/py_lookup", "kind": "main"},
             ],
@@ -1051,12 +1051,14 @@ def test_merge_tool_profile_writes_selected_builtins() -> None:
     }
 
 
-def test_merge_tool_profile_omits_tool_profile_when_empty() -> None:
+def test_merge_tool_profile_writes_empty_builtins_when_empty() -> None:
     manifest = _manifest_with_built_in_tools([])
 
     merged = _merge_manifest_tool_profile(None, manifest=manifest)
 
-    assert merged == {}
+    assert merged["agent_host"]["managed_resources"]["tool_profile"] == {
+        "builtin_tools": []
+    }
 
 
 def test_merge_tool_profile_rejects_unknown_name() -> None:
@@ -1069,6 +1071,7 @@ def test_merge_tool_profile_rejects_unknown_name() -> None:
 
     message = str(excinfo.value)
     assert "banana" in message
+    assert "built_in_tools[0]" in message
     assert "bash" in message and "read" in message
 
 
