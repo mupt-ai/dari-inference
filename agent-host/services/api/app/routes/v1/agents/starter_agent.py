@@ -15,9 +15,8 @@ from agent_host.contracts import CreateAgentRequest, CreateSourceSnapshotRequest
 from agent_host.domain import ArchiveFormat
 
 STARTER_AGENT_NAME = "hello-pi"
-_HELLO_PI_TEMPLATE_ROOT = (
-    Path(__file__).resolve().parents[3] / "starter_agent_templates" / "hello-pi"
-)
+_TEMPLATE_ROOT = Path(__file__).with_name("starter_agent_templates")
+_HELLO_PI_TEMPLATE_ROOT = _TEMPLATE_ROOT / STARTER_AGENT_NAME
 
 
 @dataclass(frozen=True)
