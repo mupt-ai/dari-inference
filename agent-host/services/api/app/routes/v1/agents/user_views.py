@@ -9,7 +9,7 @@ organization API key.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
@@ -21,16 +21,17 @@ from agent_host.application import (
     SessionAccessError,
     SessionNotFoundError,
     SessionService,
+    SourceSnapshotService,
 )
 from agent_host.contracts import (
     AgentResponseBody,
     AgentSessionDetailResponseBody,
+    CreateAgentResponseBody,
     AgentSessionsResponseBody,
     AgentWebhookConfigPayload,
     AgentWebhookConfigResponseBody,
     AgentsResponseBody,
 )
-
 from app.dependencies import (
     get_agent_publishing_service,
     get_agent_webhook_service,
@@ -38,8 +39,11 @@ from app.dependencies import (
     get_db_session,
     get_organization_service,
     get_session_service,
+    get_source_snapshot_service,
 )
+from app.routes.v1.agents.starter_agent import ensure_hello_pi_starter_agent
 from app.routes.v1.agents.views import (
+    _build_agent_url,
     build_agent_response,
     build_webhook_config_response,
     list_agents_for_principal,
@@ -60,15 +64,53 @@ async def list_organization_agents(
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> AgentsResponseBody:
     """List non-deleted agents in one organization the user belongs to."""
-    memberships = await organization_service.list_organizations(session, user_id)
-    if not any(org.id == organization_id for org in memberships):
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                f"User {user_id!r} cannot access organization {organization_id!r}."
-            ),
-        )
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
     return await list_agents_for_principal(session, organization_id, publishing_service)
+
+
+@router.post(
+    "/{organization_id}/agents/starter",
+    response_model=CreateAgentResponseBody,
+    status_code=status.HTTP_201_CREATED,
+)
+async def ensure_starter_agent(
+    request: Request,
+    organization_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    source_snapshot_service: SourceSnapshotService = Depends(
+        get_source_snapshot_service
+    ),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> CreateAgentResponseBody:
+    """Publish the built-in Hello Pi starter agent for one dashboard org."""
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+
+    created = await ensure_hello_pi_starter_agent(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        source_snapshot_service=source_snapshot_service,
+        publishing_service=publishing_service,
+    )
+    return CreateAgentResponseBody(
+        id=created.agent_id,
+        agent_id=created.agent_id,
+        version_id=created.version_id,
+        agent_url=_build_agent_url(request, created.agent_id),
+        active_version_id=created.active_version_id,
+    )
 
 
 @router.get(
