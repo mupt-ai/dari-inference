@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
 
-from agent_host.db import OrganizationCreditGrant
+from agent_host.db import Organization, OrganizationCreditGrant
 
 from agent_host.observability import posthog as posthog_module
 from agent_host.observability import reset_identity_cache
@@ -153,6 +154,24 @@ def test_admin_overview_and_credit_grant_require_hardcoded_admin() -> None:
             },
         )
 
+        async def soft_delete_organization() -> None:
+            session_factory = client.app.state.db_session_factory
+            async with session_factory() as session:
+                organization = await session.get(Organization, organization_id)
+                assert organization is not None
+                organization.deleted_at = datetime.now(tz=UTC)
+                await session.commit()
+
+        asyncio.run(soft_delete_organization())
+        deleted_grant = client.post(
+            "/v1/admin/credits",
+            headers=_auth_headers(admin_token),
+            json={
+                "organization_id": organization_id,
+                "amount_usd": "5.00",
+            },
+        )
+
         async def load_grant() -> OrganizationCreditGrant | None:
             session_factory = client.app.state.db_session_factory
             async with session_factory() as session:
@@ -184,6 +203,7 @@ def test_admin_overview_and_credit_grant_require_hardcoded_admin() -> None:
     ]
     assert grant.status_code == 201
     assert Decimal(grant.json()["amount_usd"]) == Decimal("25.50")
+    assert deleted_grant.status_code == 404
 
     assert stored is not None
     assert stored.grant_kind == "admin"

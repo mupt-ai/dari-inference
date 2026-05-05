@@ -186,6 +186,8 @@ class AdminService:
         organization = await session.get(Organization, organization_id)
         if organization is None:
             raise LookupError(f"Unknown organization {organization_id!r}.")
+        if organization.deleted_at is not None:
+            raise LookupError(f"Unknown organization {organization_id!r}.")
         grant = OrganizationCreditGrant(
             id=generate_prefixed_id("ocg"),
             organization_id=organization_id,
@@ -210,24 +212,65 @@ class AdminService:
         )
 
     async def _list_users(self, session: AsyncSession) -> list[AdminUserSummary]:
+        organization_counts = (
+            select(
+                OrganizationMembership.user_id.label("user_id"),
+                func.count(func.distinct(OrganizationMembership.organization_id)).label(
+                    "organization_count"
+                ),
+            )
+            .group_by(OrganizationMembership.user_id)
+            .subquery()
+        )
+        agent_counts = (
+            select(
+                OrganizationMembership.user_id.label("user_id"),
+                func.count(func.distinct(Agent.id)).label("agent_count"),
+            )
+            .join(
+                Agent, Agent.organization_id == OrganizationMembership.organization_id
+            )
+            .group_by(OrganizationMembership.user_id)
+            .subquery()
+        )
+        session_counts = (
+            select(
+                OrganizationMembership.user_id.label("user_id"),
+                func.count(func.distinct(Session.id)).label("session_count"),
+            )
+            .join(
+                Session,
+                Session.organization_id == OrganizationMembership.organization_id,
+            )
+            .group_by(OrganizationMembership.user_id)
+            .subquery()
+        )
+        cost_totals = (
+            select(
+                OrganizationMembership.user_id.label("user_id"),
+                func.coalesce(func.sum(CostEvent.total_cost_usd), 0).label(
+                    "total_cost_usd"
+                ),
+            )
+            .join(
+                CostEvent,
+                CostEvent.organization_id == OrganizationMembership.organization_id,
+            )
+            .group_by(OrganizationMembership.user_id)
+            .subquery()
+        )
         result = await session.execute(
             select(
                 User,
-                func.count(func.distinct(OrganizationMembership.organization_id)),
-                func.count(func.distinct(Agent.id)),
-                func.count(func.distinct(Session.id)),
-                func.coalesce(func.sum(CostEvent.total_cost_usd), 0),
+                func.coalesce(organization_counts.c.organization_count, 0),
+                func.coalesce(agent_counts.c.agent_count, 0),
+                func.coalesce(session_counts.c.session_count, 0),
+                func.coalesce(cost_totals.c.total_cost_usd, 0),
             )
-            .outerjoin(
-                OrganizationMembership, OrganizationMembership.user_id == User.id
-            )
-            .outerjoin(
-                Organization, Organization.id == OrganizationMembership.organization_id
-            )
-            .outerjoin(Agent, Agent.organization_id == Organization.id)
-            .outerjoin(Session, Session.agent_id == Agent.id)
-            .outerjoin(CostEvent, CostEvent.organization_id == Organization.id)
-            .group_by(User.id)
+            .outerjoin(organization_counts, organization_counts.c.user_id == User.id)
+            .outerjoin(agent_counts, agent_counts.c.user_id == User.id)
+            .outerjoin(session_counts, session_counts.c.user_id == User.id)
+            .outerjoin(cost_totals, cost_totals.c.user_id == User.id)
             .order_by(User.created_at.desc(), User.id.desc())
         )
         return [
@@ -352,17 +395,34 @@ class AdminService:
         *,
         organization_id: str | None = None,
     ) -> list[AdminAgentSummary]:
+        session_counts = (
+            select(
+                Session.agent_id.label("agent_id"),
+                func.count(func.distinct(Session.id)).label("session_count"),
+            )
+            .group_by(Session.agent_id)
+            .subquery()
+        )
+        cost_totals = (
+            select(
+                CostEvent.agent_id.label("agent_id"),
+                func.coalesce(func.sum(CostEvent.total_cost_usd), 0).label(
+                    "total_cost_usd"
+                ),
+            )
+            .group_by(CostEvent.agent_id)
+            .subquery()
+        )
         stmt = (
             select(
                 Agent,
                 Organization.name,
-                func.count(func.distinct(Session.id)),
-                func.coalesce(func.sum(CostEvent.total_cost_usd), 0),
+                func.coalesce(session_counts.c.session_count, 0),
+                func.coalesce(cost_totals.c.total_cost_usd, 0),
             )
             .join(Organization, Organization.id == Agent.organization_id)
-            .outerjoin(Session, Session.agent_id == Agent.id)
-            .outerjoin(CostEvent, CostEvent.agent_id == Agent.id)
-            .group_by(Agent.id, Organization.name)
+            .outerjoin(session_counts, session_counts.c.agent_id == Agent.id)
+            .outerjoin(cost_totals, cost_totals.c.agent_id == Agent.id)
             .order_by(Agent.created_at.desc(), Agent.id.desc())
         )
         if organization_id is not None:
