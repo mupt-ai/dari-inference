@@ -76,6 +76,9 @@ class FakeCostTracker:
 
 
 class FakeWebhookDispatcher:
+    async def validate_url(self, webhook_url: str) -> None:
+        return None
+
     async def post_json(self, **kwargs: object) -> None:
         return None
 

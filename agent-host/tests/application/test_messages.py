@@ -24,6 +24,7 @@ from agent_host.application import (
     SessionAccessError,
     SessionNotFoundError,
     ToolResultConflictError,
+    UrlLibWebhookHttpDispatcher,
 )
 from agent_host.contracts import ToolResultEventRequest, UserMessageEventRequest
 from agent_host.db import (
@@ -792,6 +793,10 @@ async def test_submit_tool_result_rejects_expired_call() -> None:
 class CapturingDispatcher:
     def __init__(self) -> None:
         self.posts: list[dict[str, object]] = []
+        self.validated_urls: list[str] = []
+
+    async def validate_url(self, webhook_url: str) -> None:
+        self.validated_urls.append(webhook_url)
 
     async def post_json(
         self,
@@ -807,6 +812,42 @@ class CapturingDispatcher:
                 "signing_secret": signing_secret,
             }
         )
+
+
+@pytest.mark.asyncio
+async def test_upsert_webhook_config_rejects_urls_dispatcher_would_refuse() -> None:
+    session, engine = await build_session()
+    try:
+        await seed_session(session)
+        service = AgentWebhookService(
+            credential_cipher=InsecureTestCredentialCipher(),
+            dispatcher=UrlLibWebhookHttpDispatcher(
+                allow_private_networks=False,
+                require_https=True,
+            ),
+        )
+
+        with pytest.raises(ValueError, match="absolute http"):
+            await service.upsert_config(
+                session,
+                agent_id="agt_123",
+                principal_id="org_123",
+                webhook_url="http://example.com/webhook",
+            )
+        assert await session.get(AgentWebhook, "agt_123") is None
+        await session.rollback()
+
+        with pytest.raises(ValueError, match="public IP"):
+            await service.upsert_config(
+                session,
+                agent_id="agt_123",
+                principal_id="org_123",
+                webhook_url="https://127.0.0.1/webhook",
+            )
+        assert await session.get(AgentWebhook, "agt_123") is None
+    finally:
+        await session.close()
+        await engine.dispose()
 
 
 @pytest.mark.asyncio
@@ -855,6 +896,61 @@ async def test_deliver_tool_call_requested_posts_flat_signed_payload() -> None:
             "expires_at": post["payload"]["expires_at"],
             "submit_url": "https://api.dari.dev/v1/sessions/sess_123/events",
         }
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_deliver_tool_call_requested_releases_db_before_posting() -> None:
+    session, engine = await build_session()
+    try:
+        await seed_session(session)
+        message_service = MessageService(CostEventService())
+        message_id = await seed_waiting_tool_call(session, message_service)
+        cipher = InsecureTestCredentialCipher()
+        session.add(
+            AgentWebhook(
+                agent_id="agt_123",
+                webhook_url="https://example.com/webhook",
+                signing_secret_ciphertext=await cipher.encrypt("whsec_test"),
+                signing_secret_key_name=cipher.key_name,
+            )
+        )
+        await session.commit()
+
+        class TransactionCapturingDispatcher(CapturingDispatcher):
+            def __init__(self) -> None:
+                super().__init__()
+                self.in_transaction_during_post: bool | None = None
+
+            async def post_json(
+                self,
+                *,
+                webhook_url: str,
+                payload: dict[str, object],
+                signing_secret: str,
+            ) -> None:
+                self.in_transaction_during_post = session.in_transaction()
+                await super().post_json(
+                    webhook_url=webhook_url,
+                    payload=payload,
+                    signing_secret=signing_secret,
+                )
+
+        dispatcher = TransactionCapturingDispatcher()
+        service = AgentWebhookService(
+            credential_cipher=cipher,
+            dispatcher=dispatcher,
+        )
+        await service.deliver_tool_call_requested(
+            session,
+            session_id="sess_123",
+            message_id=message_id,
+            tool_call_id="call_ext_1",
+        )
+
+        assert dispatcher.in_transaction_during_post is False
     finally:
         await session.close()
         await engine.dispose()

@@ -87,6 +87,10 @@ class ToolCallWebhookPayload:
 class WebhookHttpDispatcher(Protocol):
     """HTTP transport for signed webhook payloads."""
 
+    async def validate_url(self, webhook_url: str) -> None:
+        """Validate that the dispatcher would accept the webhook URL."""
+        ...
+
     async def post_json(
         self,
         *,
@@ -108,6 +112,9 @@ class UrlLibWebhookHttpDispatcher:
     timeout_seconds: float = 10.0
     allow_private_networks: bool = False
     require_https: bool = True
+
+    async def validate_url(self, webhook_url: str) -> None:
+        await asyncio.to_thread(self._validate_url, webhook_url)
 
     async def post_json(
         self,
@@ -231,13 +238,17 @@ class AgentWebhookService:
         agent = await self._require_agent_for_principal(
             session, agent_id=agent_id, principal_id=principal_id
         )
-        webhook = await session.get(AgentWebhook, agent.id, with_for_update=True)
+        agent_record_id = agent.id
+        await session.rollback()
+        await self._dispatcher.validate_url(webhook_url)
+
+        webhook = await session.get(AgentWebhook, agent_record_id, with_for_update=True)
         now = datetime.now(tz=UTC)
         signing_secret: str | None = None
         if webhook is None:
             signing_secret = _generate_signing_secret()
             webhook = AgentWebhook(
-                agent_id=agent.id,
+                agent_id=agent_record_id,
                 webhook_url=webhook_url,
                 signing_secret_ciphertext=await self._credential_cipher.encrypt(
                     signing_secret
@@ -324,13 +335,17 @@ class AgentWebhookService:
         webhook = await session.get(AgentWebhook, agent.id)
         if webhook is None:
             return None
+        webhook_url = webhook.webhook_url
         signing_secret = await self._credential_cipher.decrypt(
             webhook.signing_secret_ciphertext,
             key_name=webhook.signing_secret_key_name,
         )
         payload = self._build_payload(request_event)
+        # The activity's session is read-only here. End SQLAlchemy's implicit
+        # transaction before user-controlled network I/O can block a DB connection.
+        await session.rollback()
         await self._dispatcher.post_json(
-            webhook_url=webhook.webhook_url,
+            webhook_url=webhook_url,
             payload=payload.to_json_dict(),
             signing_secret=signing_secret,
         )

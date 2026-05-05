@@ -200,6 +200,38 @@ def test_agent_webhook_config_create_rotate_and_clear() -> None:
         assert asyncio.run(_load_agent_webhook(app, agent_id)) is None
 
 
+def test_agent_webhook_config_rejects_prod_policy_invalid_url() -> None:
+    app = build_test_app(dari_env="prod")
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+
+    with TestClient(app, base_url="https://dev-api.dari.dev") as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        agent_id = created.json()["id"]
+
+        configured = client.put(
+            f"/v1/agents/{agent_id}/webhook",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={"webhook_url": "http://example.com/dari/webhook"},
+        )
+
+        assert configured.status_code == 400
+        assert "absolute http(s) URL" in configured.json()["detail"]
+        assert asyncio.run(_load_agent_webhook(app, agent_id)) is None
+
+
 def test_create_agent_persists_ready_source_snapshot_and_active_version() -> None:
     app = build_test_app()
     archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
