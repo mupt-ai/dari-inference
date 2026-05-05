@@ -18,6 +18,7 @@ export type BootstrappedUser = {
   email: string;
   display_name: string | null;
   organizations: Organization[];
+  is_admin: boolean;
 };
 
 export async function bootstrapUser(): Promise<BootstrappedUser> {
