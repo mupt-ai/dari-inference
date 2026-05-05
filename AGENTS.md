@@ -8,9 +8,9 @@ Top-level projects are intentionally side-by-side. Each has its own build, tooli
 
 - `agent-host/` — private Python control plane and workers. Contains FastAPI API, Temporal session worker, shared `libs/*`, and Terraform. Read `agent-host/AGENTS.md` before touching anything under this path.
 - `web/` — Vite/React frontend for the Dari app. It is served in local Compose behind the Vite dev server and proxies `/v1` and `/_dev` to the API when `VITE_API_URL` is empty.
-- `dari-cli/` — public Go CLI (`module github.com/mupt-ai/dari-cli`). Mirrored to `mupt-ai/dari-cli` on every push to `main` via `.github/workflows/mirror-public.yml`.
-- `dari-dev-examples/` — public runnable agent bundles. Mirrored to `mupt-ai/dari-dev-examples`.
-- `dari-skill/` — public AI-coding-tool skill for deploying Dari agents. Mirrored to `mupt-ai/dari-skill`.
+- `dari-cli/` — public Go CLI (`module github.com/mupt-ai/dari-cli`). Mirrored to `mupt-ai/dari-cli` when a GitHub release is published via `.github/workflows/mirror-public.yml`.
+- `dari-dev-examples/` — public runnable agent bundles. Mirrored to `mupt-ai/dari-dev-examples` on GitHub release publish.
+- `dari-skill/` — public AI-coding-tool skill for deploying Dari agents. Mirrored to `mupt-ai/dari-skill` on GitHub release publish.
 - `docs/` — Mintlify public docs at `https://docs.dari.dev`. Entry points are `docs/docs.json` and `docs/manifest.mdx`.
 - `compose.yml` — root local-development stack: postgres, temporal, db-migrate, API, session worker, and web.
 
