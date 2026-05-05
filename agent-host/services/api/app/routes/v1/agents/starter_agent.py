@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import io
+from pathlib import Path
 import tarfile
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +15,9 @@ from agent_host.contracts import CreateAgentRequest, CreateSourceSnapshotRequest
 from agent_host.domain import ArchiveFormat
 
 STARTER_AGENT_NAME = "hello-pi"
+_HELLO_PI_TEMPLATE_ROOT = (
+    Path(__file__).resolve().parents[3] / "starter_agent_templates" / "hello-pi"
+)
 
 
 @dataclass(frozen=True)
@@ -76,70 +80,16 @@ async def ensure_hello_pi_starter_agent(
 
 
 def _build_hello_pi_archive_bytes() -> bytes:
-    """Return a minimal bundled source archive for the dashboard starter agent."""
-    files = {
-        "dari.yml": b"""name: hello-pi
-harness: pi
-
-instructions:
-  system: prompts/system.md
-
-sandbox:
-  provider: e2b
-  dockerfile: Dockerfile
-  env:
-    APP_ENV: example
-
-llm:
-  model: openai/gpt-5.5
-
-built_in_tools:
-  - read
-  - bash
-  - edit
-  - write
-
-custom_tools:
-  - name: repo_search
-    path: tools/repo_search
-    kind: main
-""",
-        "Dockerfile": b"FROM node:20-bookworm\n\nWORKDIR /bundle\nCOPY . /bundle\n",
-        "prompts/system.md": b"""You are the managed Pi example bundle.
-When greeted, always begin your reply with the phrase "PI:".
-Use repo_search before answering questions about checked-in files.
-""",
-        "tools/repo_search/tool.yml": b"""name: repo_search
-description: Search the checked-out repository for matching content.
-input_schema: input.schema.json
-runtime: typescript
-handler: handler.ts:main
-retries: 2
-timeout_seconds: 20
-""",
-        "tools/repo_search/input.schema.json": b"""{
-  "type": "object",
-  "properties": {
-    "query": {
-      "type": "string"
-    }
-  },
-  "required": ["query"],
-  "additionalProperties": false
-}
-""",
-        "tools/repo_search/handler.ts": b"""export async function main(input: { query: string }) {
-  return {
-    matches: [`hello-pi matched: ${input.query}`],
-  };
-}
-""",
-    }
+    """Return a bundled source archive for the dashboard starter agent."""
     buffer = io.BytesIO()
     with tarfile.open(
         fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
     ) as archive:
-        for relative_path, payload in files.items():
+        for source_path in sorted(
+            path for path in _HELLO_PI_TEMPLATE_ROOT.rglob("*") if path.is_file()
+        ):
+            relative_path = source_path.relative_to(_HELLO_PI_TEMPLATE_ROOT).as_posix()
+            payload = source_path.read_bytes()
             member = tarfile.TarInfo(relative_path)
             member.size = len(payload)
             member.mode = 0o644
