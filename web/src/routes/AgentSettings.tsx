@@ -227,17 +227,6 @@ export default function AgentSettings() {
                   Remove
                 </Button>
               </>
-            ) : config && !isOn ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={startEditing}
-                disabled={busy}
-              >
-                <Plus className="mr-1.5 h-3 w-3" />
-                Add webhook
-              </Button>
             ) : null}
           </div>
         </div>
@@ -245,6 +234,19 @@ export default function AgentSettings() {
           Forwards external tool calls from this agent to your server, which
           executes the tool and submits the result back.
         </p>
+
+        {config && !isOn && !editing ? (
+          <Button
+            type="button"
+            size="sm"
+            onClick={startEditing}
+            disabled={busy}
+            className="flex w-fit"
+          >
+            <Plus className="mr-1.5 h-3 w-3" />
+            Add Webhook
+          </Button>
+        ) : null}
 
         {config === null && !error ? (
           <div className="text-sm text-muted-foreground">loading…</div>
@@ -283,18 +285,14 @@ export default function AgentSettings() {
               </button>
             </div>
           </div>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            No webhook configured.
-          </p>
-        )}
+        ) : null}
       </section>
 
-      <Separator className="my-8" />
+      <Separator className="my-5" />
 
       <section>
-        <h2 className="text-base font-medium">Delete agent</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <h2 className="text-base font-medium">Danger Zone</h2>
+        <p className="mt-1 text-xs text-muted-foreground">
           Hides the agent and stops new sessions. Cannot be undone.
         </p>
         <Button
