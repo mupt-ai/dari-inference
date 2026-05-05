@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import asdict
 from importlib import resources
 import json
 from pathlib import PurePosixPath
 from typing import Any
+from urllib import error as urllib_error
+from urllib import request as urllib_request
 from uuid import uuid4
 
 from agent_host.contracts import PreparedSessionExecution
@@ -15,16 +18,14 @@ from ..source_bundle_paths import build_managed_extensions_root
 
 _RPC_DIR = PurePosixPath(".dari") / "agent-resources" / "pi-steppable-rpc"
 _SERVER = _RPC_DIR / "server.cjs"
-_CLIENT = _RPC_DIR / "client.cjs"
-_IN = _RPC_DIR / "rpc.in"
-_OUT = _RPC_DIR / "rpc.out"
-_ERR = _RPC_DIR / "rpc.err"
+_HTTP_SERVER = _RPC_DIR / "http_server.cjs"
 _PID = _RPC_DIR / "rpc.pid"
 _STARTER = _RPC_DIR / "start.sh"
 _RUNTIME_ASSET_DIR = "runtime_assets"
 _SERVER_RESOURCE = "steppable_server.cjs"
-_CLIENT_RESOURCE = "steppable_client.cjs"
+_HTTP_SERVER_RESOURCE = "steppable_http_server.cjs"
 _STARTER_RESOURCE = "steppable_start.sh"
+_DEFAULT_HTTP_PORT = 8765
 
 
 class PiSandboxRpcRuntime:
@@ -46,8 +47,8 @@ class PiSandboxRpcRuntime:
             _read_runtime_asset(_SERVER_RESOURCE),
         )
         await sandbox.write_file(
-            str(root / _CLIENT),
-            _read_runtime_asset(_CLIENT_RESOURCE),
+            str(root / _HTTP_SERVER),
+            _read_runtime_asset(_HTTP_SERVER_RESOURCE),
         )
         await sandbox.write_file(
             str(root / _STARTER),
@@ -63,6 +64,8 @@ class PiSandboxRpcRuntime:
     ) -> None:
         """Start a fresh sandbox-local RPC server for the prepared turn."""
         root = PurePosixPath(sandbox.workspace_root)
+        token = str(uuid4())
+        setattr(sandbox, "_dari_pi_rpc_token", token)
         envs = dict(runtime_environment)
         envs.update(
             {
@@ -74,6 +77,8 @@ class PiSandboxRpcRuntime:
                     ),
                     separators=(",", ":"),
                 ),
+                "DARI_PI_RPC_PORT": str(_DEFAULT_HTTP_PORT),
+                "DARI_PI_RPC_TOKEN": token,
             }
         )
         result = await sandbox.run_command(
@@ -81,11 +86,10 @@ class PiSandboxRpcRuntime:
                 "bash",
                 str(root / _STARTER),
                 str(root / _RPC_DIR),
-                str(root / _IN),
-                str(root / _OUT),
-                str(root / _ERR),
                 str(root / _PID),
+                str(root / _HTTP_SERVER),
                 str(root / _SERVER),
+                str(_DEFAULT_HTTP_PORT),
             ),
             envs=envs,
             timeout_seconds=30,
@@ -97,31 +101,56 @@ class PiSandboxRpcRuntime:
 
     async def request(self, sandbox: Any, command: dict[str, Any]) -> dict[str, Any]:
         """Send one request to the sandbox-local RPC server and wait for a response."""
-        root = PurePosixPath(sandbox.workspace_root)
         request_id = str(uuid4())
         payload = {"id": request_id, **command}
-        result = await sandbox.run_command(
-            command=(
-                "node",
-                str(root / _CLIENT),
-                str(root / _IN),
-                str(root / _OUT),
-                request_id,
-            ),
-            envs={},
-            timeout_seconds=self._timeout_seconds,
-            stdin_text=json.dumps(payload, separators=(",", ":")),
+        decoded = await asyncio.to_thread(
+            _post_rpc_request,
+            sandbox,
+            payload,
+            self._timeout_seconds,
         )
-        if result.exit_code != 0:
-            raise RuntimeError(
-                f"PI steppable RPC request failed: {result.stderr or result.stdout}"
-            )
-        decoded = json.loads(result.stdout or "{}")
         if not isinstance(decoded, dict):
             raise RuntimeError("PI steppable RPC response must be an object.")
         if decoded.get("success") is False:
             raise RuntimeError(str(decoded.get("error") or "PI steppable RPC failed"))
         return decoded
+
+
+def _post_rpc_request(
+    sandbox: Any, payload: dict[str, Any], timeout_seconds: int
+) -> dict[str, Any]:
+    get_host = getattr(sandbox, "get_host", None)
+    if not callable(get_host):
+        raise RuntimeError("Sandbox does not expose HTTP port hosts for PI RPC.")
+    host = str(get_host(_DEFAULT_HTTP_PORT))
+    scheme = "http" if host.startswith(("localhost:", "127.0.0.1:")) else "https"
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    headers = {
+        "content-type": "application/json",
+        "accept": "application/json",
+    }
+    token = getattr(sandbox, "_dari_pi_rpc_token", None)
+    if isinstance(token, str) and token:
+        headers["authorization"] = f"Bearer {token}"
+    req = urllib_request.Request(
+        f"{scheme}://{host}/rpc",
+        data=body,
+        method="POST",
+        headers=headers,
+    )
+    try:
+        with urllib_request.urlopen(req, timeout=timeout_seconds) as response:
+            decoded = json.loads(response.read().decode("utf-8") or "{}")
+    except urllib_error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(
+            f"PI steppable RPC HTTP request failed with {exc.code}: {detail}"
+        ) from exc
+    except urllib_error.URLError as exc:
+        raise RuntimeError(f"PI steppable RPC HTTP request failed: {exc}") from exc
+    if not isinstance(decoded, dict):
+        raise RuntimeError("PI steppable RPC HTTP response must be an object.")
+    return decoded
 
 
 def _build_steppable_config(

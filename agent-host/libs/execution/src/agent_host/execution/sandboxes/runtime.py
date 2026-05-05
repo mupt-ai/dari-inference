@@ -54,6 +54,8 @@ class RuntimeSandbox(Protocol):
 
     async def write_file(self, path: str, data: bytes | str) -> None: ...
 
+    def get_host(self, port: int) -> str: ...
+
     async def pause(self) -> None: ...
 
     async def close(self) -> None: ...
@@ -163,6 +165,9 @@ class LocalRuntimeSandbox:
             await asyncio.to_thread(file_path.write_text, data, "utf-8")
             return
         await asyncio.to_thread(file_path.write_bytes, data)
+
+    def get_host(self, port: int) -> str:
+        return f"localhost:{port}"
 
     async def close(self) -> None:
         self._registry.pop(self.sandbox_id, None)
