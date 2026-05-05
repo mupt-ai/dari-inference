@@ -317,7 +317,7 @@ def _build_bundle_archive_with_custom_tool() -> bytes:
             "instructions": {"system": "prompts/system.md"},
             "llm": {"model": "openai/gpt-5.5"},
             "sandbox": _DEFAULT_SANDBOX,
-            "tools": [
+            "custom_tools": [
                 {"name": "repo_search", "path": "tools/repo_search", "kind": "main"}
             ],
         }

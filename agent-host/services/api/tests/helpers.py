@@ -131,11 +131,8 @@ def build_archive_bytes(
         manifest["llm"]["api_key_secret"] = llm_config["api_key_secret"]
     if "retry_policy" in llm_config:
         manifest["llm"]["retry_policy"] = llm_config["retry_policy"]
-    manifest["tools"] = [
-        {"name": "read"},
-        {"name": "bash"},
-        {"name": "edit"},
-        {"name": "write"},
+    manifest["built_in_tools"] = ["read", "bash", "edit", "write"]
+    manifest["custom_tools"] = [
         {"name": "repo_search", "path": "tools/repo_search", "kind": "main"},
     ]
     manifest["skills"] = [{"name": "review", "path": "skills/review"}]
