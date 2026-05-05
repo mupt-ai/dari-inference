@@ -65,6 +65,7 @@ class PiSandboxRpcRuntime:
         """Start a fresh sandbox-local RPC server for the prepared turn."""
         root = PurePosixPath(sandbox.workspace_root)
         token = str(uuid4())
+        listen_port = _rpc_server_listen_port(sandbox)
         setattr(sandbox, "_dari_pi_rpc_token", token)
         envs = dict(runtime_environment)
         envs.update(
@@ -77,7 +78,7 @@ class PiSandboxRpcRuntime:
                     ),
                     separators=(",", ":"),
                 ),
-                "DARI_PI_RPC_PORT": str(_DEFAULT_HTTP_PORT),
+                "DARI_PI_RPC_PORT": str(listen_port),
                 "DARI_PI_RPC_TOKEN": token,
             }
         )
@@ -89,10 +90,10 @@ class PiSandboxRpcRuntime:
                 str(root / _PID),
                 str(root / _HTTP_SERVER),
                 str(root / _SERVER),
-                str(_DEFAULT_HTTP_PORT),
+                str(listen_port),
             ),
             envs=envs,
-            timeout_seconds=30,
+            timeout_seconds=45,
         )
         if result.exit_code != 0:
             raise RuntimeError(
@@ -119,10 +120,7 @@ class PiSandboxRpcRuntime:
 def _post_rpc_request(
     sandbox: Any, payload: dict[str, Any], timeout_seconds: int
 ) -> dict[str, Any]:
-    get_host = getattr(sandbox, "get_host", None)
-    if not callable(get_host):
-        raise RuntimeError("Sandbox does not expose HTTP port hosts for PI RPC.")
-    host = str(get_host(_DEFAULT_HTTP_PORT))
+    host = _rpc_server_host(sandbox)
     scheme = "http" if host.startswith(("localhost:", "127.0.0.1:")) else "https"
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     headers = {
@@ -151,6 +149,28 @@ def _post_rpc_request(
     if not isinstance(decoded, dict):
         raise RuntimeError("PI steppable RPC HTTP response must be an object.")
     return decoded
+
+
+def _rpc_server_host(sandbox: Any) -> str:
+    get_host = getattr(sandbox, "get_host", None)
+    if not callable(get_host):
+        raise RuntimeError("Sandbox does not expose HTTP port hosts for PI RPC.")
+    return str(get_host(_DEFAULT_HTTP_PORT))
+
+
+def _rpc_server_listen_port(sandbox: Any) -> int:
+    if getattr(sandbox, "backend_name", None) != "local":
+        return _DEFAULT_HTTP_PORT
+    host = _rpc_server_host(sandbox)
+    _, separator, port_text = host.rpartition(":")
+    if separator != ":":
+        raise RuntimeError(f"Local PI RPC host did not include a port: {host!r}.")
+    try:
+        return int(port_text)
+    except ValueError as exc:
+        raise RuntimeError(
+            f"Local PI RPC host port was not numeric: {host!r}."
+        ) from exc
 
 
 def _build_steppable_config(
