@@ -1,7 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
+
+from sqlalchemy import select
+
+from agent_host.db import Organization, OrganizationCreditGrant
 
 from agent_host.observability import posthog as posthog_module
 from agent_host.observability import reset_identity_cache
@@ -60,6 +67,138 @@ def test_bootstrap_creates_personal_org_and_lists_it() -> None:
     assert payload["organizations"][0]["role"] == "owner"
     assert listed.status_code == 200
     assert listed.json()["organizations"][0]["id"] == payload["organizations"][0]["id"]
+
+
+def test_bootstrap_marks_hardcoded_platform_admins() -> None:
+    with build_test_client() as client:
+        admin_token = install_test_supabase_user(
+            client.app,
+            token="header.admin.payload",
+            subject="sup_admin_123",
+            email="avyay@mupt.ai",
+            display_name="Admin User",
+        )
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.not_admin.payload",
+            subject="sup_not_admin_123",
+            email="not-admin@example.test",
+            display_name="Regular User",
+        )
+
+        admin_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(admin_token),
+        )
+        user_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(user_token),
+        )
+
+    assert admin_bootstrap.status_code == 200
+    assert admin_bootstrap.json()["is_admin"] is True
+    assert user_bootstrap.status_code == 200
+    assert user_bootstrap.json()["is_admin"] is False
+
+
+def test_admin_search_detail_and_credit_grant_require_hardcoded_admin() -> None:
+    with build_test_client() as client:
+        admin_token = install_test_supabase_user(
+            client.app,
+            token="header.admin.lookup",
+            subject="sup_admin_lookup",
+            email="ben@mupt.ai",
+            display_name="Ben Admin",
+        )
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.regular.lookup",
+            subject="sup_regular_lookup",
+            email="regular-admin-test@example.test",
+            display_name="Regular User",
+        )
+        regular_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(user_token),
+        )
+        admin_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(admin_token),
+        )
+        organization_id = regular_bootstrap.json()["organizations"][0]["id"]
+
+        forbidden = client.get(
+            "/v1/admin/organizations/search",
+            headers=_auth_headers(user_token),
+            params={"q": "Regular User Personal"},
+        )
+        org_search = client.get(
+            "/v1/admin/organizations/search",
+            headers=_auth_headers(admin_token),
+            params={"q": "Regular User Personal"},
+        )
+        org_detail = client.get(
+            f"/v1/admin/organizations/{organization_id}",
+            headers=_auth_headers(admin_token),
+        )
+        grant = client.post(
+            "/v1/admin/credits",
+            headers=_auth_headers(admin_token),
+            json={
+                "organization_id": organization_id,
+                "amount_usd": "25.50",
+                "note": "manual top-up",
+            },
+        )
+
+        async def soft_delete_organization() -> None:
+            session_factory = client.app.state.db_session_factory
+            async with session_factory() as session:
+                organization = await session.get(Organization, organization_id)
+                assert organization is not None
+                organization.deleted_at = datetime.now(tz=UTC)
+                await session.commit()
+
+        asyncio.run(soft_delete_organization())
+        deleted_grant = client.post(
+            "/v1/admin/credits",
+            headers=_auth_headers(admin_token),
+            json={
+                "organization_id": organization_id,
+                "amount_usd": "5.00",
+            },
+        )
+
+        async def load_grant() -> OrganizationCreditGrant | None:
+            session_factory = client.app.state.db_session_factory
+            async with session_factory() as session:
+                result = await session.execute(
+                    select(OrganizationCreditGrant).where(
+                        OrganizationCreditGrant.id == grant.json()["id"]
+                    )
+                )
+                return result.scalar_one_or_none()
+
+        stored = asyncio.run(load_grant())
+
+    assert admin_bootstrap.status_code == 200
+    assert forbidden.status_code == 403
+    assert org_search.status_code == 200
+    assert [org["id"] for org in org_search.json()["organizations"]] == [
+        organization_id
+    ]
+    assert org_detail.status_code == 200
+    assert org_detail.json()["organization"]["id"] == organization_id
+    assert [user["email"] for user in org_detail.json()["users"]] == [
+        "regular-admin-test@example.test"
+    ]
+    assert grant.status_code == 201
+    assert Decimal(grant.json()["amount_usd"]) == Decimal("25.50")
+    assert deleted_grant.status_code == 404
+
+    assert stored is not None
+    assert stored.grant_kind == "admin"
+    assert stored.created_by_user_id == admin_bootstrap.json()["user_id"]
 
 
 def test_bootstrap_identifies_user_and_org_in_posthog() -> None:

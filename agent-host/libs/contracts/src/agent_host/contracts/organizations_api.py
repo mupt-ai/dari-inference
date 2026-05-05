@@ -41,6 +41,7 @@ class BootstrapUserResponseBody(BaseModel):
     email: str
     display_name: str | None = None
     organizations: list[OrganizationResponseBody]
+    is_admin: bool = False
 
 
 class OrganizationMemberResponseBody(BaseModel):

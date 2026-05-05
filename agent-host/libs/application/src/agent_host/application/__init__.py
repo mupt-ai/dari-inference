@@ -32,6 +32,7 @@ from .errors import (
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
 )
+from .admin import AdminService
 from .cost_events import (
     CostEventService,
     CostScopeKind,
@@ -72,6 +73,7 @@ from .webhooks import (
 )
 
 __all__ = [
+    "AdminService",
     "AgentAccessError",
     "AgentDeletedError",
     "AgentNotFoundError",

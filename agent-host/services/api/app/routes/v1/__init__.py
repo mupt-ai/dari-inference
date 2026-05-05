@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.constants import PUBLIC_API_PREFIX
+from app.routes.v1.admin import router as admin_router
 from app.routes.v1.auth import router as auth_router
 from app.routes.v1.agents import (
     router as agents_router,
@@ -31,3 +32,4 @@ router.include_router(sessions_router)
 router.include_router(messages_router)
 router.include_router(files_router)
 router.include_router(costs_router)
+router.include_router(admin_router)

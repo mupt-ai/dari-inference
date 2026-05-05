@@ -4,6 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import {
   BookOpen,
   Bot,
+  Shield,
   ChartNoAxesColumn,
   Key,
   Settings as SettingsIcon,
@@ -187,6 +188,16 @@ export default function AppLayout({ session }: { session: Session }) {
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
+          {user.is_admin ? (
+            <SidebarGroup>
+              <SidebarGroupLabel>Platform</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  <SidebarNavItem to="/admin" label="Admin" icon={Shield} />
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          ) : null}
           <SidebarGroup>
             <SidebarGroupLabel>Organization</SidebarGroupLabel>
             <SidebarGroupContent>

@@ -77,6 +77,7 @@ class BootstrapUserResponse:
     email: str
     display_name: str | None
     organizations: tuple[OrganizationSummary, ...]
+    is_admin: bool = False
 
 
 @dataclass(frozen=True, slots=True)

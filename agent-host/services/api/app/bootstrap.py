@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
+    AdminService,
     AgentPublishingService,
     AgentWebhookService,
     CostEventService,
@@ -62,6 +63,7 @@ class ApiDependencies:
     storage_binding_service: StorageBindingService
     session_service: SessionService
     cost_event_service: CostEventService
+    admin_service: AdminService
 
 
 async def build_api_dependencies(settings: Settings) -> ApiDependencies:
@@ -139,6 +141,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             credential_resolver=organization_credential_resolver,
         ),
         cost_event_service=cost_event_service,
+        admin_service=AdminService(),
     )
 
 
@@ -167,6 +170,7 @@ def apply_app_state(
     app.state.storage_binding_service = dependencies.storage_binding_service
     app.state.session_service = dependencies.session_service
     app.state.cost_event_service = dependencies.cost_event_service
+    app.state.admin_service = dependencies.admin_service
 
 
 def build_engine(settings: Settings) -> AsyncEngine:

@@ -1,5 +1,14 @@
 """Cross-boundary contract types."""
 
+from .admin_api import (
+    AdminAgentSummaryResponseBody,
+    AdminCreditGrantResponseBody,
+    AdminGrantCreditsPayload,
+    AdminOrganizationDetailResponseBody,
+    AdminOrganizationSearchResponseBody,
+    AdminOrganizationSummaryResponseBody,
+    AdminUserSummaryResponseBody,
+)
 from .auth_api import AuthConfigResponseBody
 from .agents_api import (
     AgentResponseBody,
@@ -156,6 +165,13 @@ from .source_snapshots_api import (
 )
 
 __all__ = [
+    "AdminAgentSummaryResponseBody",
+    "AdminCreditGrantResponseBody",
+    "AdminGrantCreditsPayload",
+    "AdminOrganizationDetailResponseBody",
+    "AdminOrganizationSearchResponseBody",
+    "AdminOrganizationSummaryResponseBody",
+    "AdminUserSummaryResponseBody",
     "AgentResponseBody",
     "AgentWebhookConfigPayload",
     "AgentWebhookConfigResponseBody",

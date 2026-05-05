@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 import jwt
 
 from agent_host.application import (
+    AdminService,
     AgentPublishingService,
     AgentWebhookService,
     AuthenticatedOrganizationApiKey,
@@ -103,6 +104,14 @@ def get_supabase_jwt_verifier(request: Request) -> SupabaseJwtVerifier:
             detail="Supabase auth is not configured.",
         )
     return verifier
+
+
+def get_admin_service(request: Request) -> AdminService:
+    """Return the platform admin application service."""
+    service = getattr(request.app.state, "admin_service", None)
+    if service is None:
+        raise RuntimeError("Admin service is not configured.")
+    return service
 
 
 def get_source_snapshot_service(request: Request) -> SourceSnapshotService:
@@ -230,6 +239,22 @@ def get_verified_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing or invalid user session",
         ) from exc
+
+
+async def get_admin_user_id(
+    session: AsyncSession = Depends(get_db_session),
+    verified_user: VerifiedSupabaseUser = Depends(get_verified_user),
+    admin_service: AdminService = Depends(get_admin_service),
+) -> str:
+    """Resolve the local user ID for a verified platform admin."""
+    try:
+        return await admin_service.require_admin_user_id(
+            session,
+            supabase_user_id=verified_user.subject,
+            email=verified_user.email,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
 async def get_current_user_id(
