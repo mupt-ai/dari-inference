@@ -110,7 +110,7 @@ WEBHOOK_DELIVERY_RETRY_POLICY = RetryPolicy(
     maximum_interval=timedelta(seconds=30),
     maximum_attempts=5,
 )
-WEBHOOK_DELIVERY_ACTIVITY_TIMEOUT = timedelta(seconds=10)
+WEBHOOK_DELIVERY_ACTIVITY_TIMEOUT = timedelta(seconds=15)
 WEBHOOK_DELIVERY_SCHEDULE_TIMEOUT = timedelta(minutes=2)
 
 

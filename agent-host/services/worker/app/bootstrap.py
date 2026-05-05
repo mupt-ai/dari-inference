@@ -74,8 +74,8 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
     agent_webhook_service = AgentWebhookService(
         credential_cipher=credential_cipher,
         dispatcher=UrlLibWebhookHttpDispatcher(
-            allow_private_networks=settings.dari_env != "prod",
-            require_https=settings.dari_env == "prod",
+            allow_private_networks=not settings.is_prod,
+            require_https=settings.is_prod,
         ),
         public_api_base_url=settings.public_api_base_url,
     )
