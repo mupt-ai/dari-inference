@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router-dom";
-import { Check, ChevronDown, Copy, Search } from "lucide-react";
+import { Check, ChevronDown, Copy, Plus, Search } from "lucide-react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+
+import { cn } from "@/lib/utils";
 
 import {
   Card,
@@ -58,6 +61,7 @@ export default function AgentsIndex() {
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortOption>("newest");
   const [creatingStarter, setCreatingStarter] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -107,11 +111,23 @@ export default function AgentsIndex() {
 
   return (
     <div className="px-6 py-6">
-      <div className="mb-6">
-        <h1 className="text-xl font-medium">Agents</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Agents published to {ctx.currentOrg.name}.
-        </p>
+      <div className="mb-6 flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-medium">Agents</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Agents published to {ctx.currentOrg.name}.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setAddOpen(true)}
+          className="shrink-0"
+        >
+          <Plus className="mr-1 h-4 w-4" />
+          Add
+        </Button>
       </div>
 
       {error && (
@@ -212,6 +228,8 @@ export default function AgentsIndex() {
           )}
         </>
       ) : null}
+
+      <BuildYourOwnDialog open={addOpen} onOpenChange={setAddOpen} />
     </div>
   );
 }
@@ -244,42 +262,81 @@ function EmptyState({
   onCreateStarter: () => void;
 }) {
   return (
-    <div className="mx-auto max-w-2xl space-y-10 py-4">
-      <Card className="border-brand/40 bg-brand/5">
-        <CardHeader>
-          <CardTitle className="text-2xl">Start with Hello Pi</CardTitle>
-          <CardDescription className="text-sm leading-relaxed">
-            A working Pi agent in {orgName}, ready to run. System prompt,
-            built-in file tools, and a custom{" "}
-            <code className="rounded bg-background px-1.5 py-0.5 text-xs">
-              repo_search
-            </code>{" "}
-            tool — no CLI required.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button
-            type="button"
-            size="lg"
-            onClick={onCreateStarter}
-            disabled={creating}
-          >
-            {creating ? "Creating Hello Pi…" : "Create Hello Pi"}
-          </Button>
-        </CardContent>
-      </Card>
-
-      <div className="space-y-3">
-        <h2 className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-          Or build your own
-        </h2>
+    <div className="flex flex-col gap-3 border border-brand/40 bg-brand/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="space-y-1">
+        <h3 className="text-sm font-medium">Try a sample agent</h3>
         <p className="text-sm text-muted-foreground">
-          Paste this into Claude Code, Codex, or any coding agent to scaffold
-          one tailored to your product.
+          A ready-to-run Pi agent in {orgName} with built-in file tools and a
+          custom{" "}
+          <code className="rounded bg-background px-1 py-0.5 text-xs">
+            repo_search
+          </code>{" "}
+          tool.
         </p>
-        <CopyableInlinePrompt value={STARTER_PROMPT} />
       </div>
+      <Button
+        type="button"
+        size="sm"
+        onClick={onCreateStarter}
+        disabled={creating}
+        className="shrink-0 sm:self-center"
+      >
+        {creating ? "Creating…" : "Create sample agent"}
+      </Button>
     </div>
+  );
+}
+
+function BuildYourOwnDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay
+          className={cn(
+            "fixed inset-0 z-50 bg-black/70 backdrop-blur-sm",
+            "data-[state=open]:animate-in data-[state=closed]:animate-out",
+            "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+          )}
+        />
+        <DialogPrimitive.Content
+          className={cn(
+            "fixed left-1/2 top-1/2 z-50 w-full max-w-lg -translate-x-1/2 -translate-y-1/2",
+            "border border-border bg-card p-6 shadow-lg",
+            "focus:outline-none",
+            "data-[state=open]:animate-in data-[state=closed]:animate-out",
+            "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+            "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+          )}
+        >
+          <DialogPrimitive.Title className="text-base font-medium text-foreground">
+            Build with a coding agent
+          </DialogPrimitive.Title>
+          <DialogPrimitive.Description className="mt-2 text-sm text-muted-foreground">
+            Paste this into Claude Code, Codex, Pi, OpenCode, or any coding
+            agent to scaffold one tailored to your product.
+          </DialogPrimitive.Description>
+          <div className="mt-4">
+            <CopyableInlinePrompt value={STARTER_PROMPT} />
+          </div>
+          <div className="mt-6 flex justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onOpenChange(false)}
+            >
+              Close
+            </Button>
+          </div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 
