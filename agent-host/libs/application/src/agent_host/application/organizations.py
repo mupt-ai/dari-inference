@@ -50,6 +50,7 @@ from agent_host.observability import (
 )
 
 from ._utils import _normalize_utc
+from .admin import ADMIN_EMAILS
 from .constants import (
     DEFAULT_ORGANIZATION_TRIAL_CREDIT_EXPIRATION_DAYS,
     DEFAULT_ORGANIZATION_TRIAL_CREDIT_USD,
@@ -130,6 +131,7 @@ class OrganizationService:
             email=user.email,
             display_name=user.display_name,
             organizations=tuple(organizations),
+            is_admin=user.email in ADMIN_EMAILS,
         )
 
     async def sync_posthog_identity(

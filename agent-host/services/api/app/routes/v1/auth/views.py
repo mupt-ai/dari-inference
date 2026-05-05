@@ -83,4 +83,5 @@ def _build_bootstrap_response(
             )
             for organization in response.organizations
         ],
+        is_admin=response.is_admin,
     )
