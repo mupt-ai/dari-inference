@@ -32,6 +32,31 @@ def test_agent_manifest_allows_omitted_sandbox_dockerfile() -> None:
     assert manifest.sandbox.dockerfile is None
 
 
+def test_agent_manifest_rejects_custom_tool_name_reserved_for_builtin() -> None:
+    with pytest.raises(ValueError) as excinfo:
+        AgentManifest.from_mapping(
+            {
+                "name": "support-agent",
+                "harness": "pi",
+                "instructions": {"system": "prompts/system.md"},
+                "llm": {"model": "openai/gpt-5.5"},
+                "built_in_tools": [],
+                "custom_tools": [
+                    {
+                        "name": "read",
+                        "source_name": "repo_read",
+                        "source_path": "tools/repo_read",
+                        "description": "Read repository data.",
+                        "input_schema": "tools/repo_read/input.schema.json",
+                        "execution_mode": "external",
+                    }
+                ],
+            }
+        )
+
+    assert "reserved" in str(excinfo.value)
+
+
 def test_agent_manifest_normalizes_default_llm_retry_policy() -> None:
     manifest = AgentManifest.from_mapping(
         {

@@ -29,6 +29,7 @@ from .manifest_constants import (
     SANDBOX_FIELDS,
     SANDBOX_RESOURCES_FIELDS,
     SKILL_FIELDS,
+    SUPPORTED_BUILT_IN_TOOL_NAMES,
     SUPPORTED_HARNESSES,
     SUPPORTED_TOOL_RUNTIMES,
 )
@@ -706,8 +707,13 @@ def _reject_duplicate_tool_names(
     built_in_tools: Sequence[BuiltInTool],
     custom_tools: Sequence[CustomTool],
 ) -> None:
+    built_in_names = set(SUPPORTED_BUILT_IN_TOOL_NAMES)
     seen: set[str] = set()
     for tool in [*built_in_tools, *custom_tools]:
+        if isinstance(tool, CustomTool) and tool.name in built_in_names:
+            raise ValueError(
+                f"Manifest custom tool name {tool.name!r} is reserved for a built-in tool."
+            )
         if tool.name in seen:
             raise ValueError(f"Manifest declares duplicate tool name {tool.name!r}.")
         seen.add(tool.name)

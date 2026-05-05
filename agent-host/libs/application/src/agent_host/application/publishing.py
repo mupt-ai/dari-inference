@@ -994,16 +994,13 @@ def _merge_manifest_tool_profile(
         if name not in SUPPORTED_MANAGED_BUILTIN_TOOLS:
             supported = ", ".join(sorted(SUPPORTED_MANAGED_BUILTIN_TOOLS))
             raise ManifestValidationError(
-                f"tools[{index}]: unknown built-in tool {tool.name!r}; "
+                f"built_in_tools[{index}]: unknown built-in tool {tool.name!r}; "
                 f"expected one of {supported}."
             )
         if name in seen:
             continue
         seen.add(name)
         selected.append(name)
-
-    if not selected and not manifest.custom_tools:
-        return merged
 
     raw_agent_host = merged.get("agent_host")
     if isinstance(raw_agent_host, dict):

@@ -12,7 +12,13 @@ llm:
   base_url: https://openrouter.ai/api/v1
   api_key_secret: OPENROUTER_API_KEY
 
-tools:
+built_in_tools:
+  - read
+  - bash
+  - edit
+  - write
+
+custom_tools:
   - name: repo_search
     path: tools/repo_search
     kind: main

@@ -6,10 +6,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from agent_host.contracts.manifest_constants import SUPPORTED_BUILT_IN_TOOL_NAMES
+
 DEFAULT_MANAGED_BUILTIN_TOOLS = ("read", "bash", "edit", "write")
-SUPPORTED_MANAGED_BUILTIN_TOOLS = frozenset(
-    {"read", "bash", "edit", "write", "grep", "find", "ls"}
-)
+SUPPORTED_MANAGED_BUILTIN_TOOLS = frozenset(SUPPORTED_BUILT_IN_TOOL_NAMES)
 
 
 @dataclass(frozen=True, slots=True)
