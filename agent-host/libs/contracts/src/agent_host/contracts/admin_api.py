@@ -65,14 +65,6 @@ class AdminOrganizationDetailResponseBody(BaseModel):
     agents: list[AdminAgentSummaryResponseBody]
 
 
-class AdminOverviewResponseBody(BaseModel):
-    """Platform admin dashboard overview."""
-
-    users: list[AdminUserSummaryResponseBody]
-    organizations: list[AdminOrganizationSummaryResponseBody]
-    agents: list[AdminAgentSummaryResponseBody]
-
-
 class AdminGrantCreditsPayload(BaseModel):
     """Grant managed-runtime credits to an organization."""
 

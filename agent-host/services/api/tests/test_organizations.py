@@ -101,7 +101,7 @@ def test_bootstrap_marks_hardcoded_platform_admins() -> None:
     assert user_bootstrap.json()["is_admin"] is False
 
 
-def test_admin_overview_and_credit_grant_require_hardcoded_admin() -> None:
+def test_admin_search_detail_and_credit_grant_require_hardcoded_admin() -> None:
     with build_test_client() as client:
         admin_token = install_test_supabase_user(
             client.app,
@@ -128,12 +128,9 @@ def test_admin_overview_and_credit_grant_require_hardcoded_admin() -> None:
         organization_id = regular_bootstrap.json()["organizations"][0]["id"]
 
         forbidden = client.get(
-            "/v1/admin/overview",
+            "/v1/admin/organizations/search",
             headers=_auth_headers(user_token),
-        )
-        overview = client.get(
-            "/v1/admin/overview",
-            headers=_auth_headers(admin_token),
+            params={"q": "Regular User Personal"},
         )
         org_search = client.get(
             "/v1/admin/organizations/search",
@@ -186,12 +183,6 @@ def test_admin_overview_and_credit_grant_require_hardcoded_admin() -> None:
 
     assert admin_bootstrap.status_code == 200
     assert forbidden.status_code == 403
-    assert overview.status_code == 200
-    assert {user["email"] for user in overview.json()["users"]} >= {
-        "ben@mupt.ai",
-        "regular-admin-test@example.test",
-    }
-    assert any(org["id"] == organization_id for org in overview.json()["organizations"])
     assert org_search.status_code == 200
     assert [org["id"] for org in org_search.json()["organizations"]] == [
         organization_id

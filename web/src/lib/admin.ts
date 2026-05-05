@@ -37,12 +37,6 @@ export type AdminAgentSummary = {
   session_count: number;
 };
 
-export type AdminOverview = {
-  users: AdminUserSummary[];
-  organizations: AdminOrganizationSummary[];
-  agents: AdminAgentSummary[];
-};
-
 export type AdminOrganizationSearch = {
   organizations: AdminOrganizationSummary[];
 };
@@ -62,10 +56,6 @@ export type AdminCreditGrant = {
   created_at: string;
   created_by_user_id: string;
 };
-
-export async function getAdminOverview(): Promise<AdminOverview> {
-  return apiFetch<AdminOverview>("/v1/admin/overview");
-}
 
 export async function searchAdminOrganizations(
   query: string,

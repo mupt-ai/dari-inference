@@ -13,7 +13,6 @@ from agent_host.contracts import (
     AdminOrganizationDetailResponseBody,
     AdminOrganizationSearchResponseBody,
     AdminOrganizationSummaryResponseBody,
-    AdminOverviewResponseBody,
     AdminUserSummaryResponseBody,
 )
 from app.dependencies import get_admin_service, get_admin_user_id, get_db_session
@@ -105,21 +104,6 @@ async def get_admin_organization_detail(
         organization=_organization_body(detail.organization),
         users=[_user_body(user) for user in detail.users],
         agents=[_agent_body(agent) for agent in detail.agents],
-    )
-
-
-@router.get("/overview", response_model=AdminOverviewResponseBody)
-async def get_admin_overview(
-    _admin_user_id: str = Depends(get_admin_user_id),
-    session: AsyncSession = Depends(get_db_session),
-    admin_service: AdminService = Depends(get_admin_service),
-) -> AdminOverviewResponseBody:
-    """Return platform-wide admin dashboard data."""
-    overview = await admin_service.get_overview(session)
-    return AdminOverviewResponseBody(
-        users=[_user_body(user) for user in overview.users],
-        organizations=[_organization_body(org) for org in overview.organizations],
-        agents=[_agent_body(agent) for agent in overview.agents],
     )
 
 

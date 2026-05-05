@@ -67,13 +67,6 @@ class AdminAgentSummary:
 
 
 @dataclass(frozen=True, slots=True)
-class AdminOverview:
-    users: list[AdminUserSummary]
-    organizations: list[AdminOrganizationSummary]
-    agents: list[AdminAgentSummary]
-
-
-@dataclass(frozen=True, slots=True)
 class AdminOrganizationDetail:
     organization: AdminOrganizationSummary
     users: list[AdminUserSummary]
@@ -116,13 +109,6 @@ class AdminService:
                 "User has not been bootstrapped yet. Call POST /v1/me/bootstrap first."
             )
         return user_id
-
-    async def get_overview(self, session: AsyncSession) -> AdminOverview:
-        """Return platform-wide users, orgs, agents, and usage."""
-        users = await self._list_users(session)
-        organizations = await self._list_organizations(session)
-        agents = await self._list_agents(session)
-        return AdminOverview(users=users, organizations=organizations, agents=agents)
 
     async def search_organizations(
         self,
@@ -210,82 +196,6 @@ class AdminService:
             created_at=_normalize_utc(grant.created_at),
             created_by_user_id=grant.created_by_user_id or created_by_user_id,
         )
-
-    async def _list_users(self, session: AsyncSession) -> list[AdminUserSummary]:
-        organization_counts = (
-            select(
-                OrganizationMembership.user_id.label("user_id"),
-                func.count(func.distinct(OrganizationMembership.organization_id)).label(
-                    "organization_count"
-                ),
-            )
-            .group_by(OrganizationMembership.user_id)
-            .subquery()
-        )
-        agent_counts = (
-            select(
-                OrganizationMembership.user_id.label("user_id"),
-                func.count(func.distinct(Agent.id)).label("agent_count"),
-            )
-            .join(
-                Agent, Agent.organization_id == OrganizationMembership.organization_id
-            )
-            .group_by(OrganizationMembership.user_id)
-            .subquery()
-        )
-        session_counts = (
-            select(
-                OrganizationMembership.user_id.label("user_id"),
-                func.count(func.distinct(Session.id)).label("session_count"),
-            )
-            .join(
-                Session,
-                Session.organization_id == OrganizationMembership.organization_id,
-            )
-            .group_by(OrganizationMembership.user_id)
-            .subquery()
-        )
-        cost_totals = (
-            select(
-                OrganizationMembership.user_id.label("user_id"),
-                func.coalesce(func.sum(CostEvent.total_cost_usd), 0).label(
-                    "total_cost_usd"
-                ),
-            )
-            .join(
-                CostEvent,
-                CostEvent.organization_id == OrganizationMembership.organization_id,
-            )
-            .group_by(OrganizationMembership.user_id)
-            .subquery()
-        )
-        result = await session.execute(
-            select(
-                User,
-                func.coalesce(organization_counts.c.organization_count, 0),
-                func.coalesce(agent_counts.c.agent_count, 0),
-                func.coalesce(session_counts.c.session_count, 0),
-                func.coalesce(cost_totals.c.total_cost_usd, 0),
-            )
-            .outerjoin(organization_counts, organization_counts.c.user_id == User.id)
-            .outerjoin(agent_counts, agent_counts.c.user_id == User.id)
-            .outerjoin(session_counts, session_counts.c.user_id == User.id)
-            .outerjoin(cost_totals, cost_totals.c.user_id == User.id)
-            .order_by(User.created_at.desc(), User.id.desc())
-        )
-        return [
-            AdminUserSummary(
-                user_id=user.id,
-                email=user.email,
-                display_name=user.display_name,
-                created_at=_normalize_utc(user.created_at),
-                organization_count=int(org_count),
-                agent_count=int(agent_count),
-                session_count=int(session_count),
-                total_cost_usd=Decimal(total_cost),
-            )
-            for user, org_count, agent_count, session_count, total_cost in result.all()
-        ]
 
     async def _list_organizations(
         self,
