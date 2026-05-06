@@ -15,6 +15,7 @@ from agent_host.contracts import (
     AgentSessionsResponseBody,
     SessionResponseBody,
     SessionTimelineBody,
+    SessionTranscriptResponseBody,
     TimelineAssistantMessageItemBody,
     TimelineToolCallItemBody,
     TimelineUserMessageItemBody,
@@ -174,6 +175,29 @@ class SessionService:
         )
         return self._build_response(record)
 
+    async def get_session_transcript(
+        self,
+        session: AsyncSession,
+        session_id: str,
+        *,
+        principal_id: str,
+    ) -> SessionTranscriptResponseBody:
+        """Return a public API-friendly transcript for one session."""
+        record = await self.require_accessible_session(
+            session,
+            session_id,
+            principal_id=principal_id,
+        )
+        agent = await session.get(Agent, record.agent_id)
+        if agent is None:
+            raise AgentNotFoundError(f"Unknown agent {record.agent_id!r}.")
+        detail = await self._build_session_detail(session, agent=agent, record=record)
+        return SessionTranscriptResponseBody(
+            agent=detail.agent,
+            session=detail.session,
+            timeline=detail.timeline,
+        )
+
     async def get_agent_session_detail(
         self,
         session: AsyncSession,
@@ -198,6 +222,15 @@ class SessionService:
                 f"Unknown session {session_id!r} for agent {agent_id!r}."
             )
 
+        return await self._build_session_detail(session, agent=agent, record=record)
+
+    async def _build_session_detail(
+        self,
+        session: AsyncSession,
+        *,
+        agent: Agent,
+        record: Session,
+    ) -> AgentSessionDetailResponseBody:
         version = await session.get(Version, record.version_id)
         system_prompt = None
         if version is not None and isinstance(version.runtime_metadata_json, dict):

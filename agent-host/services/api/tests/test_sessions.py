@@ -362,6 +362,63 @@ def test_stream_organization_agent_session_events_uses_user_auth() -> None:
     assert "assistant.message_completed" in [event_type for _, event_type, _ in events]
 
 
+def test_get_session_transcript_returns_timeline_for_api_key() -> None:
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+
+    with build_test_client() as client:
+        ensure_test_manifest_sandbox_credential(client.app, api_key="owner-key")
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+            api_key="owner-key",
+        )
+        created = client.post(
+            "/v1/agents",
+            headers=_auth_headers("owner-key"),
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        agent_id = created.json()["id"]
+        session_created = client.post(
+            f"/v1/agents/{agent_id}/sessions",
+            headers=_auth_headers("owner-key"),
+        ).json()
+
+        sent = client.post(
+            f"/v1/sessions/{session_created['id']}/events",
+            headers=_auth_headers("owner-key"),
+            json={
+                "type": "user.message",
+                "content": [{"type": "text", "text": "Hello public transcript."}],
+            },
+        )
+        assert sent.status_code == 202
+
+        response = client.get(
+            f"/v1/sessions/{session_created['id']}/transcript",
+            headers=_auth_headers("owner-key"),
+        )
+        forbidden = client.get(
+            f"/v1/sessions/{session_created['id']}/transcript",
+            headers=_auth_headers("other-key"),
+        )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["agent"]["id"] == agent_id
+    assert payload["session"]["id"] == session_created["id"]
+    assert "system_prompt" not in payload
+    items = payload["timeline"]["items"]
+    user_item = next(item for item in items if item["type"] == "user_message")
+    assert user_item["content"] == [
+        {"type": "text", "text": "Hello public transcript."}
+    ]
+    assert forbidden.status_code == 403
+
+
 def _auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 

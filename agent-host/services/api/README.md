@@ -44,6 +44,7 @@ This service now owns the current public control-plane surface.
 - `GET /v1/sessions/{session_id}` returns the canonical session record
 - `POST /v1/sessions/{session_id}/events` appends session events and wakes background execution
 - `GET /v1/sessions/{session_id}/events` lists persisted session events
+- `GET /v1/sessions/{session_id}/transcript` returns a renderable session transcript/timeline
 - `GET /v1/sessions/{session_id}/stream` streams session events over SSE
 - `GET /v1/sessions/{session_id}/messages` lists durable messages for a session
 - `GET /v1/messages/{message_id}` fetches one durable message
@@ -172,6 +173,7 @@ Route-group ownership should follow the public URL structure:
   - `GET /v1/sessions/{session_id}`
   - `POST /v1/sessions/{session_id}/events`
   - `GET /v1/sessions/{session_id}/events`
+  - `GET /v1/sessions/{session_id}/transcript`
   - `GET /v1/sessions/{session_id}/stream`
 - `messages/views.py`
   - `GET /v1/sessions/{session_id}/messages`
