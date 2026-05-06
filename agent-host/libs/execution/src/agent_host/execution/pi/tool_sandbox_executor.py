@@ -49,6 +49,13 @@ _TYPESCRIPT_STDERR_NOISE_PATTERNS = (
     ),
     re.compile(r"^source: (?:not found|command not found)$"),
 )
+_DEFAULT_READ_LINE_LIMIT = 2000
+_MAX_READ_TEXT_CHARS = 50 * 1024
+_MAX_TOOL_STRING_CHARS = 64 * 1024
+_MAX_TOOL_COLLECTION_ITEMS = 200
+_TRUNCATION_NOTE = (
+    "\n\n[Output truncated by Dari to keep the session payload below platform limits.]"
+)
 
 
 class PiToolSandboxExecutor:
@@ -97,11 +104,13 @@ class PiToolSandboxExecutor:
                 runtime_environment=runtime_environment,
             )
             sandbox = acquisition.sandbox
-            result = await self._run_tool(
-                sandbox=sandbox,
-                request=request,
-                runtime_environment=runtime_environment,
-                prepared=prepared_execution,
+            result = _truncate_tool_result_payload(
+                await self._run_tool(
+                    sandbox=sandbox,
+                    request=request,
+                    runtime_environment=runtime_environment,
+                    prepared=prepared_execution,
+                )
             )
             _emit_tool_call_event(
                 request=request,
@@ -133,7 +142,9 @@ class PiToolSandboxExecutor:
                 raise
             return PiCompletedToolCall(
                 tool_call_id=request.tool_call_id,
-                result=_build_tool_error_result(str(exc)),
+                result=_truncate_tool_result_payload(
+                    _build_tool_error_result(str(exc))
+                ),
                 is_error=True,
             )
 
@@ -244,12 +255,32 @@ class PiToolSandboxExecutor:
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, file_path)
         data = await sandbox.read_file(resolved_path)
         text = data.decode("utf-8")
+        offset = _coerce_positive_int(args.get("offset"), default=1, name="offset")
+        limit = _coerce_positive_int(
+            args.get("limit"), default=_DEFAULT_READ_LINE_LIMIT, name="limit"
+        )
+        window, line_count, truncated_by_lines = _slice_text_lines(
+            text,
+            offset=offset,
+            limit=limit,
+        )
+        window = _truncate_text(window, max_chars=_MAX_READ_TEXT_CHARS)
+        details: dict[str, object] = {
+            "filePath": file_path,
+            "sizeBytes": len(data),
+        }
+        if truncated_by_lines:
+            details.update(
+                {
+                    "offset": offset,
+                    "limit": limit,
+                    "lineCount": line_count,
+                    "truncated": True,
+                }
+            )
         return {
-            "content": [{"type": "text", "text": text}],
-            "details": {
-                "filePath": file_path,
-                "sizeBytes": len(data),
-            },
+            "content": [{"type": "text", "text": window}],
+            "details": details,
         }
 
     async def _run_write_tool(self, *, sandbox, args: dict[str, object]) -> dict:
@@ -430,7 +461,9 @@ class PiToolSandboxExecutor:
                 raise ManagedCustomToolExecutionError(
                     tool_call_id=request.tool_call_id,
                     tool_name=request.tool_name,
-                    result=_build_tool_error_result(str(exc)),
+                    result=_truncate_tool_result_payload(
+                        _build_tool_error_result(str(exc))
+                    ),
                     retryable=_is_retryable_custom_tool_error(exc, result=result),
                 ) from exc
         finally:
@@ -820,6 +853,78 @@ def _coerce_timeout(value: object, *, default: int) -> int:
     if isinstance(value, (int, float)) and value > 0:
         return int(value)
     raise RuntimeError("Managed PI tool timeoutSeconds must be a positive number.")
+
+
+def _coerce_positive_int(value: object, *, default: int, name: str) -> int:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        raise RuntimeError(f"Managed PI tool {name} must be a positive integer.")
+    if isinstance(value, (int, float)) and value > 0:
+        return int(value)
+    raise RuntimeError(f"Managed PI tool {name} must be a positive integer.")
+
+
+def _slice_text_lines(
+    text: str,
+    *,
+    offset: int,
+    limit: int,
+) -> tuple[str, int, bool]:
+    lines = text.splitlines(keepends=True)
+    if not lines and text:
+        lines = [text]
+    start = max(0, offset - 1)
+    end = start + limit
+    selected = "".join(lines[start:end])
+    truncated = start > 0 or end < len(lines)
+    if truncated:
+        selected += _TRUNCATION_NOTE
+    return selected, len(lines), truncated
+
+
+def _truncate_tool_result_payload(value: object) -> object:
+    return _truncate_json_value(value, max_string_chars=_MAX_TOOL_STRING_CHARS)
+
+
+def _truncate_json_value(value: object, *, max_string_chars: int) -> object:
+    if isinstance(value, str):
+        return _truncate_text(value, max_chars=max_string_chars)
+    if isinstance(value, list):
+        truncated_items = [
+            _truncate_json_value(item, max_string_chars=max_string_chars)
+            for item in value[:_MAX_TOOL_COLLECTION_ITEMS]
+        ]
+        if len(value) > _MAX_TOOL_COLLECTION_ITEMS:
+            truncated_items.append(
+                {
+                    "type": "text",
+                    "text": (
+                        f"[Truncated {len(value) - _MAX_TOOL_COLLECTION_ITEMS} "
+                        "additional items.]"
+                    ),
+                }
+            )
+        return truncated_items
+    if isinstance(value, dict):
+        items = list(value.items())
+        truncated = {
+            str(key): _truncate_json_value(item, max_string_chars=max_string_chars)
+            for key, item in items[:_MAX_TOOL_COLLECTION_ITEMS]
+        }
+        if len(items) > _MAX_TOOL_COLLECTION_ITEMS:
+            truncated["_dari_truncated"] = (
+                f"Truncated {len(items) - _MAX_TOOL_COLLECTION_ITEMS} additional keys."
+            )
+        return truncated
+    return value
+
+
+def _truncate_text(value: str, *, max_chars: int) -> str:
+    if len(value) <= max_chars:
+        return value
+    omitted = len(value) - max_chars
+    return f"{value[:max_chars]}{_TRUNCATION_NOTE} [{omitted} characters omitted.]"
 
 
 def _build_tool_error_result(message: str) -> dict[str, object]:
