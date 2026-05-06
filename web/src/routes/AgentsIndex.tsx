@@ -288,7 +288,7 @@ function EmptyState({
         </Button>
       </div>
 
-      <div className="flex flex-col gap-4 p-4">
+      <div className="flex flex-col gap-4 py-4">
         <div className="space-y-1">
           <h3 className="text-sm font-medium">
             …or copy and paste a prompt to your coding agent
