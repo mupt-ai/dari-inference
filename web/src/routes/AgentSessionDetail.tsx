@@ -8,7 +8,8 @@ import {
   Wrench,
 } from "lucide-react";
 
-import { apiFetch } from "@/lib/api";
+import { apiFetch, currentAccessToken } from "@/lib/api";
+import { API_URL } from "@/lib/env";
 import type { AppContext } from "@/routes/AppLayout";
 
 type Agent = {
@@ -34,23 +35,45 @@ type SessionDetailResponse = {
   agent: Agent;
   session: SessionRecord;
   system_prompt: string | null;
-  transcript: Turn[];
+  timeline: { items: TimelineItem[] };
 };
 
 type MessagePart = Record<string, unknown> & { type?: string };
 type AssistantContentBlock = Record<string, unknown> & { type?: string };
 
-type Turn = {
-  type: "turn";
+type UserMessageItem = {
+  type: "user_message";
   id: string;
   message_id: string;
-  user_created_at: string;
-  user_content: MessagePart[];
-  assistant_created_at: string | null;
-  assistant_status: "queued" | "running" | "completed" | "failed";
-  assistant_content: AssistantContentBlock[];
+  content: MessagePart[];
+  created_at: string;
+};
+
+type AssistantMessageItem = {
+  type: "assistant_message";
+  id: string;
+  message_id: string;
+  status: "queued" | "running" | "waiting_for_tool" | "completed" | "failed";
+  content: AssistantContentBlock[];
+  created_at: string;
   error_message: string | null;
 };
+
+type ToolCallItem = {
+  type: "tool_call";
+  id: string;
+  message_id: string;
+  tool_call_id: string;
+  tool_name: string;
+  arguments: unknown;
+  status: "requested" | "running" | "completed" | "failed";
+  result: unknown;
+  is_error: boolean;
+  created_at: string;
+  completed_at: string | null;
+};
+
+type TimelineItem = UserMessageItem | AssistantMessageItem | ToolCallItem;
 
 export default function AgentSessionDetail() {
   const ctx = useOutletContext<AppContext>();
@@ -67,18 +90,67 @@ export default function AgentSessionDetail() {
     setData(null);
     setError(null);
 
-    apiFetch<SessionDetailResponse>(
-      `/v1/organizations/${ctx.currentOrg.id}/agents/${agentId}/sessions/${sessionId}`
-    )
-      .then((resp) => {
-        if (!cancelled) setData(resp);
-      })
-      .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      });
+    const load = () =>
+      apiFetch<SessionDetailResponse>(
+        `/v1/organizations/${ctx.currentOrg.id}/agents/${agentId}/sessions/${sessionId}`
+      )
+        .then((resp) => {
+          if (!cancelled) setData(resp);
+        })
+        .catch((e) => {
+          if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        });
+
+    void load();
+
+    let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleReload = () => {
+      if (reloadTimer) return;
+      reloadTimer = setTimeout(() => {
+        reloadTimer = null;
+        void load();
+      }, 150);
+    };
+
+    const controller = new AbortController();
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    void (async () => {
+      while (!cancelled) {
+        const token = await currentAccessToken();
+        const headers: Record<string, string> = { Accept: "text/event-stream" };
+        if (token) headers.Authorization = `Bearer ${token}`;
+        const resp = await fetch(`${API_URL}/v1/sessions/${sessionId}/stream`, {
+          headers,
+          signal: controller.signal,
+        }).catch(() => null);
+        if (!resp?.ok || !resp.body) {
+          await pause(1000);
+          continue;
+        }
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        try {
+          while (!cancelled) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const boundaryIndex = buffer.lastIndexOf("\n\n");
+            if (boundaryIndex === -1) continue;
+            buffer = buffer.slice(boundaryIndex + 2);
+            scheduleReload();
+          }
+        } catch {
+          // Ignore disconnect/abort; the initial fetch still rendered the page.
+        }
+        await pause(1000);
+      }
+    })();
 
     return () => {
       cancelled = true;
+      if (reloadTimer) clearTimeout(reloadTimer);
+      controller.abort();
     };
   }, [ctx.currentOrg.id, agentId, sessionId]);
 
@@ -101,13 +173,14 @@ export default function AgentSessionDetail() {
       {data === null && !error ? (
         <div className="text-sm text-muted-foreground">loading…</div>
       ) : data ? (
-        <SessionView data={data} turns={data.transcript} />
+        <SessionView data={data} />
       ) : null}
     </div>
   );
 }
 
-function SessionView({ data, turns }: { data: SessionDetailResponse; turns: Turn[] }) {
+function SessionView({ data }: { data: SessionDetailResponse }) {
+  const items = data.timeline.items;
   return (
     <div className="space-y-6">
       <div>
@@ -125,14 +198,14 @@ function SessionView({ data, turns }: { data: SessionDetailResponse; turns: Turn
 
       {data.system_prompt && <SystemPromptCard prompt={data.system_prompt} />}
 
-      {turns.length === 0 ? (
+      {items.length === 0 ? (
         <div className="border border-border bg-card p-6 text-sm text-muted-foreground">
           No messages in this session yet.
         </div>
       ) : (
         <div className="space-y-3">
-          {turns.map((turn) => (
-            <MessageCard key={turn.id} turn={turn} />
+          {items.map((item) => (
+            <TimelineItemCard key={item.id} item={item} />
           ))}
         </div>
       )}
@@ -161,13 +234,14 @@ function SystemPromptCard({ prompt }: { prompt: string }) {
   );
 }
 
-function MessageCard({ turn }: { turn: Turn }) {
-  return (
-    <div className="space-y-2">
-      <UserMessage parts={turn.user_content} createdAt={turn.user_created_at} />
-      <AssistantOutput turn={turn} />
-    </div>
-  );
+function TimelineItemCard({ item }: { item: TimelineItem }) {
+  if (item.type === "user_message") {
+    return <UserMessage parts={item.content} createdAt={item.created_at} />;
+  }
+  if (item.type === "assistant_message") {
+    return <AssistantMessage item={item} />;
+  }
+  return <ToolCall item={item} />;
 }
 
 function UserMessage({ parts, createdAt }: { parts: MessagePart[]; createdAt: string }) {
@@ -186,6 +260,65 @@ function UserMessage({ parts, createdAt }: { parts: MessagePart[]; createdAt: st
   );
 }
 
+function AssistantMessage({ item }: { item: AssistantMessageItem }) {
+  if (item.content.length === 0 && item.error_message === null && item.status !== "completed") {
+    return (
+      <div className="border border-border bg-card">
+        <div className="flex items-center justify-between border-b border-border bg-muted/30 px-4 py-2">
+          <span className="text-xs uppercase tracking-widest text-muted-foreground">Assistant</span>
+          <span className="text-xs text-muted-foreground">{item.status}</span>
+        </div>
+        <div className="px-4 py-3 text-sm text-muted-foreground">
+          {item.status === "running" ? "responding…" : item.status}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="border border-border bg-card">
+      <div className="flex items-center justify-between border-b border-border bg-muted/30 px-4 py-2">
+        <span className="text-xs uppercase tracking-widest text-muted-foreground">Assistant</span>
+        <span className="text-xs text-muted-foreground">
+          {item.status} · {formatDateTime(item.created_at)}
+        </span>
+      </div>
+      <div className="space-y-3 px-4 py-3">
+        {item.content.map((block, i) => (
+          <AssistantBlock key={i} block={block} />
+        ))}
+        {item.error_message !== null && (
+          <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+            <div className="mb-1 text-xs uppercase tracking-widest text-destructive-foreground">error</div>
+            <JsonBlock value={item.error_message} />
+          </div>
+        )}
+        {item.content.length === 0 && item.error_message === null && (
+          <div className="text-sm text-muted-foreground">(no assistant output)</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ToolCall({ item }: { item: ToolCallItem }) {
+  return (
+    <ToolBlock name={item.tool_name} isError={item.is_error || item.status === "failed"}>
+      <ToolSection label="Status">
+        <div className="font-mono text-xs text-muted-foreground">{item.status}</div>
+      </ToolSection>
+      <ToolSection label="Arguments">
+        <JsonBlock value={item.arguments} />
+      </ToolSection>
+      {item.result !== null && item.result !== undefined && (
+        <ToolSection label="Result">
+          <ToolResultContent value={item.result} />
+        </ToolSection>
+      )}
+    </ToolBlock>
+  );
+}
+
 function PartRenderer({ part }: { part: MessagePart }) {
   if (part.type === "text" && typeof part.text === "string") {
     return <div className="whitespace-pre-wrap text-sm text-foreground">{part.text}</div>;
@@ -199,50 +332,6 @@ function PartRenderer({ part }: { part: MessagePart }) {
   return <JsonBlock value={part} />;
 }
 
-function AssistantOutput({ turn }: { turn: Turn }) {
-  const blocks = turn.assistant_content;
-  const completedAt = turn.assistant_created_at ?? turn.user_created_at;
-
-  if (blocks.length === 0 && turn.error_message === null && turn.assistant_status !== "completed") {
-    return (
-      <div className="border border-border bg-card">
-        <div className="flex items-center justify-between border-b border-border bg-muted/30 px-4 py-2">
-          <span className="text-xs uppercase tracking-widest text-muted-foreground">Assistant</span>
-          <span className="text-xs text-muted-foreground">{turn.assistant_status}</span>
-        </div>
-        <div className="px-4 py-3 text-sm text-muted-foreground">
-          {turn.assistant_status === "running" ? "responding…" : turn.assistant_status}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="border border-border bg-card">
-      <div className="flex items-center justify-between border-b border-border bg-muted/30 px-4 py-2">
-        <span className="text-xs uppercase tracking-widest text-muted-foreground">Assistant</span>
-        <span className="text-xs text-muted-foreground">
-          {turn.assistant_status} · {formatDateTime(completedAt)}
-        </span>
-      </div>
-      <div className="space-y-3 px-4 py-3">
-        {blocks.map((block, i) => (
-          <AssistantBlock key={i} block={block} />
-        ))}
-        {turn.error_message !== null && (
-          <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
-            <div className="mb-1 text-xs uppercase tracking-widest text-destructive-foreground">error</div>
-            <JsonBlock value={turn.error_message} />
-          </div>
-        )}
-        {blocks.length === 0 && turn.error_message === null && (
-          <div className="text-sm text-muted-foreground">(no assistant output)</div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 function AssistantBlock({ block }: { block: AssistantContentBlock }) {
   if (block.type === "text" && typeof block.text === "string") {
     return <div className="whitespace-pre-wrap text-sm text-foreground">{block.text}</div>;
@@ -252,44 +341,6 @@ function AssistantBlock({ block }: { block: AssistantContentBlock }) {
       <CollapsibleBlock label="Thinking">
         <pre className="whitespace-pre-wrap font-mono text-xs text-muted-foreground">{block.thinking}</pre>
       </CollapsibleBlock>
-    );
-  }
-  if (block.type === "toolCall" || block.type === "tool_call") {
-    const name =
-      typeof block.name === "string"
-        ? block.name
-        : typeof block.toolName === "string"
-          ? block.toolName
-          : "tool";
-    const args = block.arguments ?? block.input ?? {};
-    const result = Array.isArray(block.result) ? block.result : null;
-    const isError = Boolean(block.is_error ?? block.isError);
-    return (
-      <ToolBlock name={name} isError={isError}>
-        <ToolSection label="Arguments">
-          <JsonBlock value={args} />
-        </ToolSection>
-        {result && (
-          <ToolSection label="Result">
-            <ToolResultContent value={result} />
-          </ToolSection>
-        )}
-      </ToolBlock>
-    );
-  }
-  if (block.type === "toolResult" || block.type === "tool_result") {
-    const name =
-      typeof block.tool_name === "string"
-        ? block.tool_name
-        : typeof block.toolName === "string"
-          ? block.toolName
-          : "tool";
-    const isError = Boolean(block.is_error ?? block.isError);
-    const content = Array.isArray(block.content) ? block.content : [];
-    return (
-      <ToolBlock name={name} isError={isError}>
-        <ToolResultContent value={content.length > 0 ? content : block} />
-      </ToolBlock>
     );
   }
   return <JsonBlock value={block} />;
@@ -334,22 +385,12 @@ function ToolBlock({
           </span>
         )}
       </button>
-      {open && (
-        <div className="space-y-3 border-t border-border px-3 py-2">
-          {children}
-        </div>
-      )}
+      {open && <div className="space-y-3 border-t border-border px-3 py-2">{children}</div>}
     </div>
   );
 }
 
-function ToolSection({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
+function ToolSection({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
       <div className="mb-1 text-xs uppercase tracking-widest text-muted-foreground">
@@ -375,10 +416,7 @@ function ToolResultContent({ value }: { value: unknown }) {
     return (
       <div className="space-y-2">
         {textChunks.map((text, i) => (
-          <div
-            key={i}
-            className="whitespace-pre-wrap font-mono text-xs text-foreground"
-          >
+          <div key={i} className="whitespace-pre-wrap font-mono text-xs text-foreground">
             {text}
           </div>
         ))}
@@ -388,13 +426,7 @@ function ToolResultContent({ value }: { value: unknown }) {
   return <JsonBlock value={value} />;
 }
 
-function CollapsibleBlock({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
+function CollapsibleBlock({ label, children }: { label: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="border border-border">
@@ -403,16 +435,10 @@ function CollapsibleBlock({
         onClick={() => setOpen((v) => !v)}
         className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted/40"
       >
-        {open ? (
-          <ChevronDown className="h-3.5 w-3.5" />
-        ) : (
-          <ChevronRight className="h-3.5 w-3.5" />
-        )}
+        {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
         <span>{label}</span>
       </button>
-      {open && (
-        <div className="border-t border-border px-3 py-2">{children}</div>
-      )}
+      {open && <div className="border-t border-border px-3 py-2">{children}</div>}
     </div>
   );
 }

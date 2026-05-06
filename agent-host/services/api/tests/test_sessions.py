@@ -201,12 +201,8 @@ def test_list_organization_agent_sessions_returns_message_counts() -> None:
                 f"/v1/sessions/{first_session['id']}/events",
                 headers=_auth_headers(managed_key),
                 json={
-                    "events": [
-                        {
-                            "type": "user.message",
-                            "content": [{"type": "text", "text": prompt}],
-                        }
-                    ]
+                    "type": "user.message",
+                    "content": [{"type": "text", "text": prompt}],
                 },
             )
             assert sent.status_code == 202
@@ -272,12 +268,8 @@ def test_get_organization_agent_session_detail_returns_prompt_and_events() -> No
             f"/v1/sessions/{session_created['id']}/events",
             headers=_auth_headers(managed_key),
             json={
-                "events": [
-                    {
-                        "type": "user.message",
-                        "content": [{"type": "text", "text": "Hello detail view."}],
-                    }
-                ]
+                "type": "user.message",
+                "content": [{"type": "text", "text": "Hello detail view."}],
             },
         )
         assert sent.status_code == 202
@@ -292,25 +284,13 @@ def test_get_organization_agent_session_detail_returns_prompt_and_events() -> No
     assert payload["agent"]["id"] == agent_id
     assert payload["session"]["id"] == session_created["id"]
     assert payload["system_prompt"] == "You are a managed API test bundle.\n"
-    event_types = [event["type"] for event in payload["events"]]
-    assert "user.message" in event_types
-    user_event = next(
-        event for event in payload["events"] if event["type"] == "user.message"
-    )
-    assert user_event["data"]["content"] == [
-        {"type": "text", "text": "Hello detail view."}
-    ]
-    assert payload["transcript"][0] == {
-        "type": "turn",
-        "id": user_event["id"],
-        "message_id": user_event["message_id"],
-        "user_created_at": user_event["created_at"],
-        "user_content": [{"type": "text", "text": "Hello detail view."}],
-        "assistant_created_at": None,
-        "assistant_status": "running",
-        "assistant_content": [],
-        "error_message": None,
-    }
+    items = payload["timeline"]["items"]
+    user_item = next(item for item in items if item["type"] == "user_message")
+    assert user_item["content"] == [{"type": "text", "text": "Hello detail view."}]
+    assistant_items = [item for item in items if item["type"] == "assistant_message"]
+    if assistant_items:
+        assert assistant_items[0]["message_id"] == user_item["message_id"]
+        assert assistant_items[0]["status"] in {"queued", "running", "completed"}
 
 
 def _auth_headers(token: str) -> dict[str, str]:

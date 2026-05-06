@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.responses import StreamingResponse
 
@@ -23,7 +24,9 @@ from agent_host.application import (
 )
 from agent_host.contracts import (
     ExternalToolResultSignal,
+    SendSessionEventResponseBody,
     SendSessionEventsPayload,
+    SessionEventPostMessageSummaryBody,
     SessionEventsResponseBody,
     SessionResponseBody,
     ToolResultEventRequest,
@@ -59,6 +62,7 @@ from app.temporal import (
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 logger = logging.getLogger("dari.api.sessions")
+STREAM_IDLE_TIMEOUT_SECONDS = 30.0
 
 
 @router.get(
@@ -88,7 +92,7 @@ async def get_session(
 
 @router.post(
     "/{session_id}/events",
-    response_model=SessionEventsResponseBody,
+    response_model=SendSessionEventResponseBody,
     status_code=status.HTTP_202_ACCEPTED,
 )
 async def send_session_events(
@@ -97,16 +101,13 @@ async def send_session_events(
     principal_id: str = Depends(get_principal_id),
     session: AsyncSession = Depends(get_db_session),
     message_service: MessageService = Depends(get_message_service),
+    session_service: SessionService = Depends(get_session_service),
     temporal_client: TemporalClientLike = Depends(get_temporal_client),
     settings: Settings = Depends(get_app_settings),
-) -> SessionEventsResponseBody:
-    """Append user-facing events to a durable session."""
-    event_types = {event.type for event in payload.events}
-    if len(event_types) != 1:
-        raise HTTPException(
-            status_code=400, detail="Event batches must contain one type."
-        )
-    event_type = next(iter(event_types))
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> SendSessionEventResponseBody:
+    """Append one user-facing event to a durable session."""
+    event_type = payload.type
     should_signal_tool_result = False
     tool_result_signal: ExternalToolResultSignal | None = None
     try:
@@ -118,25 +119,18 @@ async def send_session_events(
                 principal_id=principal_id,
                 events=[
                     UserMessageEventRequest(
-                        content=[block.model_dump() for block in event.content],
-                        metadata=event.metadata,
+                        content=[block.model_dump() for block in payload.content],
+                        metadata=payload.metadata,
                     )
-                    for event in payload.events
-                    if event.type == "user.message"
                 ],
+                idempotency_key=idempotency_key,
             )
         else:
-            if len(payload.events) != 1:
-                raise HTTPException(
-                    status_code=400,
-                    detail="tool.result batches must contain exactly one event.",
-                )
-            submitted_payload = payload.events[0]
             submitted = ToolResultEventRequest(
-                message_id=submitted_payload.message_id,
-                tool_call_id=submitted_payload.tool_call_id,
-                result=submitted_payload.result,
-                is_error=submitted_payload.is_error,
+                message_id=payload.message_id,
+                tool_call_id=payload.tool_call_id,
+                result=payload.result,
+                is_error=payload.is_error,
             )
             (
                 created,
@@ -199,13 +193,34 @@ async def send_session_events(
                 "temporal_task_queue": settings.temporal_task_queue,
             },
         )
-        if event_type == "tool.result":
+        if event_type == "tool.result_submitted":
             raise HTTPException(
                 status_code=503,
                 detail="Failed to signal session workflow with tool result.",
             ) from exc
 
-    return build_session_events_response(created)
+    response_event = build_session_event_response(created[0])
+    session_body = await session_service.get_session(
+        session,
+        session_id,
+        principal_id=principal_id,
+    )
+    message_summary = None
+    if created[0].message_id is not None:
+        message_record = await message_service.get_message(
+            session,
+            message_id=created[0].message_id,
+            principal_id=principal_id,
+        )
+        message_summary = SessionEventPostMessageSummaryBody(
+            id=message_record.id,
+            status=message_record.status.value,
+        )
+    return SendSessionEventResponseBody(
+        event=response_event,
+        message=message_summary,
+        session=session_body,
+    )
 
 
 @router.get(
@@ -237,6 +252,7 @@ async def list_session_events(
 async def stream_session_events(
     session_id: str,
     request: Request,
+    replay_once: bool = False,
     principal_id: str = Depends(get_principal_id),
     session_factory: async_sessionmaker[AsyncSession] = Depends(get_db_session_factory),
     message_service: MessageService = Depends(get_message_service),
@@ -258,6 +274,7 @@ async def stream_session_events(
 
     async def event_stream():
         next_sequence = starting_sequence
+        idle_since: float | None = None
         while True:
             if await request.is_disconnected():
                 break
@@ -271,6 +288,11 @@ async def stream_session_events(
                 )
 
             saw_terminal = False
+            if snapshot.events or snapshot.status is not SessionStatus.IDLE:
+                idle_since = None
+            elif idle_since is None:
+                idle_since = time.monotonic()
+
             for event in snapshot.events:
                 next_sequence = event.sequence_number
                 response = build_session_event_response(event)
@@ -279,16 +301,25 @@ async def stream_session_events(
                     event_type=response.type,
                     data=response.model_dump(mode="json"),
                 )
-                if event.event_type in {
-                    "session.status_idle",
-                    "session.status_terminated",
-                }:
+                if (
+                    event.event_type == "session.status_changed"
+                    and event.data.get("to") == SessionStatus.TERMINATED.value
+                ):
                     saw_terminal = True
 
             if saw_terminal:
                 break
 
-            if snapshot.status in {SessionStatus.IDLE, SessionStatus.TERMINATED}:
+            if snapshot.status is SessionStatus.TERMINATED:
+                break
+
+            if replay_once:
+                break
+
+            if (
+                idle_since is not None
+                and time.monotonic() - idle_since >= STREAM_IDLE_TIMEOUT_SECONDS
+            ):
                 break
 
             await asyncio.sleep(STREAM_POLL_INTERVAL_SECONDS)

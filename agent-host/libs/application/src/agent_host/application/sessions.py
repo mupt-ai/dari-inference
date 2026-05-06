@@ -13,9 +13,11 @@ from agent_host.contracts import (
     AgentSessionDetailResponseBody,
     AgentSessionSummaryResponseBody,
     AgentSessionsResponseBody,
-    SessionEventResponseBody,
     SessionResponseBody,
-    SessionTranscriptTurnBody,
+    SessionTimelineBody,
+    TimelineAssistantMessageItemBody,
+    TimelineToolCallItemBody,
+    TimelineUserMessageItemBody,
 )
 from agent_host.db import (
     Agent,
@@ -35,6 +37,7 @@ from agent_host.domain import (
     generate_prefixed_id,
 )
 
+from ._utils import _normalize_utc
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
@@ -212,14 +215,12 @@ class SessionService:
             .order_by(SessionEvent.sequence_number.asc())
         )
         events = list(result.scalars())
-        event_bodies = [_build_session_event_response(event) for event in events]
 
         return AgentSessionDetailResponseBody(
             agent=self._build_agent_response(agent),
             session=self._build_response(record),
             system_prompt=system_prompt,
-            transcript=_build_session_transcript(event_bodies),
-            events=event_bodies,
+            timeline=_build_session_timeline(events),
         )
 
     @staticmethod
@@ -303,9 +304,8 @@ class SessionService:
 
     @staticmethod
     def _build_response(record: Session) -> SessionResponseBody:
-        created_at = record.created_at
-        if created_at.tzinfo is None:
-            created_at = created_at.replace(tzinfo=UTC)
+        created_at = _normalize_utc(record.created_at)
+        assert created_at is not None
 
         last_message_status = None
         if record.last_message_status is not None:
@@ -324,13 +324,9 @@ class SessionService:
 
     @staticmethod
     def _build_agent_response(record: Agent) -> AgentResponseBody:
-        created_at = record.created_at
-        if created_at.tzinfo is None:
-            created_at = created_at.replace(tzinfo=UTC)
-
-        deleted_at = record.deleted_at
-        if deleted_at is not None and deleted_at.tzinfo is None:
-            deleted_at = deleted_at.replace(tzinfo=UTC)
+        created_at = _normalize_utc(record.created_at)
+        assert created_at is not None
+        deleted_at = _normalize_utc(record.deleted_at)
 
         return AgentResponseBody(
             id=record.id,
@@ -341,274 +337,165 @@ class SessionService:
         )
 
 
-def _build_session_event_response(event: SessionEvent) -> SessionEventResponseBody:
-    created_at = event.created_at
-    if created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=UTC)
-    return SessionEventResponseBody(
-        id=f"{event.session_id}:{event.sequence_number}",
-        session_id=event.session_id,
-        message_id=event.message_id,
-        type=event.event_type,
-        data=event.data,
-        created_at=created_at,
-    )
-
-
-def _build_session_transcript(
-    events: list[SessionEventResponseBody],
-) -> list[SessionTranscriptTurnBody]:
-    transcript: list[SessionTranscriptTurnBody] = []
-    turns_by_message_id: dict[str, SessionTranscriptTurnBody] = {}
-    pending_tool_results: dict[str, dict[str, Any]] = {}
+def _build_session_timeline(events: list[SessionEvent]) -> SessionTimelineBody:
+    items: list[
+        TimelineUserMessageItemBody
+        | TimelineAssistantMessageItemBody
+        | TimelineToolCallItemBody
+    ] = []
+    tool_items_by_id: dict[str, TimelineToolCallItemBody] = {}
+    assistant_items_by_message: dict[str, TimelineAssistantMessageItemBody] = {}
+    latest_status_by_message: dict[str, tuple[str, SessionEvent]] = {}
 
     for event in events:
-        if event.type == "user.message":
+        created_at = _normalize_utc(event.created_at)
+        assert created_at is not None
+
+        if event.event_type == "user.message":
             content = event.data.get("content")
-            turn = SessionTranscriptTurnBody(
-                id=event.id,
-                message_id=event.message_id or event.id,
-                user_created_at=event.created_at,
-                user_content=content if isinstance(content, list) else [],
+            message_id = (
+                event.message_id
+                or _string_value(event.data.get("message_id"))
+                or event.id
             )
-            transcript.append(turn)
-            turns_by_message_id[turn.message_id] = turn
-            continue
-
-        if event.message_id is None:
-            continue
-
-        turn = _turn_for_event(transcript, turns_by_message_id, event)
-
-        if event.type == "message.status":
-            status = _string_value(event.data.get("status"))
-            if status in {
-                "queued",
-                "running",
-                "waiting_for_tool",
-                "completed",
-                "failed",
-            }:
-                turn.assistant_status = status
-            continue
-
-        if event.type == "message.completed":
-            if turn.assistant_content or turn.error_message is not None:
-                turn.assistant_status = "completed"
-                turn.assistant_created_at = event.created_at
-            continue
-
-        if event.type == "pi.message_end":
-            message = _record(event.data.get("message"))
-            content = message.get("content") if message else None
-            error_message = (
-                _string_value(message.get("errorMessage")) if message else None
-            )
-            role = _string_value(message.get("role")) if message else None
-            if role == "assistant" and isinstance(content, list):
-                _append_assistant_content(
-                    turn,
-                    content,
-                    pending_tool_results=pending_tool_results,
+            items.append(
+                TimelineUserMessageItemBody(
+                    id=event.id,
+                    message_id=message_id,
+                    content=content if isinstance(content, list) else [],
+                    created_at=created_at,
                 )
-            elif role == "toolResult" and message is not None:
-                result_part = _pi_tool_result_message_part(message)
-                tool_call_id = _string_value(result_part.get("tool_call_id"))
-                if not _attach_tool_result(turn, result_part):
-                    if tool_call_id is None:
-                        turn.assistant_content.append(result_part)
-                    else:
-                        pending_tool_results[tool_call_id] = result_part
-            if error_message:
-                turn.error_message = error_message
-                turn.assistant_status = "failed"
-            elif role == "assistant":
-                turn.assistant_status = "completed"
-            turn.assistant_created_at = event.created_at
+            )
             continue
 
-        if event.type == "pi.agent_end":
-            # ``pi.agent_end`` carries the full final message list. Real Pi runs
-            # also emit incremental ``pi.message_end`` / ``pi.tool_execution_end``
-            # events earlier in the same turn; those are what drive the transcript
-            # and tool-result UI. Treat agent_end as a fallback for minimal/fake
-            # steppable runtimes that only emit the final aggregate event.
-            if not turn.assistant_content and turn.error_message is None:
-                messages = event.data.get("messages")
-                if isinstance(messages, list):
-                    for message in messages:
-                        if not isinstance(message, dict):
-                            continue
-                        role = _string_value(message.get("role"))
-                        content = message.get("content")
-                        if role == "assistant" and isinstance(content, list):
-                            _append_assistant_content(
-                                turn,
-                                content,
-                                pending_tool_results=pending_tool_results,
-                            )
-                        elif role == "toolResult":
-                            result_part = _pi_tool_result_message_part(message)
-                            tool_call_id = _string_value(
-                                result_part.get("tool_call_id")
-                            )
-                            if not _attach_tool_result(turn, result_part):
-                                if tool_call_id is None:
-                                    turn.assistant_content.append(result_part)
-                                else:
-                                    pending_tool_results[tool_call_id] = result_part
-            if turn.error_message is None and turn.assistant_status != "failed":
-                turn.assistant_status = "completed"
-                turn.assistant_created_at = event.created_at
+        if (
+            event.message_id is not None
+            and event.event_type == "message.status_changed"
+        ):
+            status = _string_value(event.data.get("to"))
+            if status is not None:
+                latest_status_by_message[event.message_id] = (status, event)
             continue
 
-        if event.type == "pi.tool_execution_end":
-            result_part = _pi_tool_result_event_part(event)
-            tool_call_id = _string_value(result_part.get("tool_call_id"))
-            if not _attach_tool_result(turn, result_part):
-                if tool_call_id is None:
-                    turn.assistant_content.append(result_part)
-                else:
-                    pending_tool_results[tool_call_id] = result_part
-            turn.assistant_created_at = event.created_at
-            if bool(event.data.get("is_error")):
-                turn.assistant_status = "failed"
+        if (
+            event.message_id is not None
+            and event.event_type == "assistant.message_completed"
+        ):
+            content = event.data.get("content")
+            content_parts = content if isinstance(content, list) else []
+            item = assistant_items_by_message.get(event.message_id)
+            if item is None:
+                item = TimelineAssistantMessageItemBody(
+                    id=event.id,
+                    message_id=event.message_id,
+                    status="completed",
+                    content=content_parts,
+                    created_at=created_at,
+                )
+                assistant_items_by_message[event.message_id] = item
+                items.append(item)
+            else:
+                item.id = event.id
+                item.status = "completed"
+                item.content = content_parts
+                item.error_message = None
             continue
 
-        if event.type == "message.failed":
-            turn.assistant_status = "failed"
-            turn.assistant_created_at = event.created_at
-            error = _record(event.data.get("error"))
-            turn.error_message = (
-                _string_value(error.get("message")) if error else None
-            ) or _string_value(event.data.get("message"))
+        if event.message_id is not None and event.event_type in {
+            "tool.call_requested",
+            "tool.call_started",
+            "tool.call_completed",
+            "tool.call_failed",
+            "tool.result_submitted",
+        }:
+            tool_call_id = _string_value(
+                event.data.get("tool_call_id")
+            ) or _string_value(event.data.get("toolCallId"))
+            if tool_call_id is None:
+                continue
+            item = tool_items_by_id.get(tool_call_id)
+            if item is None:
+                tool_name = (
+                    _string_value(event.data.get("tool_name"))
+                    or _string_value(event.data.get("toolName"))
+                    or "tool"
+                )
+                item = TimelineToolCallItemBody(
+                    id=event.id,
+                    message_id=event.message_id,
+                    tool_call_id=tool_call_id,
+                    tool_name=tool_name,
+                    arguments=event.data.get("arguments", event.data.get("input", {})),
+                    created_at=created_at,
+                )
+                tool_items_by_id[tool_call_id] = item
+                items.append(item)
 
-    return transcript
+            if event.event_type == "tool.call_started":
+                item.status = "running"
+            elif event.event_type in {"tool.call_completed", "tool.result_submitted"}:
+                item.status = "completed"
+                item.completed_at = created_at
+                item.result = event.data.get("result")
+                item.is_error = bool(event.data.get("is_error", False))
+            elif event.event_type == "tool.call_failed":
+                item.status = "failed"
+                item.completed_at = created_at
+                item.result = event.data.get("result", event.data.get("error"))
+                item.is_error = True
 
+    for message_id, (status, status_event) in latest_status_by_message.items():
+        if status in {"queued", "running", "waiting_for_tool", "failed"}:
+            existing_assistant = assistant_items_by_message.get(message_id)
+            if existing_assistant is not None:
+                existing_assistant.status = status  # type: ignore[assignment]
+                existing_assistant.error_message = (
+                    _timeline_error_message(status_event.data)
+                    if status == "failed"
+                    else None
+                )
+                continue
 
-def _turn_for_event(
-    transcript: list[SessionTranscriptTurnBody],
-    turns_by_message_id: dict[str, SessionTranscriptTurnBody],
-    event: SessionEventResponseBody,
-) -> SessionTranscriptTurnBody:
-    # Match by message_id so a queued follow-up user.message can't capture
-    # the previous turn's tail events. Synthesize a turn only if we see
-    # assistant events for a message_id with no preceding user.message.
-    message_id = event.message_id
-    if message_id is not None:
-        existing = turns_by_message_id.get(message_id)
-        if existing is not None:
-            return existing
-    created = SessionTranscriptTurnBody(
-        id=event.id,
-        message_id=message_id or event.id,
-        user_created_at=event.created_at,
-        user_content=[],
-    )
-    transcript.append(created)
-    if message_id is not None:
-        turns_by_message_id[message_id] = created
-    return created
+            anchor = next(
+                (
+                    item
+                    for item in items
+                    if isinstance(item, TimelineUserMessageItemBody)
+                    and item.message_id == message_id
+                ),
+                None,
+            )
+            created_at = (
+                anchor.created_at if anchor is not None else status_event.created_at
+            )
+            created_at = _normalize_utc(created_at)
+            assert created_at is not None
+            placeholder = TimelineAssistantMessageItemBody(
+                id=f"{message_id}:assistant-status",
+                message_id=message_id,
+                status=status,  # type: ignore[arg-type]
+                content=[],
+                created_at=created_at,
+                error_message=_timeline_error_message(status_event.data),
+            )
+            assistant_items_by_message[message_id] = placeholder
+            if anchor is None:
+                items.append(placeholder)
+            else:
+                items.insert(items.index(anchor) + 1, placeholder)
 
-
-def _append_assistant_content(
-    turn: SessionTranscriptTurnBody,
-    content: list[Any],
-    *,
-    pending_tool_results: dict[str, dict[str, Any]],
-) -> None:
-    for part in content:
-        record = _record(part)
-        if record is not None and record.get("type") in {"toolCall", "tool_call"}:
-            tool_call_id = _tool_call_part_id(record)
-            if tool_call_id is not None:
-                pending = pending_tool_results.pop(tool_call_id, None)
-                if pending is not None:
-                    _merge_tool_result_into_call(record, pending)
-        turn.assistant_content.append(part)
-
-
-def _attach_tool_result(
-    turn: SessionTranscriptTurnBody,
-    result_part: dict[str, Any],
-) -> bool:
-    tool_call_id = _string_value(result_part.get("tool_call_id"))
-    if tool_call_id is None:
-        return False
-    for part in reversed(turn.assistant_content):
-        record = _record(part)
-        if record is None or record.get("type") not in {"toolCall", "tool_call"}:
-            continue
-        if _tool_call_part_id(record) != tool_call_id:
-            continue
-        _merge_tool_result_into_call(record, result_part)
-        return True
-    return False
-
-
-def _merge_tool_result_into_call(
-    tool_call: dict[str, Any],
-    result_part: dict[str, Any],
-) -> None:
-    tool_call["result"] = result_part.get("content", [])
-    tool_call["result_details"] = result_part.get("details")
-    tool_call["is_error"] = result_part.get("is_error", False)
-    tool_call["status"] = "failed" if result_part.get("is_error") else "completed"
-
-
-def _tool_call_part_id(part: dict[str, Any]) -> str | None:
-    return _string_value(part.get("id")) or _string_value(part.get("tool_call_id"))
-
-
-def _pi_tool_result_event_part(event: SessionEventResponseBody) -> dict[str, Any]:
-    result = event.data.get("result")
-    result_record = _record(result)
-    return _build_tool_result_part(
-        tool_name=_string_value(event.data.get("toolName")) or "tool",
-        tool_call_id=_string_value(event.data.get("toolCallId")),
-        result=result,
-        is_error=bool(event.data.get("isError")),
-        details=result_record.get("details") if result_record else None,
-    )
+    return SessionTimelineBody(items=items)
 
 
-def _pi_tool_result_message_part(message: dict[str, Any]) -> dict[str, Any]:
-    return _build_tool_result_part(
-        tool_name=_string_value(message.get("toolName")) or "tool",
-        tool_call_id=_string_value(message.get("toolCallId")),
-        result=message,
-        is_error=bool(message.get("isError")),
-        details=message.get("details"),
-    )
-
-
-def _build_tool_result_part(
-    *,
-    tool_name: str,
-    tool_call_id: str | None,
-    result: Any,
-    is_error: bool,
-    details: Any,
-) -> dict[str, Any]:
-    result_record = _record(result)
-    return {
-        "type": "toolResult",
-        "tool_name": tool_name,
-        "tool_call_id": tool_call_id,
-        "content": (
-            result_record.get("content")
-            if result_record and isinstance(result_record.get("content"), list)
-            else [result]
-            if result is not None
-            else []
-        ),
-        "is_error": is_error,
-        "details": details,
-    }
-
-
-def _record(value: Any) -> dict[str, Any] | None:
-    return value if isinstance(value, dict) else None
+def _timeline_error_message(data: dict[str, Any]) -> str | None:
+    error = data.get("error")
+    if isinstance(error, str):
+        return error
+    if isinstance(error, dict):
+        message = error.get("message")
+        if isinstance(message, str):
+            return message
+    return None
 
 
 def _string_value(value: Any) -> str | None:

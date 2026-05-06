@@ -582,7 +582,7 @@ class SessionWorkflow:
                         )
                         try:
                             # Simple v1: delivery retries are not cancelled if a
-                            # matching tool.result signal arrives while this activity
+                            # matching tool.result_submitted signal arrives while this activity
                             # is retrying. The webhook payload is idempotent, so late
                             # duplicate deliveries are safe. If this becomes noisy,
                             # race delivery against the signal in a cancellation scope.
@@ -620,11 +620,13 @@ class SessionWorkflow:
                         except TimeoutError:
                             timeout_message = f"External tool {tool_name} timed out."
                             timeout_event = SessionTurnEvent(
-                                event_type="tool.call_timed_out",
+                                event_type="tool.call_failed",
                                 data={
                                     "tool_call_id": tool_call_id,
                                     "tool_name": tool_name,
                                     "error": timeout_message,
+                                    "is_error": True,
+                                    "reason": "timeout",
                                 },
                             )
                             all_events.append(timeout_event)

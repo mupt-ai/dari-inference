@@ -263,15 +263,8 @@ async def _process_in_memory_pi_message(
         output={"parts": [{"type": "text", "text": response_text}]},
         events=(
             MessageEventSpec(
-                event_type="message.log.delta",
-                data={
-                    "stream": "stdout",
-                    "chunk": "Pi test runtime processed the text input.\n",
-                },
-            ),
-            MessageEventSpec(
-                event_type="message.output.delta",
-                data={"type": "text_delta", "text": response_text},
+                event_type="assistant.message_completed",
+                data={"content": [{"type": "text", "text": response_text}]},
             ),
         ),
     )

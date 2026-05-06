@@ -213,7 +213,7 @@ Unreferenced directories under `tools/` are ignored. This means a tool is only e
 
 | Mode | Where it runs | Available to |
 | --- | --- | --- |
-| `external` | Executed by the API caller. Dari emits a `tool.call_requested` event and waits for a `tool.result` event. | Custom tools only. |
+| `external` | Executed by the API caller. Dari emits a `tool.call_requested` event and waits for a `tool.result_submitted` event. | Custom tools only. |
 | `main` | Executed in the session sandbox. | Built-ins and custom tools. |
 
 Built-ins are always `main`. Custom tools must be listed with either `kind: external` or `kind: main`.
@@ -236,7 +236,7 @@ output_schema: output.schema.json
 | `input_schema` | yes | Path (inside the tool directory) to a JSON Schema file. Must parse as a JSON object. Dari validates external tool arguments against this schema before emitting `tool.call_requested`. |
 | `output_schema` | no | Same rules as `input_schema`. When present on an external tool, Dari validates submitted successful results against it. |
 | `retries` | no | Deprecated here; prefer the root `custom_tools:` entry. Temporarily accepted for `main` tools. |
-| `timeout_seconds` | no | Deprecated here; prefer the root `custom_tools:` entry. Temporarily accepted for all custom tools. |
+| `timeout_seconds` | no | Deprecated here; prefer the root `custom_tools:` entry. For external tools, this controls how long Dari waits for `tool.result_submitted` before returning a timeout error to the model. |
 
 Managed TypeScript tools require `node` and `npm`. If you omit `sandbox.dockerfile`, Dari chooses a managed Node runtime and installs its TypeScript runner during publish. If you supply a custom `Dockerfile`, make sure it provides `node` and `npm`. External tools are schema-only and do not include a handler.
 

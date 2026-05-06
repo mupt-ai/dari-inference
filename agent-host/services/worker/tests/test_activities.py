@@ -882,7 +882,12 @@ async def test_persist_pi_progress_activity_updates_runtime_state(
         seeded["session_id"],
         "msg_1",
         snapshot_ref,
-        (SessionTurnEvent(event_type="message.output.delta", data={"text": "hi"}),),
+        (
+            SessionTurnEvent(
+                event_type="assistant.message_completed",
+                data={"content": [{"type": "text", "text": "hi"}]},
+            ),
+        ),
     )
 
     async with session_factory() as session:
@@ -897,7 +902,7 @@ async def test_persist_pi_progress_activity_updates_runtime_state(
     assert runtime_state.snapshot_bucket == snapshot_ref.bucket
     assert runtime_state.snapshot_object_key == snapshot_ref.object_key
     assert [(event.event_type, event.data) for event in events] == [
-        ("message.output.delta", {"text": "hi"})
+        ("assistant.message_completed", {"content": [{"type": "text", "text": "hi"}]})
     ]
 
 
@@ -911,7 +916,10 @@ async def test_persist_pi_progress_activity_is_idempotent_for_same_snapshot(
         bucket="workflow-snapshots",
         object_key="sessions/sess_123/snapshots/1.json",
     )
-    event = SessionTurnEvent(event_type="message.output.delta", data={"text": "hi"})
+    event = SessionTurnEvent(
+        event_type="assistant.message_completed",
+        data={"content": [{"type": "text", "text": "hi"}]},
+    )
 
     await activities.persist_pi_progress(
         seeded["session_id"],
@@ -934,7 +942,7 @@ async def test_persist_pi_progress_activity_is_idempotent_for_same_snapshot(
         ).all()
 
     assert [(event.event_type, event.data) for event in events] == [
-        ("message.output.delta", {"text": "hi"})
+        ("assistant.message_completed", {"content": [{"type": "text", "text": "hi"}]})
     ]
 
 
@@ -1228,8 +1236,8 @@ async def test_complete_processed_message_persists_terminal_state_and_session_id
             output={"parts": [{"type": "text", "text": "reply"}]},
             events=(
                 SessionTurnEvent(
-                    event_type="message.output.delta",
-                    data={"type": "text_delta", "text": "reply"},
+                    event_type="assistant.message_completed",
+                    data={"content": [{"type": "text", "text": "reply"}]},
                 ),
             ),
         ),

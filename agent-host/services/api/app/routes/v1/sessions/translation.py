@@ -14,8 +14,11 @@ def build_session_event_response(event: SessionEventRecord) -> SessionEventRespo
     return SessionEventResponseBody(
         id=event.event_id,
         session_id=event.session_id,
+        sequence_number=event.sequence_number,
         message_id=event.message_id,
         type=event.event_type,
+        source=event.source,
+        actor={"type": event.actor_type, "id": event.actor_id},
         data=event.data,
         created_at=event.created_at,
     )

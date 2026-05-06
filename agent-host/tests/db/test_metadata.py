@@ -9,7 +9,6 @@ def test_metadata_export_matches_declarative_base() -> None:
         "cost_events",
         "files",
         "messages",
-        "message_events",
         "organization_api_keys",
         "organization_credentials",
         "organization_credit_grants",

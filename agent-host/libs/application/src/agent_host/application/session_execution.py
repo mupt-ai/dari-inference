@@ -283,10 +283,11 @@ class SessionExecutionService:
                         for event in events
                     ),
                     MessageEventSpec(
-                        event_type="message.status",
+                        event_type="message.status_changed",
                         data={
-                            "id": message_id,
-                            "status": MessageStatus.WAITING_FOR_TOOL.value,
+                            "message_id": message_id,
+                            "from": MessageStatus.RUNNING.value,
+                            "to": MessageStatus.WAITING_FOR_TOOL.value,
                             "attempt": message.attempt,
                         },
                     ),

@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
-
-from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from starlette.responses import StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
     MessageNotFoundError,
@@ -15,17 +12,10 @@ from agent_host.application import (
     SessionNotFoundError,
 )
 from agent_host.contracts import MessageResponseBody, MessagesResponseBody
-from agent_host.domain import MessageStatus
 from app.dependencies import (
     get_db_session,
-    get_db_session_factory,
     get_message_service,
     get_principal_id,
-)
-from app.routes.v1._sse import (
-    STREAM_POLL_INTERVAL_SECONDS,
-    _format_sse_event,
-    _parse_last_event_id,
 )
 from app.routes.v1.messages.translation import build_message_response
 
@@ -84,68 +74,3 @@ async def get_message(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     return build_message_response(record)
-
-
-@router.get("/messages/{message_id}/stream")
-async def stream_message_events(
-    message_id: str,
-    request: Request,
-    principal_id: str = Depends(get_principal_id),
-    session_factory: async_sessionmaker[AsyncSession] = Depends(get_db_session_factory),
-    message_service: MessageService = Depends(get_message_service),
-) -> StreamingResponse:
-    """Stream persisted message events over Server-Sent Events."""
-    try:
-        async with session_factory() as session:
-            await message_service.get_message(
-                session,
-                message_id=message_id,
-                principal_id=principal_id,
-            )
-    except SessionNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except SessionAccessError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except MessageNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-    starting_sequence = _parse_last_event_id(request.headers.get("Last-Event-ID"))
-
-    async def event_stream():
-        next_sequence = starting_sequence
-        while True:
-            if await request.is_disconnected():
-                break
-
-            async with session_factory() as session:
-                snapshot = await message_service.get_message_event_snapshot(
-                    session,
-                    message_id=message_id,
-                    principal_id=principal_id,
-                    after_sequence=next_sequence,
-                )
-
-            saw_terminal = False
-            for event in snapshot.events:
-                next_sequence = event.sequence_number
-                yield _format_sse_event(
-                    event_id=event.event_id,
-                    event_type=event.event_type,
-                    data=event.data,
-                )
-                if event.event_type in {"message.completed", "message.failed"}:
-                    saw_terminal = True
-
-            if saw_terminal:
-                break
-
-            if snapshot.status in {MessageStatus.COMPLETED, MessageStatus.FAILED}:
-                break
-
-            await asyncio.sleep(STREAM_POLL_INTERVAL_SECONDS)
-
-    return StreamingResponse(
-        event_stream(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache"},
-    )

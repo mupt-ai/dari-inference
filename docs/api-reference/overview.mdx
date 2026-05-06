@@ -42,9 +42,9 @@ See [Authentication](/authentication) for how to create one.
 
 ## Sending work
 
-- `POST /v1/sessions/{session_id}/events` accepts one or more `user.message` events and returns `202 Accepted` with a derived `message_id`. The same endpoint accepts `tool.result` to answer a pending external custom tool call.
+- `POST /v1/sessions/{session_id}/events` accepts one `user.message` event and returns `202 Accepted` with the recorded ledger event and derived `message_id`. The same endpoint accepts `tool.result_submitted` to answer a pending external custom tool call.
 
 ## Observing execution
 
 - Poll `GET /v1/sessions/{session_id}` or `GET /v1/messages/{message_id}` for state.
-- Stream `GET /v1/sessions/{session_id}/stream` or `GET /v1/messages/{message_id}/stream` over SSE for live events.
+- Stream `GET /v1/sessions/{session_id}/stream` over SSE for live session ledger events.
