@@ -194,6 +194,14 @@ class SessionTimelineBody(BaseModel):
     items: list[SessionTimelineItemBody]
 
 
+class SessionTranscriptResponseBody(BaseModel):
+    """Renderable transcript for one session."""
+
+    agent: AgentResponseBody
+    session: SessionResponseBody
+    timeline: SessionTimelineBody
+
+
 class AgentSessionDetailResponseBody(BaseModel):
     """Full conversation detail for one agent session."""
 
