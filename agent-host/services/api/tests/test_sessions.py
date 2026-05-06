@@ -473,7 +473,7 @@ def test_runtime_environment_excludes_session_llm_secret_by_default() -> None:
     assert llm_api_key == "runtime-llm-key"
 
 
-def test_runtime_environment_exports_llm_secret_when_sandbox_declares_it() -> None:
+def test_runtime_environment_never_exports_declared_llm_secret() -> None:
     archive_bytes = build_archive_bytes(
         sandbox=_MANIFEST_SANDBOX,
         secrets=["OPENROUTER_API_KEY"],
@@ -520,11 +520,70 @@ def test_runtime_environment_exports_llm_secret_when_sandbox_declares_it() -> No
             credential_cipher=cipher,
         )
 
+        session_id = session_created.json()["id"]
         environment = asyncio.run(
-            runtime_resolver.build_sandbox_environment(session_created.json()["id"])
+            runtime_resolver.build_sandbox_environment(session_id)
+        )
+        llm_api_key = asyncio.run(runtime_resolver.resolve_llm_api_key(session_id))
+
+    assert "OPENROUTER_API_KEY" not in environment
+    assert llm_api_key == "runtime-llm-key"
+
+
+def test_runtime_environment_excludes_org_llm_secret_when_sandbox_declares_it() -> None:
+    archive_bytes = build_archive_bytes(
+        sandbox=_MANIFEST_SANDBOX,
+        secrets=["OPENROUTER_API_KEY"],
+        llm={
+            "model": "openai/gpt-5.5",
+            "api_key_secret": "OPENROUTER_API_KEY",
+        },
+    )
+
+    with build_test_client() as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        ensure_test_organization_credential(
+            client.app,
+            name="OPENROUTER_API_KEY",
+            value="org-llm-key",
+        )
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        session_created = client.post(
+            f"/v1/agents/{created.json()['id']}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+        assert session_created.status_code == 201
+        cipher = InsecureTestCredentialCipher()
+        credential_resolver = OrganizationCredentialResolver(
+            client.app.state.db_session_factory,
+            cipher=cipher,
+        )
+        runtime_resolver = SessionRuntimeEnvironmentResolver(
+            client.app.state.db_session_factory,
+            credential_resolver=credential_resolver,
+            credential_cipher=cipher,
         )
 
-    assert environment["OPENROUTER_API_KEY"] == "runtime-llm-key"
+        session_id = session_created.json()["id"]
+        environment = asyncio.run(
+            runtime_resolver.build_sandbox_environment(session_id)
+        )
+        llm_api_key = asyncio.run(runtime_resolver.resolve_llm_api_key(session_id))
+
+    assert "OPENROUTER_API_KEY" not in environment
+    assert llm_api_key == "org-llm-key"
 
 
 def test_runtime_environment_uses_runtime_llm_api_key_override() -> None:

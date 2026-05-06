@@ -113,19 +113,25 @@ class SessionRuntimeEnvironmentResolver:
     async def build_sandbox_environment(self, session_id: str) -> dict[str, str]:
         """Resolve sandbox env plus decrypted sandbox secrets for one session.
 
-        Session runtime secrets are included except for the LLM provider key
-        (``manifest.llm.api_key_secret``), which belongs to the provider-call
-        path unless the manifest also lists it in ``sandbox.secrets``.
+        Session runtime secrets are included except for LLM provider keys,
+        which belong only to the provider-call path.
         """
         organization_id, manifest, runtime_secrets = await self._load_session_context(
             session_id
         )
         env_values = {} if manifest.sandbox is None else dict(manifest.sandbox.env)
         sandbox_secrets = () if manifest.sandbox is None else manifest.sandbox.secrets
+        llm_api_key_secret = (
+            None if manifest.llm is None else manifest.llm.api_key_secret
+        )
         sandbox_env_secrets = tuple(
             name
             for name in sandbox_secrets
-            if name != SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME
+            if name
+            not in {
+                SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME,
+                llm_api_key_secret,
+            }
         )
         unresolved_sandbox_secrets = [
             name for name in sandbox_env_secrets if name not in runtime_secrets
@@ -150,13 +156,7 @@ class SessionRuntimeEnvironmentResolver:
             )
 
         sandbox_runtime_secrets = dict(runtime_secrets)
-        llm_api_key_secret = (
-            None if manifest.llm is None else manifest.llm.api_key_secret
-        )
-        if (
-            llm_api_key_secret is not None
-            and llm_api_key_secret not in sandbox_env_secrets
-        ):
+        if llm_api_key_secret is not None:
             sandbox_runtime_secrets.pop(llm_api_key_secret, None)
         sandbox_runtime_secrets.pop(SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME, None)
 
