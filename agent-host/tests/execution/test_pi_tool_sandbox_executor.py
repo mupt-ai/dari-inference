@@ -438,6 +438,52 @@ async def test_pi_tool_sandbox_executor_edits_and_runs_bash() -> None:
 
 
 @pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_truncates_large_bash_output() -> None:
+    provider = LocalRuntimeSandboxProvider()
+    sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+    prepared = _build_prepared()
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    output_chars = tool_sandbox_executor_module._MAX_TOOL_TEXT_CHARS + 100
+    command = f"python3 -c 'print(\"x\" * {output_chars})'"
+
+    try:
+        bash_result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_bash_large",
+                tool_name="bash",
+                raw_arguments={"command": command},
+                args={"command": command},
+            ),
+        )
+    finally:
+        await sandbox.close()
+
+    assert bash_result.is_error is False
+    assert isinstance(bash_result.result, dict)
+    text = bash_result.result["content"][0]["text"]
+    details = bash_result.result["details"]
+    assert len(text) < tool_sandbox_executor_module._MAX_TOOL_TEXT_CHARS + 200
+    assert text.startswith("x" * tool_sandbox_executor_module._MAX_TOOL_TEXT_CHARS)
+    assert "Output truncated by Dari" in text
+    assert details["stdoutTruncated"] is True
+    assert details["stdoutBytes"] > output_chars
+    assert (
+        len(details["stdout"]) < tool_sandbox_executor_module._MAX_TOOL_TEXT_CHARS + 200
+    )
+
+
+@pytest.mark.asyncio
 async def test_pi_tool_sandbox_executor_accepts_pi_edit_shape() -> None:
     provider = LocalRuntimeSandboxProvider()
     sandbox = await provider.create_sandbox(
