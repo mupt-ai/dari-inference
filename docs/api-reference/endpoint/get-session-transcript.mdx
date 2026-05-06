@@ -1,0 +1,169 @@
+---
+title: "Get Session Transcript"
+api: "GET https://api.dari.dev/v1/sessions/{session_id}/transcript"
+description: "Get a renderable transcript for a session"
+---
+
+Returns a snapshot of a session as a renderable timeline. Use this endpoint when you want to show the full conversation without reconstructing user messages, assistant messages, and tool calls from the raw event ledger.
+
+<RequestExample>
+```bash cURL
+curl https://api.dari.dev/v1/sessions/sess_123/transcript \
+  -H "Authorization: Bearer $DARI_API_KEY"
+```
+</RequestExample>
+
+For live updates, stream `GET /v1/sessions/{session_id}/stream` and refetch the transcript after new events arrive.
+
+## Path Parameters
+
+<ParamField path="session_id" type="string" required>
+  Session ID.
+</ParamField>
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token using your Dari API key.
+</ParamField>
+
+## Response Fields
+
+<ResponseField name="agent" type="object">
+  The agent that owns the session.
+</ResponseField>
+
+<ResponseField name="session" type="object">
+  The current session record, including lifecycle status and most recent message references.
+</ResponseField>
+
+<ResponseField name="timeline.items" type="array">
+  Renderable transcript items in display order. Each item has a `type` field that determines its shape.
+</ResponseField>
+
+<ResponseField name="timeline.items[].type" type="string">
+  One of `user_message`, `assistant_message`, or `tool_call`.
+</ResponseField>
+
+<ResponseField name="timeline.items[].message_id" type="string">
+  Message ID for the user turn this timeline item belongs to.
+</ResponseField>
+
+<ResponseField name="timeline.items[].created_at" type="string">
+  ISO 8601 timestamp for when this timeline item was created.
+</ResponseField>
+
+### User message items
+
+<ResponseField name="timeline.items[].content" type="array">
+  For `user_message` items, this is the ordered user-supplied content, such as text, file, or image blocks.
+</ResponseField>
+
+### Assistant message items
+
+<ResponseField name="timeline.items[].status" type="string">
+  For `assistant_message` items, the current message status: `queued`, `running`, `waiting_for_tool`, `completed`, or `failed`.
+</ResponseField>
+
+<ResponseField name="timeline.items[].content" type="array">
+  For `assistant_message` items, this is the assistant response content available so far. It is empty while the message is still queued or running.
+</ResponseField>
+
+<ResponseField name="timeline.items[].error_message" type="string">
+  For failed assistant messages, the error message if one is available.
+</ResponseField>
+
+### Tool call items
+
+<ResponseField name="timeline.items[].tool_call_id" type="string">
+  For `tool_call` items, the tool call ID.
+</ResponseField>
+
+<ResponseField name="timeline.items[].tool_name" type="string">
+  For `tool_call` items, the tool name.
+</ResponseField>
+
+<ResponseField name="timeline.items[].arguments" type="object">
+  For `tool_call` items, the arguments sent to the tool.
+</ResponseField>
+
+<ResponseField name="timeline.items[].status" type="string">
+  For `tool_call` items, the current tool status: `requested`, `running`, `completed`, or `failed`.
+</ResponseField>
+
+<ResponseField name="timeline.items[].result" type="object">
+  For completed or failed `tool_call` items, the tool result or error payload when available.
+</ResponseField>
+
+<ResponseField name="timeline.items[].is_error" type="boolean">
+  For `tool_call` items, whether the result represents an error.
+</ResponseField>
+
+<ResponseField name="timeline.items[].completed_at" type="string">
+  For completed or failed `tool_call` items, the ISO 8601 completion timestamp when available.
+</ResponseField>
+
+<ResponseExample>
+```json 200 OK
+{
+  "agent": {
+    "id": "agt_123",
+    "name": "support-agent",
+    "active_version_id": "ver_123",
+    "created_at": "2026-03-31T18:30:00Z",
+    "deleted_at": null
+  },
+  "session": {
+    "id": "sess_123",
+    "agent_id": "agt_123",
+    "version_id": "ver_123",
+    "storage_binding_id": null,
+    "status": "idle",
+    "last_message_id": "msg_123",
+    "last_message_status": "completed",
+    "created_at": "2026-03-31T18:39:00Z"
+  },
+  "timeline": {
+    "items": [
+      {
+        "type": "user_message",
+        "id": "sess_123:evt_1",
+        "message_id": "msg_123",
+        "content": [
+          { "type": "text", "text": "Summarize this ticket and draft a reply." }
+        ],
+        "created_at": "2026-03-31T18:40:00Z"
+      },
+      {
+        "type": "tool_call",
+        "id": "sess_123:evt_4",
+        "message_id": "msg_123",
+        "tool_call_id": "call_abc",
+        "tool_name": "lookup_ticket",
+        "arguments": { "ticket_id": "T-1042" },
+        "status": "completed",
+        "result": { "priority": "high", "customer_tier": "enterprise" },
+        "is_error": false,
+        "created_at": "2026-03-31T18:40:04Z",
+        "completed_at": "2026-03-31T18:40:06Z"
+      },
+      {
+        "type": "assistant_message",
+        "id": "sess_123:evt_7",
+        "message_id": "msg_123",
+        "status": "completed",
+        "content": [
+          { "type": "text", "text": "This is a high-priority enterprise ticket. Here is a draft reply..." }
+        ],
+        "created_at": "2026-03-31T18:40:09Z",
+        "error_message": null
+      }
+    ]
+  }
+}
+```
+</ResponseExample>
+
+## Errors
+
+A missing or invalid API key returns `401`. If the session does not exist, the API returns `404`. If the API key belongs to a different organization than the session, the API returns `403`.
