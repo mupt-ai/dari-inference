@@ -37,6 +37,10 @@ from agent_host.contracts.payload_helpers import (
 )
 from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import extract_source_snapshot_archive
+from agent_host.execution.runtime.managed import (
+    DEFAULT_MANAGED_BUILTIN_TOOLS,
+    SUPPORTED_MANAGED_BUILTIN_TOOLS,
+)
 
 from .errors import ManifestValidationError
 
@@ -47,7 +51,8 @@ TOP_LEVEL_FIELDS = {
     "instructions",
     "sandbox",
     "llm",
-    "tools",
+    "built_in_tools",
+    "custom_tools",
     "skills",
     "extensions",
 }
@@ -191,7 +196,7 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
     _report_unknown_keys(data, TOP_LEVEL_FIELDS | {"entrypoint"}, issues, prefix="")
     if entrypoint_present:
         issues.append(
-            "entrypoint: agent-level entrypoints are no longer supported; remove the root entrypoint and define per-tool handlers in dari.yml tools entries"
+            "entrypoint: agent-level entrypoints are no longer supported; remove the root entrypoint and define per-tool handlers in custom_tools entries"
         )
 
     name = require_non_empty_string_field(data, "name", issues)
@@ -199,7 +204,12 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
     instructions = _parse_instructions(data.get("instructions"), repo_root, issues)
     sandbox = _parse_sandbox(data.get("sandbox"), repo_root, issues)
     llm = _parse_llm(data.get("llm"), issues)
-    root_tools = _parse_root_tools(data.get("tools"), issues)
+    root_built_in_tools = _parse_root_built_in_tools(
+        data.get("built_in_tools"),
+        declared="built_in_tools" in data,
+        issues=issues,
+    )
+    root_tools = _parse_root_tools(data.get("custom_tools"), issues)
     root_skills = _parse_root_skills(data.get("skills"), issues)
     root_extensions = _parse_root_extensions(data.get("extensions"), issues)
     discovered = _discover_tools(
@@ -210,6 +220,7 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
         },
     )
     built_in_tools, custom_tools = _build_effective_tools(
+        root_built_in_tools=root_built_in_tools,
         root_tools=root_tools,
         discovered_tools=discovered,
         issues=issues,
@@ -584,16 +595,49 @@ def _load_agents_md(*, repo_root: Path, issues: list[str]) -> str | None:
         return None
 
 
+def _parse_root_built_in_tools(
+    value: Any,
+    *,
+    declared: bool,
+    issues: list[str],
+) -> tuple[BuiltInTool, ...]:
+    if not declared:
+        return tuple(
+            BuiltInTool(name=name, execution_mode="main")
+            for name in DEFAULT_MANAGED_BUILTIN_TOOLS
+        )
+    if not isinstance(value, list):
+        issues.append("built_in_tools: expected a list")
+        return ()
+
+    parsed: list[BuiltInTool] = []
+    seen: set[str] = set()
+    for index, item in enumerate(value):
+        label = f"built_in_tools[{index}]"
+        name = coerce_non_empty_string(item, label, issues)
+        if not name:
+            continue
+        if name not in SUPPORTED_MANAGED_BUILTIN_TOOLS:
+            supported = ", ".join(sorted(SUPPORTED_MANAGED_BUILTIN_TOOLS))
+            issues.append(f"{label}: expected one of {supported}")
+            continue
+        if name in seen:
+            continue
+        seen.add(name)
+        parsed.append(BuiltInTool(name=name, execution_mode="main"))
+    return tuple(parsed)
+
+
 def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, ...]:
     if value is None:
         return ()
     if not isinstance(value, list):
-        issues.append("tools: expected a list")
+        issues.append("custom_tools: expected a list")
         return ()
 
     parsed: list[RootToolOverride] = []
     for index, item in enumerate(value):
-        label = f"tools[{index}]"
+        label = f"custom_tools[{index}]"
         if not isinstance(item, Mapping):
             issues.append(f"{label}: expected an object")
             continue
@@ -601,7 +645,11 @@ def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, 
         name = coerce_non_empty_string(item.get("name"), f"{label}.name", issues)
         raw_path = item.get("path")
         normalized_path: str | None = None
-        if raw_path is not None:
+        if raw_path is None:
+            issues.append(
+                f"{label}.path: expected a path under tools/; declare built-ins in built_in_tools"
+            )
+        else:
             normalized_path = _normalize_relative_path(
                 raw_path,
                 label=f"{label}.path",
@@ -611,12 +659,9 @@ def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, 
                 PurePosixPath("tools")
             ):
                 issues.append(f"{label}.path: expected a path under tools/")
-        if item.get("kind") is None and normalized_path is None:
-            kind: str | None = "main"
-        else:
-            kind = coerce_non_empty_string(item.get("kind"), f"{label}.kind", issues)
-            if kind and kind not in ROOT_TOOL_KINDS:
-                issues.append(f"{label}.kind: expected one of 'main', 'external'")
+        kind = coerce_non_empty_string(item.get("kind"), f"{label}.kind", issues)
+        if kind and kind not in ROOT_TOOL_KINDS:
+            issues.append(f"{label}.kind: expected one of 'main', 'external'")
         runtime = coerce_optional_non_empty_string(
             item.get("runtime"), f"{label}.runtime", issues
         )
@@ -631,17 +676,6 @@ def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, 
         timeout_seconds = optional_positive_int_field(
             f"{label}.timeout_seconds", item.get("timeout_seconds"), issues
         )
-        if normalized_path is None:
-            if runtime is not None:
-                issues.append(f"{label}.runtime: built-in tools must not set runtime")
-            if handler is not None:
-                issues.append(f"{label}.handler: built-in tools must not set handler")
-            if retries is not None:
-                issues.append(f"{label}.retries: built-in tools must not set retries")
-            if timeout_seconds is not None:
-                issues.append(
-                    f"{label}.timeout_seconds: built-in tools must not set timeout_seconds"
-                )
         if kind == "external":
             if runtime is not None:
                 issues.append(f"{label}.runtime: external tools must not set runtime")
@@ -761,7 +795,7 @@ def _discover_tools(
         return {}
     tools_root = repo_root / "tools"
     if not tools_root.is_dir():
-        issues.append("tools: expected tools/ to be a directory")
+        issues.append("custom_tools: expected tools/ to be a directory")
         return {}
 
     discovered: dict[str, DiscoveredTool] = {}
@@ -808,6 +842,10 @@ def _load_tool_dir(
         f"{relative_dir}.tool.name",
         issues,
     )
+    if source_name in SUPPORTED_MANAGED_BUILTIN_TOOLS:
+        issues.append(
+            f"{relative_dir}.tool.name: built-in tool name {source_name!r} is reserved"
+        )
     description = coerce_non_empty_string(
         tool_data.get("description"),
         f"{relative_dir}.tool.description",
@@ -971,21 +1009,21 @@ def _load_tool_dir(
 
 def _build_effective_tools(
     *,
+    root_built_in_tools: tuple[BuiltInTool, ...],
     root_tools: tuple[RootToolOverride, ...],
     discovered_tools: Mapping[str, DiscoveredTool],
     issues: list[str],
 ) -> tuple[list[BuiltInTool], list[CustomTool]]:
-    built_in_tools: list[BuiltInTool] = []
+    built_in_tools: list[BuiltInTool] = list(root_built_in_tools)
     overrides_by_path: dict[str, RootToolOverride] = {}
 
     for index, entry in enumerate(root_tools):
-        label = f"tools[{index}]"
+        label = f"custom_tools[{index}]"
         if entry.path is None:
-            if entry.kind != "main":
-                issues.append(f"{label}.kind: built-in tools only support 'main'")
-                continue
-            built_in_tools.append(
-                BuiltInTool(name=entry.name, execution_mode=entry.kind)
+            continue
+        if entry.name in SUPPORTED_MANAGED_BUILTIN_TOOLS:
+            issues.append(
+                f"{label}.name: built-in tool name {entry.name!r} is reserved; declare it in built_in_tools"
             )
             continue
         if entry.path not in discovered_tools:

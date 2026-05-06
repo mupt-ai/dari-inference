@@ -31,6 +31,22 @@ def test_settings_default_temporal_task_queue_is_generic() -> None:
     assert settings.temporal_task_queue == "dari-sessions"
 
 
+def test_settings_expose_production_policy_environment() -> None:
+    base = {
+        "credentials_cipher_backend": "insecure",
+        "temporal_address": "localhost:7233",
+        "temporal_namespace": "default",
+        "source_snapshot_store_backend": "memory",
+    }
+
+    assert Settings(**base, dari_env="local").is_prod is False
+    assert Settings(**base, dari_env="dev").is_prod is False
+    assert Settings(**base, dari_env="prod").is_prod is True
+
+    with pytest.raises(ValidationError):
+        Settings(**base, dari_env="production")
+
+
 def test_settings_honor_idle_timeout_override() -> None:
     settings = Settings(
         credentials_cipher_backend="insecure",

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from agent_host.application import SessionExecutionService
+from agent_host.application import AgentWebhookService, SessionExecutionService
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     MessageResponse,
@@ -38,6 +38,7 @@ from agent_host.observability import capture as capture_event
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+    DELIVER_TOOL_CALL_WEBHOOK_ACTIVITY_NAME,
     PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
     PERSIST_PI_EVENTS_ACTIVITY_NAME,
     PERSIST_PI_PROGRESS_ACTIVITY_NAME,
@@ -45,6 +46,7 @@ from app.activity_names import (
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
     RECORD_PROVIDER_COST_ACTIVITY_NAME,
+    RECORD_WEBHOOK_DELIVERY_FAILED_ACTIVITY_NAME,
     RUN_PROVIDER_CALL_ACTIVITY_NAME,
     RUN_TOOL_CALL_ACTIVITY_NAME,
     SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
@@ -64,6 +66,7 @@ class SessionWorkflowActivities:
         *,
         session_factory: async_sessionmaker[AsyncSession],
         execution_service: SessionExecutionService,
+        agent_webhook_service: AgentWebhookService,
         cost_tracker: CostTracker,
         pi_tool_sandbox_executor: PiToolSandboxExecutor,
         session_sandbox_manager: SessionSandboxManager,
@@ -72,6 +75,7 @@ class SessionWorkflowActivities:
     ) -> None:
         self._session_factory = session_factory
         self._execution_service = execution_service
+        self._agent_webhook_service = agent_webhook_service
         self._cost_tracker = cost_tracker
         self._pi_tool_sandbox_executor = pi_tool_sandbox_executor
         self._pi_steppable_rpc_executor = pi_steppable_rpc_executor
@@ -209,6 +213,40 @@ class SessionWorkflowActivities:
             message_id=message_id,
             events=events,
         )
+
+    @activity.defn(name=DELIVER_TOOL_CALL_WEBHOOK_ACTIVITY_NAME)
+    async def deliver_tool_call_webhook(
+        self,
+        session_id: str,
+        message_id: str,
+        tool_call_id: str,
+    ) -> None:
+        """Deliver one persisted external tool-call request webhook."""
+        async with self._session_factory() as session:
+            await self._agent_webhook_service.deliver_tool_call_requested(
+                session,
+                session_id=session_id,
+                message_id=message_id,
+                tool_call_id=tool_call_id,
+            )
+
+    @activity.defn(name=RECORD_WEBHOOK_DELIVERY_FAILED_ACTIVITY_NAME)
+    async def record_webhook_delivery_failed(
+        self,
+        session_id: str,
+        message_id: str,
+        tool_call_id: str,
+        error: str,
+    ) -> None:
+        """Persist a diagnostic event after webhook delivery retries fail."""
+        async with self._session_factory() as session:
+            await self._agent_webhook_service.record_delivery_failed(
+                session,
+                session_id=session_id,
+                message_id=message_id,
+                tool_call_id=tool_call_id,
+                error=error,
+            )
 
     @activity.defn(name=RECORD_PROVIDER_COST_ACTIVITY_NAME)
     async def record_provider_cost(

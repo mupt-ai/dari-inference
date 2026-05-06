@@ -32,6 +32,7 @@ from .errors import (
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
 )
+from .admin import AdminService
 from .cost_events import (
     CostEventService,
     CostScopeKind,
@@ -64,13 +65,22 @@ from .source_snapshots import (
 )
 from .sessions import SessionService
 from .storage_bindings import StorageBindingService
+from .webhooks import (
+    AgentWebhookConfig,
+    AgentWebhookService,
+    UrlLibWebhookHttpDispatcher,
+    WebhookHttpDispatcher,
+)
 
 __all__ = [
+    "AdminService",
     "AgentAccessError",
     "AgentDeletedError",
     "AgentNotFoundError",
     "AgentPublishingService",
     "AgentSummary",
+    "AgentWebhookConfig",
+    "AgentWebhookService",
     "CostEventService",
     "CostScopeKind",
     "CostSummary",
@@ -110,6 +120,8 @@ __all__ = [
     "StorageBindingNotFoundError",
     "StorageBindingService",
     "StorageBindingValidationError",
+    "UrlLibWebhookHttpDispatcher",
+    "WebhookHttpDispatcher",
     "SESSION_WORKFLOW_EXTERNAL_TOOL_RESULT_SIGNAL",
     "SESSION_WORKFLOW_NAME",
     "SESSION_WORKFLOW_SHUTDOWN_SIGNAL",

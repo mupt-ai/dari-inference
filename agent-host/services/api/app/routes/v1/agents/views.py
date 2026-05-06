@@ -10,6 +10,8 @@ from agent_host.application import (
     AgentNotFoundError,
     AgentPublishingService,
     AgentSummary,
+    AgentWebhookConfig,
+    AgentWebhookService,
     ManifestValidationError,
     PreparedRuntimeBuildError,
     PreparedRuntimeBuildPlatformError,
@@ -24,6 +26,8 @@ from agent_host.application import (
 from agent_host.contracts import (
     AgentResponseBody,
     AgentsResponseBody,
+    AgentWebhookConfigPayload,
+    AgentWebhookConfigResponseBody,
     CreateAgentPayload,
     CreateAgentRequest,
     CreateAgentResponseBody,
@@ -36,6 +40,7 @@ from agent_host.contracts import (
 from app.constants import PUBLIC_API_PREFIX
 from app.dependencies import (
     get_agent_publishing_service,
+    get_agent_webhook_service,
     get_api_key_id,
     get_api_key_user_id,
     get_db_session,
@@ -178,6 +183,97 @@ async def publish_agent_version(
     )
 
 
+@router.get("/{agent_id}/webhook", response_model=AgentWebhookConfigResponseBody)
+async def get_agent_webhook(
+    agent_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    principal_id: str = Depends(get_principal_id),
+    webhook_service: AgentWebhookService = Depends(get_agent_webhook_service),
+) -> AgentWebhookConfigResponseBody:
+    """Return the function-call webhook config for one agent."""
+    try:
+        config = await webhook_service.get_config(
+            session,
+            agent_id=agent_id,
+            principal_id=principal_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return build_webhook_config_response(config)
+
+
+@router.put("/{agent_id}/webhook", response_model=AgentWebhookConfigResponseBody)
+async def put_agent_webhook(
+    agent_id: str,
+    payload: AgentWebhookConfigPayload,
+    session: AsyncSession = Depends(get_db_session),
+    principal_id: str = Depends(get_principal_id),
+    webhook_service: AgentWebhookService = Depends(get_agent_webhook_service),
+) -> AgentWebhookConfigResponseBody:
+    """Create or update the function-call webhook config for one agent."""
+    try:
+        config = await webhook_service.upsert_config(
+            session,
+            agent_id=agent_id,
+            principal_id=principal_id,
+            webhook_url=payload.webhook_url,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return build_webhook_config_response(config)
+
+
+@router.delete("/{agent_id}/webhook", response_model=AgentWebhookConfigResponseBody)
+async def delete_agent_webhook(
+    agent_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    principal_id: str = Depends(get_principal_id),
+    webhook_service: AgentWebhookService = Depends(get_agent_webhook_service),
+) -> AgentWebhookConfigResponseBody:
+    """Clear the function-call webhook config for one agent."""
+    try:
+        config = await webhook_service.delete_config(
+            session,
+            agent_id=agent_id,
+            principal_id=principal_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return build_webhook_config_response(config)
+
+
+@router.post(
+    "/{agent_id}/webhook/rotate-secret",
+    response_model=AgentWebhookConfigResponseBody,
+)
+async def rotate_agent_webhook_secret(
+    agent_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    principal_id: str = Depends(get_principal_id),
+    webhook_service: AgentWebhookService = Depends(get_agent_webhook_service),
+) -> AgentWebhookConfigResponseBody:
+    """Rotate and return the webhook signing secret once."""
+    try:
+        config = await webhook_service.rotate_secret(
+            session,
+            agent_id=agent_id,
+            principal_id=principal_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return build_webhook_config_response(config)
+
+
 @router.delete("/{agent_id}", response_model=AgentResponseBody)
 async def delete_agent(
     agent_id: str,
@@ -250,4 +346,14 @@ def build_agent_response(summary: AgentSummary) -> AgentResponseBody:
         active_version_id=summary.active_version_id,
         created_at=summary.created_at,
         deleted_at=summary.deleted_at,
+    )
+
+
+def build_webhook_config_response(
+    config: AgentWebhookConfig,
+) -> AgentWebhookConfigResponseBody:
+    return AgentWebhookConfigResponseBody(
+        webhook_url=config.webhook_url,
+        signing_enabled=config.signing_enabled,
+        signing_secret=config.signing_secret,
     )

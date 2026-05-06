@@ -30,6 +30,15 @@ def test_settings_default_reload_is_disabled() -> None:
     assert build_settings().reload is False
 
 
+def test_settings_expose_production_policy_environment() -> None:
+    assert build_settings(dari_env="local").is_prod is False
+    assert build_settings(dari_env="dev").is_prod is False
+    assert build_settings(dari_env="prod").is_prod is True
+
+    with pytest.raises(ValidationError):
+        build_settings(dari_env="production")
+
+
 def test_settings_support_comma_separated_cors_env(monkeypatch) -> None:
     _set_minimal_runtime_env(monkeypatch)
     monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")

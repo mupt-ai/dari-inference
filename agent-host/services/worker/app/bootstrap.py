@@ -9,9 +9,11 @@ from google.cloud import kms, storage
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agent_host.application import (
+    AgentWebhookService,
     CostEventService,
     MessageService,
     SessionExecutionService,
+    UrlLibWebhookHttpDispatcher,
 )
 from agent_host.db import build_async_engine, build_async_session_factory
 from agent_host.domain import ExecutionBackendProvider
@@ -69,6 +71,14 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
     )
     object_store = build_object_store(settings)
     message_service = MessageService(CostEventService())
+    agent_webhook_service = AgentWebhookService(
+        credential_cipher=credential_cipher,
+        dispatcher=UrlLibWebhookHttpDispatcher(
+            allow_private_networks=not settings.is_prod,
+            require_https=settings.is_prod,
+        ),
+        public_api_base_url=settings.public_api_base_url,
+    )
     execution_service = SessionExecutionService(
         session_factory,
         message_service=message_service,
@@ -123,6 +133,7 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
         activities=SessionWorkflowActivities(
             session_factory=session_factory,
             execution_service=execution_service,
+            agent_webhook_service=agent_webhook_service,
             cost_tracker=cost_tracker,
             pi_tool_sandbox_executor=pi_tool_sandbox_executor,
             pi_steppable_rpc_executor=pi_steppable_rpc_executor,

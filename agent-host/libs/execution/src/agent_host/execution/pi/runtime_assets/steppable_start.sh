@@ -2,21 +2,41 @@
 set -eu
 
 rpc_dir="$1"
-in_path="$2"
-out_path="$3"
-err_path="$4"
-pid_path="$5"
-server_path="$6"
+pid_path="$2"
+http_server_path="$3"
+stdio_server_path="$4"
+port="$5"
 
 mkdir -p "$rpc_dir"
 if [ -f "$pid_path" ]; then
   kill "$(cat "$pid_path")" 2>/dev/null || true
 fi
-rm -f "$in_path" "$out_path" "$err_path" "$pid_path"
-mkfifo "$in_path"
-: > "$out_path"
-: > "$err_path"
-nohup sh -c 'while true; do cat "$1"; done | node "$2" >> "$3" 2>> "$4"' sh "$in_path" "$server_path" "$out_path" "$err_path" >/dev/null 2>&1 &
+rm -f "$pid_path"
+nohup node "$http_server_path" "$port" "$stdio_server_path" >/dev/null 2>&1 &
 echo $! > "$pid_path"
-sleep 0.2
-kill -0 "$(cat "$pid_path")" 2>/dev/null || (cat "$err_path" >&2; exit 1)
+attempt=0
+while [ "$attempt" -lt 300 ]; do
+  kill -0 "$(cat "$pid_path")" 2>/dev/null || exit 1
+  if node -e '
+const http = require("node:http");
+const port = Number(process.argv[1]);
+const req = http.get(
+  { hostname: "127.0.0.1", port, path: "/health", timeout: 500 },
+  (res) => {
+    res.resume();
+    process.exit(res.statusCode === 200 ? 0 : 1);
+  },
+);
+req.on("timeout", () => {
+  req.destroy();
+  process.exit(1);
+});
+req.on("error", () => process.exit(1));
+' "$port"; then
+    exit 0
+  fi
+  attempt=$((attempt + 1))
+  sleep 0.1
+done
+echo "PI steppable HTTP RPC did not become healthy on port $port" >&2
+exit 1

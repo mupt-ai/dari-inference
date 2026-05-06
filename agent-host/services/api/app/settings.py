@@ -65,7 +65,7 @@ class Settings(BaseSettings):
             "DARI_REQUEST_ID_HEADER",
         ),
     )
-    dari_env: str = Field(
+    dari_env: Literal["local", "dev", "prod"] = Field(
         default="dev",
         validation_alias="DARI_ENV",
     )
@@ -367,6 +367,11 @@ class Settings(BaseSettings):
     def temporal_configured(self) -> bool:
         """Return whether the service has enough config to use Temporal."""
         return self.temporal_address is not None and self.temporal_namespace is not None
+
+    @property
+    def is_prod(self) -> bool:
+        """Return whether this service is running with production policy."""
+        return self.dari_env == "prod"
 
     @property
     def supabase_configured(self) -> bool:

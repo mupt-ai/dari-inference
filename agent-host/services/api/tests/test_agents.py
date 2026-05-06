@@ -15,7 +15,7 @@ from agent_host.application.source_snapshot_metadata import (
     normalize_source_snapshot_metadata,
 )
 from agent_host.contracts import InlineSourceBundle
-from agent_host.db import Agent, Session, SourceSnapshot, Version
+from agent_host.db import Agent, AgentWebhook, Session, SourceSnapshot, Version
 from agent_host.domain import (
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
@@ -33,9 +33,14 @@ from tests.helpers import (
     build_test_app,
     create_ready_source_snapshot,
     ensure_test_manifest_sandbox_credential,
+    install_test_supabase_user,
 )
 
 _MANIFEST_SANDBOX = {"provider": "e2b", "provider_api_key_secret": "E2B_API_KEY"}
+
+
+def _user_auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
 
 
 class SourceUploadPayloadLike(Protocol):
@@ -110,6 +115,11 @@ async def _load_agent_state(
     return agent, versions, snapshots
 
 
+async def _load_agent_webhook(app, agent_id: str) -> AgentWebhook | None:
+    async with app.state.db_session_factory() as session:
+        return await session.get(AgentWebhook, agent_id)
+
+
 async def _load_sessions(app) -> list[Session]:
     async with app.state.db_session_factory() as session:
         sessions = list(
@@ -120,6 +130,111 @@ async def _load_sessions(app) -> list[Session]:
             ).scalars()
         )
     return sessions
+
+
+def test_agent_webhook_config_create_rotate_and_clear() -> None:
+    app = build_test_app()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+
+    with TestClient(app, base_url="https://dev-api.dari.dev") as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        agent_id = created.json()["id"]
+
+        missing = client.get(
+            f"/v1/agents/{agent_id}/webhook",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+        assert missing.status_code == 200
+        assert missing.json() == {
+            "webhook_url": None,
+            "signing_enabled": False,
+            "signing_secret": None,
+        }
+
+        configured = client.put(
+            f"/v1/agents/{agent_id}/webhook",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={"webhook_url": "https://example.com/dari/webhook"},
+        )
+        assert configured.status_code == 200
+        configured_body = configured.json()
+        assert configured_body["webhook_url"] == "https://example.com/dari/webhook"
+        assert configured_body["signing_enabled"] is True
+        assert configured_body["signing_secret"].startswith("whsec_")
+
+        fetched = client.get(
+            f"/v1/agents/{agent_id}/webhook",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+        assert fetched.status_code == 200
+        assert fetched.json()["signing_secret"] is None
+
+        rotated = client.post(
+            f"/v1/agents/{agent_id}/webhook/rotate-secret",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+        assert rotated.status_code == 200
+        rotated_body = rotated.json()
+        assert rotated_body["signing_secret"].startswith("whsec_")
+        assert rotated_body["signing_secret"] != configured_body["signing_secret"]
+
+        cleared = client.delete(
+            f"/v1/agents/{agent_id}/webhook",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+        assert cleared.status_code == 200
+        assert cleared.json() == {
+            "webhook_url": None,
+            "signing_enabled": False,
+            "signing_secret": None,
+        }
+
+        assert asyncio.run(_load_agent_webhook(app, agent_id)) is None
+
+
+def test_agent_webhook_config_rejects_prod_policy_invalid_url() -> None:
+    app = build_test_app(dari_env="prod")
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+
+    with TestClient(app, base_url="https://dev-api.dari.dev") as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        agent_id = created.json()["id"]
+
+        configured = client.put(
+            f"/v1/agents/{agent_id}/webhook",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={"webhook_url": "http://example.com/dari/webhook"},
+        )
+
+        assert configured.status_code == 400
+        assert "absolute http(s) URL" in configured.json()["detail"]
+        assert asyncio.run(_load_agent_webhook(app, agent_id)) is None
 
 
 def test_create_agent_persists_ready_source_snapshot_and_active_version() -> None:
@@ -709,6 +824,49 @@ def _create_agent_for_api_key(
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def test_dashboard_can_create_starter_agent_without_cli() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.user.payload",
+            subject="sup_starter_user",
+            email="starter@example.test",
+            display_name="Starter User",
+        )
+        bootstrapped = client.post(
+            "/v1/me/bootstrap",
+            headers=_user_auth_headers(user_token),
+        )
+        assert bootstrapped.status_code == 200
+        organization_id = bootstrapped.json()["organizations"][0]["id"]
+
+        created = client.post(
+            f"/v1/organizations/{organization_id}/agents/starter",
+            headers=_user_auth_headers(user_token),
+        )
+        listed = client.get(
+            f"/v1/organizations/{organization_id}/agents",
+            headers=_user_auth_headers(user_token),
+        )
+        repeated = client.post(
+            f"/v1/organizations/{organization_id}/agents/starter",
+            headers=_user_auth_headers(user_token),
+        )
+
+    assert created.status_code == 201, created.text
+    created_payload = created.json()
+    assert created_payload["agent_id"].startswith("agt_")
+    assert created_payload["active_version_id"] == created_payload["version_id"]
+    assert listed.status_code == 200
+    agents = listed.json()["agents"]
+    assert [agent["name"] for agent in agents] == ["hello-pi"]
+    assert agents[0]["id"] == created_payload["agent_id"]
+    assert repeated.status_code == 201, repeated.text
+    assert repeated.json()["agent_id"] == created_payload["agent_id"]
 
 
 def test_list_agents_returns_only_caller_org_agents() -> None:

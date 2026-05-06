@@ -28,7 +28,8 @@ repo-root/
 | `instructions` | yes | References the system prompt file. |
 | `sandbox` | no | Sandbox provider, image, env/secrets bindings, and resource limits. Omit for managed E2B defaults. |
 | `llm` | yes | Model, optional endpoint, and optional API key reference. |
-| `tools` | no | Declares built-in tools and overrides for custom tools. |
+| `built_in_tools` | no | Selects platform-provided tools such as `read` and `bash`. Omit for the default set; use `[]` for no built-ins. |
+| `custom_tools` | no | Declares custom tools from `tools/<name>/` directories. |
 | `skills` | no | Declares skills bundled with the agent. |
 | `extensions` | no | Declares Pi extension folders bundled with the agent. |
 
@@ -160,52 +161,45 @@ llm:
 
 ## Tools
 
-There are two ways a tool is exposed to the model:
+There are two tool sections. Use `built_in_tools` for platform-provided tools such as `read` and `bash`. Use `custom_tools` for custom tool directories under `tools/<name>/`.
 
-1. **Declared built-in** — a root `tools:` entry with no `path`, naming a platform-provided tool.
-2. **Declared custom tool** — a root `tools:` entry with a `path` pointing at `tools/<name>/`.
+### Built-in tools
 
-Directories under `tools/` that are not listed in the root `tools:` block are ignored.
-
-### Root `tools:` entry shape
-
-Each entry accepts these fields:
-
-| Field | Required | Notes |
-| --- | --- | --- |
-| `name` | yes | Name the model sees. |
-| `path` | no | Repo-relative path to a tool directory. If set, must start with `tools/`. |
-| `kind` | built-ins: no; custom tools with `path`: yes | Built-ins default to `main`. Custom tools use `kind: external` when your API caller runs the tool, or `kind: main` when Dari runs it in the session sandbox. |
-| `runtime` | `main` custom tools | `typescript` or `python`. Do not set this for built-ins or `external` tools. |
-| `handler` | `main` custom tools | `<module-or-path>:<export>`. The module path is relative to the tool directory and must point to a real file. |
-| `retries` | no | Positive integer for `main` custom tools. |
-| `timeout_seconds` | no | Positive integer. For external tools, this is how long Dari waits for the caller to submit `tool.result`. |
-
-### Declared built-in tools
-
-An entry without `path` declares a platform-provided built-in. Built-ins always run inside the session sandbox. You can omit `kind`; if you include it, it must be `main`.
+Built-ins always run inside the session sandbox. Select them by name:
 
 ```yaml
-tools:
-  - name: read
-  - name: bash
-  - name: edit
-  - name: write
-  - name: grep
+built_in_tools:
+  - read
+  - bash
+  - edit
+  - write
+  - grep
 ```
 
 Supported built-in names: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`.
 
-- If you omit the entire root `tools:` block, the agent gets the default built-in set: `read`, `bash`, `edit`, `write`. If `tools:` is present, it is the full explicit tool list.
-- Unknown names fail publish with an error listing the valid set.
-- Duplicate built-in entries fail validation.
+If you omit `built_in_tools`, the agent gets the default built-in set: `read`, `bash`, `edit`, `write`. If you set `built_in_tools: []`, the agent gets no built-in tools. Built-in names are reserved, so custom tools cannot use names like `read` or `bash` even when built-ins are disabled. Unknown names fail publish with an error listing the valid set. Duplicate names are ignored.
 
-### Declared custom tools
+### Custom tools
 
-An entry with a `path` points at a `tools/<name>/` directory containing a `tool.yml`. The root entry controls the `name` the model sees and where the tool runs. Use `kind: external` when your API caller will execute the tool and return the result to Dari. Use `kind: main` when Dari should run the handler inside the session sandbox.
+Directories under `tools/` that are not listed in the root `custom_tools:` block are ignored.
+
+Each `custom_tools:` entry accepts these fields:
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `name` | yes | Name the model sees. |
+| `path` | yes | Repo-relative path to a tool directory. Must start with `tools/`. |
+| `kind` | yes | Use `kind: external` when your API caller runs the tool, or `kind: main` when Dari runs it in the session sandbox. |
+| `runtime` | `main` custom tools | `typescript` or `python`. Do not set this for `external` tools. |
+| `handler` | `main` custom tools | `<module-or-path>:<export>`. The module path is relative to the tool directory and must point to a real file. |
+| `retries` | no | Positive integer for `main` custom tools. |
+| `timeout_seconds` | no | Positive integer. For external tools, this is how long Dari waits for the caller to submit `tool.result`. |
+
+An entry with a `path` points at a `tools/<name>/` directory containing a `tool.yml`. The root entry controls the `name` the model sees, where the tool runs, and the executable runtime/handler for `main` tools.
 
 ```yaml
-tools:
+custom_tools:
   - name: repo_search
     path: tools/repo_search
     kind: main
@@ -213,7 +207,7 @@ tools:
     handler: handler.ts:main
 ```
 
-Unreferenced directories under `tools/` are ignored. This means a tool is only exposed to the model when it is listed in the root `tools:` block.
+Unreferenced directories under `tools/` are ignored. This means a tool is only exposed to the model when it is listed in the root `custom_tools:` block.
 
 ### Execution modes
 
@@ -222,7 +216,7 @@ Unreferenced directories under `tools/` are ignored. This means a tool is only e
 | `external` | Executed by the API caller. Dari emits a `tool.call_requested` event and waits for a `tool.result` event. | Custom tools only. |
 | `main` | Executed in the session sandbox. | Built-ins and custom tools. |
 
-Built-ins cannot be `external`. Custom tools must be listed with either `kind: external` or `kind: main`.
+Built-ins are always `main`. Custom tools must be listed with either `kind: external` or `kind: main`.
 
 ### `tools/<name>/tool.yml` reference
 
@@ -237,23 +231,25 @@ output_schema: output.schema.json
 | --- | --- | --- |
 | `name` | yes | The tool's own name. Overridable by the root entry. |
 | `description` | yes | Natural-language description shown to the model. |
-| `runtime` | no | Deprecated here; prefer the root `tools:` entry. Temporarily accepted for `main` tools. |
-| `handler` | no | Deprecated here; prefer the root `tools:` entry. Temporarily accepted for `main` tools. |
+| `runtime` | no | Deprecated here; prefer the root `custom_tools:` entry. Temporarily accepted for `main` tools. |
+| `handler` | no | Deprecated here; prefer the root `custom_tools:` entry. Temporarily accepted for `main` tools. |
 | `input_schema` | yes | Path (inside the tool directory) to a JSON Schema file. Must parse as a JSON object. Dari validates external tool arguments against this schema before emitting `tool.call_requested`. |
 | `output_schema` | no | Same rules as `input_schema`. When present on an external tool, Dari validates submitted successful results against it. |
-| `retries` | no | Deprecated here; prefer the root `tools:` entry. Temporarily accepted for `main` tools. |
-| `timeout_seconds` | no | Deprecated here; prefer the root `tools:` entry. Temporarily accepted for all custom tools. |
+| `retries` | no | Deprecated here; prefer the root `custom_tools:` entry. Temporarily accepted for `main` tools. |
+| `timeout_seconds` | no | Deprecated here; prefer the root `custom_tools:` entry. Temporarily accepted for all custom tools. |
 
 Managed TypeScript tools require `node` and `npm`. If you omit `sandbox.dockerfile`, Dari chooses a managed Node runtime and installs its TypeScript runner during publish. If you supply a custom `Dockerfile`, make sure it provides `node` and `npm`. External tools are schema-only and do not include a handler.
 
 ### Overriding a tool's name
 
-When a root `tools:` entry declares a `name` that differs from the `tool.yml`'s own `name`, the root `name` becomes what the model sees. The original name is preserved as `source_name` on the normalized custom tool, so logs and traces remain traceable back to the source directory.
+When a root `custom_tools:` entry declares a `name` that differs from the `tool.yml`'s own `name`, the root `name` becomes what the model sees. The original name is preserved as `source_name` on the normalized custom tool, so logs and traces remain traceable back to the source directory.
 
 ### Validation rules
 
 - Every root custom-tool entry must point at a directory containing `tool.yml`.
 - Tool names must be unique across built-ins and custom tools combined.
+- Built-in names are reserved; custom tools cannot be named `read`, `bash`, `edit`, `write`, `grep`, `find`, or `ls`.
+- Every root `custom_tools:` entry must include `path`; built-ins belong in `built_in_tools`.
 - Two root entries cannot target the same `path`.
 - A root entry with a `path` must match exactly one discovered tool directory.
 - `handler`, `input_schema`, and `output_schema` paths must resolve to files inside the tool's own directory (no `..` escape).
@@ -383,10 +379,12 @@ sandbox:
 llm:
   model: openai/gpt-5.5
 
-tools:
-  - name: bash
-  - name: grep
-  - name: ls
+built_in_tools:
+  - bash
+  - grep
+  - ls
+
+custom_tools:
   - name: repo_search
     path: tools/repo_search
     kind: main
@@ -425,6 +423,7 @@ description: Walk a support ticket through initial triage and tagging.
 <Warning>
 - Putting a raw API key in `dari.yml`. Use a stored-credential reference instead.
 - Using an invented built-in name. Supported names: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`.
+- Listing a built-in under `custom_tools:`. Built-ins belong in `built_in_tools`; `custom_tools:` is only for custom tool directories.
 - Pointing `sandbox.dockerfile` at a path that doesn't exist in the bundle, or one that escapes the bundle root (`..`, absolute paths).
 - Declaring top-level `runtime:`, `env:`, or `secrets:`. All three now live under the `sandbox` block.
 - A `handler` or schema path that escapes its `tools/<name>/` directory.

@@ -61,6 +61,7 @@ SKILL_FIELDS = {
 EXTENSION_FIELDS = {"name", "source_path"}
 EXECUTION_MODES = ("external", "main")
 BUILT_IN_EXECUTION_MODES = ("main",)
+SUPPORTED_BUILT_IN_TOOL_NAMES = ("read", "bash", "edit", "write", "grep", "find", "ls")
 
 DEFAULT_LLM_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS = 3

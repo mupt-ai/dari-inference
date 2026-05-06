@@ -16,6 +16,7 @@ __pycache__/
 .mypy_cache/
 node_modules/
 node_modules
+.playwright-mcp/
 
 # Secrets
 .env

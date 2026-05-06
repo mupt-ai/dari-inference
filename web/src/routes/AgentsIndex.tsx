@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
-import { Check, ChevronDown, Copy, MoreVertical, Search } from "lucide-react";
+import { Link, useNavigate, useOutletContext } from "react-router-dom";
+import { Check, ChevronDown, Copy, Plus, Search } from "lucide-react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+
+import { cn } from "@/lib/utils";
 
 import {
   Card,
@@ -10,18 +13,15 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
-import { deleteAgent } from "@/lib/auth";
 import type { AppContext } from "@/routes/AppLayout";
 
 const STARTER_PROMPT =
@@ -49,15 +49,19 @@ type AgentsResponse = {
   agents: Agent[];
 };
 
+type CreateStarterResponse = {
+  agent_id: string;
+};
+
 export default function AgentsIndex() {
   const ctx = useOutletContext<AppContext>();
+  const navigate = useNavigate();
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<Agent | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortOption>("newest");
+  const [creatingStarter, setCreatingStarter] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -90,38 +94,42 @@ export default function AgentsIndex() {
     return [...filtered].sort((a, b) => compareAgents(a, b, sortBy));
   }, [agents, searchQuery, sortBy]);
 
-  const handleConfirmDelete = async () => {
-    if (!pendingDelete) return;
-    const agent = pendingDelete;
-    setDeleting(true);
-    setDeleteError(null);
+  const handleCreateStarter = async () => {
+    setCreatingStarter(true);
+    setError(null);
     try {
-      await deleteAgent(ctx.currentOrg.id, agent.id);
-      setAgents((prev) =>
-        prev ? prev.filter((a) => a.id !== agent.id) : prev
+      const resp = await apiFetch<CreateStarterResponse>(
+        `/v1/organizations/${ctx.currentOrg.id}/agents/starter`,
+        { method: "POST" }
       );
-      setPendingDelete(null);
+      navigate(`/agents/${resp.agent_id}`);
     } catch (e) {
-      setDeleteError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setDeleting(false);
-    }
-  };
-
-  const handleDialogOpenChange = (open: boolean) => {
-    if (!open && !deleting) {
-      setPendingDelete(null);
-      setDeleteError(null);
+      setError(e instanceof Error ? e.message : String(e));
+      setCreatingStarter(false);
     }
   };
 
   return (
     <div className="px-6 py-6">
-      <div className="mb-6">
-        <h1 className="text-xl font-medium">Agents</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Agents published to {ctx.currentOrg.name}.
-        </p>
+      <div className="mb-6 flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-medium">Agents</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Agents published to {ctx.currentOrg.name}.
+          </p>
+        </div>
+        {agents && agents.length > 0 ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setAddOpen(true)}
+            className="shrink-0 bg-white text-black hover:bg-white/90"
+          >
+            <Plus className="mr-1 h-4 w-4" />
+            New Agent
+          </Button>
+        ) : null}
       </div>
 
       {error && (
@@ -130,25 +138,14 @@ export default function AgentsIndex() {
         </div>
       )}
 
-      <ConfirmDialog
-        open={pendingDelete !== null}
-        onOpenChange={handleDialogOpenChange}
-        title={
-          pendingDelete ? `Delete agent "${pendingDelete.name}"?` : "Delete agent?"
-        }
-        description="This hides the agent from your dashboard and stops its existing sessions from accepting new messages. Published versions are preserved, but no new sessions can be created."
-        confirmLabel="Delete"
-        cancelLabel="Cancel"
-        variant="destructive"
-        confirming={deleting}
-        onConfirm={handleConfirmDelete}
-        error={deleteError}
-      />
-
       {agents === null && !error ? (
         <div className="text-sm text-muted-foreground">loading…</div>
       ) : agents && agents.length === 0 ? (
-        <EmptyState />
+        <EmptyState
+          orgName={ctx.currentOrg.name}
+          creating={creatingStarter}
+          onCreateStarter={handleCreateStarter}
+        />
       ) : agents ? (
         <>
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -209,29 +206,11 @@ export default function AgentsIndex() {
                     aria-label={`Open ${agent.name}`}
                     className="absolute inset-0 z-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   />
-                  <CardHeader className="pointer-events-none relative z-10 flex flex-row items-start justify-between gap-2 space-y-0">
-                    <div className="flex flex-col gap-1.5">
-                      <CardTitle data-card-title>{agent.name}</CardTitle>
-                      <CardDescription>
-                        created {formatDate(agent.created_at)}
-                      </CardDescription>
-                    </div>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        aria-label="Agent actions"
-                        className="pointer-events-auto -mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                      >
-                        <MoreVertical className="h-4 w-4" />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          onSelect={() => setPendingDelete(agent)}
-                          className="text-destructive-foreground focus:bg-destructive/10 focus:text-destructive-foreground"
-                        >
-                          Delete
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                  <CardHeader className="pointer-events-none relative z-10 flex flex-col gap-1.5 space-y-0">
+                    <CardTitle data-card-title>{agent.name}</CardTitle>
+                    <CardDescription>
+                      created {formatDate(agent.created_at)}
+                    </CardDescription>
                   </CardHeader>
                   <CardContent className="pointer-events-none relative z-10 flex flex-col gap-1 text-xs text-muted-foreground">
                     <div>
@@ -251,6 +230,8 @@ export default function AgentsIndex() {
           )}
         </>
       ) : null}
+
+      <BuildYourOwnDialog open={addOpen} onOpenChange={setAddOpen} />
     </div>
   );
 }
@@ -273,42 +254,133 @@ function NoSearchResults({ onClear }: { onClear: () => void }) {
   );
 }
 
-function EmptyState() {
+function EmptyState({
+  orgName,
+  creating,
+  onCreateStarter,
+}: {
+  orgName: string;
+  creating: boolean;
+  onCreateStarter: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4 border border-destructive/50 bg-destructive/10 p-4">
+        <div className="space-y-1">
+          <h3 className="text-sm font-medium">Try a Sample Agent</h3>
+          <p className="text-sm text-muted-foreground">
+            A ready-to-run Pi agent in {orgName} with built-in file tools and a
+            custom{" "}
+            <code className="rounded bg-background px-1 py-0.5 text-xs">
+              repo_search
+            </code>{" "}
+            tool.
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          onClick={onCreateStarter}
+          disabled={creating}
+          className="w-fit shrink-0"
+        >
+          {creating ? "Creating…" : "Create Sample Agent"}
+        </Button>
+      </div>
+
+      <div className="flex flex-col gap-4 p-4">
+        <div className="space-y-1">
+          <h3 className="text-sm font-medium">
+            …or copy and paste a prompt to your coding agent
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            Paste this into Claude Code, Codex, Pi, OpenCode, or any coding
+            agent to scaffold one tailored to your product.
+          </p>
+        </div>
+        <CopyableInlinePrompt value={STARTER_PROMPT} />
+      </div>
+    </div>
+  );
+}
+
+function BuildYourOwnDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay
+          className={cn(
+            "fixed inset-0 z-50 bg-black/70 backdrop-blur-sm",
+            "data-[state=open]:animate-in data-[state=closed]:animate-out",
+            "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+          )}
+        />
+        <DialogPrimitive.Content
+          className={cn(
+            "fixed left-1/2 top-1/2 z-50 w-full max-w-xl -translate-x-1/2 -translate-y-1/2",
+            "border border-border bg-card p-8 shadow-lg",
+            "focus:outline-none",
+            "data-[state=open]:animate-in data-[state=closed]:animate-out",
+            "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+            "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+          )}
+        >
+          <DialogPrimitive.Title className="text-base font-medium text-foreground">
+            Build with a coding agent
+          </DialogPrimitive.Title>
+          <DialogPrimitive.Description className="mt-2 text-sm text-muted-foreground">
+            Paste this into Claude Code, Codex, Pi, OpenCode, or any coding
+            agent to scaffold one tailored to your product.
+          </DialogPrimitive.Description>
+          <div className="mt-4">
+            <CopyableInlinePrompt value={STARTER_PROMPT} />
+          </div>
+          <div className="mt-6 flex justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onOpenChange(false)}
+            >
+              Close
+            </Button>
+          </div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
+function CopyableInlinePrompt({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(STARTER_PROMPT);
+    await navigator.clipboard.writeText(value);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   return (
-    <Card>
-      <CardHeader className="pb-4">
-        <CardTitle>Deploy your first agent</CardTitle>
-        <CardDescription>
-          Paste this prompt into Claude Code, Codex, or whatever you use.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="group flex w-full items-center gap-3 rounded-md border border-border bg-muted/40 p-4 text-left transition-colors hover:border-brand-dark hover:bg-muted/60"
-        >
-          <code className="flex-1 text-sm text-foreground">
-            {STARTER_PROMPT}
-          </code>
-          <span className="shrink-0 text-muted-foreground group-hover:text-foreground">
-            {copied ? (
-              <Check className="h-4 w-4 text-brand" />
-            ) : (
-              <Copy className="h-4 w-4" />
-            )}
-          </span>
-        </button>
-      </CardContent>
-    </Card>
+    <button
+      type="button"
+      onClick={handleCopy}
+      className="group flex w-full items-center gap-3 rounded-md border border-border bg-muted/40 p-4 text-left transition-colors hover:border-brand-dark hover:bg-muted/60"
+    >
+      <code className="flex-1 text-sm text-foreground">{value}</code>
+      <span className="shrink-0 text-muted-foreground group-hover:text-foreground">
+        {copied ? (
+          <Check className="h-4 w-4 text-brand" />
+        ) : (
+          <Copy className="h-4 w-4" />
+        )}
+      </span>
+    </button>
   );
 }
 
