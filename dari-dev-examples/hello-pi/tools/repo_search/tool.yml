@@ -1,5 +1,5 @@
 name: repo_search
-description: Search the checked-out repository for matching content.
+description: Case-insensitive content search over the checked-out repository.
 input_schema: input.schema.json
 runtime: typescript
 handler: handler.ts:main

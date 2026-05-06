@@ -4,13 +4,13 @@ harness: pi
 instructions:
   system: prompts/system.md
 
-runtime:
-  dockerfile: Dockerfile
+sandbox:
+  provider: e2b
+  env:
+    APP_ENV: example
 
 llm:
   model: openai/gpt-5.5
-  base_url: https://openrouter.ai/api/v1
-  api_key_secret: OPENROUTER_API_KEY
 
 built_in_tools:
   - read
@@ -22,6 +22,3 @@ custom_tools:
   - name: repo_search
     path: tools/repo_search
     kind: main
-
-env:
-  APP_ENV: example
