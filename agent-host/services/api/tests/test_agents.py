@@ -33,9 +33,14 @@ from tests.helpers import (
     build_test_app,
     create_ready_source_snapshot,
     ensure_test_manifest_sandbox_credential,
+    install_test_supabase_user,
 )
 
 _MANIFEST_SANDBOX = {"provider": "e2b", "provider_api_key_secret": "E2B_API_KEY"}
+
+
+def _user_auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
 
 
 class SourceUploadPayloadLike(Protocol):
@@ -821,6 +826,49 @@ def _create_agent_for_api_key(
     return response.json()
 
 
+def test_dashboard_can_create_starter_agent_without_cli() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.user.payload",
+            subject="sup_starter_user",
+            email="starter@example.test",
+            display_name="Starter User",
+        )
+        bootstrapped = client.post(
+            "/v1/me/bootstrap",
+            headers=_user_auth_headers(user_token),
+        )
+        assert bootstrapped.status_code == 200
+        organization_id = bootstrapped.json()["organizations"][0]["id"]
+
+        created = client.post(
+            f"/v1/organizations/{organization_id}/agents/starter",
+            headers=_user_auth_headers(user_token),
+        )
+        listed = client.get(
+            f"/v1/organizations/{organization_id}/agents",
+            headers=_user_auth_headers(user_token),
+        )
+        repeated = client.post(
+            f"/v1/organizations/{organization_id}/agents/starter",
+            headers=_user_auth_headers(user_token),
+        )
+
+    assert created.status_code == 201, created.text
+    created_payload = created.json()
+    assert created_payload["agent_id"].startswith("agt_")
+    assert created_payload["active_version_id"] == created_payload["version_id"]
+    assert listed.status_code == 200
+    agents = listed.json()["agents"]
+    assert [agent["name"] for agent in agents] == ["hello-pi"]
+    assert agents[0]["id"] == created_payload["agent_id"]
+    assert repeated.status_code == 201, repeated.text
+    assert repeated.json()["agent_id"] == created_payload["agent_id"]
+
+
 def test_list_agents_returns_only_caller_org_agents() -> None:
     app = build_test_app()
 
@@ -994,3 +1042,69 @@ def test_create_session_on_deleted_agent_returns_404() -> None:
         )
 
     assert response.status_code == 404
+
+
+def test_agent_versions_list_and_bundle_view() -> None:
+    app = build_test_app()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+    archive_sha = hashlib.sha256(archive_bytes).hexdigest()
+
+    with TestClient(app, base_url="https://dev-api.dari.dev") as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        agent_id = created.json()["id"]
+        version_id = created.json()["version_id"]
+
+        listed = client.get(
+            f"/v1/agents/{agent_id}/versions",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+        assert listed.status_code == 200
+        listed_body = listed.json()
+        assert listed_body["agent"]["id"] == agent_id
+        assert listed_body["versions"][0]["id"] == version_id
+        assert listed_body["versions"][0]["is_active"] is True
+        assert listed_body["versions"][0]["archive_sha256"] == archive_sha
+
+        detail = client.get(
+            f"/v1/agents/{agent_id}/versions/{version_id}",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+        assert detail.status_code == 200
+        assert detail.json()["manifest"]["name"] == "support-agent"
+
+        tree = client.get(
+            f"/v1/agents/{agent_id}/versions/{version_id}/bundle",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+        assert tree.status_code == 200
+        paths = {entry["path"] for entry in tree.json()["files"]}
+        assert "dari.yml" in paths
+        assert "tools/repo_search/handler.ts" in paths
+
+        file_resp = client.get(
+            f"/v1/agents/{agent_id}/versions/{version_id}/bundle/file",
+            params={"path": "dari.yml"},
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+        assert file_resp.status_code == 200
+        assert "support-agent" in file_resp.json()["content"]
+
+        invalid = client.get(
+            f"/v1/agents/{agent_id}/versions/{version_id}/bundle/file",
+            params={"path": "../secret"},
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+        assert invalid.status_code == 400

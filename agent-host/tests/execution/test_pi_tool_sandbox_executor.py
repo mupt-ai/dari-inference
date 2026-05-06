@@ -19,7 +19,13 @@ from agent_host.execution import (
     SessionSandboxAcquireResult,
     build_managed_source_bundle_root,
 )
-from agent_host.execution.pi.tool_sandbox_executor import _custom_tool_process_error
+from agent_host.execution.pi import (
+    tool_sandbox_executor as tool_sandbox_executor_module,
+)
+from agent_host.execution.pi.tool_sandbox_executor import (
+    ManagedCustomToolExecutionError,
+    _custom_tool_process_error,
+)
 
 
 @dataclass(slots=True)
@@ -429,6 +435,52 @@ async def test_pi_tool_sandbox_executor_edits_and_runs_bash() -> None:
             "stderr": "",
         },
     }
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_truncates_large_bash_output() -> None:
+    provider = LocalRuntimeSandboxProvider()
+    sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+    prepared = _build_prepared()
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    output_chars = tool_sandbox_executor_module._MAX_TOOL_TEXT_CHARS + 100
+    command = f"python3 -c 'print(\"x\" * {output_chars})'"
+
+    try:
+        bash_result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_bash_large",
+                tool_name="bash",
+                raw_arguments={"command": command},
+                args={"command": command},
+            ),
+        )
+    finally:
+        await sandbox.close()
+
+    assert bash_result.is_error is False
+    assert isinstance(bash_result.result, dict)
+    text = bash_result.result["content"][0]["text"]
+    details = bash_result.result["details"]
+    assert len(text) < tool_sandbox_executor_module._MAX_TOOL_TEXT_CHARS + 200
+    assert text.startswith("x" * tool_sandbox_executor_module._MAX_TOOL_TEXT_CHARS)
+    assert "Output truncated by Dari" in text
+    assert details["stdoutTruncated"] is True
+    assert details["stdoutBytes"] > output_chars
+    assert (
+        len(details["stdout"]) < tool_sandbox_executor_module._MAX_TOOL_TEXT_CHARS + 200
+    )
 
 
 @pytest.mark.asyncio
@@ -1244,18 +1296,86 @@ async def test_pi_tool_sandbox_executor_retries_invalid_custom_tool_output_after
     finally:
         await sandbox.close()
 
-    assert attempts == 2
-    assert result.is_error is False
+    assert attempts == 1
+    assert result.is_error is True
     assert output_exists is False
-    assert result.result == {
-        "content": [
-            {
-                "type": "text",
-                "text": '{"matches": ["needle"]}',
-            }
-        ],
-        "details": {"output": {"matches": ["needle"]}},
-    }
+    assert "invalid JSON output envelope" in result.result["details"]["error"]
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_raise_mode_emits_event_and_raises_typed_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = LocalRuntimeSandboxProvider()
+    base_sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+
+    async def tool_command_handler(
+        sandbox,
+        *,
+        command: tuple[str, ...],
+        envs: dict[str, str],
+        timeout_seconds: float,
+        stdin_text: str | None = None,
+    ) -> SimpleNamespace:
+        del sandbox, command, envs, timeout_seconds, stdin_text
+        return _command_result(exit_code=12, stderr="boom")
+
+    sandbox = ScriptedCustomToolSandbox(
+        base_sandbox,
+        tool_command_handler=tool_command_handler,
+    )
+    prepared = replace(
+        _build_prepared(),
+        managed_custom_tools=(
+            _build_managed_custom_tool(
+                runtime="python",
+                handler="tools/repo_search/handler.py:main",
+            ),
+        ),
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    captured_events: list[tuple[str, dict[str, object]]] = []
+
+    def capture_event_stub(name: str, **kwargs: object) -> None:
+        properties = kwargs.get("properties")
+        captured_events.append(
+            (name, properties if isinstance(properties, dict) else {})
+        )
+
+    monkeypatch.setattr(
+        tool_sandbox_executor_module,
+        "capture_event",
+        capture_event_stub,
+    )
+    try:
+        with pytest.raises(ManagedCustomToolExecutionError) as exc_info:
+            await executor.execute_tool_call(
+                prepared=prepared,
+                request=PiToolExecutionRequest(
+                    tool_call_id="tool_custom_python_fail",
+                    tool_name="repo_search",
+                    raw_arguments={"query": "needle"},
+                    args={"query": "needle"},
+                ),
+                raise_on_managed_custom_tool_error=True,
+            )
+    finally:
+        await sandbox.close()
+    assert exc_info.value.retryable is True
+    assert captured_events
+    assert captured_events[-1][0] == "tool.call"
+    assert captured_events[-1][1]["status"] == "error"
+    assert captured_events[-1][1]["error_type"] == "ManagedCustomToolExecutionError"
 
 
 @pytest.mark.asyncio

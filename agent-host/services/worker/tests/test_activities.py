@@ -10,6 +10,7 @@ import yaml
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
+from temporalio.exceptions import ApplicationError
 
 from agent_host.application import (
     AgentWebhookService,
@@ -60,6 +61,9 @@ from agent_host.execution import (
     InsecureTestCredentialCipher,
     SessionSandboxAcquireResult,
 )
+from agent_host.execution.pi.tool_sandbox_executor import (
+    ManagedCustomToolExecutionError,
+)
 from app.activities.session import SessionWorkflowActivities
 
 
@@ -84,7 +88,11 @@ class FakeWebhookDispatcher:
 
 
 class FakePiToolSandboxExecutor:
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        execution_error: ManagedCustomToolExecutionError | None = None,
+    ) -> None:
         self.calls: list[
             tuple[
                 PiToolExecutionContext | PreparedSessionExecution,
@@ -92,6 +100,7 @@ class FakePiToolSandboxExecutor:
             ]
         ] = []
         self.acquire_calls: list[PreparedSessionExecution] = []
+        self.execution_error = execution_error
 
     async def acquire_session_sandbox(
         self,
@@ -111,8 +120,11 @@ class FakePiToolSandboxExecutor:
         tool_context: PiToolExecutionContext | None = None,
         prepared: PreparedSessionExecution | None = None,
         request: PiToolExecutionRequest,
+        raise_on_managed_custom_tool_error: bool = False,
     ):
         self.calls.append(((prepared or tool_context), request))
+        if self.execution_error is not None:
+            raise self.execution_error
         return PiCompletedToolCall(
             tool_call_id=request.tool_call_id,
             result={"content": [{"type": "text", "text": "hello"}]},
@@ -341,7 +353,12 @@ def _build_bundle_archive_with_custom_tool() -> bytes:
             "input_schema": "input.schema.json",
             "runtime": "typescript",
             "handler": "handler.ts:main",
-            "retries": 2,
+            "retry_policy": {
+                "maximum_attempts": 4,
+                "initial_interval_seconds": 2,
+                "backoff_coefficient": 3.0,
+                "maximum_interval_seconds": 10,
+            },
             "timeout_seconds": 45,
         }
         local_only_tool = {
@@ -573,7 +590,12 @@ async def test_prepare_session_execution_builds_managed_custom_tool_payload(
                     "runtime": "typescript",
                     "handler": "tools/repo_search/handler.ts:main",
                     "execution_mode": "main",
-                    "retries": 2,
+                    "retry_policy": {
+                        "maximum_attempts": 4,
+                        "initial_interval_seconds": 2,
+                        "backoff_coefficient": 3.0,
+                        "maximum_interval_seconds": 10,
+                    },
                     "timeout_seconds": 45,
                 },
                 {
@@ -627,7 +649,12 @@ async def test_prepare_session_execution_builds_managed_custom_tool_payload(
             },
             runtime="typescript",
             handler="tools/repo_search/handler.ts:main",
-            retries=2,
+            retry_policy_json={
+                "maximum_attempts": 4,
+                "initial_interval_seconds": 2,
+                "backoff_coefficient": 3.0,
+                "maximum_interval_seconds": 10,
+            },
             timeout_seconds=45,
         ),
     )
@@ -855,7 +882,12 @@ async def test_persist_pi_progress_activity_updates_runtime_state(
         seeded["session_id"],
         "msg_1",
         snapshot_ref,
-        (SessionTurnEvent(event_type="message.output.delta", data={"text": "hi"}),),
+        (
+            SessionTurnEvent(
+                event_type="assistant.message_completed",
+                data={"content": [{"type": "text", "text": "hi"}]},
+            ),
+        ),
     )
 
     async with session_factory() as session:
@@ -870,7 +902,7 @@ async def test_persist_pi_progress_activity_updates_runtime_state(
     assert runtime_state.snapshot_bucket == snapshot_ref.bucket
     assert runtime_state.snapshot_object_key == snapshot_ref.object_key
     assert [(event.event_type, event.data) for event in events] == [
-        ("message.output.delta", {"text": "hi"})
+        ("assistant.message_completed", {"content": [{"type": "text", "text": "hi"}]})
     ]
 
 
@@ -884,7 +916,10 @@ async def test_persist_pi_progress_activity_is_idempotent_for_same_snapshot(
         bucket="workflow-snapshots",
         object_key="sessions/sess_123/snapshots/1.json",
     )
-    event = SessionTurnEvent(event_type="message.output.delta", data={"text": "hi"})
+    event = SessionTurnEvent(
+        event_type="assistant.message_completed",
+        data={"content": [{"type": "text", "text": "hi"}]},
+    )
 
     await activities.persist_pi_progress(
         seeded["session_id"],
@@ -907,7 +942,7 @@ async def test_persist_pi_progress_activity_is_idempotent_for_same_snapshot(
         ).all()
 
     assert [(event.event_type, event.data) for event in events] == [
-        ("message.output.delta", {"text": "hi"})
+        ("assistant.message_completed", {"content": [{"type": "text", "text": "hi"}]})
     ]
 
 
@@ -945,6 +980,103 @@ async def test_run_tool_call_loads_context_from_session_and_message_id(
     assert called_request == request
     assert result.tool_call_id == "tool_1"
     assert result.is_error is False
+
+
+@pytest.mark.asyncio
+async def test_run_tool_call_wraps_managed_custom_tool_errors(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    object_store = InMemoryObjectStore()
+    await object_store.write_object(
+        bucket="test-source-snapshots",
+        object_key="bundles/agent.tar.gz",
+        content_type="application/gzip",
+        payload=_build_bundle_archive_with_custom_tool(),
+    )
+    async with session_factory() as session:
+        version = await session.get(Version, seeded["version_id"])
+        assert version is not None
+        version.source_snapshot_id = "src_tool_123"
+        version.manifest_json = {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
+            "built_in_tools": [],
+            "sandbox": _DEFAULT_SANDBOX,
+            "custom_tools": [
+                {
+                    "name": "repo_search",
+                    "source_name": "repo_search",
+                    "source_path": "tools/repo_search",
+                    "description": "Search the repository for matching content.",
+                    "input_schema": "tools/repo_search/input.schema.json",
+                    "runtime": "typescript",
+                    "handler": "tools/repo_search/handler.ts:main",
+                    "execution_mode": "main",
+                    "retries": 2,
+                    "timeout_seconds": 45,
+                }
+            ],
+        }
+        session.add(
+            SourceSnapshot(
+                id="src_tool_123",
+                organization_id="org_123",
+                status=SourceSnapshotStatus.READY,
+                storage_provider=StorageProvider.GCS,
+                bucket="test-source-snapshots",
+                object_key="bundles/agent.tar.gz",
+                archive_sha256="sha256",
+                size_bytes=123,
+                archive_format=ArchiveFormat.TAR_GZ,
+                failure_reason=None,
+                metadata_json=None,
+                origin=SourceSnapshotOrigin.LOCAL_CLI,
+                created_by_api_key_id=None,
+                uploaded_at=datetime.now(tz=UTC),
+                verified_at=datetime.now(tz=UTC),
+            )
+        )
+        await session.commit()
+
+    error_result = {
+        "content": [{"type": "text", "text": "boom"}],
+        "details": {"error": "boom"},
+    }
+    execution_error = ManagedCustomToolExecutionError(
+        tool_call_id="tool_custom_fail",
+        tool_name="repo_search",
+        result=error_result,
+        retryable=True,
+    )
+    fake_executor = FakePiToolSandboxExecutor(execution_error=execution_error)
+    activities = _build_activities(
+        session_factory,
+        object_store=object_store,
+        pi_tool_sandbox_executor=fake_executor,
+    )
+    request = PiToolExecutionRequest(
+        tool_call_id="tool_custom_fail",
+        tool_name="repo_search",
+        raw_arguments={"query": "needle"},
+        args={"query": "needle"},
+    )
+
+    with pytest.raises(ApplicationError) as exc_info:
+        await activities.run_tool_call("sess_123", "msg_1", request)
+
+    assert exc_info.value.type == "ManagedCustomToolError"
+    assert exc_info.value.non_retryable is False
+    assert exc_info.value.details == (
+        {
+            "tool_call_id": "tool_custom_fail",
+            "tool_name": "repo_search",
+            "result": error_result,
+            "retryable": True,
+        },
+    )
 
 
 @pytest.mark.asyncio
@@ -1104,8 +1236,8 @@ async def test_complete_processed_message_persists_terminal_state_and_session_id
             output={"parts": [{"type": "text", "text": "reply"}]},
             events=(
                 SessionTurnEvent(
-                    event_type="message.output.delta",
-                    data={"type": "text_delta", "text": "reply"},
+                    event_type="assistant.message_completed",
+                    data={"content": [{"type": "text", "text": "reply"}]},
                 ),
             ),
         ),

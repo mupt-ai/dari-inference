@@ -23,6 +23,8 @@ from app.workflow.retry_policies import (
     SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
     llm_provider_retry_policy_from_json,
     llm_provider_schedule_to_close_timeout,
+    managed_custom_tool_retry_policy,
+    managed_custom_tool_schedule_to_close_timeout,
 )
 from app.workflow.timeouts import (
     CLAIM_ACTIVITY_TIMEOUT,
@@ -267,6 +269,16 @@ def _extract_failure_error(exc: BaseException) -> dict[str, object]:
         payload["cause_chain"] = cause_chain
 
     return payload
+
+
+def _managed_custom_tool_by_name(
+    prepared: PiTurnPrepared,
+    tool_name: str,
+) -> PiManagedCustomTool | None:
+    for tool in prepared.managed_custom_tools:
+        if tool.name == tool_name:
+            return tool
+    return None
 
 
 # Workflow versioning rule:
@@ -570,7 +582,7 @@ class SessionWorkflow:
                         )
                         try:
                             # Simple v1: delivery retries are not cancelled if a
-                            # matching tool.result signal arrives while this activity
+                            # matching tool.result_submitted signal arrives while this activity
                             # is retrying. The webhook payload is idempotent, so late
                             # duplicate deliveries are safe. If this becomes noisy,
                             # race delivery against the signal in a cancellation scope.
@@ -608,11 +620,13 @@ class SessionWorkflow:
                         except TimeoutError:
                             timeout_message = f"External tool {tool_name} timed out."
                             timeout_event = SessionTurnEvent(
-                                event_type="tool.call_timed_out",
+                                event_type="tool.call_failed",
                                 data={
                                     "tool_call_id": tool_call_id,
                                     "tool_name": tool_name,
                                     "error": timeout_message,
+                                    "is_error": True,
+                                    "reason": "timeout",
                                 },
                             )
                             all_events.append(timeout_event)
@@ -643,23 +657,75 @@ class SessionWorkflow:
                         }
                         continue
 
-                    completed = await workflow.execute_activity(
-                        RUN_TOOL_CALL_ACTIVITY_NAME,
-                        args=[
-                            session_id,
-                            message_id,
-                            PiToolExecutionRequest(
-                                tool_call_id=tool_call_id,
-                                tool_name=tool_name,
-                                raw_arguments=action.get("input"),
-                                args=action.get("input"),
-                            ),
-                        ],
-                        result_type=PiCompletedToolCall,
-                        start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
-                        schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
-                        retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
+                    managed_custom_tool = _managed_custom_tool_by_name(
+                        prepared, tool_name
                     )
+                    if managed_custom_tool is None:
+                        tool_retry_policy = SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY
+                        per_attempt_timeout = PI_ACTIVITY_TIMEOUT
+                        schedule_timeout = PI_SCHEDULE_TIMEOUT
+                    else:
+                        tool_retry_policy = managed_custom_tool_retry_policy(
+                            managed_custom_tool
+                        )
+                        per_attempt_timeout = (
+                            timedelta(seconds=managed_custom_tool.timeout_seconds + 2)
+                            if managed_custom_tool.timeout_seconds
+                            else PI_ACTIVITY_TIMEOUT
+                        )
+                        schedule_timeout = (
+                            managed_custom_tool_schedule_to_close_timeout(
+                                retry_policy=tool_retry_policy,
+                                per_attempt_timeout=per_attempt_timeout,
+                            )
+                        )
+                    try:
+                        completed = await workflow.execute_activity(
+                            RUN_TOOL_CALL_ACTIVITY_NAME,
+                            args=[
+                                session_id,
+                                message_id,
+                                PiToolExecutionRequest(
+                                    tool_call_id=tool_call_id,
+                                    tool_name=tool_name,
+                                    raw_arguments=action.get("input"),
+                                    args=action.get("input"),
+                                ),
+                            ],
+                            result_type=PiCompletedToolCall,
+                            start_to_close_timeout=per_attempt_timeout,
+                            schedule_to_close_timeout=schedule_timeout,
+                            retry_policy=tool_retry_policy,
+                        )
+                    except ActivityError as exc:
+                        cause = exc.cause
+                        if (
+                            isinstance(cause, ApplicationError)
+                            and cause.type == "ManagedCustomToolError"
+                            and cause.details
+                            and isinstance(cause.details[0], dict)
+                        ):
+                            details = cause.details[0]
+                            completed = PiCompletedToolCall(
+                                tool_call_id=details.get("tool_call_id", tool_call_id),
+                                result=details.get(
+                                    "result",
+                                    {
+                                        "content": [
+                                            {
+                                                "type": "text",
+                                                "text": "Managed custom tool failed.",
+                                            }
+                                        ],
+                                        "details": {
+                                            "error": "Managed custom tool failed."
+                                        },
+                                    },
+                                ),
+                                is_error=True,
+                            )
+                        else:
+                            raise
                     next_input = {
                         "type": "tool_result",
                         "callId": tool_call_id_for_result,

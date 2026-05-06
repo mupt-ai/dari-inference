@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
+import shlex
 import shutil
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -42,6 +44,13 @@ _MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX = "DARI_MANAGED_TYPESCRIPT_RUNTIME_ERRO
 _MANAGED_PI_RUNTIME_ERROR_PREFIX = "DARI_MANAGED_PI_RUNTIME_ERROR:"
 _AUGMENTED_DOCKERFILE_NAME = "Dockerfile.dari-managed"
 _DEFAULT_BUNDLE_DEST = "/bundle"
+
+
+@dataclass(frozen=True, slots=True)
+class _ManagedBasePlan:
+    base_image: str
+    apt_packages: tuple[str, ...]
+    run_commands: tuple[str, ...]
 
 
 class E2BPreparedRuntimeBuilder:
@@ -88,6 +97,9 @@ class E2BPreparedRuntimeBuilder:
                 prepared_ref=prepared_ref,
                 managed_tool_runtimes=request.managed_tool_runtimes,
                 install_pi_runtime=request.install_pi_runtime,
+                sandbox_runtimes=request.sandbox_runtimes or {},
+                apt_packages=request.apt_packages,
+                setup_script=request.setup_script,
                 cpu_count=request.cpu_count,
                 memory_mb=request.memory_mb,
             )
@@ -135,15 +147,19 @@ class E2BPreparedRuntimeBuilder:
         prepared_ref: str,
         managed_tool_runtimes: tuple[str, ...],
         install_pi_runtime: bool,
+        sandbox_runtimes: dict[str, str],
+        apt_packages: tuple[str, ...],
+        setup_script: str | None,
         cpu_count: int | None,
         memory_mb: int | None,
     ) -> Any:
+        needs_managed_base_template = bool(
+            sandbox_runtimes or apt_packages or setup_script or dockerfile_path is None
+        )
         if self._build_template_from_archive_fn is not None and (
-            (
-                _MANAGED_TYPESCRIPT_RUNTIME not in managed_tool_runtimes
-                and not install_pi_runtime
-            )
-            or dockerfile_path is None
+            _MANAGED_TYPESCRIPT_RUNTIME not in managed_tool_runtimes
+            and not install_pi_runtime
+            and not needs_managed_base_template
         ):
             return await self._build_template_from_archive_fn(
                 api_key,
@@ -165,10 +181,16 @@ class E2BPreparedRuntimeBuilder:
                 _copy_pi_runtime_packages(bundle_root)
 
             if dockerfile_path is None:
-                template = _build_base_image_template(
+                dockerfile = _write_managed_base_dockerfile(
                     bundle_root=bundle_root,
                     managed_tool_runtimes=managed_tool_runtimes,
                     install_pi_runtime=install_pi_runtime,
+                    sandbox_runtimes=sandbox_runtimes,
+                    apt_packages=apt_packages,
+                    setup_script=setup_script,
+                )
+                template = AsyncTemplate(file_context_path=bundle_root).from_dockerfile(
+                    str(dockerfile)
                 )
                 return await _build_with_resources(
                     template,
@@ -296,23 +318,164 @@ class E2BPreparedRuntimeBuilder:
         return PreparedRuntimeBuildPlatformError(message)
 
 
+def _managed_base_plan(
+    *,
+    managed_tool_runtimes: tuple[str, ...],
+    install_pi_runtime: bool,
+    sandbox_runtimes: dict[str, str],
+    apt_packages: tuple[str, ...],
+    setup_script: str | None,
+) -> _ManagedBasePlan:
+    node_version = sandbox_runtimes.get("node")
+    python_version = sandbox_runtimes.get("python")
+    go_version = sandbox_runtimes.get("go")
+    needs_node = (
+        node_version is not None
+        or _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes
+        or install_pi_runtime
+    )
+
+    if needs_node:
+        base_image = f"node:{_node_image_variant(node_version)}"
+    elif python_version is not None:
+        base_image = f"python:{python_version}"
+    else:
+        base_image = "e2bdev/base:latest"
+
+    system_packages = list(apt_packages)
+    run_commands: list[str] = []
+    if go_version is not None:
+        _append_unique(system_packages, "curl")
+        run_commands.append(_install_go_command(go_version))
+    if python_version is not None and not base_image.startswith("python:"):
+        _append_unique(system_packages, "curl")
+        run_commands.append(_install_python_command(python_version))
+    if _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes:
+        run_commands.append(_managed_typescript_install_command())
+    if install_pi_runtime:
+        run_commands.append(_managed_pi_install_command())
+    if setup_script is not None:
+        run_commands.append(_setup_script_command(setup_script))
+    return _ManagedBasePlan(
+        base_image=base_image,
+        apt_packages=tuple(system_packages),
+        run_commands=tuple(run_commands),
+    )
+
+
+def _append_unique(items: list[str], item: str) -> None:
+    if item not in items:
+        items.append(item)
+
+
+def _write_managed_base_dockerfile(
+    *,
+    bundle_root: Path,
+    managed_tool_runtimes: tuple[str, ...],
+    install_pi_runtime: bool,
+    sandbox_runtimes: dict[str, str],
+    apt_packages: tuple[str, ...],
+    setup_script: str | None,
+) -> Path:
+    plan = _managed_base_plan(
+        managed_tool_runtimes=managed_tool_runtimes,
+        install_pi_runtime=install_pi_runtime,
+        sandbox_runtimes=sandbox_runtimes,
+        apt_packages=apt_packages,
+        setup_script=setup_script,
+    )
+    dockerfile = bundle_root / _AUGMENTED_DOCKERFILE_NAME
+    lines = [
+        f"FROM {plan.base_image}",
+        "USER root",
+        f"COPY . {_DEFAULT_BUNDLE_DEST}",
+        f"WORKDIR {_DEFAULT_BUNDLE_DEST}",
+    ]
+    if plan.apt_packages:
+        quoted_packages = " ".join(
+            shlex.quote(package) for package in plan.apt_packages
+        )
+        lines.append(
+            "RUN apt-get update && apt-get install -y --no-install-recommends "
+            + quoted_packages
+            + " && rm -rf /var/lib/apt/lists/*"
+        )
+    lines.extend("RUN " + command for command in plan.run_commands)
+    lines.append("USER user")
+    dockerfile.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return dockerfile
+
+
+# Kept as a focused unit-test helper for SDK-template construction.
 def _build_base_image_template(
     *,
     bundle_root: Path,
     managed_tool_runtimes: tuple[str, ...],
     install_pi_runtime: bool,
+    sandbox_runtimes: dict[str, str],
+    apt_packages: tuple[str, ...],
+    setup_script: str | None,
 ) -> Any:
+    plan = _managed_base_plan(
+        managed_tool_runtimes=managed_tool_runtimes,
+        install_pi_runtime=install_pi_runtime,
+        sandbox_runtimes=sandbox_runtimes,
+        apt_packages=apt_packages,
+        setup_script=setup_script,
+    )
     template = (
         AsyncTemplate(file_context_path=bundle_root)
-        .from_base_image()
+        .from_image(plan.base_image)
         .copy(".", _DEFAULT_BUNDLE_DEST)
         .set_workdir(_DEFAULT_BUNDLE_DEST)
     )
-    if _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes:
-        template = template.run_cmd(_managed_typescript_install_command())
-    if install_pi_runtime:
-        template = template.run_cmd(_managed_pi_install_command())
+    if plan.apt_packages:
+        template = template.apt_install(list(plan.apt_packages))
+    for command in plan.run_commands:
+        template = template.run_cmd(command)
     return template
+
+
+def _node_image_variant(version: str | None) -> str:
+    if version is None:
+        return "20-bookworm"
+    if version.isdigit():
+        return f"{version}-bookworm"
+    return version
+
+
+def _install_go_command(version: str) -> str:
+    archive_url = shlex.quote(f"https://go.dev/dl/go{version}.linux-amd64.tar.gz")
+    return (
+        "set -eu; "
+        f"curl -fsSL {archive_url} -o /tmp/go.tgz; "
+        "rm -rf /usr/local/go; "
+        "tar -C /usr/local -xzf /tmp/go.tgz; "
+        "ln -sf /usr/local/go/bin/go /usr/local/bin/go; "
+        "rm -f /tmp/go.tgz"
+    )
+
+
+def _install_python_command(version: str) -> str:
+    quoted_version = shlex.quote(version)
+    return (
+        "set -eu; "
+        "export UV_INSTALL_DIR=/usr/local/bin; "
+        "curl -LsSf https://astral.sh/uv/install.sh | sh; "
+        f"uv python install {quoted_version}; "
+        f'python_path="$(uv python find {quoted_version})"; '
+        'ln -sf "$python_path" /usr/local/bin/python; '
+        'ln -sf "$python_path" /usr/local/bin/python3'
+    )
+
+
+def _setup_script_command(script: str) -> str:
+    script_path = shlex.quote(_DEFAULT_BUNDLE_DEST + "/" + script)
+    return f"set -eu; chmod +x {script_path}; {script_path}"
+
+
+def _managed_pi_install_command() -> str:
+    return _managed_pi_install_shell("/bundle/.dari/pi-runtime-packages")
 
 
 def _managed_typescript_install_command() -> str:
@@ -321,6 +484,9 @@ def _managed_typescript_install_command() -> str:
         "if ! command -v node >/dev/null 2>&1; then "
         f"echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image must provide node to run managed TypeScript tools.' >&2; "
         "exit 1; "
+        "fi; "
+        "if node --experimental-strip-types -e '' >/dev/null 2>&1; then "
+        "exit 0; "
         "fi; "
         "if ! command -v npm >/dev/null 2>&1; then "
         f"echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image must provide npm to install managed TypeScript tools.' >&2; "
@@ -335,10 +501,6 @@ def _managed_typescript_install_command() -> str:
         "exit 1; "
         "fi"
     )
-
-
-def _managed_pi_install_command() -> str:
-    return _managed_pi_install_shell("/bundle/.dari/pi-runtime-packages")
 
 
 def _write_augmented_dockerfile(
@@ -375,6 +537,9 @@ def _build_managed_typescript_runtime_block() -> str:
         "    if ! command -v node >/dev/null 2>&1; then \\\n"
         f"        echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image must provide node to run managed TypeScript tools.' >&2; \\\n"
         "        exit 1; \\\n"
+        "    fi; \\\n"
+        "    if node --experimental-strip-types -e '' >/dev/null 2>&1; then \\\n"
+        "        exit 0; \\\n"
         "    fi; \\\n"
         "    if ! command -v npm >/dev/null 2>&1; then \\\n"
         f"        echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image must provide npm to install managed TypeScript tools.' >&2; \\\n"

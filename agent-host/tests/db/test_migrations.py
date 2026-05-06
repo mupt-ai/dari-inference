@@ -73,6 +73,18 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
         "uq_messages_session_id_sequence_number UNIQUE (session_id, sequence_number)"
     ) in sql
     assert "CREATE TABLE message_events" in sql
+    assert "DROP TABLE message_events" in sql
+    assert "ALTER TABLE session_events ADD COLUMN id TEXT" in sql
+    assert "message.status_changed" in sql
+    assert "session.status_changed" in sql
+    assert "assistant.message_completed" in sql
+    assert "jsonb_array_elements" in sql
+    assert "ORDER BY ordinal DESC" in sql
+    assert "tool.call_completed" in sql
+    assert "ux_session_events_session_id_dedup_key" in sql
+    assert "sha256(convert_to((data::jsonb)::text, 'UTF8'))" in sql
+    assert "DELETE FROM session_events" in sql
+    assert "duplicate_number > 1" in sql
     assert "ALTER TABLE agents ADD COLUMN organization_id TEXT" in sql
     assert "UPDATE agents" in sql
     assert "ALTER TABLE agents ALTER COLUMN organization_id SET NOT NULL" in sql

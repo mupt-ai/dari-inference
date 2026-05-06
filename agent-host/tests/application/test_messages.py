@@ -169,10 +169,11 @@ async def seed_waiting_tool_call(
                 },
             ),
             MessageEventSpec(
-                event_type="message.status",
+                event_type="message.status_changed",
                 data={
-                    "id": message_id,
-                    "status": MessageStatus.WAITING_FOR_TOOL.value,
+                    "message_id": message_id,
+                    "from": MessageStatus.RUNNING.value,
+                    "to": MessageStatus.WAITING_FOR_TOOL.value,
                     "attempt": message.attempt,
                 },
             ),
@@ -227,8 +228,8 @@ async def test_send_session_events_persists_fifo_sequence_numbers() -> None:
         ).scalars()
     )
 
-    assert [event.event_id for event in first] == ["evt_1"]
-    assert [event.event_id for event in second] == ["evt_4"]
+    assert [event.event_id for event in first] == ["sess_123:evt_1"]
+    assert [event.event_id for event in second] == ["sess_123:evt_4"]
     assert [message.sequence_number for message in messages] == [1, 2]
     assert [message.status for message in messages] == ["queued", "queued"]
     assert session_record is not None
@@ -237,10 +238,10 @@ async def test_send_session_events_persists_fifo_sequence_numbers() -> None:
     assert session_record.last_message_status == MessageStatus.QUEUED.value
     assert [event.event_type for event in events] == [
         "user.message",
-        "session.status_running",
-        "message.status",
+        "session.status_changed",
+        "message.status_changed",
         "user.message",
-        "message.status",
+        "message.status_changed",
     ]
     assert [
         event.data["message_id"]
@@ -378,12 +379,8 @@ async def test_processing_persists_ordered_session_and_message_events() -> None:
             output={"parts": [{"type": "text", "text": "done"}]},
             events=(
                 MessageEventSpec(
-                    event_type="message.log.delta",
-                    data={"stream": "stdout", "chunk": "processing\n"},
-                ),
-                MessageEventSpec(
-                    event_type="message.output.delta",
-                    data={"type": "text_delta", "text": "done"},
+                    event_type="assistant.message_completed",
+                    data={"content": [{"type": "text", "text": "done"}]},
                 ),
             ),
         ),
@@ -403,32 +400,77 @@ async def test_processing_persists_ordered_session_and_message_events() -> None:
     assert response.status == MessageStatus.COMPLETED
     assert message_snapshot.status is MessageStatus.COMPLETED
     assert [event.event_id for event in message_snapshot.events] == [
-        "evt_3",
-        "evt_4",
-        "evt_5",
-        "evt_6",
-        "evt_7",
+        "sess_123:evt_3",
+        "sess_123:evt_4",
+        "sess_123:evt_5",
+        "sess_123:evt_6",
     ]
     assert [event.event_type for event in message_snapshot.events] == [
-        "message.status",
-        "message.status",
-        "message.log.delta",
-        "message.output.delta",
-        "message.completed",
+        "message.status_changed",
+        "message.status_changed",
+        "assistant.message_completed",
+        "message.status_changed",
     ]
     assert [event.event_type for event in session_events] == [
         "user.message",
-        "session.status_running",
-        "message.status",
-        "message.status",
-        "message.log.delta",
-        "message.output.delta",
-        "message.completed",
-        "session.status_idle",
+        "session.status_changed",
+        "message.status_changed",
+        "message.status_changed",
+        "assistant.message_completed",
+        "message.status_changed",
+        "session.status_changed",
     ]
     assert session_record is not None
     assert session_record.status == SessionStatus.IDLE.value
     assert session_record.last_message_status == MessageStatus.COMPLETED.value
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_completed_processing_falls_back_to_output_when_events_are_dropped() -> (
+    None
+):
+    session, engine = await build_session()
+    await seed_session(session)
+    service = MessageService(CostEventService())
+
+    created = await service.send_session_events(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        events=[UserMessageEventRequest(content=[{"type": "text", "text": "hello"}])],
+    )
+    message_id = created[0].message_id
+    assert message_id is not None
+    await service.start_next_queued_message(session, session_id="sess_123")
+
+    await service.complete_processed_message(
+        session,
+        session_id="sess_123",
+        message_id=message_id,
+        result=MessageProcessingResult(
+            status="completed",
+            output={"parts": [{"type": "text", "text": "fallback"}]},
+            events=(
+                MessageEventSpec(event_type="pi.agent_end", data={"messages": []}),
+            ),
+        ),
+    )
+
+    events = await service.list_session_events(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+    )
+    assistant_events = [
+        event for event in events if event.event_type == "assistant.message_completed"
+    ]
+    assert len(assistant_events) == 1
+    assert assistant_events[0].data == {
+        "content": [{"type": "text", "text": "fallback"}]
+    }
 
     await session.close()
     await engine.dispose()
@@ -465,7 +507,55 @@ async def test_start_next_queued_message_returns_existing_running_message_idempo
     assert second is not None
     assert first.id == message_id
     assert second.id == message_id
-    assert [event.event_type for event in events].count("message.status") == 2
+    assert [event.event_type for event in events].count("message.status_changed") == 2
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_complete_processed_message_records_actual_previous_status() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = MessageService(CostEventService())
+
+    created = await service.send_session_events(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        events=[UserMessageEventRequest(content=[{"type": "text", "text": "hello"}])],
+    )
+    message_id = created[0].message_id
+    assert message_id is not None
+    message = await service.start_next_queued_message(session, session_id="sess_123")
+    assert message is not None
+    db_message = await session.get(Message, message_id)
+    assert db_message is not None
+    db_message.status = MessageStatus.WAITING_FOR_TOOL.value
+
+    await service.complete_processed_message(
+        session,
+        session_id="sess_123",
+        message_id=message_id,
+        result=MessageProcessingResult(
+            status="completed",
+            output={"parts": []},
+            events=(),
+        ),
+    )
+
+    events = await service.list_session_events(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+    )
+    terminal_status = [
+        event
+        for event in events
+        if event.event_type == "message.status_changed"
+        and event.data.get("to") == MessageStatus.COMPLETED.value
+    ][0]
+    assert terminal_status.data["from"] == MessageStatus.WAITING_FOR_TOOL.value
 
     await session.close()
     await engine.dispose()
@@ -492,8 +582,8 @@ async def test_complete_processed_message_is_idempotent_for_terminal_message() -
         output={"parts": [{"type": "text", "text": "done"}]},
         events=(
             MessageEventSpec(
-                event_type="message.output.delta",
-                data={"type": "text_delta", "text": "done"},
+                event_type="assistant.message_completed",
+                data={"content": [{"type": "text", "text": "done"}]},
             ),
         ),
     )
@@ -519,12 +609,12 @@ async def test_complete_processed_message_is_idempotent_for_terminal_message() -
 
     assert [event.event_type for event in events] == [
         "user.message",
-        "session.status_running",
-        "message.status",
-        "message.status",
-        "message.output.delta",
-        "message.completed",
-        "session.status_idle",
+        "session.status_changed",
+        "message.status_changed",
+        "message.status_changed",
+        "assistant.message_completed",
+        "message.status_changed",
+        "session.status_changed",
     ]
 
     await session.close()
@@ -556,19 +646,19 @@ async def test_append_processing_events_persists_non_terminal_events() -> None:
         message_id=message_id,
         events=(
             MessageEventSpec(
-                event_type="assistant.turn.start",
-                data={},
+                event_type="tool.call_started",
+                data={"tool_call_id": "tool_1", "tool_name": "read"},
             ),
             MessageEventSpec(
-                event_type="tool.call.prepared",
-                data={"tool_call_id": "tool_1", "tool_name": "read"},
+                event_type="tool.call_completed",
+                data={"tool_call_id": "tool_1", "tool_name": "read", "result": {}},
             ),
         ),
     )
 
     assert [event.event_type for event in appended] == [
-        "assistant.turn.start",
-        "tool.call.prepared",
+        "tool.call_started",
+        "tool.call_completed",
     ]
 
     message_snapshot = await service.get_message_event_snapshot(
@@ -577,11 +667,104 @@ async def test_append_processing_events_persists_non_terminal_events() -> None:
         principal_id="org_123",
     )
     assert [event.event_type for event in message_snapshot.events] == [
-        "message.status",
-        "message.status",
-        "assistant.turn.start",
-        "tool.call.prepared",
+        "message.status_changed",
+        "message.status_changed",
+        "tool.call_started",
+        "tool.call_completed",
     ]
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_append_processing_events_deduplicates_status_changes() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = MessageService(CostEventService())
+
+    created = await service.send_session_events(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        events=[UserMessageEventRequest(content=[{"type": "text", "text": "hello"}])],
+    )
+    message_id = created[0].message_id
+    assert message_id is not None
+
+    status_event = MessageEventSpec(
+        event_type="message.status_changed",
+        data={
+            "message_id": message_id,
+            "from": "running",
+            "to": "waiting_for_tool",
+            "attempt": 1,
+        },
+    )
+    await service.append_processing_events(
+        session,
+        session_id="sess_123",
+        message_id=message_id,
+        events=(status_event,),
+    )
+    await service.append_processing_events(
+        session,
+        session_id="sess_123",
+        message_id=message_id,
+        events=(status_event,),
+    )
+
+    events = (
+        await session.scalars(
+            select(SessionEvent).where(
+                SessionEvent.session_id == "sess_123",
+                SessionEvent.event_type == "message.status_changed",
+            )
+        )
+    ).all()
+    assert sum(event.data.get("to") == "waiting_for_tool" for event in events) == 1
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_append_processing_events_canonicalizes_agent_end_summary() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = MessageService(CostEventService())
+
+    created = await service.send_session_events(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        events=[UserMessageEventRequest(content=[{"type": "text", "text": "hello"}])],
+    )
+    message_id = created[0].message_id
+    assert message_id is not None
+    await service.start_next_queued_message(session, session_id="sess_123")
+
+    appended = await service.append_processing_events(
+        session,
+        session_id="sess_123",
+        message_id=message_id,
+        events=(
+            MessageEventSpec(
+                event_type="pi.agent_end",
+                data={
+                    "messages": [
+                        {
+                            "role": "assistant",
+                            "content": [{"type": "text", "text": "final"}],
+                        }
+                    ]
+                },
+            ),
+        ),
+    )
+
+    assert [event.event_type for event in appended] == ["assistant.message_completed"]
+    assert appended[0].data == {"content": [{"type": "text", "text": "final"}]}
 
     await session.close()
     await engine.dispose()
@@ -614,7 +797,9 @@ async def test_submit_tool_result_duplicate_resignals_waiting_message() -> None:
     )
     result_events = (
         await session.scalars(
-            select(SessionEvent).where(SessionEvent.event_type == "tool.result")
+            select(SessionEvent).where(
+                SessionEvent.event_type == "tool.result_submitted"
+            )
         )
     ).all()
 
@@ -681,7 +866,7 @@ async def test_submit_tool_result_duplicate_for_previous_call_is_idempotent() ->
 
 
 @pytest.mark.asyncio
-async def test_submit_tool_result_rejects_timed_out_call() -> None:
+async def test_submit_tool_result_rejects_failed_call() -> None:
     session, engine = await build_session()
     await seed_session(session)
     service = MessageService(CostEventService())
@@ -692,11 +877,13 @@ async def test_submit_tool_result_rejects_timed_out_call() -> None:
         message_id=message_id,
         events=(
             MessageEventSpec(
-                event_type="tool.call_timed_out",
+                event_type="tool.call_failed",
                 data={
                     "tool_call_id": "call_ext_1",
                     "tool_name": "repo_search",
                     "error": "External tool repo_search timed out.",
+                    "is_error": True,
+                    "reason": "timeout",
                 },
             ),
         ),
@@ -983,9 +1170,7 @@ async def test_record_delivery_failed_persists_diagnostic_event() -> None:
             "tool_name": "repo_search",
             "error": "HTTP 500",
         }
-        persisted = await session.get(
-            SessionEvent, ("sess_123", record.sequence_number)
-        )
+        persisted = await session.get(SessionEvent, record.event_id)
         assert persisted is not None
     finally:
         await session.close()

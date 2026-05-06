@@ -8,10 +8,13 @@ STREAM_POLL_INTERVAL_SECONDS = 0.25
 
 
 def _parse_last_event_id(last_event_id: str | None) -> int:
-    if not last_event_id or not last_event_id.startswith("evt_"):
+    if not last_event_id:
+        return 0
+    marker = last_event_id.rsplit("evt_", 1)
+    if len(marker) != 2:
         return 0
     try:
-        return int(last_event_id.removeprefix("evt_"))
+        return int(marker[1])
     except ValueError:
         return 0
 

@@ -21,13 +21,16 @@ from .manifest_constants import (
     EXTENSION_FIELDS,
     INSTRUCTIONS_FIELDS,
     LLM_FIELDS,
-    LLM_RETRY_POLICY_FIELDS,
+    RETRY_POLICY_FIELDS,
     MAX_LLM_RETRY_POLICY_BACKOFF_COEFFICIENT,
     MAX_LLM_RETRY_POLICY_INTERVAL_SECONDS,
     MAX_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS,
     ROOT_FIELDS,
     SANDBOX_FIELDS,
+    SANDBOX_PACKAGES_FIELDS,
     SANDBOX_RESOURCES_FIELDS,
+    SANDBOX_RUNTIMES_FIELDS,
+    SANDBOX_SETUP_FIELDS,
     SKILL_FIELDS,
     SUPPORTED_BUILT_IN_TOOL_NAMES,
     SUPPORTED_HARNESSES,
@@ -71,8 +74,8 @@ class BundleInstructions:
 
 
 @dataclass(frozen=True, slots=True)
-class ManifestLlmRetryPolicy:
-    """Temporal-compatible retry policy for LLM provider calls."""
+class ManifestRetryPolicy:
+    """Temporal-compatible retry policy for manifest-defined operations."""
 
     maximum_attempts: int = DEFAULT_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS
     initial_interval_seconds: int = DEFAULT_LLM_RETRY_POLICY_INITIAL_INTERVAL_SECONDS
@@ -80,37 +83,42 @@ class ManifestLlmRetryPolicy:
     maximum_interval_seconds: int = DEFAULT_LLM_RETRY_POLICY_MAXIMUM_INTERVAL_SECONDS
 
     @classmethod
-    def default(cls) -> ManifestLlmRetryPolicy:
+    def default(cls) -> ManifestRetryPolicy:
         return cls()
 
     @classmethod
-    def from_object(cls, value: Any) -> ManifestLlmRetryPolicy:
+    def from_object(
+        cls,
+        value: Any,
+        *,
+        label: str = "llm.retry_policy",
+    ) -> ManifestRetryPolicy:
         if value is None:
             return cls.default()
         if not isinstance(value, Mapping):
-            raise ValueError("Manifest llm.retry_policy must be a mapping.")
-        _reject_unknown_keys(value, LLM_RETRY_POLICY_FIELDS, context="llm.retry_policy")
+            raise ValueError(f"Manifest {label} must be a mapping.")
+        _reject_unknown_keys(value, RETRY_POLICY_FIELDS, context=label)
         maximum_attempts = _optional_bounded_int(
             value.get("maximum_attempts"),
-            label="llm.retry_policy.maximum_attempts",
+            label=f"{label}.maximum_attempts",
             minimum=1,
             maximum=MAX_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS,
         )
         initial_interval_seconds = _optional_bounded_int(
             value.get("initial_interval_seconds"),
-            label="llm.retry_policy.initial_interval_seconds",
+            label=f"{label}.initial_interval_seconds",
             minimum=1,
             maximum=MAX_LLM_RETRY_POLICY_INTERVAL_SECONDS,
         )
         backoff_coefficient = _optional_bounded_float(
             value.get("backoff_coefficient"),
-            label="llm.retry_policy.backoff_coefficient",
+            label=f"{label}.backoff_coefficient",
             minimum=1.0,
             maximum=MAX_LLM_RETRY_POLICY_BACKOFF_COEFFICIENT,
         )
         maximum_interval_seconds = _optional_bounded_int(
             value.get("maximum_interval_seconds"),
-            label="llm.retry_policy.maximum_interval_seconds",
+            label=f"{label}.maximum_interval_seconds",
             minimum=1,
             maximum=MAX_LLM_RETRY_POLICY_INTERVAL_SECONDS,
         )
@@ -138,8 +146,8 @@ class ManifestLlmRetryPolicy:
         )
         if policy.maximum_interval_seconds < policy.initial_interval_seconds:
             raise ValueError(
-                "Manifest llm.retry_policy.maximum_interval_seconds must be greater "
-                "than or equal to llm.retry_policy.initial_interval_seconds."
+                f"Manifest {label}.maximum_interval_seconds must be greater "
+                f"than or equal to {label}.initial_interval_seconds."
             )
         return policy
 
@@ -152,6 +160,9 @@ class ManifestLlmRetryPolicy:
         }
 
 
+ManifestLlmRetryPolicy = ManifestRetryPolicy
+
+
 @dataclass(frozen=True, slots=True)
 class ManifestLlm:
     """Provider-compatible LLM settings for one managed bundle."""
@@ -159,8 +170,8 @@ class ManifestLlm:
     model: str
     base_url: str | None = None
     api_key_secret: str | None = None
-    retry_policy: ManifestLlmRetryPolicy = field(
-        default_factory=ManifestLlmRetryPolicy.default
+    retry_policy: ManifestRetryPolicy = field(
+        default_factory=ManifestRetryPolicy.default
     )
 
     @classmethod
@@ -185,7 +196,7 @@ class ManifestLlm:
             model=_require_non_empty_string(value.get("model"), label="llm.model"),
             base_url=base_url,
             api_key_secret=api_key_secret,
-            retry_policy=ManifestLlmRetryPolicy.from_object(value.get("retry_policy")),
+            retry_policy=ManifestRetryPolicy.from_object(value.get("retry_policy")),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -235,6 +246,101 @@ class ManifestSandboxResources:
 
 
 @dataclass(frozen=True, slots=True)
+class ManifestSandboxRuntimes:
+    """Language runtimes requested for the managed sandbox."""
+
+    node: str | None = None
+    python: str | None = None
+    go: str | None = None
+
+    @classmethod
+    def from_object(cls, value: Any) -> ManifestSandboxRuntimes | None:
+        if value is None:
+            return None
+        if not isinstance(value, Mapping):
+            raise ValueError("Manifest sandbox.runtimes must be a mapping.")
+        _reject_unknown_keys(value, SANDBOX_RUNTIMES_FIELDS, context="sandbox.runtimes")
+        node = _optional_non_empty_string(
+            value.get("node"), label="sandbox.runtimes.node"
+        )
+        python = _optional_non_empty_string(
+            value.get("python"), label="sandbox.runtimes.python"
+        )
+        go = _optional_non_empty_string(value.get("go"), label="sandbox.runtimes.go")
+        if node is None and python is None and go is None:
+            return None
+        return cls(node=node, python=python, go=go)
+
+    def to_dict(self) -> dict[str, str]:
+        payload: dict[str, str] = {}
+        if self.node is not None:
+            payload["node"] = self.node
+        if self.python is not None:
+            payload["python"] = self.python
+        if self.go is not None:
+            payload["go"] = self.go
+        return payload
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestSandboxPackages:
+    """System packages requested for the managed sandbox."""
+
+    apt: tuple[str, ...] = ()
+
+    @classmethod
+    def from_object(cls, value: Any) -> ManifestSandboxPackages | None:
+        if value is None:
+            return None
+        if not isinstance(value, Mapping):
+            raise ValueError("Manifest sandbox.packages must be a mapping.")
+        _reject_unknown_keys(value, SANDBOX_PACKAGES_FIELDS, context="sandbox.packages")
+        apt = _string_list(value.get("apt"), label="sandbox.packages.apt")
+        if not apt:
+            return None
+        return cls(apt=tuple(apt))
+
+    def to_dict(self) -> dict[str, list[str]]:
+        return {"apt": list(self.apt)} if self.apt else {}
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestSandboxSetup:
+    """Repo script to run while preparing the managed sandbox."""
+
+    script: str
+
+    @classmethod
+    def from_object(cls, value: Any) -> ManifestSandboxSetup | None:
+        if value is None:
+            return None
+        if not isinstance(value, Mapping):
+            raise ValueError("Manifest sandbox.setup must be a mapping.")
+        _reject_unknown_keys(value, SANDBOX_SETUP_FIELDS, context="sandbox.setup")
+        script = _normalize_relative_path(
+            _require_non_empty_string(
+                value.get("script"), label="sandbox.setup.script"
+            ),
+            label="sandbox.setup.script",
+        )
+        return cls(script=script)
+
+    def to_dict(self) -> dict[str, str]:
+        return {"script": self.script}
+
+
+def _string_list(value: Any, *, label: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        raise ValueError(f"Manifest {label} must be a list.")
+    parsed = []
+    for index, item in enumerate(value):
+        parsed.append(_require_non_empty_string(item, label=f"{label}[{index}]"))
+    return tuple(parsed)
+
+
+@dataclass(frozen=True, slots=True)
 class ManifestSandbox:
     """Sandbox provider, image, env/secret bindings, and resource limits."""
 
@@ -244,6 +350,9 @@ class ManifestSandbox:
     env: dict[str, str] = field(default_factory=dict)
     secrets: tuple[str, ...] = ()
     resources: ManifestSandboxResources | None = None
+    runtimes: ManifestSandboxRuntimes | None = None
+    packages: ManifestSandboxPackages | None = None
+    setup: ManifestSandboxSetup | None = None
 
     @classmethod
     def from_object(cls, value: Any) -> ManifestSandbox | None:
@@ -252,12 +361,16 @@ class ManifestSandbox:
         if not isinstance(value, Mapping):
             raise ValueError("Manifest sandbox must be a mapping.")
         _reject_unknown_keys(value, SANDBOX_FIELDS, context="sandbox")
-        provider_raw = _require_non_empty_string(
+        provider_raw = _optional_non_empty_string(
             value.get("provider"),
             label="sandbox.provider",
         )
         try:
-            provider = ExecutionBackendProvider(provider_raw)
+            provider = (
+                ExecutionBackendProvider.E2B
+                if provider_raw is None
+                else ExecutionBackendProvider(provider_raw)
+            )
         except ValueError as exc:
             raise ValueError(
                 "Manifest sandbox.provider must be one of "
@@ -276,6 +389,15 @@ class ManifestSandbox:
         env = _parse_sandbox_env(value.get("env"))
         secrets = _parse_sandbox_secrets(value.get("secrets"))
         resources = ManifestSandboxResources.from_object(value.get("resources"))
+        runtimes = ManifestSandboxRuntimes.from_object(value.get("runtimes"))
+        packages = ManifestSandboxPackages.from_object(value.get("packages"))
+        setup = ManifestSandboxSetup.from_object(value.get("setup"))
+        if dockerfile is not None and (
+            runtimes is not None or packages is not None or setup is not None
+        ):
+            raise ValueError(
+                "Manifest sandbox.dockerfile cannot be combined with sandbox.runtimes, sandbox.packages, or sandbox.setup."
+            )
         return cls(
             provider=provider,
             provider_api_key_secret=provider_api_key_secret,
@@ -283,6 +405,9 @@ class ManifestSandbox:
             env=env,
             secrets=secrets,
             resources=resources,
+            runtimes=runtimes,
+            packages=packages,
+            setup=setup,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -297,6 +422,12 @@ class ManifestSandbox:
             payload["secrets"] = list(self.secrets)
         if self.resources is not None:
             payload["resources"] = self.resources.to_dict()
+        if self.runtimes is not None:
+            payload["runtimes"] = self.runtimes.to_dict()
+        if self.packages is not None:
+            payload["packages"] = self.packages.to_dict()
+        if self.setup is not None:
+            payload["setup"] = self.setup.to_dict()
         return payload
 
 
@@ -342,6 +473,7 @@ class CustomTool:
     execution_mode: Literal["external", "main"] = "external"
     output_schema: str | None = None
     retries: int | None = None
+    retry_policy: ManifestRetryPolicy | None = None
     timeout_seconds: int | None = None
 
     @classmethod
@@ -438,12 +570,12 @@ class CustomTool:
                 raise ValueError(
                     f"Manifest {label}.handler is not allowed for external tools."
                 )
-            if value.get("retries") is not None:
-                raise ValueError(
-                    f"Manifest {label}.retries is not allowed for external tools."
-                )
 
-        retries = _optional_positive_int(value.get("retries"), label=f"{label}.retries")
+        retries, retry_policy = _parse_custom_tool_retry_config(
+            value,
+            label=label,
+            execution_mode=execution_mode,
+        )
         timeout_seconds = _optional_positive_int(
             value.get("timeout_seconds"),
             label=f"{label}.timeout_seconds",
@@ -459,6 +591,7 @@ class CustomTool:
             handler=handler,
             execution_mode=execution_mode,  # type: ignore[arg-type]
             retries=retries,
+            retry_policy=retry_policy,
             timeout_seconds=timeout_seconds,
         )
 
@@ -479,9 +612,46 @@ class CustomTool:
             payload["output_schema"] = self.output_schema
         if self.retries is not None:
             payload["retries"] = self.retries
+        if self.retry_policy is not None:
+            payload["retry_policy"] = self.retry_policy.to_dict()
         if self.timeout_seconds is not None:
             payload["timeout_seconds"] = self.timeout_seconds
         return payload
+
+
+def _parse_custom_tool_retry_config(
+    value: Mapping[str, Any],
+    *,
+    label: str,
+    execution_mode: str,
+) -> tuple[int | None, ManifestRetryPolicy | None]:
+    raw_retries = value.get("retries")
+    raw_retry_policy = value.get("retry_policy")
+    if execution_mode != "main":
+        if raw_retries is not None:
+            raise ValueError(
+                f"Manifest {label}.retries is not allowed for external tools."
+            )
+        if raw_retry_policy is not None:
+            raise ValueError(
+                f"Manifest {label}.retry_policy is not allowed for external tools."
+            )
+        return None, None
+
+    if raw_retries is not None and raw_retry_policy is not None:
+        raise ValueError(
+            f"Manifest {label} must not set both retries and retry_policy."
+        )
+    retries = _optional_positive_int(raw_retries, label=f"{label}.retries")
+    retry_policy = (
+        ManifestRetryPolicy.from_object(
+            raw_retry_policy,
+            label=f"{label}.retry_policy",
+        )
+        if raw_retry_policy is not None
+        else None
+    )
+    return retries, retry_policy
 
 
 @dataclass(frozen=True, slots=True)

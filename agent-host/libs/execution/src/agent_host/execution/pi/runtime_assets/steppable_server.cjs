@@ -73,12 +73,14 @@ async function applyBeforeAgentStart(session, input) {
 function resolveModel(piAi, config) {
   const modelId = config.llmConfig?.model || 'openai/gpt-5.5';
   const provider = config.llmConfig?.provider || 'openrouter';
-  return (
+  const baseUrl = config.llmConfig?.base_url || config.llmConfig?.baseUrl;
+  const registered = (
     piAi.getModel?.(provider, modelId)
     || piAi.getModel?.('openrouter', modelId)
     || piAi.getModel?.('openai', modelId)
-    || { provider, id: modelId, api: 'openai-completions', input: ['text'] }
   );
+  const model = registered || { provider, id: modelId, api: 'openai-completions', input: ['text'] };
+  return baseUrl ? { ...model, baseUrl } : model;
 }
 
 function normalizeToolResult(result) {
@@ -87,6 +89,53 @@ function normalizeToolResult(result) {
     content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result) }],
     details: result,
   };
+}
+
+function workspacePath(cwd, input) {
+  if (typeof input !== 'string' || input.length === 0) return cwd;
+  return path.isAbsolute(input) ? input : path.resolve(cwd, input);
+}
+
+function buildManagedSkills(pi, config, cwd) {
+  if (!Array.isArray(config.managedSkills) || config.managedSkills.length === 0) return [];
+  return config.managedSkills
+    .filter((skill) => skill && typeof skill.name === 'string' && typeof skill.description === 'string')
+    .map((skill) => {
+      const filePath = workspacePath(cwd, skill.location);
+      const baseDir = workspacePath(cwd, skill.base_dir || path.dirname(skill.location || ''));
+      const sourceInfo = typeof pi.createSyntheticSourceInfo === 'function'
+        ? pi.createSyntheticSourceInfo(filePath, { source: 'managed', scope: 'project', origin: 'top-level', baseDir })
+        : { path: filePath, source: 'managed', scope: 'project', origin: 'top-level', baseDir };
+      return {
+        name: skill.name,
+        description: skill.description,
+        filePath,
+        baseDir,
+        sourceInfo,
+        disableModelInvocation: skill.disable_model_invocation === true,
+      };
+    });
+}
+
+async function buildResourceLoader(pi, config, cwd, agentDir, settingsManager) {
+  if (typeof pi.DefaultResourceLoader !== 'function') return undefined;
+  const managedSkills = buildManagedSkills(pi, config, cwd);
+  const managedSkillNames = new Set(managedSkills.map((skill) => skill.name));
+  const resourceLoader = new pi.DefaultResourceLoader({
+    cwd,
+    agentDir,
+    settingsManager,
+    systemPrompt: typeof config.systemPrompt === 'string' ? config.systemPrompt : undefined,
+    appendSystemPrompt: typeof config.agentsMd === 'string' && config.agentsMd.length > 0 ? [config.agentsMd] : [],
+    noContextFiles: true,
+    noSkills: true,
+    skillsOverride: (base) => ({
+      skills: [...managedSkills, ...base.skills.filter((skill) => !managedSkillNames.has(skill.name))],
+      diagnostics: base.diagnostics,
+    }),
+  });
+  await resourceLoader.reload();
+  return resourceLoader;
 }
 
 function eventPayload(event) {
@@ -123,6 +172,7 @@ async function main() {
   const piAi = await importModule(process.env.DARI_PI_AI_IMPORT || BAKED_PI_AI_IMPORT);
   const config = JSON.parse(process.env.DARI_STEPPABLE_CONFIG_JSON || '{}');
   const cwd = process.env.DARI_SANDBOX_WORKSPACE_ROOT || '/workspace';
+  const agentDir = path.join(cwd, '.pi', 'agent');
   const model = resolveModel(piAi, config);
   const settingsManager = pi.SettingsManager.inMemory();
   const authStorage = pi.AuthStorage.create();
@@ -133,12 +183,14 @@ async function main() {
   if (extensionPaths.length && typeof settingsManager.setProjectExtensionPaths === 'function') {
     settingsManager.setProjectExtensionPaths(extensionPaths);
   }
+  const resourceLoader = await buildResourceLoader(pi, config, cwd, agentDir, settingsManager);
   const runtime = await pi.createSteppableSession({
     cwd,
-    agentDir: path.join(cwd, '.pi', 'agent'),
+    agentDir,
     authStorage,
     sessionManager: pi.SessionManager.inMemory(cwd),
     settingsManager,
+    resourceLoader,
     model,
     tools: [
       ...(config.builtinTools || ['read', 'bash', 'edit', 'write']),
@@ -149,7 +201,9 @@ async function main() {
   });
   const session = runtime.session;
   session.agent.providerExecution = 'external';
-  session.agent.state.systemPrompt = [config.systemPrompt, config.agentsMd].filter(Boolean).join('\n\n');
+  if (!resourceLoader) {
+    session.agent.state.systemPrompt = [config.systemPrompt, config.agentsMd].filter(Boolean).join('\n\n');
+  }
   session.agent.state.tools = session.agent.state.tools.map((t) => ({ ...t, executionOwner: 'host' }));
   if (typeof session.bindExtensions === 'function') await session.bindExtensions({});
 

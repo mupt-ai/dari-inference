@@ -6,7 +6,6 @@ from agent_host.db import (
     File,
     MESSAGE_STATUS_VALUES,
     Message,
-    MessageEvent,
     Organization,
     OrganizationApiKey,
     OrganizationCredential,
@@ -14,6 +13,7 @@ from agent_host.db import (
     OrganizationInvitation,
     OrganizationMembership,
     Session,
+    SessionEvent,
     SessionRuntimeState,
     StorageBinding,
     SourceSnapshot,
@@ -28,7 +28,6 @@ def test_models_are_registered_with_metadata() -> None:
     assert Agent.__table__ is metadata.tables["agents"]
     assert File.__table__ is metadata.tables["files"]
     assert Message.__table__ is metadata.tables["messages"]
-    assert MessageEvent.__table__ is metadata.tables["message_events"]
     assert Organization.__table__ is metadata.tables["organizations"]
     assert OrganizationApiKey.__table__ is metadata.tables["organization_api_keys"]
     assert (
@@ -45,6 +44,7 @@ def test_models_are_registered_with_metadata() -> None:
         OrganizationMembership.__table__ is metadata.tables["organization_memberships"]
     )
     assert Session.__table__ is metadata.tables["sessions"]
+    assert SessionEvent.__table__ is metadata.tables["session_events"]
     assert SessionRuntimeState.__table__ is metadata.tables["session_runtime_states"]
     assert StorageBinding.__table__ is metadata.tables["storage_bindings"]
     assert SourceSnapshot.__table__ is metadata.tables["source_snapshots"]
@@ -233,23 +233,28 @@ def test_file_model_tracks_uploaded_file_metadata() -> None:
     assert "size_bytes >= 0" in constraints["ck_files_size_bytes_non_negative"]
 
 
-def test_message_event_model_tracks_ordered_message_events() -> None:
-    table = MessageEvent.__table__
+def test_session_event_model_tracks_unified_ledger_events() -> None:
+    table = SessionEvent.__table__
 
     assert set(table.c.keys()) == {
-        "message_id",
-        "sequence_number",
+        "id",
         "session_id",
+        "sequence_number",
+        "message_id",
         "event_type",
+        "source",
+        "actor_type",
+        "actor_id",
+        "dedup_key",
         "data",
         "created_at",
     }
     assert isinstance(table.c.data.type, JSONB)
-    assert {column.name for column in table.primary_key.columns} == {
-        "message_id",
-        "sequence_number",
-    }
-    assert {index.name for index in table.indexes} == {"ix_message_events_session_id"}
+    assert {column.name for column in table.primary_key.columns} == {"id"}
+    assert {
+        "ix_session_events_session_id",
+        "ux_session_events_session_id_dedup_key",
+    } <= {index.name for index in table.indexes}
 
     constraints = {
         constraint.name: str(constraint.sqltext)
@@ -258,7 +263,7 @@ def test_message_event_model_tracks_ordered_message_events() -> None:
     }
     assert (
         "sequence_number >= 1"
-        in constraints["ck_message_events_sequence_number_positive"]
+        in constraints["ck_session_events_sequence_number_positive"]
     )
 
 

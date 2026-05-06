@@ -8,12 +8,17 @@ Every agent session runs inside a sandbox: an isolated VM-like environment
 where the harness executes tool calls, runs commands, and edits files. The
 sandbox is provisioned per session and torn down when the session ends.
 
-You can omit `sandbox` for Dari's managed E2B default. Add a `sandbox:` block when you need to customize the provider, Dockerfile, environment, secrets, or resources:
+You can omit `sandbox` for Dari-managed defaults. Add a `sandbox:` block when you need runtimes, packages, setup scripts, environment variables, secrets, resources, or full Dockerfile control:
 
 ```yaml
 sandbox:
-  provider: e2b
-  dockerfile: Dockerfile
+  runtimes:
+    node: "20"
+  packages:
+    apt:
+      - ripgrep
+  setup:
+    script: scripts/setup.sh
 ```
 
 ## Supported providers

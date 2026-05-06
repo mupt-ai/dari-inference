@@ -9,7 +9,7 @@ organization API key.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
@@ -21,16 +21,21 @@ from agent_host.application import (
     SessionAccessError,
     SessionNotFoundError,
     SessionService,
+    SourceSnapshotService,
 )
 from agent_host.contracts import (
     AgentResponseBody,
     AgentSessionDetailResponseBody,
+    AgentVersionDetailResponseBody,
+    AgentVersionsResponseBody,
+    BundleFileContentResponseBody,
+    BundleFileTreeResponseBody,
+    CreateAgentResponseBody,
     AgentSessionsResponseBody,
     AgentWebhookConfigPayload,
     AgentWebhookConfigResponseBody,
     AgentsResponseBody,
 )
-
 from app.dependencies import (
     get_agent_publishing_service,
     get_agent_webhook_service,
@@ -38,8 +43,11 @@ from app.dependencies import (
     get_db_session,
     get_organization_service,
     get_session_service,
+    get_source_snapshot_service,
 )
+from app.routes.v1.agents.starter_agent import ensure_hello_pi_starter_agent
 from app.routes.v1.agents.views import (
+    _build_agent_url,
     build_agent_response,
     build_webhook_config_response,
     list_agents_for_principal,
@@ -60,15 +68,53 @@ async def list_organization_agents(
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> AgentsResponseBody:
     """List non-deleted agents in one organization the user belongs to."""
-    memberships = await organization_service.list_organizations(session, user_id)
-    if not any(org.id == organization_id for org in memberships):
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                f"User {user_id!r} cannot access organization {organization_id!r}."
-            ),
-        )
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
     return await list_agents_for_principal(session, organization_id, publishing_service)
+
+
+@router.post(
+    "/{organization_id}/agents/starter",
+    response_model=CreateAgentResponseBody,
+    status_code=status.HTTP_201_CREATED,
+)
+async def ensure_starter_agent(
+    request: Request,
+    organization_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    source_snapshot_service: SourceSnapshotService = Depends(
+        get_source_snapshot_service
+    ),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> CreateAgentResponseBody:
+    """Publish the built-in Hello Pi starter agent for one dashboard org."""
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+
+    created = await ensure_hello_pi_starter_agent(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        source_snapshot_service=source_snapshot_service,
+        publishing_service=publishing_service,
+    )
+    return CreateAgentResponseBody(
+        id=created.agent_id,
+        agent_id=created.agent_id,
+        version_id=created.version_id,
+        agent_url=_build_agent_url(request, created.agent_id),
+        active_version_id=created.active_version_id,
+    )
 
 
 @router.get(
@@ -137,6 +183,142 @@ async def get_organization_agent_session_detail(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (AgentAccessError, SessionAccessError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{organization_id}/agents/{agent_id}/versions",
+    response_model=AgentVersionsResponseBody,
+)
+async def list_organization_agent_versions(
+    organization_id: str,
+    agent_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> AgentVersionsResponseBody:
+    """List published versions for one dashboard agent."""
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+    try:
+        return await publishing_service.list_agent_versions(
+            session,
+            agent_id=agent_id,
+            principal_id=organization_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{organization_id}/agents/{agent_id}/versions/{version_id}",
+    response_model=AgentVersionDetailResponseBody,
+)
+async def get_organization_agent_version(
+    organization_id: str,
+    agent_id: str,
+    version_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> AgentVersionDetailResponseBody:
+    """Return dashboard metadata for one published agent version."""
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+    try:
+        return await publishing_service.get_agent_version(
+            session,
+            agent_id=agent_id,
+            version_id=version_id,
+            principal_id=organization_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{organization_id}/agents/{agent_id}/versions/{version_id}/bundle",
+    response_model=BundleFileTreeResponseBody,
+)
+async def list_organization_agent_version_bundle_files(
+    organization_id: str,
+    agent_id: str,
+    version_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> BundleFileTreeResponseBody:
+    """List dashboard-visible files in a version's uploaded source bundle."""
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+    try:
+        return await publishing_service.list_agent_version_bundle_files(
+            session,
+            agent_id=agent_id,
+            version_id=version_id,
+            principal_id=organization_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{organization_id}/agents/{agent_id}/versions/{version_id}/bundle/file",
+    response_model=BundleFileContentResponseBody,
+)
+async def get_organization_agent_version_bundle_file(
+    organization_id: str,
+    agent_id: str,
+    version_id: str,
+    path: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> BundleFileContentResponseBody:
+    """Return one UTF-8 file from a dashboard version source bundle."""
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+    try:
+        return await publishing_service.get_agent_version_bundle_file(
+            session,
+            agent_id=agent_id,
+            version_id=version_id,
+            path=path,
+            principal_id=organization_id,
+        )
+    except (AgentNotFoundError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get(

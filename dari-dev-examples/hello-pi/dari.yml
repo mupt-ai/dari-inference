@@ -6,7 +6,6 @@ instructions:
 
 sandbox:
   provider: e2b
-  dockerfile: Dockerfile
   env:
     APP_ENV: example
 

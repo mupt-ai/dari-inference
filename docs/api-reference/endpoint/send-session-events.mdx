@@ -1,15 +1,12 @@
 ---
 title: "Send Session Events"
 api: "POST https://api.dari.dev/v1/sessions/{session_id}/events"
-description: "Append user-facing events to a session"
+description: "Append one user or tool-result event to a session"
 ---
 
-Accepts one or more session events and returns after they are durably recorded.
+Send one event to a session. Use `user.message` to start or enqueue a user turn. Use `tool.result_submitted` to answer an external custom tool request that Dari previously sent as `tool.call_requested`.
 
-The public write surface supports:
-
-- `user.message` to start or enqueue a user turn.
-- `tool.result` to answer a pending external custom tool call that Dari previously emitted as `tool.call_requested`.
+For safe retries of user messages, pass an `Idempotency-Key` header. Reusing the same key for the same session returns the original event instead of creating another message.
 
 ## Path Parameters
 
@@ -24,55 +21,55 @@ The public write surface supports:
 </ParamField>
 
 <ParamField header="Content-Type" type="string" required>
-  Must be `application/json`
+  Must be `application/json`.
+</ParamField>
+
+<ParamField header="Idempotency-Key" type="string">
+  Optional key for safely retrying `user.message` requests.
 </ParamField>
 
 ## Request Body
 
-<ParamField body="events" type="object[]" required>
-  Ordered list of events to append.
+<ParamField body="type" type="string" required>
+  `user.message` or `tool.result_submitted`.
+</ParamField>
 
-  <Expandable title="Supported Event Types">
-    <ParamField body="events[].type" type="string" required>
-      `user.message` or `tool.result`.
-    </ParamField>
-    <ParamField body="events[].content" type="object[]">
-      Required for `user.message`. Ordered list of content blocks. Blocks support `text`, `file`, and `image`.
-    </ParamField>
-    <ParamField body="events[].metadata" type="object">
-      Optional metadata attached to the derived message for `user.message`.
-    </ParamField>
-    <ParamField body="events[].message_id" type="string">
-      Required for `tool.result`. The message ID from the matching `tool.call_requested` event.
-    </ParamField>
-    <ParamField body="events[].tool_call_id" type="string">
-      Required for `tool.result`. The tool call ID from the matching `tool.call_requested` event.
-    </ParamField>
-    <ParamField body="events[].result" type="object">
-      Required for successful `tool.result` events. Raw JSON result returned by your infrastructure. If the external tool defines an `output_schema`, Dari validates this object before resuming the agent.
-    </ParamField>
-    <ParamField body="events[].is_error" type="boolean">
-      Optional for `tool.result`. Set to `true` to return an error result to the model.
-    </ParamField>
-  </Expandable>
+<ParamField body="content" type="object[]">
+  Required for `user.message`. Ordered list of content blocks. Blocks support `text`, `file`, and `image`.
+</ParamField>
+
+<ParamField body="metadata" type="object">
+  Optional metadata attached to the derived message for `user.message`.
+</ParamField>
+
+<ParamField body="message_id" type="string">
+  Required for `tool.result_submitted`. The message ID from the matching `tool.call_requested` event.
+</ParamField>
+
+<ParamField body="tool_call_id" type="string">
+  Required for `tool.result_submitted`. The tool call ID from the matching `tool.call_requested` event.
+</ParamField>
+
+<ParamField body="result" type="object">
+  Required for successful `tool.result_submitted` events. Raw JSON result returned by your infrastructure. If the external tool defines an `output_schema`, Dari validates this object before resuming the agent.
+</ParamField>
+
+<ParamField body="is_error" type="boolean">
+  Optional for `tool.result_submitted`. Set to `true` to return an error result to the model.
 </ParamField>
 
 ## Response Fields
 
-<ResponseField name="events[].id" type="string">
-  Persisted event ID.
+<ResponseField name="event" type="object">
+  The canonical ledger event that was recorded.
 </ResponseField>
 
-<ResponseField name="events[].message_id" type="string">
-  Derived durable message ID for `user.message`.
+<ResponseField name="message" type="object">
+  The derived message summary when the event is associated with a message.
 </ResponseField>
 
-<ResponseField name="events[].type" type="string">
-  Persisted event type.
-</ResponseField>
-
-<ResponseField name="events[].data" type="object">
-  Event payload, including the derived `message_id`.
+<ResponseField name="session" type="object">
+  The current session summary after the event was recorded.
 </ResponseField>
 
 <RequestExample>
@@ -80,38 +77,31 @@ The public write surface supports:
 curl -X POST https://api.dari.dev/v1/sessions/sess_123/events \
   -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json" \
+  -H "Idempotency-Key: ticket-T-1042-message-1" \
   -d '{
-    "events": [
-      {
-        "type": "user.message",
-        "content": [
-          { "type": "text", "text": "Summarize this ticket and draft a reply." },
-          { "type": "file", "file_id": "file_456" }
-        ],
-        "metadata": {
-          "ticket_id": "T-1042"
-        }
-      }
-    ]
+    "type": "user.message",
+    "content": [
+      { "type": "text", "text": "Summarize this ticket and draft a reply." },
+      { "type": "file", "file_id": "file_456" }
+    ],
+    "metadata": {
+      "ticket_id": "T-1042"
+    }
   }'
 ```
 
-```bash cURL tool.result
+```bash cURL tool.result_submitted
 curl -X POST https://api.dari.dev/v1/sessions/sess_123/events \
   -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "events": [
-      {
-        "type": "tool.result",
-        "message_id": "msg_123",
-        "tool_call_id": "call_abc",
-        "is_error": false,
-        "result": {
-          "forecast": "Sunny and 68F"
-        }
-      }
-    ]
+    "type": "tool.result_submitted",
+    "message_id": "msg_123",
+    "tool_call_id": "call_abc",
+    "is_error": false,
+    "result": {
+      "forecast": "Sunny and 68F"
+    }
   }'
 ```
 </RequestExample>
@@ -119,33 +109,40 @@ curl -X POST https://api.dari.dev/v1/sessions/sess_123/events \
 <ResponseExample>
 ```json 202 Accepted
 {
-  "events": [
-    {
-      "id": "evt_1",
-      "session_id": "sess_123",
-      "message_id": "msg_123",
-      "type": "user.message",
-      "data": {
-        "content": [
-          {
-            "type": "text",
-            "text": "Summarize this ticket and draft a reply."
-          },
-          {
-            "type": "file",
-            "file_id": "file_456"
-          }
-        ],
-        "metadata": {
-          "ticket_id": "T-1042"
-        },
-        "message_id": "msg_123"
-      },
-      "created_at": "2026-03-31T18:40:00Z"
-    }
-  ]
+  "event": {
+    "id": "sess_123:evt_1",
+    "session_id": "sess_123",
+    "sequence_number": 1,
+    "message_id": "msg_123",
+    "type": "user.message",
+    "source": "user",
+    "actor": { "type": "user", "id": "org_123" },
+    "data": {
+      "content": [
+        { "type": "text", "text": "Summarize this ticket and draft a reply." },
+        { "type": "file", "file_id": "file_456" }
+      ],
+      "metadata": { "ticket_id": "T-1042" },
+      "message_id": "msg_123"
+    },
+    "created_at": "2026-03-31T18:40:00Z"
+  },
+  "message": {
+    "id": "msg_123",
+    "status": "queued"
+  },
+  "session": {
+    "id": "sess_123",
+    "agent_id": "agt_123",
+    "version_id": "ver_123",
+    "storage_binding_id": null,
+    "status": "running",
+    "last_message_id": "msg_123",
+    "last_message_status": "queued",
+    "created_at": "2026-03-31T18:39:00Z"
+  }
 }
 ```
 </ResponseExample>
 
-Use [Stream Message Events](/api-reference/endpoint/stream-message-events) to stream the response live, and [Get Message](/api-reference/endpoint/get-message) for the per-turn read model.
+Use the session event stream to watch the canonical ledger live, and use [Get Message](/api-reference/endpoint/get-message) for the per-turn read model.

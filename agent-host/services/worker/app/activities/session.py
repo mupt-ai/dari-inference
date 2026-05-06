@@ -34,6 +34,9 @@ from agent_host.execution import (
     PiToolSandboxExecutor,
     SessionSandboxManager,
 )
+from agent_host.execution.pi.tool_sandbox_executor import (
+    ManagedCustomToolExecutionError,
+)
 from agent_host.observability import capture as capture_event
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
@@ -285,10 +288,27 @@ class SessionWorkflowActivities:
             session_id=session_id,
             message_id=message_id,
         )
-        return await self._pi_tool_sandbox_executor.execute_tool_call(
-            prepared=prepared,
-            request=request,
+        is_managed_custom = any(
+            tool.name == request.tool_name for tool in prepared.managed_custom_tools
         )
+        try:
+            return await self._pi_tool_sandbox_executor.execute_tool_call(
+                prepared=prepared,
+                request=request,
+                raise_on_managed_custom_tool_error=is_managed_custom,
+            )
+        except ManagedCustomToolExecutionError as exc:
+            raise ApplicationError(
+                str(exc),
+                {
+                    "tool_call_id": exc.tool_call_id,
+                    "tool_name": exc.tool_name,
+                    "result": exc.result,
+                    "retryable": exc.retryable,
+                },
+                type="ManagedCustomToolError",
+                non_retryable=not exc.retryable,
+            ) from exc
 
     @activity.defn(name=SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME)
     async def suspend_session_sandbox_if_present(

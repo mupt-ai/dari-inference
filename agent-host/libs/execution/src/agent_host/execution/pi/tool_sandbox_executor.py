@@ -49,6 +49,10 @@ _TYPESCRIPT_STDERR_NOISE_PATTERNS = (
     ),
     re.compile(r"^source: (?:not found|command not found)$"),
 )
+# Keep tool results comfortably below Temporal's default 2 MiB payload limit.
+# Results are also fed back into PI and persisted in snapshots, so large stdout or
+# file reads must be truncated at the boundary instead of uploaded to Temporal.
+_MAX_TOOL_TEXT_CHARS = 200_000
 
 
 class PiToolSandboxExecutor:
@@ -71,6 +75,7 @@ class PiToolSandboxExecutor:
         request: PiToolExecutionRequest,
         tool_context: PiToolExecutionContext | None = None,
         prepared: PreparedSessionExecution | None = None,
+        raise_on_managed_custom_tool_error: bool = False,
     ) -> PiCompletedToolCall:
         """Execute one prepared tool call and normalize the result."""
         started_at = time.monotonic()
@@ -126,6 +131,10 @@ class PiToolSandboxExecutor:
                 status="error",
                 error_type=type(exc).__name__,
             )
+            if raise_on_managed_custom_tool_error and isinstance(
+                exc, ManagedCustomToolExecutionError
+            ):
+                raise
             return PiCompletedToolCall(
                 tool_call_id=request.tool_call_id,
                 result=_build_tool_error_result(str(exc)),
@@ -239,12 +248,15 @@ class PiToolSandboxExecutor:
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, file_path)
         data = await sandbox.read_file(resolved_path)
         text = data.decode("utf-8")
+        details: dict[str, object] = {
+            "filePath": file_path,
+            "sizeBytes": len(data),
+        }
+        if len(text) > _MAX_TOOL_TEXT_CHARS:
+            details["truncated"] = True
         return {
-            "content": [{"type": "text", "text": text}],
-            "details": {
-                "filePath": file_path,
-                "sizeBytes": len(data),
-            },
+            "content": [{"type": "text", "text": _truncate_tool_text(text)}],
+            "details": details,
         }
 
     async def _run_write_tool(self, *, sandbox, args: dict[str, object]) -> dict:
@@ -302,14 +314,21 @@ class PiToolSandboxExecutor:
         stdout = result.stdout.strip()
         stderr = result.stderr.strip()
         text = stdout or stderr or "(no output)"
+        details: dict[str, object] = {
+            "command": command,
+            "exitCode": result.exit_code,
+            "stdout": _truncate_tool_text(result.stdout),
+            "stderr": _truncate_tool_text(result.stderr),
+        }
+        if len(result.stdout) > _MAX_TOOL_TEXT_CHARS:
+            details["stdoutBytes"] = len(result.stdout.encode("utf-8"))
+            details["stdoutTruncated"] = True
+        if len(result.stderr) > _MAX_TOOL_TEXT_CHARS:
+            details["stderrBytes"] = len(result.stderr.encode("utf-8"))
+            details["stderrTruncated"] = True
         return {
-            "content": [{"type": "text", "text": text}],
-            "details": {
-                "command": command,
-                "exitCode": result.exit_code,
-                "stdout": result.stdout,
-                "stderr": result.stderr,
-            },
+            "content": [{"type": "text", "text": _truncate_tool_text(text)}],
+            "details": details,
         }
 
     async def _run_grep_tool(
@@ -340,7 +359,7 @@ class PiToolSandboxExecutor:
             )
         text = result.stdout.strip() or "(no matches)"
         return {
-            "content": [{"type": "text", "text": text}],
+            "content": [{"type": "text", "text": _truncate_tool_text(text)}],
             "details": {"pattern": pattern, "path": path},
         }
 
@@ -363,7 +382,7 @@ class PiToolSandboxExecutor:
             raise RuntimeError(result.stderr.strip() or result.error or "Find failed.")
         text = result.stdout.strip() or "(no matches)"
         return {
-            "content": [{"type": "text", "text": text}],
+            "content": [{"type": "text", "text": _truncate_tool_text(text)}],
             "details": {"pattern": pattern, "path": path},
         }
 
@@ -384,7 +403,12 @@ class PiToolSandboxExecutor:
         if result.exit_code != 0:
             raise RuntimeError(result.stderr.strip() or result.error or "ls failed.")
         return {
-            "content": [{"type": "text", "text": result.stdout.strip() or "(empty)"}],
+            "content": [
+                {
+                    "type": "text",
+                    "text": _truncate_tool_text(result.stdout.strip() or "(empty)"),
+                }
+            ],
             "details": {"path": path},
         }
 
@@ -401,45 +425,35 @@ class PiToolSandboxExecutor:
             custom_tool=custom_tool,
             request=request,
         )
-        max_attempts = 1 + (custom_tool.retries or 0)
         timeout_seconds = custom_tool.timeout_seconds or self._command_timeout_seconds
-
-        last_error: RuntimeError | None = None
-        for attempt_index in range(max_attempts):
-            output_path = _build_custom_tool_output_path(
-                sandbox_workspace_root=sandbox.workspace_root,
-                tool_call_id=request.tool_call_id,
+        output_path = _build_custom_tool_output_path(
+            sandbox_workspace_root=sandbox.workspace_root,
+            tool_call_id=request.tool_call_id,
+        )
+        await _clear_custom_tool_output_path(sandbox, output_path)
+        try:
+            result = await sandbox.run_command(
+                command=runner_command,
+                envs={**runtime_environment, **runner_environment},
+                timeout_seconds=timeout_seconds,
+                stdin_text=json.dumps(request.args),
             )
-            await _clear_custom_tool_output_path(sandbox, output_path)
             try:
-                result = await sandbox.run_command(
-                    command=runner_command,
-                    envs={**runtime_environment, **runner_environment},
-                    timeout_seconds=timeout_seconds,
-                    stdin_text=json.dumps(request.args),
+                return await _normalize_custom_tool_result(
+                    sandbox=sandbox,
+                    result=result,
+                    output_path=output_path,
+                    custom_tool=custom_tool,
                 )
-                try:
-                    normalized_result = await _normalize_custom_tool_result(
-                        sandbox=sandbox,
-                        result=result,
-                        output_path=output_path,
-                        custom_tool=custom_tool,
-                    )
-                except RuntimeError as exc:
-                    last_error = exc
-                else:
-                    return normalized_result
-            finally:
-                await _delete_custom_tool_output_path_best_effort(sandbox, output_path)
-            if last_error is None:
-                raise RuntimeError("Managed custom tool execution failed unexpectedly.")
-            if not _is_retryable_custom_tool_error(last_error, result=result):
-                raise last_error
-            if attempt_index + 1 >= max_attempts:
-                raise last_error
-        if last_error is None:
-            raise RuntimeError("Managed custom tool execution failed unexpectedly.")
-        raise last_error
+            except RuntimeError as exc:
+                raise ManagedCustomToolExecutionError(
+                    tool_call_id=request.tool_call_id,
+                    tool_name=request.tool_name,
+                    result=_build_tool_error_result(str(exc)),
+                    retryable=_is_retryable_custom_tool_error(exc, result=result),
+                ) from exc
+        finally:
+            await _delete_custom_tool_output_path_best_effort(sandbox, output_path)
 
     async def _prepare_custom_tool_runner(
         self,
@@ -508,6 +522,22 @@ class PiToolSandboxExecutor:
                 raise RuntimeError(
                     f"Managed custom tool runtime {custom_tool.runtime!r} is not supported."
                 )
+
+
+class ManagedCustomToolExecutionError(RuntimeError):
+    def __init__(
+        self,
+        *,
+        tool_call_id: str,
+        tool_name: str,
+        result: dict[str, object],
+        retryable: bool,
+    ) -> None:
+        self.tool_call_id = tool_call_id
+        self.tool_name = tool_name
+        self.result = result
+        self.retryable = retryable
+        super().__init__(result["details"]["error"])
 
 
 async def _materialize_custom_tool_runners(sandbox) -> None:
@@ -581,10 +611,12 @@ async def _normalize_custom_tool_result(
         "content": [
             {
                 "type": "text",
-                "text": _render_custom_tool_output_text(raw_output),
+                "text": _truncate_tool_text(
+                    _render_custom_tool_output_text(raw_output)
+                ),
             }
         ],
-        "details": {"output": raw_output},
+        "details": {"output": _truncate_tool_detail(raw_output)},
     }
 
 
@@ -651,6 +683,29 @@ def _render_custom_tool_output_text(value: object) -> str:
     if isinstance(value, str):
         return value
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _truncate_tool_text(value: str) -> str:
+    if len(value) <= _MAX_TOOL_TEXT_CHARS:
+        return value
+    truncated_chars = len(value) - _MAX_TOOL_TEXT_CHARS
+    truncated_bytes = len(value[_MAX_TOOL_TEXT_CHARS:].encode("utf-8"))
+    return (
+        value[:_MAX_TOOL_TEXT_CHARS]
+        + "\n\n[Output truncated by Dari: "
+        + f"{truncated_chars} characters / {truncated_bytes} bytes omitted "
+        + "to keep the session within Temporal payload limits.]"
+    )
+
+
+def _truncate_tool_detail(value: object) -> object:
+    if isinstance(value, str):
+        return _truncate_tool_text(value)
+    if isinstance(value, list):
+        return [_truncate_tool_detail(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _truncate_tool_detail(item) for key, item in value.items()}
+    return value
 
 
 def _parse_custom_tool_handler(handler: str) -> tuple[str, str]:
@@ -812,9 +867,10 @@ def _coerce_timeout(value: object, *, default: int) -> int:
 
 
 def _build_tool_error_result(message: str) -> dict[str, object]:
+    truncated_message = _truncate_tool_text(message)
     return {
-        "content": [{"type": "text", "text": message}],
-        "details": {"error": message},
+        "content": [{"type": "text", "text": truncated_message}],
+        "details": {"error": truncated_message},
     }
 
 

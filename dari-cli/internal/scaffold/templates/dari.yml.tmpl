@@ -6,7 +6,8 @@ instructions:
 
 sandbox:
   provider: e2b
-  dockerfile: Dockerfile
+  runtimes:
+    node: "20"
   env:
     APP_ENV: example
 
@@ -23,6 +24,10 @@ custom_tools:
   - name: repo_search
     path: tools/repo_search
     kind: main
+    runtime: typescript
+    handler: handler.ts:main
+    retries: 2
+    timeout_seconds: 20
 
 skills:
   - name: {{.SkillName}}

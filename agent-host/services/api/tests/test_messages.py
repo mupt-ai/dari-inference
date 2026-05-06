@@ -82,14 +82,9 @@ def _send_user_message_event(
         f"/v1/sessions/{session_id}/events",
         headers={"Authorization": f"Bearer {api_key}"},
         json={
-            "events": [
-                {
-                    "type": "user.message",
-                    "content": content
-                    or [{"type": "text", "text": "Summarize this ticket."}],
-                    "metadata": metadata,
-                }
-            ]
+            "type": "user.message",
+            "content": content or [{"type": "text", "text": "Summarize this ticket."}],
+            "metadata": metadata,
         },
     )
 
@@ -107,15 +102,11 @@ def _send_tool_result_event(
         f"/v1/sessions/{session_id}/events",
         headers={"Authorization": f"Bearer {api_key}"},
         json={
-            "events": [
-                {
-                    "type": "tool.result",
-                    "message_id": message_id,
-                    "tool_call_id": tool_call_id,
-                    "result": result if result is not None else {"matches": []},
-                    "is_error": False,
-                }
-            ]
+            "type": "tool.result_submitted",
+            "message_id": message_id,
+            "tool_call_id": tool_call_id,
+            "result": result if result is not None else {"matches": []},
+            "is_error": False,
         },
     )
 
@@ -162,10 +153,15 @@ def _seed_waiting_tool_call(
             db_session.add_all(
                 [
                     SessionEvent(
+                        id=f"{session_id}:evt_1",
                         session_id=session_id,
                         sequence_number=1,
                         message_id=message.id,
                         event_type="user.message",
+                        source="user",
+                        actor_type="user",
+                        actor_id=None,
+                        dedup_key=None,
                         data={
                             "message_id": message.id,
                             "content": list(message.parts),
@@ -174,10 +170,15 @@ def _seed_waiting_tool_call(
                         created_at=now,
                     ),
                     SessionEvent(
+                        id=f"{session_id}:evt_2",
                         session_id=session_id,
                         sequence_number=2,
                         message_id=message.id,
                         event_type="tool.call_requested",
+                        source="platform",
+                        actor_type="tool",
+                        actor_id=None,
+                        dedup_key=f"tool.call_requested:{message.id}:{tool_call_id}",
                         data={
                             "tool_call_id": tool_call_id,
                             "tool_name": "repo_search",
@@ -190,13 +191,19 @@ def _seed_waiting_tool_call(
                         created_at=now,
                     ),
                     SessionEvent(
+                        id=f"{session_id}:evt_3",
                         session_id=session_id,
                         sequence_number=3,
                         message_id=message.id,
-                        event_type="message.status",
+                        event_type="message.status_changed",
+                        source="platform",
+                        actor_type="system",
+                        actor_id=None,
+                        dedup_key=f"message.status_changed:{message.id}:waiting_for_tool:1",
                         data={
-                            "id": message.id,
-                            "status": MessageStatus.WAITING_FOR_TOOL.value,
+                            "message_id": message.id,
+                            "from": MessageStatus.RUNNING.value,
+                            "to": MessageStatus.WAITING_FOR_TOOL.value,
                             "attempt": 1,
                         },
                         created_at=now,
@@ -260,20 +267,16 @@ def test_send_session_events_creates_user_message_event_and_updates_session_summ
 
     assert response.status_code == 202
     payload = response.json()
-    assert payload["events"][0]["type"] == "user.message"
-    assert payload["events"][0]["message_id"].startswith("msg_")
-    assert (
-        payload["events"][0]["data"]["message_id"] == payload["events"][0]["message_id"]
-    )
-    assert payload["events"][0]["data"]["content"] == [
+    assert payload["event"]["type"] == "user.message"
+    assert payload["event"]["message_id"].startswith("msg_")
+    assert payload["event"]["data"]["message_id"] == payload["event"]["message_id"]
+    assert payload["event"]["data"]["content"] == [
         {"type": "text", "text": "Summarize this ticket."}
     ]
-    assert payload["events"][0]["data"]["metadata"] == {"ticket_id": "T-1042"}
+    assert payload["event"]["data"]["metadata"] == {"ticket_id": "T-1042"}
     assert session_response.status_code == 200
     assert session_response.json()["status"] == "running"
-    assert (
-        session_response.json()["last_message_id"] == payload["events"][0]["message_id"]
-    )
+    assert session_response.json()["last_message_id"] == payload["event"]["message_id"]
     assert session_response.json()["last_message_status"] == "queued"
     assert messages_response.status_code == 200
     assert len(messages_response.json()["messages"]) == 1
@@ -643,8 +646,8 @@ def test_send_tool_result_signal_failure_returns_503_and_retry_resignals(
     assert [
         event["type"]
         for event in events_response.json()["events"]
-        if event["type"] == "tool.result"
-    ] == ["tool.result"]
+        if event["type"] == "tool.result_submitted"
+    ] == ["tool.result_submitted"]
 
 
 def test_send_session_events_returns_503_when_temporal_is_not_configured(
@@ -687,7 +690,7 @@ def test_get_message_returns_the_completed_message_record() -> None:
             session_id=session["id"],
             content=[{"type": "text", "text": "stream me"}],
         )
-        message_id = event_response.json()["events"][0]["message_id"]
+        message_id = event_response.json()["event"]["message_id"]
 
         response = client.get(
             f"/v1/messages/{message_id}",
@@ -725,7 +728,7 @@ def test_list_session_events_returns_full_history() -> None:
             session_id=session["id"],
             content=[{"type": "text", "text": "stream me"}],
         )
-        message_id = event_response.json()["events"][0]["message_id"]
+        message_id = event_response.json()["event"]["message_id"]
 
         response = client.get(
             f"/v1/sessions/{session['id']}/events",
@@ -736,13 +739,12 @@ def test_list_session_events_returns_full_history() -> None:
     payload = response.json()
     assert [event["type"] for event in payload["events"]] == [
         "user.message",
-        "session.status_running",
-        "message.status",
-        "message.status",
-        "message.log.delta",
-        "message.output.delta",
-        "message.completed",
-        "session.status_idle",
+        "session.status_changed",
+        "message.status_changed",
+        "message.status_changed",
+        "assistant.message_completed",
+        "message.status_changed",
+        "session.status_changed",
     ]
     assert payload["events"][0]["message_id"] == message_id
     assert payload["events"][0]["data"]["message_id"] == message_id
@@ -756,10 +758,10 @@ def test_stream_session_events_replays_completed_history() -> None:
             session_id=session["id"],
             content=[{"type": "text", "text": "stream me"}],
         )
-        message_id = event_response.json()["events"][0]["message_id"]
+        message_id = event_response.json()["event"]["message_id"]
 
         response = client.get(
-            f"/v1/sessions/{session['id']}/stream",
+            f"/v1/sessions/{session['id']}/stream?replay_once=true",
             headers={
                 "Authorization": "Bearer test-api-key",
                 "Accept": "text/event-stream",
@@ -770,29 +772,27 @@ def test_stream_session_events_replays_completed_history() -> None:
     assert response.headers["content-type"].startswith("text/event-stream")
     events = _parse_sse_events(response.text)
     assert [event_id for event_id, _, _ in events] == [
-        "evt_1",
-        "evt_2",
-        "evt_3",
-        "evt_4",
-        "evt_5",
-        "evt_6",
-        "evt_7",
-        "evt_8",
+        f"{session['id']}:evt_1",
+        f"{session['id']}:evt_2",
+        f"{session['id']}:evt_3",
+        f"{session['id']}:evt_4",
+        f"{session['id']}:evt_5",
+        f"{session['id']}:evt_6",
+        f"{session['id']}:evt_7",
     ]
     assert [event_type for _, event_type, _ in events] == [
         "user.message",
-        "session.status_running",
-        "message.status",
-        "message.status",
-        "message.log.delta",
-        "message.output.delta",
-        "message.completed",
-        "session.status_idle",
+        "session.status_changed",
+        "message.status_changed",
+        "message.status_changed",
+        "assistant.message_completed",
+        "message.status_changed",
+        "session.status_changed",
     ]
     assert events[0][2]["message_id"] == message_id
     assert events[0][2]["data"]["content"] == [{"type": "text", "text": "stream me"}]
-    assert events[1][2]["data"] == {"status": "running"}
-    assert events[-1][2]["data"] == {"status": "idle"}
+    assert events[1][2]["data"] == {"from": "idle", "to": "running"}
+    assert events[-1][2]["data"] == {"from": "running", "to": "idle"}
 
 
 def test_stream_session_events_resumes_after_last_event_id() -> None:
@@ -805,26 +805,24 @@ def test_stream_session_events_resumes_after_last_event_id() -> None:
         )
 
         response = client.get(
-            f"/v1/sessions/{session['id']}/stream",
+            f"/v1/sessions/{session['id']}/stream?replay_once=true",
             headers={
                 "Authorization": "Bearer test-api-key",
                 "Accept": "text/event-stream",
-                "Last-Event-ID": "evt_4",
+                "Last-Event-ID": f"{session['id']}:evt_4",
             },
         )
 
     events = _parse_sse_events(response.text)
     assert [event_id for event_id, _, _ in events] == [
-        "evt_5",
-        "evt_6",
-        "evt_7",
-        "evt_8",
+        f"{session['id']}:evt_5",
+        f"{session['id']}:evt_6",
+        f"{session['id']}:evt_7",
     ]
     assert [event_type for _, event_type, _ in events] == [
-        "message.log.delta",
-        "message.output.delta",
-        "message.completed",
-        "session.status_idle",
+        "assistant.message_completed",
+        "message.status_changed",
+        "session.status_changed",
     ]
 
 
@@ -836,7 +834,7 @@ def test_stream_message_events_replays_completed_history() -> None:
             session_id=session["id"],
             content=[{"type": "text", "text": "stream me"}],
         )
-        message_id = event_response.json()["events"][0]["message_id"]
+        message_id = event_response.json()["event"]["message_id"]
 
         response = client.get(
             f"/v1/messages/{message_id}/stream",
@@ -846,33 +844,7 @@ def test_stream_message_events_replays_completed_history() -> None:
             },
         )
 
-    assert response.status_code == 200
-    events = _parse_sse_events(response.text)
-    assert [event_id for event_id, _, _ in events] == [
-        "evt_3",
-        "evt_4",
-        "evt_5",
-        "evt_6",
-        "evt_7",
-    ]
-    assert [event_type for _, event_type, _ in events] == [
-        "message.status",
-        "message.status",
-        "message.log.delta",
-        "message.output.delta",
-        "message.completed",
-    ]
-    assert events[0][2] == {"id": message_id, "status": "queued", "attempt": 1}
-    assert events[1][2] == {"id": message_id, "status": "running", "attempt": 1}
-    assert events[2][2] == {
-        "stream": "stdout",
-        "chunk": "Pi test runtime processed the text input.\n",
-    }
-    assert events[3][2] == {
-        "type": "text_delta",
-        "text": "Pi response: stream me",
-    }
-    assert events[4][2]["status"] == "completed"
+    assert response.status_code == 404
 
 
 def test_stream_message_events_resumes_after_last_event_id() -> None:
@@ -883,7 +855,7 @@ def test_stream_message_events_resumes_after_last_event_id() -> None:
             session_id=session["id"],
             content=[{"type": "text", "text": "resume me"}],
         )
-        message_id = event_response.json()["events"][0]["message_id"]
+        message_id = event_response.json()["event"]["message_id"]
 
         response = client.get(
             f"/v1/messages/{message_id}/stream",
@@ -894,13 +866,7 @@ def test_stream_message_events_resumes_after_last_event_id() -> None:
             },
         )
 
-    events = _parse_sse_events(response.text)
-    assert [event_id for event_id, _, _ in events] == ["evt_5", "evt_6", "evt_7"]
-    assert [event_type for _, event_type, _ in events] == [
-        "message.log.delta",
-        "message.output.delta",
-        "message.completed",
-    ]
+    assert response.status_code == 404
 
 
 def test_stream_message_events_returns_empty_after_terminal_event_cursor() -> None:
@@ -911,7 +877,7 @@ def test_stream_message_events_returns_empty_after_terminal_event_cursor() -> No
             session_id=session["id"],
             content=[{"type": "text", "text": "done"}],
         )
-        message_id = event_response.json()["events"][0]["message_id"]
+        message_id = event_response.json()["event"]["message_id"]
 
         response = client.get(
             f"/v1/messages/{message_id}/stream",
@@ -922,5 +888,4 @@ def test_stream_message_events_returns_empty_after_terminal_event_cursor() -> No
             },
         )
 
-    assert response.status_code == 200
-    assert response.text == ""
+    assert response.status_code == 404

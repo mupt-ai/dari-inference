@@ -10,7 +10,7 @@ derived from your agent's prepared runtime.
 
 ## Configuration
 
-You can omit the entire `sandbox` block to use Dari-managed E2B with the default base image. Add `sandbox.provider: e2b` when you want to bring your own E2B key or customize the sandbox:
+You can omit the entire `sandbox` block to use Dari-managed E2B defaults. Add a `sandbox` block when you want runtimes, packages, setup scripts, resources, or a custom Dockerfile. `provider` defaults to `e2b` when omitted.
 
 ```yaml
 sandbox:
@@ -20,19 +20,28 @@ sandbox:
 
 | Field | Required | Notes |
 | --- | --- | --- |
-| `provider` | yes, when `sandbox` is present | Must be `e2b`. |
+| `provider` | no | Must be `e2b` when set. |
 | `provider_api_key_secret` | no | Name of a stored org credential holding your E2B API key. Omit to use Dari-managed E2B. If present, the credential must exist when you publish. Never put the raw key here. |
 
 When `provider_api_key_secret` is present, that credential is resolved at publish and session start. When the field is omitted, or when the whole `sandbox` block is omitted, Dari uses its managed E2B key.
 
-## Base image
+## Managed runtime
 
-If you omit `sandbox.dockerfile` in `dari.yml`, Dari uses the default E2B base
-image (`e2bdev/base:latest`) and copies your bundle to `/bundle` inside the
-sandbox.
+If you omit `sandbox.dockerfile` in `dari.yml`, Dari uses its managed E2B runtime and copies your bundle to `/bundle` inside the sandbox. Dari infers runtimes required by your harness and tools, and you can request more with `sandbox.runtimes`, `sandbox.packages`, and `sandbox.setup`:
 
-To install extra system packages or use a different base distro, add a
-`Dockerfile` at the repo root and reference it from the sandbox block:
+```yaml
+sandbox:
+  runtimes:
+    node: "20"
+    python: "3.13"
+  packages:
+    apt:
+      - ripgrep
+  setup:
+    script: scripts/setup.sh
+```
+
+Use a `Dockerfile` only when you need full image control. Add it at the repo root and reference it from the sandbox block:
 
 ```yaml
 sandbox:
@@ -40,7 +49,7 @@ sandbox:
   dockerfile: Dockerfile
 ```
 
-See the [manifest reference](/manifest#sandbox) for the full contract.
+`sandbox.dockerfile` cannot be combined with `sandbox.runtimes`, `sandbox.packages`, or `sandbox.setup`. See the [manifest reference](/manifest#sandbox) for the full contract.
 
 ## Resource limits
 

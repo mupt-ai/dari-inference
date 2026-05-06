@@ -30,8 +30,7 @@ directory.
 
 This holds for both runtime modes:
 
-- **Default base image** (no `sandbox.dockerfile`) — Dari uses
-  `e2bdev/base:latest` and layers the bundle copy on top.
+- **Managed runtime** (no `sandbox.dockerfile`) — Dari prepares an E2B template from inferred tool/harness requirements plus any `sandbox.runtimes`, `sandbox.packages`, and `sandbox.setup` entries, then layers the bundle copy on top.
 - **Custom Dockerfile** (`sandbox.dockerfile: Dockerfile`, or another in-bundle Dockerfile path) — your image is built first, then Dari copies the bundle to `/bundle` and sets `WORKDIR /bundle` on top of it.
 
 ## How the agent sees it
@@ -46,6 +45,4 @@ At session time, the harness runs tool calls with `cwd = /bundle`:
 - The system prompt is read from whatever `instructions.system` points at
   inside the bundle.
 
-Dari does not install dependencies for files outside the known paths — if
-you ship a `package.json` or `requirements.txt` in your project root and
-need them installed, do it in a custom `Dockerfile`.
+Dari does not automatically install dependencies for files outside the known paths. If you ship a `package.json`, `requirements.txt`, or custom CLI installer, add the required runtime/package entries and put install commands in `sandbox.setup.script`. Use a custom `Dockerfile` only when you need full image control.

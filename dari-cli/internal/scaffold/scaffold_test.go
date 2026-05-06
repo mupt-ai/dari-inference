@@ -20,7 +20,7 @@ func TestRunDefaults(t *testing.T) {
 		t.Errorf("skill: %q", result.SkillName)
 	}
 	mustExist := []string{
-		"dari.yml", "Dockerfile", "prompts/system.md",
+		"dari.yml", "prompts/system.md",
 		"tools/repo_search/tool.yml", "tools/repo_search/input.schema.json",
 		"tools/repo_search/handler.ts", "skills/review/SKILL.md",
 		"README.md", ".gitignore",
@@ -34,6 +34,12 @@ func TestRunDefaults(t *testing.T) {
 	yml, _ := os.ReadFile(filepath.Join(dir, "dari.yml"))
 	if !strings.Contains(string(yml), "name: my-agent") {
 		t.Errorf("dari.yml does not interpolate project name: %s", yml)
+	}
+	if strings.Contains(string(yml), "dockerfile:") {
+		t.Errorf("dari.yml should use the default E2B runtime instead of a Dockerfile: %s", yml)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "Dockerfile")); !os.IsNotExist(err) {
+		t.Errorf("Dockerfile should not be scaffolded by default; stat err=%v", err)
 	}
 }
 

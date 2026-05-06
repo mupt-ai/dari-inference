@@ -22,15 +22,22 @@ SANDBOX_FIELDS = {
     "env",
     "secrets",
     "resources",
+    "runtimes",
+    "packages",
+    "setup",
 }
 SANDBOX_RESOURCES_FIELDS = {"cpu", "memory_mb"}
+SANDBOX_RUNTIMES_FIELDS = {"node", "python", "go"}
+SANDBOX_PACKAGES_FIELDS = {"apt"}
+SANDBOX_SETUP_FIELDS = {"script"}
 LLM_FIELDS = {"model", "base_url", "api_key_secret", "retry_policy"}
-LLM_RETRY_POLICY_FIELDS = {
+RETRY_POLICY_FIELDS = {
     "maximum_attempts",
     "initial_interval_seconds",
     "backoff_coefficient",
     "maximum_interval_seconds",
 }
+LLM_RETRY_POLICY_FIELDS = RETRY_POLICY_FIELDS
 BUILT_IN_TOOL_FIELDS = {"name", "execution_mode"}
 CUSTOM_TOOL_FIELDS = {
     "name",
@@ -42,6 +49,7 @@ CUSTOM_TOOL_FIELDS = {
     "runtime",
     "handler",
     "retries",
+    "retry_policy",
     "timeout_seconds",
     "execution_mode",
 }

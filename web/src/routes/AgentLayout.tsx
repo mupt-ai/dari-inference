@@ -20,7 +20,7 @@ type AgentSessionsResponse = {
 };
 
 type AgentLayoutProps = {
-  activeTab: "sessions" | "settings";
+  activeTab: "sessions" | "versions" | "settings";
   children: ReactNode;
   agent?: Agent | null;
 };
@@ -72,6 +72,12 @@ export function AgentLayout({ activeTab, children, agent }: AgentLayoutProps) {
       <div className="mb-6 flex gap-6 border-b border-border">
         <TabLink to={`/agents/${agentId}`} active={activeTab === "sessions"} end>
           Sessions
+        </TabLink>
+        <TabLink
+          to={`/agents/${agentId}/versions`}
+          active={activeTab === "versions"}
+        >
+          Versions
         </TabLink>
         <TabLink
           to={`/agents/${agentId}/settings`}

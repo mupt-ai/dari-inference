@@ -1,16 +1,14 @@
 ---
 title: "Quickstart"
-description: "Publish a Pi agent and send it a message."
+description: "Create, deploy, and message a Dari agent."
 icon: "rocket"
 ---
 
-## 1. Install the CLI
+## 1. Install
 
 ```bash
 brew install mupt-ai/tap/dari
 ```
-
-Or download a release archive from [GitHub Releases](https://github.com/mupt-ai/dari-cli/releases).
 
 ## 2. Log in
 
@@ -18,58 +16,33 @@ Or download a release archive from [GitHub Releases](https://github.com/mupt-ai/
 dari auth login
 ```
 
-Opens a browser and caches an API key locally.
-
-## 3. Add provider keys only if you bring your own
-
-Dari can run the default E2B sandbox and OpenRouter model calls with managed keys. Store credentials only when your manifest explicitly references them with `llm.api_key_secret`, `sandbox.provider_api_key_secret`, or `sandbox.secrets`.
+## 3. Create an agent
 
 ```bash
-dari credentials add OPENROUTER_API_KEY   # prompts without putting secrets in shell history
-echo "$MY_KEY" | dari credentials add OPENROUTER_API_KEY --value-stdin
+dari init my-agent
+cd my-agent
 ```
 
-## 4. Add `dari.yml`
+`dari init` writes the starter project: `dari.yml`, `prompts/system.md`, an example `repo_search` tool, an example skill, a `README.md`, and `.gitignore`.
 
-At your repo root, create the prompt file referenced by the manifest:
+## 4. Deploy
 
 ```bash
-mkdir -p prompts
-printf 'You are a concise support agent.\n' > prompts/system.md
+dari deploy .
 ```
 
-Then add `dari.yml`:
+Copy the `agent_id` from the output.
 
-```yaml
-name: support-agent
-harness: pi
-
-instructions:
-  system: prompts/system.md
-
-llm:
-  model: openai/gpt-5.5
-```
-
-With no `sandbox` block and no `llm.api_key_secret`, Dari uses managed E2B and managed OpenRouter. Add `llm.api_key_secret` for BYOK OpenRouter, add both `llm.base_url` and `llm.api_key_secret` for a custom OpenAI-compatible provider, or add a `sandbox` block with `provider: e2b` and `provider_api_key_secret` for BYOK E2B. See the [Manifest Reference](/manifest) for tools, skills, and custom runtimes.
-
-## 5. Deploy
+## 5. Send a message
 
 ```bash
-AGENT_ID=$(dari deploy . --quiet | jq -r '.agent_id // .id')
+dari session create --agent <agent_id>
+dari session send <session_id> 'hello'
+dari session events <session_id> --limit 20
 ```
 
-## 6. Send a message
+Copy the `id` from `session create` and use it as `<session_id>`.
 
-```bash
-SESSION_ID=$(dari session create --agent "$AGENT_ID" | jq -r '.id')
-dari session send "$SESSION_ID" 'hello'
-```
-
-## 7. View the result
-
-```bash
-dari session events "$SESSION_ID" --limit 20
-```
+Edit the generated files, then run `dari deploy .` again to publish a new version.
 
 Prefer raw HTTP or live SSE updates? See the [API Reference](/api-reference/overview).

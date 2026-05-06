@@ -159,11 +159,9 @@ using `user.message`, then use the derived message resources as a read model.
 After event submission, use `GET /v1/sessions/{session_id}/events` or
 `GET /v1/sessions/{session_id}/stream` to observe the session-wide event log.
 Use `GET /v1/sessions/{session_id}/messages` and
-`GET /v1/messages/{message_id}` for per-message state, and
-`GET /v1/messages/{message_id}/stream` to follow live logs and output for a
-specific turn.
+`GET /v1/messages/{message_id}` for per-message state.
 
-Use `message.status` events to track the progress of a specific turn.
+Use `message.status_changed` events to track the progress of a specific turn.
 
 Message statuses include:
 

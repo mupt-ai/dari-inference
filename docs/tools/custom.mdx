@@ -45,19 +45,15 @@ timeout_seconds: 60 # optional
 }
 ```
 
-When the model calls the tool, Dari emits `tool.call_requested` and waits for your app to submit `tool.result`.
+When the model calls the tool, Dari emits `tool.call_requested` and waits for your app to submit `tool.result_submitted`.
 
 ```json
 {
-  "events": [
-    {
-      "type": "tool.result",
-      "message_id": "msg_123",
-      "tool_call_id": "call_abc",
-      "is_error": false,
-      "result": { "matches": ["docs/manifest.mdx"] }
-    }
-  ]
+  "type": "tool.result_submitted",
+  "message_id": "msg_123",
+  "tool_call_id": "call_abc",
+  "is_error": false,
+  "result": { "matches": ["docs/manifest.mdx"] }
 }
 ```
 
@@ -80,14 +76,22 @@ Notes:
 Main tools run inside Dari's sandbox and include executable code.
 
 ```yaml
+# dari.yml
+custom_tools:
+  - name: repo_search
+    path: tools/repo_search
+    kind: main
+    runtime: typescript
+    handler: handler.ts:main
+    retries: 3
+    timeout_seconds: 20
+```
+
+```yaml
 # tools/repo_search/tool.yml
 name: repo_search
 description: Search the checked-out repository for matching content.
 input_schema: input.schema.json
-runtime: typescript
-handler: handler.ts:main
-retries: 3
-timeout_seconds: 20
 ```
 
 Supported runtimes: `typescript`, `python`.

@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .session_events_api import SessionEventResponseBody
 from .sessions_api import SessionResponseBody
 
 
@@ -82,6 +81,44 @@ class AgentWebhookConfigResponseBody(BaseModel):
     signing_secret: str | None = None
 
 
+class AgentVersionSummaryResponseBody(BaseModel):
+    """Published immutable version summary."""
+
+    id: str
+    agent_id: str
+    source_snapshot_id: str | None
+    created_at: datetime
+    created_by_api_key_id: str | None = None
+    is_active: bool
+    source_metadata: dict[str, Any] | None = None
+    archive_sha256: str | None = None
+    size_bytes: int | None = None
+
+
+class BundleFileTreeEntryResponseBody(BaseModel):
+    """One read-only source bundle file tree entry."""
+
+    path: str
+    type: Literal["file", "directory"]
+    size_bytes: int | None = None
+
+
+class BundleFileTreeResponseBody(BaseModel):
+    """Read-only file tree for a published version source bundle."""
+
+    version_id: str
+    files: list[BundleFileTreeEntryResponseBody]
+
+
+class BundleFileContentResponseBody(BaseModel):
+    """UTF-8 source bundle file content."""
+
+    path: str
+    content: str
+    encoding: Literal["utf-8"] = "utf-8"
+    size_bytes: int
+
+
 class AgentResponseBody(BaseModel):
     """Agent summary returned by list and delete endpoints."""
 
@@ -105,20 +142,56 @@ class AgentSessionSummaryResponseBody(BaseModel):
     message_count: int
 
 
-class SessionTranscriptTurnBody(BaseModel):
-    """One user turn plus normalized assistant/tool output for the dashboard."""
+class TimelineUserMessageItemBody(BaseModel):
+    """Renderable user message timeline item."""
 
-    type: Literal["turn"] = "turn"
+    type: Literal["user_message"] = "user_message"
     id: str
     message_id: str
-    user_created_at: datetime
-    user_content: list[Any]
-    assistant_created_at: datetime | None = None
-    assistant_status: Literal[
-        "queued", "running", "waiting_for_tool", "completed", "failed"
-    ] = "queued"
-    assistant_content: list[Any] = Field(default_factory=list)
+    content: list[Any]
+    created_at: datetime
+
+
+class TimelineAssistantMessageItemBody(BaseModel):
+    """Renderable assistant message timeline item."""
+
+    type: Literal["assistant_message"] = "assistant_message"
+    id: str
+    message_id: str
+    status: Literal["queued", "running", "waiting_for_tool", "completed", "failed"]
+    content: list[Any]
+    created_at: datetime
     error_message: str | None = None
+
+
+class TimelineToolCallItemBody(BaseModel):
+    """Renderable tool call timeline item."""
+
+    type: Literal["tool_call"] = "tool_call"
+    id: str
+    message_id: str
+    tool_call_id: str
+    tool_name: str
+    arguments: Any = Field(default_factory=dict)
+    status: Literal["requested", "running", "completed", "failed"] = "requested"
+    result: Any = None
+    is_error: bool = False
+    created_at: datetime
+    completed_at: datetime | None = None
+
+
+SessionTimelineItemBody = Annotated[
+    TimelineUserMessageItemBody
+    | TimelineAssistantMessageItemBody
+    | TimelineToolCallItemBody,
+    Field(discriminator="type"),
+]
+
+
+class SessionTimelineBody(BaseModel):
+    """Renderable timeline derived from the canonical session ledger."""
+
+    items: list[SessionTimelineItemBody]
 
 
 class AgentSessionDetailResponseBody(BaseModel):
@@ -127,8 +200,23 @@ class AgentSessionDetailResponseBody(BaseModel):
     agent: AgentResponseBody
     session: SessionResponseBody
     system_prompt: str | None = None
-    transcript: list[SessionTranscriptTurnBody]
-    events: list[SessionEventResponseBody]
+    timeline: SessionTimelineBody
+
+
+class AgentVersionsResponseBody(BaseModel):
+    """Versions belonging to one agent."""
+
+    agent: AgentResponseBody
+    versions: list[AgentVersionSummaryResponseBody]
+
+
+class AgentVersionDetailResponseBody(BaseModel):
+    """Detailed metadata for one published agent version."""
+
+    agent: AgentResponseBody
+    version: AgentVersionSummaryResponseBody
+    manifest: dict[str, Any]
+    source_metadata: dict[str, Any] | None = None
 
 
 class AgentSessionsResponseBody(BaseModel):

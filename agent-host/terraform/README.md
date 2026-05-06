@@ -153,15 +153,16 @@ Runtime SDK clients must use the fully qualified Temporal namespace ID
 (`temporal_namespace_id`, for example `dari-agent-host-dev.<account-id>`), not
 just the display name (`temporal_namespace_name`).
 
-Local Terraform commands should export:
+Local Terraform commands that intentionally change Temporal Cloud resources should export:
 
 - `TEMPORAL_CLOUD_API_KEY`
-- `TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID`
+- optionally `TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID` while actively working on Temporal Cloud changes
+
+Do not set `TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID` in routine GitHub Actions app deploys or PR plans. The Temporal provider validates it by calling Temporal Cloud during provider configuration, which makes unrelated `-refresh=false` deploys depend on the short-lived bootstrap key.
 
 GitHub Actions should be configured with:
 
 - environment variables:
-  - `TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID`
   - `SENTRY_DSN_API`
   - `SENTRY_DSN_WORKER`
 - environment secrets:
@@ -169,8 +170,6 @@ GitHub Actions should be configured with:
   - `E2B_API_KEY`
   - `OPENROUTER_API_KEY`
 - repository variables for the `PR Checks` workflow:
-  - `DEV_TEMPORAL_CLOUD_ACCOUNT_ID`
-  - `PROD_TEMPORAL_CLOUD_ACCOUNT_ID`
   - `DEV_SENTRY_DSN_API`
   - `PROD_SENTRY_DSN_API`
   - `DEV_SENTRY_DSN_WORKER`
