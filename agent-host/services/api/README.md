@@ -47,7 +47,6 @@ This service now owns the current public control-plane surface.
 - `GET /v1/sessions/{session_id}/stream` streams session events over SSE
 - `GET /v1/sessions/{session_id}/messages` lists durable messages for a session
 - `GET /v1/messages/{message_id}` fetches one durable message
-- `GET /v1/messages/{message_id}/stream` streams message events over SSE
 - `POST /v1/files` uploads reusable message assets
 - source bundles posted by the CLI are persisted as source snapshots before
   publish
@@ -177,7 +176,6 @@ Route-group ownership should follow the public URL structure:
 - `messages/views.py`
   - `GET /v1/sessions/{session_id}/messages`
   - `GET /v1/messages/{message_id}`
-  - `GET /v1/messages/{message_id}/stream`
 - `files/views.py`
   - `POST /v1/files`
 

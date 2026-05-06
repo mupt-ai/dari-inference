@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+import hashlib
+import json
 from typing import Any, Literal
 
 from sqlalchemy import select
@@ -24,7 +26,6 @@ from agent_host.db import (
     get_message,
     get_message_by_id,
     get_next_message_sequence_number,
-    get_next_session_event_sequence_number,
     lookup_file_for_principal,
     lookup_session_for_principal,
 )
@@ -33,6 +34,11 @@ from agent_host.domain import MessageStatus, SessionStatus, generate_prefixed_id
 
 from ._utils import _normalize_utc
 from .cost_events import CostEventService
+from .ledger import (
+    SessionLedgerEventSpec,
+    append_session_ledger_event,
+    build_session_event_record,
+)
 from .errors import (
     AgentDeletedError,
     FileAccessError,
@@ -92,6 +98,7 @@ class MessageService:
         session_id: str,
         principal_id: str,
         events: list[UserMessageEventRequest],
+        idempotency_key: str | None = None,
     ) -> list[SessionEventRecord]:
         """Append user-facing events to a session and derive message records."""
         session_record = await self._require_accessible_session(
@@ -100,6 +107,18 @@ class MessageService:
             principal_id=principal_id,
             lock_for_update=True,
         )
+        if idempotency_key is not None:
+            existing = await session.scalar(
+                select(SessionEvent).where(
+                    SessionEvent.session_id == session_id,
+                    SessionEvent.dedup_key
+                    == f"user.message:{principal_id}:{idempotency_key}",
+                )
+            )
+            if existing is not None:
+                await session.commit()
+                return [self._build_session_event_record(existing)]
+
         await self._require_active_agent(session, session_record)
         await self._cost_event_service.ensure_organization_has_remaining_credit(
             session,
@@ -129,7 +148,16 @@ class MessageService:
                     "metadata": message.message_metadata,
                     "message_id": message.id,
                 },
+                source="user",
+                actor_type="user",
+                actor_id=principal_id,
+                dedup_key=(
+                    f"user.message:{principal_id}:{idempotency_key}"
+                    if idempotency_key is not None
+                    else None
+                ),
             )
+            assert user_event is not None
             persisted_events.append(self._build_session_event_record(user_event))
 
             if session_record.status != SessionStatus.RUNNING.value:
@@ -143,12 +171,16 @@ class MessageService:
                 session,
                 session_id=session_id,
                 message_id=message.id,
-                event_type="message.status",
+                event_type="message.status_changed",
                 data={
-                    "id": message.id,
-                    "status": MessageStatus.QUEUED.value,
+                    "message_id": message.id,
+                    "from": None,
+                    "to": MessageStatus.QUEUED.value,
                     "attempt": message.attempt,
                 },
+                source="platform",
+                actor_type="system",
+                dedup_key=f"message.status_changed:{message.id}:queued:{message.attempt}",
                 created_at=message.created_at,
             )
             session_record.last_message_id = message.id
@@ -252,16 +284,20 @@ class MessageService:
             )
             if validation_error is not None:
                 raise ValueError(
-                    f"tool.result failed output schema validation: {validation_error}"
+                    f"tool.result_submitted failed output schema validation: {validation_error}"
                 )
 
         persisted = await self._append_session_event(
             session,
             session_id=session_id,
             message_id=event.message_id,
-            event_type="tool.result",
+            event_type="tool.result_submitted",
             data=new_data,
+            source="webhook",
+            actor_type="webhook",
+            dedup_key=f"tool.result_submitted:{event.message_id}:{event.tool_call_id}",
         )
+        assert persisted is not None
         await session.commit()
         return [self._build_session_event_record(persisted)], True
 
@@ -447,12 +483,16 @@ class MessageService:
             session,
             session_id=session_id,
             message_id=message.id,
-            event_type="message.status",
+            event_type="message.status_changed",
             data={
-                "id": message.id,
-                "status": MessageStatus.RUNNING.value,
+                "message_id": message.id,
+                "from": MessageStatus.QUEUED.value,
+                "to": MessageStatus.RUNNING.value,
                 "attempt": message.attempt,
             },
+            source="platform",
+            actor_type="system",
+            dedup_key=f"message.status_changed:{message.id}:running:{message.attempt}",
         )
         await session.commit()
         return self._build_response(message)
@@ -489,6 +529,7 @@ class MessageService:
             return self._build_response(message)
 
         completed_at = datetime.now(tz=UTC)
+        previous_status = message.status
         terminal_status = (
             MessageStatus.COMPLETED.value
             if result.status == "completed"
@@ -497,8 +538,9 @@ class MessageService:
         message.status = terminal_status
         message.output = result.output
         message.completed_at = completed_at
+        assistant_message_appended = False
         for event in result.events:
-            await self._append_session_event(
+            appended = await self._append_session_event(
                 session,
                 session_id=session_id,
                 message_id=message.id,
@@ -506,9 +548,33 @@ class MessageService:
                 data=event.data,
                 created_at=completed_at,
             )
+            if (
+                appended is not None
+                and appended.event_type == "assistant.message_completed"
+            ):
+                assistant_message_appended = True
+        if (
+            terminal_status == MessageStatus.COMPLETED.value
+            and not assistant_message_appended
+        ):
+            output_parts: object = None
+            if isinstance(result.output, dict):
+                output_parts = result.output.get("parts")
+            await self._append_session_event(
+                session,
+                session_id=session_id,
+                message_id=message.id,
+                event_type="assistant.message_completed",
+                data={
+                    "content": output_parts if isinstance(output_parts, list) else []
+                },
+                created_at=completed_at,
+            )
         terminal_event_data: dict[str, object] = {
-            "id": message.id,
-            "status": terminal_status,
+            "message_id": message.id,
+            "from": previous_status,
+            "to": terminal_status,
+            "attempt": message.attempt,
             "completed_at": completed_at.isoformat().replace("+00:00", "Z"),
         }
         if terminal_status == MessageStatus.FAILED.value and isinstance(
@@ -521,12 +587,11 @@ class MessageService:
             session,
             session_id=session_id,
             message_id=message.id,
-            event_type=(
-                "message.completed"
-                if terminal_status == MessageStatus.COMPLETED.value
-                else "message.failed"
-            ),
+            event_type="message.status_changed",
             data=terminal_event_data,
+            source="platform",
+            actor_type="system",
+            dedup_key=f"message.status_changed:{message.id}:{terminal_status}:{message.attempt}",
             created_at=completed_at,
         )
         if session_record.last_message_id == message.id:
@@ -579,7 +644,8 @@ class MessageService:
                 event_type=event.event_type,
                 data=event.data,
             )
-            persisted.append(self._build_message_event_record(record))
+            if record is not None:
+                persisted.append(self._build_message_event_record(record))
         if commit:
             await session.commit()
         return persisted
@@ -623,20 +689,19 @@ class MessageService:
     ) -> None:
         if session_record.status == status.value:
             return
+        previous_status = session_record.status
         session_record.status = status.value
-        data: dict[str, Any] = {"status": status.value}
+        data: dict[str, Any] = {"from": previous_status, "to": status.value}
         if reason is not None:
             data["reason"] = reason
         await self._append_session_event(
             session,
             session_id=session_record.id,
             message_id=None,
-            event_type=(
-                "session.status_terminated"
-                if status is SessionStatus.TERMINATED
-                else f"session.status_{status.value}"
-            ),
+            event_type="session.status_changed",
             data=data,
+            source="platform",
+            actor_type="system",
             created_at=created_at,
         )
 
@@ -753,7 +818,7 @@ class MessageService:
             return None
         if self._tool_call_request_is_expired(request_event):
             return None
-        if await self._tool_call_timed_out_after(
+        if await self._tool_call_failed_after(
             session,
             session_id=session_id,
             message_id=message_id,
@@ -794,7 +859,7 @@ class MessageService:
         conditions = [
             SessionEvent.session_id == session_id,
             SessionEvent.message_id == message_id,
-            SessionEvent.event_type == "tool.result",
+            SessionEvent.event_type == "tool.result_submitted",
         ]
         if after_sequence is not None:
             conditions.append(SessionEvent.sequence_number > after_sequence)
@@ -808,7 +873,7 @@ class MessageService:
                 return event
         return None
 
-    async def _tool_call_timed_out_after(
+    async def _tool_call_failed_after(
         self,
         session: AsyncSession,
         *,
@@ -822,7 +887,7 @@ class MessageService:
             .where(
                 SessionEvent.session_id == session_id,
                 SessionEvent.message_id == message_id,
-                SessionEvent.event_type == "tool.call_timed_out",
+                SessionEvent.event_type == "tool.call_failed",
                 SessionEvent.sequence_number > after_sequence,
             )
             .order_by(SessionEvent.sequence_number.desc())
@@ -886,7 +951,7 @@ class MessageService:
         assert created_at is not None
         assert record.message_id is not None
         return MessageEventRecord(
-            event_id=f"evt_{record.sequence_number}",
+            event_id=record.id,
             message_id=record.message_id,
             session_id=record.session_id,
             sequence_number=record.sequence_number,
@@ -897,17 +962,7 @@ class MessageService:
 
     @staticmethod
     def _build_session_event_record(record: SessionEvent) -> SessionEventRecord:
-        created_at = _normalize_utc(record.created_at)
-        assert created_at is not None
-        return SessionEventRecord(
-            event_id=f"evt_{record.sequence_number}",
-            session_id=record.session_id,
-            message_id=record.message_id,
-            sequence_number=record.sequence_number,
-            event_type=record.event_type,
-            data=dict(record.data),
-            created_at=created_at,
-        )
+        return build_session_event_record(record)
 
     async def _append_session_event(
         self,
@@ -918,18 +973,164 @@ class MessageService:
         event_type: str,
         data: dict[str, Any],
         created_at: datetime | None = None,
-    ) -> SessionEvent:
-        event = SessionEvent(
-            session_id=session_id,
-            sequence_number=await get_next_session_event_sequence_number(
-                session,
-                session_id=session_id,
-            ),
-            message_id=message_id,
-            event_type=event_type,
-            data=data,
-            created_at=created_at or datetime.now(tz=UTC),
+        source: str | None = None,
+        actor_type: str | None = None,
+        actor_id: str | None = None,
+        dedup_key: str | None = None,
+    ) -> SessionEvent | None:
+        canonicalized = self._canonicalize_event(event_type, data)
+        if canonicalized is None:
+            return None
+        canonical_type, canonical_data, canonical_source, canonical_actor = (
+            canonicalized
         )
-        session.add(event)
-        await session.flush()
+        if dedup_key is None:
+            dedup_key = _default_dedup_key(
+                session_id=session_id,
+                message_id=message_id,
+                event_type=canonical_type,
+                data=canonical_data,
+            )
+        event, _created = await append_session_ledger_event(
+            session,
+            SessionLedgerEventSpec(
+                session_id=session_id,
+                message_id=message_id,
+                event_type=canonical_type,
+                source=source or canonical_source,
+                actor_type=actor_type or canonical_actor,
+                actor_id=actor_id,
+                dedup_key=dedup_key,
+                data=canonical_data,
+                created_at=created_at,
+            ),
+            lock_session=False,
+        )
         return event
+
+    @staticmethod
+    def _canonicalize_event(
+        event_type: str,
+        data: dict[str, Any],
+    ) -> tuple[str, dict[str, Any], str, str] | None:
+        if event_type in {"tool.result", "tool.result_submitted"}:
+            return "tool.result_submitted", data, "webhook", "webhook"
+        if event_type.startswith("pi."):
+            return _canonicalize_pi_event(event_type, data)
+        if event_type == "assistant.message_completed":
+            return event_type, data, "platform", "assistant"
+        if event_type == "tool.call_timed_out":
+            canonical_data = {**data, "is_error": True, "reason": "timeout"}
+            return "tool.call_failed", canonical_data, "platform", "tool"
+        if event_type in {
+            "tool.call_requested",
+            "tool.call_failed",
+            "tool.call_started",
+            "tool.call_completed",
+        }:
+            return event_type, data, "platform", "tool"
+        if event_type.startswith("webhook."):
+            return event_type, data, "webhook", "webhook"
+        if event_type == "user.message":
+            return event_type, data, "user", "user"
+        if event_type in {"session.status_changed", "message.status_changed"}:
+            return event_type, data, "platform", "system"
+        return None
+
+
+def _default_dedup_key(
+    *,
+    session_id: str,
+    message_id: str | None,
+    event_type: str,
+    data: dict[str, Any],
+) -> str | None:
+    tool_call_id = data.get("tool_call_id") or data.get("toolCallId")
+    if event_type in {
+        "tool.call_requested",
+        "tool.call_started",
+        "tool.call_completed",
+        "tool.call_failed",
+    } and isinstance(tool_call_id, str):
+        return f"{event_type}:{message_id}:{tool_call_id}"
+    if event_type == "message.status_changed":
+        status = data.get("to") or data.get("status")
+        attempt = data.get("attempt")
+        event_message_id = message_id or data.get("message_id")
+        if isinstance(status, str) and isinstance(event_message_id, str):
+            return f"message.status_changed:{event_message_id}:{status}:{attempt}"
+    if event_type == "assistant.message_completed":
+        payload = json.dumps(data, sort_keys=True, default=str)
+        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        return f"{event_type}:{session_id}:{message_id}:{digest}"
+    if event_type == "tool.result_submitted":
+        if isinstance(tool_call_id, str):
+            return f"tool.result_submitted:{message_id}:{tool_call_id}"
+        payload = json.dumps(data, sort_keys=True, default=str)
+        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        return f"{event_type}:{session_id}:{message_id}:{digest}"
+    return None
+
+
+def _canonicalize_pi_event(
+    event_type: str,
+    data: dict[str, Any],
+) -> tuple[str, dict[str, Any], str, str] | None:
+    raw = dict(data)
+    if event_type == "pi.message_end":
+        message = raw.get("message")
+        if isinstance(message, dict) and message.get("role") == "assistant":
+            return (
+                "assistant.message_completed",
+                {
+                    "content": message.get("content")
+                    if isinstance(message.get("content"), list)
+                    else [],
+                },
+                "pi",
+                "assistant",
+            )
+        if isinstance(message, dict) and message.get("role") == "toolResult":
+            is_error = bool(message.get("isError"))
+            return (
+                "tool.call_failed" if is_error else "tool.call_completed",
+                {
+                    "tool_call_id": message.get("toolCallId"),
+                    "tool_name": message.get("toolName"),
+                    "result": message,
+                    "is_error": is_error,
+                },
+                "pi",
+                "tool",
+            )
+    if event_type == "pi.tool_execution_end":
+        is_error = bool(raw.get("isError"))
+        result = raw.get("result")
+        return (
+            "tool.call_failed" if is_error else "tool.call_completed",
+            {
+                "tool_call_id": raw.get("toolCallId"),
+                "tool_name": raw.get("toolName"),
+                "result": result,
+                "is_error": is_error,
+            },
+            "pi",
+            "tool",
+        )
+    if event_type == "pi.agent_end":
+        messages = raw.get("messages")
+        if isinstance(messages, list):
+            for message in reversed(messages):
+                if not isinstance(message, dict):
+                    continue
+                if message.get("role") != "assistant":
+                    continue
+                content = message.get("content")
+                if isinstance(content, list):
+                    return (
+                        "assistant.message_completed",
+                        {"content": content},
+                        "pi",
+                        "assistant",
+                    )
+    return None

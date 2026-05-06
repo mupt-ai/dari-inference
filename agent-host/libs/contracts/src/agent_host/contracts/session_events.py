@@ -17,7 +17,7 @@ class UserMessageEventRequest:
 
 @dataclass(frozen=True, slots=True)
 class ToolResultEventRequest:
-    """Canonical request to append one external tool result event."""
+    """Canonical request to append one external tool result submission."""
 
     message_id: str
     tool_call_id: str
@@ -34,5 +34,8 @@ class SessionEventRecord:
     message_id: str | None
     sequence_number: int
     event_type: str
+    source: str
+    actor_type: str
+    actor_id: str | None
     data: dict[str, Any]
     created_at: datetime

@@ -27,12 +27,15 @@ from agent_host.db import (
     AgentWebhook,
     Session,
     SessionEvent,
-    get_next_session_event_sequence_number,
     lookup_agent_for_principal,
 )
 
-from ._utils import _normalize_utc
 from .credentials import CredentialCipher
+from .ledger import (
+    SessionLedgerEventSpec,
+    append_session_ledger_event,
+    build_session_event_record,
+)
 from .errors import AgentAccessError, AgentNotFoundError, SessionNotFoundError
 
 logger = logging.getLogger("dari.application.webhooks")
@@ -375,23 +378,24 @@ class AgentWebhookService:
             tool_call_id=tool_call_id,
         )
         now = datetime.now(tz=UTC)
-        event = SessionEvent(
-            session_id=session_id,
-            sequence_number=await get_next_session_event_sequence_number(
-                session,
+        event, _created = await append_session_ledger_event(
+            session,
+            SessionLedgerEventSpec(
                 session_id=session_id,
+                message_id=message_id,
+                event_type="webhook.delivery_failed",
+                source="webhook",
+                actor_type="webhook",
+                dedup_key=f"webhook.delivery_failed:{message_id}:{tool_call_id}",
+                data={
+                    "delivery_id": _delivery_id(session_id, message_id, tool_call_id),
+                    "tool_call_id": tool_call_id,
+                    "tool_name": request_event.data.get("tool_name"),
+                    "error": error[:1000],
+                },
+                created_at=now,
             ),
-            message_id=message_id,
-            event_type="webhook.delivery_failed",
-            data={
-                "delivery_id": _delivery_id(session_id, message_id, tool_call_id),
-                "tool_call_id": tool_call_id,
-                "tool_name": request_event.data.get("tool_name"),
-                "error": error[:1000],
-            },
-            created_at=now,
         )
-        session.add(event)
         await session.commit()
         return _build_session_event_record(event)
 
@@ -476,12 +480,4 @@ def _require_str(value: object, field: str) -> str:
 
 
 def _build_session_event_record(event: SessionEvent) -> SessionEventRecord:
-    return SessionEventRecord(
-        event_id=f"{event.session_id}:{event.sequence_number}",
-        session_id=event.session_id,
-        message_id=event.message_id,
-        sequence_number=event.sequence_number,
-        event_type=event.event_type,
-        data=dict(event.data),
-        created_at=_normalize_utc(event.created_at),
-    )
+    return build_session_event_record(event)

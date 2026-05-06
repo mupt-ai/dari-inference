@@ -18,7 +18,7 @@ type RequestOptions = {
   signal?: AbortSignal;
 };
 
-async function currentAccessToken(): Promise<string | null> {
+export async function currentAccessToken(): Promise<string | null> {
   const client = await getSupabaseClient();
   const { data } = await client.auth.getSession();
   return data.session?.access_token ?? null;
