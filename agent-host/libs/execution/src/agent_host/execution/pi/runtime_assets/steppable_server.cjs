@@ -94,93 +94,6 @@ function eventPayload(event) {
   return event;
 }
 
-function managedSkillField(skill, snakeName, camelName) {
-  return skill?.[snakeName] ?? skill?.[camelName];
-}
-
-function normalizeManagedSkill(skill) {
-  const name = managedSkillField(skill, 'name', 'name');
-  const description = managedSkillField(skill, 'description', 'description');
-  const location = managedSkillField(skill, 'location', 'location');
-  if (typeof name !== 'string' || !name || typeof location !== 'string' || !location) return undefined;
-  return {
-    name,
-    description: typeof description === 'string' ? description : '',
-    filePath: location,
-    baseDir: managedSkillField(skill, 'base_dir', 'baseDir') || path.posix.dirname(location),
-    disableModelInvocation: managedSkillField(skill, 'disable_model_invocation', 'disableModelInvocation') === true,
-  };
-}
-
-function normalizeManagedSkills(skills) {
-  if (!Array.isArray(skills)) return [];
-  return skills.map(normalizeManagedSkill).filter(Boolean);
-}
-
-function escapeXml(value) {
-  return String(value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
-
-function fallbackFormatSkillsForPrompt(skills) {
-  const visibleSkills = skills.filter((skill) => !skill.disableModelInvocation);
-  if (!visibleSkills.length) return '';
-  const lines = [
-    '\n\nThe following skills provide specialized instructions for specific tasks.',
-    "Use the read tool to load a skill's file when the task matches its description.",
-    'Skill locations are relative to the current working directory; pass them to the read tool exactly as shown. When a skill file references a relative path, resolve it against the skill directory (parent of SKILL.md / dirname of the path) and use a current-working-directory-relative path in tool commands.',
-    '',
-    '<available_skills>',
-  ];
-  for (const skill of visibleSkills) {
-    lines.push('  <skill>');
-    lines.push(`    <name>${escapeXml(skill.name)}</name>`);
-    lines.push(`    <description>${escapeXml(skill.description || '')}</description>`);
-    lines.push(`    <location>${escapeXml(skill.filePath)}</location>`);
-    lines.push('  </skill>');
-  }
-  lines.push('</available_skills>');
-  return lines.join('\n');
-}
-
-function formatManagedSkillsForPrompt(_pi, managedSkills) {
-  const normalized = normalizeManagedSkills(managedSkills);
-  if (!normalized.length) return '';
-  return fallbackFormatSkillsForPrompt(normalized);
-}
-
-function buildManagedSystemPrompt(pi, config) {
-  const parts = [config.systemPrompt, config.agentsMd].filter((part) => typeof part === 'string' && part.length > 0);
-  const skillPrompt = formatManagedSkillsForPrompt(pi, config.managedSkills);
-  if (skillPrompt) parts.push(skillPrompt.trimStart());
-  return parts.join('\n\n');
-}
-
-async function buildResourceLoader(pi, config, cwd, agentDir, settingsManager) {
-  const managedSkills = normalizeManagedSkills(config.managedSkills);
-  if (!managedSkills.length || typeof pi?.DefaultResourceLoader !== 'function') return undefined;
-  const locationsByName = new Map(managedSkills.map((skill) => [skill.name, skill]));
-  const resourceLoader = new pi.DefaultResourceLoader({
-    cwd,
-    agentDir,
-    settingsManager,
-    additionalSkillPaths: managedSkills.map((skill) => skill.filePath),
-    skillsOverride: (result) => ({
-      diagnostics: result.diagnostics || [],
-      skills: (result.skills || []).map((loaded) => {
-        const managed = locationsByName.get(loaded.name);
-        return managed ? { ...loaded, ...managed } : loaded;
-      }),
-    }),
-  });
-  await resourceLoader.reload();
-  return resourceLoader;
-}
-
 function commandForNextAction(nextAction) {
   switch (nextAction) {
     case 'run_assistant_turn':
@@ -210,11 +123,8 @@ async function main() {
   const piAi = await importModule(process.env.DARI_PI_AI_IMPORT || BAKED_PI_AI_IMPORT);
   const config = JSON.parse(process.env.DARI_STEPPABLE_CONFIG_JSON || '{}');
   const cwd = process.env.DARI_SANDBOX_WORKSPACE_ROOT || '/workspace';
-  try { process.chdir(cwd); } catch {}
-  const agentDir = path.join(cwd, '.pi', 'agent');
   const model = resolveModel(piAi, config);
   const settingsManager = pi.SettingsManager.inMemory();
-  const resourceLoader = await buildResourceLoader(pi, config, cwd, agentDir, settingsManager);
   const authStorage = pi.AuthStorage.create();
   authStorage.setRuntimeApiKey(model.provider || 'openrouter', 'agent-host-external-provider');
   const extensionPaths = [config.extensionDirectory]
@@ -225,11 +135,10 @@ async function main() {
   }
   const runtime = await pi.createSteppableSession({
     cwd,
-    agentDir,
+    agentDir: path.join(cwd, '.pi', 'agent'),
     authStorage,
     sessionManager: pi.SessionManager.inMemory(cwd),
     settingsManager,
-    resourceLoader,
     model,
     tools: [
       ...(config.builtinTools || ['read', 'bash', 'edit', 'write']),
@@ -240,20 +149,11 @@ async function main() {
   });
   const session = runtime.session;
   session.agent.providerExecution = 'external';
-  session.agent.state.systemPrompt = buildManagedSystemPrompt(pi, config);
+  session.agent.state.systemPrompt = [config.systemPrompt, config.agentsMd].filter(Boolean).join('\n\n');
   session.agent.state.tools = session.agent.state.tools.map((t) => ({ ...t, executionOwner: 'host' }));
   if (typeof session.bindExtensions === 'function') await session.bindExtensions({});
 
   await pi.runSteppableRpcMode(runtime);
 }
 
-if (require.main === module) {
-  main().catch((error) => { console.error(error?.stack || String(error)); process.exit(1); });
-}
-
-module.exports = {
-  buildManagedSystemPrompt,
-  fallbackFormatSkillsForPrompt,
-  formatManagedSkillsForPrompt,
-  normalizeManagedSkills,
-};
+main().catch((error) => { console.error(error?.stack || String(error)); process.exit(1); });

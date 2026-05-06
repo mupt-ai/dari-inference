@@ -281,50 +281,6 @@ async def test_pi_tool_sandbox_executor_reads_and_writes_workspace_files() -> No
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_truncates_large_read_results() -> None:
-    provider = LocalRuntimeSandboxProvider()
-    sandbox = await provider.create_sandbox(
-        session_id="sess_123",
-        message_id="msg_123",
-        attempt=1,
-        envs={},
-        metadata={},
-        timeout_seconds=60,
-    )
-    prepared = _build_prepared()
-    executor = PiToolSandboxExecutor(
-        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
-        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
-    )
-
-    try:
-        await sandbox.write_file(
-            f"{sandbox.workspace_root}/large.txt",
-            "".join(f"line {index}\n" for index in range(1, 2005)),
-        )
-        result = await executor.execute_tool_call(
-            prepared=prepared,
-            request=PiToolExecutionRequest(
-                tool_call_id="tool_read_large",
-                tool_name="read",
-                raw_arguments={"path": "large.txt"},
-                args={"path": "large.txt"},
-            ),
-        )
-    finally:
-        await sandbox.close()
-
-    assert result.is_error is False
-    assert isinstance(result.result, dict)
-    content = result.result["content"][0]["text"]
-    assert "line 1\n" in content
-    assert "line 2000\n" in content
-    assert "line 2001\n" not in content
-    assert "Output truncated by Dari" in content
-    assert result.result["details"]["truncated"] is True
-
-
-@pytest.mark.asyncio
 async def test_pi_tool_sandbox_executor_accepts_pi_path_args_for_read_and_write() -> (
     None
 ):
