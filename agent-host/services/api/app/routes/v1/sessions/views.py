@@ -283,6 +283,26 @@ async def stream_session_events(
     message_service: MessageService = Depends(get_message_service),
 ) -> StreamingResponse:
     """Stream persisted session events over Server-Sent Events."""
+    return await build_session_events_stream_response(
+        session_id=session_id,
+        request=request,
+        principal_id=principal_id,
+        session_factory=session_factory,
+        message_service=message_service,
+        replay_once=replay_once,
+    )
+
+
+async def build_session_events_stream_response(
+    *,
+    session_id: str,
+    request: Request,
+    principal_id: str,
+    session_factory: async_sessionmaker[AsyncSession],
+    message_service: MessageService,
+    replay_once: bool = False,
+) -> StreamingResponse:
+    """Build an SSE response for persisted session events visible to a principal."""
     try:
         async with session_factory() as session:
             await message_service.get_session_event_snapshot(
