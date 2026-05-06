@@ -293,8 +293,96 @@ def test_get_organization_agent_session_detail_returns_prompt_and_events() -> No
         assert assistant_items[0]["status"] in {"queued", "running", "completed"}
 
 
+def test_stream_organization_agent_session_events_uses_user_auth() -> None:
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.session-stream",
+            subject="sup_owner_session_stream",
+            email="session-stream-owner@example.test",
+            display_name="Session Stream Owner",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        managed_key = client.post(
+            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
+            headers=_auth_headers(user_token),
+            json={"device_name": "test-machine"},
+        ).json()["api_key"]
+
+        ensure_test_manifest_sandbox_credential(client.app, api_key=managed_key)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+            api_key=managed_key,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers=_auth_headers(managed_key),
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        agent_id = created.json()["id"]
+        session_created = client.post(
+            f"/v1/agents/{agent_id}/sessions",
+            headers=_auth_headers(managed_key),
+        ).json()
+
+        sent = client.post(
+            f"/v1/sessions/{session_created['id']}/events",
+            headers=_auth_headers(managed_key),
+            json={
+                "type": "user.message",
+                "content": [{"type": "text", "text": "Hello stream view."}],
+            },
+        )
+        assert sent.status_code == 202
+
+        response = client.get(
+            f"/v1/organizations/{organization_id}/agents/{agent_id}/sessions/{session_created['id']}/stream?replay_once=true",
+            headers={
+                **_auth_headers(user_token),
+                "Accept": "text/event-stream",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = _parse_sse_events(response.text)
+    assert events[0][1] == "user.message"
+    event_data = events[0][2]["data"]
+    assert isinstance(event_data, dict)
+    assert event_data["content"] == [{"type": "text", "text": "Hello stream view."}]
+    assert event_data["message_id"] == events[0][2]["message_id"]
+    assert "assistant.message_completed" in [event_type for _, event_type, _ in events]
+
+
 def _auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+def _parse_sse_events(body: str) -> list[tuple[str, str, dict[str, object]]]:
+    events: list[tuple[str, str, dict[str, object]]] = []
+    for chunk in body.strip().split("\n\n"):
+        if not chunk.strip():
+            continue
+        event_id = ""
+        event_type = ""
+        data: dict[str, object] = {}
+        for line in chunk.splitlines():
+            if line.startswith("id: "):
+                event_id = line.removeprefix("id: ")
+            elif line.startswith("event: "):
+                event_type = line.removeprefix("event: ")
+            elif line.startswith("data: "):
+                data = json.loads(line.removeprefix("data: "))
+        events.append((event_id, event_type, data))
+    return events
 
 
 def _build_gcs_service_account_key_json() -> str:

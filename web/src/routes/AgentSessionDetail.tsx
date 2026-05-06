@@ -114,15 +114,20 @@ export default function AgentSessionDetail() {
 
     const controller = new AbortController();
     const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    let lastEventId: string | null = null;
     void (async () => {
       while (!cancelled) {
         const token = await currentAccessToken();
         const headers: Record<string, string> = { Accept: "text/event-stream" };
         if (token) headers.Authorization = `Bearer ${token}`;
-        const resp = await fetch(`${API_URL}/v1/sessions/${sessionId}/stream`, {
-          headers,
-          signal: controller.signal,
-        }).catch(() => null);
+        if (lastEventId) headers["Last-Event-ID"] = lastEventId;
+        const resp = await fetch(
+          `${API_URL}/v1/organizations/${ctx.currentOrg.id}/agents/${agentId}/sessions/${sessionId}/stream`,
+          {
+            headers,
+            signal: controller.signal,
+          }
+        ).catch(() => null);
         if (!resp?.ok || !resp.body) {
           await pause(1000);
           continue;
@@ -135,10 +140,14 @@ export default function AgentSessionDetail() {
             const { done, value } = await reader.read();
             if (done) break;
             buffer += decoder.decode(value, { stream: true });
-            const boundaryIndex = buffer.lastIndexOf("\n\n");
-            if (boundaryIndex === -1) continue;
-            buffer = buffer.slice(boundaryIndex + 2);
-            scheduleReload();
+            let boundaryIndex = buffer.indexOf("\n\n");
+            while (boundaryIndex !== -1) {
+              const rawEvent = buffer.slice(0, boundaryIndex);
+              buffer = buffer.slice(boundaryIndex + 2);
+              lastEventId = parseSseEventId(rawEvent) ?? lastEventId;
+              scheduleReload();
+              boundaryIndex = buffer.indexOf("\n\n");
+            }
           }
         } catch {
           // Ignore disconnect/abort; the initial fetch still rendered the page.
@@ -460,6 +469,13 @@ function safeStringify(value: unknown): string {
   } catch {
     return String(value);
   }
+}
+
+function parseSseEventId(rawEvent: string): string | null {
+  for (const line of rawEvent.split("\n")) {
+    if (line.startsWith("id: ")) return line.slice(4);
+  }
+  return null;
 }
 
 function shortId(id: string): string {
