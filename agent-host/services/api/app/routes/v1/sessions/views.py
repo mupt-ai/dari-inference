@@ -12,6 +12,7 @@ from starlette.responses import StreamingResponse
 
 from agent_host.application import (
     AgentDeletedError,
+    AgentNotFoundError,
     FileAccessError,
     FileNotFoundError,
     MessageNotFoundError,
@@ -24,6 +25,7 @@ from agent_host.application import (
 )
 from agent_host.contracts import (
     ExternalToolResultSignal,
+    SessionTranscriptResponseBody,
     SendSessionEventResponseBody,
     SendSessionEventsPayload,
     SessionEventPostMessageSummaryBody,
@@ -221,6 +223,29 @@ async def send_session_events(
         message=message_summary,
         session=session_body,
     )
+
+
+@router.get(
+    "/{session_id}/transcript",
+    response_model=SessionTranscriptResponseBody,
+)
+async def get_session_transcript(
+    session_id: str,
+    principal_id: str = Depends(get_principal_id),
+    session: AsyncSession = Depends(get_db_session),
+    session_service: SessionService = Depends(get_session_service),
+) -> SessionTranscriptResponseBody:
+    """Return a renderable transcript/timeline for a session."""
+    try:
+        return await session_service.get_session_transcript(
+            session,
+            session_id,
+            principal_id=principal_id,
+        )
+    except (AgentNotFoundError, SessionNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SessionAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
 @router.get(

@@ -92,6 +92,7 @@
             "pages": [
               "api-reference/endpoint/create-session",
               "api-reference/endpoint/get-session",
+              "api-reference/endpoint/get-session-transcript",
               "api-reference/endpoint/send-session-events"
             ]
           },
