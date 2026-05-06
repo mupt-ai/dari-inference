@@ -474,6 +474,10 @@ def _setup_script_command(script: str) -> str:
     return f"set -eu; chmod +x {script_path}; {script_path}"
 
 
+def _managed_pi_install_command() -> str:
+    return _managed_pi_install_shell("/bundle/.dari/pi-runtime-packages")
+
+
 def _managed_typescript_install_command() -> str:
     return (
         "set -eu; "
@@ -497,10 +501,6 @@ def _managed_typescript_install_command() -> str:
         "exit 1; "
         "fi"
     )
-
-
-def _managed_pi_install_command() -> str:
-    return _managed_pi_install_shell("/bundle/.dari/pi-runtime-packages")
 
 
 def _write_augmented_dockerfile(

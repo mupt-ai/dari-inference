@@ -63,7 +63,6 @@ Every example follows the same layout:
 ```
 hello-pi/
 ├── dari.yml                 # manifest
-├── Dockerfile               # runtime image
 ├── prompts/system.md        # referenced from instructions.system
 └── tools/
     └── repo_search/         # discovered custom tool
