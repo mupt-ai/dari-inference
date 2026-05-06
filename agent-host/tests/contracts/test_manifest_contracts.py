@@ -141,6 +141,70 @@ def test_agent_manifest_validates_llm_retry_policy(
         )
 
 
+def test_agent_manifest_merges_custom_tool_retry_policy_with_defaults() -> None:
+    manifest = AgentManifest.from_mapping(
+        {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "llm": {"model": "openai/gpt-5.5"},
+            "built_in_tools": [],
+            "custom_tools": [
+                {
+                    "name": "repo_search",
+                    "source_name": "repo_search",
+                    "source_path": "tools/repo_search",
+                    "description": "Search the repository.",
+                    "input_schema": "tools/repo_search/input.schema.json",
+                    "runtime": "typescript",
+                    "handler": "tools/repo_search/handler.ts:main",
+                    "execution_mode": "main",
+                    "retry_policy": {
+                        "maximum_attempts": 5,
+                        "backoff_coefficient": 1,
+                    },
+                }
+            ],
+        }
+    )
+
+    assert manifest.to_dict()["custom_tools"][0]["retry_policy"] == {
+        **_DEFAULT_LLM_RETRY_POLICY,
+        "maximum_attempts": 5,
+        "backoff_coefficient": 1.0,
+    }
+
+
+def test_agent_manifest_rejects_custom_tool_retries_and_retry_policy_together() -> None:
+    with pytest.raises(
+        ValueError,
+        match=r"Manifest custom_tools\[0\] must not set both retries and retry_policy.",
+    ):
+        AgentManifest.from_mapping(
+            {
+                "name": "support-agent",
+                "harness": "pi",
+                "instructions": {"system": "prompts/system.md"},
+                "llm": {"model": "openai/gpt-5.5"},
+                "built_in_tools": [],
+                "custom_tools": [
+                    {
+                        "name": "repo_search",
+                        "source_name": "repo_search",
+                        "source_path": "tools/repo_search",
+                        "description": "Search the repository.",
+                        "input_schema": "tools/repo_search/input.schema.json",
+                        "runtime": "typescript",
+                        "handler": "tools/repo_search/handler.ts:main",
+                        "execution_mode": "main",
+                        "retries": 2,
+                        "retry_policy": {"maximum_attempts": 3},
+                    }
+                ],
+            }
+        )
+
+
 def test_agent_manifest_round_trips_sandbox_fields() -> None:
     manifest = AgentManifest.from_mapping(
         {

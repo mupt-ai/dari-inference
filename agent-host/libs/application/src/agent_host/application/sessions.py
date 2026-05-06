@@ -427,6 +427,41 @@ def _build_session_transcript(
             turn.assistant_created_at = event.created_at
             continue
 
+        if event.type == "pi.agent_end":
+            # ``pi.agent_end`` carries the full final message list. Real Pi runs
+            # also emit incremental ``pi.message_end`` / ``pi.tool_execution_end``
+            # events earlier in the same turn; those are what drive the transcript
+            # and tool-result UI. Treat agent_end as a fallback for minimal/fake
+            # steppable runtimes that only emit the final aggregate event.
+            if not turn.assistant_content and turn.error_message is None:
+                messages = event.data.get("messages")
+                if isinstance(messages, list):
+                    for message in messages:
+                        if not isinstance(message, dict):
+                            continue
+                        role = _string_value(message.get("role"))
+                        content = message.get("content")
+                        if role == "assistant" and isinstance(content, list):
+                            _append_assistant_content(
+                                turn,
+                                content,
+                                pending_tool_results=pending_tool_results,
+                            )
+                        elif role == "toolResult":
+                            result_part = _pi_tool_result_message_part(message)
+                            tool_call_id = _string_value(
+                                result_part.get("tool_call_id")
+                            )
+                            if not _attach_tool_result(turn, result_part):
+                                if tool_call_id is None:
+                                    turn.assistant_content.append(result_part)
+                                else:
+                                    pending_tool_results[tool_call_id] = result_part
+            if turn.error_message is None and turn.assistant_status != "failed":
+                turn.assistant_status = "completed"
+                turn.assistant_created_at = event.created_at
+            continue
+
         if event.type == "pi.tool_execution_end":
             result_part = _pi_tool_result_event_part(event)
             tool_call_id = _string_value(result_part.get("tool_call_id"))

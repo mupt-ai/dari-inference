@@ -63,6 +63,11 @@ def build_managed_custom_tools(
                     runtime=tool.runtime,
                     handler=tool.handler,
                     retries=tool.retries,
+                    retry_policy_json=(
+                        tool.retry_policy.to_dict()
+                        if tool.retry_policy is not None
+                        else None
+                    ),
                     timeout_seconds=tool.timeout_seconds,
                 )
             )

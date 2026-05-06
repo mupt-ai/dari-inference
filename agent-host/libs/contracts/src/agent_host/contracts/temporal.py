@@ -33,6 +33,7 @@ class PiManagedCustomTool:
     runtime: str
     handler: str
     retries: int | None = None
+    retry_policy_json: dict | None = None
     timeout_seconds: int | None = None
 
 

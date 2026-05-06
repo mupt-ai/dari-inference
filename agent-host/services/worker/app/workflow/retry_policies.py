@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from temporalio.common import RetryPolicy
 
-from agent_host.contracts import ManifestLlmRetryPolicy
+from agent_host.contracts import ManifestRetryPolicy, PiManagedCustomTool
 
 DB_ACTIVITY_RETRY_POLICY = RetryPolicy(
     initial_interval=timedelta(seconds=1),
@@ -26,20 +26,28 @@ SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY = RetryPolicy(
 # backed by durable idempotency keys. LLM provider requests are the exception: the
 # manifest's llm.retry_policy is converted to a Temporal RetryPolicy per turn.
 SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY = RetryPolicy(maximum_attempts=1)
+MANAGED_CUSTOM_TOOL_BACKOFF_RETRY_POLICY = RetryPolicy(
+    initial_interval=timedelta(seconds=1),
+    backoff_coefficient=2.0,
+    maximum_interval=timedelta(seconds=30),
+    maximum_attempts=1,
+)
 
 
-def llm_provider_retry_policy_from_json(value: object) -> RetryPolicy:
-    """Build the Temporal retry policy for PI LLM provider-call activities."""
-    policy = _llm_retry_policy_contract_from_json(value)
+def managed_custom_tool_retry_policy(tool: PiManagedCustomTool | None) -> RetryPolicy:
+    if tool is not None and tool.retry_policy_json is not None:
+        return _retry_policy_from_json(tool.retry_policy_json)
+    retries = tool.retries if tool is not None else None
+    maximum_attempts = 1 if retries is None else max(1, retries + 1)
     return RetryPolicy(
-        initial_interval=timedelta(seconds=policy.initial_interval_seconds),
-        backoff_coefficient=policy.backoff_coefficient,
-        maximum_interval=timedelta(seconds=policy.maximum_interval_seconds),
-        maximum_attempts=policy.maximum_attempts,
+        initial_interval=MANAGED_CUSTOM_TOOL_BACKOFF_RETRY_POLICY.initial_interval,
+        backoff_coefficient=MANAGED_CUSTOM_TOOL_BACKOFF_RETRY_POLICY.backoff_coefficient,
+        maximum_interval=MANAGED_CUSTOM_TOOL_BACKOFF_RETRY_POLICY.maximum_interval,
+        maximum_attempts=maximum_attempts,
     )
 
 
-def llm_provider_schedule_to_close_timeout(
+def schedule_to_close_timeout_for_retry_policy(
     *,
     retry_policy: RetryPolicy,
     per_attempt_timeout: timedelta,
@@ -49,20 +57,60 @@ def llm_provider_schedule_to_close_timeout(
     maximum_attempts = retry_policy.maximum_attempts or 1
     return (
         per_attempt_timeout * maximum_attempts
-        + _llm_retry_backoff_sum(retry_policy)
+        + _retry_backoff_sum(retry_policy)
         + buffer
     )
 
 
-def _llm_retry_policy_contract_from_json(value: object) -> ManifestLlmRetryPolicy:
+def managed_custom_tool_schedule_to_close_timeout(
+    *,
+    retry_policy: RetryPolicy,
+    per_attempt_timeout: timedelta,
+    buffer: timedelta = timedelta(seconds=10),
+) -> timedelta:
+    """Return a schedule-to-close timeout that covers managed tool retries."""
+    return schedule_to_close_timeout_for_retry_policy(
+        retry_policy=retry_policy,
+        per_attempt_timeout=per_attempt_timeout,
+        buffer=buffer,
+    )
+
+
+def llm_provider_retry_policy_from_json(value: object) -> RetryPolicy:
+    """Build the Temporal retry policy for PI LLM provider-call activities."""
+    return _retry_policy_from_json(value)
+
+
+def llm_provider_schedule_to_close_timeout(
+    *,
+    retry_policy: RetryPolicy,
+    per_attempt_timeout: timedelta,
+    buffer: timedelta = timedelta(seconds=10),
+) -> timedelta:
+    """Return a schedule-to-close timeout that covers LLM provider retries."""
+    return schedule_to_close_timeout_for_retry_policy(
+        retry_policy=retry_policy,
+        per_attempt_timeout=per_attempt_timeout,
+        buffer=buffer,
+    )
+
+
+def _retry_policy_from_json(value: object) -> RetryPolicy:
     if value is None:
-        return ManifestLlmRetryPolicy.default()
-    if not isinstance(value, dict):
-        return ManifestLlmRetryPolicy.default()
-    return ManifestLlmRetryPolicy.from_object(value)
+        policy = ManifestRetryPolicy.default()
+    elif not isinstance(value, dict):
+        policy = ManifestRetryPolicy.default()
+    else:
+        policy = ManifestRetryPolicy.from_object(value)
+    return RetryPolicy(
+        initial_interval=timedelta(seconds=policy.initial_interval_seconds),
+        backoff_coefficient=policy.backoff_coefficient,
+        maximum_interval=timedelta(seconds=policy.maximum_interval_seconds),
+        maximum_attempts=policy.maximum_attempts,
+    )
 
 
-def _llm_retry_backoff_sum(retry_policy: RetryPolicy) -> timedelta:
+def _retry_backoff_sum(retry_policy: RetryPolicy) -> timedelta:
     maximum_attempts = retry_policy.maximum_attempts or 1
     retry_delays = max(0, maximum_attempts - 1)
     if retry_delays == 0:

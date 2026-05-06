@@ -71,6 +71,7 @@ class PiToolSandboxExecutor:
         request: PiToolExecutionRequest,
         tool_context: PiToolExecutionContext | None = None,
         prepared: PreparedSessionExecution | None = None,
+        raise_on_managed_custom_tool_error: bool = False,
     ) -> PiCompletedToolCall:
         """Execute one prepared tool call and normalize the result."""
         started_at = time.monotonic()
@@ -126,6 +127,10 @@ class PiToolSandboxExecutor:
                 status="error",
                 error_type=type(exc).__name__,
             )
+            if raise_on_managed_custom_tool_error and isinstance(
+                exc, ManagedCustomToolExecutionError
+            ):
+                raise
             return PiCompletedToolCall(
                 tool_call_id=request.tool_call_id,
                 result=_build_tool_error_result(str(exc)),
@@ -401,45 +406,35 @@ class PiToolSandboxExecutor:
             custom_tool=custom_tool,
             request=request,
         )
-        max_attempts = 1 + (custom_tool.retries or 0)
         timeout_seconds = custom_tool.timeout_seconds or self._command_timeout_seconds
-
-        last_error: RuntimeError | None = None
-        for attempt_index in range(max_attempts):
-            output_path = _build_custom_tool_output_path(
-                sandbox_workspace_root=sandbox.workspace_root,
-                tool_call_id=request.tool_call_id,
+        output_path = _build_custom_tool_output_path(
+            sandbox_workspace_root=sandbox.workspace_root,
+            tool_call_id=request.tool_call_id,
+        )
+        await _clear_custom_tool_output_path(sandbox, output_path)
+        try:
+            result = await sandbox.run_command(
+                command=runner_command,
+                envs={**runtime_environment, **runner_environment},
+                timeout_seconds=timeout_seconds,
+                stdin_text=json.dumps(request.args),
             )
-            await _clear_custom_tool_output_path(sandbox, output_path)
             try:
-                result = await sandbox.run_command(
-                    command=runner_command,
-                    envs={**runtime_environment, **runner_environment},
-                    timeout_seconds=timeout_seconds,
-                    stdin_text=json.dumps(request.args),
+                return await _normalize_custom_tool_result(
+                    sandbox=sandbox,
+                    result=result,
+                    output_path=output_path,
+                    custom_tool=custom_tool,
                 )
-                try:
-                    normalized_result = await _normalize_custom_tool_result(
-                        sandbox=sandbox,
-                        result=result,
-                        output_path=output_path,
-                        custom_tool=custom_tool,
-                    )
-                except RuntimeError as exc:
-                    last_error = exc
-                else:
-                    return normalized_result
-            finally:
-                await _delete_custom_tool_output_path_best_effort(sandbox, output_path)
-            if last_error is None:
-                raise RuntimeError("Managed custom tool execution failed unexpectedly.")
-            if not _is_retryable_custom_tool_error(last_error, result=result):
-                raise last_error
-            if attempt_index + 1 >= max_attempts:
-                raise last_error
-        if last_error is None:
-            raise RuntimeError("Managed custom tool execution failed unexpectedly.")
-        raise last_error
+            except RuntimeError as exc:
+                raise ManagedCustomToolExecutionError(
+                    tool_call_id=request.tool_call_id,
+                    tool_name=request.tool_name,
+                    result=_build_tool_error_result(str(exc)),
+                    retryable=_is_retryable_custom_tool_error(exc, result=result),
+                ) from exc
+        finally:
+            await _delete_custom_tool_output_path_best_effort(sandbox, output_path)
 
     async def _prepare_custom_tool_runner(
         self,
@@ -508,6 +503,22 @@ class PiToolSandboxExecutor:
                 raise RuntimeError(
                     f"Managed custom tool runtime {custom_tool.runtime!r} is not supported."
                 )
+
+
+class ManagedCustomToolExecutionError(RuntimeError):
+    def __init__(
+        self,
+        *,
+        tool_call_id: str,
+        tool_name: str,
+        result: dict[str, object],
+        retryable: bool,
+    ) -> None:
+        self.tool_call_id = tool_call_id
+        self.tool_name = tool_name
+        self.result = result
+        self.retryable = retryable
+        super().__init__(result["details"]["error"])
 
 
 async def _materialize_custom_tool_runners(sandbox) -> None:
