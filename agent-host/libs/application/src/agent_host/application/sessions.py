@@ -381,24 +381,27 @@ def _build_session_timeline(events: list[SessionEvent]) -> SessionTimelineBody:
             event.message_id is not None
             and event.event_type == "assistant.message_completed"
         ):
-            content = event.data.get("content")
-            content_parts = content if isinstance(content, list) else []
+            content_parts = _timeline_assistant_content(event.data.get("content"))
             item = assistant_items_by_message.get(event.message_id)
             if item is None:
-                item = TimelineAssistantMessageItemBody(
-                    id=event.id,
-                    message_id=event.message_id,
-                    status="completed",
-                    content=content_parts,
-                    created_at=created_at,
-                )
-                assistant_items_by_message[event.message_id] = item
-                items.append(item)
-            else:
+                if content_parts:
+                    item = TimelineAssistantMessageItemBody(
+                        id=event.id,
+                        message_id=event.message_id,
+                        status="completed",
+                        content=content_parts,
+                        created_at=created_at,
+                    )
+                    assistant_items_by_message[event.message_id] = item
+                    items.append(item)
+            elif content_parts:
                 item.id = event.id
                 item.status = "completed"
                 item.content = content_parts
                 item.error_message = None
+            else:
+                assistant_items_by_message.pop(event.message_id, None)
+                items.remove(item)
             continue
 
         if event.message_id is not None and event.event_type in {
@@ -484,7 +487,93 @@ def _build_session_timeline(events: list[SessionEvent]) -> SessionTimelineBody:
             else:
                 items.insert(items.index(anchor) + 1, placeholder)
 
-    return SessionTimelineBody(items=items)
+    return SessionTimelineBody(items=_order_session_timeline_items(items))
+
+
+def _timeline_assistant_content(content: Any) -> list[Any]:
+    if not isinstance(content, list):
+        return []
+    return [block for block in content if not _is_tool_result_content_block(block)]
+
+
+def _is_tool_result_content_block(block: Any) -> bool:
+    if not isinstance(block, dict):
+        return False
+    return (
+        block.get("type") in {"tool_result", "toolResult"}
+        or block.get("role") == "toolResult"
+    )
+
+
+def _order_session_timeline_items(
+    items: list[
+        TimelineUserMessageItemBody
+        | TimelineAssistantMessageItemBody
+        | TimelineToolCallItemBody
+    ],
+) -> list[
+    TimelineUserMessageItemBody
+    | TimelineAssistantMessageItemBody
+    | TimelineToolCallItemBody
+]:
+    ordered: list[
+        TimelineUserMessageItemBody
+        | TimelineAssistantMessageItemBody
+        | TimelineToolCallItemBody
+    ] = []
+    index = 0
+    while index < len(items):
+        item = items[index]
+        if isinstance(item, TimelineUserMessageItemBody):
+            ordered.append(item)
+            index += 1
+            continue
+
+        message_id = item.message_id
+        group: list[
+            TimelineUserMessageItemBody
+            | TimelineAssistantMessageItemBody
+            | TimelineToolCallItemBody
+        ] = []
+        while (
+            index < len(items)
+            and not isinstance(items[index], TimelineUserMessageItemBody)
+            and items[index].message_id == message_id
+        ):
+            group.append(items[index])
+            index += 1
+        ordered.extend(_order_timeline_response_group(group))
+    return ordered
+
+
+def _order_timeline_response_group(
+    group: list[
+        TimelineUserMessageItemBody
+        | TimelineAssistantMessageItemBody
+        | TimelineToolCallItemBody
+    ],
+) -> list[
+    TimelineUserMessageItemBody
+    | TimelineAssistantMessageItemBody
+    | TimelineToolCallItemBody
+]:
+    if not any(isinstance(item, TimelineToolCallItemBody) for item in group):
+        return group
+
+    final_assistant_items = [
+        item
+        for item in group
+        if isinstance(item, TimelineAssistantMessageItemBody)
+        and item.status == "completed"
+    ]
+    if not final_assistant_items:
+        return group
+
+    final_assistant_ids = {id(item) for item in final_assistant_items}
+    return [
+        *(item for item in group if id(item) not in final_assistant_ids),
+        *final_assistant_items,
+    ]
 
 
 def _timeline_error_message(data: dict[str, Any]) -> str | None:

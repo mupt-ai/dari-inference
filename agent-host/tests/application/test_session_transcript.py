@@ -113,6 +113,118 @@ def test_timeline_merges_tool_lifecycle_events() -> None:
     assert tool_items[0].result == [{"type": "text", "text": "ok"}]
 
 
+def test_timeline_filters_tool_result_blocks_from_assistant_content() -> None:
+    timeline = _build_session_timeline(
+        [
+            _event(
+                sequence=1,
+                type_="assistant.message_completed",
+                message_id="msg_1",
+                data={
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "tool_call_id": "call_1",
+                            "content": [{"type": "text", "text": "tool output"}],
+                        },
+                        {"type": "text", "text": "final response"},
+                    ]
+                },
+                source="pi",
+                actor_type="assistant",
+            ),
+        ]
+    )
+
+    assistant_items = [
+        item for item in timeline.items if item.type == "assistant_message"
+    ]
+    assert len(assistant_items) == 1
+    assert assistant_items[0].content == [{"type": "text", "text": "final response"}]
+
+
+def test_timeline_omits_tool_result_only_assistant_messages() -> None:
+    timeline = _build_session_timeline(
+        [
+            _event(
+                sequence=1,
+                type_="assistant.message_completed",
+                message_id="msg_1",
+                data={
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "tool_call_id": "call_1",
+                            "content": [{"type": "text", "text": "tool output"}],
+                        }
+                    ]
+                },
+                source="pi",
+                actor_type="assistant",
+            ),
+        ]
+    )
+
+    assert [item.type for item in timeline.items] == []
+
+
+def test_timeline_places_tool_calls_before_final_assistant_response() -> None:
+    timeline = _build_session_timeline(
+        [
+            _event(
+                sequence=1,
+                type_="user.message",
+                message_id="msg_1",
+                data={"content": [{"type": "text", "text": "hi"}]},
+                source="user",
+                actor_type="user",
+            ),
+            _event(
+                sequence=2,
+                type_="assistant.message_completed",
+                message_id="msg_1",
+                data={"content": [{"type": "text", "text": "I'll check."}]},
+                source="pi",
+                actor_type="assistant",
+            ),
+            _event(
+                sequence=3,
+                type_="tool.call_requested",
+                message_id="msg_1",
+                data={"tool_call_id": "call_1", "tool_name": "read"},
+            ),
+            _event(
+                sequence=4,
+                type_="tool.call_completed",
+                message_id="msg_1",
+                data={
+                    "tool_call_id": "call_1",
+                    "tool_name": "read",
+                    "result": [{"type": "text", "text": "tool output"}],
+                },
+                source="pi",
+                actor_type="tool",
+            ),
+            _event(
+                sequence=5,
+                type_="assistant.message_completed",
+                message_id="msg_1",
+                data={"content": [{"type": "text", "text": "done"}]},
+                source="pi",
+                actor_type="assistant",
+            ),
+        ]
+    )
+
+    assert [(item.type, item.message_id) for item in timeline.items] == [
+        ("user_message", "msg_1"),
+        ("tool_call", "msg_1"),
+        ("assistant_message", "msg_1"),
+    ]
+    assistant = [item for item in timeline.items if item.type == "assistant_message"][0]
+    assert assistant.content == [{"type": "text", "text": "done"}]
+
+
 def test_pending_message_status_synthesizes_assistant_placeholder() -> None:
     timeline = _build_session_timeline(
         [
