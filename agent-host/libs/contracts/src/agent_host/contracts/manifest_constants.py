@@ -22,8 +22,14 @@ SANDBOX_FIELDS = {
     "env",
     "secrets",
     "resources",
+    "runtimes",
+    "packages",
+    "setup",
 }
 SANDBOX_RESOURCES_FIELDS = {"cpu", "memory_mb"}
+SANDBOX_RUNTIMES_FIELDS = {"node", "python", "go"}
+SANDBOX_PACKAGES_FIELDS = {"apt"}
+SANDBOX_SETUP_FIELDS = {"script"}
 LLM_FIELDS = {"model", "base_url", "api_key_secret", "retry_policy"}
 LLM_RETRY_POLICY_FIELDS = {
     "maximum_attempts",

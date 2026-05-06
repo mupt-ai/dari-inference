@@ -116,6 +116,91 @@ def test_load_bundle_from_directory_accepts_sandbox_resources(
     assert loaded.sandbox.resources.memory_mb == 8192
 
 
+def test_load_bundle_from_directory_accepts_sandbox_runtimes_packages_and_setup(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["sandbox"].pop("dockerfile")
+    manifest["sandbox"].update(
+        {
+            "provider": None,
+            "runtimes": {"node": "20", "python": "3.13", "go": "1.23.4"},
+            "packages": {"apt": ["ripgrep", "git"]},
+            "setup": {"script": "scripts/setup.sh"},
+        }
+    )
+    del manifest["sandbox"]["provider"]
+    _write_bundle(tmp_path, manifest=manifest, include_dockerfile=False)
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "setup.sh").write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n", encoding="utf-8"
+    )
+
+    loaded = load_bundle_from_directory(tmp_path)
+
+    assert loaded.sandbox is not None
+    assert loaded.sandbox.provider.value == "e2b"
+    assert loaded.sandbox.runtimes is not None
+    assert loaded.sandbox.runtimes.node == "20"
+    assert loaded.sandbox.runtimes.python == "3.13"
+    assert loaded.sandbox.runtimes.go == "1.23.4"
+    assert loaded.sandbox.packages is not None
+    assert loaded.sandbox.packages.apt == ("ripgrep", "git")
+    assert loaded.sandbox.setup is not None
+    assert loaded.sandbox.setup.script == "scripts/setup.sh"
+
+
+def test_load_bundle_from_directory_rejects_dockerfile_with_managed_sandbox_fields(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["sandbox"]["runtimes"] = {"node": "20"}
+    _write_bundle(tmp_path, manifest=manifest)
+
+    with pytest.raises(ManifestValidationError, match="cannot be combined"):
+        load_bundle_from_directory(tmp_path)
+
+
+def test_load_bundle_from_directory_accepts_root_tool_runtime_and_handler(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["sandbox"].pop("dockerfile")
+    manifest["tools"] = [
+        {
+            "name": "repo_search",
+            "path": "tools/repo_search",
+            "kind": "main",
+            "runtime": "typescript",
+            "handler": "handler.ts:main",
+            "retries": 2,
+            "timeout_seconds": 20,
+        }
+    ]
+    _write_bundle(tmp_path, manifest=manifest, include_dockerfile=False)
+    tool_dir = tmp_path / "tools" / "repo_search"
+    tool_dir.mkdir(parents=True)
+    (tool_dir / "tool.yml").write_text(
+        "name: repo_search\n"
+        "description: Search files.\n"
+        "input_schema: input.schema.json\n",
+        encoding="utf-8",
+    )
+    (tool_dir / "input.schema.json").write_text('{"type":"object"}\n', encoding="utf-8")
+    (tool_dir / "handler.ts").write_text(
+        "export function main() { return {}; }\n", encoding="utf-8"
+    )
+
+    loaded = load_bundle_from_directory(tmp_path)
+
+    assert len(loaded.custom_tools) == 1
+    tool = loaded.custom_tools[0]
+    assert tool.runtime == "typescript"
+    assert tool.handler == "tools/repo_search/handler.ts:main"
+    assert tool.retries == 2
+    assert tool.timeout_seconds == 20
+
+
 def test_load_bundle_from_directory_accepts_non_default_dockerfile_path(
     tmp_path: Path,
 ) -> None:

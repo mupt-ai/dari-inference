@@ -21,7 +21,10 @@ from agent_host.contracts import (
     ManifestLlm,
     ManifestLlmRetryPolicy,
     ManifestSandbox,
+    ManifestSandboxPackages,
     ManifestSandboxResources,
+    ManifestSandboxRuntimes,
+    ManifestSandboxSetup,
 )
 from agent_host.contracts.json_schema_validation import check_json_schema
 from agent_host.contracts.payload_helpers import (
@@ -56,10 +59,24 @@ SANDBOX_FIELDS = {
     "env",
     "secrets",
     "resources",
+    "runtimes",
+    "packages",
+    "setup",
 }
 SANDBOX_RESOURCES_FIELDS = {"cpu", "memory_mb"}
+SANDBOX_RUNTIMES_FIELDS = {"node", "python", "go"}
+SANDBOX_PACKAGES_FIELDS = {"apt"}
+SANDBOX_SETUP_FIELDS = {"script"}
 LLM_FIELDS = {"model", "base_url", "api_key_secret", "retry_policy"}
-ROOT_TOOL_FIELDS = {"name", "path", "kind"}
+ROOT_TOOL_FIELDS = {
+    "name",
+    "path",
+    "kind",
+    "runtime",
+    "handler",
+    "retries",
+    "timeout_seconds",
+}
 ROOT_SKILL_FIELDS = {"name", "path"}
 ROOT_EXTENSION_FIELDS = {"name", "path"}
 TOOL_FIELDS = {
@@ -90,6 +107,10 @@ class RootToolOverride:
     name: str
     kind: Literal["main", "external"]
     path: str | None = None
+    runtime: Literal["typescript", "python"] | None = None
+    handler: str | None = None
+    retries: int | None = None
+    timeout_seconds: int | None = None
 
 
 @dataclass(frozen=True)
@@ -170,7 +191,7 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
     _report_unknown_keys(data, TOP_LEVEL_FIELDS | {"entrypoint"}, issues, prefix="")
     if entrypoint_present:
         issues.append(
-            "entrypoint: agent-level entrypoints are no longer supported; remove the root entrypoint and define per-tool handlers in tools/<name>/tool.yml"
+            "entrypoint: agent-level entrypoints are no longer supported; remove the root entrypoint and define per-tool handlers in dari.yml tools entries"
         )
 
     name = require_non_empty_string_field(data, "name", issues)
@@ -185,7 +206,7 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
         repo_root,
         issues,
         referenced_tools={
-            tool.path: tool.kind for tool in root_tools if tool.path is not None
+            tool.path: tool for tool in root_tools if tool.path is not None
         },
     )
     built_in_tools, custom_tools = _build_effective_tools(
@@ -354,10 +375,12 @@ def _parse_sandbox(
         issues.append("sandbox: expected a mapping")
         return None
     _report_unknown_keys(value, SANDBOX_FIELDS, issues, prefix="sandbox")
-    provider_raw = coerce_non_empty_string(
+    provider_raw = coerce_optional_non_empty_string(
         value.get("provider"), "sandbox.provider", issues
     )
-    provider: ExecutionBackendProvider | None = None
+    provider: ExecutionBackendProvider | None = (
+        ExecutionBackendProvider.E2B if provider_raw is None else None
+    )
     if provider_raw:
         try:
             provider = ExecutionBackendProvider(provider_raw)
@@ -380,6 +403,15 @@ def _parse_sandbox(
     env = _parse_sandbox_env(value.get("env"), issues)
     secrets = _parse_sandbox_secrets(value.get("secrets"), issues)
     resources = _parse_sandbox_resources(value.get("resources"), issues)
+    runtimes = _parse_sandbox_runtimes(value.get("runtimes"), issues)
+    packages = _parse_sandbox_packages(value.get("packages"), issues)
+    setup = _parse_sandbox_setup(value.get("setup"), repo_root, issues)
+    if dockerfile and (
+        runtimes is not None or packages is not None or setup is not None
+    ):
+        issues.append(
+            "sandbox.dockerfile: cannot be combined with sandbox.runtimes, sandbox.packages, or sandbox.setup"
+        )
     if provider is None or provider is not ExecutionBackendProvider.E2B:
         return None
     return ManifestSandbox(
@@ -389,6 +421,9 @@ def _parse_sandbox(
         env=env,
         secrets=tuple(secrets),
         resources=resources,
+        runtimes=runtimes,
+        packages=packages,
+        setup=setup,
     )
 
 
@@ -434,6 +469,88 @@ def _parse_sandbox_resources(
     if cpu is None and memory_mb is None:
         return None
     return ManifestSandboxResources(cpu=cpu, memory_mb=memory_mb)
+
+
+def _parse_sandbox_runtimes(
+    value: Any,
+    issues: list[str],
+) -> ManifestSandboxRuntimes | None:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        issues.append("sandbox.runtimes: expected a mapping")
+        return None
+    _report_unknown_keys(
+        value, SANDBOX_RUNTIMES_FIELDS, issues, prefix="sandbox.runtimes"
+    )
+    node = coerce_optional_non_empty_string(
+        value.get("node"), "sandbox.runtimes.node", issues
+    )
+    python = coerce_optional_non_empty_string(
+        value.get("python"), "sandbox.runtimes.python", issues
+    )
+    go = coerce_optional_non_empty_string(
+        value.get("go"), "sandbox.runtimes.go", issues
+    )
+    if node is None and python is None and go is None:
+        return None
+    return ManifestSandboxRuntimes(node=node, python=python, go=go)
+
+
+def _parse_sandbox_packages(
+    value: Any,
+    issues: list[str],
+) -> ManifestSandboxPackages | None:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        issues.append("sandbox.packages: expected a mapping")
+        return None
+    _report_unknown_keys(
+        value, SANDBOX_PACKAGES_FIELDS, issues, prefix="sandbox.packages"
+    )
+    apt = _parse_string_list(value.get("apt"), "sandbox.packages.apt", issues)
+    if not apt:
+        return None
+    return ManifestSandboxPackages(apt=tuple(apt))
+
+
+def _parse_sandbox_setup(
+    value: Any,
+    repo_root: Path,
+    issues: list[str],
+) -> ManifestSandboxSetup | None:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        issues.append("sandbox.setup: expected a mapping")
+        return None
+    _report_unknown_keys(value, SANDBOX_SETUP_FIELDS, issues, prefix="sandbox.setup")
+    script = _normalize_relative_path(
+        value.get("script"), label="sandbox.setup.script", issues=issues
+    )
+    if script is None:
+        return None
+    if not (repo_root / script).is_file():
+        issues.append(
+            f"sandbox.setup.script: file {script!r} does not exist in the bundle"
+        )
+        return None
+    return ManifestSandboxSetup(script=script)
+
+
+def _parse_string_list(value: Any, label: str, issues: list[str]) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        issues.append(f"{label}: expected a list")
+        return []
+    parsed: list[str] = []
+    for index, item in enumerate(value):
+        text = coerce_non_empty_string(item, f"{label}[{index}]", issues)
+        if text:
+            parsed.append(text)
+    return parsed
 
 
 def _load_instruction_text(
@@ -500,11 +617,47 @@ def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, 
             kind = coerce_non_empty_string(item.get("kind"), f"{label}.kind", issues)
             if kind and kind not in ROOT_TOOL_KINDS:
                 issues.append(f"{label}.kind: expected one of 'main', 'external'")
+        runtime = coerce_optional_non_empty_string(
+            item.get("runtime"), f"{label}.runtime", issues
+        )
+        if runtime and runtime not in ("typescript", "python"):
+            issues.append(f"{label}.runtime: expected one of 'typescript', 'python'")
+        handler = coerce_optional_non_empty_string(
+            item.get("handler"), f"{label}.handler", issues
+        )
+        retries = optional_positive_int_field(
+            f"{label}.retries", item.get("retries"), issues
+        )
+        timeout_seconds = optional_positive_int_field(
+            f"{label}.timeout_seconds", item.get("timeout_seconds"), issues
+        )
+        if normalized_path is None:
+            if runtime is not None:
+                issues.append(f"{label}.runtime: built-in tools must not set runtime")
+            if handler is not None:
+                issues.append(f"{label}.handler: built-in tools must not set handler")
+            if retries is not None:
+                issues.append(f"{label}.retries: built-in tools must not set retries")
+            if timeout_seconds is not None:
+                issues.append(
+                    f"{label}.timeout_seconds: built-in tools must not set timeout_seconds"
+                )
+        if kind == "external":
+            if runtime is not None:
+                issues.append(f"{label}.runtime: external tools must not set runtime")
+            if handler is not None:
+                issues.append(f"{label}.handler: external tools must not set handler")
+            if retries is not None:
+                issues.append(f"{label}.retries: external tools must not set retries")
         parsed.append(
             RootToolOverride(
                 name=name,
                 kind=(kind if kind in ROOT_TOOL_KINDS else "main"),  # type: ignore[arg-type]
                 path=normalized_path,
+                runtime=(runtime if runtime in ("typescript", "python") else None),  # type: ignore[arg-type]
+                handler=handler,
+                retries=retries,
+                timeout_seconds=timeout_seconds,
             )
         )
     return tuple(parsed)
@@ -602,7 +755,7 @@ def _discover_tools(
     repo_root: Path,
     issues: list[str],
     *,
-    referenced_tools: Mapping[str, Literal["main", "external"]],
+    referenced_tools: Mapping[str, RootToolOverride],
 ) -> dict[str, DiscoveredTool]:
     if not referenced_tools:
         return {}
@@ -612,7 +765,7 @@ def _discover_tools(
         return {}
 
     discovered: dict[str, DiscoveredTool] = {}
-    for relative_path, execution_kind in sorted(referenced_tools.items()):
+    for relative_path, override in sorted(referenced_tools.items()):
         tool_dir = repo_root / relative_path
         if not tool_dir.exists():
             issues.append(f"{relative_path}: referenced tool directory does not exist")
@@ -623,7 +776,7 @@ def _discover_tools(
         tool = _load_tool_dir(
             tool_dir=tool_dir,
             repo_root=repo_root,
-            execution_kind=execution_kind,
+            override=override,
             issues=issues,
         )
         if tool is not None:
@@ -635,10 +788,11 @@ def _load_tool_dir(
     *,
     tool_dir: Path,
     repo_root: Path,
-    execution_kind: Literal["main", "external"],
+    override: RootToolOverride,
     issues: list[str],
 ) -> DiscoveredTool | None:
     relative_dir = tool_dir.relative_to(repo_root).as_posix()
+    execution_kind = override.kind
     tool_manifest_path = tool_dir / "tool.yml"
     if not tool_manifest_path.is_file():
         issues.append(f"{relative_dir}.tool.yml: tool.yml file is required")
@@ -661,11 +815,21 @@ def _load_tool_dir(
     )
     runtime: str | None = None
     if execution_kind == "main":
-        runtime = coerce_non_empty_string(
-            tool_data.get("runtime"),
-            f"{relative_dir}.tool.runtime",
-            issues,
-        )
+        runtime = override.runtime
+        if runtime is None:
+            runtime = coerce_non_empty_string(
+                tool_data.get("runtime"),
+                f"{relative_dir}.tool.runtime",
+                issues,
+            )
+        elif tool_data.get("runtime") is not None:
+            legacy_runtime = coerce_optional_non_empty_string(
+                tool_data.get("runtime"), f"{relative_dir}.tool.runtime", issues
+            )
+            if legacy_runtime and legacy_runtime != runtime:
+                issues.append(
+                    f"{relative_dir}.tool.runtime: does not match root tool runtime {runtime!r}"
+                )
         if runtime and runtime not in ("typescript", "python"):
             issues.append(
                 f"{relative_dir}.tool.runtime: expected one of 'typescript', 'python'"
@@ -681,11 +845,21 @@ def _load_tool_dir(
     )
     handler: str | None = None
     if execution_kind == "main":
-        handler = coerce_non_empty_string(
-            tool_data.get("handler"),
-            f"{relative_dir}.tool.handler",
-            issues,
-        )
+        handler = override.handler
+        if handler is None:
+            handler = coerce_non_empty_string(
+                tool_data.get("handler"),
+                f"{relative_dir}.tool.handler",
+                issues,
+            )
+        elif tool_data.get("handler") is not None:
+            legacy_handler = coerce_optional_non_empty_string(
+                tool_data.get("handler"), f"{relative_dir}.tool.handler", issues
+            )
+            if legacy_handler and legacy_handler != handler:
+                issues.append(
+                    f"{relative_dir}.tool.handler: does not match root tool handler {handler!r}"
+                )
     elif tool_data.get("handler") is not None:
         issues.append(
             f"{relative_dir}.tool.handler: external tools must not set handler"
@@ -737,20 +911,45 @@ def _load_tool_dir(
         )
     retries = None
     if execution_kind == "main":
-        retries = optional_positive_int_field(
-            f"{relative_dir}.tool.retries",
-            tool_data.get("retries"),
-            issues,
-        )
+        retries = override.retries
+        if retries is None:
+            retries = optional_positive_int_field(
+                f"{relative_dir}.tool.retries",
+                tool_data.get("retries"),
+                issues,
+            )
+        elif tool_data.get("retries") is not None:
+            legacy_retries = optional_positive_int_field(
+                f"{relative_dir}.tool.retries", tool_data.get("retries"), issues
+            )
+            if legacy_retries is not None and legacy_retries != retries:
+                issues.append(
+                    f"{relative_dir}.tool.retries: does not match root tool retries {retries!r}"
+                )
     elif tool_data.get("retries") is not None:
         issues.append(
             f"{relative_dir}.tool.retries: external tools must not set retries"
         )
-    timeout_seconds = optional_positive_int_field(
-        f"{relative_dir}.tool.timeout_seconds",
-        tool_data.get("timeout_seconds"),
-        issues,
-    )
+    timeout_seconds = override.timeout_seconds
+    if timeout_seconds is None:
+        timeout_seconds = optional_positive_int_field(
+            f"{relative_dir}.tool.timeout_seconds",
+            tool_data.get("timeout_seconds"),
+            issues,
+        )
+    elif tool_data.get("timeout_seconds") is not None:
+        legacy_timeout_seconds = optional_positive_int_field(
+            f"{relative_dir}.tool.timeout_seconds",
+            tool_data.get("timeout_seconds"),
+            issues,
+        )
+        if (
+            legacy_timeout_seconds is not None
+            and legacy_timeout_seconds != timeout_seconds
+        ):
+            issues.append(
+                f"{relative_dir}.tool.timeout_seconds: does not match root tool timeout_seconds {timeout_seconds!r}"
+            )
     if not (source_name and description and resolved_input_schema):
         return None
     if execution_kind == "main" and not (

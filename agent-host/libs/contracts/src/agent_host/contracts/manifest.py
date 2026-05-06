@@ -27,7 +27,10 @@ from .manifest_constants import (
     MAX_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS,
     ROOT_FIELDS,
     SANDBOX_FIELDS,
+    SANDBOX_PACKAGES_FIELDS,
     SANDBOX_RESOURCES_FIELDS,
+    SANDBOX_RUNTIMES_FIELDS,
+    SANDBOX_SETUP_FIELDS,
     SKILL_FIELDS,
     SUPPORTED_HARNESSES,
     SUPPORTED_TOOL_RUNTIMES,
@@ -234,6 +237,101 @@ class ManifestSandboxResources:
 
 
 @dataclass(frozen=True, slots=True)
+class ManifestSandboxRuntimes:
+    """Language runtimes requested for the managed sandbox."""
+
+    node: str | None = None
+    python: str | None = None
+    go: str | None = None
+
+    @classmethod
+    def from_object(cls, value: Any) -> ManifestSandboxRuntimes | None:
+        if value is None:
+            return None
+        if not isinstance(value, Mapping):
+            raise ValueError("Manifest sandbox.runtimes must be a mapping.")
+        _reject_unknown_keys(value, SANDBOX_RUNTIMES_FIELDS, context="sandbox.runtimes")
+        node = _optional_non_empty_string(
+            value.get("node"), label="sandbox.runtimes.node"
+        )
+        python = _optional_non_empty_string(
+            value.get("python"), label="sandbox.runtimes.python"
+        )
+        go = _optional_non_empty_string(value.get("go"), label="sandbox.runtimes.go")
+        if node is None and python is None and go is None:
+            return None
+        return cls(node=node, python=python, go=go)
+
+    def to_dict(self) -> dict[str, str]:
+        payload: dict[str, str] = {}
+        if self.node is not None:
+            payload["node"] = self.node
+        if self.python is not None:
+            payload["python"] = self.python
+        if self.go is not None:
+            payload["go"] = self.go
+        return payload
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestSandboxPackages:
+    """System packages requested for the managed sandbox."""
+
+    apt: tuple[str, ...] = ()
+
+    @classmethod
+    def from_object(cls, value: Any) -> ManifestSandboxPackages | None:
+        if value is None:
+            return None
+        if not isinstance(value, Mapping):
+            raise ValueError("Manifest sandbox.packages must be a mapping.")
+        _reject_unknown_keys(value, SANDBOX_PACKAGES_FIELDS, context="sandbox.packages")
+        apt = _string_list(value.get("apt"), label="sandbox.packages.apt")
+        if not apt:
+            return None
+        return cls(apt=tuple(apt))
+
+    def to_dict(self) -> dict[str, list[str]]:
+        return {"apt": list(self.apt)} if self.apt else {}
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestSandboxSetup:
+    """Repo script to run while preparing the managed sandbox."""
+
+    script: str
+
+    @classmethod
+    def from_object(cls, value: Any) -> ManifestSandboxSetup | None:
+        if value is None:
+            return None
+        if not isinstance(value, Mapping):
+            raise ValueError("Manifest sandbox.setup must be a mapping.")
+        _reject_unknown_keys(value, SANDBOX_SETUP_FIELDS, context="sandbox.setup")
+        script = _normalize_relative_path(
+            _require_non_empty_string(
+                value.get("script"), label="sandbox.setup.script"
+            ),
+            label="sandbox.setup.script",
+        )
+        return cls(script=script)
+
+    def to_dict(self) -> dict[str, str]:
+        return {"script": self.script}
+
+
+def _string_list(value: Any, *, label: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        raise ValueError(f"Manifest {label} must be a list.")
+    parsed = []
+    for index, item in enumerate(value):
+        parsed.append(_require_non_empty_string(item, label=f"{label}[{index}]"))
+    return tuple(parsed)
+
+
+@dataclass(frozen=True, slots=True)
 class ManifestSandbox:
     """Sandbox provider, image, env/secret bindings, and resource limits."""
 
@@ -243,6 +341,9 @@ class ManifestSandbox:
     env: dict[str, str] = field(default_factory=dict)
     secrets: tuple[str, ...] = ()
     resources: ManifestSandboxResources | None = None
+    runtimes: ManifestSandboxRuntimes | None = None
+    packages: ManifestSandboxPackages | None = None
+    setup: ManifestSandboxSetup | None = None
 
     @classmethod
     def from_object(cls, value: Any) -> ManifestSandbox | None:
@@ -251,12 +352,16 @@ class ManifestSandbox:
         if not isinstance(value, Mapping):
             raise ValueError("Manifest sandbox must be a mapping.")
         _reject_unknown_keys(value, SANDBOX_FIELDS, context="sandbox")
-        provider_raw = _require_non_empty_string(
+        provider_raw = _optional_non_empty_string(
             value.get("provider"),
             label="sandbox.provider",
         )
         try:
-            provider = ExecutionBackendProvider(provider_raw)
+            provider = (
+                ExecutionBackendProvider.E2B
+                if provider_raw is None
+                else ExecutionBackendProvider(provider_raw)
+            )
         except ValueError as exc:
             raise ValueError(
                 "Manifest sandbox.provider must be one of "
@@ -275,6 +380,15 @@ class ManifestSandbox:
         env = _parse_sandbox_env(value.get("env"))
         secrets = _parse_sandbox_secrets(value.get("secrets"))
         resources = ManifestSandboxResources.from_object(value.get("resources"))
+        runtimes = ManifestSandboxRuntimes.from_object(value.get("runtimes"))
+        packages = ManifestSandboxPackages.from_object(value.get("packages"))
+        setup = ManifestSandboxSetup.from_object(value.get("setup"))
+        if dockerfile is not None and (
+            runtimes is not None or packages is not None or setup is not None
+        ):
+            raise ValueError(
+                "Manifest sandbox.dockerfile cannot be combined with sandbox.runtimes, sandbox.packages, or sandbox.setup."
+            )
         return cls(
             provider=provider,
             provider_api_key_secret=provider_api_key_secret,
@@ -282,6 +396,9 @@ class ManifestSandbox:
             env=env,
             secrets=secrets,
             resources=resources,
+            runtimes=runtimes,
+            packages=packages,
+            setup=setup,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -296,6 +413,12 @@ class ManifestSandbox:
             payload["secrets"] = list(self.secrets)
         if self.resources is not None:
             payload["resources"] = self.resources.to_dict()
+        if self.runtimes is not None:
+            payload["runtimes"] = self.runtimes.to_dict()
+        if self.packages is not None:
+            payload["packages"] = self.packages.to_dict()
+        if self.setup is not None:
+            payload["setup"] = self.setup.to_dict()
         return payload
 
 

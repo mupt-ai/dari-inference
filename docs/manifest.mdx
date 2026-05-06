@@ -45,12 +45,20 @@ instructions:
 
 ### `sandbox`
 
-The sandbox block owns everything about the execution environment: provider, image, environment variables, secret bindings, and resource limits. Omit the entire block for the managed E2B default sandbox, or include it when you need a Dockerfile, env vars, secrets, or resource overrides.
+The sandbox block owns everything about the execution environment: provider, runtimes, packages, setup scripts, environment variables, secret bindings, and resource limits. Omit the entire block for Dari-managed defaults, or include only the fields you need.
 
 ```yaml
 sandbox:
-  provider: e2b
-  dockerfile: Dockerfile            # optional; omit for the default E2B base image
+  runtimes:
+    node: "20"
+    python: "3.13"
+    go: "1.23.4"
+  packages:
+    apt:
+      - ripgrep
+      - git
+  setup:
+    script: scripts/setup.sh
   env:
     APP_ENV: production
   secrets:
@@ -62,12 +70,49 @@ sandbox:
 
 | Field | Required | Notes |
 | --- | --- | --- |
-| `provider` | yes, when `sandbox` is present | Only `e2b` is accepted today. If you omit the entire `sandbox` block, Dari uses managed E2B. |
+| `provider` | no | Only `e2b` is accepted today. Defaults to `e2b` when the sandbox block is present. If you omit the entire `sandbox` block, Dari uses managed E2B. |
 | `provider_api_key_secret` | no | Name of a stored org credential holding your E2B API key. Omit to use Dari-managed E2B. If present, the credential must exist when you publish. Never put the raw key here. |
-| `dockerfile` | no | Repo-relative path to a Dockerfile inside the bundle. Must resolve to a real file; `..` and absolute paths are rejected. Omit to run on the default E2B base image (`e2bdev/base:latest`) with your bundle copied to `/bundle`. Dari does not automatically use a root `Dockerfile`; you must reference it with `sandbox.dockerfile`. |
+| `runtimes` | no | Language runtimes to install in the managed sandbox. See below. |
+| `packages` | no | System packages to install in the managed sandbox. See below. |
+| `setup` | no | Repo script to run while preparing the managed sandbox. See below. |
+| `dockerfile` | no | Repo-relative path to a Dockerfile inside the bundle. Must resolve to a real file; `..` and absolute paths are rejected. Dockerfiles are the escape hatch for full image control and cannot be combined with `runtimes`, `packages`, or `setup`. Dari does not automatically use a root `Dockerfile`; you must reference it with `sandbox.dockerfile`. |
 | `env` | no | Non-secret environment variables. Keys must match `^[A-Z_][A-Z0-9_]*$`; values are strings. Never put secret values here. |
 | `secrets` | no | Names of stored credentials to inject at runtime. Each name must match `^[A-Z_][A-Z0-9_]*$` and resolve to a stored org credential. |
 | `resources` | no | Per-sandbox resource limits. See below. |
+
+### `sandbox.runtimes`
+
+```yaml
+sandbox:
+  runtimes:
+    node: "20"
+    python: "3.13"
+    go: "1.23.4"
+```
+
+Dari also infers required runtimes from your harness and tools. For example, the Pi harness and TypeScript tools require Node.js. Explicit runtime entries are useful when your agent will call CLIs or scripts that need a language runtime even when no tool declares it.
+
+### `sandbox.packages`
+
+```yaml
+sandbox:
+  packages:
+    apt:
+      - ripgrep
+      - git
+```
+
+`packages.apt` installs Debian packages while preparing the sandbox.
+
+### `sandbox.setup`
+
+```yaml
+sandbox:
+  setup:
+    script: scripts/setup.sh
+```
+
+`setup.script` is a repo-relative shell script that runs at publish time after managed runtimes and packages are installed. It must exist in the bundle. Dari does not support inline setup commands; put custom downloads or install steps in a script.
 
 ### `sandbox.resources`
 
@@ -124,13 +169,17 @@ Directories under `tools/` that are not listed in the root `tools:` block are ig
 
 ### Root `tools:` entry shape
 
-Each entry accepts exactly three fields:
+Each entry accepts these fields:
 
 | Field | Required | Notes |
 | --- | --- | --- |
 | `name` | yes | Name the model sees. |
 | `path` | no | Repo-relative path to a tool directory. If set, must start with `tools/`. |
 | `kind` | built-ins: no; custom tools with `path`: yes | Built-ins default to `main`. Custom tools use `kind: external` when your API caller runs the tool, or `kind: main` when Dari runs it in the session sandbox. |
+| `runtime` | `main` custom tools | `typescript` or `python`. Do not set this for built-ins or `external` tools. |
+| `handler` | `main` custom tools | `<module-or-path>:<export>`. The module path is relative to the tool directory and must point to a real file. |
+| `retries` | no | Positive integer for `main` custom tools. |
+| `timeout_seconds` | no | Positive integer. For external tools, this is how long Dari waits for the caller to submit `tool.result`. |
 
 ### Declared built-in tools
 
@@ -159,7 +208,9 @@ An entry with a `path` points at a `tools/<name>/` directory containing a `tool.
 tools:
   - name: repo_search
     path: tools/repo_search
-    kind: external
+    kind: main
+    runtime: typescript
+    handler: handler.ts:main
 ```
 
 Unreferenced directories under `tools/` are ignored. This means a tool is only exposed to the model when it is listed in the root `tools:` block.
@@ -178,26 +229,22 @@ Built-ins cannot be `external`. Custom tools must be listed with either `kind: e
 ```yaml
 name: repo_search
 description: Search the checked-out repository for matching content.
-runtime: typescript
-handler: handler.ts:main
 input_schema: input.schema.json
 output_schema: output.schema.json
-retries: 2
-timeout_seconds: 20
 ```
 
 | Field | Required | Description |
 | --- | --- | --- |
 | `name` | yes | The tool's own name. Overridable by the root entry. |
 | `description` | yes | Natural-language description shown to the model. |
-| `runtime` | `main` only | `typescript` or `python`. Do not set this for `external` tools. |
-| `handler` | `main` only | `<module-or-path>:<export>`. The module path is relative to the tool directory and must point to a real file. Do not set this for `external` tools. |
+| `runtime` | no | Deprecated here; prefer the root `tools:` entry. Temporarily accepted for `main` tools. |
+| `handler` | no | Deprecated here; prefer the root `tools:` entry. Temporarily accepted for `main` tools. |
 | `input_schema` | yes | Path (inside the tool directory) to a JSON Schema file. Must parse as a JSON object. Dari validates external tool arguments against this schema before emitting `tool.call_requested`. |
 | `output_schema` | no | Same rules as `input_schema`. When present on an external tool, Dari validates submitted successful results against it. |
-| `retries` | `main` only | Positive integer. Do not set this for `external` tools. |
-| `timeout_seconds` | no | Positive integer. For external tools, this is how long Dari waits for the caller to submit `tool.result` before returning a timeout error to the model. |
+| `retries` | no | Deprecated here; prefer the root `tools:` entry. Temporarily accepted for `main` tools. |
+| `timeout_seconds` | no | Deprecated here; prefer the root `tools:` entry. Temporarily accepted for all custom tools. |
 
-Managed TypeScript tools require the runtime image to provide `node` and `npm`. The default E2B base image already includes both; if you supply a custom `Dockerfile`, make sure it installs them. Dari installs its managed TypeScript runner during publish. External tools are schema-only and do not include a handler.
+Managed TypeScript tools require `node` and `npm`. If you omit `sandbox.dockerfile`, Dari chooses a managed Node runtime and installs its TypeScript runner during publish. If you supply a custom `Dockerfile`, make sure it provides `node` and `npm`. External tools are schema-only and do not include a handler.
 
 ### Overriding a tool's name
 
@@ -318,8 +365,13 @@ instructions:
   system: prompts/system.md
 
 sandbox:
-  provider: e2b
-  dockerfile: Dockerfile
+  runtimes:
+    node: "20"
+  packages:
+    apt:
+      - ripgrep
+  setup:
+    script: scripts/setup.sh
   env:
     APP_ENV: production
   secrets:
@@ -338,6 +390,8 @@ tools:
   - name: repo_search
     path: tools/repo_search
     kind: main
+    runtime: typescript
+    handler: handler.ts:main
 
 skills:
   - name: triage-ticket
@@ -352,11 +406,7 @@ extensions:
 # tools/repo_search/tool.yml
 name: repo_search
 description: Search the checked-out repository for matching content.
-runtime: typescript
-handler: handler.ts:main
 input_schema: input.schema.json
-retries: 2
-timeout_seconds: 20
 ```
 
 ```markdown

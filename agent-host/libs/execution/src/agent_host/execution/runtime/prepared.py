@@ -24,6 +24,9 @@ class PreparedRuntimeBuildRequest:
     provider_api_key: str
     managed_tool_runtimes: tuple[str, ...] = ()
     install_pi_runtime: bool = False
+    sandbox_runtimes: dict[str, str] | None = None
+    apt_packages: tuple[str, ...] = ()
+    setup_script: str | None = None
     cpu_count: int | None = None
     memory_mb: int | None = None
 

@@ -906,6 +906,13 @@ def _build_prepared_runtime_request(
         provider_api_key=provider_api_key,
         managed_tool_runtimes=_collect_managed_tool_runtimes(manifest),
         install_pi_runtime=manifest.harness == "pi",
+        sandbox_runtimes=_sandbox_runtimes(sandbox),
+        apt_packages=()
+        if sandbox is None or sandbox.packages is None
+        else sandbox.packages.apt,
+        setup_script=None
+        if sandbox is None or sandbox.setup is None
+        else sandbox.setup.script,
         cpu_count=None if resources is None else resources.cpu,
         memory_mb=None if resources is None else resources.memory_mb,
     )
@@ -921,6 +928,13 @@ def _collect_managed_tool_runtimes(manifest: AgentManifest) -> tuple[str, ...]:
             }
         )
     )
+
+
+def _sandbox_runtimes(sandbox: Any) -> dict[str, str] | None:
+    if sandbox is None or sandbox.runtimes is None:
+        return None
+    payload = sandbox.runtimes.to_dict()
+    return payload or None
 
 
 def _merge_manifest_system_prompt(
