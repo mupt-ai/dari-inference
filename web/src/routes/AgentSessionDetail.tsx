@@ -192,6 +192,13 @@ function SessionView({ data }: { data: SessionDetailResponse }) {
           <span className="text-muted-foreground/50">·</span>
           <span>status {data.session.status}</span>
           <span className="text-muted-foreground/50">·</span>
+          <Link
+            to={`/agents/${data.session.agent_id}/versions/${data.session.version_id}`}
+            className="font-mono text-foreground hover:underline"
+          >
+            version {shortId(data.session.version_id)}
+          </Link>
+          <span className="text-muted-foreground/50">·</span>
           <span>{formatDateTime(data.session.created_at)}</span>
         </div>
       </div>
@@ -453,6 +460,10 @@ function safeStringify(value: unknown): string {
   } catch {
     return String(value);
   }
+}
+
+function shortId(id: string): string {
+  return id.length > 16 ? id.slice(0, 16) : id;
 }
 
 function formatDateTime(iso: string): string {

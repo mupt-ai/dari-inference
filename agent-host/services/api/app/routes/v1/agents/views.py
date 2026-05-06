@@ -26,6 +26,10 @@ from agent_host.application import (
 from agent_host.contracts import (
     AgentResponseBody,
     AgentsResponseBody,
+    AgentVersionDetailResponseBody,
+    AgentVersionsResponseBody,
+    BundleFileContentResponseBody,
+    BundleFileTreeResponseBody,
     AgentWebhookConfigPayload,
     AgentWebhookConfigResponseBody,
     CreateAgentPayload,
@@ -181,6 +185,107 @@ async def publish_agent_version(
         version_id=published.version_id,
         agent_url=_build_agent_url(request, published.agent_id),
     )
+
+
+@router.get("/{agent_id}/versions", response_model=AgentVersionsResponseBody)
+async def list_agent_versions(
+    agent_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    principal_id: str = Depends(get_principal_id),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> AgentVersionsResponseBody:
+    """List published versions for one non-deleted agent."""
+    try:
+        return await publishing_service.list_agent_versions(
+            session,
+            agent_id=agent_id,
+            principal_id=principal_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{agent_id}/versions/{version_id}",
+    response_model=AgentVersionDetailResponseBody,
+)
+async def get_agent_version(
+    agent_id: str,
+    version_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    principal_id: str = Depends(get_principal_id),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> AgentVersionDetailResponseBody:
+    """Return metadata for one published version."""
+    try:
+        return await publishing_service.get_agent_version(
+            session,
+            agent_id=agent_id,
+            version_id=version_id,
+            principal_id=principal_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{agent_id}/versions/{version_id}/bundle",
+    response_model=BundleFileTreeResponseBody,
+)
+async def list_agent_version_bundle_files(
+    agent_id: str,
+    version_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    principal_id: str = Depends(get_principal_id),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> BundleFileTreeResponseBody:
+    """List files in one version's uploaded source bundle."""
+    try:
+        return await publishing_service.list_agent_version_bundle_files(
+            session,
+            agent_id=agent_id,
+            version_id=version_id,
+            principal_id=principal_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{agent_id}/versions/{version_id}/bundle/file",
+    response_model=BundleFileContentResponseBody,
+)
+async def get_agent_version_bundle_file(
+    agent_id: str,
+    version_id: str,
+    path: str,
+    session: AsyncSession = Depends(get_db_session),
+    principal_id: str = Depends(get_principal_id),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> BundleFileContentResponseBody:
+    """Return one UTF-8 file from a version's uploaded source bundle."""
+    try:
+        return await publishing_service.get_agent_version_bundle_file(
+            session,
+            agent_id=agent_id,
+            version_id=version_id,
+            path=path,
+            principal_id=principal_id,
+        )
+    except (AgentNotFoundError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/{agent_id}/webhook", response_model=AgentWebhookConfigResponseBody)

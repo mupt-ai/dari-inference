@@ -81,6 +81,44 @@ class AgentWebhookConfigResponseBody(BaseModel):
     signing_secret: str | None = None
 
 
+class AgentVersionSummaryResponseBody(BaseModel):
+    """Published immutable version summary."""
+
+    id: str
+    agent_id: str
+    source_snapshot_id: str | None
+    created_at: datetime
+    created_by_api_key_id: str | None = None
+    is_active: bool
+    source_metadata: dict[str, Any] | None = None
+    archive_sha256: str | None = None
+    size_bytes: int | None = None
+
+
+class BundleFileTreeEntryResponseBody(BaseModel):
+    """One read-only source bundle file tree entry."""
+
+    path: str
+    type: Literal["file", "directory"]
+    size_bytes: int | None = None
+
+
+class BundleFileTreeResponseBody(BaseModel):
+    """Read-only file tree for a published version source bundle."""
+
+    version_id: str
+    files: list[BundleFileTreeEntryResponseBody]
+
+
+class BundleFileContentResponseBody(BaseModel):
+    """UTF-8 source bundle file content."""
+
+    path: str
+    content: str
+    encoding: Literal["utf-8"] = "utf-8"
+    size_bytes: int
+
+
 class AgentResponseBody(BaseModel):
     """Agent summary returned by list and delete endpoints."""
 
@@ -163,6 +201,22 @@ class AgentSessionDetailResponseBody(BaseModel):
     session: SessionResponseBody
     system_prompt: str | None = None
     timeline: SessionTimelineBody
+
+
+class AgentVersionsResponseBody(BaseModel):
+    """Versions belonging to one agent."""
+
+    agent: AgentResponseBody
+    versions: list[AgentVersionSummaryResponseBody]
+
+
+class AgentVersionDetailResponseBody(BaseModel):
+    """Detailed metadata for one published agent version."""
+
+    agent: AgentResponseBody
+    version: AgentVersionSummaryResponseBody
+    manifest: dict[str, Any]
+    source_metadata: dict[str, Any] | None = None
 
 
 class AgentSessionsResponseBody(BaseModel):

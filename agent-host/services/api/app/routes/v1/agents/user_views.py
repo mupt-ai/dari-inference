@@ -26,6 +26,10 @@ from agent_host.application import (
 from agent_host.contracts import (
     AgentResponseBody,
     AgentSessionDetailResponseBody,
+    AgentVersionDetailResponseBody,
+    AgentVersionsResponseBody,
+    BundleFileContentResponseBody,
+    BundleFileTreeResponseBody,
     CreateAgentResponseBody,
     AgentSessionsResponseBody,
     AgentWebhookConfigPayload,
@@ -179,6 +183,142 @@ async def get_organization_agent_session_detail(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (AgentAccessError, SessionAccessError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{organization_id}/agents/{agent_id}/versions",
+    response_model=AgentVersionsResponseBody,
+)
+async def list_organization_agent_versions(
+    organization_id: str,
+    agent_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> AgentVersionsResponseBody:
+    """List published versions for one dashboard agent."""
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+    try:
+        return await publishing_service.list_agent_versions(
+            session,
+            agent_id=agent_id,
+            principal_id=organization_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{organization_id}/agents/{agent_id}/versions/{version_id}",
+    response_model=AgentVersionDetailResponseBody,
+)
+async def get_organization_agent_version(
+    organization_id: str,
+    agent_id: str,
+    version_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> AgentVersionDetailResponseBody:
+    """Return dashboard metadata for one published agent version."""
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+    try:
+        return await publishing_service.get_agent_version(
+            session,
+            agent_id=agent_id,
+            version_id=version_id,
+            principal_id=organization_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{organization_id}/agents/{agent_id}/versions/{version_id}/bundle",
+    response_model=BundleFileTreeResponseBody,
+)
+async def list_organization_agent_version_bundle_files(
+    organization_id: str,
+    agent_id: str,
+    version_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> BundleFileTreeResponseBody:
+    """List dashboard-visible files in a version's uploaded source bundle."""
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+    try:
+        return await publishing_service.list_agent_version_bundle_files(
+            session,
+            agent_id=agent_id,
+            version_id=version_id,
+            principal_id=organization_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{organization_id}/agents/{agent_id}/versions/{version_id}/bundle/file",
+    response_model=BundleFileContentResponseBody,
+)
+async def get_organization_agent_version_bundle_file(
+    organization_id: str,
+    agent_id: str,
+    version_id: str,
+    path: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> BundleFileContentResponseBody:
+    """Return one UTF-8 file from a dashboard version source bundle."""
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+    try:
+        return await publishing_service.get_agent_version_bundle_file(
+            session,
+            agent_id=agent_id,
+            version_id=version_id,
+            path=path,
+            principal_id=organization_id,
+        )
+    except (AgentNotFoundError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get(
