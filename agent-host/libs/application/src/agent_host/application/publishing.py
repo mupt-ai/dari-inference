@@ -5,16 +5,26 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 import logging
+from pathlib import PurePosixPath
+import tarfile
 from collections.abc import Sequence
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
     AgentManifest,
+    AgentResponseBody,
+    AgentVersionDetailResponseBody,
+    AgentVersionSummaryResponseBody,
+    AgentVersionsResponseBody,
+    BundleFileContentResponseBody,
+    BundleFileTreeEntryResponseBody,
+    BundleFileTreeResponseBody,
     CreateAgentRequest,
     CreateAgentResponse,
     PublishAgentVersionRequest,
@@ -74,6 +84,7 @@ MANAGED_E2B_CREDENTIAL_NAME = "E2B_API_KEY"
 # typical E2B template build (~1 min) so transient slowdowns don't expose the
 # DELETE race; self-heals if a publish process dies.
 PUBLISH_LEASE_DURATION = timedelta(minutes=15)
+MAX_BUNDLE_FILE_VIEW_BYTES = 1024 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +102,14 @@ class AgentSummary:
 class _ValidatedSnapshotBundle:
     bundle: LoadedBundle
     archive_bytes: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class _BundleMember:
+    path: str
+    type: Literal["file", "directory"]
+    size_bytes: int | None = None
+    payload: bytes | None = None
 
 
 class _OrganizationCredentialResolver(Protocol):
@@ -478,6 +497,113 @@ class AgentPublishingService:
         )
         return [_build_agent_summary(agent) for agent in agents]
 
+    async def list_agent_versions(
+        self,
+        session: AsyncSession,
+        *,
+        agent_id: str,
+        principal_id: str,
+    ) -> AgentVersionsResponseBody:
+        """List immutable published versions for one accessible agent."""
+        agent = await self._require_publishable_agent(
+            session,
+            agent_id,
+            principal_id=principal_id,
+        )
+        result = await session.execute(
+            select(Version)
+            .where(Version.agent_id == agent.id)
+            .order_by(Version.created_at.desc(), Version.id.desc())
+        )
+        versions = list(result.scalars())
+        return AgentVersionsResponseBody(
+            agent=_build_agent_response_body(agent),
+            versions=[
+                _build_version_response_body(agent, version) for version in versions
+            ],
+        )
+
+    async def get_agent_version(
+        self,
+        session: AsyncSession,
+        *,
+        agent_id: str,
+        version_id: str,
+        principal_id: str,
+    ) -> AgentVersionDetailResponseBody:
+        """Return metadata for one immutable published version."""
+        agent, version = await self._require_accessible_agent_version(
+            session,
+            agent_id=agent_id,
+            version_id=version_id,
+            principal_id=principal_id,
+        )
+        return AgentVersionDetailResponseBody(
+            agent=_build_agent_response_body(agent),
+            version=_build_version_response_body(agent, version),
+            manifest=deepcopy(version.manifest_json),
+            source_metadata=deepcopy(version.source_metadata),
+        )
+
+    async def list_agent_version_bundle_files(
+        self,
+        session: AsyncSession,
+        *,
+        agent_id: str,
+        version_id: str,
+        principal_id: str,
+    ) -> BundleFileTreeResponseBody:
+        """List the read-only uploaded source bundle files for a version."""
+        _agent, version = await self._require_accessible_agent_version(
+            session,
+            agent_id=agent_id,
+            version_id=version_id,
+            principal_id=principal_id,
+        )
+        members = _load_bundle_members(
+            await self._read_version_archive(session, version)
+        )
+        entries = _build_bundle_tree_entries(members)
+        return BundleFileTreeResponseBody(version_id=version.id, files=entries)
+
+    async def get_agent_version_bundle_file(
+        self,
+        session: AsyncSession,
+        *,
+        agent_id: str,
+        version_id: str,
+        path: str,
+        principal_id: str,
+    ) -> BundleFileContentResponseBody:
+        """Return one UTF-8 file from a published version's source bundle."""
+        path = _normalize_bundle_file_request_path(path)
+        _agent, version = await self._require_accessible_agent_version(
+            session,
+            agent_id=agent_id,
+            version_id=version_id,
+            principal_id=principal_id,
+        )
+        members = _load_bundle_members(
+            await self._read_version_archive(session, version),
+            payload_path=path,
+        )
+        member = members.get(path)
+        if member is None or member.type != "file" or member.payload is None:
+            raise FileNotFoundError(f"Bundle file {path!r} was not found.")
+        if len(member.payload) > MAX_BUNDLE_FILE_VIEW_BYTES:
+            raise ValueError(
+                f"Bundle file {path!r} is too large to view in the dashboard."
+            )
+        try:
+            content = member.payload.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"Bundle file {path!r} is not valid UTF-8 text.") from exc
+        return BundleFileContentResponseBody(
+            path=path,
+            content=content,
+            size_bytes=len(member.payload),
+        )
+
     async def delete_agent(
         self,
         session: AsyncSession,
@@ -790,6 +916,47 @@ class AgentPublishingService:
             f"Organization {principal_id!r} cannot publish to agent {agent_id!r}."
         )
 
+    async def _require_accessible_agent_version(
+        self,
+        session: AsyncSession,
+        *,
+        agent_id: str,
+        version_id: str,
+        principal_id: str,
+    ) -> tuple[Agent, Version]:
+        agent = await self._require_publishable_agent(
+            session,
+            agent_id,
+            principal_id=principal_id,
+        )
+        version = await session.get(Version, version_id)
+        if version is None or version.agent_id != agent.id:
+            raise AgentNotFoundError(
+                f"Unknown version {version_id!r} for agent {agent_id!r}."
+            )
+        return agent, version
+
+    async def _read_version_archive(
+        self,
+        session: AsyncSession,
+        version: Version,
+    ) -> bytes:
+        if version.source_snapshot_id is None:
+            raise RuntimeError(f"Version {version.id!r} is missing a source snapshot.")
+        snapshot = await session.get(SourceSnapshot, version.source_snapshot_id)
+        if snapshot is None:
+            raise RuntimeError(
+                f"Version {version.id!r} references missing source snapshot "
+                f"{version.source_snapshot_id!r}."
+            )
+        archive_bytes = bytearray()
+        async for chunk in self._object_store.read_object_chunks(
+            bucket=snapshot.bucket,
+            object_key=version.source_bundle_key or snapshot.object_key,
+        ):
+            archive_bytes.extend(chunk)
+        return bytes(archive_bytes)
+
     @staticmethod
     def _build_source_metadata(snapshot: SourceSnapshot) -> dict[str, Any]:
         return {
@@ -819,6 +986,126 @@ def _build_agent_summary(agent: Agent) -> AgentSummary:
         created_at=_normalize_utc(agent.created_at),
         deleted_at=_normalize_utc(agent.deleted_at),
     )
+
+
+def _build_agent_response_body(agent: Agent) -> AgentResponseBody:
+    return AgentResponseBody(
+        id=agent.id,
+        name=agent.name,
+        active_version_id=agent.active_version_id,
+        created_at=_normalize_utc(agent.created_at),
+        deleted_at=_normalize_utc(agent.deleted_at),
+    )
+
+
+def _build_version_response_body(
+    agent: Agent,
+    version: Version,
+) -> AgentVersionSummaryResponseBody:
+    source_metadata = deepcopy(version.source_metadata)
+    archive_sha256 = None
+    size_bytes = None
+    if isinstance(source_metadata, dict):
+        archive_sha256_value = source_metadata.get("archive_sha256")
+        if isinstance(archive_sha256_value, str):
+            archive_sha256 = archive_sha256_value
+        size_bytes_value = source_metadata.get("size_bytes")
+        if isinstance(size_bytes_value, int):
+            size_bytes = size_bytes_value
+    return AgentVersionSummaryResponseBody(
+        id=version.id,
+        agent_id=version.agent_id,
+        source_snapshot_id=version.source_snapshot_id,
+        created_at=_normalize_utc(version.created_at),
+        created_by_api_key_id=version.created_by_api_key_id,
+        is_active=agent.active_version_id == version.id,
+        source_metadata=source_metadata,
+        archive_sha256=archive_sha256,
+        size_bytes=size_bytes,
+    )
+
+
+def _load_bundle_members(
+    archive_bytes: bytes,
+    *,
+    payload_path: str | None = None,
+) -> dict[str, _BundleMember]:
+    members: dict[str, _BundleMember] = {}
+    with tarfile.open(fileobj=BytesIO(archive_bytes), mode="r:gz") as archive:
+        for member in archive.getmembers():
+            path = _normalize_archive_member_path(member)
+            if member.isdir():
+                members[path] = _BundleMember(path=path, type="directory")
+                continue
+            payload = None
+            if payload_path == path:
+                extracted = archive.extractfile(member)
+                if extracted is None:
+                    raise ValueError(
+                        f"Archive member {member.name!r} had no file payload."
+                    )
+                with extracted:
+                    payload = extracted.read(MAX_BUNDLE_FILE_VIEW_BYTES + 1)
+            members[path] = _BundleMember(
+                path=path,
+                type="file",
+                size_bytes=member.size,
+                payload=payload,
+            )
+    return members
+
+
+def _build_bundle_tree_entries(
+    members: dict[str, _BundleMember],
+) -> list[BundleFileTreeEntryResponseBody]:
+    directories: set[str] = set()
+    for path in members:
+        current = PurePosixPath(path).parent
+        while current.as_posix() != ".":
+            directories.add(current.as_posix())
+            current = current.parent
+
+    entries_by_path: dict[str, BundleFileTreeEntryResponseBody] = {}
+    for directory in sorted(directories):
+        entries_by_path[directory] = BundleFileTreeEntryResponseBody(
+            path=directory, type="directory"
+        )
+    for member in sorted(members.values(), key=lambda item: item.path):
+        entries_by_path[member.path] = BundleFileTreeEntryResponseBody(
+            path=member.path,
+            type=member.type,
+            size_bytes=member.size_bytes,
+        )
+    return sorted(entries_by_path.values(), key=lambda entry: (entry.path, entry.type))
+
+
+def _normalize_archive_member_path(member: tarfile.TarInfo) -> str:
+    normalized = PurePosixPath(member.name)
+    if normalized.is_absolute() or ".." in normalized.parts:
+        raise ValueError(f"Invalid archive member path {member.name!r}.")
+    if member.issym() or member.islnk():
+        raise ValueError(f"Archive member {member.name!r} cannot be a link.")
+    if not (member.isfile() or member.isdir()):
+        raise ValueError(
+            f"Archive member {member.name!r} must be a regular file or directory."
+        )
+    path = normalized.as_posix()
+    if not path or path == ".":
+        raise ValueError(f"Invalid archive member path {member.name!r}.")
+    return path.rstrip("/")
+
+
+def _normalize_bundle_file_request_path(path: str) -> str:
+    stripped = path.strip()
+    normalized = PurePosixPath(stripped)
+    if (
+        not stripped
+        or normalized.is_absolute()
+        or ".." in normalized.parts
+        or normalized.as_posix() in {"", "."}
+    ):
+        raise ValueError("Bundle file path must be a relative file path.")
+    return normalized.as_posix()
 
 
 def _resolve_agent_name(explicit_name: str | None, manifest: AgentManifest) -> str:
