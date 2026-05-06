@@ -308,7 +308,7 @@ def test_e2b_base_image_uses_node_when_managed_runtime_needs_npm(
         setup_script=None,
     )
 
-    assert plain._template._base_image == "e2bdev/base"
+    assert plain._template._base_image == "e2bdev/base:latest"
     assert typescript._template._base_image == "node:20-bookworm"
     assert pi_runtime._template._base_image == "node:20-bookworm"
 
@@ -335,6 +335,25 @@ def test_e2b_base_image_applies_manifest_sandbox_requirements(tmp_path: Path) ->
     assert "ripgrep" in rendered
     assert "go1.23.4.linux-amd64.tar.gz" in rendered
     assert "/bundle/scripts/setup.sh" in rendered
+
+
+def test_e2b_base_image_adds_python_when_node_base_is_required(tmp_path: Path) -> None:
+    (tmp_path / "dari.yml").write_text("name: support-agent\n", encoding="utf-8")
+
+    template = _build_base_image_template(
+        bundle_root=tmp_path,
+        managed_tool_runtimes=("typescript",),
+        install_pi_runtime=False,
+        sandbox_runtimes={"node": "20", "python": "3.13"},
+        apt_packages=(),
+        setup_script=None,
+    )
+
+    instructions = template._template._instructions
+    rendered = "\n".join(str(instruction) for instruction in instructions)
+    assert template._template._base_image == "node:20-bookworm"
+    assert "uv python install 3.13" in rendered
+    assert "ln -sf" in rendered
 
 
 @pytest.mark.asyncio

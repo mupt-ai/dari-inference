@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
 import shlex
@@ -43,6 +44,13 @@ _MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX = "DARI_MANAGED_TYPESCRIPT_RUNTIME_ERRO
 _MANAGED_PI_RUNTIME_ERROR_PREFIX = "DARI_MANAGED_PI_RUNTIME_ERROR:"
 _AUGMENTED_DOCKERFILE_NAME = "Dockerfile.dari-managed"
 _DEFAULT_BUNDLE_DEST = "/bundle"
+
+
+@dataclass(frozen=True, slots=True)
+class _ManagedBasePlan:
+    base_image: str
+    apt_packages: tuple[str, ...]
+    run_commands: tuple[str, ...]
 
 
 class E2BPreparedRuntimeBuilder:
@@ -310,6 +318,56 @@ class E2BPreparedRuntimeBuilder:
         return PreparedRuntimeBuildPlatformError(message)
 
 
+def _managed_base_plan(
+    *,
+    managed_tool_runtimes: tuple[str, ...],
+    install_pi_runtime: bool,
+    sandbox_runtimes: dict[str, str],
+    apt_packages: tuple[str, ...],
+    setup_script: str | None,
+) -> _ManagedBasePlan:
+    node_version = sandbox_runtimes.get("node")
+    python_version = sandbox_runtimes.get("python")
+    go_version = sandbox_runtimes.get("go")
+    needs_node = (
+        node_version is not None
+        or _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes
+        or install_pi_runtime
+    )
+
+    if needs_node:
+        base_image = f"node:{_node_image_variant(node_version)}"
+    elif python_version is not None:
+        base_image = f"python:{python_version}"
+    else:
+        base_image = "e2bdev/base:latest"
+
+    system_packages = list(apt_packages)
+    run_commands: list[str] = []
+    if go_version is not None:
+        _append_unique(system_packages, "curl")
+        run_commands.append(_install_go_command(go_version))
+    if python_version is not None and not base_image.startswith("python:"):
+        _append_unique(system_packages, "curl")
+        run_commands.append(_install_python_command(python_version))
+    if _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes:
+        run_commands.append(_managed_typescript_install_command())
+    if install_pi_runtime:
+        run_commands.append(_managed_pi_install_command())
+    if setup_script is not None:
+        run_commands.append(_setup_script_command(setup_script))
+    return _ManagedBasePlan(
+        base_image=base_image,
+        apt_packages=tuple(system_packages),
+        run_commands=tuple(run_commands),
+    )
+
+
+def _append_unique(items: list[str], item: str) -> None:
+    if item not in items:
+        items.append(item)
+
+
 def _write_managed_base_dockerfile(
     *,
     bundle_root: Path,
@@ -319,47 +377,30 @@ def _write_managed_base_dockerfile(
     apt_packages: tuple[str, ...],
     setup_script: str | None,
 ) -> Path:
-    dockerfile = bundle_root / _AUGMENTED_DOCKERFILE_NAME
-    node_version = sandbox_runtimes.get("node")
-    python_version = sandbox_runtimes.get("python")
-    needs_node = (
-        node_version is not None
-        or _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes
-        or install_pi_runtime
+    plan = _managed_base_plan(
+        managed_tool_runtimes=managed_tool_runtimes,
+        install_pi_runtime=install_pi_runtime,
+        sandbox_runtimes=sandbox_runtimes,
+        apt_packages=apt_packages,
+        setup_script=setup_script,
     )
-    if needs_node:
-        base_image = f"node:{_node_image_variant(node_version)}"
-    elif python_version:
-        base_image = f"python:{python_version}"
-    else:
-        base_image = "e2bdev/base:latest"
-
-    go_version = sandbox_runtimes.get("go")
-    system_packages = list(apt_packages)
-    if go_version and "curl" not in system_packages:
-        system_packages.append("curl")
-
+    dockerfile = bundle_root / _AUGMENTED_DOCKERFILE_NAME
     lines = [
-        f"FROM {base_image}",
+        f"FROM {plan.base_image}",
         "USER root",
         f"COPY . {_DEFAULT_BUNDLE_DEST}",
         f"WORKDIR {_DEFAULT_BUNDLE_DEST}",
     ]
-    if system_packages:
-        quoted_packages = " ".join(shlex.quote(package) for package in system_packages)
+    if plan.apt_packages:
+        quoted_packages = " ".join(
+            shlex.quote(package) for package in plan.apt_packages
+        )
         lines.append(
             "RUN apt-get update && apt-get install -y --no-install-recommends "
             + quoted_packages
             + " && rm -rf /var/lib/apt/lists/*"
         )
-    if go_version:
-        lines.append("RUN " + _install_go_command(go_version))
-    if _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes:
-        lines.append("RUN " + _managed_typescript_install_command())
-    if install_pi_runtime:
-        lines.append("RUN " + _managed_pi_install_command())
-    if setup_script is not None:
-        lines.append("RUN " + _setup_script_command(setup_script))
+    lines.extend("RUN " + command for command in plan.run_commands)
     lines.append("USER user")
     dockerfile.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return dockerfile
@@ -375,36 +416,23 @@ def _build_base_image_template(
     apt_packages: tuple[str, ...],
     setup_script: str | None,
 ) -> Any:
-    base = AsyncTemplate(file_context_path=bundle_root)
-    node_version = sandbox_runtimes.get("node")
-    python_version = sandbox_runtimes.get("python")
-    if (
-        node_version
-        or _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes
-        or install_pi_runtime
-    ):
-        template = base.from_image(f"node:{_node_image_variant(node_version)}")
-    elif python_version:
-        template = base.from_python_image(python_version)
-    else:
-        template = base.from_base_image()
-    template = template.copy(".", _DEFAULT_BUNDLE_DEST).set_workdir(
-        _DEFAULT_BUNDLE_DEST
+    plan = _managed_base_plan(
+        managed_tool_runtimes=managed_tool_runtimes,
+        install_pi_runtime=install_pi_runtime,
+        sandbox_runtimes=sandbox_runtimes,
+        apt_packages=apt_packages,
+        setup_script=setup_script,
     )
-    go_version = sandbox_runtimes.get("go")
-    system_packages = list(apt_packages)
-    if go_version and "curl" not in system_packages:
-        system_packages.append("curl")
-    if system_packages:
-        template = template.apt_install(system_packages)
-    if go_version:
-        template = template.run_cmd(_install_go_command(go_version))
-    if _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes:
-        template = template.run_cmd(_managed_typescript_install_command())
-    if install_pi_runtime:
-        template = template.run_cmd(_managed_pi_install_command())
-    if setup_script is not None:
-        template = template.run_cmd(_setup_script_command(setup_script))
+    template = (
+        AsyncTemplate(file_context_path=bundle_root)
+        .from_image(plan.base_image)
+        .copy(".", _DEFAULT_BUNDLE_DEST)
+        .set_workdir(_DEFAULT_BUNDLE_DEST)
+    )
+    if plan.apt_packages:
+        template = template.apt_install(list(plan.apt_packages))
+    for command in plan.run_commands:
+        template = template.run_cmd(command)
     return template
 
 
@@ -425,6 +453,19 @@ def _install_go_command(version: str) -> str:
         "tar -C /usr/local -xzf /tmp/go.tgz; "
         "ln -sf /usr/local/go/bin/go /usr/local/bin/go; "
         "rm -f /tmp/go.tgz"
+    )
+
+
+def _install_python_command(version: str) -> str:
+    quoted_version = shlex.quote(version)
+    return (
+        "set -eu; "
+        "export UV_INSTALL_DIR=/usr/local/bin; "
+        "curl -LsSf https://astral.sh/uv/install.sh | sh; "
+        f"uv python install {quoted_version}; "
+        f'python_path="$(uv python find {quoted_version})"; '
+        'ln -sf "$python_path" /usr/local/bin/python; '
+        'ln -sf "$python_path" /usr/local/bin/python3'
     )
 
 
