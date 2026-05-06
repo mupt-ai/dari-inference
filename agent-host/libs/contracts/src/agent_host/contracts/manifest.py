@@ -21,7 +21,7 @@ from .manifest_constants import (
     EXTENSION_FIELDS,
     INSTRUCTIONS_FIELDS,
     LLM_FIELDS,
-    LLM_RETRY_POLICY_FIELDS,
+    RETRY_POLICY_FIELDS,
     MAX_LLM_RETRY_POLICY_BACKOFF_COEFFICIENT,
     MAX_LLM_RETRY_POLICY_INTERVAL_SECONDS,
     MAX_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS,
@@ -74,8 +74,8 @@ class BundleInstructions:
 
 
 @dataclass(frozen=True, slots=True)
-class ManifestLlmRetryPolicy:
-    """Temporal-compatible retry policy for LLM provider calls."""
+class ManifestRetryPolicy:
+    """Temporal-compatible retry policy for manifest-defined operations."""
 
     maximum_attempts: int = DEFAULT_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS
     initial_interval_seconds: int = DEFAULT_LLM_RETRY_POLICY_INITIAL_INTERVAL_SECONDS
@@ -83,37 +83,42 @@ class ManifestLlmRetryPolicy:
     maximum_interval_seconds: int = DEFAULT_LLM_RETRY_POLICY_MAXIMUM_INTERVAL_SECONDS
 
     @classmethod
-    def default(cls) -> ManifestLlmRetryPolicy:
+    def default(cls) -> ManifestRetryPolicy:
         return cls()
 
     @classmethod
-    def from_object(cls, value: Any) -> ManifestLlmRetryPolicy:
+    def from_object(
+        cls,
+        value: Any,
+        *,
+        label: str = "llm.retry_policy",
+    ) -> ManifestRetryPolicy:
         if value is None:
             return cls.default()
         if not isinstance(value, Mapping):
-            raise ValueError("Manifest llm.retry_policy must be a mapping.")
-        _reject_unknown_keys(value, LLM_RETRY_POLICY_FIELDS, context="llm.retry_policy")
+            raise ValueError(f"Manifest {label} must be a mapping.")
+        _reject_unknown_keys(value, RETRY_POLICY_FIELDS, context=label)
         maximum_attempts = _optional_bounded_int(
             value.get("maximum_attempts"),
-            label="llm.retry_policy.maximum_attempts",
+            label=f"{label}.maximum_attempts",
             minimum=1,
             maximum=MAX_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS,
         )
         initial_interval_seconds = _optional_bounded_int(
             value.get("initial_interval_seconds"),
-            label="llm.retry_policy.initial_interval_seconds",
+            label=f"{label}.initial_interval_seconds",
             minimum=1,
             maximum=MAX_LLM_RETRY_POLICY_INTERVAL_SECONDS,
         )
         backoff_coefficient = _optional_bounded_float(
             value.get("backoff_coefficient"),
-            label="llm.retry_policy.backoff_coefficient",
+            label=f"{label}.backoff_coefficient",
             minimum=1.0,
             maximum=MAX_LLM_RETRY_POLICY_BACKOFF_COEFFICIENT,
         )
         maximum_interval_seconds = _optional_bounded_int(
             value.get("maximum_interval_seconds"),
-            label="llm.retry_policy.maximum_interval_seconds",
+            label=f"{label}.maximum_interval_seconds",
             minimum=1,
             maximum=MAX_LLM_RETRY_POLICY_INTERVAL_SECONDS,
         )
@@ -141,8 +146,8 @@ class ManifestLlmRetryPolicy:
         )
         if policy.maximum_interval_seconds < policy.initial_interval_seconds:
             raise ValueError(
-                "Manifest llm.retry_policy.maximum_interval_seconds must be greater "
-                "than or equal to llm.retry_policy.initial_interval_seconds."
+                f"Manifest {label}.maximum_interval_seconds must be greater "
+                f"than or equal to {label}.initial_interval_seconds."
             )
         return policy
 
@@ -155,6 +160,9 @@ class ManifestLlmRetryPolicy:
         }
 
 
+ManifestLlmRetryPolicy = ManifestRetryPolicy
+
+
 @dataclass(frozen=True, slots=True)
 class ManifestLlm:
     """Provider-compatible LLM settings for one managed bundle."""
@@ -162,8 +170,8 @@ class ManifestLlm:
     model: str
     base_url: str | None = None
     api_key_secret: str | None = None
-    retry_policy: ManifestLlmRetryPolicy = field(
-        default_factory=ManifestLlmRetryPolicy.default
+    retry_policy: ManifestRetryPolicy = field(
+        default_factory=ManifestRetryPolicy.default
     )
 
     @classmethod
@@ -188,7 +196,7 @@ class ManifestLlm:
             model=_require_non_empty_string(value.get("model"), label="llm.model"),
             base_url=base_url,
             api_key_secret=api_key_secret,
-            retry_policy=ManifestLlmRetryPolicy.from_object(value.get("retry_policy")),
+            retry_policy=ManifestRetryPolicy.from_object(value.get("retry_policy")),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -465,6 +473,7 @@ class CustomTool:
     execution_mode: Literal["external", "main"] = "external"
     output_schema: str | None = None
     retries: int | None = None
+    retry_policy: ManifestRetryPolicy | None = None
     timeout_seconds: int | None = None
 
     @classmethod
@@ -561,12 +570,12 @@ class CustomTool:
                 raise ValueError(
                     f"Manifest {label}.handler is not allowed for external tools."
                 )
-            if value.get("retries") is not None:
-                raise ValueError(
-                    f"Manifest {label}.retries is not allowed for external tools."
-                )
 
-        retries = _optional_positive_int(value.get("retries"), label=f"{label}.retries")
+        retries, retry_policy = _parse_custom_tool_retry_config(
+            value,
+            label=label,
+            execution_mode=execution_mode,
+        )
         timeout_seconds = _optional_positive_int(
             value.get("timeout_seconds"),
             label=f"{label}.timeout_seconds",
@@ -582,6 +591,7 @@ class CustomTool:
             handler=handler,
             execution_mode=execution_mode,  # type: ignore[arg-type]
             retries=retries,
+            retry_policy=retry_policy,
             timeout_seconds=timeout_seconds,
         )
 
@@ -602,9 +612,46 @@ class CustomTool:
             payload["output_schema"] = self.output_schema
         if self.retries is not None:
             payload["retries"] = self.retries
+        if self.retry_policy is not None:
+            payload["retry_policy"] = self.retry_policy.to_dict()
         if self.timeout_seconds is not None:
             payload["timeout_seconds"] = self.timeout_seconds
         return payload
+
+
+def _parse_custom_tool_retry_config(
+    value: Mapping[str, Any],
+    *,
+    label: str,
+    execution_mode: str,
+) -> tuple[int | None, ManifestRetryPolicy | None]:
+    raw_retries = value.get("retries")
+    raw_retry_policy = value.get("retry_policy")
+    if execution_mode != "main":
+        if raw_retries is not None:
+            raise ValueError(
+                f"Manifest {label}.retries is not allowed for external tools."
+            )
+        if raw_retry_policy is not None:
+            raise ValueError(
+                f"Manifest {label}.retry_policy is not allowed for external tools."
+            )
+        return None, None
+
+    if raw_retries is not None and raw_retry_policy is not None:
+        raise ValueError(
+            f"Manifest {label} must not set both retries and retry_policy."
+        )
+    retries = _optional_positive_int(raw_retries, label=f"{label}.retries")
+    retry_policy = (
+        ManifestRetryPolicy.from_object(
+            raw_retry_policy,
+            label=f"{label}.retry_policy",
+        )
+        if raw_retry_policy is not None
+        else None
+    )
+    return retries, retry_policy
 
 
 @dataclass(frozen=True, slots=True)

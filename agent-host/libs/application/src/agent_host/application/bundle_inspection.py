@@ -19,7 +19,7 @@ from agent_host.contracts import (
     BuiltInTool,
     CustomTool,
     ManifestLlm,
-    ManifestLlmRetryPolicy,
+    ManifestRetryPolicy,
     ManifestSandbox,
     ManifestSandboxPackages,
     ManifestSandboxResources,
@@ -80,6 +80,7 @@ ROOT_TOOL_FIELDS = {
     "runtime",
     "handler",
     "retries",
+    "retry_policy",
     "timeout_seconds",
 }
 ROOT_SKILL_FIELDS = {"name", "path"}
@@ -92,6 +93,7 @@ TOOL_FIELDS = {
     "runtime",
     "handler",
     "retries",
+    "retry_policy",
     "timeout_seconds",
 }
 ROOT_TOOL_KINDS = ("main", "external")
@@ -115,6 +117,7 @@ class RootToolOverride:
     runtime: Literal["typescript", "python"] | None = None
     handler: str | None = None
     retries: int | None = None
+    retry_policy: ManifestRetryPolicy | None = None
     timeout_seconds: int | None = None
 
 
@@ -130,6 +133,7 @@ class DiscoveredTool:
     handler: str | None
     output_schema: str | None = None
     retries: int | None = None
+    retry_policy: ManifestRetryPolicy | None = None
     timeout_seconds: int | None = None
 
 
@@ -358,11 +362,12 @@ def _parse_llm(value: Any, issues: list[str]) -> ManifestLlm | None:
         issues,
         expected_label="secret name",
     )
-    retry_policy = None
-    try:
-        retry_policy = ManifestLlmRetryPolicy.from_object(value.get("retry_policy"))
-    except ValueError as exc:
-        issues.append(str(exc).removeprefix("Manifest "))
+    retry_policy = _parse_retry_policy(
+        value.get("retry_policy"),
+        label="llm.retry_policy",
+        issues=issues,
+        default_when_missing=True,
+    )
     if base_url and not api_key_secret:
         issues.append("llm.api_key_secret: required when llm.base_url is set")
     if not model or (base_url and not api_key_secret) or retry_policy is None:
@@ -373,6 +378,85 @@ def _parse_llm(value: Any, issues: list[str]) -> ManifestLlm | None:
         api_key_secret=api_key_secret,
         retry_policy=retry_policy,
     )
+
+
+def _parse_retry_policy(
+    value: Any,
+    *,
+    label: str,
+    issues: list[str],
+    default_when_missing: bool = False,
+) -> ManifestRetryPolicy | None:
+    if value is None and not default_when_missing:
+        return None
+    try:
+        return ManifestRetryPolicy.from_object(value, label=label)
+    except ValueError as exc:
+        issues.append(str(exc).removeprefix("Manifest "))
+        return None
+
+
+def _parse_tool_retry_config(
+    tool_data: Mapping[str, Any],
+    *,
+    execution_kind: Literal["main", "external"],
+    relative_dir: str,
+    override_retries: int | None,
+    override_retry_policy: ManifestRetryPolicy | None,
+    issues: list[str],
+) -> tuple[int | None, ManifestRetryPolicy | None]:
+    raw_retries = tool_data.get("retries")
+    raw_retry_policy = tool_data.get("retry_policy")
+    if execution_kind != "main":
+        if raw_retries is not None:
+            issues.append(
+                f"{relative_dir}.tool.retries: external tools must not set retries"
+            )
+        if raw_retry_policy is not None:
+            issues.append(
+                f"{relative_dir}.tool.retry_policy: external tools must not set retry_policy"
+            )
+        return None, None
+
+    if raw_retries is not None and raw_retry_policy is not None:
+        issues.append(
+            f"{relative_dir}.tool: must not set both retries and retry_policy"
+        )
+    legacy_retries = optional_positive_int_field(
+        f"{relative_dir}.tool.retries",
+        raw_retries,
+        issues,
+    )
+    legacy_retry_policy = _parse_retry_policy(
+        raw_retry_policy,
+        label=f"{relative_dir}.tool.retry_policy",
+        issues=issues,
+    )
+
+    if override_retries is not None:
+        if legacy_retries is not None and legacy_retries != override_retries:
+            issues.append(
+                f"{relative_dir}.tool.retries: does not match root tool retries {override_retries!r}"
+            )
+        if legacy_retry_policy is not None:
+            issues.append(
+                f"{relative_dir}.tool.retry_policy: cannot be combined with root tool retries"
+            )
+        return override_retries, None
+    if override_retry_policy is not None:
+        if legacy_retries is not None:
+            issues.append(
+                f"{relative_dir}.tool.retries: cannot be combined with root tool retry_policy"
+            )
+        if (
+            legacy_retry_policy is not None
+            and legacy_retry_policy != override_retry_policy
+        ):
+            issues.append(
+                f"{relative_dir}.tool.retry_policy: does not match root tool retry_policy"
+            )
+        return None, override_retry_policy
+    return legacy_retries, legacy_retry_policy
 
 
 def _parse_sandbox(
@@ -670,8 +754,15 @@ def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, 
         handler = coerce_optional_non_empty_string(
             item.get("handler"), f"{label}.handler", issues
         )
-        retries = optional_positive_int_field(
-            f"{label}.retries", item.get("retries"), issues
+        raw_retries = item.get("retries")
+        raw_retry_policy = item.get("retry_policy")
+        if raw_retries is not None and raw_retry_policy is not None:
+            issues.append(f"{label}: must not set both retries and retry_policy")
+        retries = optional_positive_int_field(f"{label}.retries", raw_retries, issues)
+        retry_policy = _parse_retry_policy(
+            raw_retry_policy,
+            label=f"{label}.retry_policy",
+            issues=issues,
         )
         timeout_seconds = optional_positive_int_field(
             f"{label}.timeout_seconds", item.get("timeout_seconds"), issues
@@ -683,6 +774,10 @@ def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, 
                 issues.append(f"{label}.handler: external tools must not set handler")
             if retries is not None:
                 issues.append(f"{label}.retries: external tools must not set retries")
+            if retry_policy is not None:
+                issues.append(
+                    f"{label}.retry_policy: external tools must not set retry_policy"
+                )
         parsed.append(
             RootToolOverride(
                 name=name,
@@ -691,6 +786,7 @@ def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, 
                 runtime=(runtime if runtime in ("typescript", "python") else None),  # type: ignore[arg-type]
                 handler=handler,
                 retries=retries,
+                retry_policy=retry_policy,
                 timeout_seconds=timeout_seconds,
             )
         )
@@ -947,27 +1043,14 @@ def _load_tool_dir(
             relative_path=resolved_output_schema,
             issues=issues,
         )
-    retries = None
-    if execution_kind == "main":
-        retries = override.retries
-        if retries is None:
-            retries = optional_positive_int_field(
-                f"{relative_dir}.tool.retries",
-                tool_data.get("retries"),
-                issues,
-            )
-        elif tool_data.get("retries") is not None:
-            legacy_retries = optional_positive_int_field(
-                f"{relative_dir}.tool.retries", tool_data.get("retries"), issues
-            )
-            if legacy_retries is not None and legacy_retries != retries:
-                issues.append(
-                    f"{relative_dir}.tool.retries: does not match root tool retries {retries!r}"
-                )
-    elif tool_data.get("retries") is not None:
-        issues.append(
-            f"{relative_dir}.tool.retries: external tools must not set retries"
-        )
+    retries, retry_policy = _parse_tool_retry_config(
+        tool_data,
+        execution_kind=execution_kind,
+        relative_dir=relative_dir,
+        override_retries=override.retries,
+        override_retry_policy=override.retry_policy,
+        issues=issues,
+    )
     timeout_seconds = override.timeout_seconds
     if timeout_seconds is None:
         timeout_seconds = optional_positive_int_field(
@@ -1003,6 +1086,7 @@ def _load_tool_dir(
         runtime=runtime,  # type: ignore[arg-type]
         handler=resolved_handler,
         retries=retries,
+        retry_policy=retry_policy,
         timeout_seconds=timeout_seconds,
     )
 
@@ -1054,6 +1138,7 @@ def _build_effective_tools(
                 runtime=tool.runtime,
                 handler=tool.handler,
                 retries=tool.retries,
+                retry_policy=tool.retry_policy,
                 timeout_seconds=tool.timeout_seconds,
                 execution_mode=override.kind,
             )
