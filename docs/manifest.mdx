@@ -78,7 +78,7 @@ sandbox:
 | `setup` | no | Repo script to run while preparing the managed sandbox. See below. |
 | `dockerfile` | no | Repo-relative path to a Dockerfile inside the bundle. Must resolve to a real file; `..` and absolute paths are rejected. Dockerfiles are the escape hatch for full image control and cannot be combined with `runtimes`, `packages`, or `setup`. Dari does not automatically use a root `Dockerfile`; you must reference it with `sandbox.dockerfile`. |
 | `env` | no | Non-secret environment variables. Keys must match `^[A-Z_][A-Z0-9_]*$`; values are strings. Never put secret values here. |
-| `secrets` | no | Names of stored credentials to inject at runtime. Each name must match `^[A-Z_][A-Z0-9_]*$` and resolve to a stored org credential. |
+| `secrets` | no | Names of stored credentials to inject into the sandbox environment at runtime. Each name must match `^[A-Z_][A-Z0-9_]*$` and resolve to a stored org credential. Session creation can override these values for one session. LLM provider keys are never injected into the sandbox. |
 | `resources` | no | Per-sandbox resource limits. See below. |
 
 ### `sandbox.runtimes`
@@ -346,7 +346,9 @@ Dari copies declared extension folders into a sandbox-managed resource directory
 `llm.api_key_secret`, `sandbox.provider_api_key_secret`, and entries under `sandbox.secrets` are credential *references*. Never put raw keys in `dari.yml`.
 </Warning>
 
-All secret and env names must match `^[A-Z_][A-Z0-9_]*$`. Any explicit credential reference must exist when you publish. Omitted `llm.api_key_secret` means managed OpenRouter; omitted `sandbox.provider_api_key_secret` means managed E2B. Beyond that, the manifest does not enforce what you wire where — if you want to reference the same stored credential from both `llm.api_key_secret` and `sandbox.secrets` (e.g. to let a custom tool handler call the same LLM), go ahead.
+All secret and env names must match `^[A-Z_][A-Z0-9_]*$`. Any explicit credential reference must exist when you publish. Omitted `llm.api_key_secret` means managed OpenRouter; omitted `sandbox.provider_api_key_secret` means managed E2B.
+
+Credentials referenced by `llm.api_key_secret` are used only for LLM provider calls. They are not injected into the sandbox environment, even if the same name appears under `sandbox.secrets`. If sandbox code needs its own API key, store it under a separate credential name and list that name in `sandbox.secrets`.
 
 ## End-to-end example
 
