@@ -78,7 +78,10 @@ from .manifest import (
     ManifestLlmRetryPolicy,
     ManifestRetryPolicy,
     ManifestSandbox,
+    ManifestSandboxPackages,
     ManifestSandboxResources,
+    ManifestSandboxRuntimes,
+    ManifestSandboxSetup,
 )
 from .organizations import (
     BootstrapUserRequest,
@@ -237,7 +240,10 @@ __all__ = [
     "ManifestLlmRetryPolicy",
     "ManifestRetryPolicy",
     "ManifestSandbox",
+    "ManifestSandboxPackages",
     "ManifestSandboxResources",
+    "ManifestSandboxRuntimes",
+    "ManifestSandboxSetup",
     "SendSessionEventsPayload",
     "SessionEventRecord",
     "SessionEventResponseBody",

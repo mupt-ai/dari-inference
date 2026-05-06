@@ -80,14 +80,22 @@ Notes:
 Main tools run inside Dari's sandbox and include executable code.
 
 ```yaml
+# dari.yml
+custom_tools:
+  - name: repo_search
+    path: tools/repo_search
+    kind: main
+    runtime: typescript
+    handler: handler.ts:main
+    retries: 3
+    timeout_seconds: 20
+```
+
+```yaml
 # tools/repo_search/tool.yml
 name: repo_search
 description: Search the checked-out repository for matching content.
 input_schema: input.schema.json
-runtime: typescript
-handler: handler.ts:main
-retries: 3
-timeout_seconds: 20
 ```
 
 Supported runtimes: `typescript`, `python`.

@@ -9,6 +9,9 @@ import pytest
 
 from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution.sandboxes.e2b import E2BPreparedRuntimeBuilder
+from agent_host.execution.sandboxes.e2b.prepared_runtime import (
+    _build_base_image_template,
+)
 from agent_host.execution.runtime import (
     PreparedRuntimeBuildFailure,
     PreparedRuntimeBuildPlatformError,
@@ -275,46 +278,82 @@ async def test_e2b_prepared_runtime_builder_surfaces_managed_typescript_build_er
     )
 
 
-@pytest.mark.asyncio
-async def test_e2b_prepared_runtime_builder_uses_base_image_when_dockerfile_omitted() -> (
-    None
-):
-    observed: dict[str, object] = {}
+def test_e2b_base_image_uses_node_when_managed_runtime_needs_npm(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "dari.yml").write_text("name: support-agent\n", encoding="utf-8")
 
-    async def build_template_from_archive(
-        api_key: str,
-        source_archive_bytes: bytes,
-        dockerfile_path: str | None,
-        prepared_ref: str,
-        cpu_count: int | None,
-        memory_mb: int | None,
-    ) -> SimpleNamespace:
-        observed["api_key"] = api_key
-        observed["source_archive_bytes"] = source_archive_bytes
-        observed["dockerfile_path"] = dockerfile_path
-        observed["prepared_ref"] = prepared_ref
-        observed["cpu_count"] = cpu_count
-        observed["memory_mb"] = memory_mb
-        return SimpleNamespace(template_id="tpl_manifest", name=prepared_ref)
-
-    builder = E2BPreparedRuntimeBuilder(
-        build_template_from_archive=build_template_from_archive,
+    plain = _build_base_image_template(
+        bundle_root=tmp_path,
+        managed_tool_runtimes=(),
+        install_pi_runtime=False,
+        sandbox_runtimes={},
+        apt_packages=(),
+        setup_script=None,
+    )
+    typescript = _build_base_image_template(
+        bundle_root=tmp_path,
+        managed_tool_runtimes=("typescript",),
+        install_pi_runtime=False,
+        sandbox_runtimes={},
+        apt_packages=(),
+        setup_script=None,
+    )
+    pi_runtime = _build_base_image_template(
+        bundle_root=tmp_path,
+        managed_tool_runtimes=(),
+        install_pi_runtime=True,
+        sandbox_runtimes={},
+        apt_packages=(),
+        setup_script=None,
     )
 
-    archive_bytes = _build_archive({"prompts/system.md": b"Hello.\n"})
-    result = await builder.build_prepared_runtime(
-        PreparedRuntimeBuildRequest(
-            version_id="ver_abc",
-            source_archive_bytes=archive_bytes,
-            dockerfile_path=None,
-            provider=ExecutionBackendProvider.E2B,
-            provider_api_key="manifest-e2b-key",
-        )
+    assert plain._template._base_image == "e2bdev/base:latest"
+    assert typescript._template._base_image == "node:20-bookworm"
+    assert pi_runtime._template._base_image == "node:20-bookworm"
+
+
+def test_e2b_base_image_applies_manifest_sandbox_requirements(tmp_path: Path) -> None:
+    (tmp_path / "dari.yml").write_text("name: support-agent\n", encoding="utf-8")
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "setup.sh").write_text(
+        "#!/usr/bin/env bash\n", encoding="utf-8"
     )
 
-    assert observed["dockerfile_path"] is None
-    assert observed["prepared_ref"] == "dari-abc-manifest-e2b"
-    assert result.metadata_json == {"template_id": "tpl_manifest"}
+    template = _build_base_image_template(
+        bundle_root=tmp_path,
+        managed_tool_runtimes=(),
+        install_pi_runtime=False,
+        sandbox_runtimes={"node": "22", "go": "1.23.4"},
+        apt_packages=("ripgrep", "git"),
+        setup_script="scripts/setup.sh",
+    )
+
+    instructions = template._template._instructions
+    assert template._template._base_image == "node:22-bookworm"
+    rendered = "\n".join(str(instruction) for instruction in instructions)
+    assert "ripgrep" in rendered
+    assert "go1.23.4.linux-amd64.tar.gz" in rendered
+    assert "/bundle/scripts/setup.sh" in rendered
+
+
+def test_e2b_base_image_adds_python_when_node_base_is_required(tmp_path: Path) -> None:
+    (tmp_path / "dari.yml").write_text("name: support-agent\n", encoding="utf-8")
+
+    template = _build_base_image_template(
+        bundle_root=tmp_path,
+        managed_tool_runtimes=("typescript",),
+        install_pi_runtime=False,
+        sandbox_runtimes={"node": "20", "python": "3.13"},
+        apt_packages=(),
+        setup_script=None,
+    )
+
+    instructions = template._template._instructions
+    rendered = "\n".join(str(instruction) for instruction in instructions)
+    assert template._template._base_image == "node:20-bookworm"
+    assert "uv python install 3.13" in rendered
+    assert "ln -sf" in rendered
 
 
 @pytest.mark.asyncio
