@@ -7,14 +7,19 @@ import base64
 from dataclasses import dataclass
 
 from google.cloud import kms
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.application import (
+    CredentialCipher,
     OrganizationCredentialNotFoundError,
     RuntimeEnvironmentResolutionError,
 )
-from agent_host.contracts import AgentManifest
-from agent_host.db import Session, Version
+from agent_host.contracts import (
+    SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME,
+    AgentManifest,
+)
+from agent_host.db import Session, SessionSecret, Version
 
 from ..managed_keys import (
     MANAGED_OPENROUTER_CREDENTIAL_NAME,
@@ -99,38 +104,63 @@ class SessionRuntimeEnvironmentResolver:
         session_factory: async_sessionmaker[AsyncSession],
         *,
         credential_resolver: ManagedCredentialResolver | OrganizationCredentialResolver,
+        credential_cipher: CredentialCipher,
     ) -> None:
         self._session_factory = session_factory
         self._credential_resolver = credential_resolver
+        self._credential_cipher = credential_cipher
 
     async def build_sandbox_environment(self, session_id: str) -> dict[str, str]:
         """Resolve sandbox env plus decrypted sandbox secrets for one session.
 
-        The LLM provider key (``manifest.llm.api_key_secret``) is intentionally
-        excluded; it belongs to the provider-call path and is fetched via
-        ``resolve_llm_api_key``.
+        Session runtime secrets are included except for the LLM provider key
+        (``manifest.llm.api_key_secret``), which belongs to the provider-call
+        path unless the manifest also lists it in ``sandbox.secrets``.
         """
-        organization_id, manifest = await self._load_session_manifest(session_id)
-        if manifest.sandbox is None:
-            return {}
-        env_values = dict(manifest.sandbox.env)
-        sandbox_secrets = manifest.sandbox.secrets
-        if not sandbox_secrets:
-            return env_values
-
-        try:
-            resolved_credentials = await _resolve_explicit_many(
-                self._credential_resolver,
-                organization_id,
-                list(sandbox_secrets),
-                touch_last_used=True,
-            )
-        except (OrganizationCredentialNotFoundError, ValueError) as exc:
-            raise RuntimeEnvironmentResolutionError(str(exc)) from exc
-
-        env_values.update(
-            {name: resolved_credentials[name].value for name in sandbox_secrets}
+        organization_id, manifest, runtime_secrets = await self._load_session_context(
+            session_id
         )
+        env_values = {} if manifest.sandbox is None else dict(manifest.sandbox.env)
+        sandbox_secrets = () if manifest.sandbox is None else manifest.sandbox.secrets
+        sandbox_env_secrets = tuple(
+            name
+            for name in sandbox_secrets
+            if name != SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME
+        )
+        unresolved_sandbox_secrets = [
+            name for name in sandbox_env_secrets if name not in runtime_secrets
+        ]
+
+        if unresolved_sandbox_secrets:
+            try:
+                resolved_credentials = await _resolve_explicit_many(
+                    self._credential_resolver,
+                    organization_id,
+                    unresolved_sandbox_secrets,
+                    touch_last_used=True,
+                )
+            except (OrganizationCredentialNotFoundError, ValueError) as exc:
+                raise RuntimeEnvironmentResolutionError(str(exc)) from exc
+
+            env_values.update(
+                {
+                    name: resolved_credentials[name].value
+                    for name in unresolved_sandbox_secrets
+                }
+            )
+
+        sandbox_runtime_secrets = dict(runtime_secrets)
+        llm_api_key_secret = (
+            None if manifest.llm is None else manifest.llm.api_key_secret
+        )
+        if (
+            llm_api_key_secret is not None
+            and llm_api_key_secret not in sandbox_env_secrets
+        ):
+            sandbox_runtime_secrets.pop(llm_api_key_secret, None)
+        sandbox_runtime_secrets.pop(SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME, None)
+
+        env_values.update(sandbox_runtime_secrets)
         return env_values
 
     async def resolve_llm_api_key(self, session_id: str) -> str:
@@ -142,14 +172,22 @@ class SessionRuntimeEnvironmentResolver:
         self, session_id: str
     ) -> _ResolvedRuntimeCredential:
         """Resolve the LLM provider API key plus managed/user provenance."""
-        organization_id, manifest = await self._load_session_manifest(session_id)
+        organization_id, manifest, runtime_secrets = await self._load_session_context(
+            session_id
+        )
         if manifest.llm is None:
             raise RuntimeEnvironmentResolutionError(
                 f"Session {session_id!r} has no llm configured in its manifest."
             )
 
         try:
-            if manifest.llm.api_key_secret is None:
+            if SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME in runtime_secrets:
+                credential = ResolvedCredential(
+                    name=SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME,
+                    value=runtime_secrets[SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME],
+                    managed=False,
+                )
+            elif manifest.llm.api_key_secret is None:
                 value = _managed_key_for(
                     self._credential_resolver, MANAGED_OPENROUTER_CREDENTIAL_NAME
                 )
@@ -161,6 +199,12 @@ class SessionRuntimeEnvironmentResolver:
                     name=MANAGED_OPENROUTER_CREDENTIAL_NAME,
                     value=value,
                     managed=True,
+                )
+            elif manifest.llm.api_key_secret in runtime_secrets:
+                credential = ResolvedCredential(
+                    name=manifest.llm.api_key_secret,
+                    value=runtime_secrets[manifest.llm.api_key_secret],
+                    managed=False,
                 )
             else:
                 credential = await _resolve_explicit_one(
@@ -176,9 +220,9 @@ class SessionRuntimeEnvironmentResolver:
             managed=credential.managed,
         )
 
-    async def _load_session_manifest(
+    async def _load_session_context(
         self, session_id: str
-    ) -> tuple[str, AgentManifest]:
+    ) -> tuple[str, AgentManifest, dict[str, str]]:
         async with self._session_factory() as session:
             session_record = await session.get(Session, session_id)
             if session_record is None:
@@ -190,7 +234,28 @@ class SessionRuntimeEnvironmentResolver:
                 raise RuntimeEnvironmentResolutionError(
                     f"Session {session_id!r} is pinned to a missing version."
                 )
-            return session_record.organization_id, _load_manifest(version)
+            return (
+                session_record.organization_id,
+                _load_manifest(version),
+                await self._load_session_secrets(session, session_id),
+            )
+
+    async def _load_session_secrets(
+        self,
+        session: AsyncSession,
+        session_id: str,
+    ) -> dict[str, str]:
+        result = await session.execute(
+            select(SessionSecret).where(SessionSecret.session_id == session_id)
+        )
+        records = list(result.scalars())
+        return {
+            record.name: await self._credential_cipher.decrypt(
+                record.ciphertext,
+                key_name=record.kms_key_name,
+            )
+            for record in records
+        }
 
 
 async def _resolve_explicit_one(

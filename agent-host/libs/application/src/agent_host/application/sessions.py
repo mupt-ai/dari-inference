@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -13,6 +14,7 @@ from agent_host.contracts import (
     AgentSessionDetailResponseBody,
     AgentSessionSummaryResponseBody,
     AgentSessionsResponseBody,
+    SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME,
     SessionResponseBody,
     SessionTimelineBody,
     TimelineAssistantMessageItemBody,
@@ -24,6 +26,7 @@ from agent_host.db import (
     Message,
     Session,
     SessionEvent,
+    SessionSecret,
     StorageBinding,
     Version,
     lookup_agent_for_principal,
@@ -38,6 +41,7 @@ from agent_host.domain import (
 )
 
 from ._utils import _normalize_utc
+from .credentials import CredentialCipher, normalize_environment_variable_name
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
@@ -67,8 +71,10 @@ class SessionService:
         self,
         *,
         credential_resolver: _OrganizationCredentialResolver,
+        credential_cipher: CredentialCipher,
     ) -> None:
         self._credential_resolver = credential_resolver
+        self._credential_cipher = credential_cipher
 
     async def create_session(
         self,
@@ -78,6 +84,8 @@ class SessionService:
         principal_id: str,
         user_id: str | None = None,
         storage_binding_id: str | None = None,
+        runtime_secrets: Mapping[str, str] | None = None,
+        llm_api_key: str | None = None,
     ) -> SessionResponseBody:
         """Create a session pinned to the agent version active right now."""
         agent = await self.require_accessible_agent(
@@ -110,9 +118,56 @@ class SessionService:
             created_at=created_at,
         )
         session.add(created)
+        for name, value in await self._encrypt_runtime_secrets(
+            runtime_secrets,
+            llm_api_key=llm_api_key,
+        ):
+            session.add(
+                SessionSecret(
+                    id=generate_prefixed_id("ssec"),
+                    session_id=created.id,
+                    name=name,
+                    ciphertext=value,
+                    kms_key_name=self._credential_cipher.key_name,
+                    created_at=created_at,
+                )
+            )
         await session.commit()
 
         return self._build_response(created)
+
+    async def _encrypt_runtime_secrets(
+        self,
+        runtime_secrets: Mapping[str, str] | None,
+        *,
+        llm_api_key: str | None = None,
+    ) -> list[tuple[str, str]]:
+        """Validate and encrypt per-session runtime secrets."""
+        if not runtime_secrets and llm_api_key is None:
+            return []
+
+        encrypted: list[tuple[str, str]] = []
+        seen: set[str] = set()
+        for raw_name, value in (runtime_secrets or {}).items():
+            name = normalize_environment_variable_name(raw_name)
+            if name == SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME:
+                raise ValueError(f"Session secret name {name!r} is reserved.")
+            if name in seen:
+                raise ValueError(f"Duplicate session secret name {name!r}.")
+            if not isinstance(value, str) or value == "":
+                raise ValueError("Session secret values must be non-empty strings.")
+            encrypted.append((name, await self._credential_cipher.encrypt(value)))
+            seen.add(name)
+        if llm_api_key is not None:
+            if not isinstance(llm_api_key, str) or llm_api_key == "":
+                raise ValueError("Session LLM API key must be a non-empty string.")
+            encrypted.append(
+                (
+                    SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME,
+                    await self._credential_cipher.encrypt(llm_api_key),
+                )
+            )
+        return encrypted
 
     async def list_agent_sessions(
         self,

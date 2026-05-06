@@ -423,6 +423,8 @@ async def create_session(
             storage_binding_id=(
                 None if payload is None else payload.storage_binding_id
             ),
+            runtime_secrets=None if payload is None else payload.secrets,
+            llm_api_key=None if payload is None else payload.llm_api_key,
         )
     except AgentNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -433,6 +435,8 @@ async def create_session(
     except StorageBindingAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except StorageBindingValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return created

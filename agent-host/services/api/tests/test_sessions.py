@@ -3,13 +3,23 @@ from __future__ import annotations
 import asyncio
 import json
 
+from sqlalchemy import select
+
+from agent_host.contracts import SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME
 from agent_host.db import Session as SessionRecord
+from agent_host.db import SessionSecret
+from agent_host.execution import (
+    InsecureTestCredentialCipher,
+    OrganizationCredentialResolver,
+    SessionRuntimeEnvironmentResolver,
+)
 
 from tests.helpers import (
     build_archive_bytes,
     build_test_client,
     create_ready_source_snapshot,
     ensure_test_manifest_sandbox_credential,
+    ensure_test_organization_credential,
     install_test_supabase_user,
 )
 
@@ -309,6 +319,325 @@ def _build_gcs_service_account_key_json() -> str:
             "token_uri": "https://oauth2.googleapis.com/token",
         }
     )
+
+
+def test_create_session_accepts_runtime_secrets_without_echoing_values() -> None:
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+
+    with build_test_client() as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+
+        session_created = client.post(
+            f"/v1/agents/{created.json()['id']}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={"secrets": {"EXTERNAL_API_TOKEN": "token-123"}},
+        )
+        assert session_created.status_code == 201
+        session_id = session_created.json()["id"]
+
+        async def _load_secret() -> SessionSecret | None:
+            async with client.app.state.db_session_factory() as db_session:
+                rows = await db_session.execute(
+                    select(SessionSecret).where(SessionSecret.session_id == session_id)
+                )
+                return rows.scalar_one_or_none()
+
+        stored_secret = asyncio.run(_load_secret())
+
+    assert "secrets" not in session_created.json()
+    assert stored_secret is not None
+    assert stored_secret.name == "EXTERNAL_API_TOKEN"
+    assert stored_secret.ciphertext != "token-123"
+
+
+def test_runtime_environment_includes_session_secrets() -> None:
+    archive_bytes = build_archive_bytes(
+        sandbox=_MANIFEST_SANDBOX,
+        env={"APP_ENV": "test"},
+    )
+
+    with build_test_client() as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        session_created = client.post(
+            f"/v1/agents/{created.json()['id']}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={"secrets": {"EXTERNAL_API_TOKEN": "token-123"}},
+        )
+        assert session_created.status_code == 201
+        cipher = InsecureTestCredentialCipher()
+        credential_resolver = OrganizationCredentialResolver(
+            client.app.state.db_session_factory,
+            cipher=cipher,
+        )
+        runtime_resolver = SessionRuntimeEnvironmentResolver(
+            client.app.state.db_session_factory,
+            credential_resolver=credential_resolver,
+            credential_cipher=cipher,
+        )
+
+        environment = asyncio.run(
+            runtime_resolver.build_sandbox_environment(session_created.json()["id"])
+        )
+
+    assert environment["APP_ENV"] == "test"
+    assert environment["EXTERNAL_API_TOKEN"] == "token-123"
+
+
+def test_runtime_environment_excludes_session_llm_secret_by_default() -> None:
+    archive_bytes = build_archive_bytes(
+        sandbox=_MANIFEST_SANDBOX,
+        env={"APP_ENV": "test"},
+        llm={
+            "model": "openai/gpt-5.5",
+            "api_key_secret": "OPENROUTER_API_KEY",
+        },
+    )
+
+    with build_test_client() as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        ensure_test_organization_credential(
+            client.app,
+            name="OPENROUTER_API_KEY",
+            value="org-llm-key",
+        )
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        session_created = client.post(
+            f"/v1/agents/{created.json()['id']}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "secrets": {
+                    "EXTERNAL_API_TOKEN": "token-123",
+                    "OPENROUTER_API_KEY": "runtime-llm-key",
+                }
+            },
+        )
+        assert session_created.status_code == 201
+        cipher = InsecureTestCredentialCipher()
+        credential_resolver = OrganizationCredentialResolver(
+            client.app.state.db_session_factory,
+            cipher=cipher,
+        )
+        runtime_resolver = SessionRuntimeEnvironmentResolver(
+            client.app.state.db_session_factory,
+            credential_resolver=credential_resolver,
+            credential_cipher=cipher,
+        )
+
+        session_id = session_created.json()["id"]
+        environment = asyncio.run(
+            runtime_resolver.build_sandbox_environment(session_id)
+        )
+        llm_api_key = asyncio.run(runtime_resolver.resolve_llm_api_key(session_id))
+
+    assert environment["APP_ENV"] == "test"
+    assert environment["EXTERNAL_API_TOKEN"] == "token-123"
+    assert "OPENROUTER_API_KEY" not in environment
+    assert llm_api_key == "runtime-llm-key"
+
+
+def test_runtime_environment_exports_llm_secret_when_sandbox_declares_it() -> None:
+    archive_bytes = build_archive_bytes(
+        sandbox=_MANIFEST_SANDBOX,
+        secrets=["OPENROUTER_API_KEY"],
+        llm={
+            "model": "openai/gpt-5.5",
+            "api_key_secret": "OPENROUTER_API_KEY",
+        },
+    )
+
+    with build_test_client() as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        ensure_test_organization_credential(
+            client.app,
+            name="OPENROUTER_API_KEY",
+            value="org-llm-key",
+        )
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        session_created = client.post(
+            f"/v1/agents/{created.json()['id']}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={"secrets": {"OPENROUTER_API_KEY": "runtime-llm-key"}},
+        )
+        assert session_created.status_code == 201
+        cipher = InsecureTestCredentialCipher()
+        credential_resolver = OrganizationCredentialResolver(
+            client.app.state.db_session_factory,
+            cipher=cipher,
+        )
+        runtime_resolver = SessionRuntimeEnvironmentResolver(
+            client.app.state.db_session_factory,
+            credential_resolver=credential_resolver,
+            credential_cipher=cipher,
+        )
+
+        environment = asyncio.run(
+            runtime_resolver.build_sandbox_environment(session_created.json()["id"])
+        )
+
+    assert environment["OPENROUTER_API_KEY"] == "runtime-llm-key"
+
+
+def test_runtime_environment_uses_runtime_llm_api_key_override() -> None:
+    archive_bytes = build_archive_bytes(
+        sandbox=_MANIFEST_SANDBOX,
+        env={"APP_ENV": "test"},
+    )
+
+    with build_test_client() as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        session_created = client.post(
+            f"/v1/agents/{created.json()['id']}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={"llm_api_key": "runtime-forced-llm-key"},
+        )
+        assert session_created.status_code == 201
+        cipher = InsecureTestCredentialCipher()
+        credential_resolver = OrganizationCredentialResolver(
+            client.app.state.db_session_factory,
+            cipher=cipher,
+        )
+        runtime_resolver = SessionRuntimeEnvironmentResolver(
+            client.app.state.db_session_factory,
+            credential_resolver=credential_resolver,
+            credential_cipher=cipher,
+        )
+
+        session_id = session_created.json()["id"]
+        environment = asyncio.run(
+            runtime_resolver.build_sandbox_environment(session_id)
+        )
+        llm_credential = asyncio.run(
+            runtime_resolver.resolve_llm_credential(session_id)
+        )
+
+    assert "llm_api_key" not in session_created.json()
+    assert environment["APP_ENV"] == "test"
+    assert SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME not in environment
+    assert llm_credential.value == "runtime-forced-llm-key"
+    assert llm_credential.managed is False
+
+
+def test_create_session_rejects_runtime_secret_reserved_for_llm_override() -> None:
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+
+    with build_test_client() as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+
+        session_created = client.post(
+            f"/v1/agents/{created.json()['id']}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "secrets": {SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME: "runtime-llm-key"}
+            },
+        )
+
+    assert session_created.status_code == 422
+    assert "reserved" in session_created.text
+
+
+def test_create_session_rejects_invalid_runtime_secret_name() -> None:
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+
+    with build_test_client() as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+
+        session_created = client.post(
+            f"/v1/agents/{created.json()['id']}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={"secrets": {"not-valid": "token-123"}},
+        )
+
+    assert session_created.status_code == 422
+    assert "Session secret names" in session_created.text
 
 
 def test_create_session_accepts_storage_binding_id() -> None:
