@@ -37,6 +37,7 @@ export default function ApiKeys() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [issued, setIssued] = useState<IssuedOrganizationApiKey | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   const [pendingRevoke, setPendingRevoke] =
     useState<OrganizationApiKey | null>(null);
@@ -81,7 +82,15 @@ export default function ApiKeys() {
 
   const handleCopy = async () => {
     if (!issued) return;
-    await navigator.clipboard.writeText(issued.api_key);
+
+    const didCopy = await copyTextToClipboard(issued.api_key);
+    if (!didCopy) {
+      setCopied(false);
+      setCopyError("Copy failed. Select the key and copy it manually.");
+      return;
+    }
+
+    setCopyError(null);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -171,6 +180,7 @@ export default function ApiKeys() {
               onClick={() => {
                 setIssued(null);
                 setCopied(false);
+                setCopyError(null);
               }}
               className="-mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
             >
@@ -178,22 +188,40 @@ export default function ApiKeys() {
             </button>
           </CardHeader>
           <CardContent>
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="group flex w-full items-center gap-3 rounded-md border border-border bg-muted/40 p-3 text-left transition-colors hover:border-brand-dark hover:bg-muted/60"
-            >
-              <code className="flex-1 break-all text-xs text-foreground">
-                {issued.api_key}
-              </code>
-              <span className="shrink-0 text-muted-foreground group-hover:text-foreground">
-                {copied ? (
-                  <Check className="h-4 w-4 text-brand" />
-                ) : (
-                  <Copy className="h-4 w-4" />
-                )}
-              </span>
-            </button>
+            <div className="flex flex-col gap-2">
+              <div className="flex items-stretch gap-2">
+                <div
+                  role="textbox"
+                  aria-label="New API key"
+                  tabIndex={0}
+                  className="min-w-0 flex-1 select-all rounded-md border border-border bg-card px-3 py-2 font-mono text-xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <code className="break-all">{issued.api_key}</code>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCopy}
+                  className="h-auto shrink-0"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="mr-1.5 h-3 w-3 text-brand" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="mr-1.5 h-3 w-3" />
+                      Copy
+                    </>
+                  )}
+                </Button>
+              </div>
+              {copyError && (
+                <p className="text-xs text-muted-foreground">{copyError}</p>
+              )}
+            </div>
           </CardContent>
         </Card>
       )}
@@ -268,6 +296,37 @@ export default function ApiKeys() {
 
     </div>
   );
+}
+
+async function copyTextToClipboard(value: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch {
+      // Fall back below for browsers that block the async Clipboard API.
+    }
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = value;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.top = "0";
+  textarea.style.left = "0";
+  textarea.style.opacity = "0";
+
+  document.body.appendChild(textarea);
+  textarea.focus();
+  textarea.select();
+
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    document.body.removeChild(textarea);
+  }
 }
 
 function formatDate(iso: string): string {

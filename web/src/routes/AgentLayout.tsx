@@ -25,21 +25,43 @@ type AgentLayoutProps = {
   agent?: Agent | null;
 };
 
+const agentCache = new Map<string, Agent>();
+
 export function AgentLayout({ activeTab, children, agent }: AgentLayoutProps) {
   const ctx = useOutletContext<AppContext>();
   const { agentId } = useParams<{ agentId: string }>();
-  const [fetched, setFetched] = useState<Agent | null>(null);
-
-  const shouldFetch = agent === undefined && agentId !== undefined;
+  const cacheKey = agentId ? `${ctx.currentOrg.id}:${agentId}` : null;
+  const [fetched, setFetched] = useState<Agent | null>(() =>
+    cacheKey ? agentCache.get(cacheKey) ?? null : null
+  );
 
   useEffect(() => {
-    if (!shouldFetch || !agentId) return;
+    if (!cacheKey || !agentId) return;
+
+    if (agent !== undefined) {
+      if (agent !== null) {
+        agentCache.set(cacheKey, agent);
+        setFetched(agent);
+      } else {
+        setFetched(agentCache.get(cacheKey) ?? null);
+      }
+      return;
+    }
+
+    const cached = agentCache.get(cacheKey);
+    if (cached) {
+      setFetched(cached);
+      return;
+    }
+
     let cancelled = false;
     apiFetch<AgentSessionsResponse>(
       `/v1/organizations/${ctx.currentOrg.id}/agents/${agentId}/sessions`
     )
       .then((resp) => {
-        if (!cancelled) setFetched(resp.agent);
+        if (cancelled) return;
+        agentCache.set(cacheKey, resp.agent);
+        setFetched(resp.agent);
       })
       .catch(() => {
         // Header just shows a placeholder if the agent fetch fails — the
@@ -48,7 +70,7 @@ export function AgentLayout({ activeTab, children, agent }: AgentLayoutProps) {
     return () => {
       cancelled = true;
     };
-  }, [ctx.currentOrg.id, agentId, shouldFetch]);
+  }, [ctx.currentOrg.id, agentId, cacheKey, agent]);
 
   const resolved = agent ?? fetched;
 
