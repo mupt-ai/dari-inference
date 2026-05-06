@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from dataclasses import dataclass
+from typing import cast
 
 from google.cloud import kms
 from sqlalchemy import select
@@ -18,6 +19,7 @@ from agent_host.application import (
 from agent_host.contracts import (
     SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME,
     AgentManifest,
+    ManifestLlm,
 )
 from agent_host.db import Session, SessionSecret, Version
 
@@ -119,11 +121,10 @@ class SessionRuntimeEnvironmentResolver:
         organization_id, manifest, runtime_secrets = await self._load_session_context(
             session_id
         )
+        llm = cast(ManifestLlm, manifest.llm)
         env_values = {} if manifest.sandbox is None else dict(manifest.sandbox.env)
         sandbox_secrets = () if manifest.sandbox is None else manifest.sandbox.secrets
-        llm_api_key_secret = (
-            None if manifest.llm is None else manifest.llm.api_key_secret
-        )
+        llm_api_key_secret = llm.api_key_secret
         sandbox_env_secrets = tuple(
             name
             for name in sandbox_secrets
@@ -175,10 +176,7 @@ class SessionRuntimeEnvironmentResolver:
         organization_id, manifest, runtime_secrets = await self._load_session_context(
             session_id
         )
-        if manifest.llm is None:
-            raise RuntimeEnvironmentResolutionError(
-                f"Session {session_id!r} has no llm configured in its manifest."
-            )
+        llm = cast(ManifestLlm, manifest.llm)
 
         try:
             if SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME in runtime_secrets:
@@ -187,7 +185,7 @@ class SessionRuntimeEnvironmentResolver:
                     value=runtime_secrets[SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME],
                     managed=False,
                 )
-            elif manifest.llm.api_key_secret is None:
+            elif llm.api_key_secret is None:
                 value = _managed_key_for(
                     self._credential_resolver, MANAGED_OPENROUTER_CREDENTIAL_NAME
                 )
@@ -200,17 +198,17 @@ class SessionRuntimeEnvironmentResolver:
                     value=value,
                     managed=True,
                 )
-            elif manifest.llm.api_key_secret in runtime_secrets:
+            elif llm.api_key_secret in runtime_secrets:
                 credential = ResolvedCredential(
-                    name=manifest.llm.api_key_secret,
-                    value=runtime_secrets[manifest.llm.api_key_secret],
+                    name=llm.api_key_secret,
+                    value=runtime_secrets[llm.api_key_secret],
                     managed=False,
                 )
             else:
                 credential = await _resolve_explicit_one(
                     self._credential_resolver,
                     organization_id,
-                    manifest.llm.api_key_secret,
+                    llm.api_key_secret,
                     touch_last_used=True,
                 )
         except (OrganizationCredentialNotFoundError, ValueError) as exc:
