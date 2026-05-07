@@ -42,6 +42,7 @@ from agent_host.db import (
 from agent_host.domain import (
     ExecutionBackendProvider,
     SourceSnapshotStatus,
+    StorageBindingProvider,
     generate_prefixed_id,
 )
 from agent_host.execution.runtime.managed import SUPPORTED_MANAGED_BUILTIN_TOOLS
@@ -1202,6 +1203,9 @@ def _build_prepared_runtime_request(
         else sandbox.setup.script,
         cpu_count=None if resources is None else resources.cpu,
         memory_mb=None if resources is None else resources.memory_mb,
+        storage_fuse_provider=StorageBindingProvider.GCS
+        if sandbox is not None and sandbox.storage_binding is not None
+        else None,
     )
 
 

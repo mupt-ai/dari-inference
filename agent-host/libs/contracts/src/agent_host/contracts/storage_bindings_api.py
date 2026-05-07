@@ -15,6 +15,7 @@ class CreateStorageBindingPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     provider: StorageBindingProvider
+    name: str = Field(min_length=1)
     bucket: str = Field(min_length=1)
     base_prefix: str = Field(min_length=1)
     service_account_key_credential_name: str = Field(min_length=1)
@@ -24,6 +25,7 @@ class StorageBindingResponseBody(BaseModel):
     """Storage binding response payload."""
 
     id: str
+    name: str
     provider: StorageBindingProvider
     bucket: str
     base_prefix: str

@@ -6,7 +6,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN pip install --no-cache-dir uv
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates nodejs npm \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir uv
 
 COPY pyproject.toml uv.lock README.md ./
 COPY libs ./libs
@@ -16,6 +19,13 @@ COPY services/api/uv.lock ./services/api/uv.lock
 WORKDIR /app/services/api
 
 RUN uv sync --group dev --frozen
+
+RUN set -eu; \
+    mkdir -p /opt/dari-pi-sdk-packages; \
+    npm pack --pack-destination /opt/dari-pi-sdk-packages \
+        @mariozechner/pi-ai \
+        @mupt-ai/pi-agent-core \
+        @mupt-ai/pi-coding-agent
 
 COPY services/api/app ./app
 

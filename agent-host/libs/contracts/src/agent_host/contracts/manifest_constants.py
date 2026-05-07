@@ -25,6 +25,8 @@ SANDBOX_FIELDS = {
     "runtimes",
     "packages",
     "setup",
+    "storage_mount_path",
+    "storage_binding",
 }
 SANDBOX_RESOURCES_FIELDS = {"cpu", "memory_mb"}
 SANDBOX_RUNTIMES_FIELDS = {"node", "python", "go"}

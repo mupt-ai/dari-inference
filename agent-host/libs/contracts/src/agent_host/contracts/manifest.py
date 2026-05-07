@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any, Literal
 
-from agent_host.domain import ExecutionBackendProvider
+from agent_host.domain import ExecutionBackendProvider, normalize_storage_binding_name
 
 from .manifest_constants import (
     BUILT_IN_EXECUTION_MODES,
@@ -353,6 +353,8 @@ class ManifestSandbox:
     runtimes: ManifestSandboxRuntimes | None = None
     packages: ManifestSandboxPackages | None = None
     setup: ManifestSandboxSetup | None = None
+    storage_mount_path: Literal["/workspace"] | None = None
+    storage_binding: str | None = None
 
     @classmethod
     def from_object(cls, value: Any) -> ManifestSandbox | None:
@@ -392,6 +394,20 @@ class ManifestSandbox:
         runtimes = ManifestSandboxRuntimes.from_object(value.get("runtimes"))
         packages = ManifestSandboxPackages.from_object(value.get("packages"))
         setup = ManifestSandboxSetup.from_object(value.get("setup"))
+        storage_mount_path = _optional_non_empty_string(
+            value.get("storage_mount_path"), label="sandbox.storage_mount_path"
+        )
+        if storage_mount_path is not None and storage_mount_path != "/workspace":
+            raise ValueError(
+                "Manifest sandbox.storage_mount_path must be '/workspace'."
+            )
+        storage_binding = _optional_non_empty_string(
+            value.get("storage_binding"), label="sandbox.storage_binding"
+        )
+        if storage_binding is not None:
+            storage_binding = normalize_storage_binding_name(
+                storage_binding, label="sandbox.storage_binding"
+            )
         if dockerfile is not None and (
             runtimes is not None or packages is not None or setup is not None
         ):
@@ -408,6 +424,8 @@ class ManifestSandbox:
             runtimes=runtimes,
             packages=packages,
             setup=setup,
+            storage_mount_path=storage_mount_path,  # type: ignore[arg-type]
+            storage_binding=storage_binding,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -428,6 +446,10 @@ class ManifestSandbox:
             payload["packages"] = self.packages.to_dict()
         if self.setup is not None:
             payload["setup"] = self.setup.to_dict()
+        if self.storage_mount_path is not None:
+            payload["storage_mount_path"] = self.storage_mount_path
+        if self.storage_binding is not None:
+            payload["storage_binding"] = self.storage_binding
         return payload
 
 

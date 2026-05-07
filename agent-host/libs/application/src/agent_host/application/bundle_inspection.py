@@ -35,7 +35,7 @@ from agent_host.contracts.payload_helpers import (
     optional_positive_int_field,
     require_non_empty_string_field,
 )
-from agent_host.domain import ExecutionBackendProvider
+from agent_host.domain import ExecutionBackendProvider, normalize_storage_binding_name
 from agent_host.execution import extract_source_snapshot_archive
 from agent_host.execution.runtime.managed import (
     DEFAULT_MANAGED_BUILTIN_TOOLS,
@@ -67,6 +67,8 @@ SANDBOX_FIELDS = {
     "runtimes",
     "packages",
     "setup",
+    "storage_mount_path",
+    "storage_binding",
 }
 SANDBOX_RESOURCES_FIELDS = {"cpu", "memory_mb"}
 SANDBOX_RUNTIMES_FIELDS = {"node", "python", "go"}
@@ -501,6 +503,23 @@ def _parse_sandbox(
     runtimes = _parse_sandbox_runtimes(value.get("runtimes"), issues)
     packages = _parse_sandbox_packages(value.get("packages"), issues)
     setup = _parse_sandbox_setup(value.get("setup"), repo_root, issues)
+    storage_mount_path = coerce_optional_non_empty_string(
+        value.get("storage_mount_path"), "sandbox.storage_mount_path", issues
+    )
+    if storage_mount_path is not None and storage_mount_path != "/workspace":
+        issues.append("sandbox.storage_mount_path: expected '/workspace'")
+        storage_mount_path = None
+    storage_binding = coerce_optional_non_empty_string(
+        value.get("storage_binding"), "sandbox.storage_binding", issues
+    )
+    if storage_binding is not None:
+        try:
+            storage_binding = normalize_storage_binding_name(
+                storage_binding, label="sandbox.storage_binding"
+            )
+        except ValueError as exc:
+            issues.append(str(exc))
+            storage_binding = None
     if dockerfile and (
         runtimes is not None or packages is not None or setup is not None
     ):
@@ -519,6 +538,8 @@ def _parse_sandbox(
         runtimes=runtimes,
         packages=packages,
         setup=setup,
+        storage_mount_path=storage_mount_path,  # type: ignore[arg-type]
+        storage_binding=storage_binding,
     )
 
 

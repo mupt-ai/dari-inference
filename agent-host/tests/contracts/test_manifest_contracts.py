@@ -221,6 +221,8 @@ def test_agent_manifest_round_trips_sandbox_fields() -> None:
                 "env": {"APP_ENV": "production"},
                 "secrets": ["INTERNAL_API_TOKEN"],
                 "resources": {"cpu": 4, "memory_mb": 8192},
+                "storage_mount_path": "/workspace",
+                "storage_binding": "workspace",
             },
         }
     )
@@ -232,7 +234,30 @@ def test_agent_manifest_round_trips_sandbox_fields() -> None:
         "env": {"APP_ENV": "production"},
         "secrets": ["INTERNAL_API_TOKEN"],
         "resources": {"cpu": 4, "memory_mb": 8192},
+        "storage_mount_path": "/workspace",
+        "storage_binding": "workspace",
     }
+
+
+def test_agent_manifest_rejects_unsupported_storage_mount_path() -> None:
+    with pytest.raises(
+        ValueError,
+        match="Manifest sandbox.storage_mount_path must be '/workspace'",
+    ):
+        AgentManifest.from_mapping(
+            {
+                "name": "support-agent",
+                "harness": "pi",
+                "instructions": {"system": "prompts/system.md"},
+                "llm": {"model": "openai/gpt-5.5"},
+                "built_in_tools": [],
+                "custom_tools": [],
+                "sandbox": {
+                    "provider": "e2b",
+                    "storage_mount_path": "/tmp/customer",
+                },
+            }
+        )
 
 
 def test_agent_manifest_round_trips_normalized_skill_fields() -> None:

@@ -49,6 +49,7 @@ def test_owner_can_create_list_get_and_delete_storage_bindings() -> None:
             headers=_auth_headers(user_token),
             json={
                 "provider": "gcs",
+                "name": "workspace",
                 "bucket": "customer-bucket",
                 "base_prefix": "customers/acme",
                 "service_account_key_credential_name": "GCS_SA_JSON",
@@ -69,6 +70,7 @@ def test_owner_can_create_list_get_and_delete_storage_bindings() -> None:
 
     assert created.status_code == 201
     assert created.json()["provider"] == "gcs"
+    assert created.json()["name"] == "workspace"
     assert created.json()["bucket"] == "customer-bucket"
     assert created.json()["base_prefix"] == "customers/acme"
     assert created.json()["service_account_key_credential_name"] == "GCS_SA_JSON"
@@ -131,6 +133,7 @@ def test_non_admin_members_cannot_manage_storage_bindings() -> None:
             headers=_auth_headers(member_token),
             json={
                 "provider": "gcs",
+                "name": "workspace",
                 "bucket": "customer-bucket",
                 "base_prefix": "customers/acme",
                 "service_account_key_credential_name": "GCS_SA_JSON",
@@ -162,6 +165,7 @@ def test_create_storage_binding_rejects_missing_credential_reference() -> None:
             headers=_auth_headers(user_token),
             json={
                 "provider": "gcs",
+                "name": "workspace",
                 "bucket": "customer-bucket",
                 "base_prefix": "customers/acme",
                 "service_account_key_credential_name": "GCS_SA_JSON",

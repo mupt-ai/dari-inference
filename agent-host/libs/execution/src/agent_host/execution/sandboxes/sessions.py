@@ -55,7 +55,8 @@ from .local_backend import LocalSessionSandboxBackend
 from .runtime import RuntimeSandbox
 
 _SESSION_BUNDLE_ARCHIVE = PurePosixPath(".dari") / "source-bundle.tar.gz"
-_CUSTOMER_WORKSPACE_PATH = PurePosixPath("customer")
+_WORKSPACE_STORAGE_MOUNT_PATH = "/workspace"
+_DEFAULT_STORAGE_MOUNT_PATH = _WORKSPACE_STORAGE_MOUNT_PATH
 _GCSFUSE_CREDENTIALS_ROOT = PurePosixPath("/tmp/dari-gcsfuse")
 
 
@@ -184,6 +185,7 @@ class SessionSandboxManager:
                 organization_id=context.organization_id,
                 session_id=session_id,
                 storage_binding=context.storage_binding,
+                mount_path=_manifest_storage_mount_path(context.version.manifest_json),
             )
         except Exception:
             with suppress(Exception):
@@ -218,6 +220,7 @@ class SessionSandboxManager:
     ) -> SessionSandboxAcquireResult:
         """Provision a fresh provider sandbox, mount its storage binding, and
         persist the new handle. Closes the sandbox if mounting fails."""
+        storage_mount_path = _manifest_storage_mount_path(context.version.manifest_json)
         sandbox = await self._provision_new_sandbox(
             session_id=session_id,
             message_id=message_id,
@@ -227,14 +230,19 @@ class SessionSandboxManager:
             credentials=context.credentials,
             prepared_runtime=context.prepared_runtime,
             runtime_environment=runtime_environment,
+            organization_id=context.organization_id,
+            storage_binding=context.storage_binding,
+            storage_mount_path=storage_mount_path,
         )
         try:
-            await self._mount_storage_binding(
-                sandbox=sandbox,
-                organization_id=context.organization_id,
-                session_id=session_id,
-                storage_binding=context.storage_binding,
-            )
+            if storage_mount_path != _WORKSPACE_STORAGE_MOUNT_PATH:
+                await self._mount_storage_binding(
+                    sandbox=sandbox,
+                    organization_id=context.organization_id,
+                    session_id=session_id,
+                    storage_binding=context.storage_binding,
+                    mount_path=storage_mount_path,
+                )
         except Exception:
             await sandbox.close()
             raise
@@ -320,6 +328,9 @@ class SessionSandboxManager:
         credentials: ResolvedSandboxCredentials,
         prepared_runtime: PreparedRuntimeDescriptor | None,
         runtime_environment: dict[str, str],
+        organization_id: str = "",
+        storage_binding: StorageBinding | None = None,
+        storage_mount_path: str = _DEFAULT_STORAGE_MOUNT_PATH,
     ) -> RuntimeSandbox:
         backend = self._backend_registry.get_backend(credentials.provider)
         sandbox = await backend.provision_sandbox(
@@ -335,6 +346,14 @@ class SessionSandboxManager:
             )
         )
         try:
+            if storage_mount_path == _WORKSPACE_STORAGE_MOUNT_PATH:
+                await self._mount_storage_binding(
+                    sandbox=sandbox,
+                    organization_id=organization_id,
+                    session_id=session_id,
+                    storage_binding=storage_binding,
+                    mount_path=storage_mount_path,
+                )
             # Local sandboxes never start from a provider-prepared image, so they
             # still need the pinned source bundle materialized even when publish
             # stored manifest prepared-runtime metadata. This legacy path targets
@@ -516,6 +535,7 @@ class SessionSandboxManager:
         organization_id: str,
         session_id: str,
         storage_binding: StorageBinding | None,
+        mount_path: str,
     ) -> None:
         if storage_binding is None:
             return
@@ -541,7 +561,10 @@ class SessionSandboxManager:
 
         key_directory = str(_GCSFUSE_CREDENTIALS_ROOT / storage_binding.id)
         key_path = str(_GCSFUSE_CREDENTIALS_ROOT / storage_binding.id / "key.json")
-        mount_target = _sandbox_path(sandbox.workspace_root, _CUSTOMER_WORKSPACE_PATH)
+        mount_target = _storage_mount_target(
+            workspace_root=sandbox.workspace_root,
+            mount_path=mount_path,
+        )
         only_dir = build_storage_binding_session_prefix(
             base_prefix=storage_binding.base_prefix,
             session_id=session_id,
@@ -1008,6 +1031,19 @@ async def _load_source_snapshot(
     if source_snapshot_id is None:
         return None
     return await session.get(SourceSnapshot, source_snapshot_id)
+
+
+def _manifest_storage_mount_path(manifest_json: object) -> str:
+    manifest = AgentManifest.from_stored_object(manifest_json)
+    if manifest.sandbox is None or manifest.sandbox.storage_mount_path is None:
+        return _DEFAULT_STORAGE_MOUNT_PATH
+    return manifest.sandbox.storage_mount_path
+
+
+def _storage_mount_target(*, workspace_root: str, mount_path: str) -> str:
+    if mount_path == _WORKSPACE_STORAGE_MOUNT_PATH:
+        return workspace_root
+    raise RuntimeError("Manifest sandbox.storage_mount_path must be '/workspace'.")
 
 
 async def _load_storage_binding(

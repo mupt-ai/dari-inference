@@ -21,7 +21,7 @@ from e2b.api.client.api.templates import (
 from e2b.api.client.models.template_alias_response import TemplateAliasResponse
 from e2b.connection_config import ConnectionConfig
 
-from agent_host.domain import ExecutionBackendProvider
+from agent_host.domain import ExecutionBackendProvider, StorageBindingProvider
 
 from ...runtime.prepared import (
     PreparedRuntimeBuildFailure,
@@ -102,6 +102,7 @@ class E2BPreparedRuntimeBuilder:
                 setup_script=request.setup_script,
                 cpu_count=request.cpu_count,
                 memory_mb=request.memory_mb,
+                storage_fuse_provider=request.storage_fuse_provider,
             )
         except Exception as exc:
             raise self._normalize_build_exception(exc) from exc
@@ -152,9 +153,14 @@ class E2BPreparedRuntimeBuilder:
         setup_script: str | None,
         cpu_count: int | None,
         memory_mb: int | None,
+        storage_fuse_provider: StorageBindingProvider | None,
     ) -> Any:
         needs_managed_base_template = bool(
-            sandbox_runtimes or apt_packages or setup_script or dockerfile_path is None
+            sandbox_runtimes
+            or apt_packages
+            or setup_script
+            or storage_fuse_provider is not None
+            or dockerfile_path is None
         )
         if self._build_template_from_archive_fn is not None and (
             _MANAGED_TYPESCRIPT_RUNTIME not in managed_tool_runtimes
@@ -188,6 +194,7 @@ class E2BPreparedRuntimeBuilder:
                     sandbox_runtimes=sandbox_runtimes,
                     apt_packages=apt_packages,
                     setup_script=setup_script,
+                    storage_fuse_provider=storage_fuse_provider,
                 )
                 template = AsyncTemplate(file_context_path=bundle_root).from_dockerfile(
                     str(dockerfile)
@@ -204,12 +211,14 @@ class E2BPreparedRuntimeBuilder:
             if (
                 _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes
                 or install_pi_runtime
+                or storage_fuse_provider is not None
             ):
                 effective_dockerfile_path = _write_augmented_dockerfile(
                     bundle_root=bundle_root,
                     dockerfile_path=dockerfile_path,
                     managed_tool_runtimes=managed_tool_runtimes,
                     install_pi_runtime=install_pi_runtime,
+                    storage_fuse_provider=storage_fuse_provider,
                 )
                 if self._build_template_from_archive_fn is not None:
                     rebuilt_archive = build_source_snapshot_archive(
@@ -325,6 +334,7 @@ def _managed_base_plan(
     sandbox_runtimes: dict[str, str],
     apt_packages: tuple[str, ...],
     setup_script: str | None,
+    storage_fuse_provider: StorageBindingProvider | None = None,
 ) -> _ManagedBasePlan:
     node_version = sandbox_runtimes.get("node")
     python_version = sandbox_runtimes.get("python")
@@ -354,6 +364,8 @@ def _managed_base_plan(
         run_commands.append(_managed_typescript_install_command())
     if install_pi_runtime:
         run_commands.append(_managed_pi_install_command())
+    if storage_fuse_provider is not None:
+        run_commands.append(_install_storage_fuse_command(storage_fuse_provider))
     if setup_script is not None:
         run_commands.append(_setup_script_command(setup_script))
     return _ManagedBasePlan(
@@ -376,6 +388,7 @@ def _write_managed_base_dockerfile(
     sandbox_runtimes: dict[str, str],
     apt_packages: tuple[str, ...],
     setup_script: str | None,
+    storage_fuse_provider: StorageBindingProvider | None = None,
 ) -> Path:
     plan = _managed_base_plan(
         managed_tool_runtimes=managed_tool_runtimes,
@@ -383,6 +396,7 @@ def _write_managed_base_dockerfile(
         sandbox_runtimes=sandbox_runtimes,
         apt_packages=apt_packages,
         setup_script=setup_script,
+        storage_fuse_provider=storage_fuse_provider,
     )
     dockerfile = bundle_root / _AUGMENTED_DOCKERFILE_NAME
     lines = [
@@ -415,6 +429,7 @@ def _build_base_image_template(
     sandbox_runtimes: dict[str, str],
     apt_packages: tuple[str, ...],
     setup_script: str | None,
+    storage_fuse_provider: StorageBindingProvider | None = None,
 ) -> Any:
     plan = _managed_base_plan(
         managed_tool_runtimes=managed_tool_runtimes,
@@ -422,6 +437,7 @@ def _build_base_image_template(
         sandbox_runtimes=sandbox_runtimes,
         apt_packages=apt_packages,
         setup_script=setup_script,
+        storage_fuse_provider=storage_fuse_provider,
     )
     template = (
         AsyncTemplate(file_context_path=bundle_root)
@@ -469,6 +485,26 @@ def _install_python_command(version: str) -> str:
     )
 
 
+def _install_storage_fuse_command(provider: StorageBindingProvider) -> str:
+    if provider is not StorageBindingProvider.GCS:
+        raise PreparedRuntimeBuildFailure(
+            f"Storage binding provider {provider.value!r} is not supported for E2B FUSE mounts yet."
+        )
+    return (
+        "set -eu; "
+        "apt-get update; "
+        "apt-get install -y --no-install-recommends ca-certificates curl gnupg fuse; "
+        "curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg "
+        "| gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg; "
+        "echo 'deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt gcsfuse-bookworm main' "
+        "> /etc/apt/sources.list.d/gcsfuse.list; "
+        "apt-get update; "
+        "apt-get install -y --no-install-recommends gcsfuse; "
+        "grep -qxF user_allow_other /etc/fuse.conf || echo user_allow_other >> /etc/fuse.conf; "
+        "rm -rf /var/lib/apt/lists/*"
+    )
+
+
 def _setup_script_command(script: str) -> str:
     script_path = shlex.quote(_DEFAULT_BUNDLE_DEST + "/" + script)
     return f"set -eu; chmod +x {script_path}; {script_path}"
@@ -509,6 +545,7 @@ def _write_augmented_dockerfile(
     dockerfile_path: str,
     managed_tool_runtimes: tuple[str, ...],
     install_pi_runtime: bool,
+    storage_fuse_provider: StorageBindingProvider | None = None,
 ) -> str:
     dockerfile = bundle_root / dockerfile_path
     original = dockerfile.read_text(encoding="utf-8")
@@ -518,12 +555,19 @@ def _write_augmented_dockerfile(
         managed_blocks.append(_build_managed_typescript_runtime_block())
     if install_pi_runtime:
         managed_blocks.append(_build_managed_pi_runtime_block())
+    if storage_fuse_provider is not None:
+        managed_blocks.append(
+            "RUN "
+            + _install_storage_fuse_command(storage_fuse_provider).replace(
+                "; ", "; \\\n    "
+            )
+        )
     managed_block = "\n".join(managed_blocks)
     augmented.write_text(
         (
             original
             + ("\n" if not original.endswith("\n") else "")
-            + "\n# Agent Host managed TypeScript runtime support\n"
+            + "\n# Agent Host managed runtime support\n"
             + managed_block
         ),
         encoding="utf-8",

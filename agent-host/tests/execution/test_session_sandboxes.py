@@ -53,7 +53,11 @@ from agent_host.execution.sandboxes import (
     PreparedRuntimeDescriptor,
     SessionSandboxProvisionRequest,
 )
-from agent_host.execution.sandboxes.sessions import _build_gcsfuse_mount_script
+from agent_host.execution.sandboxes.sessions import (
+    _build_gcsfuse_mount_script,
+    _manifest_storage_mount_path,
+    _storage_mount_target,
+)
 
 
 class FakeOrganizationCredentialResolver:
@@ -691,18 +695,54 @@ async def test_session_sandbox_manager_terminate_marks_closed(
         assert record.provider_handle_json is None
 
 
+def test_manifest_storage_mount_path_defaults_to_workspace_root() -> None:
+    assert (
+        _manifest_storage_mount_path(
+            _build_stored_manifest_json(sandbox={"provider": "e2b"})
+        )
+        == "/workspace"
+    )
+
+
+def test_manifest_storage_mount_path_accepts_workspace_root() -> None:
+    assert (
+        _manifest_storage_mount_path(
+            _build_stored_manifest_json(
+                sandbox={"provider": "e2b", "storage_mount_path": "/workspace"}
+            )
+        )
+        == "/workspace"
+    )
+    assert (
+        _storage_mount_target(workspace_root="/workspace", mount_path="/workspace")
+        == "/workspace"
+    )
+
+
 def test_build_gcsfuse_mount_script_quotes_arguments() -> None:
     script = _build_gcsfuse_mount_script(
         bucket="my bucket",
         only_dir="sessions/sess_123",
         key_directory="/tmp/dari-gcsfuse/sb_1",
         key_path="/tmp/dari-gcsfuse/sb_1/key.json",
-        mount_target="/workspace/customer",
+        mount_target="/workspace",
     )
     assert "gcsfuse" in script
     assert "'my bucket'" in script
     assert "/tmp/dari-gcsfuse/sb_1/key.json" in script
-    assert "/workspace/customer" in script
+    assert "/workspace" in script
+
+
+def test_build_gcsfuse_mount_script_allows_workspace_root_target() -> None:
+    script = _build_gcsfuse_mount_script(
+        bucket="my-bucket",
+        only_dir="sessions/sess_123",
+        key_directory="/tmp/dari-gcsfuse/sb_1",
+        key_path="/tmp/dari-gcsfuse/sb_1/key.json",
+        mount_target="/workspace",
+    )
+    assert "gcsfuse" in script
+    assert "MOUNT_TARGET=/workspace" in script
 
 
 async def _write_storage_binding_credential(
@@ -779,6 +819,7 @@ async def test_storage_binding_loader_returns_record(
             id="sb_1",
             organization_id="org_123",
             provider=StorageBindingProvider.GCS,
+            name="workspace",
             bucket="my-bucket",
             base_prefix="root",
             service_account_key_credential_name="GCS_SA_KEY",

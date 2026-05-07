@@ -3,12 +3,27 @@
 from __future__ import annotations
 
 from enum import StrEnum
+import re
+
+_STORAGE_BINDING_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_-]*$")
 
 
 class StorageBindingProvider(StrEnum):
     """Supported customer storage binding providers."""
 
     GCS = "gcs"
+
+
+def normalize_storage_binding_name(value: str, *, label: str = "name") -> str:
+    """Normalize a user-facing storage binding name."""
+    if not isinstance(value, str):
+        raise ValueError(f"{label} must be a non-empty string.")
+    normalized = value.strip().lower()
+    if not normalized:
+        raise ValueError(f"{label} must be non-empty.")
+    if not _STORAGE_BINDING_NAME_PATTERN.fullmatch(normalized):
+        raise ValueError(f"{label} must match ^[a-z][a-z0-9_-]*$ after lower-casing.")
+    return normalized
 
 
 def normalize_storage_base_prefix(
