@@ -79,12 +79,12 @@ function CommandSnippet({
   helper: string;
   value: string;
 }) {
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(value);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    const copied = await copyText(value);
+    setCopyState(copied ? "copied" : "failed");
+    setTimeout(() => setCopyState("idle"), 2000);
   };
 
   return (
@@ -103,8 +103,12 @@ function CommandSnippet({
           onClick={handleCopy}
           className="h-7 shrink-0 gap-1.5 px-2"
         >
-          {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-          {copied ? "Copied" : "Copy"}
+          {copyState === "copied" ? (
+            <Check className="h-3.5 w-3.5" />
+          ) : (
+            <Copy className="h-3.5 w-3.5" />
+          )}
+          {copyState === "copied" ? "Copied" : copyState === "failed" ? "Select text" : "Copy"}
         </Button>
       </div>
       <pre className="min-h-24 overflow-x-auto whitespace-pre-wrap break-words p-3 font-mono text-xs leading-5 text-foreground">
@@ -112,6 +116,38 @@ function CommandSnippet({
       </pre>
     </div>
   );
+}
+
+async function copyText(value: string): Promise<boolean> {
+  try {
+    if (window.isSecureContext && navigator.clipboard) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch {
+    // Fall back for browsers that expose clipboard but reject this origin.
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = value;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.left = "0";
+  textarea.style.top = "0";
+  textarea.style.opacity = "0";
+  textarea.style.pointerEvents = "none";
+
+  document.body.appendChild(textarea);
+  textarea.focus();
+  textarea.select();
+
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    document.body.removeChild(textarea);
+  }
 }
 
 function getDisplayApiUrl(): string {
