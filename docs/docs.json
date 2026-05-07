@@ -57,7 +57,7 @@
             ]
           },
           {
-            "group": "Storage",
+            "group": "FUSE",
             "pages": [
               "connect-storage"
             ]
