@@ -8,6 +8,7 @@ import {
   Wrench,
 } from "lucide-react";
 
+import { SessionQuickStart } from "@/components/SessionQuickStart";
 import { apiFetch, currentAccessToken } from "@/lib/api";
 import { API_URL } from "@/lib/env";
 import type { AppContext } from "@/routes/AppLayout";
@@ -215,9 +216,11 @@ function SessionView({ data }: { data: SessionDetailResponse }) {
       {data.system_prompt && <SystemPromptCard prompt={data.system_prompt} />}
 
       {items.length === 0 ? (
-        <div className="border border-border bg-card p-6 text-sm text-muted-foreground">
-          No messages in this session yet.
-        </div>
+        <SessionQuickStart
+          mode="message"
+          agentId={data.session.agent_id}
+          sessionId={data.session.id}
+        />
       ) : (
         <div className="space-y-3">
           {items.map((item) => (
