@@ -35,6 +35,11 @@ from .agents_api import (
     PublishAgentVersionPayload,
     PublishAgentVersionResponseBody,
 )
+from .billing_api import (
+    CreateCreditCheckoutSessionPayload,
+    CreateCreditCheckoutSessionResponseBody,
+    CreditPurchaseConfigResponseBody,
+)
 from .cost_events_api import (
     CostLlmTotalsBody,
     CostSandboxTotalsBody,
@@ -222,6 +227,8 @@ __all__ = [
     "CreateAgentRequest",
     "CreateAgentResponse",
     "CreateAgentResponseBody",
+    "CreateCreditCheckoutSessionPayload",
+    "CreateCreditCheckoutSessionResponseBody",
     "CreateOrganizationApiKeyPayload",
     "CreateOrganizationApiKeyRequest",
     "CreateOrganizationPayload",
@@ -240,6 +247,7 @@ __all__ = [
     "CreateSessionPayload",
     "CreateStorageBindingPayload",
     "CreateStorageBindingRequest",
+    "CreditPurchaseConfigResponseBody",
     "EnsureManagedCliApiKeyPayload",
     "EnsureManagedCliApiKeyRequest",
     "FileMessagePart",

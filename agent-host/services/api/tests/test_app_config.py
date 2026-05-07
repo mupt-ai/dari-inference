@@ -155,6 +155,19 @@ def test_settings_allow_empty_supabase_env_values(monkeypatch) -> None:
     assert settings.supabase_publishable_key is None
 
 
+def test_settings_allow_empty_stripe_env_values(monkeypatch) -> None:
+    _set_minimal_runtime_env(monkeypatch)
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", " ")
+    monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
+    monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
+
+    settings = Settings()
+
+    assert settings.stripe_secret_key is None
+    assert settings.stripe_webhook_secret is None
+
+
 def test_build_settings_is_hermetic_against_ambient_environment(monkeypatch) -> None:
     monkeypatch.setenv("HOST", "127.0.0.1")
     monkeypatch.setenv("PORT", "9090")

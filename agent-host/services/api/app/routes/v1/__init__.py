@@ -11,6 +11,7 @@ from app.routes.v1.agents import (
     router as agents_router,
     user_router as agents_user_router,
 )
+from app.routes.v1.billing import router as billing_router
 from app.routes.v1.costs import router as costs_router
 from app.routes.v1.credentials import router as credentials_router
 from app.routes.v1.files import router as files_router
@@ -23,6 +24,7 @@ from app.routes.v1.storage_bindings import router as storage_bindings_router
 router = APIRouter(prefix=PUBLIC_API_PREFIX)
 router.include_router(auth_router)
 router.include_router(organizations_router)
+router.include_router(billing_router)
 router.include_router(credentials_router)
 router.include_router(storage_bindings_router)
 router.include_router(agents_router)

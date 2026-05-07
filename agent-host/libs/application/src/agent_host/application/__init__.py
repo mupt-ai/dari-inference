@@ -33,6 +33,12 @@ from .errors import (
     SourceSnapshotNotReadyError,
 )
 from .admin import AdminService
+from .billing import (
+    BillingService,
+    CreatedCheckoutSession,
+    StripeCheckoutClient,
+    StripeSdkCheckoutClient,
+)
 from .cost_events import (
     CostEventService,
     CostScopeKind,
@@ -81,9 +87,11 @@ __all__ = [
     "AgentSummary",
     "AgentWebhookConfig",
     "AgentWebhookService",
+    "BillingService",
     "CostEventService",
     "CostScopeKind",
     "CostSummary",
+    "CreatedCheckoutSession",
     "ExpectedUserError",
     "FileAccessError",
     "FileService",
@@ -120,6 +128,8 @@ __all__ = [
     "StorageBindingNotFoundError",
     "StorageBindingService",
     "StorageBindingValidationError",
+    "StripeCheckoutClient",
+    "StripeSdkCheckoutClient",
     "UrlLibWebhookHttpDispatcher",
     "WebhookHttpDispatcher",
     "SESSION_WORKFLOW_EXTERNAL_TOOL_RESULT_SIGNAL",

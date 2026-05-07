@@ -214,6 +214,18 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="DARI_MANAGED_E2B_API_KEY",
     )
+    web_app_url: str | None = Field(
+        default=None,
+        validation_alias="DARI_WEB_APP_URL",
+    )
+    stripe_secret_key: str | None = Field(
+        default=None,
+        validation_alias="STRIPE_SECRET_KEY",
+    )
+    stripe_webhook_secret: str | None = Field(
+        default=None,
+        validation_alias="STRIPE_WEBHOOK_SECRET",
+    )
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod
@@ -266,10 +278,10 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         return normalized
 
-    @field_validator("supabase_url", mode="before")
+    @field_validator("supabase_url", "web_app_url", mode="before")
     @classmethod
-    def normalize_supabase_url(cls, value: object) -> object:
-        """Normalize a configured Supabase project URL."""
+    def normalize_origin_url(cls, value: object) -> object:
+        """Normalize a configured absolute URL origin."""
         if value in (None, ""):
             return None
         if not isinstance(value, str):
@@ -284,7 +296,7 @@ class Settings(BaseSettings):
             or parsed.query
             or parsed.fragment
         ):
-            msg = "SUPABASE_URL must be an absolute http(s) origin"
+            msg = "Configured URL origins must be absolute http(s) origins"
             raise ValueError(msg)
         return normalized
 
@@ -292,6 +304,17 @@ class Settings(BaseSettings):
     @classmethod
     def normalize_supabase_publishable_key(cls, value: object) -> object:
         """Treat empty publishable-key values as unconfigured."""
+        if value in (None, ""):
+            return None
+        if not isinstance(value, str):
+            return value
+        normalized = value.strip()
+        return normalized or None
+
+    @field_validator("stripe_secret_key", "stripe_webhook_secret", mode="before")
+    @classmethod
+    def normalize_optional_stripe_secret(cls, value: object) -> object:
+        """Treat empty Stripe secret values as unconfigured."""
         if value in (None, ""):
             return None
         if not isinstance(value, str):

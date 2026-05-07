@@ -399,6 +399,7 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "ix_organization_credit_grants_created_by_user_id",
         "ix_organization_credit_grants_organization_id",
         "ix_organization_credit_grants_organization_id_expires_at",
+        "uq_organization_credit_grants_stripe_checkout_session",
     } <= {index.name for index in credit_grant_table.indexes}
     assert {
         constraint.name

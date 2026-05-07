@@ -73,6 +73,8 @@ locals {
   e2b_runtime_uses_api_key        = var.e2b_api_key != null && var.e2b_api_key != ""
   openrouter_runtime_uses_api_key = var.openrouter_api_key != null && var.openrouter_api_key != ""
   posthog_runtime_uses_api_key    = var.posthog_api_key != null && var.posthog_api_key != ""
+  stripe_runtime_configured       = var.stripe_secret_key != null && var.stripe_secret_key != ""
+  stripe_webhook_configured       = var.stripe_webhook_secret != null && var.stripe_webhook_secret != ""
   sentry_api_dsn_configured       = var.sentry_dsn_api != null
   sentry_worker_dsn_configured    = var.sentry_dsn_worker != null
 
@@ -453,6 +455,20 @@ resource "google_secret_manager_secret_version" "posthog_api_key" {
   secret_data = var.posthog_api_key
 }
 
+resource "google_secret_manager_secret_version" "stripe_secret_key" {
+  count = local.stripe_runtime_configured ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["STRIPE_SECRET_KEY"].id
+  secret_data = var.stripe_secret_key
+}
+
+resource "google_secret_manager_secret_version" "stripe_webhook_secret" {
+  count = local.stripe_webhook_configured ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["STRIPE_WEBHOOK_SECRET"].id
+  secret_data = var.stripe_webhook_secret
+}
+
 resource "google_service_account_key" "image_puller" {
   service_account_id = google_service_account.image_puller.name
 }
@@ -724,6 +740,45 @@ resource "google_cloud_run_v2_service" "api" {
           value = env.value
         }
       }
+
+      dynamic "env" {
+        for_each = local.web_origin == null ? [] : [local.web_origin]
+
+        content {
+          name  = "DARI_WEB_APP_URL"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.stripe_runtime_configured ? [google_secret_manager_secret_version.stripe_secret_key[0]] : []
+
+        content {
+          name = "STRIPE_SECRET_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["STRIPE_SECRET_KEY"].secret_id
+              version = env.value.version
+            }
+          }
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.stripe_webhook_configured ? [google_secret_manager_secret_version.stripe_webhook_secret[0]] : []
+
+        content {
+          name = "STRIPE_WEBHOOK_SECRET"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["STRIPE_WEBHOOK_SECRET"].secret_id
+              version = env.value.version
+            }
+          }
+        }
+      }
     }
   }
 
@@ -742,6 +797,8 @@ resource "google_cloud_run_v2_service" "api" {
     google_secret_manager_secret_version.e2b_api_key,
     google_secret_manager_secret_version.openrouter_api_key,
     google_secret_manager_secret_version.posthog_api_key,
+    google_secret_manager_secret_version.stripe_secret_key,
+    google_secret_manager_secret_version.stripe_webhook_secret,
     google_secret_manager_secret_version.prepared_runtime_registry_service_account_json,
     google_secret_manager_secret_version.temporal_api_key,
     google_secret_manager_secret_version.sentry_dsn_api,
