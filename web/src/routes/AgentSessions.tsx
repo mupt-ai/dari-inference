@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useOutletContext, useParams } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 
+import { SessionQuickStart } from "@/components/SessionQuickStart";
 import { apiFetch } from "@/lib/api";
 import { AgentLayout } from "@/routes/AgentLayout";
 import type { AppContext } from "@/routes/AppLayout";
@@ -61,10 +62,8 @@ export default function AgentSessions() {
 
       {data === null && !error ? (
         <div className="text-sm text-muted-foreground">loading…</div>
-      ) : data && data.sessions.length === 0 ? (
-        <div className="border border-border bg-card p-6 text-sm text-muted-foreground">
-          No sessions yet.
-        </div>
+      ) : data && data.sessions.length === 0 && agentId ? (
+        <SessionQuickStart mode="create" agentId={agentId} />
       ) : (
         <div className="divide-y divide-border border border-border bg-card">
           {data?.sessions.map((session) => (
