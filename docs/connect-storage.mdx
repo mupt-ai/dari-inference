@@ -4,9 +4,9 @@ description: "Mount a customer-approved GCS prefix into sessions via a storage b
 icon: "database"
 ---
 
-Dari mounts `<base_prefix>/sessions/<session_id>/` into `/workspace/customer` for sessions that reference a storage binding. Repo code, package installs, and caches stay on local sandbox disk; the mount is just for customer data.
+Dari mounts `<base_prefix>/sessions/<session_id>/` as the session's `/workspace` for agents that reference a storage binding.
 
-Only GCS on E2B is supported today. S3 is not yet available.
+Only GCS-backed `/workspace` mounts on E2B are supported today. S3 and partial workspace mounts are not yet available.
 
 ## Setup (GCS)
 
@@ -37,45 +37,25 @@ gcloud iam service-accounts keys create gcs-workspace-key.json \
   --iam-account=GCS_SERVICE_ACCOUNT_EMAIL
 ```
 
-### 3. Store it as an org credential
+### 3. Connect the bucket to Dari
 
 ```bash
-curl -X PUT https://api.dari.dev/v1/organizations/org_123/credentials/GCS_SA_JSON \
-  -H "Authorization: Bearer $DARI_USER_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d @- <<'JSON'
-{
-  "value": "{...full service account key JSON...}"
-}
-JSON
+dari storage connect gcs workspace \
+  --bucket customer-bucket \
+  --base-prefix dari/acme-prod \
+  --service-account-key ./gcs-workspace-key.json
 ```
 
-### 4. Create a storage binding
+This stores the service account key as an org credential and creates a named storage binding called `workspace`.
 
-```bash
-curl -X POST https://api.dari.dev/v1/organizations/org_123/storage-bindings \
-  -H "Authorization: Bearer $DARI_USER_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "provider": "gcs",
-    "bucket": "customer-bucket",
-    "base_prefix": "dari/acme-prod",
-    "service_account_key_credential_name": "GCS_SA_JSON"
-  }'
+### 4. Reference the binding from your manifest
+
+```yaml
+sandbox:
+  storage_binding: workspace
 ```
 
-The response includes a `storage_binding_id` like `stb_123`.
-
-### 5. Create sessions with the binding
-
-```bash
-curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
-  -H "Authorization: Bearer $DARI_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"storage_binding_id": "stb_123"}'
-```
-
-Dari derives `<base_prefix>/sessions/<session_id>/` and mounts it at `/workspace/customer` via `gcsfuse`.
+Dari derives `<base_prefix>/sessions/<session_id>/` and mounts it via `gcsfuse` as the whole agent workspace at `/workspace`.
 
 ## Notes
 

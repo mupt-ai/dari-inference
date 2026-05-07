@@ -227,16 +227,16 @@ async def test_bootstrap_user_handles_parallel_calls_for_same_supabase_user() ->
                 .where(User.supabase_user_id == supabase_user_id)
                 .scalar_subquery()
             )
+            org_ids_subq = (
+                select(Organization.id)
+                .where(Organization.personal_owner_user_id.in_(user_ids_subq))
+                .scalar_subquery()
+            )
             async with session_factory() as session:
                 await session.execute(
                     delete(OrganizationMembership).where(
                         OrganizationMembership.user_id.in_(user_ids_subq)
                     )
-                )
-                org_ids_subq = (
-                    select(Organization.id)
-                    .where(Organization.personal_owner_user_id.in_(user_ids_subq))
-                    .scalar_subquery()
                 )
                 await session.execute(
                     delete(OrganizationCreditGrant).where(

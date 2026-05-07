@@ -108,8 +108,8 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
   -H "Content-Type: application/json"
 ```
 
-If you want a bucket-backed workspace mounted into `/workspace/customer`, create
-the session with a `storage_binding_id`.
+If you want a bucket-backed `/workspace`, create the session with a
+`storage_binding_id`.
 
 Upload a file:
 

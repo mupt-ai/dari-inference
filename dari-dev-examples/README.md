@@ -37,6 +37,7 @@ dari credentials list
 ## Examples
 
 - [`hello-pi/`](hello-pi) — minimal Pi-harness bundle with one custom tool
+- [`gcs-workspace-pi/`](gcs-workspace-pi) — minimal Pi-harness bundle that mounts a named GCS binding as `/workspace`
 
 ## Running an example
 

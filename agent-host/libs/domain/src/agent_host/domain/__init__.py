@@ -10,6 +10,7 @@ from .storage_bindings import (
     StorageBindingProvider,
     build_storage_binding_session_prefix,
     normalize_storage_base_prefix,
+    normalize_storage_binding_name,
 )
 from .source_snapshots import (
     ArchiveFormat,
@@ -27,6 +28,7 @@ __all__ = [
     "build_storage_binding_session_prefix",
     "normalize_uploaded_filename",
     "normalize_storage_base_prefix",
+    "normalize_storage_binding_name",
     "MessageStatus",
     "OrganizationApiKeyKind",
     "OrganizationRole",

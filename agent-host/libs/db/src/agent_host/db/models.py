@@ -525,6 +525,12 @@ class StorageBinding(Base):
             "service_account_key_credential_name <> ''",
             name="ck_storage_bindings_sa_key_credential_non_empty",
         ),
+        CheckConstraint("name <> ''", name="ck_storage_bindings_name_non_empty"),
+        UniqueConstraint(
+            "organization_id",
+            "name",
+            name="uq_storage_bindings_organization_id_name",
+        ),
         Index(
             "ix_storage_bindings_organization_id_updated_at",
             "organization_id",
@@ -551,6 +557,7 @@ class StorageBinding(Base):
         ),
         nullable=False,
     )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
     bucket: Mapped[str] = mapped_column(Text, nullable=False)
     base_prefix: Mapped[str] = mapped_column(Text, nullable=False)
     service_account_key_credential_name: Mapped[str] = mapped_column(

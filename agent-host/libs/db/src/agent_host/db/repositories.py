@@ -306,6 +306,27 @@ async def lookup_source_snapshot_for_principal(
     return AccessLookup(exists=True, record=snapshot)
 
 
+async def lookup_storage_binding_by_name_for_principal(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    name: str,
+    principal_id: str,
+) -> AccessLookup[StorageBinding]:
+    """Load a storage binding by name and report access."""
+    record = await session.scalar(
+        select(StorageBinding).where(
+            StorageBinding.organization_id == organization_id,
+            StorageBinding.name == name,
+        )
+    )
+    if record is None:
+        return AccessLookup(exists=False, record=None)
+    if record.organization_id != principal_id:
+        return AccessLookup(exists=True, record=None)
+    return AccessLookup(exists=True, record=record)
+
+
 async def lookup_storage_binding_for_principal(
     session: AsyncSession,
     *,

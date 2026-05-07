@@ -80,6 +80,7 @@ sandbox:
 | `env` | no | Non-secret environment variables. Keys must match `^[A-Z_][A-Z0-9_]*$`; values are strings. Never put secret values here. |
 | `secrets` | no | Names of stored credentials to inject into the sandbox environment at runtime. Each name must match `^[A-Z_][A-Z0-9_]*$` and resolve to a stored org credential. Session creation can override these values for one session. LLM provider keys are never injected into the sandbox. |
 | `resources` | no | Per-sandbox resource limits. See below. |
+| `storage_binding` | no | Name of an org storage binding to mount as `/workspace` for sessions by default, for example `workspace` from `dari storage connect gcs workspace ...`. |
 
 ### `sandbox.runtimes`
 

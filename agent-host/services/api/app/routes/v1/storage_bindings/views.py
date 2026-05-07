@@ -77,6 +77,7 @@ async def create_storage_binding(
             organization_id,
             CreateStorageBindingRequest(
                 provider=payload.provider,
+                name=payload.name,
                 bucket=payload.bucket,
                 base_prefix=payload.base_prefix,
                 service_account_key_credential_name=(
@@ -155,6 +156,7 @@ async def delete_storage_binding(
 def _build_response(storage_binding) -> StorageBindingResponseBody:
     return StorageBindingResponseBody(
         id=storage_binding.id,
+        name=storage_binding.name,
         provider=storage_binding.provider,
         bucket=storage_binding.bucket,
         base_prefix=storage_binding.base_prefix,

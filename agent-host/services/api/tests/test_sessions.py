@@ -868,6 +868,7 @@ def test_create_session_accepts_storage_binding_id() -> None:
             headers=_auth_headers(user_token),
             json={
                 "provider": "gcs",
+                "name": "workspace",
                 "bucket": "customer-bucket",
                 "base_prefix": "customers/acme",
                 "service_account_key_credential_name": "GCS_SA_JSON",
@@ -912,6 +913,73 @@ def test_create_session_accepts_storage_binding_id() -> None:
     assert fetched.json()["storage_binding_id"] == binding.json()["id"]
 
 
+def test_create_session_uses_manifest_storage_binding_name_by_default() -> None:
+    archive_bytes = build_archive_bytes(
+        sandbox={
+            **_MANIFEST_SANDBOX,
+            "storage_binding": "workspace",
+        }
+    )
+
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.payload",
+            subject="sup_owner_123",
+            email="owner@example.test",
+            display_name="Owner",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        credential = client.put(
+            f"/v1/organizations/{organization_id}/credentials/GCS_SA_JSON",
+            headers=_auth_headers(user_token),
+            json={"value": _build_gcs_service_account_key_json()},
+        )
+        assert credential.status_code == 201
+        binding = client.post(
+            f"/v1/organizations/{organization_id}/storage-bindings",
+            headers=_auth_headers(user_token),
+            json={
+                "provider": "gcs",
+                "name": "workspace",
+                "bucket": "customer-bucket",
+                "base_prefix": "customers/acme",
+                "service_account_key_credential_name": "GCS_SA_JSON",
+            },
+        )
+        assert binding.status_code == 201
+        managed_key = client.post(
+            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
+            headers=_auth_headers(user_token),
+            json={"device_name": "test-machine"},
+        ).json()["api_key"]
+
+        ensure_test_manifest_sandbox_credential(client.app, api_key=managed_key)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+            api_key=managed_key,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers=_auth_headers(managed_key),
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+
+        session_created = client.post(
+            f"/v1/agents/{created.json()['id']}/sessions",
+            headers=_auth_headers(managed_key),
+        )
+
+    assert session_created.status_code == 201
+    assert session_created.json()["storage_binding_id"] == binding.json()["id"]
+
+
 def test_create_session_rejects_storage_binding_with_invalidated_credential() -> None:
     archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
@@ -936,6 +1004,7 @@ def test_create_session_rejects_storage_binding_with_invalidated_credential() ->
             headers=_auth_headers(user_token),
             json={
                 "provider": "gcs",
+                "name": "workspace",
                 "bucket": "customer-bucket",
                 "base_prefix": "customers/acme",
                 "service_account_key_credential_name": "GCS_SA_JSON",

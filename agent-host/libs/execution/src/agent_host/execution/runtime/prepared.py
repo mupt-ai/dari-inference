@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import re
 from typing import Any, Protocol
 
-from agent_host.domain import ExecutionBackendProvider
+from agent_host.domain import ExecutionBackendProvider, StorageBindingProvider
 
 _PREPARED_REF_SANITIZER = re.compile(r"[^a-z0-9-]+")
 _MANIFEST_SANDBOX_PREPARED_RUNTIME_KEY = "manifest_sandbox_prepared_runtime"
@@ -29,6 +29,7 @@ class PreparedRuntimeBuildRequest:
     setup_script: str | None = None
     cpu_count: int | None = None
     memory_mb: int | None = None
+    storage_fuse_provider: StorageBindingProvider | None = None
 
 
 @dataclass(frozen=True, slots=True)

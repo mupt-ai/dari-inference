@@ -1,0 +1,17 @@
+name: gcs-workspace-pi
+harness: pi
+
+instructions:
+  system: prompts/system.md
+
+sandbox:
+  provider: e2b
+  storage_binding: workspace
+
+llm:
+  model: openai/gpt-5.5
+
+built_in_tools:
+  - read
+  - bash
+  - write

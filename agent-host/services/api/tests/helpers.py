@@ -118,6 +118,8 @@ def build_archive_bytes(
             sandbox_block["provider_api_key_secret"] = sandbox[
                 "provider_api_key_secret"
             ]
+        if "storage_binding" in sandbox:
+            sandbox_block["storage_binding"] = sandbox["storage_binding"]
         if env:
             sandbox_block["env"] = dict(env)
         if secrets:

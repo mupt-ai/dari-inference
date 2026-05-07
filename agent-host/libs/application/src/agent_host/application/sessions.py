@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
+    AgentManifest,
     AgentResponseBody,
     AgentSessionDetailResponseBody,
     AgentSessionSummaryResponseBody,
@@ -32,6 +33,7 @@ from agent_host.db import (
     Version,
     lookup_agent_for_principal,
     lookup_session_for_principal,
+    lookup_storage_binding_by_name_for_principal,
     lookup_storage_binding_for_principal,
 )
 from agent_host.domain import (
@@ -39,6 +41,7 @@ from agent_host.domain import (
     SessionStatus,
     StorageBindingProvider,
     generate_prefixed_id,
+    normalize_storage_binding_name,
 )
 
 from ._utils import _normalize_utc
@@ -97,9 +100,10 @@ class SessionService:
         if agent.active_version_id is None:
             raise RuntimeError(f"Agent {agent.id!r} does not have an active version.")
 
-        storage_binding = await self._require_accessible_storage_binding(
+        storage_binding = await self._resolve_session_storage_binding(
             session,
-            storage_binding_id=storage_binding_id,
+            agent=agent,
+            explicit_storage_binding_id=storage_binding_id,
             principal_id=principal_id,
         )
 
@@ -331,6 +335,34 @@ class SessionService:
             f"Organization {principal_id!r} cannot access agent {agent_id!r}."
         )
 
+    async def _resolve_session_storage_binding(
+        self,
+        session: AsyncSession,
+        *,
+        agent: Agent,
+        explicit_storage_binding_id: str | None,
+        principal_id: str,
+    ) -> StorageBinding | None:
+        if explicit_storage_binding_id is not None:
+            return await self._require_accessible_storage_binding(
+                session,
+                storage_binding_id=explicit_storage_binding_id,
+                principal_id=principal_id,
+            )
+        version = await session.get(Version, agent.active_version_id)
+        if version is None:
+            raise RuntimeError(
+                f"Agent {agent.id!r} active version {agent.active_version_id!r} is missing."
+            )
+        manifest = AgentManifest.from_stored_object(version.manifest_json)
+        if manifest.sandbox is None or manifest.sandbox.storage_binding is None:
+            return None
+        return await self._require_accessible_storage_binding_by_name(
+            session,
+            storage_binding_name=manifest.sandbox.storage_binding,
+            principal_id=principal_id,
+        )
+
     async def _require_accessible_storage_binding(
         self,
         session: AsyncSession,
@@ -368,6 +400,47 @@ class SessionService:
             )
         raise StorageBindingAccessError(
             f"Organization {principal_id!r} cannot access storage binding {storage_binding_id!r}."
+        )
+
+    async def _require_accessible_storage_binding_by_name(
+        self,
+        session: AsyncSession,
+        *,
+        storage_binding_name: str,
+        principal_id: str,
+    ) -> StorageBinding:
+        normalized_name = normalize_storage_binding_name(
+            storage_binding_name,
+            label="sandbox.storage_binding",
+        )
+        lookup = await lookup_storage_binding_by_name_for_principal(
+            session,
+            organization_id=principal_id,
+            name=normalized_name,
+            principal_id=principal_id,
+        )
+        if lookup.record is not None:
+            binding = lookup.record
+            if binding.deleted_at is not None:
+                raise StorageBindingNotFoundError(
+                    f"Unknown storage binding named {normalized_name!r}."
+                )
+            if binding.provider != StorageBindingProvider.GCS:
+                raise StorageBindingValidationError(
+                    f"Storage binding provider {binding.provider.value!r} is not supported yet."
+                )
+            await validate_storage_binding_service_account_key_credential(
+                credential_resolver=self._credential_resolver,
+                organization_id=binding.organization_id,
+                credential_name=binding.service_account_key_credential_name,
+            )
+            return binding
+        if not lookup.exists:
+            raise StorageBindingNotFoundError(
+                f"Unknown storage binding named {normalized_name!r}."
+            )
+        raise StorageBindingAccessError(
+            f"Organization {principal_id!r} cannot access storage binding named {normalized_name!r}."
         )
 
     async def require_accessible_session(

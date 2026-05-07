@@ -57,6 +57,12 @@
             ]
           },
           {
+            "group": "FUSE",
+            "pages": [
+              "connect-storage"
+            ]
+          },
+          {
             "group": "Publishing",
             "pages": [
               "agents",

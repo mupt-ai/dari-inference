@@ -135,6 +135,7 @@ class StorageBindingService:
             id=generate_prefixed_id("stb"),
             organization_id=organization_id,
             provider=request.provider,
+            name=request.name,
             bucket=request.bucket,
             base_prefix=request.base_prefix,
             service_account_key_credential_name=(
@@ -237,6 +238,7 @@ class StorageBindingService:
     def _build_summary(record: StorageBinding) -> StorageBindingSummary:
         return StorageBindingSummary(
             id=record.id,
+            name=record.name,
             provider=record.provider,
             bucket=record.bucket,
             base_prefix=record.base_prefix,
