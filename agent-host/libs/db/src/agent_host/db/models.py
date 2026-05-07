@@ -974,6 +974,11 @@ class Session(Base):
         foreign_keys="SessionRuntimeState.session_id",
         uselist=False,
     )
+    runtime_secrets: Mapped[list["SessionSecret"]] = relationship(
+        back_populates="session",
+        foreign_keys="SessionSecret.session_id",
+        order_by="SessionSecret.name",
+    )
     session_sandbox: Mapped["SessionSandbox | None"] = relationship(
         back_populates="session",
         foreign_keys="SessionSandbox.session_id",
@@ -982,6 +987,44 @@ class Session(Base):
     last_message: Mapped["Message | None"] = relationship(
         foreign_keys=[last_message_id],
         post_update=True,
+    )
+
+
+class SessionSecret(Base):
+    """One encrypted runtime secret scoped to a session."""
+
+    __tablename__ = "session_secrets"
+    __table_args__ = (
+        UniqueConstraint(
+            "session_id",
+            "name",
+            name="uq_session_secrets_session_id_name",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    session_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "sessions.id",
+            name="fk_session_secrets_session_id_sessions",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    kms_key_name: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    session: Mapped[Session] = relationship(
+        back_populates="runtime_secrets",
+        foreign_keys=[session_id],
     )
 
 

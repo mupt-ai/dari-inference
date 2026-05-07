@@ -10,13 +10,15 @@ organization API key.
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from starlette.responses import StreamingResponse
 
 from agent_host.application import (
     AgentAccessError,
     AgentNotFoundError,
     AgentPublishingService,
     AgentWebhookService,
+    MessageService,
     OrganizationService,
     SessionAccessError,
     SessionNotFoundError,
@@ -36,14 +38,18 @@ from agent_host.contracts import (
     AgentWebhookConfigResponseBody,
     AgentsResponseBody,
 )
+from app.auth import VerifiedSupabaseUser
 from app.dependencies import (
     get_agent_publishing_service,
     get_agent_webhook_service,
     get_current_user_id,
     get_db_session,
+    get_db_session_factory,
+    get_message_service,
     get_organization_service,
     get_session_service,
     get_source_snapshot_service,
+    get_verified_user,
 )
 from app.routes.v1.agents.starter_agent import ensure_hello_pi_starter_agent
 from app.routes.v1.agents.views import (
@@ -52,6 +58,7 @@ from app.routes.v1.agents.views import (
     build_webhook_config_response,
     list_agents_for_principal,
 )
+from app.routes.v1.sessions.views import build_session_events_stream_response
 
 router = APIRouter(prefix="/organizations", tags=["agents"])
 
@@ -183,6 +190,59 @@ async def get_organization_agent_session_detail(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (AgentAccessError, SessionAccessError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.get("/{organization_id}/agents/{agent_id}/sessions/{session_id}/stream")
+async def stream_organization_agent_session_events(
+    organization_id: str,
+    agent_id: str,
+    session_id: str,
+    request: Request,
+    replay_once: bool = False,
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_db_session_factory),
+    verified_user: VerifiedSupabaseUser = Depends(get_verified_user),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    session_service: SessionService = Depends(get_session_service),
+    message_service: MessageService = Depends(get_message_service),
+) -> StreamingResponse:
+    """Stream persisted events for one dashboard session over SSE."""
+    async with session_factory() as session:
+        try:
+            user_id = await organization_service.require_user_id(
+                session,
+                supabase_user_id=verified_user.subject,
+            )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+        memberships = await organization_service.list_organizations(session, user_id)
+        if not any(org.id == organization_id for org in memberships):
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    f"User {user_id!r} cannot access organization {organization_id!r}."
+                ),
+            )
+        try:
+            await session_service.get_agent_session_detail(
+                session,
+                agent_id,
+                session_id,
+                principal_id=organization_id,
+            )
+        except (AgentNotFoundError, SessionNotFoundError) as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (AgentAccessError, SessionAccessError) as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    return await build_session_events_stream_response(
+        session_id=session_id,
+        request=request,
+        principal_id=organization_id,
+        session_factory=session_factory,
+        message_service=message_service,
+        replay_once=replay_once,
+    )
 
 
 @router.get(

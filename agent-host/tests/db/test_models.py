@@ -15,6 +15,7 @@ from agent_host.db import (
     Session,
     SessionEvent,
     SessionRuntimeState,
+    SessionSecret,
     StorageBinding,
     SourceSnapshot,
     User,
@@ -46,6 +47,7 @@ def test_models_are_registered_with_metadata() -> None:
     assert Session.__table__ is metadata.tables["sessions"]
     assert SessionEvent.__table__ is metadata.tables["session_events"]
     assert SessionRuntimeState.__table__ is metadata.tables["session_runtime_states"]
+    assert SessionSecret.__table__ is metadata.tables["session_secrets"]
     assert StorageBinding.__table__ is metadata.tables["storage_bindings"]
     assert SourceSnapshot.__table__ is metadata.tables["source_snapshots"]
     assert User.__table__ is metadata.tables["users"]
@@ -205,6 +207,28 @@ def test_session_runtime_state_model_tracks_object_store_refs() -> None:
         "runtime_kind <> ''"
         in constraints["ck_session_runtime_states_runtime_kind_non_empty"]
     )
+
+
+def test_session_secret_model_tracks_encrypted_runtime_values() -> None:
+    table = SessionSecret.__table__
+
+    assert set(table.c.keys()) == {
+        "id",
+        "session_id",
+        "name",
+        "ciphertext",
+        "kms_key_name",
+        "created_at",
+    }
+    assert {index.name for index in table.indexes} == {"ix_session_secrets_session_id"}
+    assert {
+        constraint.name
+        for constraint in table.constraints
+        if getattr(constraint, "name", None)
+    } >= {
+        "fk_session_secrets_session_id_sessions",
+        "uq_session_secrets_session_id_name",
+    }
 
 
 def test_file_model_tracks_uploaded_file_metadata() -> None:

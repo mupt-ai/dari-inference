@@ -26,6 +26,7 @@ from .agents_api import (
     BundleFileTreeResponseBody,
     SessionTimelineBody,
     SessionTimelineItemBody,
+    SessionTranscriptResponseBody,
     TimelineAssistantMessageItemBody,
     TimelineToolCallItemBody,
     TimelineUserMessageItemBody,
@@ -126,7 +127,11 @@ from .organizations_api import (
     OrganizationResponseBody,
     OrganizationsResponseBody,
 )
-from .sessions_api import CreateSessionPayload, SessionResponseBody
+from .sessions_api import (
+    SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME,
+    CreateSessionPayload,
+    SessionResponseBody,
+)
 from .session_events import (
     SessionEventRecord,
     ToolResultEventRequest,
@@ -207,6 +212,7 @@ __all__ = [
     "AgentSessionsResponseBody",
     "SessionTimelineBody",
     "SessionTimelineItemBody",
+    "SessionTranscriptResponseBody",
     "TimelineAssistantMessageItemBody",
     "TimelineToolCallItemBody",
     "TimelineUserMessageItemBody",
@@ -330,6 +336,7 @@ __all__ = [
     "PiWorkflowSnapshotRef",
     "PreparedSessionExecution",
     "SessionResponseBody",
+    "SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME",
     "StorageBindingResponseBody",
     "ToolResultEventRequest",
     "StorageBindingSummary",

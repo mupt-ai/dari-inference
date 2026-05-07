@@ -12,6 +12,7 @@ from starlette.responses import StreamingResponse
 
 from agent_host.application import (
     AgentDeletedError,
+    AgentNotFoundError,
     FileAccessError,
     FileNotFoundError,
     MessageNotFoundError,
@@ -24,6 +25,7 @@ from agent_host.application import (
 )
 from agent_host.contracts import (
     ExternalToolResultSignal,
+    SessionTranscriptResponseBody,
     SendSessionEventResponseBody,
     SendSessionEventsPayload,
     SessionEventPostMessageSummaryBody,
@@ -224,6 +226,29 @@ async def send_session_events(
 
 
 @router.get(
+    "/{session_id}/transcript",
+    response_model=SessionTranscriptResponseBody,
+)
+async def get_session_transcript(
+    session_id: str,
+    principal_id: str = Depends(get_principal_id),
+    session: AsyncSession = Depends(get_db_session),
+    session_service: SessionService = Depends(get_session_service),
+) -> SessionTranscriptResponseBody:
+    """Return a renderable transcript/timeline for a session."""
+    try:
+        return await session_service.get_session_transcript(
+            session,
+            session_id,
+            principal_id=principal_id,
+        )
+    except (AgentNotFoundError, SessionNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SessionAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.get(
     "/{session_id}/events",
     response_model=SessionEventsResponseBody,
 )
@@ -258,6 +283,26 @@ async def stream_session_events(
     message_service: MessageService = Depends(get_message_service),
 ) -> StreamingResponse:
     """Stream persisted session events over Server-Sent Events."""
+    return await build_session_events_stream_response(
+        session_id=session_id,
+        request=request,
+        principal_id=principal_id,
+        session_factory=session_factory,
+        message_service=message_service,
+        replay_once=replay_once,
+    )
+
+
+async def build_session_events_stream_response(
+    *,
+    session_id: str,
+    request: Request,
+    principal_id: str,
+    session_factory: async_sessionmaker[AsyncSession],
+    message_service: MessageService,
+    replay_once: bool = False,
+) -> StreamingResponse:
+    """Build an SSE response for persisted session events visible to a principal."""
     try:
         async with session_factory() as session:
             await message_service.get_session_event_snapshot(
