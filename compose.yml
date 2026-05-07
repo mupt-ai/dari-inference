@@ -74,6 +74,7 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: dari-sessions
+      SESSION_IDLE_TIMEOUT_SECONDS: 60
       ALLOW_TEST_API_KEYS: "true"
       SOURCE_SNAPSHOT_STORE_BACKEND: filesystem
       SOURCE_SNAPSHOT_BUCKET: local-source-snapshots
@@ -122,7 +123,7 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: dari-sessions
-      SESSION_IDLE_TIMEOUT_SECONDS: 900
+      SESSION_IDLE_TIMEOUT_SECONDS: 60
       SESSION_SANDBOX_BACKEND: ${SESSION_SANDBOX_BACKEND:-local}
       SOURCE_SNAPSHOT_STORE_BACKEND: filesystem
       SOURCE_SNAPSHOT_BUCKET: local-source-snapshots
