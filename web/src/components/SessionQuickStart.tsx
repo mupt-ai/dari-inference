@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { ReactNode, useMemo, useState } from "react";
 import { Check, Copy } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/env";
+import { cn } from "@/lib/utils";
 
 const DEFAULT_API_URL = "https://api.dari.dev";
 const SAMPLE_MESSAGE = "Hello from Dari";
@@ -18,83 +19,92 @@ type SessionQuickStartProps =
       sessionId: string;
     };
 
-export function SessionQuickStart(props: SessionQuickStartProps) {
-  const apiBaseUrl = getDisplayApiUrl();
-  const cliApiUrlFlag = apiBaseUrl === DEFAULT_API_URL ? "" : ` --api-url ${shellArg(apiBaseUrl)}`;
-
-  const snippets = useMemo(() => {
-    if (props.mode === "create") {
-      return {
-        title: "Start your first session",
-        description:
-          "Create a durable session from this agent's active version. Then open it here to send messages and watch events.",
-        cli: `dari session create --agent ${shellArg(props.agentId)}${cliApiUrlFlag}`,
-        curl: `curl -X POST ${apiBaseUrl}/v1/agents/${encodeURIComponent(props.agentId)}/sessions \\\n  -H "Authorization: Bearer $DARI_API_KEY"`,
-      };
-    }
-
-    return {
-      title: "Send the first message",
-      description:
-        "This session is ready. Send a user message to kick off the agent run; the timeline will update as events arrive.",
-      cli: `dari session send ${shellArg(props.sessionId)} ${shellArg(SAMPLE_MESSAGE)}${cliApiUrlFlag}`,
-      curl: `curl -X POST ${apiBaseUrl}/v1/sessions/${encodeURIComponent(props.sessionId)}/events \\\n  -H "Authorization: Bearer $DARI_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{
-    "type": "user.message",
-    "content": [{ "type": "text", "text": "${SAMPLE_MESSAGE}" }]
-  }'`,
-    };
-  }, [apiBaseUrl, cliApiUrlFlag, props]);
-
-  return (
-    <div className="space-y-5">
-      <div className="space-y-1">
-        <h3 className="text-sm font-medium text-foreground">{snippets.title}</h3>
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          {snippets.description}
-        </p>
-      </div>
-
-      <div className="space-y-5">
-        <CommandSnippet
-          label="CLI"
-          helper="Run `dari auth login` once, then:"
-          value={snippets.cli}
-        />
-        <CommandSnippet
-          label="cURL"
-          helper="Set DARI_API_KEY to an API key, then:"
-          value={snippets.curl}
-        />
-      </div>
-    </div>
-  );
-}
-
-function CommandSnippet({
-  label,
-  helper,
-  value,
-}: {
+type Snippet = {
+  key: "cli" | "curl";
   label: string;
   helper: string;
   value: string;
-}) {
+};
+
+export function SessionQuickStart(props: SessionQuickStartProps) {
+  const apiBaseUrl = getDisplayApiUrl();
+  const cliApiUrlFlag =
+    apiBaseUrl === DEFAULT_API_URL ? "" : ` --api-url ${shellArg(apiBaseUrl)}`;
+
+  const snippets = useMemo<Snippet[]>(() => {
+    if (props.mode === "create") {
+      return [
+        {
+          key: "cli",
+          label: "CLI",
+          helper: "Run `dari auth login` once first.",
+          value: `dari session create --agent ${shellArg(props.agentId)}${cliApiUrlFlag}`,
+        },
+        {
+          key: "curl",
+          label: "cURL",
+          helper: "Set `DARI_API_KEY` to an API key.",
+          value: `curl -X POST ${apiBaseUrl}/v1/agents/${encodeURIComponent(props.agentId)}/sessions \\\n  -H "Authorization: Bearer $DARI_API_KEY"`,
+        },
+      ];
+    }
+
+    return [
+      {
+        key: "cli",
+        label: "CLI",
+        helper: "Run `dari auth login` once first.",
+        value: `dari session send ${shellArg(props.sessionId)} ${shellArg(SAMPLE_MESSAGE)}${cliApiUrlFlag}`,
+      },
+      {
+        key: "curl",
+        label: "cURL",
+        helper: "Set `DARI_API_KEY` to an API key.",
+        value: `curl -X POST ${apiBaseUrl}/v1/sessions/${encodeURIComponent(props.sessionId)}/events \\\n  -H "Authorization: Bearer $DARI_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{
+    "type": "user.message",
+    "content": [{ "type": "text", "text": "${SAMPLE_MESSAGE}" }]
+  }'`,
+      },
+    ];
+  }, [apiBaseUrl, cliApiUrlFlag, props]);
+
+  return <TabbedSnippet snippets={snippets} />;
+}
+
+function TabbedSnippet({ snippets }: { snippets: Snippet[] }) {
+  const [activeKey, setActiveKey] = useState<Snippet["key"]>(snippets[0].key);
+  const active = snippets.find((s) => s.key === activeKey) ?? snippets[0];
+
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
   const handleCopy = async () => {
-    const copied = await copyText(value);
+    const copied = await copyText(active.value);
     setCopyState(copied ? "copied" : "failed");
     setTimeout(() => setCopyState("idle"), 2000);
   };
 
   return (
-    <div className="min-w-0 space-y-2">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <span className="text-xs uppercase tracking-widest text-muted-foreground">
-            {label}
-          </span>
-          <span className="ml-2 text-xs text-muted-foreground">{helper}</span>
+    <div className="border border-border bg-card">
+      <div className="flex items-center justify-between gap-2 border-b border-border pl-3 pr-2">
+        <div className="flex">
+          {snippets.map((snippet) => {
+            const isActive = snippet.key === activeKey;
+            return (
+              <button
+                key={snippet.key}
+                type="button"
+                onClick={() => setActiveKey(snippet.key)}
+                className={cn(
+                  "-mb-px border-b-2 px-3 py-2.5 text-xs uppercase tracking-widest transition-colors",
+                  isActive
+                    ? "border-brand text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {snippet.label}
+              </button>
+            );
+          })}
         </div>
         <Button
           type="button"
@@ -108,14 +118,42 @@ function CommandSnippet({
           ) : (
             <Copy className="h-3.5 w-3.5" />
           )}
-          {copyState === "copied" ? "Copied" : copyState === "failed" ? "Select text" : "Copy"}
+          {copyState === "copied"
+            ? "Copied"
+            : copyState === "failed"
+              ? "Select text"
+              : "Copy"}
         </Button>
       </div>
-      <pre className="overflow-x-auto whitespace-pre-wrap break-words bg-muted/30 p-3 font-mono text-xs leading-5 text-foreground">
-        {value}
+
+      <pre className="overflow-x-auto whitespace-pre-wrap break-words p-4 font-mono text-xs leading-5 text-foreground">
+        {active.value}
       </pre>
+
+      {active.helper && (
+        <div className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
+          {renderInlineCode(active.helper)}
+        </div>
+      )}
     </div>
   );
+}
+
+function renderInlineCode(text: string): ReactNode {
+  const parts = text.split(/(`[^`]+`)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return (
+        <code
+          key={i}
+          className="rounded bg-muted/60 px-1 py-0.5 font-mono text-[0.95em] text-foreground"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <span key={i}>{part}</span>;
+  });
 }
 
 async function copyText(value: string): Promise<boolean> {
