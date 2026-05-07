@@ -6,8 +6,12 @@ description: "Create a session for an agent"
 
 Creates a durable session for an agent. The session uses the agent version that is active when the session is created.
 
-The harness runs behind the control plane when messages are later appended to
-this session.
+You can optionally attach session-scoped secrets when creating the session.
+Values passed in `secrets` are available to the sandbox only when their names
+are declared in the agent's `sandbox.secrets`. The `llm_api_key` field is a
+separate per-session LLM provider override; it is used for model calls and is
+not injected into the sandbox environment. Secret values are accepted only when
+the session is created and are never returned in API responses.
 
 ## Path Parameters
 
@@ -25,6 +29,24 @@ this session.
   If present, use `application/json`.
 </ParamField>
 
+## Request Body
+
+<ParamField body="storage_binding_id" type="string">
+  Optional storage binding ID to mount into this session.
+</ParamField>
+
+<ParamField body="secrets" type="object">
+  Optional session-scoped secret values keyed by env-var-safe names. These can
+  override stored credentials with the same names for this session. Secret names
+  must match `^[A-Z_][A-Z0-9_]*$`, and values must be non-empty strings.
+</ParamField>
+
+<ParamField body="llm_api_key" type="string">
+  Optional LLM provider API key for this session. This overrides the manifest's
+  stored LLM credential or the Dari-managed default for provider calls only. It
+  is never exposed to sandbox code.
+</ParamField>
+
 ## Response Fields
 
 <ResponseField name="id" type="string">
@@ -37,6 +59,10 @@ this session.
 
 <ResponseField name="version_id" type="string">
   Agent version used by this session.
+</ResponseField>
+
+<ResponseField name="storage_binding_id" type="string">
+  Storage binding mounted into this session, if one was supplied.
 </ResponseField>
 
 <ResponseField name="status" type="string">
@@ -60,6 +86,18 @@ this session.
 curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
   -H "Authorization: Bearer $DARI_API_KEY"
 ```
+
+```bash cURL with runtime secrets
+curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
+  -H "Authorization: Bearer $DARI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "secrets": {
+      "INTERNAL_API_TOKEN": "'"$INTERNAL_API_TOKEN"'"
+    },
+    "llm_api_key": "'"$OPENROUTER_API_KEY"'"
+  }'
+```
 </RequestExample>
 
 <ResponseExample>
@@ -68,6 +106,7 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
   "id": "sess_123",
   "agent_id": "agt_123",
   "version_id": "ver_9",
+  "storage_binding_id": null,
   "status": "idle",
   "last_message_id": null,
   "last_message_status": null,

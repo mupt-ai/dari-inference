@@ -88,6 +88,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
         session_factory,
         credential_resolver=managed_credential_resolver,
+        credential_cipher=credential_cipher,
     )
     temporal_client = await create_temporal_client(
         settings,
@@ -139,6 +140,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         ),
         session_service=SessionService(
             credential_resolver=organization_credential_resolver,
+            credential_cipher=credential_cipher,
         ),
         cost_event_service=cost_event_service,
         admin_service=AdminService(),

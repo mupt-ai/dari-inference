@@ -68,6 +68,7 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
     runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
         session_factory,
         credential_resolver=managed_credential_resolver,
+        credential_cipher=credential_cipher,
     )
     object_store = build_object_store(settings)
     message_service = MessageService(CostEventService())
