@@ -303,7 +303,7 @@ description: Walk a support ticket through initial triage and tagging.
 
 ## Extensions
 
-Extensions are Pi extension folders bundled with the agent and loaded inside the session sandbox. Extensions are **declaration-only**: if an `extensions/` directory exists, every immediate child folder must be listed in `dari.yml`.
+Extensions are Pi extension folders bundled with the agent and loaded inside the session sandbox. See [Pi Extensions](/extensions) for a usage-focused guide. Extensions are **declaration-only**: if an `extensions/` directory exists, every immediate child folder must be listed in `dari.yml`.
 
 ### Root `extensions:` entry shape
 
@@ -429,4 +429,5 @@ description: Walk a support ticket through initial triage and tagging.
 - A `handler` or schema path that escapes its `tools/<name>/` directory.
 - A skill whose frontmatter `name` differs from the directory name.
 - Relying on a `SKILL.md` without listing it under `skills:` — skills are not auto-discovered.
+- Adding an `extensions/<name>/` folder without listing it under `extensions:` — extensions are not auto-discovered from the bundle.
 </Warning>
