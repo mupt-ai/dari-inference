@@ -52,6 +52,12 @@
             ]
           },
           {
+            "group": "Extensions",
+            "pages": [
+              "extensions"
+            ]
+          },
+          {
             "group": "Sandboxes & Filesystems",
             "pages": [
               "sandbox/e2b"
