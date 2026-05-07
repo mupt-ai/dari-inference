@@ -1,7 +1,7 @@
 """add credit grant source idempotency
 
 Revision ID: 1d3e9a7b4c2f
-Revises: f27b1d0a9c3e
+Revises: 8dd89dbf5d2c
 Create Date: 2026-05-05 10:05:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 revision = "1d3e9a7b4c2f"
-down_revision = "f27b1d0a9c3e"
+down_revision = "8dd89dbf5d2c"
 branch_labels = None
 depends_on = None
 

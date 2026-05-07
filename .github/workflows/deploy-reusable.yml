@@ -131,6 +131,8 @@ jobs:
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
       TF_VAR_posthog_api_key: ${{ secrets.PROD_POSTHOG_API_KEY }}
+      TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
+      TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
 
     steps:
@@ -480,6 +482,8 @@ jobs:
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
       TF_VAR_posthog_api_key: ${{ secrets.PROD_POSTHOG_API_KEY }}
+      TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
+      TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
       EXPECTED_API_IMAGE: ${{ needs.deploy.outputs.api_image }}
       EXPECTED_SESSION_WORKER_IMAGE: ${{ needs.deploy.outputs.session_worker_image }}

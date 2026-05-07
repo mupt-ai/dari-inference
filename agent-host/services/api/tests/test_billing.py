@@ -10,7 +10,11 @@ from sqlalchemy import select
 
 import pytest
 
-from agent_host.application import BillingService, CreatedCheckoutSession
+from agent_host.application import (
+    BillingService,
+    CreatedCheckoutSession,
+    StripeSdkCheckoutClient,
+)
 from agent_host.db import OrganizationCreditGrant
 
 from tests.helpers import build_test_client, install_test_supabase_user
@@ -39,6 +43,64 @@ def test_stripe_secret_key_requires_webhook_secret() -> None:
     with pytest.raises(ValueError, match="STRIPE_WEBHOOK_SECRET"):
         with build_test_client(stripe_secret_key="sk_test_missing_webhook_secret"):
             pass
+
+
+def test_stripe_sdk_client_creates_checkout_session(monkeypatch) -> None:
+    created: dict | None = None
+
+    def fake_create(**kwargs):  # noqa: ANN003, ANN202
+        nonlocal created
+        created = kwargs
+        return {
+            "id": "cs_sdk_123",
+            "url": "https://checkout.stripe.test/pay/cs_sdk_123",
+        }
+
+    monkeypatch.setattr("stripe.checkout.Session.create", fake_create)
+
+    checkout = StripeSdkCheckoutClient(
+        secret_key="sk_test_123",
+        webhook_secret="whsec_test_123",
+    ).create_checkout_session(
+        organization_id="org_123",
+        amount_usd=Decimal("42.00"),
+        success_url="https://app.dari.test/usage?checkout=success",
+        cancel_url="https://app.dari.test/usage?checkout=cancelled",
+    )
+
+    assert checkout.id == "cs_sdk_123"
+    assert checkout.url == "https://checkout.stripe.test/pay/cs_sdk_123"
+    assert created is not None
+    assert created["api_key"] == "sk_test_123"
+    assert created["mode"] == "payment"
+    assert created["line_items"][0]["price_data"]["unit_amount"] == 4200
+    assert created["metadata"] == {
+        "organization_id": "org_123",
+        "credit_amount_usd": "42.00",
+    }
+
+
+def test_stripe_sdk_client_parses_webhook_event(monkeypatch) -> None:
+    constructed: dict | None = None
+
+    def fake_construct_event(**kwargs):  # noqa: ANN003, ANN202
+        nonlocal constructed
+        constructed = kwargs
+        return {"type": "checkout.session.completed"}
+
+    monkeypatch.setattr("stripe.Webhook.construct_event", fake_construct_event)
+
+    event = StripeSdkCheckoutClient(
+        secret_key="sk_test_123",
+        webhook_secret="whsec_test_123",
+    ).parse_webhook_event(payload=b"{}", signature="test_signature")
+
+    assert event == {"type": "checkout.session.completed"}
+    assert constructed == {
+        "payload": b"{}",
+        "sig_header": "test_signature",
+        "secret": "whsec_test_123",
+    }
 
 
 def test_create_credit_checkout_session_for_member() -> None:

@@ -311,6 +311,17 @@ class Settings(BaseSettings):
         normalized = value.strip()
         return normalized or None
 
+    @field_validator("stripe_secret_key", "stripe_webhook_secret", mode="before")
+    @classmethod
+    def normalize_optional_stripe_secret(cls, value: object) -> object:
+        """Treat empty Stripe secret values as unconfigured."""
+        if value in (None, ""):
+            return None
+        if not isinstance(value, str):
+            return value
+        normalized = value.strip()
+        return normalized or None
+
     @model_validator(mode="after")
     def apply_defaults_and_validate(self) -> "Settings":
         """Apply explicit defaults and validate backend-specific requirements."""

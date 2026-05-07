@@ -25,7 +25,7 @@ from agent_host.application import (
     SessionService,
     StorageBindingService,
     SourceSnapshotService,
-    UrlLibStripeCheckoutClient,
+    StripeSdkCheckoutClient,
     UrlLibWebhookHttpDispatcher,
 )
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
@@ -226,7 +226,7 @@ def build_billing_service(settings: Settings) -> BillingService:
             raise ValueError(
                 "STRIPE_WEBHOOK_SECRET is required when STRIPE_SECRET_KEY is set."
             )
-        stripe_client = UrlLibStripeCheckoutClient(
+        stripe_client = StripeSdkCheckoutClient(
             secret_key=settings.stripe_secret_key,
             webhook_secret=settings.stripe_webhook_secret,
         )

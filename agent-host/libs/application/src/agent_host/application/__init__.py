@@ -37,7 +37,7 @@ from .billing import (
     BillingService,
     CreatedCheckoutSession,
     StripeCheckoutClient,
-    UrlLibStripeCheckoutClient,
+    StripeSdkCheckoutClient,
 )
 from .cost_events import (
     CostEventService,
@@ -129,7 +129,7 @@ __all__ = [
     "StorageBindingService",
     "StorageBindingValidationError",
     "StripeCheckoutClient",
-    "UrlLibStripeCheckoutClient",
+    "StripeSdkCheckoutClient",
     "UrlLibWebhookHttpDispatcher",
     "WebhookHttpDispatcher",
     "SESSION_WORKFLOW_EXTERNAL_TOOL_RESULT_SIGNAL",

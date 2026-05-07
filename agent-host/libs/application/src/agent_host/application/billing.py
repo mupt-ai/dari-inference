@@ -5,14 +5,9 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
-import hmac
-import hashlib
-import json
-import time
-from typing import Protocol
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from typing import Any, Protocol
 
+import stripe
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,8 +44,8 @@ class StripeCheckoutClient(Protocol):
     def parse_webhook_event(self, *, payload: bytes, signature: str) -> dict: ...
 
 
-class UrlLibStripeCheckoutClient:
-    """Minimal Stripe API client for Checkout sessions and webhook signatures."""
+class StripeSdkCheckoutClient:
+    """Stripe SDK client for Checkout sessions and webhook signatures."""
 
     def __init__(self, *, secret_key: str, webhook_secret: str) -> None:
         if not webhook_secret:
@@ -67,39 +62,53 @@ class UrlLibStripeCheckoutClient:
         cancel_url: str,
     ) -> CreatedCheckoutSession:
         amount_cents = _amount_to_cents(amount_usd)
-        form = urlencode(
-            {
-                "mode": "payment",
-                "line_items[0][price_data][currency]": "usd",
-                "line_items[0][price_data][unit_amount]": str(amount_cents),
-                "line_items[0][price_data][product_data][name]": "Dari credits",
-                "line_items[0][quantity]": "1",
-                "success_url": success_url,
-                "cancel_url": cancel_url,
-                "metadata[organization_id]": organization_id,
-                "metadata[credit_amount_usd]": str(amount_usd),
-            }
-        ).encode("utf-8")
-        request = Request(
-            "https://api.stripe.com/v1/checkout/sessions",
-            data=form,
-            headers={
-                "Authorization": f"Bearer {self._secret_key}",
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
-            method="POST",
-        )
-        with urlopen(request, timeout=15) as response:  # noqa: S310 - Stripe HTTPS API
-            body = json.loads(response.read().decode("utf-8"))
-        return CreatedCheckoutSession(id=body["id"], url=body["url"])
+        try:
+            session = stripe.checkout.Session.create(
+                api_key=self._secret_key,
+                mode="payment",
+                line_items=[
+                    {
+                        "price_data": {
+                            "currency": "usd",
+                            "unit_amount": amount_cents,
+                            "product_data": {"name": "Dari credits"},
+                        },
+                        "quantity": 1,
+                    }
+                ],
+                success_url=success_url,
+                cancel_url=cancel_url,
+                metadata={
+                    "organization_id": organization_id,
+                    "credit_amount_usd": str(amount_usd),
+                },
+            )
+        except stripe.StripeError as exc:
+            raise RuntimeError("Stripe Checkout session creation failed.") from exc
+
+        checkout_session_id = _stripe_value(session, "id")
+        checkout_session_url = _stripe_value(session, "url")
+        if not isinstance(checkout_session_id, str) or not isinstance(
+            checkout_session_url, str
+        ):
+            raise RuntimeError("Stripe Checkout session response is missing id or url.")
+        return CreatedCheckoutSession(id=checkout_session_id, url=checkout_session_url)
 
     def parse_webhook_event(self, *, payload: bytes, signature: str) -> dict:
-        _verify_stripe_signature(
-            payload=payload,
-            signature_header=signature,
-            webhook_secret=self._webhook_secret,
-        )
-        decoded = json.loads(payload.decode("utf-8"))
+        try:
+            event = stripe.Webhook.construct_event(
+                payload=payload,
+                sig_header=signature,
+                secret=self._webhook_secret,
+            )
+        except (ValueError, stripe.SignatureVerificationError) as exc:
+            raise ValueError(str(exc)) from exc
+        if hasattr(event, "to_dict_recursive"):
+            decoded = event.to_dict_recursive()
+        elif isinstance(event, dict):
+            decoded = event
+        else:
+            decoded = dict(event)
         if not isinstance(decoded, dict):
             raise ValueError("Stripe webhook payload must be a JSON object.")
         return decoded
@@ -226,34 +235,14 @@ def _amount_to_cents(amount_usd: Decimal) -> int:
     return int((normalize_credit_purchase_amount(amount_usd) * 100).to_integral_exact())
 
 
+def _stripe_value(obj: Any, key: str) -> Any:
+    if isinstance(obj, dict):
+        return obj.get(key)
+    return getattr(obj, key, None)
+
+
 def _is_duplicate_credit_source_error(exc: IntegrityError) -> bool:
     message = str(exc.orig).lower()
     return "uq_organization_credit_grants_stripe_checkout_session" in message or (
         "source_type" in message and "source_id" in message and "unique" in message
     )
-
-
-def _verify_stripe_signature(
-    *,
-    payload: bytes,
-    signature_header: str,
-    webhook_secret: str,
-    tolerance_seconds: int = 300,
-) -> None:
-    parts = dict(
-        part.split("=", 1) for part in signature_header.split(",") if "=" in part
-    )
-    timestamp = parts.get("t")
-    expected = parts.get("v1")
-    if timestamp is None or expected is None:
-        raise ValueError("Invalid Stripe signature header.")
-    if abs(int(time.time()) - int(timestamp)) > tolerance_seconds:
-        raise ValueError("Stripe signature timestamp is outside tolerance.")
-    signed_payload = f"{timestamp}.".encode("utf-8") + payload
-    digest = hmac.new(
-        webhook_secret.encode("utf-8"),
-        signed_payload,
-        hashlib.sha256,
-    ).hexdigest()
-    if not hmac.compare_digest(digest, expected):
-        raise ValueError("Invalid Stripe signature.")

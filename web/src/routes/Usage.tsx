@@ -134,7 +134,7 @@ export default function Usage() {
                     setBuyOpen(true);
                   }}
                 >
-                  Buy credits
+                  Buy Credits
                 </Button>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
