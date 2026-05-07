@@ -4,7 +4,7 @@ api: "POST https://api.dari.dev/v1/sessions/{session_id}/events"
 description: "Append one user or tool-result event to a session"
 ---
 
-Send one event to a session. Use `user.message` to start or enqueue a user turn. Use `tool.result_submitted` to answer an external custom tool request that Dari previously sent as `tool.call_requested`.
+Send one event to a session. Use `user.message` to start or enqueue a user turn. Use `tool.result_submitted` to answer an external custom tool request that Dari previously sent as `tool.call_requested`; see [Webhooks](/webhooks) for the pushed delivery flow.
 
 For safe retries of user messages, pass an `Idempotency-Key` header. Reusing the same key for the same session returns the original event instead of creating another message.
 

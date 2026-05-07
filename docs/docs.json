@@ -41,7 +41,8 @@
             "group": "Tools",
             "pages": [
               "tools/built-in",
-              "tools/custom"
+              "tools/custom",
+              "webhooks"
             ]
           },
           {
@@ -90,7 +91,8 @@
           {
             "group": "Agents",
             "pages": [
-              "api-reference/endpoint/list-agents"
+              "api-reference/endpoint/list-agents",
+              "api-reference/endpoint/configure-agent-webhook"
             ]
           },
           {
