@@ -45,7 +45,7 @@ timeout_seconds: 60 # optional
 }
 ```
 
-When the model calls the tool, Dari emits `tool.call_requested` and waits for your app to submit `tool.result_submitted`.
+When the model calls the tool, Dari emits `tool.call_requested` and waits for your app to submit `tool.result_submitted`. You can receive these requests by streaming session events or by configuring an agent [webhook](/webhooks).
 
 ```json
 {

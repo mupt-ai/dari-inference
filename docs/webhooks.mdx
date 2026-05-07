@@ -1,0 +1,152 @@
+---
+title: "Webhooks"
+description: "Receive external tool requests from Dari and send results back."
+icon: "plug"
+---
+
+Webhooks let your application run `kind: external` custom tools. When the model calls an external tool, Dari records a `tool.call_requested` event, sends that event to your agent's webhook URL, and waits for your application to submit a `tool.result_submitted` event back to the session.
+
+A webhook is optional. Without one, you can still watch the session event stream for `tool.call_requested` events and submit results yourself. Configure a webhook when you want Dari to push external tool requests directly to your server.
+
+## Define an external tool
+
+First, declare a custom tool with `kind: external` in `dari.yml`:
+
+```yaml
+custom_tools:
+  - name: repo_search
+    path: tools/repo_search
+    kind: external
+```
+
+External tools include schemas, but no handler code, because your infrastructure runs the tool.
+
+```yaml
+# tools/repo_search/tool.yml
+name: repo_search
+description: Search the checked-out repository for matching content.
+input_schema: input.schema.json
+output_schema: output.schema.json # optional
+timeout_seconds: 60 # optional
+```
+
+## Configure the webhook URL
+
+Use the CLI after deploying the agent:
+
+```bash
+dari agent webhook set agt_123 https://example.com/dari/webhook
+```
+
+The first `set` response includes a `signing_secret`. Store it immediately; Dari does not return it again.
+
+```json
+{
+  "webhook_url": "https://example.com/dari/webhook",
+  "signing_enabled": true,
+  "signing_secret": "whsec_..."
+}
+```
+
+You can inspect, rotate, or clear the configuration later:
+
+```bash
+dari agent webhook get agt_123
+dari agent webhook rotate-secret agt_123
+dari agent webhook clear agt_123
+```
+
+You can also configure the webhook over the API:
+
+```bash
+curl -X PUT https://api.dari.dev/v1/agents/agt_123/webhook \
+  -H "Authorization: Bearer $DARI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"webhook_url":"https://example.com/dari/webhook"}'
+```
+
+In production, webhook URLs must use HTTPS, must not contain username/password information, and must resolve to public IP addresses.
+
+## Webhook request
+
+Dari sends a JSON `POST` when an external tool is requested:
+
+```json
+{
+  "id": "sess_123:msg_456:call_abc",
+  "type": "tool.call_requested",
+  "session_id": "sess_123",
+  "message_id": "msg_456",
+  "tool_call_id": "call_abc",
+  "tool_name": "repo_search",
+  "arguments": { "query": "billing retry logic" },
+  "input_schema": { "type": "object" },
+  "output_schema": { "type": "object" },
+  "expires_at": "2026-05-07T18:30:00Z",
+  "submit_url": "https://api.dari.dev/v1/sessions/sess_123/events"
+}
+```
+
+The request includes these headers:
+
+```http
+User-Agent: Dari-Webhook/1.0
+Dari-Webhook-Id: sess_123:msg_456:call_abc
+Dari-Webhook-Timestamp: 1778178600
+Dari-Webhook-Signature: v1=<hex-hmac-sha256>
+```
+
+Dari retries failed deliveries with the same webhook ID. Treat the `id` as an idempotency key on your side.
+
+## Verify the signature
+
+Compute an HMAC-SHA256 over the exact raw request body:
+
+```text
+signed_payload = Dari-Webhook-Timestamp + "." + raw_body
+signature = HMAC_SHA256(signing_secret, signed_payload)
+```
+
+Compare that value to the `v1=` value in `Dari-Webhook-Signature`. Reject requests with an invalid signature or an old timestamp.
+
+```ts
+import crypto from "node:crypto";
+
+function verifyDariWebhook(rawBody: Buffer, headers: Record<string, string>, secret: string) {
+  const timestamp = headers["dari-webhook-timestamp"];
+  const signature = headers["dari-webhook-signature"];
+  if (!timestamp || !signature?.startsWith("v1=")) return false;
+
+  const expected = crypto
+    .createHmac("sha256", secret)
+    .update(timestamp)
+    .update(".")
+    .update(rawBody)
+    .digest("hex");
+
+  const received = Buffer.from(signature.slice(3), "hex");
+  const computed = Buffer.from(expected, "hex");
+  return received.length === computed.length && crypto.timingSafeEqual(received, computed);
+}
+```
+
+## Submit the tool result
+
+After your server runs the tool, submit the result to `submit_url` with your Dari API key:
+
+```bash
+curl -X POST https://api.dari.dev/v1/sessions/sess_123/events \
+  -H "Authorization: Bearer $DARI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "type": "tool.result_submitted",
+    "message_id": "msg_456",
+    "tool_call_id": "call_abc",
+    "is_error": false,
+    "result": {
+      "matches": ["docs/manifest.mdx"]
+    }
+  }'
+```
+
+`result` is raw JSON. If the external tool defines an `output_schema`, Dari validates successful results before resuming the agent. To return an error to the model, set `is_error` to `true`; error results skip output-schema validation.

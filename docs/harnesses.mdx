@@ -4,32 +4,51 @@ description: "The agent loop Dari runs on your behalf."
 icon: "gears"
 ---
 
-A harness is the loop that drives an agent: reads messages, calls the model, executes tools, emits events. You pick one in `dari.yml` with `harness: <name>`.
+A harness is the agent runtime that turns session messages into model calls, tool calls, events, and final output. Choose the harness in `dari.yml`:
 
-## Distributed by design
+```yaml
+harness: pi
+```
 
-Most harnesses run as a long-lived process on a sandbox — it stays pinned for the whole conversation, and if it dies the session dies with it. Dari pulls the loop out of the sandbox and drives it from the control plane, touching the sandbox only when a step needs it.
+## Current architecture
 
-<Frame>
-  <img src="/images/harness-architecture.png" alt="Traditional sandbox-bound harness vs Dari's control-plane-driven harness, where the loop runs in the control plane and dispatches per-step tasks to many sandboxes" />
-</Frame>
+Dari splits each session between a durable coordinator and a session sandbox. The coordinator owns the session state: queued messages, message status, event persistence, retries, model calls, external-tool waits, and harness checkpoints. A checkpoint is the saved Pi state that lets Dari resume the harness later. The session sandbox owns the runtime workspace: the agent bundle, files, built-in tools, and any `kind: main` custom tools.
 
-Each step is a discrete task, so sessions are:
+```text
+Client message
+   ↓
+Dari session coordinator
+   ├─ persists messages, events, and checkpoints
+   ├─ calls the configured model provider
+   ├─ waits for external tool results when needed
+   └─ advances Pi in the session sandbox
+          └─ workspace files, built-in tools, kind: main custom tools
+```
 
-- **Durable**: a restarted worker picks up where the previous one left off.
-- **Resumable**: sessions can idle between messages without a worker holding memory.
-- **Replayable**: every step is recorded as an event.
-- **Scalable**: a single agent can drive many sandboxes in parallel, and workers scale independently of session count.
+When you append a message, Dari starts or resumes the session and asks the sandbox-local Pi runtime to advance until it reaches the next boundary. A boundary can be a model call, a tool call, an external-tool request, a wait for more user input, or a terminal result. Dari records the emitted events and stores a checkpoint after each advance, performs the requested side effect, then sends the result back to Pi so it can continue from that checkpoint.
 
-The [Pi fork](https://github.com/mupt-ai/pi-mono) is how we adapt Pi to this model; future harnesses plug in behind the same step protocol.
+A running session uses a session sandbox while work is active; Dari does not fan a single conversation out across many independent sandboxes. When the session is idle or waiting, the sandbox can be suspended while the `session_id`, event log, and harness checkpoint stay durable in Dari. A later message can resume the same session and continue from the last checkpoint.
+
+## What runs where
+
+| Component | Where it runs |
+| --- | --- |
+| Session records, message status, event log, and checkpoints | Dari |
+| Model provider calls | Dari, using the credentials configured for the agent |
+| Pi runtime advancement | The session sandbox, one checkpointed advance at a time |
+| Built-in tools and `kind: main` custom tools | The session sandbox |
+| `kind: external` custom tools | Your infrastructure; Dari emits a tool request and waits for the result |
+| Workspace files | The session sandbox |
+
+This split keeps the agent loop durable without making the sandbox the only place where the session exists. If an active run stops, Dari can restore the latest harness checkpoint, replay the durable session state, and continue the turn instead of losing the conversation.
 
 ## Available harnesses
 
 <CardGroup cols={2}>
-  <Card title="Pi" icon="circle-check" href="https://github.com/mupt-ai/pi-mono">
-    Supported today. We maintain a [distributed fork of Pi](https://github.com/mupt-ai/pi-mono) so sessions can be driven one step at a time from the control plane.
+  <Card title="Pi" icon="circle-check">
+    Supported today. The Pi harness runs as a steppable runtime so Dari can pause at model, tool, and wait boundaries, persist progress, and resume sessions later.
   </Card>
   <Card title="More harnesses" icon="hourglass-half">
-    In progress. Dari is designed so additional harnesses can plug in behind the same public API.
+    In progress. Dari is designed so additional harnesses can plug in behind the same public session API.
   </Card>
 </CardGroup>
