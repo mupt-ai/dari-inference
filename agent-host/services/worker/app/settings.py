@@ -9,6 +9,11 @@ from typing import Literal
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from agent_host.contracts import (
+    DEFAULT_SANDBOX_TIMEOUT_SECONDS,
+    DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
+)
+
 
 class Settings(BaseSettings):
     """Typed session worker settings loaded from environment variables."""
@@ -38,10 +43,6 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="TEMPORAL_TASK_QUEUE",
     )
-    session_idle_timeout_seconds: int = Field(
-        default=900,
-        validation_alias="SESSION_IDLE_TIMEOUT_SECONDS",
-    )
     source_snapshot_store_backend: Literal["memory", "filesystem", "gcs"] | None = (
         Field(
             default=None,
@@ -67,10 +68,6 @@ class Settings(BaseSettings):
     credentials_kms_key_name: str | None = Field(
         default=None,
         validation_alias="CREDENTIALS_KMS_KEY_NAME",
-    )
-    sandbox_timeout_seconds: int = Field(
-        default=1800,
-        validation_alias="SANDBOX_TIMEOUT_SECONDS",
     )
     pi_runner_timeout_seconds: int = Field(
         default=1800,
@@ -141,30 +138,12 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         return normalized
 
-    @field_validator("session_idle_timeout_seconds")
-    @classmethod
-    def validate_idle_timeout(cls, value: int) -> int:
-        """Require a positive idle timeout."""
-        if value <= 0:
-            msg = "SESSION_IDLE_TIMEOUT_SECONDS must be positive"
-            raise ValueError(msg)
-        return value
-
     @field_validator("pi_runner_timeout_seconds")
     @classmethod
     def validate_runner_timeout(cls, value: int) -> int:
         """Require a positive Pi runner timeout."""
         if value <= 0:
             msg = "PI_RUNNER_TIMEOUT_SECONDS must be positive"
-            raise ValueError(msg)
-        return value
-
-    @field_validator("sandbox_timeout_seconds")
-    @classmethod
-    def validate_sandbox_timeout(cls, value: int) -> int:
-        """Require a positive sandbox timeout."""
-        if value <= 0:
-            msg = "SANDBOX_TIMEOUT_SECONDS must be positive"
             raise ValueError(msg)
         return value
 
@@ -202,6 +181,16 @@ class Settings(BaseSettings):
         ):
             raise ValueError("CREDENTIALS_KMS_KEY_NAME is required.")
         return self
+
+    @property
+    def sandbox_timeout_seconds(self) -> int:
+        """Return the fixed provider sandbox idle timeout."""
+        return DEFAULT_SANDBOX_TIMEOUT_SECONDS
+
+    @property
+    def session_idle_timeout_seconds(self) -> int:
+        """Return the fixed Temporal session workflow idle timeout."""
+        return DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS
 
     @property
     def is_prod(self) -> bool:

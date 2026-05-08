@@ -3,6 +3,10 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
+from agent_host.contracts import (
+    DEFAULT_SANDBOX_TIMEOUT_SECONDS,
+    DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
+)
 from app.settings import Settings
 
 
@@ -47,16 +51,30 @@ def test_settings_expose_production_policy_environment() -> None:
         Settings(**base, dari_env="production")
 
 
-def test_settings_honor_idle_timeout_override() -> None:
+def test_settings_use_shared_timeout_defaults() -> None:
+    settings = Settings(
+        credentials_cipher_backend="insecure",
+        temporal_address="localhost:7233",
+        temporal_namespace="default",
+        source_snapshot_store_backend="memory",
+    )
+
+    assert settings.session_idle_timeout_seconds == DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS
+    assert settings.sandbox_timeout_seconds == DEFAULT_SANDBOX_TIMEOUT_SECONDS
+
+
+def test_settings_ignore_runtime_timeout_overrides() -> None:
     settings = Settings(
         credentials_cipher_backend="insecure",
         temporal_address="localhost:7233",
         temporal_namespace="default",
         session_idle_timeout_seconds=12,
+        sandbox_timeout_seconds=90,
         source_snapshot_store_backend="memory",
     )
 
-    assert settings.session_idle_timeout_seconds == 12
+    assert settings.session_idle_timeout_seconds == DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS
+    assert settings.sandbox_timeout_seconds == DEFAULT_SANDBOX_TIMEOUT_SECONDS
 
 
 def test_settings_require_explicit_source_store_without_bucket() -> None:
@@ -84,18 +102,6 @@ def test_settings_allow_explicit_in_memory_source_store_for_tests() -> None:
 
     assert settings.source_snapshot_store_backend == "memory"
     assert settings.source_snapshot_bucket is None
-
-
-def test_settings_honor_sandbox_timeout_override() -> None:
-    settings = Settings(
-        credentials_cipher_backend="insecure",
-        temporal_address="localhost:7233",
-        temporal_namespace="default",
-        sandbox_timeout_seconds=90,
-        source_snapshot_store_backend="memory",
-    )
-
-    assert settings.sandbox_timeout_seconds == 90
 
 
 def test_settings_default_concurrency_caps_are_positive() -> None:

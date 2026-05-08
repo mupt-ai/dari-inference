@@ -227,8 +227,10 @@ async def test_session_workflow_advances_steppable_pi_and_completes_message() ->
     claim_results: list[ClaimedQueuedMessage | None] = [message, None]
     completed_results: list[SessionTurnResult] = []
     advance_calls: list[object] = []
+    activity_names: list[str] = []
 
     async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        activity_names.append(name)
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
@@ -284,6 +286,15 @@ async def test_session_workflow_advances_steppable_pi_and_completes_message() ->
     assert completed_results == [
         SessionTurnResult(status="completed", output={"parts": []})
     ]
+    complete_index = activity_names.index(COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME)
+    next_claim_index = activity_names.index(
+        CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+        complete_index + 1,
+    )
+    queue_drained_suspend_index = activity_names.index(
+        SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME
+    )
+    assert complete_index < next_claim_index < queue_drained_suspend_index
 
 
 @pytest.mark.asyncio

@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 from temporalio.exceptions import WorkflowAlreadyStartedError
 
+from agent_host.contracts import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS
 from app.temporal import (
     DisabledTemporalClient,
     InMemoryTemporalClient,
@@ -92,7 +93,9 @@ async def test_start_or_signal_session_workflow_starts_missing_workflow() -> Non
     )
 
     client.start_workflow.assert_awaited_once()
-    _args, kwargs = client.start_workflow.await_args
+    args, kwargs = client.start_workflow.await_args
+    workflow_input = args[1]
+    assert workflow_input.idle_timeout_seconds == DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS
     assert kwargs["id"] == "sess_123"
     assert kwargs["task_queue"] == "dari-sessions-test"
     client.get_workflow_handle.assert_called_once_with("sess_123")

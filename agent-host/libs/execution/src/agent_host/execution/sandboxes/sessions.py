@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.contracts import (
     AgentManifest,
+    DEFAULT_SANDBOX_TIMEOUT_SECONDS,
     PiToolExecutionContext,
     PreparedSessionExecution,
 )
@@ -73,7 +74,7 @@ class SessionSandboxManager:
             ManagedCredentialResolver | OrganizationCredentialResolver
         ),
         backend_registry: SessionSandboxBackendRegistry,
-        sandbox_timeout_seconds: int = 1800,
+        sandbox_timeout_seconds: int = DEFAULT_SANDBOX_TIMEOUT_SECONDS,
         cost_tracker: CostTracker | None = None,
     ) -> None:
         self._session_factory = session_factory
