@@ -35,7 +35,6 @@ class CreateSessionPayload(BaseModel):
             raise ValueError("Session name must be a non-empty string when provided.")
         return normalized
 
-
     @field_validator("secrets")
     @classmethod
     def validate_secrets(cls, value: dict[str, str] | None) -> dict[str, str] | None:
