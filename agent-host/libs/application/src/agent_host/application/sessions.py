@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from decimal import Decimal
 from typing import Any, Protocol
 
 from sqlalchemy import func, select
@@ -30,9 +29,6 @@ from agent_host.db import (
     Message,
     Session,
     SessionEvent,
-    CostEvent,
-    COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
-    COST_EVENT_KIND_OPENROUTER_LLM_CALL,
     SessionSecret,
     StorageBinding,
     Version,
@@ -50,6 +46,7 @@ from agent_host.domain import (
 )
 
 from ._utils import _normalize_utc
+from .cost_events import CostEventService
 from .credentials import CredentialCipher, normalize_environment_variable_name
 from .errors import (
     AgentAccessError,
@@ -84,6 +81,7 @@ class SessionService:
     ) -> None:
         self._credential_resolver = credential_resolver
         self._credential_cipher = credential_cipher
+        self._cost_event_service = CostEventService()
 
     async def create_session(
         self,
@@ -317,7 +315,9 @@ class SessionService:
             agent=self._build_agent_response(agent),
             session=self._build_response(record),
             cost_summary=await self._build_session_cost_summary(
-                session, session_id=record.id
+                session,
+                session_id=record.id,
+                principal_id=record.organization_id,
             ),
             system_prompt=system_prompt,
             timeline=_build_session_timeline(events),
@@ -328,31 +328,17 @@ class SessionService:
         session: AsyncSession,
         *,
         session_id: str,
+        principal_id: str,
     ) -> SessionCostSummaryBody:
-        token_cost_raw = await session.scalar(
-            select(func.coalesce(func.sum(CostEvent.total_cost_usd), 0)).where(
-                CostEvent.session_id == session_id,
-                CostEvent.event_kind == COST_EVENT_KIND_OPENROUTER_LLM_CALL,
-            )
-        )
-        sandbox_cost_raw = await session.scalar(
-            select(func.coalesce(func.sum(CostEvent.total_cost_usd), 0)).where(
-                CostEvent.session_id == session_id,
-                CostEvent.event_kind == COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
-            )
-        )
-        token_cost = (
-            token_cost_raw if isinstance(token_cost_raw, Decimal) else Decimal("0")
-        )
-        sandbox_cost = (
-            sandbox_cost_raw
-            if isinstance(sandbox_cost_raw, Decimal)
-            else Decimal("0")
+        summary = await self._cost_event_service.get_session_cost_summary(
+            session,
+            session_id=session_id,
+            principal_id=principal_id,
         )
         return SessionCostSummaryBody(
-            token_cost_usd=token_cost,
-            sandbox_cost_usd=sandbox_cost,
-            total_cost_usd=token_cost + sandbox_cost,
+            token_cost_usd=summary.llm.total_cost_usd,
+            sandbox_cost_usd=summary.sandbox.total_cost_usd,
+            total_cost_usd=summary.total_cost_usd,
         )
 
     @staticmethod

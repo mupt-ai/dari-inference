@@ -200,27 +200,30 @@ function SessionView({ data }: { data: SessionDetailResponse }) {
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-medium">{data.agent.name}</h1>
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span>
-            session <code className="font-mono text-foreground">{data.session.id}</code>
-          </span>
-          <span className="text-muted-foreground/50">·</span>
-          <span>status {data.session.status}</span>
-          <span className="text-muted-foreground/50">·</span>
-          <Link
-            to={`/agents/${data.session.agent_id}/versions/${data.session.version_id}`}
-            className="font-mono text-foreground hover:underline"
-          >
-            version {shortId(data.session.version_id)}
-          </Link>
-          <span className="text-muted-foreground/50">·</span>
-          <span>{formatDateTime(data.session.created_at)}</span>
-          <span className="text-muted-foreground/50">·</span>
-          <span>token {formatUsd(data.cost_summary.token_cost_usd)}</span>
-          <span className="text-muted-foreground/50">·</span>
-          <span>sandbox {formatUsd(data.cost_summary.sandbox_cost_usd)}</span>
-          <span className="text-muted-foreground/50">·</span>
-          <span>total {formatUsd(data.cost_summary.total_cost_usd)}</span>
+        <div className="mt-1 space-y-1 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              session <code className="font-mono text-foreground">{data.session.id}</code>
+            </span>
+            <span className="text-muted-foreground/50">·</span>
+            <span>status {data.session.status}</span>
+            <span className="text-muted-foreground/50">·</span>
+            <Link
+              to={`/agents/${data.session.agent_id}/versions/${data.session.version_id}`}
+              className="font-mono text-foreground hover:underline"
+            >
+              version {shortId(data.session.version_id)}
+            </Link>
+            <span className="text-muted-foreground/50">·</span>
+            <span>{formatDateTime(data.session.created_at)}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>token {formatUsd(data.cost_summary.token_cost_usd)}</span>
+            <span className="text-muted-foreground/50">·</span>
+            <span>sandbox {formatUsd(data.cost_summary.sandbox_cost_usd)}</span>
+            <span className="text-muted-foreground/50">·</span>
+            <span>total {formatUsd(data.cost_summary.total_cost_usd)}</span>
+          </div>
         </div>
       </div>
 
@@ -512,5 +515,11 @@ function formatDateTime(iso: string): string {
 function formatUsd(value: string): string {
   const amount = Number(value);
   if (!Number.isFinite(amount)) return "$0.00";
-  return amount.toLocaleString(undefined, { style: "currency", currency: "USD" });
+  if (amount > 0 && amount < 0.01) return "<$0.01";
+  return amount.toLocaleString(undefined, {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
