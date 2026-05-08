@@ -204,10 +204,11 @@ class SessionService:
             agent_id,
             principal_id=principal_id,
         )
-        message_counts = (
+        message_stats = (
             select(
                 Message.session_id,
                 func.count(Message.id).label("message_count"),
+                func.max(Message.created_at).label("last_message_created_at"),
             )
             .group_by(Message.session_id)
             .subquery()
@@ -215,9 +216,10 @@ class SessionService:
         result = await session.execute(
             select(
                 Session,
-                func.coalesce(message_counts.c.message_count, 0).label("message_count"),
+                func.coalesce(message_stats.c.message_count, 0).label("message_count"),
+                message_stats.c.last_message_created_at,
             )
-            .outerjoin(message_counts, message_counts.c.session_id == Session.id)
+            .outerjoin(message_stats, message_stats.c.session_id == Session.id)
             .where(
                 Session.organization_id == principal_id,
                 Session.agent_id == agent.id,
@@ -232,8 +234,10 @@ class SessionService:
                     id=record.id,
                     name=record.name,
                     message_count=int(message_count),
+                    created_at=_require_utc(record.created_at),
+                    last_message_created_at=_normalize_utc(last_message_created_at),
                 )
-                for record, message_count in result.all()
+                for record, message_count, last_message_created_at in result.all()
             ],
         )
 
@@ -790,6 +794,12 @@ def _order_timeline_response_group(
         *(item for item in group if id(item) not in final_assistant_ids),
         *final_assistant_items,
     ]
+
+
+def _require_utc(value: datetime | None) -> datetime:
+    normalized = _normalize_utc(value)
+    assert normalized is not None
+    return normalized
 
 
 def _timeline_error_message(data: dict[str, Any]) -> str | None:

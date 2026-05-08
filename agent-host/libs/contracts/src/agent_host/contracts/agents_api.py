@@ -142,6 +142,8 @@ class AgentSessionSummaryResponseBody(BaseModel):
     id: str
     name: str | None = None
     message_count: int
+    created_at: datetime
+    last_message_created_at: datetime | None = None
 
 
 class TimelineUserMessageItemBody(BaseModel):

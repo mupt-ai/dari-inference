@@ -827,7 +827,13 @@ def test_create_session_accepts_name_and_list_agent_sessions_returns_it() -> Non
     listed_payload = listed.json()
     assert listed_payload["agent"]["id"] == created["id"]
     assert listed_payload["sessions"] == [
-        {"id": session_payload["id"], "name": "debug run", "message_count": 0}
+        {
+            "id": session_payload["id"],
+            "name": "debug run",
+            "message_count": 0,
+            "created_at": session_payload["created_at"],
+            "last_message_created_at": None,
+        }
     ]
 
 
