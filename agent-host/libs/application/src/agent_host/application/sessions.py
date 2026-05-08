@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any, Protocol
 
 from sqlalchemy import func, select
@@ -13,6 +14,7 @@ from agent_host.contracts import (
     AgentManifest,
     AgentResponseBody,
     AgentSessionDetailResponseBody,
+    SessionCostSummaryBody,
     AgentSessionSummaryResponseBody,
     AgentSessionsResponseBody,
     SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME,
@@ -28,6 +30,9 @@ from agent_host.db import (
     Message,
     Session,
     SessionEvent,
+    CostEvent,
+    COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
+    COST_EVENT_KIND_OPENROUTER_LLM_CALL,
     SessionSecret,
     StorageBinding,
     Version,
@@ -311,8 +316,43 @@ class SessionService:
         return AgentSessionDetailResponseBody(
             agent=self._build_agent_response(agent),
             session=self._build_response(record),
+            cost_summary=await self._build_session_cost_summary(
+                session, session_id=record.id
+            ),
             system_prompt=system_prompt,
             timeline=_build_session_timeline(events),
+        )
+
+    async def _build_session_cost_summary(
+        self,
+        session: AsyncSession,
+        *,
+        session_id: str,
+    ) -> SessionCostSummaryBody:
+        token_cost_raw = await session.scalar(
+            select(func.coalesce(func.sum(CostEvent.total_cost_usd), 0)).where(
+                CostEvent.session_id == session_id,
+                CostEvent.event_kind == COST_EVENT_KIND_OPENROUTER_LLM_CALL,
+            )
+        )
+        sandbox_cost_raw = await session.scalar(
+            select(func.coalesce(func.sum(CostEvent.total_cost_usd), 0)).where(
+                CostEvent.session_id == session_id,
+                CostEvent.event_kind == COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
+            )
+        )
+        token_cost = (
+            token_cost_raw if isinstance(token_cost_raw, Decimal) else Decimal("0")
+        )
+        sandbox_cost = (
+            sandbox_cost_raw
+            if isinstance(sandbox_cost_raw, Decimal)
+            else Decimal("0")
+        )
+        return SessionCostSummaryBody(
+            token_cost_usd=token_cost,
+            sandbox_cost_usd=sandbox_cost,
+            total_cost_usd=token_cost + sandbox_cost,
         )
 
     @staticmethod

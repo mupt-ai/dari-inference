@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
@@ -207,8 +208,17 @@ class AgentSessionDetailResponseBody(BaseModel):
 
     agent: AgentResponseBody
     session: SessionResponseBody
+    cost_summary: "SessionCostSummaryBody"
     system_prompt: str | None = None
     timeline: SessionTimelineBody
+
+
+class SessionCostSummaryBody(BaseModel):
+    """Aggregated session costs shown in the session detail UI."""
+
+    token_cost_usd: Decimal
+    sandbox_cost_usd: Decimal
+    total_cost_usd: Decimal
 
 
 class AgentVersionsResponseBody(BaseModel):

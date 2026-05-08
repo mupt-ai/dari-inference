@@ -35,6 +35,11 @@ type SessionRecord = {
 type SessionDetailResponse = {
   agent: Agent;
   session: SessionRecord;
+  cost_summary: {
+    token_cost_usd: string;
+    sandbox_cost_usd: string;
+    total_cost_usd: string;
+  };
   system_prompt: string | null;
   timeline: { items: TimelineItem[] };
 };
@@ -210,6 +215,12 @@ function SessionView({ data }: { data: SessionDetailResponse }) {
           </Link>
           <span className="text-muted-foreground/50">·</span>
           <span>{formatDateTime(data.session.created_at)}</span>
+          <span className="text-muted-foreground/50">·</span>
+          <span>token {formatUsd(data.cost_summary.token_cost_usd)}</span>
+          <span className="text-muted-foreground/50">·</span>
+          <span>sandbox {formatUsd(data.cost_summary.sandbox_cost_usd)}</span>
+          <span className="text-muted-foreground/50">·</span>
+          <span>total {formatUsd(data.cost_summary.total_cost_usd)}</span>
         </div>
       </div>
 
@@ -496,4 +507,10 @@ function formatDateTime(iso: string): string {
     minute: "2-digit",
     second: "2-digit",
   });
+}
+
+function formatUsd(value: string): string {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return "$0.00";
+  return amount.toLocaleString(undefined, { style: "currency", currency: "USD" });
 }
