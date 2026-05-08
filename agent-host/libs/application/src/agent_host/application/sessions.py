@@ -253,11 +253,10 @@ class SessionService:
         agent = await session.get(Agent, record.agent_id)
         if agent is None:
             raise AgentNotFoundError(f"Unknown agent {record.agent_id!r}.")
-        detail = await self._build_session_detail(session, agent=agent, record=record)
         return SessionTranscriptResponseBody(
-            agent=detail.agent,
-            session=detail.session,
-            timeline=detail.timeline,
+            agent=self._build_agent_response(agent),
+            session=self._build_response(record),
+            timeline=await self._load_session_timeline(session, session_id=record.id),
         )
 
     async def get_agent_session_detail(
@@ -304,13 +303,6 @@ class SessionService:
                 ):
                     system_prompt = managed_resources["system_prompt"]
 
-        result = await session.execute(
-            select(SessionEvent)
-            .where(SessionEvent.session_id == record.id)
-            .order_by(SessionEvent.sequence_number.asc())
-        )
-        events = list(result.scalars())
-
         return AgentSessionDetailResponseBody(
             agent=self._build_agent_response(agent),
             session=self._build_response(record),
@@ -320,8 +312,21 @@ class SessionService:
                 principal_id=record.organization_id,
             ),
             system_prompt=system_prompt,
-            timeline=_build_session_timeline(events),
+            timeline=await self._load_session_timeline(session, session_id=record.id),
         )
+
+    @staticmethod
+    async def _load_session_timeline(
+        session: AsyncSession,
+        *,
+        session_id: str,
+    ) -> SessionTimelineBody:
+        result = await session.execute(
+            select(SessionEvent)
+            .where(SessionEvent.session_id == session_id)
+            .order_by(SessionEvent.sequence_number.asc())
+        )
+        return _build_session_timeline(list(result.scalars()))
 
     async def _build_session_cost_summary(
         self,

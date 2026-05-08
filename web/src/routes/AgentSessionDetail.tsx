@@ -11,6 +11,7 @@ import {
 import { SessionQuickStart } from "@/components/SessionQuickStart";
 import { apiFetch, currentAccessToken } from "@/lib/api";
 import { API_URL } from "@/lib/env";
+import { formatUsd } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 type Agent = {
@@ -509,17 +510,5 @@ function formatDateTime(iso: string): string {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
-  });
-}
-
-function formatUsd(value: string): string {
-  const amount = Number(value);
-  if (!Number.isFinite(amount)) return "$0.00";
-  if (amount > 0 && amount < 0.01) return "<$0.01";
-  return amount.toLocaleString(undefined, {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
   });
 }
