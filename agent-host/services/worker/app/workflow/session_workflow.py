@@ -656,6 +656,25 @@ class SessionWorkflow:
                         }
                         continue
 
+                    args = action.get("input")
+                    request_event = SessionTurnEvent(
+                        event_type="tool.call_requested",
+                        data={
+                            "tool_call_id": tool_call_id,
+                            "tool_name": tool_name,
+                            "arguments": args,
+                            "attempt": prepared.attempt,
+                        },
+                    )
+                    all_events.append(request_event)
+                    await workflow.execute_activity(
+                        PERSIST_PI_EVENTS_ACTIVITY_NAME,
+                        args=[session_id, message_id, (request_event,)],
+                        start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+                        schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+                        retry_policy=DB_ACTIVITY_RETRY_POLICY,
+                    )
+
                     managed_custom_tool = _managed_custom_tool_by_name(
                         prepared, tool_name
                     )
@@ -687,8 +706,8 @@ class SessionWorkflow:
                                 PiToolExecutionRequest(
                                     tool_call_id=tool_call_id,
                                     tool_name=tool_name,
-                                    raw_arguments=action.get("input"),
-                                    args=action.get("input"),
+                                    raw_arguments=args,
+                                    args=args,
                                 ),
                             ],
                             result_type=PiCompletedToolCall,

@@ -53,6 +53,7 @@ _TYPESCRIPT_STDERR_NOISE_PATTERNS = (
 # Results are also fed back into PI and persisted in snapshots, so large stdout or
 # file reads must be truncated at the boundary instead of uploaded to Temporal.
 _MAX_TOOL_TEXT_CHARS = 200_000
+_WORKSPACE_ABSOLUTE_ALIAS = PurePosixPath("/workspace")
 
 
 class PiToolSandboxExecutor:
@@ -262,7 +263,7 @@ class PiToolSandboxExecutor:
     async def _run_write_tool(self, *, sandbox, args: dict[str, object]) -> dict:
         file_path = _require_path_arg(args)
         content = require_string(args, "content", label="managed PI tool argument")
-        _reject_source_bundle_mutation(file_path)
+        _reject_source_bundle_mutation(sandbox.workspace_root, file_path)
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, file_path)
         await sandbox.write_file(resolved_path, content)
         return {
@@ -276,7 +277,7 @@ class PiToolSandboxExecutor:
     async def _run_edit_tool(self, *, sandbox, args: dict[str, object]) -> dict:
         file_path = _require_path_arg(args)
         edits = _coerce_edit_replacements(args)
-        _reject_source_bundle_mutation(file_path)
+        _reject_source_bundle_mutation(sandbox.workspace_root, file_path)
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, file_path)
         original = (await sandbox.read_file(resolved_path)).decode("utf-8")
         updated = _apply_exact_text_edits(original, edits, file_path=file_path)
@@ -340,9 +341,9 @@ class PiToolSandboxExecutor:
     ) -> dict:
         pattern = require_string(args, "pattern", label="managed PI tool argument")
         path = optional_string(args, "path", label="managed PI tool argument") or "."
-        resolved_path = _resolve_workspace_path(sandbox.workspace_root, path)
+        search_path = _workspace_command_path(sandbox.workspace_root, path)
         escaped_pattern = shlex.quote(pattern)
-        escaped_path = shlex.quote(resolved_path)
+        escaped_path = shlex.quote(search_path)
         command = (
             "command -v rg >/dev/null 2>&1 "
             f"&& rg -n -- {escaped_pattern} {escaped_path} "
@@ -372,9 +373,9 @@ class PiToolSandboxExecutor:
     ) -> dict:
         pattern = require_string(args, "pattern", label="managed PI tool argument")
         path = optional_string(args, "path", label="managed PI tool argument") or "."
-        resolved_path = _resolve_workspace_path(sandbox.workspace_root, path)
+        search_path = _workspace_command_path(sandbox.workspace_root, path)
         result = await sandbox.run_command(
-            command=("find", resolved_path, "-name", pattern),
+            command=("find", search_path, "-name", pattern),
             envs=runtime_environment,
             timeout_seconds=self._command_timeout_seconds,
         )
@@ -394,9 +395,9 @@ class PiToolSandboxExecutor:
         runtime_environment: dict[str, str],
     ) -> dict:
         path = optional_string(args, "path", label="managed PI tool argument") or "."
-        resolved_path = _resolve_workspace_path(sandbox.workspace_root, path)
+        listing_path = _workspace_command_path(sandbox.workspace_root, path)
         result = await sandbox.run_command(
-            command=("ls", "-la", resolved_path),
+            command=("ls", "-la", listing_path),
             envs=runtime_environment,
             timeout_seconds=self._command_timeout_seconds,
         )
@@ -746,18 +747,44 @@ def _sandbox_path(root: str, relative_path: PurePosixPath) -> str:
 
 
 def _resolve_workspace_path(workspace_root: str, candidate: str) -> str:
-    relative = PurePosixPath(candidate)
-    if relative.is_absolute():
-        raise RuntimeError("Managed PI tool paths must be relative to the workspace.")
-    if any(part in {"..", ""} for part in relative.parts):
-        raise RuntimeError("Managed PI tool paths must stay within the workspace.")
+    relative = _workspace_relative_path(workspace_root, candidate)
     return str(PurePosixPath(workspace_root).joinpath(relative))
 
 
-def _reject_source_bundle_mutation(candidate: str) -> None:
-    relative = PurePosixPath(candidate)
-    if relative.is_absolute():
-        return
+def _workspace_command_path(workspace_root: str, candidate: str) -> str:
+    relative = _workspace_relative_path(workspace_root, candidate)
+    if not relative.parts:
+        return "."
+    return str(relative)
+
+
+def _workspace_relative_path(workspace_root: str, candidate: str) -> PurePosixPath:
+    path = PurePosixPath(candidate)
+    if path.is_absolute():
+        relative = _relative_to_workspace_absolute_roots(path, workspace_root)
+    else:
+        relative = path
+    if any(part in {"..", ""} for part in relative.parts):
+        raise RuntimeError("Managed PI tool paths must stay within the workspace.")
+    return relative
+
+
+def _relative_to_workspace_absolute_roots(
+    path: PurePosixPath, workspace_root: str
+) -> PurePosixPath:
+    absolute_roots = [PurePosixPath(workspace_root)]
+    if _WORKSPACE_ABSOLUTE_ALIAS not in absolute_roots:
+        absolute_roots.append(_WORKSPACE_ABSOLUTE_ALIAS)
+    for root in absolute_roots:
+        try:
+            return path.relative_to(root)
+        except ValueError:
+            continue
+    raise RuntimeError("Managed PI tool paths must stay within the workspace.")
+
+
+def _reject_source_bundle_mutation(workspace_root: str, candidate: str) -> None:
+    relative = _workspace_relative_path(workspace_root, candidate)
     if (
         relative == MANAGED_SOURCE_BUNDLE_ROOT
         or MANAGED_SOURCE_BUNDLE_ROOT in relative.parents

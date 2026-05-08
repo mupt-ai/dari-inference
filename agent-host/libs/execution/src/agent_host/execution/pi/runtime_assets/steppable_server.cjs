@@ -35,13 +35,13 @@ function buildTools(config) {
   const anyObj = objectSchema();
   const defs = [];
   const builtins = new Set(config.builtinTools || ['read', 'bash', 'edit', 'write']);
-  if (builtins.has('read')) defs.push(tool('read', 'Read file contents', objectSchema({ path: { type: 'string' }, offset: { type: 'number' }, limit: { type: 'number' } }, ['path'])));
-  if (builtins.has('bash')) defs.push(tool('bash', 'Execute a bash command', objectSchema({ command: { type: 'string' }, timeout: { type: 'number' } }, ['command'])));
-  if (builtins.has('edit')) defs.push(tool('edit', 'Edit files using exact text replacement', anyObj));
-  if (builtins.has('write')) defs.push(tool('write', 'Create or overwrite files', objectSchema({ path: { type: 'string' }, content: { type: 'string' } }, ['path', 'content'])));
-  if (builtins.has('grep')) defs.push(tool('grep', 'Search file contents', anyObj));
-  if (builtins.has('find')) defs.push(tool('find', 'Find files by name or path', anyObj));
-  if (builtins.has('ls')) defs.push(tool('ls', 'List directory contents', anyObj));
+  if (builtins.has('read')) defs.push(tool('read', 'Read the contents of a file. Supports text files and images (jpg, png, gif, webp). Images are sent as attachments. For text files, output is truncated to 2000 lines or 50KB (whichever is hit first). Use offset/limit for large files. When you need the full file, continue with offset until complete.', objectSchema({ path: { type: 'string', description: 'Path to the file to read (relative or absolute)' }, offset: { type: 'number', description: 'Line number to start reading from (1-indexed)' }, limit: { type: 'number', description: 'Maximum number of lines to read' } }, ['path'])));
+  if (builtins.has('bash')) defs.push(tool('bash', 'Execute a bash command in the current working directory. Returns stdout and stderr. Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds.', objectSchema({ command: { type: 'string', description: 'Bash command to execute' }, timeout: { type: 'number', description: 'Timeout in seconds (optional, no default timeout)' } }, ['command'])));
+  if (builtins.has('edit')) defs.push(tool('edit', 'Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting overlapping edits. Do not include large unchanged regions just to connect distant changes.', anyObj));
+  if (builtins.has('write')) defs.push(tool('write', 'Write content to a file. Creates the file if it doesn\'t exist, overwrites if it does. Automatically creates parent directories.', objectSchema({ path: { type: 'string', description: 'Path to the file to write (relative or absolute)' }, content: { type: 'string', description: 'Content to write to the file' } }, ['path', 'content'])));
+  if (builtins.has('grep')) defs.push(tool('grep', 'Search file contents for a pattern. Returns matching lines with file paths and line numbers. Respects .gitignore. Output is truncated to 100 matches or 50KB (whichever is hit first). Long lines are truncated to 500 chars.', anyObj));
+  if (builtins.has('find')) defs.push(tool('find', 'Search for files by glob pattern. Returns matching file paths relative to the search directory. Respects .gitignore. Output is truncated to 1000 results or 50KB (whichever is hit first).', anyObj));
+  if (builtins.has('ls')) defs.push(tool('ls', 'List directory contents. Returns entries sorted alphabetically, with \'/\' suffix for directories. Includes dotfiles. Output is truncated to 500 entries or 50KB (whichever is hit first).', anyObj));
   for (const custom of [...(config.managedCustomTools || []), ...(config.externalCustomTools || [])]) {
     defs.push(tool(custom.name, custom.description || custom.name, custom.input_schema_json || anyObj));
   }
