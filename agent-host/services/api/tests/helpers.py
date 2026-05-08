@@ -96,7 +96,7 @@ def build_test_client(
 def build_archive_bytes(
     *,
     harness: str = "pi",
-    sandbox: dict[str, str] | None = None,
+    sandbox: dict[str, Any] | None = None,
     env: dict[str, str] | None = None,
     secrets: list[str] | None = None,
     llm: dict[str, Any] | None = None,
@@ -120,6 +120,8 @@ def build_archive_bytes(
             ]
         if "storage_binding" in sandbox:
             sandbox_block["storage_binding"] = sandbox["storage_binding"]
+        if "internet_access" in sandbox:
+            sandbox_block["internet_access"] = sandbox["internet_access"]
         if env:
             sandbox_block["env"] = dict(env)
         if secrets:

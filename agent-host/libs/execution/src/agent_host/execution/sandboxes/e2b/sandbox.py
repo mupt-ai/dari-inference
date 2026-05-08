@@ -173,6 +173,7 @@ class E2BRuntimeSandboxProvider:
         envs: dict[str, str],
         metadata: dict[str, str],
         timeout_seconds: int,
+        internet_access: bool = False,
     ) -> RuntimeSandbox:
         sandbox = await asyncio.to_thread(
             Sandbox.create,
@@ -188,6 +189,7 @@ class E2BRuntimeSandboxProvider:
             envs=envs,
             api_key=self._api_key,
             secure=self._secure,
+            allow_internet_access=internet_access,
         )
         await asyncio.to_thread(sandbox.files.make_dir, BUNDLE_ROOT)
         await asyncio.to_thread(sandbox.files.make_dir, WORKSPACE_ROOT)

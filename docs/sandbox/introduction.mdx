@@ -8,7 +8,7 @@ Every agent session runs inside a sandbox: an isolated VM-like environment
 where the harness executes tool calls, runs commands, and edits files. The
 sandbox is provisioned per session and torn down when the session ends.
 
-You can omit `sandbox` for Dari-managed defaults. Add a `sandbox:` block when you need runtimes, packages, setup scripts, environment variables, secrets, resources, or full Dockerfile control:
+You can omit `sandbox` for Dari-managed defaults. Add a `sandbox:` block when you need runtimes, packages, setup scripts, internet access, environment variables, secrets, resources, or full Dockerfile control:
 
 ```yaml
 sandbox:
@@ -19,6 +19,7 @@ sandbox:
       - ripgrep
   setup:
     script: scripts/setup.sh
+  internet_access: false
 ```
 
 ## Supported providers
@@ -36,3 +37,7 @@ sandbox:
 Right now Dari only supports **E2B** as a sandbox provider. More providers
 are on the way — the `sandbox` block is designed so additional providers can
 slot in without changing the rest of your manifest.
+
+Execution sandboxes do not get public internet access by default. Set
+`sandbox.internet_access: true` in `dari.yml`, or pass a session-level override
+when creating a session, only when the agent needs outbound internet access.

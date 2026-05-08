@@ -39,6 +39,7 @@ class E2BSessionSandboxBackend:
             envs=request.runtime_environment,
             metadata=request.metadata,
             timeout_seconds=request.timeout_seconds,
+            internet_access=request.internet_access,
         )
 
     async def connect_sandbox(

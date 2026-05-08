@@ -23,6 +23,7 @@ class CreateSessionPayload(BaseModel):
     storage_binding_id: str | None = None
     secrets: dict[str, str] | None = None
     llm_api_key: str | None = None
+    internet_access: bool | None = None
 
     @field_validator("name")
     @classmethod
@@ -80,6 +81,7 @@ class SessionResponseBody(BaseModel):
     agent_id: str
     version_id: str
     storage_binding_id: str | None = None
+    internet_access: bool
     status: SessionStatus
     last_message_id: str | None = None
     last_message_status: MessageStatus | None = None

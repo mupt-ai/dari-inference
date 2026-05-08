@@ -253,6 +253,7 @@ class SessionSandboxManager:
             organization_id=context.organization_id,
             storage_binding=context.storage_binding,
             storage_mount_path=storage_mount_path,
+            internet_access=context.internet_access,
         )
         try:
             if storage_mount_path != _WORKSPACE_STORAGE_MOUNT_PATH:
@@ -351,6 +352,7 @@ class SessionSandboxManager:
         organization_id: str = "",
         storage_binding: StorageBinding | None = None,
         storage_mount_path: str = _DEFAULT_STORAGE_MOUNT_PATH,
+        internet_access: bool = False,
     ) -> RuntimeSandbox:
         backend = self._backend_registry.get_backend(credentials.provider)
         sandbox = await backend.provision_sandbox(
@@ -363,6 +365,7 @@ class SessionSandboxManager:
                 prepared_runtime=prepared_runtime,
                 timeout_seconds=self._sandbox_timeout_seconds,
                 metadata={"version_id": version.id},
+                internet_access=internet_access,
             )
         )
         try:
@@ -715,6 +718,7 @@ class SessionSandboxManager:
             storage_binding=storage_binding,
             session_sandbox=session_sandbox,
             version=version,
+            internet_access=session_record.internet_access,
             credentials=credentials,
             prepared_runtime=prepared_runtime,
             provider_handle_json=(
@@ -981,6 +985,7 @@ class _LoadedSessionSandboxContext:
     storage_binding: StorageBinding | None
     session_sandbox: SessionSandbox | None
     version: Version
+    internet_access: bool
     credentials: ResolvedSandboxCredentials
     prepared_runtime: PreparedRuntimeDescriptor | None
     provider_handle_json: dict[str, Any] | None
@@ -993,10 +998,12 @@ def _build_session_sandbox_metadata(
     source_bundle_bucket: str,
     source_bundle_key: str,
     source_bundle_sha256: str | None,
+    internet_access: bool,
 ) -> dict[str, Any]:
     metadata: dict[str, Any] = {
         "source_bundle_bucket": source_bundle_bucket,
         "source_bundle_key": source_bundle_key,
+        "internet_access": internet_access,
     }
     if source_bundle_sha256:
         metadata["source_bundle_sha256"] = source_bundle_sha256
@@ -1010,6 +1017,7 @@ def _build_metadata_for_context(
         source_bundle_bucket=context.source_bundle_bucket,
         source_bundle_key=context.version.source_bundle_key,
         source_bundle_sha256=context.source_bundle_sha256,
+        internet_access=context.internet_access,
     )
 
 

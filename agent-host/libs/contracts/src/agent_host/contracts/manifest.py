@@ -353,6 +353,7 @@ class ManifestSandbox:
     runtimes: ManifestSandboxRuntimes | None = None
     packages: ManifestSandboxPackages | None = None
     setup: ManifestSandboxSetup | None = None
+    internet_access: bool = False
     storage_mount_path: Literal["/workspace"] | None = None
     storage_binding: str | None = None
 
@@ -394,6 +395,9 @@ class ManifestSandbox:
         runtimes = ManifestSandboxRuntimes.from_object(value.get("runtimes"))
         packages = ManifestSandboxPackages.from_object(value.get("packages"))
         setup = ManifestSandboxSetup.from_object(value.get("setup"))
+        internet_access = _optional_bool(
+            value.get("internet_access"), label="sandbox.internet_access"
+        )
         storage_mount_path = _optional_non_empty_string(
             value.get("storage_mount_path"), label="sandbox.storage_mount_path"
         )
@@ -424,6 +428,7 @@ class ManifestSandbox:
             runtimes=runtimes,
             packages=packages,
             setup=setup,
+            internet_access=False if internet_access is None else internet_access,
             storage_mount_path=storage_mount_path,  # type: ignore[arg-type]
             storage_binding=storage_binding,
         )
@@ -446,6 +451,8 @@ class ManifestSandbox:
             payload["packages"] = self.packages.to_dict()
         if self.setup is not None:
             payload["setup"] = self.setup.to_dict()
+        if self.internet_access:
+            payload["internet_access"] = self.internet_access
         if self.storage_mount_path is not None:
             payload["storage_mount_path"] = self.storage_mount_path
         if self.storage_binding is not None:

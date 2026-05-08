@@ -221,6 +221,7 @@ def test_agent_manifest_round_trips_sandbox_fields() -> None:
                 "env": {"APP_ENV": "production"},
                 "secrets": ["INTERNAL_API_TOKEN"],
                 "resources": {"cpu": 4, "memory_mb": 8192},
+                "internet_access": True,
                 "storage_mount_path": "/workspace",
                 "storage_binding": "workspace",
             },
@@ -234,6 +235,7 @@ def test_agent_manifest_round_trips_sandbox_fields() -> None:
         "env": {"APP_ENV": "production"},
         "secrets": ["INTERNAL_API_TOKEN"],
         "resources": {"cpu": 4, "memory_mb": 8192},
+        "internet_access": True,
         "storage_mount_path": "/workspace",
         "storage_binding": "workspace",
     }
