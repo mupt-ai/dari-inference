@@ -17,13 +17,26 @@ type Agent = {
 
 type AgentSessionSummary = {
   id: string;
+  name?: string | null;
   message_count: number;
+  created_at: string;
+  last_message_created_at?: string | null;
 };
 
 type AgentSessionsResponse = {
   agent: Agent;
   sessions: AgentSessionSummary[];
 };
+
+function formatDateTime(value?: string | null) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
+}
 
 export default function AgentSessions() {
   const ctx = useOutletContext<AppContext>();
@@ -66,24 +79,56 @@ export default function AgentSessions() {
         <SessionQuickStart mode="create" agentId={agentId} />
       ) : (
         <div className="divide-y divide-border border border-border bg-card">
-          {data?.sessions.map((session) => (
-            <Link
-              key={session.id}
-              to={`/agents/${agentId}/sessions/${session.id}`}
-              className="group flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            >
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <code className="truncate font-mono text-sm text-foreground">
-                  {session.id}
-                </code>
-                <span className="text-xs text-muted-foreground">
-                  {session.message_count}{" "}
-                  {session.message_count === 1 ? "message" : "messages"}
-                </span>
-              </div>
-              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
-            </Link>
-          ))}
+          {data?.sessions.map((session) => {
+            const sessionName = session.name?.trim() || null;
+            const createdAt = formatDateTime(session.created_at);
+            const lastMessageAt = formatDateTime(session.last_message_created_at);
+
+            return (
+              <Link
+                key={session.id}
+                to={`/agents/${agentId}/sessions/${session.id}`}
+                className="group flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  {sessionName ? (
+                    <span className="truncate text-sm text-foreground">
+                      {sessionName}
+                    </span>
+                  ) : (
+                    <code className="truncate font-mono text-sm text-foreground">
+                      {session.id}
+                    </code>
+                  )}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                    {sessionName && (
+                      <code className="font-mono text-muted-foreground">
+                        {session.id}
+                      </code>
+                    )}
+                    {sessionName && <span className="text-muted-foreground/50">·</span>}
+                    <span>
+                      {session.message_count}{" "}
+                      {session.message_count === 1 ? "message" : "messages"}
+                    </span>
+                    {lastMessageAt && (
+                      <>
+                        <span className="text-muted-foreground/50">·</span>
+                        <span>last message {lastMessageAt}</span>
+                      </>
+                    )}
+                    {createdAt && (
+                      <>
+                        <span className="text-muted-foreground/50">·</span>
+                        <span>created {createdAt}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+              </Link>
+            );
+          })}
         </div>
       )}
     </AgentLayout>

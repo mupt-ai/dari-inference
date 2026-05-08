@@ -225,13 +225,18 @@ def test_list_organization_agent_sessions_returns_message_counts() -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["agent"]["id"] == agent_id
-    counts_by_session_id = {
-        session["id"]: session["message_count"] for session in payload["sessions"]
-    }
-    assert counts_by_session_id == {
+    sessions_by_id = {session["id"]: session for session in payload["sessions"]}
+    assert {
+        session_id: session["message_count"]
+        for session_id, session in sessions_by_id.items()
+    } == {
         first_session["id"]: 2,
         second_session["id"]: 0,
     }
+    assert sessions_by_id[first_session["id"]]["created_at"] is not None
+    assert sessions_by_id[first_session["id"]]["last_message_created_at"] is not None
+    assert sessions_by_id[second_session["id"]]["created_at"] is not None
+    assert sessions_by_id[second_session["id"]]["last_message_created_at"] is None
 
 
 def test_get_organization_agent_session_detail_returns_prompt_and_events() -> None:
