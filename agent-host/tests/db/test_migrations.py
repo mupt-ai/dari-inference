@@ -95,6 +95,8 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert "ALTER TABLE sessions ADD COLUMN organization_id TEXT" in sql
     assert "UPDATE sessions" in sql
     assert "ALTER TABLE sessions ALTER COLUMN organization_id SET NOT NULL" in sql
+    assert "ALTER TABLE sessions ADD COLUMN name TEXT" in sql
+    assert "ALTER TABLE session_sandboxes ADD COLUMN name TEXT" in sql
     assert "ALTER TABLE source_snapshots ADD COLUMN organization_id TEXT" in sql
     assert "UPDATE source_snapshots" in sql
     assert (
