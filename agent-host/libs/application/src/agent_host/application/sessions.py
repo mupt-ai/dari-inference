@@ -13,6 +13,7 @@ from agent_host.contracts import (
     AgentManifest,
     AgentResponseBody,
     AgentSessionDetailResponseBody,
+    SessionCostSummaryBody,
     AgentSessionSummaryResponseBody,
     AgentSessionsResponseBody,
     SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME,
@@ -45,6 +46,7 @@ from agent_host.domain import (
 )
 
 from ._utils import _normalize_utc
+from .cost_events import CostEventService
 from .credentials import CredentialCipher, normalize_environment_variable_name
 from .errors import (
     AgentAccessError,
@@ -79,6 +81,7 @@ class SessionService:
     ) -> None:
         self._credential_resolver = credential_resolver
         self._credential_cipher = credential_cipher
+        self._cost_event_service = CostEventService()
 
     async def create_session(
         self,
@@ -250,11 +253,10 @@ class SessionService:
         agent = await session.get(Agent, record.agent_id)
         if agent is None:
             raise AgentNotFoundError(f"Unknown agent {record.agent_id!r}.")
-        detail = await self._build_session_detail(session, agent=agent, record=record)
         return SessionTranscriptResponseBody(
-            agent=detail.agent,
-            session=detail.session,
-            timeline=detail.timeline,
+            agent=self._build_agent_response(agent),
+            session=self._build_response(record),
+            timeline=await self._load_session_timeline(session, session_id=record.id),
         )
 
     async def get_agent_session_detail(
@@ -301,18 +303,47 @@ class SessionService:
                 ):
                     system_prompt = managed_resources["system_prompt"]
 
-        result = await session.execute(
-            select(SessionEvent)
-            .where(SessionEvent.session_id == record.id)
-            .order_by(SessionEvent.sequence_number.asc())
-        )
-        events = list(result.scalars())
-
         return AgentSessionDetailResponseBody(
             agent=self._build_agent_response(agent),
             session=self._build_response(record),
+            cost_summary=await self._build_session_cost_summary(
+                session,
+                session_id=record.id,
+                principal_id=record.organization_id,
+            ),
             system_prompt=system_prompt,
-            timeline=_build_session_timeline(events),
+            timeline=await self._load_session_timeline(session, session_id=record.id),
+        )
+
+    @staticmethod
+    async def _load_session_timeline(
+        session: AsyncSession,
+        *,
+        session_id: str,
+    ) -> SessionTimelineBody:
+        result = await session.execute(
+            select(SessionEvent)
+            .where(SessionEvent.session_id == session_id)
+            .order_by(SessionEvent.sequence_number.asc())
+        )
+        return _build_session_timeline(list(result.scalars()))
+
+    async def _build_session_cost_summary(
+        self,
+        session: AsyncSession,
+        *,
+        session_id: str,
+        principal_id: str,
+    ) -> SessionCostSummaryBody:
+        summary = await self._cost_event_service.get_session_cost_summary(
+            session,
+            session_id=session_id,
+            principal_id=principal_id,
+        )
+        return SessionCostSummaryBody(
+            token_cost_usd=summary.llm.total_cost_usd,
+            sandbox_cost_usd=summary.sandbox.total_cost_usd,
+            total_cost_usd=summary.total_cost_usd,
         )
 
     @staticmethod

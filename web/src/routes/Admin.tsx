@@ -31,6 +31,7 @@ import {
   type AdminOrganizationDetail,
   type AdminOrganizationSummary,
 } from "@/lib/admin";
+import { formatUsd } from "@/lib/utils";
 
 type GrantTarget = { id: string; name: string };
 
@@ -603,16 +604,4 @@ function Field({
 
 function formatCount(value: number): string {
   return value.toLocaleString();
-}
-
-function formatUsd(value: string | number): string {
-  const parsed = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(parsed)) return `$${value}`;
-  if (parsed > 0 && parsed < 0.01) return "<$0.01";
-  return parsed.toLocaleString(undefined, {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
 }

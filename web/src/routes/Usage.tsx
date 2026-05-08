@@ -17,6 +17,7 @@ import {
   type CreditPurchaseConfig,
 } from "@/lib/billing";
 import { getOrganizationUsage, type OrganizationUsage } from "@/lib/usage";
+import { formatUsd } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 export default function Usage() {
@@ -232,15 +233,6 @@ export default function Usage() {
 function moneyValue(value: string | number | null | undefined): number {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function formatUsd(value: number, maximumFractionDigits = 2): string {
-  return value.toLocaleString(undefined, {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits,
-  });
 }
 
 function formatDate(value: string): string {
