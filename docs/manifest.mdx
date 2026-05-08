@@ -25,21 +25,135 @@ llm:
 | `sandbox` | no | Runtime environment config. See [Sandbox Introduction](/sandbox/introduction) and [E2B](/sandbox/e2b). |
 | `llm` | yes | Model and provider credentials. |
 | `built_in_tools` | no | Built-in tool selection. See [Built-in Tools](/tools/built-in). |
-| `custom_tools` | no | Custom tool declarations. See [Custom Tools](/tools/custom). |
+| `custom_tools` | no | Custom tool declarations. See [Dari-Executed Tools](/tools/dari-executed) and [External Tools](/tools/external). |
 | `skills` | no | Bundled skills. See [Skills](/skills/overview). |
 | `extensions` | no | Pi extensions. See [Extensions](/extensions). |
 
 Unknown top-level keys are rejected.
 
-## Quick links (full docs)
+## `instructions`
 
-- [Agents](/agents)
-- [Harnesses](/harnesses)
-- [Built-in Tools](/tools/built-in)
-- [Custom Tools](/tools/custom)
-- [Skills](/skills/overview)
-- [Sandbox Introduction](/sandbox/introduction)
-- [E2B Sandbox](/sandbox/e2b)
-- [Extensions](/extensions)
-- [CLI](/cli)
-- [Quickstart](/quickstart)
+| Field | Required | Value |
+| --- | --- | --- |
+| `system` | yes | Repo-relative Markdown file path. |
+
+## `llm`
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `model` | yes | Model identifier. |
+| `base_url` | no | Custom provider base URL. |
+| `api_key_secret` | Required when `base_url` is set | Stored org credential name. |
+| `retry_policy` | no | Retry policy object. |
+
+### `llm.retry_policy`
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `maximum_attempts` | no | Positive integer. |
+| `initial_interval_seconds` | no | Positive integer. |
+| `backoff_coefficient` | no | Number `>= 1`. |
+| `maximum_interval_seconds` | no | Positive integer, `>= initial_interval_seconds`. |
+
+## `sandbox`
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `provider` | no | `e2b`. |
+| `provider_api_key_secret` | no | Stored org credential name. |
+| `dockerfile` | no | Repo-relative `Dockerfile` path. Cannot be combined with `runtimes`, `packages`, or `setup`. |
+| `env` | no | Map of environment variable names to literal values. |
+| `secrets` | no | List of stored org credential names to expose as environment variables. |
+| `resources` | no | Resource limits object. |
+| `runtimes` | no | Managed runtime versions object. |
+| `packages` | no | Managed package install object. |
+| `setup` | no | Managed setup object. |
+| `storage_mount_path` | no | `/workspace`. |
+| `storage_binding` | no | Storage binding name. |
+
+### `sandbox.resources`
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `cpu` | no | Positive integer. |
+| `memory_mb` | no | Positive integer. |
+
+### `sandbox.runtimes`
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `node` | no | Version string. |
+| `python` | no | Version string. |
+| `go` | no | Version string. |
+
+### `sandbox.packages`
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `apt` | no | List of apt package names. |
+
+### `sandbox.setup`
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `script` | yes | Repo-relative script path. |
+
+## `built_in_tools`
+
+List entries are tool names. Valid names: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`.
+
+## `custom_tools`
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `name` | yes | Tool name exposed to the model. |
+| `path` | yes | Repo-relative path under `tools/`. |
+| `kind` | yes | `main` or `external`. |
+| `runtime` | Required for `kind: main` unless set in `tool.yml` | `typescript` or `python`. Not allowed for `kind: external`. |
+| `handler` | Required for `kind: main` unless set in `tool.yml` | Handler reference, such as `handler.ts:main`. Not allowed for `kind: external`. |
+| `retries` | no | Positive integer. `kind: main` only. Cannot be combined with `retry_policy`. |
+| `retry_policy` | no | Retry policy object. `kind: main` only. Cannot be combined with `retries`. |
+| `timeout_seconds` | no | Positive integer. |
+
+### `tools/<name>/tool.yml`
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `name` | yes | Tool source name. |
+| `description` | yes | Tool description. |
+| `input_schema` | yes | Path to JSON schema file inside the tool directory. |
+| `output_schema` | no | Path to JSON schema file inside the tool directory. |
+| `runtime` | Required for `kind: main` unless set in `custom_tools[]` | `typescript` or `python`. Not allowed for `kind: external`. |
+| `handler` | Required for `kind: main` unless set in `custom_tools[]` | Handler reference. Not allowed for `kind: external`. |
+| `retries` | no | Positive integer. `kind: main` only. Cannot be combined with `retry_policy`. |
+| `retry_policy` | no | Retry policy object. `kind: main` only. Cannot be combined with `retries`. |
+| `timeout_seconds` | no | Positive integer. |
+
+## `skills`
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `name` | yes | Skill name. Must match `SKILL.md` frontmatter. |
+| `path` | yes | Repo-relative path under `skills/`. |
+
+### `skills/<name>/SKILL.md` frontmatter
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `name` | yes | Skill name. |
+| `description` | yes | Skill description. |
+| `disable-model-invocation` | no | Boolean. |
+
+## `extensions`
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `name` | yes | Extension name. |
+| `path` | yes | Exactly `extensions/<name>`. |
+
+### `extensions/<name>/`
+
+| File | Required | Value |
+| --- | --- | --- |
+| `index.ts` or `index.js` | yes, unless `package.json` defines `pi.extensions` | Extension entrypoint. |
+| `package.json` | no | Required when using `pi.extensions` or extension dependencies. |
