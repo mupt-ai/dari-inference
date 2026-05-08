@@ -804,6 +804,33 @@ def test_create_session_returns_404_for_unknown_agent() -> None:
     assert response.status_code == 404
 
 
+def test_create_session_accepts_name_and_list_agent_sessions_returns_it() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        created = _create_agent_for_api_key(client, api_key="owner-key")
+
+        created_session = client.post(
+            f"/v1/agents/{created['id']}/sessions",
+            headers={"Authorization": "Bearer owner-key"},
+            json={"name": "debug run"},
+        )
+        listed = client.get(
+            f"/v1/agents/{created['id']}/sessions",
+            headers={"Authorization": "Bearer owner-key"},
+        )
+
+    assert created_session.status_code == 201, created_session.text
+    session_payload = created_session.json()
+    assert session_payload["name"] == "debug run"
+    assert listed.status_code == 200, listed.text
+    listed_payload = listed.json()
+    assert listed_payload["agent"]["id"] == created["id"]
+    assert listed_payload["sessions"] == [
+        {"id": session_payload["id"], "name": "debug run", "message_count": 0}
+    ]
+
+
 def _create_agent_for_api_key(
     client: TestClient,
     *,

@@ -144,6 +144,7 @@ def test_session_model_tracks_last_message_summary() -> None:
         "ix_sessions_created_by_user_id",
         "ix_sessions_last_message_id",
         "ix_sessions_organization_id",
+        "ix_sessions_organization_id_name",
         "ix_sessions_storage_binding_id",
         "ix_sessions_version_id",
     }
@@ -156,6 +157,7 @@ def test_session_model_tracks_last_message_summary() -> None:
 
     assert "ck_sessions_last_message_status_valid" in constraints
     assert "queued" in constraints["ck_sessions_last_message_status_valid"]
+    assert "ck_sessions_name_non_empty" in constraints
 
 
 def test_message_model_uses_metadata_column_name_and_status_checks() -> None:

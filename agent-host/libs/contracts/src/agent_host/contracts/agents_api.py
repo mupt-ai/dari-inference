@@ -140,6 +140,7 @@ class AgentSessionSummaryResponseBody(BaseModel):
     """Session summary for an agent dashboard."""
 
     id: str
+    name: str | None = None
     message_count: int
 
 

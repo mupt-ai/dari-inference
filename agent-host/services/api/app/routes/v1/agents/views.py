@@ -26,6 +26,7 @@ from agent_host.application import (
 from agent_host.contracts import (
     AgentResponseBody,
     AgentsResponseBody,
+    AgentSessionsResponseBody,
     AgentVersionDetailResponseBody,
     AgentVersionsResponseBody,
     BundleFileContentResponseBody,
@@ -400,6 +401,29 @@ async def delete_agent(
     return build_agent_response(deleted)
 
 
+@router.get(
+    "/{agent_id}/sessions",
+    response_model=AgentSessionsResponseBody,
+)
+async def list_agent_sessions(
+    agent_id: str,
+    principal_id: str = Depends(get_principal_id),
+    session: AsyncSession = Depends(get_db_session),
+    session_service: SessionService = Depends(get_session_service),
+) -> AgentSessionsResponseBody:
+    """List session summaries for one agent owned by the caller."""
+    try:
+        return await session_service.list_agent_sessions(
+            session,
+            agent_id,
+            principal_id=principal_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
 @router.post(
     "/{agent_id}/sessions",
     response_model=SessionResponseBody,
@@ -420,6 +444,7 @@ async def create_session(
             agent_id=agent_id,
             principal_id=principal_id,
             user_id=user_id,
+            name=None if payload is None else payload.name,
             storage_binding_id=(
                 None if payload is None else payload.storage_binding_id
             ),

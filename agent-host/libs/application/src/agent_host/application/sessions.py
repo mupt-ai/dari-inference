@@ -90,6 +90,7 @@ class SessionService:
         *,
         principal_id: str,
         user_id: str | None = None,
+        name: str | None = None,
         storage_binding_id: str | None = None,
         runtime_secrets: Mapping[str, str] | None = None,
         llm_api_key: str | None = None,
@@ -114,6 +115,7 @@ class SessionService:
         created = Session(
             id=generate_prefixed_id("sess"),
             organization_id=principal_id,
+            name=name,
             agent_id=agent.id,
             version_id=agent.active_version_id,
             storage_binding_id=(
@@ -216,6 +218,7 @@ class SessionService:
             sessions=[
                 AgentSessionSummaryResponseBody(
                     id=record.id,
+                    name=record.name,
                     message_count=int(message_count),
                 )
                 for record, message_count in result.all()
@@ -505,6 +508,7 @@ class SessionService:
 
         return SessionResponseBody(
             id=record.id,
+            name=record.name,
             agent_id=record.agent_id,
             version_id=record.version_id,
             storage_binding_id=record.storage_binding_id,

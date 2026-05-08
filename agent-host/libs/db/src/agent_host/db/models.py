@@ -878,6 +878,15 @@ class Session(Base):
             f"last_message_status IS NULL OR last_message_status IN ({MESSAGE_STATUS_SQL})",
             name="ck_sessions_last_message_status_valid",
         ),
+        CheckConstraint(
+            "name IS NULL OR name <> ''",
+            name="ck_sessions_name_non_empty",
+        ),
+        Index(
+            "ix_sessions_organization_id_name",
+            "organization_id",
+            "name",
+        ),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -899,6 +908,7 @@ class Session(Base):
         nullable=False,
         index=True,
     )
+    name: Mapped[str | None] = mapped_column(Text, nullable=True)
     version_id: Mapped[str] = mapped_column(
         Text,
         ForeignKey(
@@ -1058,6 +1068,7 @@ class SessionSandbox(Base):
         unique=True,
         index=True,
     )
+    name: Mapped[str | None] = mapped_column(Text, nullable=True)
     version_id: Mapped[str] = mapped_column(
         Text,
         ForeignKey(
