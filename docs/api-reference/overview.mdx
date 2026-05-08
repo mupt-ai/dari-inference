@@ -49,4 +49,5 @@ See [Authentication](/authentication) for how to create one.
 
 - Poll `GET /v1/sessions/{session_id}` or `GET /v1/messages/{message_id}` for state.
 - Fetch `GET /v1/sessions/{session_id}/transcript` when you need a renderable full-session timeline.
+- Download `GET /v1/sessions/{session_id}/workspace.zip` when you need files created or modified in the session workspace.
 - Stream `GET /v1/sessions/{session_id}/stream` over SSE for live session ledger events.
