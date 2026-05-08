@@ -227,6 +227,10 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="STRIPE_WEBHOOK_SECRET",
     )
+    stripe_monthly_subscription_price_id: str | None = Field(
+        default=None,
+        validation_alias="STRIPE_MONTHLY_SUBSCRIPTION_PRICE_ID",
+    )
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod
@@ -312,10 +316,15 @@ class Settings(BaseSettings):
         normalized = value.strip()
         return normalized or None
 
-    @field_validator("stripe_secret_key", "stripe_webhook_secret", mode="before")
+    @field_validator(
+        "stripe_secret_key",
+        "stripe_webhook_secret",
+        "stripe_monthly_subscription_price_id",
+        mode="before",
+    )
     @classmethod
-    def normalize_optional_stripe_secret(cls, value: object) -> object:
-        """Treat empty Stripe secret values as unconfigured."""
+    def normalize_optional_stripe_config(cls, value: object) -> object:
+        """Treat empty Stripe config values as unconfigured."""
         if value in (None, ""):
             return None
         if not isinstance(value, str):

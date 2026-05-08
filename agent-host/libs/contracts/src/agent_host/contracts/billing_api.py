@@ -12,6 +12,7 @@ class CreditPurchaseConfigResponseBody(BaseModel):
 
     minimum_amount_usd: Decimal
     maximum_amount_usd: Decimal
+    monthly_subscription_credit_usd: Decimal
 
 
 class CreateCreditCheckoutSessionPayload(BaseModel):
@@ -25,3 +26,18 @@ class CreateCreditCheckoutSessionResponseBody(BaseModel):
 
     checkout_session_id: str
     checkout_url: str
+
+
+class CreateSubscriptionCheckoutSessionResponseBody(BaseModel):
+    """Stripe subscription Checkout redirect details."""
+
+    checkout_session_id: str
+    checkout_url: str
+
+
+class CancelSubscriptionResponseBody(BaseModel):
+    """Canceled subscription details."""
+
+    subscription_id: str
+    status: str
+    cancel_at_period_end: bool

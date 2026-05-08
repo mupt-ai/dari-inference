@@ -49,3 +49,6 @@ class CostSummaryResponseBody(BaseModel):
     credit_remaining_usd: Decimal | None = None
     credit_exhausted: bool | None = None
     next_credit_expiration_at: datetime | None = None
+    billing_plan: Literal["free", "pro"] | None = None
+    billing_subscription_cancel_at_period_end: bool | None = None
+    billing_subscription_current_period_end: datetime | None = None

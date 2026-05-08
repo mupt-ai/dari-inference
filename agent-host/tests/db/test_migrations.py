@@ -42,9 +42,16 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
         "ON organization_credit_grants (source_type, source_id) "
         "WHERE source_type = 'stripe_checkout_session'"
     ) in sql
+    assert (
+        "CREATE UNIQUE INDEX uq_organization_credit_grants_stripe_invoice "
+        "ON organization_credit_grants (source_type, source_id) "
+        "WHERE source_type = 'stripe_invoice'"
+    ) in sql
     assert "ALTER TABLE organizations ADD COLUMN credit_limit_usd" not in sql
     assert "CREATE TABLE organization_api_keys" in sql
     assert "CREATE TABLE organization_credentials" in sql
+    assert "CREATE TABLE organization_billing_subscriptions" in sql
+    assert "uq_organization_billing_subscriptions_provider_subscription_id" in sql
     assert "CREATE TABLE organization_invitations" in sql
     assert "CREATE TABLE organization_memberships" in sql
     assert (

@@ -18,6 +18,7 @@ from sqlalchemy import (
     Numeric,
     Text,
     UniqueConstraint,
+    false,
     func,
     text,
 )
@@ -393,6 +394,14 @@ class OrganizationCreditGrant(Base):
             sqlite_where=text("source_type = 'stripe_checkout_session'"),
         ),
         Index(
+            "uq_organization_credit_grants_stripe_invoice",
+            "source_type",
+            "source_id",
+            unique=True,
+            postgresql_where=text("source_type = 'stripe_invoice'"),
+            sqlite_where=text("source_type = 'stripe_invoice'"),
+        ),
+        Index(
             "ix_organization_credit_grants_organization_id_expires_at",
             "organization_id",
             "expires_at",
@@ -442,6 +451,74 @@ class OrganizationCreditGrant(Base):
     organization: Mapped[Organization] = relationship(
         back_populates="credit_grants",
         foreign_keys=[organization_id],
+    )
+
+
+class OrganizationBillingSubscription(Base):
+    """One provider subscription attached to an organization billing plan."""
+
+    __tablename__ = "organization_billing_subscriptions"
+    __table_args__ = (
+        CheckConstraint(
+            "provider <> ''",
+            name="ck_organization_billing_subscriptions_provider_non_empty",
+        ),
+        CheckConstraint(
+            "provider_subscription_id <> ''",
+            name="ck_org_billing_subs_provider_sub_id_non_empty",
+        ),
+        CheckConstraint(
+            "status <> ''",
+            name="ck_organization_billing_subscriptions_status_non_empty",
+        ),
+        UniqueConstraint(
+            "provider",
+            "provider_subscription_id",
+            name="uq_organization_billing_subscriptions_provider_subscription_id",
+        ),
+        Index(
+            "ix_organization_billing_subscriptions_organization_id_status",
+            "organization_id",
+            "status",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_org_billing_subs_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    provider: Mapped[str] = mapped_column(Text, nullable=False)
+    provider_subscription_id: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    cancel_at_period_end: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=false(),
+    )
+    current_period_end: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
 
 

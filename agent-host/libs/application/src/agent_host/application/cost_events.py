@@ -15,6 +15,7 @@ from agent_host.db import (
     COST_EVENT_KIND_OPENROUTER_LLM_CALL,
     CostEventAggregateRow,
     Organization,
+    OrganizationBillingSubscription,
     aggregate_cost_events_by_scope,
     lookup_agent_for_principal,
     lookup_session_for_principal,
@@ -33,6 +34,7 @@ from .errors import (
 
 
 CostScopeKind = Literal["organization", "agent", "session"]
+BillingPlan = Literal["free", "pro"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +74,9 @@ class CostSummary:
     credit_remaining_usd: Decimal | None = None
     credit_exhausted: bool | None = None
     next_credit_expiration_at: datetime | None = None
+    billing_plan: BillingPlan | None = None
+    billing_subscription_cancel_at_period_end: bool | None = None
+    billing_subscription_current_period_end: datetime | None = None
 
 
 class CostEventService:
@@ -89,6 +94,7 @@ class CostEventService:
         organization_id: str,
         principal_id: str,
         lock_for_update: bool = False,
+        include_billing_state: bool = True,
     ) -> CostSummary:
         if organization_id != principal_id:
             raise OrganizationAccessError(
@@ -128,6 +134,14 @@ class CostEventService:
             credit_granted_usd=credit_grants.total_granted_usd,
             credit_used_usd=credit_used_usd,
             next_credit_expiration_at=credit_grants.next_expiration_at,
+            **(
+                await _billing_state_for_organization(
+                    session,
+                    organization_id=organization_id,
+                )
+                if include_billing_state
+                else {}
+            ),
         )
 
     async def ensure_organization_has_remaining_credit(
@@ -142,6 +156,7 @@ class CostEventService:
             organization_id=organization_id,
             principal_id=organization_id,
             lock_for_update=True,
+            include_billing_state=False,
         )
         if summary.credit_exhausted:
             assert summary.credit_granted_usd is not None
@@ -219,6 +234,9 @@ def _build_summary(
     credit_granted_usd: Decimal | None = None,
     credit_used_usd: Decimal | None = None,
     next_credit_expiration_at: datetime | None = None,
+    billing_plan: BillingPlan | None = None,
+    billing_subscription_cancel_at_period_end: bool | None = None,
+    billing_subscription_current_period_end: datetime | None = None,
 ) -> CostSummary:
     llm = LlmCostBreakdown()
     sandbox = SandboxCostBreakdown()
@@ -268,7 +286,42 @@ def _build_summary(
         credit_remaining_usd=credit_remaining_usd,
         credit_exhausted=credit_exhausted,
         next_credit_expiration_at=next_credit_expiration_at,
+        billing_plan=billing_plan,
+        billing_subscription_cancel_at_period_end=billing_subscription_cancel_at_period_end,
+        billing_subscription_current_period_end=billing_subscription_current_period_end,
     )
+
+
+async def _billing_state_for_organization(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+) -> dict[str, object]:
+    subscription = await session.scalar(
+        select(OrganizationBillingSubscription)
+        .where(
+            OrganizationBillingSubscription.organization_id == organization_id,
+            OrganizationBillingSubscription.provider == "stripe",
+            OrganizationBillingSubscription.status.in_(
+                ["active", "trialing", "past_due", "unpaid"]
+            ),
+            OrganizationBillingSubscription.deleted_at.is_(None),
+        )
+        .order_by(OrganizationBillingSubscription.created_at.desc())
+        .limit(1)
+    )
+    if subscription is not None:
+        return {
+            "billing_plan": "pro",
+            "billing_subscription_cancel_at_period_end": subscription.cancel_at_period_end,
+            "billing_subscription_current_period_end": subscription.current_period_end,
+        }
+
+    return {
+        "billing_plan": "free",
+        "billing_subscription_cancel_at_period_end": None,
+        "billing_subscription_current_period_end": None,
+    }
 
 
 async def _require_organization(

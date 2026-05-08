@@ -154,6 +154,12 @@ variable "stripe_webhook_secret" {
   sensitive   = true
 }
 
+variable "stripe_monthly_subscription_price_id" {
+  description = "Stripe prod recurring Price ID for the $200/mo subscription."
+  type        = string
+  default     = "price_1TUv3CK02ZQnX56eBc5EMdaG"
+}
+
 variable "sentry_dsn_api" {
   description = "Sentry DSN for the prod API service. Not secret; configure through GitHub environment/repository variables."
   type        = string

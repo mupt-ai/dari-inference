@@ -12,13 +12,17 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import {
+  cancelSubscription,
   createCreditCheckoutSession,
+  createSubscriptionCheckoutSession,
   getCreditPurchaseConfig,
   type CreditPurchaseConfig,
 } from "@/lib/billing";
 import { getOrganizationUsage, type OrganizationUsage } from "@/lib/usage";
 import { formatUsd } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
+
+const ENTERPRISE_BOOK_CALL_URL = "https://calendly.com/avyay-dari/30min";
 
 export default function Usage() {
   const ctx = useOutletContext<AppContext>();
@@ -27,7 +31,10 @@ export default function Usage() {
   const [creditAmount, setCreditAmount] = useState("25.00");
   const [buyOpen, setBuyOpen] = useState(false);
   const [checkingOut, setCheckingOut] = useState(false);
+  const [subscribing, setSubscribing] = useState(false);
+  const [cancelingSubscription, setCancelingSubscription] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [subscriptionError, setSubscriptionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -61,11 +68,44 @@ export default function Usage() {
   const requestedAmount = moneyValue(creditAmount);
   const minimumAmount = moneyValue(purchaseConfig?.minimum_amount_usd);
   const maximumAmount = moneyValue(purchaseConfig?.maximum_amount_usd);
+  const monthlySubscriptionAmount = moneyValue(
+    purchaseConfig?.monthly_subscription_credit_usd
+  );
+  const billingPlan = usage?.billing_plan ?? "free";
+  const isPro = billingPlan === "pro";
+  const subscriptionCanceling =
+    usage?.billing_subscription_cancel_at_period_end ?? false;
   const amountInvalid =
     !purchaseConfig ||
     requestedAmount < minimumAmount ||
     requestedAmount > maximumAmount ||
     !/^\d+(\.\d{1,2})?$/.test(creditAmount.trim());
+
+  const startSubscriptionCheckout = async () => {
+    setSubscribing(true);
+    setSubscriptionError(null);
+    try {
+      const checkout = await createSubscriptionCheckoutSession(ctx.currentOrg.id);
+      window.location.assign(checkout.checkout_url);
+    } catch (e) {
+      setSubscriptionError(e instanceof Error ? e.message : String(e));
+      setSubscribing(false);
+    }
+  };
+
+  const cancelProPlan = async () => {
+    setCancelingSubscription(true);
+    setSubscriptionError(null);
+    try {
+      await cancelSubscription(ctx.currentOrg.id);
+      const refreshed = await getOrganizationUsage(ctx.currentOrg.id);
+      setUsage(refreshed);
+    } catch (e) {
+      setSubscriptionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCancelingSubscription(false);
+    }
+  };
 
   const startCheckout = async () => {
     if (amountInvalid) {
@@ -129,6 +169,7 @@ export default function Usage() {
                 <Button
                   type="button"
                   size="sm"
+                  variant="outline"
                   disabled={!purchaseConfig}
                   onClick={() => {
                     setCheckoutError(null);
@@ -156,6 +197,107 @@ export default function Usage() {
                   rejected until more credit is added.
                 </div>
               )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Plans</CardTitle>
+              <CardDescription>Choose a plan.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid gap-4 lg:grid-cols-3">
+                <div
+                  className={`flex min-h-72 flex-col border p-4 ${
+                    isPro ? "border-border" : "border-primary bg-primary/5 shadow-sm"
+                  }`}
+                >
+                  <div className="text-sm font-medium">Free</div>
+                  <div className="mt-3 flex items-baseline gap-1">
+                    <span className="text-3xl font-medium">$0</span>
+                    <span className="text-sm text-muted-foreground">/mo</span>
+                  </div>
+                  <p className="mt-3 text-sm text-muted-foreground">
+                    Trial credits and top-ups.
+                  </p>
+                  <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
+                    <li>• Trial credits</li>
+                    <li>• One-off top-ups</li>
+                    <li>• Usage metering</li>
+                  </ul>
+                  <Button type="button" variant="outline" disabled={isPro}>
+                    {isPro ? "Available" : "Current plan"}
+                  </Button>
+                </div>
+
+                <div
+                  className={`flex min-h-72 flex-col border p-4 ${
+                    isPro ? "border-primary bg-primary/5 shadow-sm" : "border-border"
+                  }`}
+                >
+                  <div className="text-sm font-medium">Pro</div>
+                  <div className="mt-3 flex items-baseline gap-1">
+                    <span className="text-3xl font-medium">
+                      {formatUsd(monthlySubscriptionAmount)}
+                    </span>
+                    <span className="text-sm text-muted-foreground">/mo</span>
+                  </div>
+                  <p className="mt-3 text-sm text-muted-foreground">
+                    {formatUsd(monthlySubscriptionAmount)} in credits monthly.
+                  </p>
+                  <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
+                    <li>• Monthly credits</li>
+                    <li>• Auto-renews</li>
+                    <li>• Usage controls</li>
+                  </ul>
+                  {subscriptionError && (
+                    <div className="mb-3 border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive-foreground">
+                      {subscriptionError}
+                    </div>
+                  )}
+                  {isPro && subscriptionCanceling && (
+                    <div className="mb-3 border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
+                      Cancellation scheduled.
+                    </div>
+                  )}
+                  <Button
+                    type="button"
+                    variant={isPro ? "destructive" : "default"}
+                    disabled={
+                      isPro
+                        ? subscriptionCanceling || cancelingSubscription
+                        : !purchaseConfig || subscribing
+                    }
+                    onClick={isPro ? cancelProPlan : startSubscriptionCheckout}
+                  >
+                    {isPro
+                      ? subscriptionCanceling
+                        ? "Cancellation scheduled"
+                        : cancelingSubscription
+                          ? "Canceling…"
+                          : "Cancel Plan"
+                      : subscribing
+                        ? "Starting…"
+                        : "Start Pro"}
+                  </Button>
+                </div>
+
+                <div className="flex min-h-72 flex-col border border-border p-4">
+                  <div className="text-sm font-medium">Enterprise</div>
+                  <div className="mt-3 text-3xl font-medium">Custom</div>
+                  <p className="mt-3 text-sm text-muted-foreground">
+                    Custom limits and support.
+                  </p>
+                  <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
+                    <li>• Custom credits</li>
+                    <li>• Team support</li>
+                    <li>• Procurement</li>
+                  </ul>
+                  <Button type="button" variant="outline" asChild>
+                    <a href={ENTERPRISE_BOOK_CALL_URL}>Book A Call</a>
+                  </Button>
+                </div>
+              </div>
             </CardContent>
           </Card>
 
