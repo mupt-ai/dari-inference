@@ -18,14 +18,17 @@ Most commands require `dari auth login` first. The CLI talks to `https://api.dar
 
 ```bash
 dari init [directory]
+dari init recursive-agent --recursive --org-api-key "$DARI_API_KEY"
 ```
 
-Scaffolds a new Dari agent project in the target directory (defaults to `.`).
+Scaffolds a new Dari agent project in the target directory (defaults to `.`). `--recursive` creates an agent with the Dari CLI and a `skills/dari` playbook so it can deploy copies of itself and start child sessions.
 
 | Flag | Description |
 | --- | --- |
 | `--name` | Project name for `dari.yml` (defaults to the directory name) |
-| `--skill` | Name of the example skill to create under `skills/` (default: `review`) |
+| `--skill` | Name of the example skill to create under `skills/` (default: `review`, or `recursive-delegation` with `--recursive`) |
+| `--recursive` | Scaffold an agent that can use Dari from its sandbox to create child agents/sessions |
+| `--org-api-key` | Org API key to expose as `DARI_API_KEY` in the recursive agent (defaults to `$DARI_API_KEY` with `--recursive`) |
 | `--force` | Overwrite existing files in the target directory |
 
 ## auth
