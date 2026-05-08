@@ -6,9 +6,9 @@ import asyncio
 import logging
 import time
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from starlette.responses import StreamingResponse
+from starlette.responses import Response, StreamingResponse
 
 from agent_host.application import (
     AgentDeletedError,
@@ -22,6 +22,9 @@ from agent_host.application import (
     SessionNotFoundError,
     ToolResultConflictError,
     SessionService,
+    WorkspaceArchivePathError,
+    WorkspaceArchiveService,
+    WorkspaceArchiveUnavailableError,
 )
 from agent_host.contracts import (
     ExternalToolResultSignal,
@@ -43,6 +46,7 @@ from app.dependencies import (
     get_principal_id,
     get_session_service,
     get_temporal_client,
+    get_workspace_archive_service,
 )
 from app.routes.v1._sse import (
     STREAM_POLL_INTERVAL_SECONDS,
@@ -222,6 +226,49 @@ async def send_session_events(
         event=response_event,
         message=message_summary,
         session=session_body,
+    )
+
+
+@router.get("/{session_id}/workspace.zip")
+async def download_session_workspace_archive(
+    session_id: str,
+    path: list[str] | None = Query(
+        default=None,
+        description=(
+            "Workspace subdirectory to include. Repeat the query parameter to "
+            "download multiple subdirectories. Omit to download all of /workspace."
+        ),
+    ),
+    principal_id: str = Depends(get_principal_id),
+    session: AsyncSession = Depends(get_db_session),
+    workspace_archive_service: WorkspaceArchiveService = Depends(
+        get_workspace_archive_service
+    ),
+) -> Response:
+    """Download the current session /workspace contents as a zip file."""
+    try:
+        archive = await workspace_archive_service.create_workspace_archive(
+            session,
+            session_id=session_id,
+            principal_id=principal_id,
+            paths=path or [],
+        )
+    except SessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SessionAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except WorkspaceArchivePathError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except WorkspaceArchiveUnavailableError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return Response(
+        content=archive.data,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{archive.filename}"',
+            "Content-Length": str(archive.size_bytes),
+        },
     )
 
 

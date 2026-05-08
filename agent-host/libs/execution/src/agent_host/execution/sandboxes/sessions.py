@@ -137,6 +137,25 @@ class SessionSandboxManager:
             runtime_environment=runtime_environment,
         )
 
+    async def connect_existing_session_sandbox(
+        self,
+        *,
+        session_sandbox_id: str,
+    ) -> SessionSandboxAcquireResult:
+        """Reconnect a persisted session sandbox without provisioning a replacement."""
+        context = await self._load_existing_context(session_sandbox_id)
+        if context.session_sandbox is None:
+            raise RuntimeError(f"Unknown session sandbox {session_sandbox_id!r}.")
+        reconnected = await self._try_reconnect_existing_handle(
+            context=context,
+            session_id=context.session_sandbox.session_id,
+        )
+        if reconnected is None:
+            raise RuntimeError(
+                f"Session sandbox {session_sandbox_id!r} is not available."
+            )
+        return reconnected
+
     async def _reconnect_or_provision(
         self,
         *,

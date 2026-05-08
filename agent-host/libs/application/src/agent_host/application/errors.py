@@ -119,6 +119,14 @@ class SessionAccessError(PermissionError):
     """Raised when a principal cannot access a session."""
 
 
+class WorkspaceArchiveUnavailableError(RuntimeError):
+    """Raised when a session workspace cannot currently be archived."""
+
+
+class WorkspaceArchivePathError(ValueError):
+    """Raised when a requested workspace archive path is invalid or missing."""
+
+
 class MessageNotFoundError(LookupError):
     """Raised when a message does not exist for a session."""
 

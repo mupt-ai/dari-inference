@@ -24,6 +24,7 @@ from agent_host.application import (
     SessionService,
     StorageBindingService,
     SourceSnapshotService,
+    WorkspaceArchiveService,
 )
 from agent_host.execution import SourceSnapshotObjectStore
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
@@ -302,6 +303,14 @@ def get_billing_service(request: Request) -> BillingService:
     service = getattr(request.app.state, "billing_service", None)
     if service is None:
         raise RuntimeError("Billing service is not configured.")
+    return service
+
+
+def get_workspace_archive_service(request: Request) -> WorkspaceArchiveService:
+    """Return the shared workspace archive application service."""
+    service = getattr(request.app.state, "workspace_archive_service", None)
+    if service is None:
+        raise RuntimeError("Workspace archive service is not configured.")
     return service
 
 

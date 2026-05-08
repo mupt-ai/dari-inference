@@ -186,6 +186,10 @@ class Settings(BaseSettings):
         default=1800,
         validation_alias="SANDBOX_TIMEOUT_SECONDS",
     )
+    session_sandbox_backend: Literal["e2b", "local"] = Field(
+        default="e2b",
+        validation_alias="SESSION_SANDBOX_BACKEND",
+    )
     session_idle_timeout_seconds: int = Field(
         default=86_400,
         validation_alias="SESSION_IDLE_TIMEOUT_SECONDS",
