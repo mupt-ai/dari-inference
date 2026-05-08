@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from google.cloud import kms, storage
 from sqlalchemy.ext.asyncio import AsyncEngine
+from temporalio.client import Client
 
 from agent_host.application import (
     AgentWebhookService,
@@ -41,6 +42,7 @@ from agent_host.execution import (
 )
 from app.activities.session import SessionWorkflowActivities
 from app.settings import Settings
+from app.workflow.timeouts import TOOL_ACTIVITY_TIMEOUT
 
 
 @dataclass(slots=True)
@@ -49,7 +51,11 @@ class WorkerDependencies:
     activities: SessionWorkflowActivities
 
 
-def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
+def build_worker_dependencies(
+    settings: Settings,
+    *,
+    temporal_client: Client | None = None,
+) -> WorkerDependencies:
     engine = build_async_engine()
     session_factory = build_async_session_factory(engine)
     credential_cipher = build_credential_cipher(settings)
@@ -109,7 +115,7 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
     pi_tool_sandbox_executor = PiToolSandboxExecutor(
         session_sandbox_manager=session_sandbox_manager,
         runtime_environment_resolver=runtime_environment_resolver,
-        command_timeout_seconds=settings.sandbox_timeout_seconds,
+        command_timeout_seconds=int(TOOL_ACTIVITY_TIMEOUT.total_seconds()),
     )
     pi_snapshot_store = ObjectStorePiWorkflowSnapshotStore(
         object_store=object_store,
@@ -140,6 +146,7 @@ def build_worker_dependencies(settings: Settings) -> WorkerDependencies:
             pi_steppable_rpc_executor=pi_steppable_rpc_executor,
             pi_provider_executor=pi_provider_executor,
             session_sandbox_manager=session_sandbox_manager,
+            temporal_client=temporal_client,
         ),
     )
 

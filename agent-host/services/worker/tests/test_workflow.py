@@ -469,8 +469,8 @@ async def test_session_workflow_preserves_schedule_timeout_for_builtin_tools() -
     assert tool_timeouts == [
         (
             1,
-            workflow_module.PI_ACTIVITY_TIMEOUT,
-            workflow_module.PI_SCHEDULE_TIMEOUT,
+            workflow_module.TOOL_ACTIVITY_TIMEOUT,
+            workflow_module.TOOL_SCHEDULE_TIMEOUT,
         )
     ]
     assert [event.event_type for event in tool_request_events] == [
@@ -577,7 +577,7 @@ async def test_session_workflow_uses_manifest_retry_policy_for_provider_calls() 
     claim_results: list[ClaimedQueuedMessage | None] = [message, None]
     advance_results = [_steppable_call_llm(), _steppable_completed()]
     provider_retry_attempts: list[int] = []
-    provider_schedule_timeouts = []
+    provider_timeouts = []
 
     async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
@@ -601,7 +601,12 @@ async def test_session_workflow_uses_manifest_retry_policy_for_provider_calls() 
             return None
         if name == RUN_PROVIDER_CALL_ACTIVITY_NAME:
             provider_retry_attempts.append(kwargs["retry_policy"].maximum_attempts)
-            provider_schedule_timeouts.append(kwargs["schedule_to_close_timeout"])
+            provider_timeouts.append(
+                (
+                    kwargs["start_to_close_timeout"],
+                    kwargs["schedule_to_close_timeout"],
+                )
+            )
             return PiProviderCallResult(
                 kind="assistant_message",
                 message_json={"role": "assistant", "content": []},
@@ -639,8 +644,12 @@ async def test_session_workflow_uses_manifest_retry_policy_for_provider_calls() 
         )
 
     assert provider_retry_attempts == [5]
-    assert provider_schedule_timeouts
-    assert provider_schedule_timeouts[0] > workflow_module.PI_ACTIVITY_TIMEOUT * 5
+    assert provider_timeouts == [
+        (
+            workflow_module.PROVIDER_ACTIVITY_TIMEOUT,
+            workflow_module.timedelta(seconds=184),
+        )
+    ]
 
 
 @pytest.mark.asyncio

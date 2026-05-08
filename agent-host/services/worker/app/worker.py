@@ -54,12 +54,12 @@ async def main(settings: Settings) -> None:
         },
     )
 
-    dependencies = build_worker_dependencies(settings)
     client = await connect_temporal_client(
         address=settings.temporal_address,
         namespace=settings.temporal_namespace,
         api_key=settings.temporal_api_key,
     )
+    dependencies = build_worker_dependencies(settings, temporal_client=client)
     worker = Worker(
         client,
         task_queue=settings.temporal_task_queue,

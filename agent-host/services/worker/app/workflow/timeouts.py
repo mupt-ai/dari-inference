@@ -4,16 +4,21 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-# start_to_close bounds the active run of a picked-up activity task.
+# start_to_close bounds one picked-up activity attempt. Most activities stay
+# at or below 60s. Sandbox tool calls get a longer per-attempt window because
+# async activity completion releases the worker slot while the command runs.
 CLAIM_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PREPARE_ACTIVITY_TIMEOUT = timedelta(seconds=30)
-PI_ACTIVITY_TIMEOUT = timedelta(minutes=30)
+PI_ACTIVITY_TIMEOUT = timedelta(seconds=60)
+PROVIDER_ACTIVITY_TIMEOUT = timedelta(seconds=30)
+TOOL_ACTIVITY_TIMEOUT = timedelta(minutes=10)
 PERSIST_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 
 # schedule_to_close bounds total wall-clock including queue time on a dead
-# worker. Set to 2x start_to_close so one failed attempt leaves headroom
-# for one retry before we give up on the turn.
+# worker. Retried activities can exceed one attempt window in total, but each
+# individual attempt remains bounded by the start_to_close values above.
 CLAIM_SCHEDULE_TIMEOUT = timedelta(seconds=60)
 PREPARE_SCHEDULE_TIMEOUT = timedelta(seconds=60)
-PI_SCHEDULE_TIMEOUT = timedelta(minutes=60)
+PI_SCHEDULE_TIMEOUT = timedelta(seconds=60)
+TOOL_SCHEDULE_TIMEOUT = timedelta(minutes=10)
 PERSIST_SCHEDULE_TIMEOUT = timedelta(seconds=60)
