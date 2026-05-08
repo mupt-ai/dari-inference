@@ -424,6 +424,11 @@ class SessionWorkflow:
                         "error": _extract_failure_error(exc),
                     },
                 )
+            finally:
+                # Close the sandbox cost interval as soon as the turn is over.
+                # The Temporal workflow can remain warm waiting for more user
+                # messages, but an idle sandbox should not keep accruing spend.
+                await self._suspend_session_sandbox_if_present()
             self._processed_message_count += 1
             self._current_message_id = None
 
