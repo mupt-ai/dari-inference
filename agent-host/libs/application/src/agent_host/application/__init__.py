@@ -23,6 +23,8 @@ from .errors import (
     RuntimeEnvironmentResolutionError,
     SessionAccessError,
     SessionNotFoundError,
+    WorkspaceArchivePathError,
+    WorkspaceArchiveUnavailableError,
     StorageBindingAccessError,
     StorageBindingNotFoundError,
     StorageBindingValidationError,
@@ -70,6 +72,7 @@ from .source_snapshots import (
     build_create_source_snapshot_request,
 )
 from .sessions import SessionService
+from .workspace_archives import WorkspaceArchiveService
 from .storage_bindings import StorageBindingService
 from .webhooks import (
     AgentWebhookConfig,
@@ -124,6 +127,9 @@ __all__ = [
     "SessionExecutionService",
     "SessionNotFoundError",
     "SessionService",
+    "WorkspaceArchivePathError",
+    "WorkspaceArchiveService",
+    "WorkspaceArchiveUnavailableError",
     "StorageBindingAccessError",
     "StorageBindingNotFoundError",
     "StorageBindingService",
