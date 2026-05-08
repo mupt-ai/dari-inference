@@ -6,6 +6,10 @@ import sys
 import pytest
 from pydantic import ValidationError
 
+from agent_host.contracts import (
+    DEFAULT_SANDBOX_TIMEOUT_SECONDS,
+    DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
+)
 from app.settings import Settings
 from tests.helpers import build_settings, build_test_client
 
@@ -28,6 +32,13 @@ def test_settings_default_to_safe_values() -> None:
 
 def test_settings_default_reload_is_disabled() -> None:
     assert build_settings().reload is False
+
+
+def test_settings_use_shared_timeout_defaults() -> None:
+    settings = build_settings()
+
+    assert settings.session_idle_timeout_seconds == DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS
+    assert settings.sandbox_timeout_seconds == DEFAULT_SANDBOX_TIMEOUT_SECONDS
 
 
 def test_settings_expose_production_policy_environment() -> None:
