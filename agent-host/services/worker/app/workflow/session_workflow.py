@@ -32,6 +32,9 @@ from app.workflow.timeouts import (
     PI_SCHEDULE_TIMEOUT,
     PREPARE_ACTIVITY_TIMEOUT,
     PREPARE_SCHEDULE_TIMEOUT,
+    PROVIDER_ACTIVITY_TIMEOUT,
+    TOOL_ACTIVITY_TIMEOUT,
+    TOOL_SCHEDULE_TIMEOUT,
 )
 
 with workflow.unsafe.imports_passed_through():
@@ -279,6 +282,15 @@ def _managed_custom_tool_by_name(
     return None
 
 
+def _managed_custom_tool_attempt_timeout(tool: PiManagedCustomTool) -> timedelta:
+    requested = (
+        timedelta(seconds=tool.timeout_seconds + 2)
+        if tool.timeout_seconds
+        else TOOL_ACTIVITY_TIMEOUT
+    )
+    return min(requested, TOOL_ACTIVITY_TIMEOUT)
+
+
 # Workflow versioning rule:
 # Every behavioral change that alters the sequence of activities, commands,
 # signals, or state transitions MUST be gated behind workflow.patched(...)
@@ -455,7 +467,7 @@ class SessionWorkflow:
             )
             llm_provider_schedule_timeout = llm_provider_schedule_to_close_timeout(
                 retry_policy=llm_provider_retry_policy,
-                per_attempt_timeout=PI_ACTIVITY_TIMEOUT,
+                per_attempt_timeout=PROVIDER_ACTIVITY_TIMEOUT,
             )
             state = PiSteppableState(
                 session_id=session_id,
@@ -680,16 +692,14 @@ class SessionWorkflow:
                     )
                     if managed_custom_tool is None:
                         tool_retry_policy = SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY
-                        per_attempt_timeout = PI_ACTIVITY_TIMEOUT
-                        schedule_timeout = PI_SCHEDULE_TIMEOUT
+                        per_attempt_timeout = TOOL_ACTIVITY_TIMEOUT
+                        schedule_timeout = TOOL_SCHEDULE_TIMEOUT
                     else:
                         tool_retry_policy = managed_custom_tool_retry_policy(
                             managed_custom_tool
                         )
-                        per_attempt_timeout = (
-                            timedelta(seconds=managed_custom_tool.timeout_seconds + 2)
-                            if managed_custom_tool.timeout_seconds
-                            else PI_ACTIVITY_TIMEOUT
+                        per_attempt_timeout = _managed_custom_tool_attempt_timeout(
+                            managed_custom_tool
                         )
                         schedule_timeout = (
                             managed_custom_tool_schedule_to_close_timeout(
@@ -829,7 +839,7 @@ class SessionWorkflow:
                 ),
             ],
             result_type=PiProviderCallResult,
-            start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+            start_to_close_timeout=PROVIDER_ACTIVITY_TIMEOUT,
             schedule_to_close_timeout=schedule_to_close_timeout,
             retry_policy=retry_policy,
         )

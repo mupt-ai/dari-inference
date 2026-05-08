@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import time
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from temporalio import activity
+from temporalio.client import Client
 from temporalio.exceptions import ApplicationError
 
 from agent_host.application import AgentWebhookService, SessionExecutionService
@@ -61,6 +64,9 @@ from app.activities.support import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
 class SessionWorkflowActivities:
     """DB-backed activity implementations for one session workflow."""
 
@@ -75,6 +81,7 @@ class SessionWorkflowActivities:
         session_sandbox_manager: SessionSandboxManager,
         pi_steppable_rpc_executor: PiSteppableRpcExecutor | None = None,
         pi_provider_executor: PiAiProviderExecutor | None = None,
+        temporal_client: Client | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._execution_service = execution_service
@@ -84,6 +91,8 @@ class SessionWorkflowActivities:
         self._pi_steppable_rpc_executor = pi_steppable_rpc_executor
         self._pi_provider_executor = pi_provider_executor
         self._session_sandbox_manager = session_sandbox_manager
+        self._temporal_client = temporal_client
+        self._background_tool_tasks: set[asyncio.Task[None]] = set()
 
     @activity.defn(name=CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME)
     async def claim_next_queued_message(
@@ -284,6 +293,91 @@ class SessionWorkflowActivities:
         request: PiToolExecutionRequest,
     ) -> PiCompletedToolCall:
         """Execute one prepared PI tool call against the session sandbox."""
+        if self._temporal_client is not None:
+            try:
+                task_token = activity.info().task_token
+            except RuntimeError:
+                # Unit tests call activity methods directly outside a Temporal activity
+                # context. Fall back to the synchronous path in that case.
+                pass
+            else:
+                task = asyncio.create_task(
+                    self._complete_run_tool_call_async(
+                        task_token=task_token,
+                        session_id=session_id,
+                        message_id=message_id,
+                        request=request,
+                    )
+                )
+                self._background_tool_tasks.add(task)
+                task.add_done_callback(self._background_tool_tasks.discard)
+                activity.raise_complete_async()
+
+        return await self._execute_tool_call(
+            session_id=session_id,
+            message_id=message_id,
+            request=request,
+        )
+
+    async def _complete_run_tool_call_async(
+        self,
+        *,
+        task_token: bytes,
+        session_id: str,
+        message_id: str,
+        request: PiToolExecutionRequest,
+    ) -> None:
+        assert self._temporal_client is not None
+        handle = self._temporal_client.get_async_activity_handle(task_token=task_token)
+        try:
+            result = await self._execute_tool_call(
+                session_id=session_id,
+                message_id=message_id,
+                request=request,
+            )
+        except Exception as exc:  # noqa: BLE001 - report activity failure to Temporal.
+            logger.exception(
+                "run_tool_call_async_completion_failed",
+                extra={
+                    "session_id": session_id,
+                    "message_id": message_id,
+                    "tool_call_id": request.tool_call_id,
+                    "tool_name": request.tool_name,
+                },
+            )
+            try:
+                await handle.fail(exc)
+            except Exception:  # noqa: BLE001 - nothing else can complete the task.
+                logger.exception(
+                    "run_tool_call_async_failure_report_failed",
+                    extra={
+                        "session_id": session_id,
+                        "message_id": message_id,
+                        "tool_call_id": request.tool_call_id,
+                        "tool_name": request.tool_name,
+                    },
+                )
+            return
+        try:
+            await handle.complete(result)
+        except Exception:  # noqa: BLE001 - nothing else can complete the task.
+            logger.exception(
+                "run_tool_call_async_success_report_failed",
+                extra={
+                    "session_id": session_id,
+                    "message_id": message_id,
+                    "tool_call_id": request.tool_call_id,
+                    "tool_name": request.tool_name,
+                },
+            )
+
+    async def _execute_tool_call(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+        request: PiToolExecutionRequest,
+    ) -> PiCompletedToolCall:
         prepared = await self._execution_service.prepare_session_execution(
             session_id=session_id,
             message_id=message_id,

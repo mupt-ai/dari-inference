@@ -426,7 +426,10 @@ class PiToolSandboxExecutor:
             custom_tool=custom_tool,
             request=request,
         )
-        timeout_seconds = custom_tool.timeout_seconds or self._command_timeout_seconds
+        timeout_seconds = min(
+            custom_tool.timeout_seconds or self._command_timeout_seconds,
+            self._command_timeout_seconds,
+        )
         output_path = _build_custom_tool_output_path(
             sandbox_workspace_root=sandbox.workspace_root,
             tool_call_id=request.tool_call_id,
@@ -889,7 +892,7 @@ def _coerce_timeout(value: object, *, default: int) -> int:
     if value is None:
         return default
     if isinstance(value, (int, float)) and value > 0:
-        return int(value)
+        return min(int(value), default)
     raise RuntimeError("Managed PI tool timeoutSeconds must be a positive number.")
 
 
