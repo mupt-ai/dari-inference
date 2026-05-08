@@ -1,0 +1,41 @@
+---
+title: "Dari-Executed Tools"
+description: "Define custom tools that Dari runs inside the session sandbox."
+icon: "screwdriver-wrench"
+---
+
+Dari-executed tools are custom tools that run inside Dari's session sandbox. They include executable handler code in your agent bundle, so the model can call them without waiting for your application to run anything externally.
+
+Use a Dari-executed tool when the work should happen in the session workspace, such as reading generated files, transforming repository content, or wrapping a repeatable command behind a typed schema.
+
+```yaml
+# dari.yml
+custom_tools:
+  - name: repo_search
+    path: tools/repo_search
+    kind: main
+    runtime: typescript
+    handler: handler.ts:main
+    retries: 3
+    timeout_seconds: 20
+```
+
+```yaml
+# tools/repo_search/tool.yml
+name: repo_search
+description: Search the checked-out repository for matching content.
+input_schema: input.schema.json
+```
+
+```json
+// tools/repo_search/input.schema.json
+{
+  "type": "object",
+  "properties": {
+    "query": { "type": "string" }
+  },
+  "required": ["query"]
+}
+```
+
+Supported runtimes: `typescript`, `python`.

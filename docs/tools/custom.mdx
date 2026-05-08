@@ -1,97 +1,15 @@
 ---
-title: "Custom Tools"
-description: "Define tools that Dari can run in the sandbox or ask your API caller to run externally."
+title: "Tool Types"
+description: "Choose between built-in, Dari-executed, and external tools."
 icon: "screwdriver-wrench"
 ---
 
-Custom tools live under `tools/<name>/`. List each tool in `dari.yml`; unlisted directories are ignored.
+Dari supports three tool types. Use [built-in tools](/tools/built-in) for the standard Pi file and shell operations, [Dari-executed tools](/tools/dari-executed) for custom handlers that run inside the session sandbox, and [external tools](/tools/external) for custom tools that your own application runs.
 
-## Choose where the tool runs
-
-| `kind` | Runs where? | Tool files |
+| Tool type | Config | Runs where? |
 | --- | --- | --- |
-| `main` | Dari's session sandbox | Schema + handler |
-| `external` | Your infrastructure | Schema only |
+| Built-in tools | `built_in_tools` | Dari's session sandbox |
+| Dari-executed tools | `custom_tools` with `kind: main` | Dari's session sandbox |
+| External tools | `custom_tools` with `kind: external` | Your infrastructure |
 
-```yaml
-# dari.yml
-custom_tools:
-  - name: repo_search
-    path: tools/repo_search
-    kind: external
-```
-
-## External tool
-
-External tools are for calls your app executes. Do not include `runtime`, `handler`, or `retries`.
-
-```yaml
-# tools/repo_search/tool.yml
-name: repo_search
-description: Search the checked-out repository for matching content.
-input_schema: input.schema.json
-output_schema: output.schema.json # optional
-timeout_seconds: 60 # optional
-```
-
-```json
-// tools/repo_search/input.schema.json
-{
-  "type": "object",
-  "properties": {
-    "query": { "type": "string" }
-  },
-  "required": ["query"]
-}
-```
-
-When the model calls the tool, Dari emits `tool.call_requested` and waits for your app to submit `tool.result_submitted`. You can receive these requests by streaming session events or by configuring an agent [webhook](/webhooks).
-
-```json
-{
-  "type": "tool.result_submitted",
-  "message_id": "msg_123",
-  "tool_call_id": "call_abc",
-  "is_error": false,
-  "result": { "matches": ["docs/manifest.mdx"] }
-}
-```
-
-Submit the result to:
-
-```http
-POST /v1/sessions/{session_id}/events
-```
-
-Notes:
-
-- `result` is raw JSON. Dari wraps it for the model.
-- Successful results are validated against `output_schema` when present.
-- Error results use `is_error: true` and skip output-schema validation.
-- While waiting, the message status is `waiting_for_tool`.
-- If `timeout_seconds` expires, Dari returns a timeout error to the model.
-
-## Main tool
-
-Main tools run inside Dari's sandbox and include executable code.
-
-```yaml
-# dari.yml
-custom_tools:
-  - name: repo_search
-    path: tools/repo_search
-    kind: main
-    runtime: typescript
-    handler: handler.ts:main
-    retries: 3
-    timeout_seconds: 20
-```
-
-```yaml
-# tools/repo_search/tool.yml
-name: repo_search
-description: Search the checked-out repository for matching content.
-input_schema: input.schema.json
-```
-
-Supported runtimes: `typescript`, `python`.
+If you are defining a new custom tool and want Dari to execute it, start with [Dari-Executed Tools](/tools/dari-executed). If your app needs to execute the call and return the result, start with [External Tools](/tools/external).

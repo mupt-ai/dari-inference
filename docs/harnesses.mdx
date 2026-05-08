@@ -12,7 +12,7 @@ harness: pi
 
 ## Current architecture
 
-Dari splits each session between a durable coordinator and a session sandbox. The coordinator owns the session state: queued messages, message status, event persistence, retries, model calls, external-tool waits, and harness checkpoints. A checkpoint is the saved Pi state that lets Dari resume the harness later. The session sandbox owns the runtime workspace: the agent bundle, files, built-in tools, and any `kind: main` custom tools.
+Dari splits each session between a durable coordinator and a session sandbox. The coordinator owns the session state: queued messages, message status, event persistence, retries, model calls, external-tool waits, and harness checkpoints. A checkpoint is the saved Pi state that lets Dari resume the harness later. The session sandbox owns the runtime workspace: the agent bundle, files, built-in tools, and any Dari-executed tools.
 
 ```text
 Client message
@@ -22,7 +22,7 @@ Dari session coordinator
    ├─ calls the configured model provider
    ├─ waits for external tool results when needed
    └─ advances Pi in the session sandbox
-          └─ workspace files, built-in tools, kind: main custom tools
+          └─ workspace files, built-in tools, Dari-executed tools
 ```
 
 When you append a message, Dari starts or resumes the session and asks the sandbox-local Pi runtime to advance until it reaches the next boundary. A boundary can be a model call, a tool call, an external-tool request, a wait for more user input, or a terminal result. Dari records the emitted events and stores a checkpoint after each advance, performs the requested side effect, then sends the result back to Pi so it can continue from that checkpoint.
@@ -36,8 +36,8 @@ A running session uses a session sandbox while work is active; Dari does not fan
 | Session records, message status, event log, and checkpoints | Dari |
 | Model provider calls | Dari, using the credentials configured for the agent |
 | Pi runtime advancement | The session sandbox, one checkpointed advance at a time |
-| Built-in tools and `kind: main` custom tools | The session sandbox |
-| `kind: external` custom tools | Your infrastructure; Dari emits a tool request and waits for the result |
+| Built-in tools and Dari-executed tools | The session sandbox |
+| External tools | Your infrastructure; Dari emits a tool request and waits for the result |
 | Workspace files | The session sandbox |
 
 This split keeps the agent loop durable without making the sandbox the only place where the session exists. If an active run stops, Dari can restore the latest harness checkpoint, replay the durable session state, and continue the turn instead of losing the conversation.

@@ -41,7 +41,13 @@
             "group": "Tools",
             "pages": [
               "tools/built-in",
-              "tools/custom",
+              "tools/dari-executed",
+              "tools/external"
+            ]
+          },
+          {
+            "group": "Integrations",
+            "pages": [
               "webhooks"
             ]
           },
@@ -58,13 +64,13 @@
             ]
           },
           {
-            "group": "Sandboxes & Filesystems",
+            "group": "Sandboxes",
             "pages": [
               "sandbox/e2b"
             ]
           },
           {
-            "group": "FUSE",
+            "group": "Filesystems",
             "pages": [
               "connect-storage"
             ]
