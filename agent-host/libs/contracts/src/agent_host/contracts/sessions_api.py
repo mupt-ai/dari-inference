@@ -19,9 +19,22 @@ class CreateSessionPayload(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    name: str | None = None
     storage_binding_id: str | None = None
     secrets: dict[str, str] | None = None
     llm_api_key: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        """Validate optional user-visible session name."""
+        if value is None:
+            return None
+        normalized = value.strip()
+        if normalized == "":
+            raise ValueError("Session name must be a non-empty string when provided.")
+        return normalized
+
 
     @field_validator("secrets")
     @classmethod
@@ -64,6 +77,7 @@ class SessionResponseBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str
+    name: str | None = None
     agent_id: str
     version_id: str
     storage_binding_id: str | None = None

@@ -899,6 +899,7 @@ class Session(Base):
         nullable=False,
         index=True,
     )
+    name: Mapped[str | None] = mapped_column(Text, nullable=True)
     version_id: Mapped[str] = mapped_column(
         Text,
         ForeignKey(
@@ -1058,6 +1059,7 @@ class SessionSandbox(Base):
         unique=True,
         index=True,
     )
+    name: Mapped[str | None] = mapped_column(Text, nullable=True)
     version_id: Mapped[str] = mapped_column(
         Text,
         ForeignKey(
