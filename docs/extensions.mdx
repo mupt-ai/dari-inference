@@ -1,10 +1,12 @@
 ---
-title: "Pi Extensions"
+title: "Pi"
 description: "Bundle Pi extensions with a Dari agent."
 icon: "puzzle-piece"
 ---
 
 Pi extensions are TypeScript or JavaScript modules that customize the Pi harness. Use them when you want code to run inside the agent loop itself: intercept tool calls, register Pi-native tools, add runtime checks, transform prompts, persist extension state, or react to session lifecycle events.
+
+Use the [Pi extension docs](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/extensions.md) and [example extensions](https://github.com/badlogic/pi-mono/tree/main/packages/coding-agent/examples/extensions) to learn how to write an extension. This page covers how to bundle one with a Dari agent.
 
 A Dari agent using `harness: pi` can bundle Pi extensions alongside its manifest. Put each extension under `extensions/<name>/`, declare it in `dari.yml`, then deploy normally.
 

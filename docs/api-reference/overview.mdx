@@ -42,11 +42,12 @@ See [Authentication](/authentication) for how to create one.
 
 ## Sending work
 
-- `POST /v1/sessions/{session_id}/events` accepts one `user.message` event and returns `202 Accepted` with the recorded ledger event and derived `message_id`. The same endpoint accepts `tool.result_submitted` to answer a pending external custom tool call.
+- `POST /v1/sessions/{session_id}/events` accepts one `user.message` event and returns `202 Accepted` with the recorded ledger event and derived `message_id`. The same endpoint accepts `tool.result_submitted` to answer a pending external tool call.
 - `PUT /v1/agents/{agent_id}/webhook` configures where Dari sends external-tool requests for an agent. See [Webhooks](/webhooks) for setup and signature verification.
 
 ## Observing execution
 
 - Poll `GET /v1/sessions/{session_id}` or `GET /v1/messages/{message_id}` for state.
 - Fetch `GET /v1/sessions/{session_id}/transcript` when you need a renderable full-session timeline.
+- Download `GET /v1/sessions/{session_id}/workspace.zip` when you need files created or modified in the session workspace.
 - Stream `GET /v1/sessions/{session_id}/stream` over SSE for live session ledger events.

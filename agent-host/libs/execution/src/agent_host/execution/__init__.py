@@ -99,6 +99,12 @@ from .sandboxes import (
     SessionSandboxProvisionRequest,
 )
 from .sandboxes.sessions import SessionSandboxManager
+from .workspace_archive import (
+    WorkspaceArchive,
+    WorkspaceArchiveError,
+    WorkspaceArchivePathError,
+    build_workspace_zip_archive,
+)
 from .temporal import connect_temporal_client
 
 __all__ = [
@@ -156,6 +162,9 @@ __all__ = [
     "SessionSandboxProvisionRequest",
     "SessionRuntimeEnvironmentResolver",
     "SignedUpload",
+    "WorkspaceArchive",
+    "WorkspaceArchiveError",
+    "WorkspaceArchivePathError",
     "SourceSnapshotObjectStore",
     "StoredObjectMetadata",
     "compute_e2b_sandbox_cost",
@@ -176,6 +185,7 @@ __all__ = [
     "build_managed_extensions_root",
     "build_managed_source_bundle_root",
     "build_prepared_runtime_ref",
+    "build_workspace_zip_archive",
     "clear_manifest_sandbox_prepared_runtime_metadata",
     "build_source_snapshot_archive",
     "collect_source_snapshot_audit_metadata",

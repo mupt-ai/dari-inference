@@ -13,10 +13,7 @@ from temporalio.exceptions import (
     ChildWorkflowError,
 )
 
-from app.workflow.actions import (
-    DEFAULT_CONTINUE_AS_NEW_AFTER_MESSAGES,
-    DEFAULT_IDLE_TIMEOUT_SECONDS,
-)
+from app.workflow.actions import DEFAULT_CONTINUE_AS_NEW_AFTER_MESSAGES
 from app.workflow.retry_policies import (
     DB_ACTIVITY_RETRY_POLICY,
     SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
@@ -47,6 +44,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from agent_host.contracts import (
         ClaimedQueuedMessage,
+        DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
         ExternalToolResultSignal,
         PiCompletedToolCall,
         PiTurnPrepared,
@@ -335,7 +333,7 @@ class SessionWorkflow:
         self._session_id = input.session_id
         self._activity_task_queue = input.activity_task_queue or "dari-sessions"
         idle_timeout_seconds = (
-            input.idle_timeout_seconds or DEFAULT_IDLE_TIMEOUT_SECONDS
+            input.idle_timeout_seconds or DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS
         )
         idle_timeout = timedelta(seconds=idle_timeout_seconds)
         continue_as_new_after_messages = (
@@ -397,6 +395,7 @@ class SessionWorkflow:
                 retry_policy=DB_ACTIVITY_RETRY_POLICY,
             )
             if message is None:
+                await self._suspend_session_sandbox_if_present()
                 return
 
             self._current_message_id = message.message_id

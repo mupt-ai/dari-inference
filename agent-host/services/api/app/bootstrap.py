@@ -26,9 +26,11 @@ from agent_host.application import (
     StorageBindingService,
     SourceSnapshotService,
     StripeSdkCheckoutClient,
+    WorkspaceArchiveService,
     UrlLibWebhookHttpDispatcher,
 )
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
+from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import (
     E2BPreparedRuntimeBuilder,
     GcsObjectStore,
@@ -37,10 +39,14 @@ from agent_host.execution import (
     InMemoryObjectStore,
     InMemoryPreparedRuntimeBuilder,
     InsecureTestCredentialCipher,
+    LocalSessionSandboxBackend,
     ManagedCredentialResolver,
     ManagedKeyConfig,
     OrganizationCredentialResolver,
+    E2BSessionSandboxBackend,
     SessionRuntimeEnvironmentResolver,
+    SessionSandboxBackendRegistry,
+    SessionSandboxManager,
 )
 from app.auth import SupabaseJwtVerifier
 from app.settings import Settings
@@ -67,6 +73,7 @@ class ApiDependencies:
     cost_event_service: CostEventService
     admin_service: AdminService
     billing_service: BillingService
+    workspace_archive_service: WorkspaceArchiveService
 
 
 async def build_api_dependencies(settings: Settings) -> ApiDependencies:
@@ -93,6 +100,23 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         session_factory,
         credential_resolver=managed_credential_resolver,
         credential_cipher=credential_cipher,
+    )
+    source_snapshot_bucket = settings.source_snapshot_bucket or "source-snapshots"
+    session_sandbox_manager = SessionSandboxManager(
+        session_factory,
+        object_store=object_store,
+        source_snapshot_bucket=source_snapshot_bucket,
+        credential_resolver=managed_credential_resolver,
+        backend_registry=SessionSandboxBackendRegistry(
+            {
+                ExecutionBackendProvider.E2B: (
+                    LocalSessionSandboxBackend()
+                    if settings.session_sandbox_backend == "local"
+                    else E2BSessionSandboxBackend()
+                )
+            }
+        ),
+        sandbox_timeout_seconds=settings.sandbox_timeout_seconds,
     )
     temporal_client = await create_temporal_client(
         settings,
@@ -149,6 +173,10 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         cost_event_service=cost_event_service,
         admin_service=AdminService(),
         billing_service=billing_service,
+        workspace_archive_service=WorkspaceArchiveService(
+            session_sandbox_manager=session_sandbox_manager,
+            timeout_seconds=settings.sandbox_timeout_seconds,
+        ),
     )
 
 
@@ -179,6 +207,7 @@ def apply_app_state(
     app.state.cost_event_service = dependencies.cost_event_service
     app.state.admin_service = dependencies.admin_service
     app.state.billing_service = dependencies.billing_service
+    app.state.workspace_archive_service = dependencies.workspace_archive_service
 
 
 def build_engine(settings: Settings) -> AsyncEngine:

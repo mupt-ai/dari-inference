@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.contracts import (
     AgentManifest,
+    DEFAULT_SANDBOX_TIMEOUT_SECONDS,
     PiToolExecutionContext,
     PreparedSessionExecution,
 )
@@ -73,7 +74,7 @@ class SessionSandboxManager:
             ManagedCredentialResolver | OrganizationCredentialResolver
         ),
         backend_registry: SessionSandboxBackendRegistry,
-        sandbox_timeout_seconds: int = 1800,
+        sandbox_timeout_seconds: int = DEFAULT_SANDBOX_TIMEOUT_SECONDS,
         cost_tracker: CostTracker | None = None,
     ) -> None:
         self._session_factory = session_factory
@@ -136,6 +137,25 @@ class SessionSandboxManager:
             attempt=attempt,
             runtime_environment=runtime_environment,
         )
+
+    async def connect_existing_session_sandbox(
+        self,
+        *,
+        session_sandbox_id: str,
+    ) -> SessionSandboxAcquireResult:
+        """Reconnect a persisted session sandbox without provisioning a replacement."""
+        context = await self._load_existing_context(session_sandbox_id)
+        if context.session_sandbox is None:
+            raise RuntimeError(f"Unknown session sandbox {session_sandbox_id!r}.")
+        reconnected = await self._try_reconnect_existing_handle(
+            context=context,
+            session_id=context.session_sandbox.session_id,
+        )
+        if reconnected is None:
+            raise RuntimeError(
+                f"Session sandbox {session_sandbox_id!r} is not available."
+            )
+        return reconnected
 
     async def _reconnect_or_provision(
         self,

@@ -11,6 +11,11 @@ from urllib.parse import urlsplit
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from agent_host.contracts import (
+    DEFAULT_SANDBOX_TIMEOUT_SECONDS,
+    DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
+)
+
 
 class Settings(BaseSettings):
     """Typed application settings loaded from environment variables."""
@@ -182,13 +187,9 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="CREDENTIALS_KMS_KEY_NAME",
     )
-    sandbox_timeout_seconds: int = Field(
-        default=1800,
-        validation_alias="SANDBOX_TIMEOUT_SECONDS",
-    )
-    session_idle_timeout_seconds: int = Field(
-        default=86_400,
-        validation_alias="SESSION_IDLE_TIMEOUT_SECONDS",
+    session_sandbox_backend: Literal["e2b", "local"] = Field(
+        default="e2b",
+        validation_alias="SESSION_SANDBOX_BACKEND",
     )
     session_workflow_continue_as_new_after_messages: int = Field(
         default=100,
@@ -353,10 +354,6 @@ class Settings(BaseSettings):
             self.temporal_client_backend = (
                 "temporal" if self.temporal_configured else "disabled"
             )
-        if self.sandbox_timeout_seconds <= 0:
-            raise ValueError("SANDBOX_TIMEOUT_SECONDS must be positive")
-        if self.session_idle_timeout_seconds <= 0:
-            raise ValueError("SESSION_IDLE_TIMEOUT_SECONDS must be positive")
         if self.session_workflow_continue_as_new_after_messages <= 0:
             raise ValueError(
                 "SESSION_WORKFLOW_CONTINUE_AS_NEW_AFTER_MESSAGES must be positive"
@@ -366,8 +363,8 @@ class Settings(BaseSettings):
             <= self.session_idle_timeout_seconds
         ):
             raise ValueError(
-                "SESSION_WORKFLOW_RUN_TIMEOUT_SECONDS must exceed "
-                "SESSION_IDLE_TIMEOUT_SECONDS"
+                "session_workflow_run_timeout_seconds must exceed "
+                "session_idle_timeout_seconds"
             )
         if (self.temporal_address is None) != (self.temporal_namespace is None):
             msg = "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE must be set together"
@@ -385,6 +382,16 @@ class Settings(BaseSettings):
         ):
             raise ValueError("CREDENTIALS_KMS_KEY_NAME is required.")
         return self
+
+    @property
+    def sandbox_timeout_seconds(self) -> int:
+        """Return the fixed provider sandbox idle timeout."""
+        return DEFAULT_SANDBOX_TIMEOUT_SECONDS
+
+    @property
+    def session_idle_timeout_seconds(self) -> int:
+        """Return the fixed Temporal session workflow idle timeout."""
+        return DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS
 
     @property
     def temporal_configured(self) -> bool:

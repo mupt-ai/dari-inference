@@ -6,6 +6,12 @@ description: "Get a renderable transcript for a session"
 
 Returns a snapshot of a session as a renderable timeline. Use this endpoint when you want to show the full conversation without reconstructing user messages, assistant messages, and tool calls from the raw event ledger.
 
+Compared with **List/Send Session Events**:
+- Event endpoints are **ledger-first** (append and inspect canonical events).
+- Transcript is **UI-first** (pre-shaped timeline items for rendering).
+- Event endpoints are best for ingestion, auditing, and idempotent writes.
+- Transcript is best for chat/history views and quick replay of a session state.
+
 <RequestExample>
 ```bash cURL
 curl https://api.dari.dev/v1/sessions/sess_123/transcript \
