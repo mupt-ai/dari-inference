@@ -62,6 +62,48 @@ def test_get_session_returns_the_stored_session_record() -> None:
     assert response.json() == session_payload
 
 
+def test_create_session_uses_manifest_default_and_accepts_internet_override() -> None:
+    archive_bytes = build_archive_bytes(
+        sandbox={
+            "provider": "e2b",
+            "provider_api_key_secret": "E2B_API_KEY",
+            "internet_access": True,
+        }
+    )
+
+    with build_test_client() as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        agent_id = created.json()["id"]
+
+        default_session = client.post(
+            f"/v1/agents/{agent_id}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+        override_session = client.post(
+            f"/v1/agents/{agent_id}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={"internet_access": False},
+        )
+
+    assert default_session.status_code == 201
+    assert default_session.json()["internet_access"] is True
+    assert override_session.status_code == 201
+    assert override_session.json()["internet_access"] is False
+
+
 def test_create_session_persists_created_by_user_id() -> None:
     """Sessions created via a managed CLI key are attributed to the CLI user."""
     archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)

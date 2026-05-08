@@ -27,6 +27,7 @@ type SessionRecord = {
   agent_id: string;
   version_id: string;
   storage_binding_id: string | null;
+  internet_access: boolean;
   status: string;
   last_message_id: string | null;
   last_message_status: string | null;
@@ -208,6 +209,8 @@ function SessionView({ data }: { data: SessionDetailResponse }) {
             </span>
             <span className="text-muted-foreground/50">·</span>
             <span>status {data.session.status}</span>
+            <span className="text-muted-foreground/50">·</span>
+            <span>internet {data.session.internet_access ? "on" : "off"}</span>
             <span className="text-muted-foreground/50">·</span>
             <Link
               to={`/agents/${data.session.agent_id}/versions/${data.session.version_id}`}

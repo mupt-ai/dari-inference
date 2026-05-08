@@ -450,6 +450,7 @@ async def create_session(
             ),
             runtime_secrets=None if payload is None else payload.secrets,
             llm_api_key=None if payload is None else payload.llm_api_key,
+            internet_access=None if payload is None else payload.internet_access,
         )
     except AgentNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

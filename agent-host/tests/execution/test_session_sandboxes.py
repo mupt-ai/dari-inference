@@ -272,6 +272,7 @@ async def test_e2b_session_sandbox_backend_provisions_with_manifest_template(
             envs: dict[str, str],
             metadata: dict[str, str],
             timeout_seconds: int,
+            internet_access: bool = False,
         ) -> SimpleNamespace:
             create_calls[-1]["request"] = {
                 "session_id": session_id,
@@ -280,6 +281,7 @@ async def test_e2b_session_sandbox_backend_provisions_with_manifest_template(
                 "envs": envs,
                 "metadata": metadata,
                 "timeout_seconds": timeout_seconds,
+                "internet_access": internet_access,
             }
             return SimpleNamespace(
                 sandbox_id="sbx_123",
@@ -311,6 +313,7 @@ async def test_e2b_session_sandbox_backend_provisions_with_manifest_template(
             ),
             timeout_seconds=300,
             metadata={"version_id": "ver_123"},
+            internet_access=True,
         )
     )
 
@@ -326,6 +329,7 @@ async def test_e2b_session_sandbox_backend_provisions_with_manifest_template(
                 "envs": {"OPENAI_API_KEY": "sk-test"},
                 "metadata": {"version_id": "ver_123"},
                 "timeout_seconds": 300,
+                "internet_access": True,
             },
         }
     ]
@@ -451,6 +455,64 @@ async def test_session_sandbox_manager_provisions_from_manifest_sandbox(
     assert credential_resolver.calls == [
         ("org_123", "E2B_API_KEY", True),
     ]
+
+
+@pytest.mark.asyncio
+async def test_session_sandbox_manager_passes_session_internet_access_to_backend(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    context = await _seed_context(session_factory, object_store=object_store)
+
+    async with session_factory() as session:
+        session_record = await session.get(Session, context["session_id"])
+        assert session_record is not None
+        session_record.internet_access = True
+        await session.commit()
+
+    class RecordingBackend(LocalSessionSandboxBackend):
+        def __init__(self) -> None:
+            super().__init__()
+            self.requests: list[SessionSandboxProvisionRequest] = []
+
+        async def provision_sandbox(
+            self,
+            request: SessionSandboxProvisionRequest,
+        ):
+            self.requests.append(request)
+            return await super().provision_sandbox(request)
+
+    backend = RecordingBackend()
+    manager = SessionSandboxManager(
+        session_factory,
+        object_store=object_store,
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=FakeOrganizationCredentialResolver(
+            {"E2B_API_KEY": "manifest-e2b-key"}
+        ),
+        backend_registry=SessionSandboxBackendRegistry(
+            {ExecutionBackendProvider.E2B: backend}
+        ),
+    )
+
+    acquisition = await manager.acquire_for_tool_execution(
+        PiToolExecutionContext(
+            session_id=context["session_id"],
+            message_id=context["message_id"],
+            attempt=1,
+            version_id=context["version_id"],
+        ),
+        runtime_environment={},
+    )
+
+    assert [request.internet_access for request in backend.requests] == [True]
+    async with session_factory() as session:
+        record = await session.get(SessionSandbox, acquisition.session_sandbox_id)
+        assert record is not None
+        assert record.metadata_json is not None
+        assert record.metadata_json["internet_access"] is True
+
+    await acquisition.sandbox.close()
 
 
 @pytest.mark.asyncio

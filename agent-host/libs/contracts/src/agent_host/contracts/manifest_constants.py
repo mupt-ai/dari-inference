@@ -25,6 +25,7 @@ SANDBOX_FIELDS = {
     "runtimes",
     "packages",
     "setup",
+    "internet_access",
     "storage_mount_path",
     "storage_binding",
 }

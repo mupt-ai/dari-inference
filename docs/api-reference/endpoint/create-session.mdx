@@ -6,8 +6,8 @@ description: "Create a session for an agent"
 
 Creates a durable session for an agent. The session uses the agent version that is active when the session is created.
 
-You can optionally attach session-scoped secrets when creating the session.
-Values passed in `secrets` are available to the sandbox only when their names
+You can optionally attach session-scoped secrets and override sandbox internet
+access when creating the session. Values passed in `secrets` are available to the sandbox only when their names
 are declared in the agent's `sandbox.secrets`. The `llm_api_key` field is a
 separate per-session LLM provider override; it is used for model calls and is
 not injected into the sandbox environment. Secret values are accepted only when
@@ -47,6 +47,12 @@ the session is created and are never returned in API responses.
   is never exposed to sandbox code.
 </ParamField>
 
+<ParamField body="internet_access" type="boolean">
+  Optional override for whether this session's execution sandbox can access the
+  public internet. If omitted, Dari uses `sandbox.internet_access` from the
+  agent manifest, which defaults to `false`.
+</ParamField>
+
 ## Response Fields
 
 <ResponseField name="id" type="string">
@@ -63,6 +69,10 @@ the session is created and are never returned in API responses.
 
 <ResponseField name="storage_binding_id" type="string">
   Storage binding mounted into this session, if one was supplied.
+</ResponseField>
+
+<ResponseField name="internet_access" type="boolean">
+  Whether this session's execution sandbox can access the public internet.
 </ResponseField>
 
 <ResponseField name="status" type="string">
@@ -98,6 +108,13 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
     "llm_api_key": "'"$OPENROUTER_API_KEY"'"
   }'
 ```
+
+```bash cURL with sandbox internet access
+curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
+  -H "Authorization: Bearer $DARI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"internet_access": true}'
+```
 </RequestExample>
 
 <ResponseExample>
@@ -107,6 +124,7 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
   "agent_id": "agt_123",
   "version_id": "ver_9",
   "storage_binding_id": null,
+  "internet_access": false,
   "status": "idle",
   "last_message_id": null,
   "last_message_status": null,

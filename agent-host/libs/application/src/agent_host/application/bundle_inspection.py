@@ -67,6 +67,7 @@ SANDBOX_FIELDS = {
     "runtimes",
     "packages",
     "setup",
+    "internet_access",
     "storage_mount_path",
     "storage_binding",
 }
@@ -503,6 +504,11 @@ def _parse_sandbox(
     runtimes = _parse_sandbox_runtimes(value.get("runtimes"), issues)
     packages = _parse_sandbox_packages(value.get("packages"), issues)
     setup = _parse_sandbox_setup(value.get("setup"), repo_root, issues)
+    internet_access = optional_bool_field(
+        value.get("internet_access"),
+        field_name="sandbox.internet_access",
+        issues=issues,
+    )
     storage_mount_path = coerce_optional_non_empty_string(
         value.get("storage_mount_path"), "sandbox.storage_mount_path", issues
     )
@@ -538,6 +544,7 @@ def _parse_sandbox(
         runtimes=runtimes,
         packages=packages,
         setup=setup,
+        internet_access=False if internet_access is None else internet_access,
         storage_mount_path=storage_mount_path,  # type: ignore[arg-type]
         storage_binding=storage_binding,
     )

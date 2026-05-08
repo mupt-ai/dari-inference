@@ -94,6 +94,7 @@ class SessionService:
         storage_binding_id: str | None = None,
         runtime_secrets: Mapping[str, str] | None = None,
         llm_api_key: str | None = None,
+        internet_access: bool | None = None,
     ) -> SessionResponseBody:
         """Create a session pinned to the agent version active right now."""
         agent = await self.require_accessible_agent(
@@ -103,6 +104,16 @@ class SessionService:
         )
         if agent.active_version_id is None:
             raise RuntimeError(f"Agent {agent.id!r} does not have an active version.")
+        active_version = await session.get(Version, agent.active_version_id)
+        if active_version is None:
+            raise RuntimeError(
+                f"Agent {agent.id!r} active version {agent.active_version_id!r} was not found."
+            )
+        effective_internet_access = (
+            internet_access
+            if internet_access is not None
+            else _manifest_internet_access(active_version.manifest_json)
+        )
 
         storage_binding = await self._resolve_session_storage_binding(
             session,
@@ -121,6 +132,7 @@ class SessionService:
             storage_binding_id=(
                 None if storage_binding is None else storage_binding.id
             ),
+            internet_access=effective_internet_access,
             created_by_user_id=user_id,
             status=SessionStatus.IDLE.value,
             last_message_id=None,
@@ -512,6 +524,7 @@ class SessionService:
             agent_id=record.agent_id,
             version_id=record.version_id,
             storage_binding_id=record.storage_binding_id,
+            internet_access=record.internet_access,
             status=SessionStatus(record.status),
             last_message_id=record.last_message_id,
             last_message_status=last_message_status,
@@ -531,6 +544,13 @@ class SessionService:
             created_at=created_at,
             deleted_at=deleted_at,
         )
+
+
+def _manifest_internet_access(manifest_json: Any) -> bool:
+    manifest = AgentManifest.from_stored_object(manifest_json)
+    if manifest.sandbox is None:
+        return False
+    return manifest.sandbox.internet_access
 
 
 def _build_session_timeline(events: list[SessionEvent]) -> SessionTimelineBody:

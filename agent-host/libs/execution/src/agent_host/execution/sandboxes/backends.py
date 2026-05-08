@@ -48,6 +48,7 @@ class SessionSandboxProvisionRequest:
     prepared_runtime: PreparedRuntimeDescriptor | None
     timeout_seconds: int
     metadata: dict[str, str]
+    internet_access: bool = False
 
 
 class SessionSandboxBackend(Protocol):

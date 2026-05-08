@@ -233,6 +233,7 @@ async def test_e2b_runtime_sandbox_provider_creates_with_template(monkeypatch) -
             "envs": {"FOO": "bar"},
             "api_key": "e2b_api_123",
             "secure": True,
+            "allow_internet_access": False,
         }
     ]
     assert make_dir_calls == [sandbox.bundle_root, sandbox.workspace_root]

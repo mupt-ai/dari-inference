@@ -927,6 +927,12 @@ class Session(Base):
         nullable=True,
         index=True,
     )
+    internet_access: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
     created_by_user_id: Mapped[str | None] = mapped_column(
         Text,
         ForeignKey(

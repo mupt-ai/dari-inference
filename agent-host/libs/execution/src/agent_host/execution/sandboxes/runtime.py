@@ -83,6 +83,7 @@ class RuntimeSandboxProvider(Protocol):
         envs: dict[str, str],
         metadata: dict[str, str],
         timeout_seconds: int,
+        internet_access: bool = False,
     ) -> RuntimeSandbox: ...
 
     async def connect_sandbox(
@@ -224,8 +225,17 @@ class LocalRuntimeSandboxProvider:
         envs: dict[str, str],
         metadata: dict[str, str],
         timeout_seconds: int,
+        internet_access: bool = False,
     ) -> RuntimeSandbox:
-        del session_id, message_id, attempt, envs, metadata, timeout_seconds
+        del (
+            session_id,
+            message_id,
+            attempt,
+            envs,
+            metadata,
+            timeout_seconds,
+            internet_access,
+        )
         sandbox_id = generate_prefixed_id("sandbox")
         root_dir = Path(tempfile.mkdtemp(prefix=f"{sandbox_id}-"))
         sandbox = LocalRuntimeSandbox(

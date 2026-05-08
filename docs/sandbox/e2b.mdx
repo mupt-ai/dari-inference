@@ -10,7 +10,7 @@ derived from your agent's prepared runtime.
 
 ## Configuration
 
-You can omit the entire `sandbox` block to use Dari-managed E2B defaults. Add a `sandbox` block when you want runtimes, packages, setup scripts, resources, or a custom Dockerfile. `provider` defaults to `e2b` when omitted.
+You can omit the entire `sandbox` block to use Dari-managed E2B defaults. Add a `sandbox` block when you want runtimes, packages, setup scripts, internet access, resources, or a custom Dockerfile. `provider` defaults to `e2b` when omitted.
 
 ```yaml
 sandbox:
@@ -22,8 +22,13 @@ sandbox:
 | --- | --- | --- |
 | `provider` | no | Must be `e2b` when set. |
 | `provider_api_key_secret` | no | Name of a stored org credential holding your E2B API key. Omit to use Dari-managed E2B. If present, the credential must exist when you publish. Never put the raw key here. |
+| `internet_access` | no | Boolean. Defaults to `false`; set to `true` to allow public internet access from execution sandboxes. |
 
 When `provider_api_key_secret` is present, that credential is resolved at publish and session start. When the field is omitted, or when the whole `sandbox` block is omitted, Dari uses its managed E2B key.
+
+Execution sandboxes do not get public internet access by default. Set
+`internet_access: true` only when the agent needs outbound internet access while
+handling sessions.
 
 ## Managed runtime
 
