@@ -305,8 +305,8 @@ async def test_pi_tool_sandbox_executor_accepts_pi_path_args_for_read_and_write(
             request=PiToolExecutionRequest(
                 tool_call_id="tool_write_path",
                 tool_name="write",
-                raw_arguments={"path": "notes.txt", "content": "hello"},
-                args={"path": "notes.txt", "content": "hello"},
+                raw_arguments={"path": "/workspace/notes.txt", "content": "hello"},
+                args={"path": "/workspace/notes.txt", "content": "hello"},
             ),
         )
         read_result = await executor.execute_tool_call(
@@ -314,8 +314,8 @@ async def test_pi_tool_sandbox_executor_accepts_pi_path_args_for_read_and_write(
             request=PiToolExecutionRequest(
                 tool_call_id="tool_read_path",
                 tool_name="read",
-                raw_arguments={"path": "notes.txt"},
-                args={"path": "notes.txt"},
+                raw_arguments={"path": "/workspace/notes.txt"},
+                args={"path": "/workspace/notes.txt"},
             ),
         )
     finally:
@@ -324,11 +324,11 @@ async def test_pi_tool_sandbox_executor_accepts_pi_path_args_for_read_and_write(
     assert write_result.is_error is False
     assert read_result.is_error is False
     assert write_result.result["details"] == {
-        "filePath": "notes.txt",
+        "filePath": "/workspace/notes.txt",
         "bytesWritten": 5,
     }
     assert read_result.result["details"] == {
-        "filePath": "notes.txt",
+        "filePath": "/workspace/notes.txt",
         "sizeBytes": 5,
     }
 
@@ -589,7 +589,7 @@ async def test_pi_tool_sandbox_executor_uses_bash_for_shell_wrapped_tools() -> N
     assert sandbox.commands[1][0] == (
         "bash",
         "-lc",
-        "command -v rg >/dev/null 2>&1 && rg -n -- needle /workspace/src || grep -R -n -- needle /workspace/src",
+        "command -v rg >/dev/null 2>&1 && rg -n -- needle src || grep -R -n -- needle src",
     )
     assert sandbox.commands[0][1] == {"TEST_ENV": "1"}
     assert sandbox.commands[1][1] == {"TEST_ENV": "1"}
@@ -672,11 +672,25 @@ async def test_pi_tool_sandbox_executor_rejects_source_bundle_mutation() -> None
                 },
             ),
         )
+        absolute_result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_source_bundle_absolute_write",
+                tool_name="write",
+                raw_arguments={
+                    "filePath": "/workspace/.dari/agent-resources/source-bundle/skills/review/SKILL.md",
+                    "content": "mutate",
+                },
+                args={
+                    "filePath": "/workspace/.dari/agent-resources/source-bundle/skills/review/SKILL.md",
+                    "content": "mutate",
+                },
+            ),
+        )
     finally:
         await sandbox.close()
 
-    assert result.is_error is True
-    assert result.result == {
+    expected_error = {
         "content": [
             {
                 "type": "text",
@@ -693,6 +707,10 @@ async def test_pi_tool_sandbox_executor_rejects_source_bundle_mutation() -> None
             ),
         },
     }
+    assert result.is_error is True
+    assert result.result == expected_error
+    assert absolute_result.is_error is True
+    assert absolute_result.result == expected_error
 
 
 @pytest.mark.asyncio

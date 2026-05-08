@@ -28,6 +28,7 @@ from app.activity_names import (
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
     DELIVER_TOOL_CALL_WEBHOOK_ACTIVITY_NAME,
     PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
+    PERSIST_PI_EVENTS_ACTIVITY_NAME,
     PERSIST_PI_PROGRESS_ACTIVITY_NAME,
     PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
@@ -404,6 +405,7 @@ async def test_session_workflow_preserves_schedule_timeout_for_builtin_tools() -
     claim_results: list[ClaimedQueuedMessage | None] = [message, None]
     advance_results = [_steppable_call_builtin_tool(), _steppable_completed()]
     tool_timeouts = []
+    tool_request_events: list[SessionTurnEvent] = []
 
     async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
@@ -415,6 +417,9 @@ async def test_session_workflow_preserves_schedule_timeout_for_builtin_tools() -
         if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
             return advance_results.pop(0)
         if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+            return None
+        if name == PERSIST_PI_EVENTS_ACTIVITY_NAME:
+            tool_request_events.extend(kwargs["args"][2])
             return None
         if name == RUN_TOOL_CALL_ACTIVITY_NAME:
             tool_timeouts.append(
@@ -468,6 +473,15 @@ async def test_session_workflow_preserves_schedule_timeout_for_builtin_tools() -
             workflow_module.PI_SCHEDULE_TIMEOUT,
         )
     ]
+    assert [event.event_type for event in tool_request_events] == [
+        "tool.call_requested"
+    ]
+    assert tool_request_events[0].data == {
+        "tool_call_id": "tool_read_1",
+        "tool_name": "read",
+        "arguments": {"path": "README.md"},
+        "attempt": 2,
+    }
 
 
 @pytest.mark.asyncio
@@ -493,6 +507,8 @@ async def test_session_workflow_uses_manifest_retry_policy_for_managed_custom_to
             advance_inputs.append(args[0].input_json)
             return advance_results.pop(0)
         if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+            return None
+        if name == PERSIST_PI_EVENTS_ACTIVITY_NAME:
             return None
         if name == RUN_TOOL_CALL_ACTIVITY_NAME:
             tool_retry_attempts.append(kwargs["retry_policy"].maximum_attempts)
