@@ -41,3 +41,11 @@ class CancelSubscriptionResponseBody(BaseModel):
     subscription_id: str
     status: str
     cancel_at_period_end: bool
+
+
+class ResumeSubscriptionResponseBody(BaseModel):
+    """Resumed subscription details."""
+
+    subscription_id: str
+    status: str
+    cancel_at_period_end: bool
