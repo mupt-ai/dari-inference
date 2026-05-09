@@ -17,7 +17,12 @@ from agent_host.application import (
     CreatedCheckoutSession,
     StripeSdkCheckoutClient,
 )
-from agent_host.db import OrganizationBillingSubscription, OrganizationCreditGrant
+from agent_host.application.constants import PRO_ORGANIZATION_CONCURRENCY_LIMIT
+from agent_host.db import (
+    Organization,
+    OrganizationBillingSubscription,
+    OrganizationCreditGrant,
+)
 
 from tests.helpers import build_test_client, install_test_supabase_user
 
@@ -375,6 +380,7 @@ def test_subscription_checkout_webhook_grants_initial_invoice_once() -> None:
         subscriptions = asyncio.run(
             _load_billing_subscriptions(client.app, organization_id)
         )
+        organization = asyncio.run(_load_organization(client.app, organization_id))
 
     assert response.status_code == 200
     assert response.json() == {"received": True, "credited": True}
@@ -388,6 +394,8 @@ def test_subscription_checkout_webhook_grants_initial_invoice_once() -> None:
     assert len(subscriptions) == 1
     assert subscriptions[0].provider_subscription_id == "sub_test_123"
     assert subscriptions[0].status == "active"
+    assert organization is not None
+    assert organization.outstanding_message_limit == PRO_ORGANIZATION_CONCURRENCY_LIMIT
 
 
 def test_subscription_checkout_webhook_ignores_unknown_organization() -> None:
@@ -638,6 +646,7 @@ def test_stripe_invoice_webhook_grants_subscription_credits_idempotently() -> No
             content=json.dumps(payload).encode("utf-8"),
         )
         grants = asyncio.run(_load_stripe_grants(client.app, organization_id))
+        organization = asyncio.run(_load_organization(client.app, organization_id))
 
     assert response.status_code == 200
     assert response.json() == {"received": True, "credited": True}
@@ -648,6 +657,8 @@ def test_stripe_invoice_webhook_grants_subscription_credits_idempotently() -> No
     assert grants[0].grant_kind == "subscription"
     assert grants[0].source_type == "stripe_invoice"
     assert grants[0].source_id == "in_paid_123"
+    assert organization is not None
+    assert organization.outstanding_message_limit == PRO_ORGANIZATION_CONCURRENCY_LIMIT
 
 
 def _billing(fake: FakeStripeClient) -> BillingService:
@@ -705,3 +716,8 @@ async def _load_billing_subscriptions(
             )
         )
         return list(rows)
+
+
+async def _load_organization(app, organization_id: str) -> Organization | None:  # noqa: ANN001
+    async with app.state.db_session_factory() as session:
+        return await session.get(Organization, organization_id)

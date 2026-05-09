@@ -22,6 +22,7 @@ from agent_host.db import (
     summarize_active_credit_grants,
 )
 
+from .constants import PRO_BILLING_SUBSCRIPTION_STATUSES
 from .errors import (
     AgentAccessError,
     AgentNotFoundError,
@@ -303,7 +304,7 @@ async def _billing_state_for_organization(
             OrganizationBillingSubscription.organization_id == organization_id,
             OrganizationBillingSubscription.provider == "stripe",
             OrganizationBillingSubscription.status.in_(
-                ["active", "trialing", "past_due", "unpaid"]
+                PRO_BILLING_SUBSCRIPTION_STATUSES
             ),
             OrganizationBillingSubscription.deleted_at.is_(None),
         )

@@ -28,12 +28,14 @@ import {
   getAdminOrganizationDetail,
   grantAdminCredits,
   searchAdminOrganizations,
+  updateAdminOrganizationLimits,
   type AdminOrganizationDetail,
   type AdminOrganizationSummary,
 } from "@/lib/admin";
 import { formatUsd } from "@/lib/utils";
 
 type GrantTarget = { id: string; name: string };
+type LimitTarget = { id: string; name: string; concurrencyLimit: number };
 
 export default function Admin() {
   const [query, setQuery] = useState("");
@@ -45,6 +47,7 @@ export default function Admin() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [grantOpen, setGrantOpen] = useState(false);
+  const [limitOpen, setLimitOpen] = useState(false);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -101,6 +104,13 @@ export default function Admin() {
     void refreshDetail();
   };
 
+  const handleLimitUpdated = (orgName: string, limit: number) => {
+    setError(null);
+    setInfo(`Set ${orgName} concurrency limit to ${limit}.`);
+    setLimitOpen(false);
+    void refreshDetail();
+  };
+
   const selected = detail?.organization ?? null;
 
   return (
@@ -113,15 +123,25 @@ export default function Admin() {
             usage, and credit grants.
           </p>
         </div>
-        <Button
-          type="button"
-          onClick={() => setGrantOpen(true)}
-          disabled={!selected}
-          className="gap-2"
-        >
-          <Plus className="h-4 w-4" />
-          Grant credits
-        </Button>
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setLimitOpen(true)}
+            disabled={!selected}
+          >
+            Update limit
+          </Button>
+          <Button
+            type="button"
+            onClick={() => setGrantOpen(true)}
+            disabled={!selected}
+            className="gap-2"
+          >
+            <Plus className="h-4 w-4" />
+            Grant credits
+          </Button>
+        </div>
       </div>
 
       {error ? (
@@ -198,6 +218,7 @@ export default function Admin() {
           <OrganizationDetail
             detail={detail}
             onGrant={() => setGrantOpen(true)}
+            onUpdateLimit={() => setLimitOpen(true)}
           />
         ) : (
           <Card>
@@ -210,12 +231,24 @@ export default function Admin() {
       </div>
 
       {selected ? (
-        <GrantSheet
-          open={grantOpen}
-          onOpenChange={setGrantOpen}
-          target={{ id: selected.id, name: selected.name }}
-          onGranted={handleGranted}
-        />
+        <>
+          <GrantSheet
+            open={grantOpen}
+            onOpenChange={setGrantOpen}
+            target={{ id: selected.id, name: selected.name }}
+            onGranted={handleGranted}
+          />
+          <LimitSheet
+            open={limitOpen}
+            onOpenChange={setLimitOpen}
+            target={{
+              id: selected.id,
+              name: selected.name,
+              concurrencyLimit: selected.outstanding_message_limit,
+            }}
+            onUpdated={handleLimitUpdated}
+          />
+        </>
       ) : null}
     </div>
   );
@@ -224,9 +257,11 @@ export default function Admin() {
 function OrganizationDetail({
   detail,
   onGrant,
+  onUpdateLimit,
 }: {
   detail: AdminOrganizationDetail;
   onGrant: () => void;
+  onUpdateLimit: () => void;
 }) {
   const org = detail.organization;
   return (
@@ -239,6 +274,7 @@ function OrganizationDetail({
             { key: "owner", label: "Created by" },
             { key: "credits", label: "Remaining credits", align: "right" },
             { key: "spent", label: "Spent", align: "right" },
+            { key: "limit", label: "Concurrency", align: "right" },
             { key: "agents", label: "Agents", align: "right" },
             { key: "sessions", label: "Sessions", align: "right" },
             { key: "actions", label: "", align: "right" },
@@ -251,12 +287,18 @@ function OrganizationDetail({
                 owner: org.created_by_email,
                 credits: <CreditsCell org={org} />,
                 spent: <span className="tabular-nums">{formatUsd(org.credit_used_usd)}</span>,
+                limit: <span className="tabular-nums">{formatCount(org.outstanding_message_limit)}</span>,
                 agents: <span className="tabular-nums">{formatCount(org.agent_count)}</span>,
                 sessions: <span className="tabular-nums">{formatCount(org.session_count)}</span>,
                 actions: (
-                  <Button type="button" variant="outline" size="sm" onClick={onGrant}>
-                    Grant
-                  </Button>
+                  <div className="flex justify-end gap-2">
+                    <Button type="button" variant="outline" size="sm" onClick={onUpdateLimit}>
+                      Limit
+                    </Button>
+                    <Button type="button" variant="outline" size="sm" onClick={onGrant}>
+                      Grant
+                    </Button>
+                  </div>
                 ),
               },
             },
@@ -464,6 +506,105 @@ function DataTable({
         </tbody>
       </table>
     </div>
+  );
+}
+
+function LimitSheet({
+  open,
+  onOpenChange,
+  target,
+  onUpdated,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  target: LimitTarget;
+  onUpdated: (orgName: string, limit: number) => void;
+}) {
+  const [limit, setLimit] = useState(String(target.concurrencyLimit));
+  const [busy, setBusy] = useState(false);
+  const [sheetError, setSheetError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setLimit(String(target.concurrencyLimit));
+      setSheetError(null);
+    }
+  }, [open, target.concurrencyLimit]);
+
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const parsed = Number.parseInt(limit.trim(), 10);
+    if (!Number.isFinite(parsed) || parsed < 1) {
+      setSheetError("Concurrency limit must be a positive integer.");
+      return;
+    }
+    setBusy(true);
+    setSheetError(null);
+    try {
+      const updated = await updateAdminOrganizationLimits(target.id, {
+        outstanding_message_limit: parsed,
+      });
+      onUpdated(target.name, updated.outstanding_message_limit);
+    } catch (err) {
+      setSheetError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="right" className="flex flex-col gap-6">
+        <SheetHeader>
+          <SheetTitle>Update concurrency limit</SheetTitle>
+          <SheetDescription>
+            Set how many queued or running messages {target.name} can have at once.
+          </SheetDescription>
+        </SheetHeader>
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex flex-1 flex-col gap-5 overflow-y-auto"
+        >
+          <Field label="Organization">
+            <NameWithId name={target.name} id={target.id} />
+          </Field>
+
+          <Field label="Concurrency limit" htmlFor="concurrency-limit">
+            <Input
+              id="concurrency-limit"
+              value={limit}
+              onChange={(e) => setLimit(e.target.value)}
+              inputMode="numeric"
+              min={1}
+              type="number"
+              required
+              autoFocus
+            />
+          </Field>
+
+          {sheetError ? (
+            <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+              {sheetError}
+            </div>
+          ) : null}
+
+          <SheetFooter className="mt-auto pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={busy}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy || !limit.trim()}>
+              {busy ? "Saving…" : "Save limit"}
+            </Button>
+          </SheetFooter>
+        </form>
+      </SheetContent>
+    </Sheet>
   );
 }
 

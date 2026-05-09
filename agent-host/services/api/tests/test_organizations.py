@@ -141,6 +141,11 @@ def test_admin_search_detail_and_credit_grant_require_hardcoded_admin() -> None:
             f"/v1/admin/organizations/{organization_id}",
             headers=_auth_headers(admin_token),
         )
+        limit_update = client.patch(
+            f"/v1/admin/organizations/{organization_id}/limits",
+            headers=_auth_headers(admin_token),
+            json={"outstanding_message_limit": 12},
+        )
         grant = client.post(
             "/v1/admin/credits",
             headers=_auth_headers(admin_token),
@@ -192,6 +197,8 @@ def test_admin_search_detail_and_credit_grant_require_hardcoded_admin() -> None:
     assert [user["email"] for user in org_detail.json()["users"]] == [
         "regular-admin-test@example.test"
     ]
+    assert limit_update.status_code == 200
+    assert limit_update.json()["outstanding_message_limit"] == 12
     assert grant.status_code == 201
     assert Decimal(grant.json()["amount_usd"]) == Decimal("25.50")
     assert deleted_grant.status_code == 404
