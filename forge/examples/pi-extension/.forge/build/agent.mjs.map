@@ -1,7 +1,0 @@
-{
-  "version": 3,
-  "sources": ["../../agent.ts"],
-  "sourcesContent": ["import { defineAgent } from \"@mupt-ai/forge\";\n\nexport default defineAgent(async ({ init, payload }) => {\n  const agent = await init({\n    model: \"anthropic/claude-sonnet-4-6\",\n    extensions: [\"./.pi/extensions/hello.ts\"],\n  });\n  const session = await agent.session((payload as { sessionId?: string }).sessionId);\n  return session.prompt((payload as { message?: string }).message ?? \"Use the hello tool to greet Forge.\");\n});\n"],
-  "mappings": ";AAAA,SAAS,mBAAmB;AAE5B,IAAO,gBAAQ,YAAY,OAAO,EAAE,MAAM,QAAQ,MAAM;AACtD,QAAM,QAAQ,MAAM,KAAK;AAAA,IACvB,OAAO;AAAA,IACP,YAAY,CAAC,2BAA2B;AAAA,EAC1C,CAAC;AACD,QAAM,UAAU,MAAM,MAAM,QAAS,QAAmC,SAAS;AACjF,SAAO,QAAQ,OAAQ,QAAiC,WAAW,oCAAoC;AACzG,CAAC;",
-  "names": []
-}

@@ -1,6 +1,0 @@
-name: pi-extension
-entrypoint: agent.ts
-runtime: node20
-harness: pi-steppable
-include:
-  - .pi/extensions/**
