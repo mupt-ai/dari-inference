@@ -45,6 +45,7 @@ from .errors import (
     FileAccessError,
     FileNotFoundError,
     MessageNotFoundError,
+    OrganizationNotFoundError,
     OrganizationOutstandingMessageLimitExceededError,
     SessionAccessError,
     ToolResultConflictError,
@@ -785,8 +786,8 @@ class MessageService:
             with_for_update=True,
         )
         if organization is None or organization.deleted_at is not None:
-            raise SessionNotFoundError(
-                f"Unknown organization {organization_id!r} for session."
+            raise OrganizationNotFoundError(
+                f"Unknown organization {organization_id!r}."
             )
         outstanding = await session.scalar(
             select(func.count())

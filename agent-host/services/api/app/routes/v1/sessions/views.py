@@ -18,6 +18,7 @@ from agent_host.application import (
     MessageNotFoundError,
     MessageService,
     OrganizationCreditExhaustedError,
+    OrganizationNotFoundError,
     OrganizationOutstandingMessageLimitExceededError,
     SessionAccessError,
     SessionNotFoundError,
@@ -157,7 +158,7 @@ async def send_session_events(
             )
     except TemporalNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except SessionNotFoundError as exc:
+    except (SessionNotFoundError, OrganizationNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except SessionAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
