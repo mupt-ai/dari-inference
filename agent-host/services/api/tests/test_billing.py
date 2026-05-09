@@ -352,6 +352,43 @@ def test_subscription_checkout_webhook_grants_initial_invoice_once() -> None:
     assert subscriptions[0].status == "active"
 
 
+def test_subscription_checkout_webhook_ignores_unknown_organization() -> None:
+    fake = FakeStripeClient()
+    with build_test_client(web_app_url="https://app.dari.test") as client:
+        client.app.state.billing_service = _billing(fake)
+        payload = {
+            "type": "checkout.session.completed",
+            "data": {
+                "object": {
+                    "id": "cs_sub_paid_unknown_org",
+                    "invoice": "in_initial_unknown_org",
+                    "subscription": "sub_unknown_org",
+                    "payment_status": "paid",
+                    "metadata": {
+                        "billing_kind": "monthly_subscription",
+                        "organization_id": "org_missing",
+                        "credit_amount_usd": "200.00",
+                    },
+                }
+            },
+        }
+
+        response = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps(payload).encode("utf-8"),
+        )
+        subscriptions = asyncio.run(
+            _load_billing_subscriptions(client.app, "org_missing")
+        )
+        grants = asyncio.run(_load_stripe_grants(client.app, "org_missing"))
+
+    assert response.status_code == 200
+    assert response.json() == {"received": True, "credited": False}
+    assert subscriptions == []
+    assert grants == []
+
+
 def test_cancel_subscription_schedules_cancellation() -> None:
     fake = FakeStripeClient()
     with build_test_client(web_app_url="https://app.dari.test") as client:

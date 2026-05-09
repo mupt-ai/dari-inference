@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+import logging
 from datetime import UTC, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Protocol
@@ -13,7 +14,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.db import OrganizationBillingSubscription, OrganizationCreditGrant
+from agent_host.db import (
+    Organization,
+    OrganizationBillingSubscription,
+    OrganizationCreditGrant,
+)
 from agent_host.domain import generate_prefixed_id
 
 MINIMUM_CREDIT_PURCHASE_USD = Decimal("5.00")
@@ -23,6 +28,8 @@ _CENTS = Decimal("0.01")
 _CREDIT_SCALE = Decimal("0.0000000001")
 _BILLING_KIND_CREDIT_PURCHASE = "credit_purchase"
 _BILLING_KIND_MONTHLY_SUBSCRIPTION = "monthly_subscription"
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -383,6 +390,19 @@ class BillingService:
         if not isinstance(organization_id, str) or amount_raw is None:
             raise ValueError("Stripe checkout session webhook has invalid metadata.")
         if billing_kind == _BILLING_KIND_CREDIT_PURCHASE:
+            if not await _billable_organization_exists(
+                session,
+                organization_id=organization_id,
+            ):
+                logger.warning(
+                    "Ignoring Stripe billing event for unknown or deleted organization.",
+                    extra={
+                        "stripe_event_type": "checkout.session.completed",
+                        "organization_id": organization_id,
+                        "stripe_source_id": checkout_session_id,
+                    },
+                )
+                return False
             amount_usd = normalize_credit_purchase_amount(Decimal(str(amount_raw)))
             return await _grant_credit_once(
                 session,
@@ -394,6 +414,19 @@ class BillingService:
                 note=f"Stripe credit purchase: ${amount_usd:.2f} credits",
             )
         if billing_kind == _BILLING_KIND_MONTHLY_SUBSCRIPTION:
+            if not await _billable_organization_exists(
+                session,
+                organization_id=organization_id,
+            ):
+                logger.warning(
+                    "Ignoring Stripe billing event for unknown or deleted organization.",
+                    extra={
+                        "stripe_event_type": "checkout.session.completed",
+                        "organization_id": organization_id,
+                        "stripe_source_id": checkout_session_id,
+                    },
+                )
+                return False
             amount_usd = normalize_subscription_credit_amount(Decimal(str(amount_raw)))
             subscription_id = obj.get("subscription")
             if isinstance(subscription_id, str):
@@ -435,6 +468,19 @@ class BillingService:
             raise ValueError(
                 "Stripe invoice webhook has invalid subscription metadata."
             )
+        if not await _billable_organization_exists(
+            session,
+            organization_id=organization_id,
+        ):
+            logger.warning(
+                "Ignoring Stripe billing event for unknown or deleted organization.",
+                extra={
+                    "stripe_event_type": "invoice.paid",
+                    "organization_id": organization_id,
+                    "stripe_source_id": invoice_id,
+                },
+            )
+            return False
         amount_usd = normalize_subscription_credit_amount(Decimal(str(amount_raw)))
         subscription_id = _subscription_invoice_subscription_id(obj)
         if isinstance(subscription_id, str):
@@ -471,6 +517,21 @@ class BillingService:
         subscription_id = obj.get("id")
         status = obj.get("status")
         if not isinstance(organization_id, str) or not isinstance(subscription_id, str):
+            return False
+        if not await _billable_organization_exists(
+            session,
+            organization_id=organization_id,
+        ):
+            logger.warning(
+                "Ignoring Stripe billing event for unknown or deleted organization.",
+                extra={
+                    "stripe_event_type": str(
+                        event.get("type") or "customer.subscription.changed"
+                    ),
+                    "organization_id": organization_id,
+                    "stripe_source_id": subscription_id,
+                },
+            )
             return False
         await _upsert_billing_subscription(
             session,
@@ -510,6 +571,20 @@ def _normalize_usd_cents(amount_usd: Decimal, *, label: str) -> Decimal:
     if normalized <= 0:
         raise ValueError(f"{label} must be positive.")
     return normalized
+
+
+async def _billable_organization_exists(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+) -> bool:
+    organization = await session.scalar(
+        select(Organization.id).where(
+            Organization.id == organization_id,
+            Organization.deleted_at.is_(None),
+        )
+    )
+    return organization is not None
 
 
 async def _active_subscription_id_for_organization(
