@@ -280,31 +280,33 @@ export default function Usage() {
                     <li>• Auto-renews</li>
                     <li>• Usage controls</li>
                   </ul>
-                  {subscriptionError && (
-                    <div className="mb-3 border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive-foreground">
-                      {subscriptionError}
-                    </div>
-                  )}
-                  {isPro && subscriptionCanceling && (
-                    <div className="mb-3 border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
-                      Cancellation scheduled
-                      {subscriptionPeriodEnd
-                        ? ` for ${formatDate(subscriptionPeriodEnd)}.`
-                        : "."}
-                    </div>
-                  )}
-                  <Button
-                    type="button"
-                    variant={isPro && !subscriptionCanceling ? "destructive" : "default"}
-                    disabled={
-                      isPro
-                        ? cancelingSubscription || resumingSubscription
-                        : !purchaseConfig || subscribing
-                    }
-                    onClick={isPro ? proAction : startSubscriptionCheckout}
-                  >
-                    {isPro ? proActionLabel : subscribing ? "Starting..." : "Start Pro"}
-                  </Button>
+                  <div className="mt-4 flex flex-col gap-3">
+                    {subscriptionError && (
+                      <div className="border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive-foreground">
+                        {subscriptionError}
+                      </div>
+                    )}
+                    {isPro && subscriptionCanceling && (
+                      <div className="border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
+                        Cancellation scheduled
+                        {subscriptionPeriodEnd
+                          ? ` for ${formatDate(subscriptionPeriodEnd)}.`
+                          : "."}
+                      </div>
+                    )}
+                    <Button
+                      type="button"
+                      variant={isPro && !subscriptionCanceling ? "destructive" : "default"}
+                      disabled={
+                        isPro
+                          ? cancelingSubscription || resumingSubscription
+                          : !purchaseConfig || subscribing
+                      }
+                      onClick={isPro ? proAction : startSubscriptionCheckout}
+                    >
+                      {isPro ? proActionLabel : subscribing ? "Starting..." : "Start Pro"}
+                    </Button>
+                  </div>
                 </div>
 
                 <div className="flex min-h-72 flex-col border border-border p-4">
