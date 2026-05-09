@@ -24,6 +24,8 @@ import { formatUsd } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 const ENTERPRISE_BOOK_CALL_URL = "https://calendly.com/avyay-dari/30min";
+const FREE_CONCURRENT_RUN_LIMIT = 3;
+const PRO_CONCURRENT_RUN_LIMIT = 20;
 
 export default function Usage() {
   const ctx = useOutletContext<AppContext>();
@@ -78,7 +80,6 @@ export default function Usage() {
   const subscriptionCanceling =
     usage?.billing_subscription_cancel_at_period_end ?? false;
   const subscriptionPeriodEnd = usage?.billing_subscription_current_period_end;
-  const concurrentRunLimit = ctx.currentOrg.outstanding_message_limit;
   const amountInvalid =
     !purchaseConfig ||
     requestedAmount < minimumAmount ||
@@ -250,7 +251,7 @@ export default function Usage() {
                   <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
                     <li>• Trial credits</li>
                     <li>• One-off top-ups</li>
-                    <li>• {formatCount(concurrentRunLimit, "concurrent run")}</li>
+                    <li>• {formatCount(FREE_CONCURRENT_RUN_LIMIT, "concurrent run")}</li>
                     <li>• Usage metering</li>
                   </ul>
                   <Button type="button" variant="outline" disabled={isPro}>
@@ -275,7 +276,7 @@ export default function Usage() {
                   </p>
                   <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
                     <li>• Monthly credits</li>
-                    <li>• {formatCount(concurrentRunLimit, "concurrent run")}</li>
+                    <li>• {formatCount(PRO_CONCURRENT_RUN_LIMIT, "concurrent run")}</li>
                     <li>• Auto-renews</li>
                     <li>• Usage controls</li>
                   </ul>
