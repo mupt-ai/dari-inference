@@ -11,7 +11,7 @@ from temporalio.exceptions import (
     ApplicationError,
     CancelledError,
     ChildWorkflowError,
-    TimeoutError as TemporalTimeoutError,
+    RetryState,
 )
 
 from app.workflow.actions import DEFAULT_CONTINUE_AS_NEW_AFTER_MESSAGES
@@ -131,14 +131,9 @@ def _is_non_retryable_failure(exc: BaseException) -> bool:
     return False
 
 
-def _is_temporal_timeout_failure(exc: BaseException) -> bool:
-    """True iff the cause chain contains a Temporal timeout failure."""
-    current: BaseException | None = exc
-    while current is not None:
-        if isinstance(current, TemporalTimeoutError):
-            return True
-        current = current.__cause__
-    return False
+def _activity_timed_out(exc: ActivityError) -> bool:
+    """True when Temporal reports the activity failed because it timed out."""
+    return exc.retry_state == RetryState.TIMEOUT
 
 
 def _build_user_message(message_parts: list[dict]) -> dict[str, object]:
@@ -787,7 +782,7 @@ class SessionWorkflow:
                             )
                         elif workflow.patched(
                             TOOL_ACTIVITY_FAILURE_AS_RESULT_PATCH_ID
-                        ) and _is_temporal_timeout_failure(exc):
+                        ) and _activity_timed_out(exc):
                             error = _extract_failure_error(exc)
                             error_message = _tool_activity_failure_message(
                                 tool_name=tool_name,

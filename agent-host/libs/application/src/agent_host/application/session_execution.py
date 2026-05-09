@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import UTC, datetime
+import logging
 from pathlib import PurePosixPath
 
 from sqlalchemy import select
@@ -41,6 +42,8 @@ from agent_host.execution import (
 from .errors import ManifestValidationError, SessionNotFoundError
 from .messages import MessageEventSpec
 from .messages import MessageProcessingResult, MessageService
+
+logger = logging.getLogger(__name__)
 
 PI_RUNTIME_KIND = "pi"
 _SESSION_UPLOADS_ROOT = PurePosixPath(".dari") / "uploads"
@@ -411,7 +414,13 @@ class SessionExecutionService:
                 result=processing_result,
             )
         if result.status == "failed":
-            await self._clear_pi_runtime_snapshot(session_id=session_id)
+            try:
+                await self._clear_pi_runtime_snapshot(session_id=session_id)
+            except Exception:
+                logger.exception(
+                    "pi_runtime_snapshot_cleanup_failed",
+                    extra={"session_id": session_id, "message_id": message_id},
+                )
         return response
 
     async def _clear_pi_runtime_snapshot(self, *, session_id: str) -> None:

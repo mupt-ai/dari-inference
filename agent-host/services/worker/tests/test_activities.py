@@ -990,6 +990,45 @@ async def test_complete_processed_message_clears_runtime_snapshot_after_failed_t
 
 
 @pytest.mark.asyncio
+async def test_complete_processed_message_ignores_snapshot_cleanup_failure(
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seeded = await _seed_session_context(
+        session_factory,
+        session_status=SessionStatus.RUNNING,
+        message_statuses=(MessageStatus.RUNNING,),
+    )
+    activities = _build_activities(session_factory)
+
+    async def fail_cleanup(*, session_id: str) -> None:
+        del session_id
+        raise RuntimeError("snapshot cleanup unavailable")
+
+    monkeypatch.setattr(
+        activities._execution_service,
+        "_clear_pi_runtime_snapshot",
+        fail_cleanup,
+    )
+
+    completed = await activities.complete_processed_message(
+        seeded["session_id"],
+        "msg_1",
+        SessionTurnResult(
+            status="failed",
+            output={"error": {"message": "activity StartToClose timeout"}},
+        ),
+    )
+
+    async with session_factory() as session:
+        message = await session.get(Message, "msg_1")
+
+    assert completed.status is MessageStatus.FAILED
+    assert message is not None
+    assert message.status == MessageStatus.FAILED.value
+
+
+@pytest.mark.asyncio
 async def test_run_tool_call_loads_context_from_session_and_message_id(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
