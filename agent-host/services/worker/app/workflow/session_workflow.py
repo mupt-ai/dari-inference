@@ -7,7 +7,7 @@ from datetime import timedelta
 from temporalio import workflow
 from temporalio.exceptions import ActivityError, ApplicationError
 
-from app.workflow.actions import DEFAULT_CONTINUE_AS_NEW_AFTER_MESSAGES
+DEFAULT_CONTINUE_AS_NEW_AFTER_MESSAGES = 100
 
 with workflow.unsafe.imports_passed_through():
     from agent_host.application import (

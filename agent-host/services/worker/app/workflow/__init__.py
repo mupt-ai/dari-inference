@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from app.workflow.actions import DEFAULT_CONTINUE_AS_NEW_AFTER_MESSAGES
 from app.workflow.retry_policies import (
     DB_ACTIVITY_RETRY_POLICY,
     SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
@@ -21,7 +20,6 @@ from app.workflow.timeouts import (
 __all__ = [
     "CLAIM_ACTIVITY_TIMEOUT",
     "DB_ACTIVITY_RETRY_POLICY",
-    "DEFAULT_CONTINUE_AS_NEW_AFTER_MESSAGES",
     "PERSIST_ACTIVITY_TIMEOUT",
     "PI_ACTIVITY_TIMEOUT",
     "PREPARE_ACTIVITY_TIMEOUT",
