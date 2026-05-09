@@ -37,13 +37,6 @@ from app.workflow.turn.errors import (
     extract_failure_error,
     tool_activity_failure_message,
 )
-from app.workflow.turn.events import (
-    external_tool_requested_event,
-    external_tool_timeout_event,
-    external_tool_validation_failed_event,
-    managed_tool_activity_failed_event,
-    managed_tool_requested_event,
-)
 
 
 class ExternalToolHandler:
@@ -95,10 +88,12 @@ class ExternalToolHandler:
                 f"External tool {tool_name} arguments failed input schema validation: "
                 f"{validation_error}"
             )
-            failure_event = external_tool_validation_failed_event(
+            failure_event = _event(
+                "tool.call_failed",
                 tool_call_id=tool_call_id,
                 tool_name=tool_name,
-                error_message=error_message,
+                reason="input_schema_validation_failed",
+                error=error_message,
                 arguments=args,
             )
             all_events.append(failure_event)
@@ -116,7 +111,8 @@ class ExternalToolHandler:
 
         timeout_seconds = min(external_tool.timeout_seconds or 600, 3600)
         expires_at = workflow.now() + timedelta(seconds=timeout_seconds)
-        request_event = external_tool_requested_event(
+        request_event = _event(
+            "tool.call_requested",
             tool_call_id=tool_call_id,
             tool_name=tool_name,
             arguments=args,
@@ -162,10 +158,13 @@ class ExternalToolHandler:
             )
         except TimeoutError:
             timeout_message = f"External tool {tool_name} timed out."
-            timeout_event = external_tool_timeout_event(
+            timeout_event = _event(
+                "tool.call_failed",
                 tool_call_id=tool_call_id,
                 tool_name=tool_name,
-                error_message=timeout_message,
+                error=timeout_message,
+                is_error=True,
+                reason="timeout",
             )
             all_events.append(timeout_event)
             await self._activities.persist_pi_events(
@@ -225,7 +224,8 @@ class ManagedToolHandler:
         args: object,
         all_events: list[SessionTurnEvent],
     ) -> dict[str, object]:
-        request_event = managed_tool_requested_event(
+        request_event = _event(
+            "tool.call_requested",
             tool_call_id=tool_call_id,
             tool_name=tool_name,
             arguments=args,
@@ -274,10 +274,13 @@ class ManagedToolHandler:
                     tool_name=tool_name,
                     error=error,
                 )
-                failure_event = managed_tool_activity_failed_event(
+                failure_event = _event(
+                    "tool.call_failed",
                     tool_call_id=tool_call_id,
                     tool_name=tool_name,
-                    error_message=error_message,
+                    error=error_message,
+                    is_error=True,
+                    reason="activity_timeout",
                     activity=error.get("activity"),
                 )
                 all_events.append(failure_event)
@@ -299,6 +302,10 @@ class ManagedToolHandler:
             "result": completed.result,
             "isError": completed.is_error,
         }
+
+
+def _event(event_type: str, **data: object) -> SessionTurnEvent:
+    return SessionTurnEvent(event_type=event_type, data=data)
 
 
 def managed_custom_tool_by_name(
