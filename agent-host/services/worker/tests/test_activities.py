@@ -947,6 +947,49 @@ async def test_persist_pi_progress_activity_is_idempotent_for_same_snapshot(
 
 
 @pytest.mark.asyncio
+async def test_complete_processed_message_clears_runtime_snapshot_after_failed_turn(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(
+        session_factory,
+        session_status=SessionStatus.RUNNING,
+        message_statuses=(MessageStatus.RUNNING,),
+    )
+    async with session_factory() as session:
+        session.add(
+            SessionRuntimeState(
+                session_id=seeded["session_id"],
+                runtime_kind="pi",
+                snapshot_bucket="workflow-snapshots",
+                snapshot_object_key="sessions/sess_123/snapshots/tool-call.json",
+                updated_at=datetime.now(tz=UTC),
+            )
+        )
+        await session.commit()
+
+    activities = _build_activities(session_factory)
+
+    await activities.complete_processed_message(
+        seeded["session_id"],
+        "msg_1",
+        SessionTurnResult(
+            status="failed",
+            output={"error": {"message": "activity StartToClose timeout"}},
+        ),
+    )
+
+    async with session_factory() as session:
+        runtime_state = await session.get(SessionRuntimeState, seeded["session_id"])
+        message = await session.get(Message, "msg_1")
+
+    assert runtime_state is not None
+    assert runtime_state.snapshot_bucket is None
+    assert runtime_state.snapshot_object_key is None
+    assert message is not None
+    assert message.status == MessageStatus.FAILED.value
+
+
+@pytest.mark.asyncio
 async def test_run_tool_call_loads_context_from_session_and_message_id(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
