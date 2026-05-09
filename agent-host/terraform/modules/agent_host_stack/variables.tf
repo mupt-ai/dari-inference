@@ -156,6 +156,12 @@ variable "stripe_webhook_secret" {
   sensitive   = true
 }
 
+variable "stripe_monthly_subscription_price_id" {
+  description = "Stripe recurring Price ID used by the API to create monthly subscription Checkout sessions."
+  type        = string
+  default     = null
+}
+
 variable "temporal_require_api_key" {
   description = "Whether runtime services should wait for a Temporal API key before enabling Temporal."
   type        = bool

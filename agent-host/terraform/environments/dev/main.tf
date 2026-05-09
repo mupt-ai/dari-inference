@@ -54,13 +54,14 @@ module "agent_host_stack" {
     ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
     var.temporal_namespace_api_key_auth ? ["TEMPORAL_API_KEY"] : [],
   )
-  sentry_dsn_api        = var.sentry_dsn_api
-  sentry_dsn_worker     = var.sentry_dsn_worker
-  e2b_api_key           = var.e2b_api_key
-  openrouter_api_key    = var.openrouter_api_key
-  stripe_secret_key     = var.stripe_secret_key
-  stripe_webhook_secret = var.stripe_webhook_secret
-  temporal_address      = try(module.temporal_cloud_namespace[0].grpc_endpoint, null)
+  sentry_dsn_api                       = var.sentry_dsn_api
+  sentry_dsn_worker                    = var.sentry_dsn_worker
+  e2b_api_key                          = var.e2b_api_key
+  openrouter_api_key                   = var.openrouter_api_key
+  stripe_secret_key                    = var.stripe_secret_key
+  stripe_webhook_secret                = var.stripe_webhook_secret
+  stripe_monthly_subscription_price_id = var.stripe_monthly_subscription_price_id
+  temporal_address                     = try(module.temporal_cloud_namespace[0].grpc_endpoint, null)
   temporal_api_key = (
     var.temporal_namespace_api_key_auth
     ? try(module.temporal_cloud_namespace[0].runtime_api_key_token, null)

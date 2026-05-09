@@ -8,6 +8,7 @@ from agent_host.db import (
     Message,
     Organization,
     OrganizationApiKey,
+    OrganizationBillingSubscription,
     OrganizationCredential,
     OrganizationCreditGrant,
     OrganizationInvitation,
@@ -31,6 +32,10 @@ def test_models_are_registered_with_metadata() -> None:
     assert Message.__table__ is metadata.tables["messages"]
     assert Organization.__table__ is metadata.tables["organizations"]
     assert OrganizationApiKey.__table__ is metadata.tables["organization_api_keys"]
+    assert (
+        OrganizationBillingSubscription.__table__
+        is metadata.tables["organization_billing_subscriptions"]
+    )
     assert (
         OrganizationCredential.__table__ is metadata.tables["organization_credentials"]
     )
@@ -403,6 +408,7 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "ix_organization_credit_grants_organization_id",
         "ix_organization_credit_grants_organization_id_expires_at",
         "uq_organization_credit_grants_stripe_checkout_session",
+        "uq_organization_credit_grants_stripe_invoice",
     } <= {index.name for index in credit_grant_table.indexes}
     assert {
         constraint.name

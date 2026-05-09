@@ -39,6 +39,7 @@ from .errors import (
 from .admin import AdminService
 from .billing import (
     BillingService,
+    CanceledSubscription,
     CreatedCheckoutSession,
     StripeCheckoutClient,
     StripeSdkCheckoutClient,
@@ -93,6 +94,7 @@ __all__ = [
     "AgentWebhookConfig",
     "AgentWebhookService",
     "BillingService",
+    "CanceledSubscription",
     "CostEventService",
     "CostScopeKind",
     "CostSummary",

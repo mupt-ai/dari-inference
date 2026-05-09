@@ -35,4 +35,7 @@ def build_cost_summary_response(summary: CostSummary) -> CostSummaryResponseBody
         credit_remaining_usd=summary.credit_remaining_usd,
         credit_exhausted=summary.credit_exhausted,
         next_credit_expiration_at=summary.next_credit_expiration_at,
+        billing_plan=summary.billing_plan,
+        billing_subscription_cancel_at_period_end=summary.billing_subscription_cancel_at_period_end,
+        billing_subscription_current_period_end=summary.billing_subscription_current_period_end,
     )
