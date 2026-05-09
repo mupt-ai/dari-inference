@@ -337,6 +337,7 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "personal_owner_user_id",
         "created_at",
         "deleted_at",
+        "outstanding_message_limit",
     } == set(organization_table.c.keys())
     assert {
         "ix_organizations_created_by_user_id",
