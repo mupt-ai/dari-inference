@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -13,6 +13,11 @@ from temporalio.exceptions import (
 )
 
 from app.workflow import session_workflow as workflow_module
+from app.workflow.activities.timeouts import (
+    PROVIDER_ACTIVITY_TIMEOUT,
+    TOOL_ACTIVITY_TIMEOUT,
+    TOOL_SCHEDULE_TIMEOUT,
+)
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     ExternalToolResultSignal,
@@ -236,14 +241,6 @@ def _steppable_call_llm() -> PiSteppableAdvanceResult:
             },
         },
     )
-
-
-@pytest.fixture(autouse=True)
-def _stub_workflow_patched():
-    with patch.object(
-        workflow_module.workflow, "patched", MagicMock(return_value=True)
-    ):
-        yield
 
 
 @pytest.mark.asyncio
@@ -494,8 +491,8 @@ async def test_session_workflow_preserves_schedule_timeout_for_builtin_tools() -
     assert tool_timeouts == [
         (
             1,
-            workflow_module.TOOL_ACTIVITY_TIMEOUT,
-            workflow_module.TOOL_SCHEDULE_TIMEOUT,
+            TOOL_ACTIVITY_TIMEOUT,
+            TOOL_SCHEDULE_TIMEOUT,
         )
     ]
     assert [event.event_type for event in tool_request_events] == [
@@ -677,8 +674,8 @@ async def test_session_workflow_uses_manifest_retry_policy_for_managed_custom_to
     assert tool_retry_attempts == [4]
     assert tool_timeouts == [
         (
-            workflow_module.timedelta(seconds=22),
-            workflow_module.timedelta(seconds=116),
+            timedelta(seconds=22),
+            timedelta(seconds=116),
         )
     ]
     assert advance_inputs[1] == {
@@ -765,8 +762,8 @@ async def test_session_workflow_uses_manifest_retry_policy_for_provider_calls() 
     assert provider_retry_attempts == [5]
     assert provider_timeouts == [
         (
-            workflow_module.PROVIDER_ACTIVITY_TIMEOUT,
-            workflow_module.timedelta(seconds=184),
+            PROVIDER_ACTIVITY_TIMEOUT,
+            timedelta(seconds=184),
         )
     ]
 

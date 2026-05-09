@@ -1,0 +1,276 @@
+"""Typed wrappers around Temporal activities used by the session workflow."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from temporalio import workflow
+from temporalio.common import RetryPolicy
+
+from agent_host.contracts import (
+    ClaimedQueuedMessage,
+    PiCompletedToolCall,
+    PiProviderCallRequest,
+    PiProviderCallResult,
+    PiProviderCost,
+    PiSteppableAdvanceRequest,
+    PiSteppableAdvanceResult,
+    PiToolExecutionRequest,
+    PiTurnPrepared,
+    PiWorkflowSnapshotRef,
+    SessionTurnEvent,
+    SessionTurnResult,
+)
+from app.activity_names import (
+    CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+    COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+    DELIVER_TOOL_CALL_WEBHOOK_ACTIVITY_NAME,
+    PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
+    PERSIST_PI_EVENTS_ACTIVITY_NAME,
+    PERSIST_PI_PROGRESS_ACTIVITY_NAME,
+    PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
+    PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+    PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
+    RECORD_PROVIDER_COST_ACTIVITY_NAME,
+    RECORD_WEBHOOK_DELIVERY_FAILED_ACTIVITY_NAME,
+    RUN_PROVIDER_CALL_ACTIVITY_NAME,
+    RUN_TOOL_CALL_ACTIVITY_NAME,
+    SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
+)
+from app.workflow.activities.retry_policies import (
+    DB_ACTIVITY_RETRY_POLICY,
+    SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+    SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
+)
+from app.workflow.activities.timeouts import (
+    CLAIM_ACTIVITY_TIMEOUT,
+    CLAIM_SCHEDULE_TIMEOUT,
+    PERSIST_ACTIVITY_TIMEOUT,
+    PERSIST_SCHEDULE_TIMEOUT,
+    PI_ACTIVITY_TIMEOUT,
+    PI_SCHEDULE_TIMEOUT,
+    PREPARE_ACTIVITY_TIMEOUT,
+    PREPARE_SCHEDULE_TIMEOUT,
+    PROVIDER_ACTIVITY_TIMEOUT,
+)
+
+WEBHOOK_DELIVERY_RETRY_POLICY = RetryPolicy(
+    initial_interval=timedelta(seconds=2),
+    backoff_coefficient=2.0,
+    maximum_interval=timedelta(seconds=30),
+    maximum_attempts=5,
+)
+WEBHOOK_DELIVERY_ACTIVITY_TIMEOUT = timedelta(seconds=15)
+WEBHOOK_DELIVERY_SCHEDULE_TIMEOUT = timedelta(minutes=2)
+
+
+class SessionWorkflowActivityClient:
+    """Small, auditable boundary for all session-workflow activity options."""
+
+    async def claim_next_queued_message(
+        self,
+        session_id: str,
+    ) -> ClaimedQueuedMessage | None:
+        return await workflow.execute_activity(
+            CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+            session_id,
+            result_type=ClaimedQueuedMessage,
+            start_to_close_timeout=CLAIM_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=CLAIM_SCHEDULE_TIMEOUT,
+            retry_policy=DB_ACTIVITY_RETRY_POLICY,
+        )
+
+    async def prepare_session_execution(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+    ) -> PiTurnPrepared:
+        return await workflow.execute_activity(
+            PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+            args=[session_id, message_id],
+            result_type=PiTurnPrepared,
+            start_to_close_timeout=PREPARE_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PREPARE_SCHEDULE_TIMEOUT,
+            retry_policy=DB_ACTIVITY_RETRY_POLICY,
+        )
+
+    async def provision_session_sandbox(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+    ) -> None:
+        await workflow.execute_activity(
+            PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
+            args=[session_id, message_id],
+            start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
+            retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+        )
+
+    async def advance_pi_steppable(
+        self,
+        request: PiSteppableAdvanceRequest,
+    ) -> PiSteppableAdvanceResult:
+        return await workflow.execute_activity(
+            PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
+            request,
+            result_type=PiSteppableAdvanceResult,
+            start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
+            retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
+        )
+
+    async def persist_pi_progress(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+        snapshot_ref: PiWorkflowSnapshotRef | None,
+        events: tuple[SessionTurnEvent, ...],
+    ) -> None:
+        await workflow.execute_activity(
+            PERSIST_PI_PROGRESS_ACTIVITY_NAME,
+            args=[session_id, message_id, snapshot_ref, events],
+            start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+            retry_policy=DB_ACTIVITY_RETRY_POLICY,
+        )
+
+    async def persist_pi_events(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+        events: tuple[SessionTurnEvent, ...],
+    ) -> None:
+        await workflow.execute_activity(
+            PERSIST_PI_EVENTS_ACTIVITY_NAME,
+            args=[session_id, message_id, events],
+            start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+            retry_policy=DB_ACTIVITY_RETRY_POLICY,
+        )
+
+    async def persist_external_tool_request(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+        events: tuple[SessionTurnEvent, ...],
+    ) -> None:
+        await workflow.execute_activity(
+            PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
+            args=[session_id, message_id, events],
+            start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+            retry_policy=DB_ACTIVITY_RETRY_POLICY,
+        )
+
+    async def deliver_tool_call_webhook(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+        tool_call_id: str,
+    ) -> None:
+        await workflow.execute_activity(
+            DELIVER_TOOL_CALL_WEBHOOK_ACTIVITY_NAME,
+            args=[session_id, message_id, tool_call_id],
+            start_to_close_timeout=WEBHOOK_DELIVERY_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=WEBHOOK_DELIVERY_SCHEDULE_TIMEOUT,
+            retry_policy=WEBHOOK_DELIVERY_RETRY_POLICY,
+        )
+
+    async def record_webhook_delivery_failed(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+        tool_call_id: str,
+        error: str,
+    ) -> None:
+        await workflow.execute_activity(
+            RECORD_WEBHOOK_DELIVERY_FAILED_ACTIVITY_NAME,
+            args=[session_id, message_id, tool_call_id, error],
+            start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+            retry_policy=DB_ACTIVITY_RETRY_POLICY,
+        )
+
+    async def record_provider_cost(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+        cost: PiProviderCost,
+    ) -> None:
+        await workflow.execute_activity(
+            RECORD_PROVIDER_COST_ACTIVITY_NAME,
+            args=[session_id, message_id, cost],
+            start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+            retry_policy=DB_ACTIVITY_RETRY_POLICY,
+        )
+
+    async def run_provider_call(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+        request: PiProviderCallRequest,
+        retry_policy: RetryPolicy,
+        schedule_to_close_timeout: timedelta,
+    ) -> PiProviderCallResult:
+        return await workflow.execute_activity(
+            RUN_PROVIDER_CALL_ACTIVITY_NAME,
+            args=[session_id, message_id, request],
+            result_type=PiProviderCallResult,
+            start_to_close_timeout=PROVIDER_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=schedule_to_close_timeout,
+            retry_policy=retry_policy,
+        )
+
+    async def run_tool_call(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+        request: PiToolExecutionRequest,
+        start_to_close_timeout: timedelta,
+        schedule_to_close_timeout: timedelta,
+        retry_policy: RetryPolicy,
+    ) -> PiCompletedToolCall:
+        return await workflow.execute_activity(
+            RUN_TOOL_CALL_ACTIVITY_NAME,
+            args=[session_id, message_id, request],
+            result_type=PiCompletedToolCall,
+            start_to_close_timeout=start_to_close_timeout,
+            schedule_to_close_timeout=schedule_to_close_timeout,
+            retry_policy=retry_policy,
+        )
+
+    async def suspend_session_sandbox_if_present(self, session_id: str) -> None:
+        await workflow.execute_activity(
+            SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
+            session_id,
+            start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+            retry_policy=SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
+        )
+
+    async def complete_processed_message(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+        result: SessionTurnResult,
+    ) -> None:
+        await workflow.execute_activity(
+            COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+            args=[session_id, message_id, result],
+            start_to_close_timeout=CLAIM_ACTIVITY_TIMEOUT,
+            schedule_to_close_timeout=CLAIM_SCHEDULE_TIMEOUT,
+            retry_policy=DB_ACTIVITY_RETRY_POLICY,
+        )
