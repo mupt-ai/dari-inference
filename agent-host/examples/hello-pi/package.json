@@ -1,8 +1,0 @@
-{
-  "name": "hello-pi",
-  "private": true,
-  "type": "module",
-  "engines": {
-    "node": ">=22"
-  }
-}
