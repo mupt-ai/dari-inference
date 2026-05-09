@@ -4,7 +4,13 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from temporalio.exceptions import ApplicationError
+from temporalio.exceptions import (
+    ActivityError,
+    ApplicationError,
+    RetryState,
+    TimeoutError as TemporalTimeoutError,
+    TimeoutType,
+)
 
 from app.workflow import session_workflow as workflow_module
 from agent_host.contracts import (
@@ -41,6 +47,25 @@ from app.activity_names import (
 
 class _ContinueAsNewSentinel(Exception):
     pass
+
+
+def _activity_timeout_error(activity_type: str) -> ActivityError:
+    timeout = TemporalTimeoutError(
+        "activity StartToClose timeout",
+        type=TimeoutType.START_TO_CLOSE,
+        last_heartbeat_details=[],
+    )
+    error = ActivityError(
+        "Activity task failed",
+        scheduled_event_id=1,
+        started_event_id=2,
+        identity="test-worker",
+        activity_type=activity_type,
+        activity_id="activity-id",
+        retry_state=RetryState.TIMEOUT,
+    )
+    error.__cause__ = timeout
+    return error
 
 
 def _build_message(message_id: str = "msg_1") -> ClaimedQueuedMessage:
@@ -482,6 +507,100 @@ async def test_session_workflow_preserves_schedule_timeout_for_builtin_tools() -
         "arguments": {"path": "README.md"},
         "attempt": 2,
     }
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_returns_tool_error_when_builtin_tool_times_out() -> (
+    None
+):
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message()
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+    advance_results = [_steppable_call_builtin_tool(), _steppable_completed()]
+    advance_inputs: list[dict[str, object]] = []
+    persisted_events: list[SessionTurnEvent] = []
+    completed_results: list[SessionTurnResult] = []
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return _build_prepared().as_pi_turn_prepared()
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            return None
+        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+            advance_inputs.append(args[0].input_json)
+            return advance_results.pop(0)
+        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+            return None
+        if name == PERSIST_PI_EVENTS_ACTIVITY_NAME:
+            persisted_events.extend(kwargs["args"][2])
+            return None
+        if name == RUN_TOOL_CALL_ACTIVITY_NAME:
+            raise _activity_timeout_error(RUN_TOOL_CALL_ACTIVITY_NAME)
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            completed_results.append(kwargs["args"][2])
+            return message
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            return None
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+    ):
+        run_result = await workflow_instance.run(
+            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+        )
+
+    assert run_result == "idle_timeout"
+    assert advance_inputs[1] == {
+        "type": "tool_result",
+        "callId": "call_read_1",
+        "result": {
+            "content": [
+                {
+                    "type": "text",
+                    "text": "Tool read failed: activity StartToClose timeout",
+                }
+            ],
+            "details": {"error": "Tool read failed: activity StartToClose timeout"},
+        },
+        "isError": True,
+    }
+    assert [event.event_type for event in persisted_events] == [
+        "tool.call_requested",
+        "tool.call_failed",
+    ]
+    assert persisted_events[1].data == {
+        "tool_call_id": "tool_read_1",
+        "tool_name": "read",
+        "error": "Tool read failed: activity StartToClose timeout",
+        "is_error": True,
+        "reason": "activity_timeout",
+        "activity": RUN_TOOL_CALL_ACTIVITY_NAME,
+    }
+    assert completed_results == [
+        SessionTurnResult(status="completed", output={"parts": []})
+    ]
 
 
 @pytest.mark.asyncio

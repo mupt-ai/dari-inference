@@ -11,6 +11,7 @@ from temporalio.exceptions import (
     ApplicationError,
     CancelledError,
     ChildWorkflowError,
+    TimeoutError as TemporalTimeoutError,
 )
 
 from app.workflow.actions import DEFAULT_CONTINUE_AS_NEW_AFTER_MESSAGES
@@ -107,6 +108,9 @@ _TEMPORAL_TYPE_HINT_IMPORTS = (
 
 
 CONTINUE_AS_NEW_PATCH_ID = "session_workflow_continue_as_new"
+TOOL_ACTIVITY_FAILURE_AS_RESULT_PATCH_ID = (
+    "session_workflow_tool_activity_failure_as_result"
+)
 WEBHOOK_DELIVERY_RETRY_POLICY = RetryPolicy(
     initial_interval=timedelta(seconds=2),
     backoff_coefficient=2.0,
@@ -122,6 +126,16 @@ def _is_non_retryable_failure(exc: BaseException) -> bool:
     current: BaseException | None = exc
     while current is not None:
         if isinstance(current, ApplicationError) and current.non_retryable:
+            return True
+        current = current.__cause__
+    return False
+
+
+def _is_temporal_timeout_failure(exc: BaseException) -> bool:
+    """True iff the cause chain contains a Temporal timeout failure."""
+    current: BaseException | None = exc
+    while current is not None:
+        if isinstance(current, TemporalTimeoutError):
             return True
         current = current.__cause__
     return False
@@ -219,6 +233,25 @@ def _extract_turn_output_parts(messages: list[object]) -> list[dict[str, object]
                 }
             )
     return parts
+
+
+def _build_tool_error_result(message: str) -> dict[str, object]:
+    truncated = message[:2000]
+    return {
+        "content": [{"type": "text", "text": truncated}],
+        "details": {"error": truncated},
+    }
+
+
+def _tool_activity_failure_message(
+    *,
+    tool_name: str,
+    error: dict[str, object],
+) -> str:
+    message = error.get("message")
+    if not isinstance(message, str) or not message:
+        message = "Tool activity failed."
+    return f"Tool {tool_name} failed: {message}"
 
 
 def _extract_failure_error(exc: BaseException) -> dict[str, object]:
@@ -750,6 +783,38 @@ class SessionWorkflow:
                                         },
                                     },
                                 ),
+                                is_error=True,
+                            )
+                        elif workflow.patched(
+                            TOOL_ACTIVITY_FAILURE_AS_RESULT_PATCH_ID
+                        ) and _is_temporal_timeout_failure(exc):
+                            error = _extract_failure_error(exc)
+                            error_message = _tool_activity_failure_message(
+                                tool_name=tool_name,
+                                error=error,
+                            )
+                            failure_event = SessionTurnEvent(
+                                event_type="tool.call_failed",
+                                data={
+                                    "tool_call_id": tool_call_id,
+                                    "tool_name": tool_name,
+                                    "error": error_message,
+                                    "is_error": True,
+                                    "reason": "activity_timeout",
+                                    "activity": error.get("activity"),
+                                },
+                            )
+                            all_events.append(failure_event)
+                            await workflow.execute_activity(
+                                PERSIST_PI_EVENTS_ACTIVITY_NAME,
+                                args=[session_id, message_id, (failure_event,)],
+                                start_to_close_timeout=PERSIST_ACTIVITY_TIMEOUT,
+                                schedule_to_close_timeout=PERSIST_SCHEDULE_TIMEOUT,
+                                retry_policy=DB_ACTIVITY_RETRY_POLICY,
+                            )
+                            completed = PiCompletedToolCall(
+                                tool_call_id=tool_call_id,
+                                result=_build_tool_error_result(error_message),
                                 is_error=True,
                             )
                         else:

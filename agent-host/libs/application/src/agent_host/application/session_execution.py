@@ -404,12 +404,32 @@ class SessionExecutionService:
             ),
         )
         async with self._session_factory() as session:
-            return await self._message_service.complete_processed_message(
+            response = await self._message_service.complete_processed_message(
                 session,
                 session_id=session_id,
                 message_id=message_id,
                 result=processing_result,
             )
+        if result.status == "failed":
+            await self._clear_pi_runtime_snapshot(session_id=session_id)
+        return response
+
+    async def _clear_pi_runtime_snapshot(self, *, session_id: str) -> None:
+        """Drop a PI snapshot after a failed turn so the next turn can start cleanly."""
+        async with self._session_factory() as session:
+            runtime_state = await session.get(
+                SessionRuntimeState,
+                session_id,
+                with_for_update=True,
+            )
+            if runtime_state is None or runtime_state.runtime_kind != PI_RUNTIME_KIND:
+                return
+            if runtime_state.snapshot_object_key is None:
+                return
+            runtime_state.snapshot_bucket = None
+            runtime_state.snapshot_object_key = None
+            runtime_state.updated_at = datetime.now(tz=UTC)
+            await session.commit()
 
     async def _prepare_message_parts(
         self,
