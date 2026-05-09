@@ -68,7 +68,7 @@ variable "supabase_publishable_key" {
 variable "worker_pool_manual_instance_count" {
   description = "Manual Cloud Run worker pool instance count in prod."
   type        = number
-  default     = 1
+  default     = 3
 }
 
 variable "api_hostname" {
