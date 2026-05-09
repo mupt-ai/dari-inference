@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -13,6 +13,11 @@ from temporalio.exceptions import (
 )
 
 from app.workflow import session_workflow as workflow_module
+from app.workflow.timeouts import (
+    PROVIDER_ACTIVITY_TIMEOUT,
+    TOOL_ACTIVITY_TIMEOUT,
+    TOOL_SCHEDULE_TIMEOUT,
+)
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     ExternalToolResultSignal,
@@ -236,14 +241,6 @@ def _steppable_call_llm() -> PiSteppableAdvanceResult:
             },
         },
     )
-
-
-@pytest.fixture(autouse=True)
-def _stub_workflow_patched():
-    with patch.object(
-        workflow_module.workflow, "patched", MagicMock(return_value=True)
-    ):
-        yield
 
 
 @pytest.mark.asyncio
@@ -494,8 +491,8 @@ async def test_session_workflow_preserves_schedule_timeout_for_builtin_tools() -
     assert tool_timeouts == [
         (
             1,
-            workflow_module.TOOL_ACTIVITY_TIMEOUT,
-            workflow_module.TOOL_SCHEDULE_TIMEOUT,
+            TOOL_ACTIVITY_TIMEOUT,
+            TOOL_SCHEDULE_TIMEOUT,
         )
     ]
     assert [event.event_type for event in tool_request_events] == [
@@ -677,8 +674,8 @@ async def test_session_workflow_uses_manifest_retry_policy_for_managed_custom_to
     assert tool_retry_attempts == [4]
     assert tool_timeouts == [
         (
-            workflow_module.timedelta(seconds=22),
-            workflow_module.timedelta(seconds=116),
+            timedelta(seconds=22),
+            timedelta(seconds=116),
         )
     ]
     assert advance_inputs[1] == {
@@ -765,8 +762,8 @@ async def test_session_workflow_uses_manifest_retry_policy_for_provider_calls() 
     assert provider_retry_attempts == [5]
     assert provider_timeouts == [
         (
-            workflow_module.PROVIDER_ACTIVITY_TIMEOUT,
-            workflow_module.timedelta(seconds=184),
+            PROVIDER_ACTIVITY_TIMEOUT,
+            timedelta(seconds=184),
         )
     ]
 
@@ -1051,3 +1048,283 @@ async def test_complete_processed_message_retryable_failure_propagates() -> None
         await workflow_instance.run(
             SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
         )
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_returns_external_tool_validation_error_to_pi() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message()
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+    invalid_tool_call = _steppable_call_external_tool()
+    invalid_tool_call.next_action_json["input"] = {"query": 123}
+    advance_results = [invalid_tool_call, _steppable_completed()]
+    advance_inputs: list[dict[str, object]] = []
+    failed_events: list[SessionTurnEvent] = []
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return _build_prepared_with_external_tool().as_pi_turn_prepared()
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            return None
+        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+            advance_inputs.append(args[0].input_json)
+            return advance_results.pop(0)
+        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+            return None
+        if name == PERSIST_PI_EVENTS_ACTIVITY_NAME:
+            failed_events.extend(kwargs["args"][2])
+            return None
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            return message
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            return None
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+    ):
+        run_result = await workflow_instance.run(
+            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+        )
+
+    assert run_result == "idle_timeout"
+    assert [event.event_type for event in failed_events] == ["tool.call_failed"]
+    assert failed_events[0].data["reason"] == "input_schema_validation_failed"
+    assert advance_inputs[1]["type"] == "tool_result"
+    assert advance_inputs[1]["callId"] == "call_ext_1"
+    assert advance_inputs[1]["isError"] is True
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_returns_external_tool_timeout_to_pi() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message()
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+    advance_results = [_steppable_call_external_tool(), _steppable_completed()]
+    advance_inputs: list[dict[str, object]] = []
+    timeout_events: list[SessionTurnEvent] = []
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return _build_prepared_with_external_tool().as_pi_turn_prepared()
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            return None
+        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+            advance_inputs.append(args[0].input_json)
+            return advance_results.pop(0)
+        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+            return None
+        if name == PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME:
+            return None
+        if name == DELIVER_TOOL_CALL_WEBHOOK_ACTIVITY_NAME:
+            return None
+        if name == PERSIST_PI_EVENTS_ACTIVITY_NAME:
+            timeout_events.extend(kwargs["args"][2])
+            return None
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            return message
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            return None
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "now",
+            MagicMock(return_value=datetime(2026, 5, 4, tzinfo=UTC)),
+        ),
+    ):
+        run_result = await workflow_instance.run(
+            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+        )
+
+    assert run_result == "idle_timeout"
+    assert [event.event_type for event in timeout_events] == ["tool.call_failed"]
+    assert timeout_events[0].data["reason"] == "timeout"
+    assert advance_inputs[1]["type"] == "tool_result"
+    assert advance_inputs[1]["callId"] == "call_ext_1"
+    assert advance_inputs[1]["isError"] is True
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_converts_managed_custom_tool_error_to_tool_result() -> (
+    None
+):
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message()
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+    advance_results = [_steppable_call_managed_custom_tool(), _steppable_completed()]
+    advance_inputs: list[dict[str, object]] = []
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return _build_prepared_with_managed_custom_tool().as_pi_turn_prepared()
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            return None
+        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+            advance_inputs.append(args[0].input_json)
+            return advance_results.pop(0)
+        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+            return None
+        if name == PERSIST_PI_EVENTS_ACTIVITY_NAME:
+            return None
+        if name == RUN_TOOL_CALL_ACTIVITY_NAME:
+            cause = ApplicationError(
+                "managed failed",
+                {
+                    "tool_call_id": "tool_managed_1",
+                    "result": {"content": [{"type": "text", "text": "failed"}]},
+                    "retryable": False,
+                },
+                type="ManagedCustomToolError",
+                non_retryable=True,
+            )
+            exc = ActivityError(
+                "Activity task failed",
+                scheduled_event_id=1,
+                started_event_id=2,
+                identity="test-worker",
+                activity_type=RUN_TOOL_CALL_ACTIVITY_NAME,
+                activity_id="activity-1",
+                retry_state=None,
+            )
+            exc.__cause__ = cause
+            raise exc
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            return message
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            return None
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+    ):
+        run_result = await workflow_instance.run(
+            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+        )
+
+    assert run_result == "idle_timeout"
+    assert advance_inputs[1] == {
+        "type": "tool_result",
+        "callId": "call_managed_1",
+        "result": {"content": [{"type": "text", "text": "failed"}]},
+        "isError": True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_complete_processed_message_non_retryable_failure_is_dropped() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message()
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return _build_prepared().as_pi_turn_prepared()
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            return None
+        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+            return _steppable_completed()
+        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+            return None
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            raise ApplicationError("message deleted", non_retryable=True)
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            return None
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+        patch.object(workflow_module.workflow, "logger", MagicMock()),
+    ):
+        run_result = await workflow_instance.run(
+            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+        )
+
+    assert run_result == "idle_timeout"
+    assert workflow_instance.get_state().processed_message_count == 1
