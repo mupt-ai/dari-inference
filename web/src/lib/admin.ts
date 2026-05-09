@@ -20,6 +20,7 @@ export type AdminOrganizationSummary = {
   credit_granted_usd: string;
   credit_used_usd: string;
   credit_remaining_usd: string;
+  outstanding_message_limit: number;
   agent_count: number;
   session_count: number;
 };
@@ -69,6 +70,19 @@ export async function getAdminOrganizationDetail(
 ): Promise<AdminOrganizationDetail> {
   return apiFetch<AdminOrganizationDetail>(
     `/v1/admin/organizations/${encodeURIComponent(organizationId)}`,
+  );
+}
+
+export async function updateAdminOrganizationLimits(
+  organizationId: string,
+  params: { outstanding_message_limit: number },
+): Promise<AdminOrganizationSummary> {
+  return apiFetch<AdminOrganizationSummary>(
+    `/v1/admin/organizations/${encodeURIComponent(organizationId)}/limits`,
+    {
+      method: "PATCH",
+      body: params,
+    },
   );
 }
 

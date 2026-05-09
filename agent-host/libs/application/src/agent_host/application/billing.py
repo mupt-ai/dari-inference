@@ -13,8 +13,17 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.db import OrganizationBillingSubscription, OrganizationCreditGrant
+from agent_host.db import (
+    Organization,
+    OrganizationBillingSubscription,
+    OrganizationCreditGrant,
+)
 from agent_host.domain import generate_prefixed_id
+
+from .constants import (
+    PRO_BILLING_SUBSCRIPTION_STATUSES,
+    PRO_ORGANIZATION_CONCURRENCY_LIMIT,
+)
 
 MINIMUM_CREDIT_PURCHASE_USD = Decimal("5.00")
 MAXIMUM_CREDIT_PURCHASE_USD = Decimal("500.00")
@@ -406,6 +415,12 @@ class BillingService:
                     current_period_end=None,
                     preserve_cancellation_state=True,
                 )
+            else:
+                await _ensure_pro_organization_concurrency_limit(
+                    session,
+                    organization_id=organization_id,
+                    commit=True,
+                )
             invoice_id = obj.get("invoice")
             if not isinstance(invoice_id, str):
                 return False
@@ -446,6 +461,12 @@ class BillingService:
                 cancel_at_period_end=False,
                 current_period_end=None,
                 preserve_cancellation_state=True,
+            )
+        else:
+            await _ensure_pro_organization_concurrency_limit(
+                session,
+                organization_id=organization_id,
+                commit=True,
             )
         return await _grant_monthly_subscription_credit(
             session,
@@ -613,6 +634,12 @@ async def _upsert_billing_subscription(
             deleted=deleted,
             preserve_cancellation_state=preserve_cancellation_state,
         )
+    await _ensure_pro_organization_concurrency_limit(
+        session,
+        organization_id=organization_id,
+        status=status,
+        deleted=deleted,
+    )
     try:
         await session.commit()
     except IntegrityError:
@@ -634,7 +661,36 @@ async def _upsert_billing_subscription(
             deleted=deleted,
             preserve_cancellation_state=preserve_cancellation_state,
         )
+        await _ensure_pro_organization_concurrency_limit(
+            session,
+            organization_id=organization_id,
+            status=status,
+            deleted=deleted,
+        )
         await session.commit()
+
+
+async def _ensure_pro_organization_concurrency_limit(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    status: str = "active",
+    deleted: bool = False,
+    commit: bool = False,
+) -> None:
+    if deleted or status not in PRO_BILLING_SUBSCRIPTION_STATUSES:
+        return
+    organization = await session.get(
+        Organization,
+        organization_id,
+        with_for_update=True,
+    )
+    if organization is None or organization.deleted_at is not None:
+        return
+    if organization.outstanding_message_limit < PRO_ORGANIZATION_CONCURRENCY_LIMIT:
+        organization.outstanding_message_limit = PRO_ORGANIZATION_CONCURRENCY_LIMIT
+        if commit:
+            await session.commit()
 
 
 async def _grant_monthly_subscription_credit(
