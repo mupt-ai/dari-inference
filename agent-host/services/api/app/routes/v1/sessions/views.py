@@ -18,6 +18,7 @@ from agent_host.application import (
     MessageNotFoundError,
     MessageService,
     OrganizationCreditExhaustedError,
+    OrganizationOutstandingMessageLimitExceededError,
     SessionAccessError,
     SessionNotFoundError,
     ToolResultConflictError,
@@ -164,6 +165,16 @@ async def send_session_events(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except OrganizationCreditExhaustedError as exc:
         raise HTTPException(status_code=402, detail=str(exc)) from exc
+    except OrganizationOutstandingMessageLimitExceededError as exc:
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "organization_outstanding_message_limit_exceeded",
+                "message": str(exc),
+                "limit": exc.limit,
+                "outstanding": exc.outstanding,
+            },
+        ) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except FileAccessError as exc:

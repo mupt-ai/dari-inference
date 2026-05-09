@@ -48,6 +48,7 @@ class AdminOrganizationSummary:
     credit_granted_usd: Decimal
     credit_used_usd: Decimal
     credit_remaining_usd: Decimal
+    outstanding_message_limit: int
     agent_count: int
     session_count: int
 
@@ -156,6 +157,30 @@ class AdminService:
             agents=await self._list_agents(session, organization_id=organization_id),
         )
 
+    async def update_organization_limits(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        outstanding_message_limit: int,
+    ) -> AdminOrganizationSummary:
+        """Update admin-managed limits for one organization."""
+        if outstanding_message_limit < 1:
+            raise ValueError("outstanding_message_limit must be positive.")
+        organization = await session.get(Organization, organization_id)
+        if organization is None or organization.deleted_at is not None:
+            raise LookupError(f"Unknown organization {organization_id!r}.")
+        organization.outstanding_message_limit = outstanding_message_limit
+        await session.commit()
+        organizations = await self._list_organizations(
+            session,
+            filters=(Organization.id == organization_id),
+            limit=1,
+        )
+        if not organizations:
+            raise LookupError(f"Unknown organization {organization_id!r}.")
+        return organizations[0]
+
     async def grant_credits(
         self,
         session: AsyncSession,
@@ -254,6 +279,7 @@ class AdminService:
                     credit_remaining_usd=max(
                         credit_granted - credit_used, Decimal("0")
                     ),
+                    outstanding_message_limit=organization.outstanding_message_limit,
                     agent_count=int(agent_count),
                     session_count=int(session_count),
                 )

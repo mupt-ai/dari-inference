@@ -128,6 +128,12 @@ class Organization(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    outstanding_message_limit: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=3,
+        server_default=text("3"),
+    )
 
     created_by_user: Mapped[User] = relationship(
         back_populates="created_organizations",

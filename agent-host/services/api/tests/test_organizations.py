@@ -451,6 +451,7 @@ def test_bootstrap_accepts_pending_email_invitation() -> None:
             "slug": teammate_bootstrap.json()["organizations"][0]["slug"],
             "role": "admin",
             "created_at": teammate_bootstrap.json()["organizations"][0]["created_at"],
+            "outstanding_message_limit": 3,
             "is_personal": True,
         }
     ]

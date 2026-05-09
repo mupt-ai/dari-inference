@@ -10,6 +10,7 @@ from agent_host.application import (
     OrganizationAccessError,
     OrganizationApiKeyNotFoundError,
     OrganizationInvitationError,
+    OrganizationMembershipLimitExceededError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
     OrganizationService,
@@ -77,6 +78,8 @@ async def create_organization(
             CreateOrganizationRequest(name=payload.name),
             user_id=user_id,
         )
+    except OrganizationMembershipLimitExceededError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (OrganizationAccessError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return _build_organization_response(created)
@@ -338,6 +341,7 @@ def _build_organization_response(item: OrganizationSummary) -> OrganizationRespo
         slug=item.slug,
         role=item.role,
         created_at=item.created_at,
+        outstanding_message_limit=item.outstanding_message_limit,
         is_personal=item.is_personal,
     )
 

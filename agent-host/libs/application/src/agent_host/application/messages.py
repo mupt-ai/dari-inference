@@ -8,7 +8,7 @@ import hashlib
 import json
 from typing import Any, Literal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
@@ -21,6 +21,7 @@ from agent_host.contracts import (
 from agent_host.db import (
     Agent,
     Message,
+    Organization,
     Session,
     SessionEvent,
     get_message,
@@ -44,6 +45,7 @@ from .errors import (
     FileAccessError,
     FileNotFoundError,
     MessageNotFoundError,
+    OrganizationOutstandingMessageLimitExceededError,
     SessionAccessError,
     ToolResultConflictError,
     SessionNotFoundError,
@@ -123,6 +125,11 @@ class MessageService:
         await self._cost_event_service.ensure_organization_has_remaining_credit(
             session,
             organization_id=session_record.organization_id,
+        )
+        await self._ensure_organization_has_outstanding_message_capacity(
+            session,
+            organization_id=session_record.organization_id,
+            requested_message_count=len(events),
         )
 
         persisted_events: list[SessionEventRecord] = []
@@ -763,6 +770,48 @@ class MessageService:
             raise AgentDeletedError(
                 f"Agent {session_record.agent_id!r} has been deleted; "
                 f"session {session_record.id!r} is read-only."
+            )
+
+    async def _ensure_organization_has_outstanding_message_capacity(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        requested_message_count: int,
+    ) -> None:
+        organization = await session.get(
+            Organization,
+            organization_id,
+            with_for_update=True,
+        )
+        if organization is None or organization.deleted_at is not None:
+            raise SessionNotFoundError(
+                f"Unknown organization {organization_id!r} for session."
+            )
+        outstanding = await session.scalar(
+            select(func.count())
+            .select_from(Message)
+            .join(Session, Session.id == Message.session_id)
+            .where(
+                Session.organization_id == organization_id,
+                Message.status.in_(
+                    (
+                        MessageStatus.QUEUED.value,
+                        MessageStatus.RUNNING.value,
+                        MessageStatus.WAITING_FOR_TOOL.value,
+                    )
+                ),
+            )
+        )
+        outstanding_count = int(outstanding or 0)
+        if (
+            outstanding_count + requested_message_count
+            > organization.outstanding_message_limit
+        ):
+            raise OrganizationOutstandingMessageLimitExceededError(
+                organization_id=organization_id,
+                limit=organization.outstanding_message_limit,
+                outstanding=outstanding_count,
             )
 
     async def _require_session_by_id(
