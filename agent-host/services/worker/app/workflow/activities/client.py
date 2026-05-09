@@ -37,12 +37,12 @@ from app.activity_names import (
     RUN_TOOL_CALL_ACTIVITY_NAME,
     SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
 )
-from app.workflow.retry_policies import (
+from app.workflow.activities.retry_policies import (
     DB_ACTIVITY_RETRY_POLICY,
     SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY,
     SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
 )
-from app.workflow.timeouts import (
+from app.workflow.activities.timeouts import (
     CLAIM_ACTIVITY_TIMEOUT,
     CLAIM_SCHEDULE_TIMEOUT,
     PERSIST_ACTIVITY_TIMEOUT,

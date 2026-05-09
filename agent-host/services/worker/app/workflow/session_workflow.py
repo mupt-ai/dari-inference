@@ -25,9 +25,9 @@ with workflow.unsafe.imports_passed_through():
         SessionWorkflowState,
         SessionWorkflowWakeSignal,
     )
-    from app.workflow.activity_client import SessionWorkflowActivityClient
-    from app.workflow.errors import extract_failure_error, is_non_retryable_failure
-    from app.workflow.turn_runner import PiTurnRunner
+    from app.workflow.activities.client import SessionWorkflowActivityClient
+    from app.workflow.turn.errors import extract_failure_error, is_non_retryable_failure
+    from app.workflow.turn.runner import PiTurnRunner
 
 
 @workflow.defn(name=SESSION_WORKFLOW_NAME)

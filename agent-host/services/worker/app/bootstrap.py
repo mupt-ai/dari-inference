@@ -42,7 +42,7 @@ from agent_host.execution import (
 )
 from app.activities.session import SessionWorkflowActivities
 from app.settings import Settings
-from app.workflow.timeouts import TOOL_ACTIVITY_TIMEOUT
+from app.workflow.activities.timeouts import TOOL_ACTIVITY_TIMEOUT
 
 
 @dataclass(slots=True)

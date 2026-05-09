@@ -8,7 +8,7 @@ from temporalio.common import RetryPolicy
 
 from agent_host.contracts import PiProviderCallRequest, PiProviderCallResult
 from agent_host.contracts.payload_helpers import require_dict, require_string
-from app.workflow.activity_client import SessionWorkflowActivityClient
+from app.workflow.activities.client import SessionWorkflowActivityClient
 
 
 class ProviderCallHandler:

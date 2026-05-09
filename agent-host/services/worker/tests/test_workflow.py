@@ -13,7 +13,7 @@ from temporalio.exceptions import (
 )
 
 from app.workflow import session_workflow as workflow_module
-from app.workflow.timeouts import (
+from app.workflow.activities.timeouts import (
     PROVIDER_ACTIVITY_TIMEOUT,
     TOOL_ACTIVITY_TIMEOUT,
     TOOL_SCHEDULE_TIMEOUT,

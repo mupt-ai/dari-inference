@@ -19,24 +19,23 @@ from agent_host.contracts import (
     SessionTurnEvent,
     SessionTurnResult,
 )
-from app.workflow.activity_client import SessionWorkflowActivityClient
-from app.workflow.errors import extract_failure_error
-from app.workflow.external_tools import ExternalToolHandler
-from app.workflow.managed_tools import ManagedToolHandler
-from app.workflow.message_payloads import build_user_message, completed_turn_result
-from app.workflow.pi_actions import (
+from app.workflow.activities.client import SessionWorkflowActivityClient
+from app.workflow.activities.retry_policies import (
+    llm_provider_retry_policy_from_json,
+    llm_provider_schedule_to_close_timeout,
+)
+from app.workflow.activities.timeouts import PROVIDER_ACTIVITY_TIMEOUT
+from app.workflow.turn.actions import (
     CallLlmAction,
     CallToolAction,
     ErrorAction,
     WaitForUserAction,
     parse_pi_action,
 )
-from app.workflow.provider_calls import ProviderCallHandler
-from app.workflow.retry_policies import (
-    llm_provider_retry_policy_from_json,
-    llm_provider_schedule_to_close_timeout,
-)
-from app.workflow.timeouts import PROVIDER_ACTIVITY_TIMEOUT
+from app.workflow.turn.errors import extract_failure_error
+from app.workflow.turn.handlers.provider import ProviderCallHandler
+from app.workflow.turn.handlers.tools import ExternalToolHandler, ManagedToolHandler
+from app.workflow.turn.payloads import build_user_message, completed_turn_result
 
 
 class PiTurnRunner:
