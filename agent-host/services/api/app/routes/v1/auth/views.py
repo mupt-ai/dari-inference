@@ -79,6 +79,7 @@ def _build_bootstrap_response(
                 slug=organization.slug,
                 role=organization.role,
                 created_at=organization.created_at,
+                outstanding_message_limit=organization.outstanding_message_limit,
                 is_personal=organization.is_personal,
             )
             for organization in response.organizations

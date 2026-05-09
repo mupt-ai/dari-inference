@@ -13,6 +13,7 @@ from agent_host.contracts import (
     AdminOrganizationDetailResponseBody,
     AdminOrganizationSearchResponseBody,
     AdminOrganizationSummaryResponseBody,
+    AdminUpdateOrganizationLimitsPayload,
     AdminUserSummaryResponseBody,
 )
 from app.dependencies import get_admin_service, get_admin_user_id, get_db_session
@@ -32,6 +33,7 @@ def _organization_body(organization) -> AdminOrganizationSummaryResponseBody:
         credit_granted_usd=organization.credit_granted_usd,
         credit_used_usd=organization.credit_used_usd,
         credit_remaining_usd=organization.credit_remaining_usd,
+        outstanding_message_limit=organization.outstanding_message_limit,
         agent_count=organization.agent_count,
         session_count=organization.session_count,
     )
@@ -103,6 +105,31 @@ async def get_admin_organization_detail(
         users=[_user_body(user) for user in detail.users],
         agents=[_agent_body(agent) for agent in detail.agents],
     )
+
+
+@router.patch(
+    "/organizations/{organization_id}/limits",
+    response_model=AdminOrganizationSummaryResponseBody,
+)
+async def update_admin_organization_limits(
+    organization_id: str,
+    payload: AdminUpdateOrganizationLimitsPayload,
+    _admin_user_id: str = Depends(get_admin_user_id),
+    session: AsyncSession = Depends(get_db_session),
+    admin_service: AdminService = Depends(get_admin_service),
+) -> AdminOrganizationSummaryResponseBody:
+    """Update admin-managed organization limits."""
+    try:
+        organization = await admin_service.update_organization_limits(
+            session,
+            organization_id=organization_id,
+            outstanding_message_limit=payload.outstanding_message_limit,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _organization_body(organization)
 
 
 @router.post("/credits", response_model=AdminCreditGrantResponseBody, status_code=201)

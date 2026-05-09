@@ -21,6 +21,7 @@ from agent_host.application import (
     MessageProcessingResult,
     MessageService,
     OrganizationCreditExhaustedError,
+    OrganizationOutstandingMessageLimitExceededError,
     SessionAccessError,
     SessionNotFoundError,
     ToolResultConflictError,
@@ -251,6 +252,45 @@ async def test_send_session_events_persists_fifo_sequence_numbers() -> None:
         messages[0].id,
         messages[1].id,
     ]
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_send_session_events_enforces_organization_outstanding_message_limit() -> (
+    None
+):
+    session, engine = await build_session()
+    await seed_session(session)
+    organization = await session.get(Organization, "org_123")
+    assert organization is not None
+    organization.outstanding_message_limit = 2
+    await session.commit()
+    service = MessageService(CostEventService())
+
+    first_message_id = await seed_waiting_tool_call(session, service)
+    second = await service.send_session_events(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        events=[UserMessageEventRequest(content=[{"type": "text", "text": "second"}])],
+    )
+
+    with pytest.raises(OrganizationOutstandingMessageLimitExceededError) as exc_info:
+        await service.send_session_events(
+            session,
+            session_id="sess_123",
+            principal_id="org_123",
+            events=[
+                UserMessageEventRequest(content=[{"type": "text", "text": "third"}])
+            ],
+        )
+
+    assert first_message_id is not None
+    assert second[0].message_id is not None
+    assert exc_info.value.limit == 2
+    assert exc_info.value.outstanding == 2
 
     await session.close()
     await engine.dispose()

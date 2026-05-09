@@ -14,7 +14,10 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import StaticPool
 
-from agent_host.application import OrganizationService
+from agent_host.application import (
+    OrganizationMembershipLimitExceededError,
+    OrganizationService,
+)
 from agent_host.contracts import BootstrapUserRequest, CreateOrganizationRequest
 from agent_host.db import (
     Organization,
@@ -114,6 +117,7 @@ async def test_personal_organization_gets_initial_trial_credit_grant() -> None:
         await engine.dispose()
 
     assert organization.is_personal is True
+    assert organization.outstanding_message_limit == 3
     assert len(grants) == 1
     assert grants[0].amount_usd > 0
     assert grants[0].grant_kind == "trial"
@@ -155,7 +159,39 @@ async def test_created_non_personal_organization_gets_no_initial_trial_credit_gr
         await engine.dispose()
 
     assert created.is_personal is False
+    assert created.outstanding_message_limit == 3
     assert grants == []
+
+
+@pytest.mark.asyncio
+async def test_create_organization_rejects_more_than_five_active_memberships() -> None:
+    engine, session_factory = await build_sqlite_engine_and_factory()
+    service = OrganizationService()
+    try:
+        async with session_factory() as session:
+            response = await service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_org_limit",
+                    email="org-limit@example.test",
+                    display_name="Org Limit",
+                ),
+            )
+            for index in range(4):
+                await service.create_organization(
+                    session,
+                    CreateOrganizationRequest(name=f"Extra Team {index}"),
+                    user_id=response.user_id,
+                )
+
+            with pytest.raises(OrganizationMembershipLimitExceededError):
+                await service.create_organization(
+                    session,
+                    CreateOrganizationRequest(name="One Too Many"),
+                    user_id=response.user_id,
+                )
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

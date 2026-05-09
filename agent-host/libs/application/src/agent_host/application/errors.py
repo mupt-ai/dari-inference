@@ -55,6 +55,24 @@ class OrganizationPermissionError(PermissionError):
     """Raised when a user lacks permission for an organization action."""
 
 
+class OrganizationMembershipLimitExceededError(RuntimeError):
+    """Raised when a user has reached the active organization membership cap."""
+
+
+class OrganizationOutstandingMessageLimitExceededError(RuntimeError, ExpectedUserError):
+    """Raised when an organization has too many queued or active messages."""
+
+    def __init__(self, *, organization_id: str, limit: int, outstanding: int) -> None:
+        self.organization_id = organization_id
+        self.limit = limit
+        self.outstanding = outstanding
+        super().__init__(
+            "This organization already has "
+            f"{outstanding} queued or active messages. Wait for one to finish "
+            "before sending another."
+        )
+
+
 class OrganizationInvitationError(RuntimeError):
     """Raised when an invitation cannot be created or applied."""
 

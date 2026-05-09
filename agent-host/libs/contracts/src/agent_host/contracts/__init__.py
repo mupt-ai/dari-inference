@@ -7,6 +7,7 @@ from .admin_api import (
     AdminOrganizationDetailResponseBody,
     AdminOrganizationSearchResponseBody,
     AdminOrganizationSummaryResponseBody,
+    AdminUpdateOrganizationLimitsPayload,
     AdminUserSummaryResponseBody,
 )
 from .auth_api import AuthConfigResponseBody
@@ -205,6 +206,7 @@ __all__ = [
     "AdminOrganizationDetailResponseBody",
     "AdminOrganizationSearchResponseBody",
     "AdminOrganizationSummaryResponseBody",
+    "AdminUpdateOrganizationLimitsPayload",
     "AdminUserSummaryResponseBody",
     "AgentResponseBody",
     "AgentVersionDetailResponseBody",

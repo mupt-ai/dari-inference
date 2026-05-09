@@ -45,6 +45,7 @@ class AdminOrganizationSummaryResponseBody(BaseModel):
     credit_granted_usd: Decimal
     credit_used_usd: Decimal
     credit_remaining_usd: Decimal
+    outstanding_message_limit: int
     agent_count: int
     session_count: int
 
@@ -72,6 +73,14 @@ class AdminGrantCreditsPayload(BaseModel):
     amount_usd: Decimal = Field(gt=0)
     note: str | None = Field(default=None, max_length=1000)
     expires_at: datetime | None = None
+
+
+class AdminUpdateOrganizationLimitsPayload(BaseModel):
+    """Update admin-managed organization limits."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    outstanding_message_limit: int = Field(ge=1)
 
 
 class AdminCreditGrantResponseBody(BaseModel):

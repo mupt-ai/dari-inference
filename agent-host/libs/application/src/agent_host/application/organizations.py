@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import hashlib
 import secrets
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -59,9 +59,12 @@ from .errors import (
     OrganizationAccessError,
     OrganizationApiKeyNotFoundError,
     OrganizationInvitationError,
+    OrganizationMembershipLimitExceededError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
 )
+
+MAX_ACTIVE_ORGANIZATION_MEMBERSHIPS_PER_USER = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,6 +269,7 @@ class OrganizationService:
     ) -> OrganizationSummary:
         """Create a new organization and owner membership."""
         user = await self._require_user(session, user_id)
+        await self._ensure_user_can_join_another_organization(session, user_id=user.id)
         organization = await self._create_organization_record(
             session,
             name=request.name,
@@ -606,6 +610,10 @@ class OrganizationService:
             .order_by(OrganizationInvitation.created_at.asc())
         )
         now = datetime.now(tz=UTC)
+        active_membership_count = await self._count_active_organization_memberships(
+            session,
+            user_id=user.id,
+        )
         for invitation in result.scalars():
             membership = await session.get(
                 OrganizationMembership,
@@ -615,6 +623,11 @@ class OrganizationService:
                 },
             )
             if membership is None:
+                if (
+                    active_membership_count
+                    >= MAX_ACTIVE_ORGANIZATION_MEMBERSHIPS_PER_USER
+                ):
+                    continue
                 session.add(
                     OrganizationMembership(
                         organization_id=invitation.organization_id,
@@ -622,6 +635,7 @@ class OrganizationService:
                         role=invitation.role,
                     )
                 )
+                active_membership_count += 1
             invitation.accepted_at = now
         await session.flush()
 
@@ -639,6 +653,41 @@ class OrganizationService:
             membership_user_id=user.id,
             personal_owner_user_id=user.id,
         )
+
+    async def _ensure_user_can_join_another_organization(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: str,
+    ) -> None:
+        active_count = await self._count_active_organization_memberships(
+            session,
+            user_id=user_id,
+        )
+        if active_count >= MAX_ACTIVE_ORGANIZATION_MEMBERSHIPS_PER_USER:
+            raise OrganizationMembershipLimitExceededError(
+                "Users can belong to at most "
+                f"{MAX_ACTIVE_ORGANIZATION_MEMBERSHIPS_PER_USER} active organizations."
+            )
+
+    async def _count_active_organization_memberships(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: str,
+    ) -> int:
+        count = await session.scalar(
+            select(func.count())
+            .select_from(OrganizationMembership)
+            .join(
+                Organization, Organization.id == OrganizationMembership.organization_id
+            )
+            .where(
+                OrganizationMembership.user_id == user_id,
+                Organization.deleted_at.is_(None),
+            )
+        )
+        return int(count or 0)
 
     async def _create_organization_record(
         self,
@@ -805,6 +854,7 @@ class OrganizationService:
             slug=organization.slug,
             role=role,
             created_at=_normalize_utc(organization.created_at),
+            outstanding_message_limit=organization.outstanding_message_limit,
             is_personal=organization.personal_owner_user_id is not None,
         )
 
