@@ -51,3 +51,12 @@ export async function cancelSubscription(
     { method: "POST" }
   );
 }
+
+export async function resumeSubscription(
+  organizationId: string
+): Promise<CancelSubscriptionResponse> {
+  return apiFetch<CancelSubscriptionResponse>(
+    `/v1/billing/organizations/${organizationId}/subscription/resume`,
+    { method: "POST" }
+  );
+}

@@ -35,7 +35,7 @@ class CreatedCheckoutSession:
 
 @dataclass(frozen=True, slots=True)
 class CanceledSubscription:
-    """A Stripe subscription after cancellation is scheduled."""
+    """A Stripe subscription after cancellation state is changed."""
 
     id: str
     status: str
@@ -66,6 +66,12 @@ class StripeCheckoutClient(Protocol):
     ) -> CreatedCheckoutSession: ...
 
     def cancel_subscription(
+        self,
+        *,
+        subscription_id: str,
+    ) -> CanceledSubscription: ...
+
+    def resume_subscription(
         self,
         *,
         subscription_id: str,
@@ -181,6 +187,21 @@ class StripeSdkCheckoutClient:
             )
         except stripe.StripeError as exc:
             raise RuntimeError("Stripe subscription cancellation failed.") from exc
+        return _decode_stripe_subscription(subscription)
+
+    def resume_subscription(
+        self,
+        *,
+        subscription_id: str,
+    ) -> CanceledSubscription:
+        try:
+            subscription = stripe.Subscription.modify(
+                subscription_id,
+                api_key=self._secret_key,
+                cancel_at_period_end=False,
+            )
+        except stripe.StripeError as exc:
+            raise RuntimeError("Stripe subscription resume failed.") from exc
         return _decode_stripe_subscription(subscription)
 
     def find_active_subscription_for_organization(
@@ -339,6 +360,52 @@ class BillingService:
             current_period_end=canceled.current_period_end,
         )
         return canceled
+
+    async def resume_subscription(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+    ) -> CanceledSubscription:
+        if self._stripe_client is None:
+            raise RuntimeError("Stripe billing is not configured.")
+        subscription_id = (
+            await _scheduled_cancellation_subscription_id_for_organization(
+                session,
+                organization_id=organization_id,
+            )
+        )
+        if subscription_id is None:
+            fallback = await asyncio.to_thread(
+                self._stripe_client.find_active_subscription_for_organization,
+                organization_id=organization_id,
+            )
+            if fallback is None or not fallback.cancel_at_period_end:
+                raise ValueError(
+                    "This organization does not have a scheduled Pro cancellation."
+                )
+            subscription_id = fallback.id
+            await _upsert_billing_subscription(
+                session,
+                organization_id=organization_id,
+                subscription_id=fallback.id,
+                status=fallback.status,
+                cancel_at_period_end=fallback.cancel_at_period_end,
+                current_period_end=fallback.current_period_end,
+            )
+        resumed = await asyncio.to_thread(
+            self._stripe_client.resume_subscription,
+            subscription_id=subscription_id,
+        )
+        await _upsert_billing_subscription(
+            session,
+            organization_id=organization_id,
+            subscription_id=resumed.id,
+            status=resumed.status,
+            cancel_at_period_end=resumed.cancel_at_period_end,
+            current_period_end=resumed.current_period_end,
+        )
+        return resumed
 
     async def handle_stripe_webhook(
         self,
@@ -526,6 +593,27 @@ async def _active_subscription_id_for_organization(
                 ["active", "trialing", "past_due"]
             ),
             OrganizationBillingSubscription.cancel_at_period_end.is_(False),
+            OrganizationBillingSubscription.deleted_at.is_(None),
+        )
+        .order_by(OrganizationBillingSubscription.created_at.desc())
+        .limit(1)
+    )
+
+
+async def _scheduled_cancellation_subscription_id_for_organization(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+) -> str | None:
+    return await session.scalar(
+        select(OrganizationBillingSubscription.provider_subscription_id)
+        .where(
+            OrganizationBillingSubscription.organization_id == organization_id,
+            OrganizationBillingSubscription.provider == "stripe",
+            OrganizationBillingSubscription.status.in_(
+                ["active", "trialing", "past_due"]
+            ),
+            OrganizationBillingSubscription.cancel_at_period_end.is_(True),
             OrganizationBillingSubscription.deleted_at.is_(None),
         )
         .order_by(OrganizationBillingSubscription.created_at.desc())

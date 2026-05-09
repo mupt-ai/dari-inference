@@ -12,6 +12,7 @@ from agent_host.contracts import (
     CreateCreditCheckoutSessionResponseBody,
     CreateSubscriptionCheckoutSessionResponseBody,
     CreditPurchaseConfigResponseBody,
+    ResumeSubscriptionResponseBody,
 )
 from app.dependencies import (
     get_billing_service,
@@ -132,6 +133,40 @@ async def cancel_subscription(
         subscription_id=canceled.id,
         status=canceled.status,
         cancel_at_period_end=canceled.cancel_at_period_end,
+    )
+
+
+@router.post(
+    "/organizations/{organization_id}/subscription/resume",
+    response_model=ResumeSubscriptionResponseBody,
+)
+async def resume_subscription(
+    organization_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    billing_service: BillingService = Depends(get_billing_service),
+) -> ResumeSubscriptionResponseBody:
+    """Undo a scheduled cancellation for an organization's monthly credit subscription."""
+    memberships = await organization_service.list_organizations(session, user_id)
+    if not any(org.id == organization_id for org in memberships):
+        raise HTTPException(
+            status_code=403,
+            detail=f"User {user_id!r} cannot access organization {organization_id!r}.",
+        )
+    try:
+        resumed = await billing_service.resume_subscription(
+            session,
+            organization_id=organization_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return ResumeSubscriptionResponseBody(
+        subscription_id=resumed.id,
+        status=resumed.status,
+        cancel_at_period_end=resumed.cancel_at_period_end,
     )
 
 

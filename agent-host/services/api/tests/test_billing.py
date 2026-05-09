@@ -50,6 +50,15 @@ class FakeStripeClient:
             current_period_end=datetime(2026, 6, 1, tzinfo=UTC),
         )
 
+    def resume_subscription(self, **kwargs):  # noqa: ANN003, ANN201
+        self.created.append(kwargs)
+        return CanceledSubscription(
+            id=kwargs["subscription_id"],
+            status="active",
+            cancel_at_period_end=False,
+            current_period_end=datetime(2026, 6, 1, tzinfo=UTC),
+        )
+
     def find_active_subscription_for_organization(self, **kwargs):  # noqa: ANN003, ANN201
         self.created.append(kwargs)
         return CanceledSubscription(
@@ -144,6 +153,35 @@ def test_stripe_sdk_client_creates_subscription_checkout_session(monkeypatch) ->
         "credit_amount_usd": "200.00",
     }
     assert created["subscription_data"] == {"metadata": created["metadata"]}
+
+
+def test_stripe_sdk_client_resumes_subscription(monkeypatch) -> None:
+    updated: dict | None = None
+
+    def fake_modify(subscription_id, **kwargs):  # noqa: ANN001, ANN202
+        nonlocal updated
+        updated = {"subscription_id": subscription_id, **kwargs}
+        return {
+            "id": subscription_id,
+            "status": "active",
+            "cancel_at_period_end": False,
+        }
+
+    monkeypatch.setattr("stripe.Subscription.modify", fake_modify)
+
+    resumed = StripeSdkCheckoutClient(
+        secret_key="sk_test_123",
+        webhook_secret="whsec_test_123",
+    ).resume_subscription(subscription_id="sub_test_123")
+
+    assert resumed.id == "sub_test_123"
+    assert resumed.status == "active"
+    assert resumed.cancel_at_period_end is False
+    assert updated == {
+        "subscription_id": "sub_test_123",
+        "api_key": "sk_test_123",
+        "cancel_at_period_end": False,
+    }
 
 
 def test_stripe_sdk_client_parses_webhook_event(monkeypatch) -> None:
@@ -386,6 +424,79 @@ def test_cancel_subscription_schedules_cancellation() -> None:
     assert len(subscriptions) == 1
     assert subscriptions[0].provider_subscription_id == "sub_test_123"
     assert subscriptions[0].cancel_at_period_end is True
+
+
+def test_resume_subscription_restores_scheduled_cancellation() -> None:
+    fake = FakeStripeClient()
+    with build_test_client(web_app_url="https://app.dari.test") as client:
+        client.app.state.billing_service = _billing(fake)
+        token = install_test_supabase_user(
+            client.app,
+            token="header.billing.resume",
+            subject="sup_billing_resume",
+            email="billing-resume@example.test",
+        )
+        bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        asyncio.run(
+            _seed_billing_subscription(
+                client.app,
+                organization_id=organization_id,
+                subscription_id="sub_resume_123",
+                status="active",
+                cancel_at_period_end=True,
+            )
+        )
+
+        response = client.post(
+            f"/v1/billing/organizations/{organization_id}/subscription/resume",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        subscriptions = asyncio.run(
+            _load_billing_subscriptions(client.app, organization_id)
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "subscription_id": "sub_resume_123",
+        "status": "active",
+        "cancel_at_period_end": False,
+    }
+    assert fake.created[-1] == {"subscription_id": "sub_resume_123"}
+    assert len(subscriptions) == 1
+    assert subscriptions[0].provider_subscription_id == "sub_resume_123"
+    assert subscriptions[0].cancel_at_period_end is False
+
+
+def test_resume_subscription_without_scheduled_cancellation_returns_400() -> None:
+    fake = FakeStripeClient()
+    with build_test_client(web_app_url="https://app.dari.test") as client:
+        client.app.state.billing_service = _billing(fake)
+        token = install_test_supabase_user(
+            client.app,
+            token="header.billing.resume.none",
+            subject="sup_billing_resume_none",
+            email="billing-resume-none@example.test",
+        )
+        bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+
+        response = client.post(
+            f"/v1/billing/organizations/{organization_id}/subscription/resume",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    assert response.status_code == 400
+    assert (
+        response.json()["detail"]
+        == "This organization does not have a scheduled Pro cancellation."
+    )
 
 
 def test_invoice_webhook_does_not_clear_scheduled_cancellation() -> None:

@@ -16,6 +16,7 @@ import {
   createCreditCheckoutSession,
   createSubscriptionCheckoutSession,
   getCreditPurchaseConfig,
+  resumeSubscription,
   type CreditPurchaseConfig,
 } from "@/lib/billing";
 import { getOrganizationUsage, type OrganizationUsage } from "@/lib/usage";
@@ -23,6 +24,8 @@ import { formatUsd } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 const ENTERPRISE_BOOK_CALL_URL = "https://calendly.com/avyay-dari/30min";
+const FREE_CONCURRENT_RUN_LIMIT = 3;
+const PRO_CONCURRENT_RUN_LIMIT = 20;
 
 export default function Usage() {
   const ctx = useOutletContext<AppContext>();
@@ -33,6 +36,7 @@ export default function Usage() {
   const [checkingOut, setCheckingOut] = useState(false);
   const [subscribing, setSubscribing] = useState(false);
   const [cancelingSubscription, setCancelingSubscription] = useState(false);
+  const [resumingSubscription, setResumingSubscription] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [subscriptionError, setSubscriptionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +79,7 @@ export default function Usage() {
   const isPro = billingPlan === "pro";
   const subscriptionCanceling =
     usage?.billing_subscription_cancel_at_period_end ?? false;
+  const subscriptionPeriodEnd = usage?.billing_subscription_current_period_end;
   const amountInvalid =
     !purchaseConfig ||
     requestedAmount < minimumAmount ||
@@ -106,6 +111,29 @@ export default function Usage() {
       setCancelingSubscription(false);
     }
   };
+
+  const resumeProPlan = async () => {
+    setResumingSubscription(true);
+    setSubscriptionError(null);
+    try {
+      await resumeSubscription(ctx.currentOrg.id);
+      const refreshed = await getOrganizationUsage(ctx.currentOrg.id);
+      setUsage(refreshed);
+    } catch (e) {
+      setSubscriptionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setResumingSubscription(false);
+    }
+  };
+
+  const proAction = subscriptionCanceling ? resumeProPlan : cancelProPlan;
+  const proActionLabel = subscriptionCanceling
+    ? resumingSubscription
+      ? "Resuming..."
+      : "Resume Plan"
+    : cancelingSubscription
+      ? "Canceling..."
+      : "Cancel Plan";
 
   const startCheckout = async () => {
     if (amountInvalid) {
@@ -223,6 +251,7 @@ export default function Usage() {
                   <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
                     <li>• Trial credits</li>
                     <li>• One-off top-ups</li>
+                    <li>• {formatCount(FREE_CONCURRENT_RUN_LIMIT, "concurrent run")}</li>
                     <li>• Usage metering</li>
                   </ul>
                   <Button type="button" variant="outline" disabled={isPro}>
@@ -247,6 +276,7 @@ export default function Usage() {
                   </p>
                   <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
                     <li>• Monthly credits</li>
+                    <li>• {formatCount(PRO_CONCURRENT_RUN_LIMIT, "concurrent run")}</li>
                     <li>• Auto-renews</li>
                     <li>• Usage controls</li>
                   </ul>
@@ -257,28 +287,23 @@ export default function Usage() {
                   )}
                   {isPro && subscriptionCanceling && (
                     <div className="mb-3 border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
-                      Cancellation scheduled.
+                      Cancellation scheduled
+                      {subscriptionPeriodEnd
+                        ? ` for ${formatDate(subscriptionPeriodEnd)}.`
+                        : "."}
                     </div>
                   )}
                   <Button
                     type="button"
-                    variant={isPro ? "destructive" : "default"}
+                    variant={isPro && !subscriptionCanceling ? "destructive" : "default"}
                     disabled={
                       isPro
-                        ? subscriptionCanceling || cancelingSubscription
+                        ? cancelingSubscription || resumingSubscription
                         : !purchaseConfig || subscribing
                     }
-                    onClick={isPro ? cancelProPlan : startSubscriptionCheckout}
+                    onClick={isPro ? proAction : startSubscriptionCheckout}
                   >
-                    {isPro
-                      ? subscriptionCanceling
-                        ? "Cancellation scheduled"
-                        : cancelingSubscription
-                          ? "Canceling…"
-                          : "Cancel Plan"
-                      : subscribing
-                        ? "Starting…"
-                        : "Start Pro"}
+                    {isPro ? proActionLabel : subscribing ? "Starting..." : "Start Pro"}
                   </Button>
                 </div>
 
@@ -290,6 +315,7 @@ export default function Usage() {
                   </p>
                   <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
                     <li>• Custom credits</li>
+                    <li>• Custom concurrency</li>
                     <li>• Team support</li>
                     <li>• Procurement</li>
                   </ul>
@@ -383,4 +409,8 @@ function formatDate(value: string): string {
     day: "numeric",
     year: "numeric",
   });
+}
+
+function formatCount(value: number, label: string): string {
+  return `${value.toLocaleString()} ${label}${value === 1 ? "" : "s"}`;
 }

@@ -43,6 +43,7 @@ from .billing_api import (
     CreateCreditCheckoutSessionResponseBody,
     CreateSubscriptionCheckoutSessionResponseBody,
     CreditPurchaseConfigResponseBody,
+    ResumeSubscriptionResponseBody,
 )
 from .cost_events_api import (
     CostLlmTotalsBody,
@@ -349,6 +350,7 @@ __all__ = [
     "PiToolExecutionRequest",
     "PiWorkflowSnapshotRef",
     "PreparedSessionExecution",
+    "ResumeSubscriptionResponseBody",
     "SessionResponseBody",
     "SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME",
     "StorageBindingResponseBody",
