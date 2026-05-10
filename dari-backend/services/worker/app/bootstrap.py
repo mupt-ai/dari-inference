@@ -134,6 +134,7 @@ def build_worker_dependencies(
         object_store_bucket=settings.source_snapshot_bucket,
         object_store_filesystem_root=settings.source_snapshot_filesystem_root,
         pi_ai_import=settings.pi_ai_import,
+        snapshot_store=pi_snapshot_store,
     )
     return WorkerDependencies(
         engine=engine,

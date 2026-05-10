@@ -21,6 +21,8 @@ from agent_host.contracts.payload_helpers import (
     require_string,
 )
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
+from .provider_request_refs import resolve_provider_call_request
+from .snapshot_store import ObjectStorePiWorkflowSnapshotStore
 
 
 class PiAiProviderExecutor:
@@ -35,6 +37,7 @@ class PiAiProviderExecutor:
         object_store_bucket: str | None = None,
         object_store_filesystem_root: str | None = None,
         pi_ai_import: str | None = None,
+        snapshot_store: ObjectStorePiWorkflowSnapshotStore | None = None,
     ) -> None:
         self._runner_path = runner_path
         self._timeout_seconds = timeout_seconds
@@ -42,6 +45,7 @@ class PiAiProviderExecutor:
         self._object_store_bucket = object_store_bucket
         self._object_store_filesystem_root = object_store_filesystem_root
         self._pi_ai_import = pi_ai_import
+        self._snapshot_store = snapshot_store
 
     async def run_provider_call(
         self,
@@ -56,8 +60,12 @@ class PiAiProviderExecutor:
                     session_id
                 )
             )
+        resolved_request = await resolve_provider_call_request(
+            snapshot_store=self._snapshot_store,
+            request=request,
+        )
         payload = {
-            "request": asdict(request),
+            "request": asdict(resolved_request),
             "settings": {
                 "openrouter_api_key": (
                     None if llm_credential is None else llm_credential.value

@@ -1,6 +1,10 @@
 import pytest
 
-from agent_host.contracts import PiWorkflowSnapshotRef
+from agent_host.contracts import PiProviderCallRequest, PiWorkflowSnapshotRef
+from agent_host.execution.pi.provider_request_refs import (
+    compact_provider_request_in_next_action,
+    resolve_provider_call_request,
+)
 from agent_host.execution.pi.snapshot_store import (
     ObjectStorePiWorkflowSnapshotStore,
     PiWorkflowSnapshotBundle,
@@ -52,6 +56,43 @@ async def test_object_store_pi_workflow_snapshot_store_reads_ref_bucket() -> Non
     loaded = await store.read_snapshot(ref)
 
     assert loaded.workflow_state == {"phase": "completed"}
+
+
+@pytest.mark.asyncio
+async def test_provider_request_refs_round_trip_large_next_action() -> None:
+    object_store = InMemoryObjectStore()
+    store = ObjectStorePiWorkflowSnapshotStore(
+        object_store=object_store,
+        bucket="pi-snapshots",
+    )
+    request = {
+        "model": {"id": "openai/gpt-5.5"},
+        "context": {"messages": [{"role": "tool", "content": "x" * 300_000}]},
+        "options": {"temperature": 0},
+    }
+    next_action = {"type": "call_llm", "callId": "call_123", "request": request}
+
+    compacted = await compact_provider_request_in_next_action(
+        snapshot_store=store,
+        session_id="sess_123",
+        next_action=next_action,
+    )
+    compacted_request = compacted["request"]
+    resolved = await resolve_provider_call_request(
+        snapshot_store=store,
+        request=PiProviderCallRequest(
+            kind="provider",
+            model_json=compacted_request["model"],
+            context_json=compacted_request["context"],
+            options_json=compacted_request["options"],
+        ),
+    )
+
+    assert compacted != next_action
+    assert compacted["callId"] == "call_123"
+    assert resolved.model_json == request["model"]
+    assert resolved.context_json == request["context"]
+    assert resolved.options_json == request["options"]
 
 
 @pytest.mark.parametrize(
