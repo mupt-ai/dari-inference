@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.db import (
@@ -115,6 +115,7 @@ class AdminService:
         *,
         query: str,
         limit: int = 20,
+        include_deleted: bool = False,
     ) -> list[AdminOrganizationSummary]:
         """Search organizations without loading the whole platform."""
         normalized = query.strip()
@@ -122,16 +123,17 @@ class AdminService:
             return []
         pattern = f"%{normalized}%"
         safe_limit = max(1, min(limit, 50))
+        search_filter = or_(
+            Organization.id.ilike(pattern),
+            Organization.name.ilike(pattern),
+            Organization.slug.ilike(pattern),
+            User.email.ilike(pattern),
+        )
+        if not include_deleted:
+            search_filter = and_(Organization.deleted_at.is_(None), search_filter)
         return await self._list_organizations(
             session,
-            filters=(
-                or_(
-                    Organization.id.ilike(pattern),
-                    Organization.name.ilike(pattern),
-                    Organization.slug.ilike(pattern),
-                    User.email.ilike(pattern),
-                )
-            ),
+            filters=search_filter,
             limit=safe_limit,
         )
 

@@ -173,6 +173,16 @@ def test_admin_search_detail_and_credit_grant_require_hardcoded_admin() -> None:
                 "amount_usd": "5.00",
             },
         )
+        deleted_default_search = client.get(
+            "/v1/admin/organizations/search",
+            headers=_auth_headers(admin_token),
+            params={"q": "Regular User Personal"},
+        )
+        deleted_including_search = client.get(
+            "/v1/admin/organizations/search",
+            headers=_auth_headers(admin_token),
+            params={"q": "Regular User Personal", "include_deleted": True},
+        )
 
         async def load_grant() -> OrganizationCreditGrant | None:
             session_factory = client.app.state.db_session_factory
@@ -202,6 +212,12 @@ def test_admin_search_detail_and_credit_grant_require_hardcoded_admin() -> None:
     assert grant.status_code == 201
     assert Decimal(grant.json()["amount_usd"]) == Decimal("25.50")
     assert deleted_grant.status_code == 404
+    assert deleted_default_search.status_code == 200
+    assert deleted_default_search.json()["organizations"] == []
+    assert deleted_including_search.status_code == 200
+    assert [org["id"] for org in deleted_including_search.json()["organizations"]] == [
+        organization_id
+    ]
 
     assert stored is not None
     assert stored.grant_kind == "admin"
