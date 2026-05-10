@@ -112,14 +112,15 @@ def build_worker_dependencies(
         sandbox_timeout_seconds=settings.sandbox_timeout_seconds,
         cost_tracker=cost_tracker,
     )
+    pi_snapshot_store = ObjectStorePiWorkflowSnapshotStore(
+        object_store=object_store,
+        bucket=settings.source_snapshot_bucket or "pi-workflow-snapshots",
+    )
     pi_tool_sandbox_executor = PiToolSandboxExecutor(
         session_sandbox_manager=session_sandbox_manager,
         runtime_environment_resolver=runtime_environment_resolver,
         command_timeout_seconds=int(TOOL_ACTIVITY_TIMEOUT.total_seconds()),
-    )
-    pi_snapshot_store = ObjectStorePiWorkflowSnapshotStore(
-        object_store=object_store,
-        bucket=settings.source_snapshot_bucket or "pi-workflow-snapshots",
+        snapshot_store=pi_snapshot_store,
     )
     pi_steppable_rpc_executor = PiSteppableRpcExecutor(
         session_sandbox_manager=session_sandbox_manager,

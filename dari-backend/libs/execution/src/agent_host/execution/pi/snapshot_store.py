@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import json
 from typing import Any
 from uuid import uuid4
+import re
 
 from agent_host.contracts import PiWorkflowSnapshotRef
 from agent_host.contracts.payload_helpers import require_dict, value_error
@@ -133,8 +134,11 @@ class ObjectStorePiWorkflowSnapshotStore:
         session_id: str,
         payload: dict[str, Any],
         schema_version: int = SNAPSHOT_SCHEMA_VERSION,
+        object_key: str | None = None,
     ) -> PiWorkflowSnapshotRef:
-        object_key = build_snapshot_object_key(session_id)
+        object_key = (
+            build_snapshot_object_key(session_id) if object_key is None else object_key
+        )
         await self._object_store.write_object(
             bucket=self._bucket,
             object_key=object_key,
@@ -177,11 +181,39 @@ class ObjectStorePiWorkflowSnapshotStore:
         )
 
 
+def build_tool_input_object_key(
+    session_id: str,
+    tool_call_id: str,
+    input_id: str | None = None,
+) -> str:
+    """Build the object key for full tool inputs stored outside Temporal."""
+    return _build_tool_payload_object_key(
+        session_id=session_id,
+        tool_call_id=tool_call_id,
+        payload_kind="tool-inputs",
+        payload_id=input_id,
+        payload_id_label="input_id",
+    )
+
+
+def build_tool_result_object_key(
+    session_id: str,
+    tool_call_id: str,
+    result_id: str | None = None,
+) -> str:
+    """Build the object key for full tool results stored outside Temporal."""
+    return _build_tool_payload_object_key(
+        session_id=session_id,
+        tool_call_id=tool_call_id,
+        payload_kind="tool-results",
+        payload_id=result_id,
+        payload_id_label="result_id",
+    )
+
+
 def build_snapshot_object_key(session_id: str, snapshot_id: str | None = None) -> str:
     """Build the object key shape used by the TypeScript snapshot store."""
-    normalized_session_id = session_id.strip()
-    if not normalized_session_id:
-        raise ValueError("session_id must be non-empty.")
+    normalized_session_id = _normalize_non_empty_path_part(session_id, "session_id")
     normalized_snapshot_id = (
         str(uuid4()) if snapshot_id is None else snapshot_id.strip()
     )
@@ -191,6 +223,40 @@ def build_snapshot_object_key(session_id: str, snapshot_id: str | None = None) -
         f"session-runtimes/pi/{normalized_session_id}/snapshots/"
         f"{normalized_snapshot_id}.json"
     )
+
+
+def _build_tool_payload_object_key(
+    *,
+    session_id: str,
+    tool_call_id: str,
+    payload_kind: str,
+    payload_id: str | None,
+    payload_id_label: str,
+) -> str:
+    normalized_session_id = _normalize_non_empty_path_part(session_id, "session_id")
+    safe_tool_call_id = _safe_object_key_part(tool_call_id) or "tool-call"
+    normalized_payload_id = str(uuid4()) if payload_id is None else payload_id.strip()
+    if not normalized_payload_id:
+        raise ValueError(f"{payload_id_label} must be non-empty.")
+    return (
+        f"session-runtimes/pi/{normalized_session_id}/{payload_kind}/"
+        f"{safe_tool_call_id}/{normalized_payload_id}.json"
+    )
+
+
+def _normalize_non_empty_path_part(value: str, label: str) -> str:
+    normalized = value.strip()
+    if not normalized:
+        raise ValueError(f"{label} must be non-empty.")
+    if normalized.startswith("/") or any(
+        part in {"", ".", ".."} for part in normalized.split("/")
+    ):
+        raise ValueError(f"Invalid {label} {value!r}.")
+    return normalized
+
+
+def _safe_object_key_part(value: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", value.strip())
 
 
 def _validate_snapshot_object_key(object_key: str) -> str:

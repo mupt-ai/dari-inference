@@ -15,10 +15,13 @@ from agent_host.contracts.payload_helpers import require_dict
 
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..sandboxes.sessions import SessionSandboxManager
-from .provider_request_refs import compact_provider_request_in_next_action
+from .provider_request_refs import store_provider_request_by_ref_in_next_action
 from .snapshot_store import ObjectStorePiWorkflowSnapshotStore
 from .steppable_runtime import PiSandboxRpcRuntime
-from .tool_result_refs import resolve_tool_result_refs
+from .tool_payload_refs import (
+    resolve_tool_result_refs,
+    store_tool_input_by_ref_in_next_action,
+)
 
 
 class PiSteppableRpcExecutor:
@@ -72,7 +75,7 @@ class PiSteppableRpcExecutor:
             )
 
         advance_input = await resolve_tool_result_refs(
-            sandbox=sandbox,
+            snapshot_store=self._snapshot_store,
             payload=request.input_json,
         )
         if not isinstance(advance_input, dict):
@@ -87,12 +90,19 @@ class PiSteppableRpcExecutor:
             session_id=request.state.session_id,
             snapshot=state_json,
         )
-        next_action = await compact_provider_request_in_next_action(
+        next_action = require_dict(result, "nextAction", label="PI steppable RPC field")
+        next_action = await store_tool_input_by_ref_in_next_action(
             snapshot_store=self._snapshot_store,
             session_id=request.state.session_id,
-            next_action=require_dict(
-                result, "nextAction", label="PI steppable RPC field"
+            next_action=next_action,
+            external_tool_names=frozenset(
+                tool.name for tool in prepared.external_custom_tools
             ),
+        )
+        next_action = await store_provider_request_by_ref_in_next_action(
+            snapshot_store=self._snapshot_store,
+            session_id=request.state.session_id,
+            next_action=next_action,
         )
         events = tuple(_normalize_events(result.get("events")))
         return PiSteppableAdvanceResult(

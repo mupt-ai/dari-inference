@@ -2,13 +2,19 @@ import pytest
 
 from agent_host.contracts import PiProviderCallRequest, PiWorkflowSnapshotRef
 from agent_host.execution.pi.provider_request_refs import (
-    compact_provider_request_in_next_action,
     resolve_provider_call_request,
+    store_provider_request_by_ref_in_next_action,
+)
+from agent_host.execution.pi.tool_payload_refs import (
+    resolve_tool_input_ref,
+    store_tool_input_by_ref_in_next_action,
 )
 from agent_host.execution.pi.snapshot_store import (
     ObjectStorePiWorkflowSnapshotStore,
     PiWorkflowSnapshotBundle,
     build_snapshot_object_key,
+    build_tool_input_object_key,
+    build_tool_result_object_key,
 )
 from agent_host.execution.storage.object_store import InMemoryObjectStore
 
@@ -59,6 +65,63 @@ async def test_object_store_pi_workflow_snapshot_store_reads_ref_bucket() -> Non
 
 
 @pytest.mark.asyncio
+async def test_tool_input_refs_round_trip_large_managed_tool_input() -> None:
+    object_store = InMemoryObjectStore()
+    store = ObjectStorePiWorkflowSnapshotStore(
+        object_store=object_store,
+        bucket="pi-snapshots",
+    )
+    next_action = {
+        "type": "call_tool",
+        "callId": "call_123",
+        "toolCallId": "tool_123",
+        "tool": "bash",
+        "input": {"command": "printf '%s' " + "x" * 40_000},
+    }
+
+    stored_by_ref = await store_tool_input_by_ref_in_next_action(
+        snapshot_store=store,
+        session_id="sess_123",
+        next_action=next_action,
+    )
+    resolved = await resolve_tool_input_ref(
+        snapshot_store=store,
+        payload=stored_by_ref["input"],
+    )
+
+    assert stored_by_ref != next_action
+    assert stored_by_ref["input"]["details"]["fullInputObjectKey"].startswith(
+        "session-runtimes/pi/sess_123/tool-inputs/tool_123/"
+    )
+    assert resolved == next_action["input"]
+
+
+@pytest.mark.asyncio
+async def test_tool_input_refs_leave_external_tool_input_inline() -> None:
+    object_store = InMemoryObjectStore()
+    store = ObjectStorePiWorkflowSnapshotStore(
+        object_store=object_store,
+        bucket="pi-snapshots",
+    )
+    next_action = {
+        "type": "call_tool",
+        "callId": "call_123",
+        "toolCallId": "tool_123",
+        "tool": "external_search",
+        "input": {"query": "x" * 40_000},
+    }
+
+    stored_by_ref = await store_tool_input_by_ref_in_next_action(
+        snapshot_store=store,
+        session_id="sess_123",
+        next_action=next_action,
+        external_tool_names=frozenset({"external_search"}),
+    )
+
+    assert stored_by_ref == next_action
+
+
+@pytest.mark.asyncio
 async def test_provider_request_refs_round_trip_large_next_action() -> None:
     object_store = InMemoryObjectStore()
     store = ObjectStorePiWorkflowSnapshotStore(
@@ -72,24 +135,24 @@ async def test_provider_request_refs_round_trip_large_next_action() -> None:
     }
     next_action = {"type": "call_llm", "callId": "call_123", "request": request}
 
-    compacted = await compact_provider_request_in_next_action(
+    stored_by_ref = await store_provider_request_by_ref_in_next_action(
         snapshot_store=store,
         session_id="sess_123",
         next_action=next_action,
     )
-    compacted_request = compacted["request"]
+    stored_by_ref_request = stored_by_ref["request"]
     resolved = await resolve_provider_call_request(
         snapshot_store=store,
         request=PiProviderCallRequest(
             kind="provider",
-            model_json=compacted_request["model"],
-            context_json=compacted_request["context"],
-            options_json=compacted_request["options"],
+            model_json=stored_by_ref_request["model"],
+            context_json=stored_by_ref_request["context"],
+            options_json=stored_by_ref_request["options"],
         ),
     )
 
-    assert compacted != next_action
-    assert compacted["callId"] == "call_123"
+    assert stored_by_ref != next_action
+    assert stored_by_ref["callId"] == "call_123"
     assert resolved.model_json == request["model"]
     assert resolved.context_json == request["context"]
     assert resolved.options_json == request["options"]
@@ -115,6 +178,20 @@ def test_build_snapshot_object_key_matches_typescript_shape() -> None:
     assert (
         build_snapshot_object_key("sess_123", "snap_123")
         == "session-runtimes/pi/sess_123/snapshots/snap_123.json"
+    )
+
+
+def test_build_tool_input_object_key_uses_tool_input_prefix() -> None:
+    assert (
+        build_tool_input_object_key("sess_123", "tool/call", "input_123")
+        == "session-runtimes/pi/sess_123/tool-inputs/tool_call/input_123.json"
+    )
+
+
+def test_build_tool_result_object_key_uses_tool_result_prefix() -> None:
+    assert (
+        build_tool_result_object_key("sess_123", "tool/call", "result_123")
+        == "session-runtimes/pi/sess_123/tool-results/tool_call/result_123.json"
     )
 
 

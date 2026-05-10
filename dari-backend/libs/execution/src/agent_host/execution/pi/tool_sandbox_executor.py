@@ -16,7 +16,12 @@ from agent_host.contracts import (
     PiToolExecutionRequest,
     PreparedSessionExecution,
 )
-from agent_host.contracts.payload_helpers import optional_string, require_string
+from agent_host.contracts.payload_helpers import (
+    optional_string,
+    require_string,
+    truncate_utf8,
+    utf8_size,
+)
 from agent_host.observability import capture as capture_event
 
 from ..source_bundle_paths import (
@@ -27,7 +32,11 @@ from .custom_tool_runners import (
     PYTHON_CUSTOM_TOOL_RUNNER,
     TYPESCRIPT_CUSTOM_TOOL_RUNNER,
 )
-from .tool_result_refs import compact_tool_result_for_temporal
+from .snapshot_store import ObjectStorePiWorkflowSnapshotStore
+from .tool_payload_refs import (
+    resolve_tool_input_ref,
+    store_tool_result_by_ref_for_temporal,
+)
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..sandboxes.sessions import SessionSandboxAcquireResult, SessionSandboxManager
 
@@ -68,10 +77,12 @@ class PiToolSandboxExecutor:
         session_sandbox_manager: SessionSandboxManager,
         runtime_environment_resolver: SessionRuntimeEnvironmentResolver,
         command_timeout_seconds: int = 1800,
+        snapshot_store: ObjectStorePiWorkflowSnapshotStore | None = None,
     ) -> None:
         self._session_sandbox_manager = session_sandbox_manager
         self._runtime_environment_resolver = runtime_environment_resolver
         self._command_timeout_seconds = command_timeout_seconds
+        self._snapshot_store = snapshot_store
 
     async def execute_tool_call(
         self,
@@ -105,8 +116,9 @@ class PiToolSandboxExecutor:
                 runtime_environment=runtime_environment,
             )
             sandbox = acquisition.sandbox
-            result = await compact_tool_result_for_temporal(
-                sandbox=sandbox,
+            result = await store_tool_result_by_ref_for_temporal(
+                snapshot_store=self._snapshot_store,
+                session_id=resolved_tool_context.session_id,
                 tool_call_id=request.tool_call_id,
                 result=await self._run_tool(
                     sandbox=sandbox,
@@ -201,6 +213,11 @@ class PiToolSandboxExecutor:
         prepared: PreparedSessionExecution | None,
     ):
         args = request.args
+        if self._snapshot_store is not None:
+            args = await resolve_tool_input_ref(
+                snapshot_store=self._snapshot_store,
+                payload=args,
+            )
         if not isinstance(args, dict):
             raise RuntimeError("Managed PI tool arguments must be an object.")
 
@@ -278,7 +295,7 @@ class PiToolSandboxExecutor:
             "content": [{"type": "text", "text": f"Wrote {file_path}"}],
             "details": {
                 "filePath": file_path,
-                "bytesWritten": len(content.encode("utf-8")),
+                "bytesWritten": utf8_size(content),
             },
         }
 
@@ -349,10 +366,10 @@ class PiToolSandboxExecutor:
             "stderr": result.stderr,
         }
         if _tool_text_was_truncated(result.stdout):
-            details["stdoutBytes"] = _utf8_size(result.stdout)
+            details["stdoutBytes"] = utf8_size(result.stdout)
             details["stdoutTruncated"] = True
         if _tool_text_was_truncated(result.stderr):
-            details["stderrBytes"] = _utf8_size(result.stderr)
+            details["stderrBytes"] = utf8_size(result.stderr)
             details["stderrTruncated"] = True
         if "stdout" in output_paths:
             details["stdoutPath"] = output_paths["stdout"]
@@ -721,26 +738,24 @@ def _render_custom_tool_output_text(value: object) -> str:
 
 
 def _truncate_tool_text(value: str, *, preserve_suffix: str = "") -> str:
-    if _utf8_size(value) + _utf8_size(preserve_suffix) <= _MAX_TOOL_TEXT_BYTES:
+    if utf8_size(value) + utf8_size(preserve_suffix) <= _MAX_TOOL_TEXT_BYTES:
         return value + preserve_suffix
 
-    encoded = value.encode("utf-8")
-    suffix_bytes = _utf8_size(preserve_suffix)
+    suffix_bytes = utf8_size(preserve_suffix)
     prefix_budget = _MAX_TOOL_TEXT_BYTES - suffix_bytes
     if prefix_budget <= 0:
         return preserve_suffix
 
     while True:
-        prefix = encoded[:prefix_budget].decode("utf-8", errors="ignore")
+        prefix, truncated_bytes = truncate_utf8(value, prefix_budget)
         truncated_chars = len(value) - len(prefix)
-        truncated_bytes = len(encoded) - _utf8_size(prefix)
         notice = _tool_text_truncation_notice(
             truncated_chars=truncated_chars,
             truncated_bytes=truncated_bytes,
         )
         next_prefix_budget = max(
             0,
-            _MAX_TOOL_TEXT_BYTES - suffix_bytes - _utf8_size(notice),
+            _MAX_TOOL_TEXT_BYTES - suffix_bytes - utf8_size(notice),
         )
         if next_prefix_budget == prefix_budget:
             break
@@ -763,11 +778,7 @@ def _tool_text_truncation_notice(
 
 
 def _tool_text_was_truncated(value: str) -> bool:
-    return _utf8_size(value) > _MAX_TOOL_TEXT_BYTES
-
-
-def _utf8_size(value: str) -> int:
-    return len(value.encode("utf-8"))
+    return utf8_size(value) > _MAX_TOOL_TEXT_BYTES
 
 
 async def _persist_large_command_outputs(
