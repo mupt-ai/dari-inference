@@ -39,6 +39,7 @@ type LimitTarget = { id: string; name: string; concurrencyLimit: number };
 
 export default function Admin() {
   const [query, setQuery] = useState("");
+  const [includeDeleted, setIncludeDeleted] = useState(false);
   const [results, setResults] = useState<AdminOrganizationSummary[]>([]);
   const [detail, setDetail] = useState<AdminOrganizationDetail | null>(null);
   const [searching, setSearching] = useState(false);
@@ -60,7 +61,7 @@ export default function Admin() {
     const timer = window.setTimeout(() => {
       setSearching(true);
       setHasSearched(true);
-      searchAdminOrganizations(trimmed)
+      searchAdminOrganizations(trimmed, { includeDeleted })
         .then((next) => {
           if (!controller.signal.aborted) setResults(next.organizations);
         })
@@ -77,7 +78,7 @@ export default function Admin() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [query]);
+  }, [includeDeleted, query]);
 
   const selectOrganization = async (org: AdminOrganizationSummary) => {
     setError(null);
@@ -162,12 +163,23 @@ export default function Admin() {
             <CardTitle className="text-base">Find organization</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search name, slug, id, or creator email"
-              autoFocus
-            />
+            <div className="space-y-2">
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search name, slug, id, or creator email"
+                autoFocus
+              />
+              <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={includeDeleted}
+                  onChange={(e) => setIncludeDeleted(e.target.checked)}
+                  className="h-4 w-4"
+                />
+                Include deleted organizations
+              </label>
+            </div>
             <div className="space-y-2">
               {searching ? (
                 <SearchSkeleton />
@@ -189,7 +201,11 @@ export default function Admin() {
                           onClick={() => void selectOrganization(org)}
                           className="text-left hover:text-foreground"
                         >
-                          <NameWithId name={org.name} id={org.id} />
+                          <NameWithId
+                            name={org.name}
+                            id={org.id}
+                            deletedAt={org.deleted_at}
+                          />
                         </button>
                       ),
                       owner: org.created_by_email,
@@ -283,7 +299,13 @@ function OrganizationDetail({
             {
               key: org.id,
               cells: {
-                org: <NameWithId name={org.name} id={org.id} />,
+                org: (
+                  <NameWithId
+                    name={org.name}
+                    id={org.id}
+                    deletedAt={org.deleted_at}
+                  />
+                ),
                 owner: org.created_by_email,
                 credits: <CreditsCell org={org} />,
                 spent: <span className="tabular-nums">{formatUsd(org.credit_used_usd)}</span>,
@@ -412,10 +434,25 @@ function SearchSkeleton() {
   );
 }
 
-function NameWithId({ name, id }: { name: string; id: string }) {
+function NameWithId({
+  name,
+  id,
+  deletedAt,
+}: {
+  name: string;
+  id: string;
+  deletedAt?: string | null;
+}) {
   return (
     <div>
-      <div>{name}</div>
+      <div className="flex items-center gap-2">
+        <span>{name}</span>
+        {deletedAt ? (
+          <span className="border border-destructive/40 px-1.5 py-0.5 text-[10px] uppercase tracking-widest text-destructive">
+            Deleted
+          </span>
+        ) : null}
+      </div>
       <div className="font-mono text-xs text-muted-foreground">{id}</div>
     </div>
   );

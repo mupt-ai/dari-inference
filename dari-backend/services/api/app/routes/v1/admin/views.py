@@ -67,6 +67,7 @@ def _agent_body(agent) -> AdminAgentSummaryResponseBody:
 async def search_admin_organizations(
     q: str = Query(min_length=1),
     limit: int = Query(default=20, ge=1, le=50),
+    include_deleted: bool = Query(default=False),
     _admin_user_id: str = Depends(get_admin_user_id),
     session: AsyncSession = Depends(get_db_session),
     admin_service: AdminService = Depends(get_admin_service),
@@ -76,6 +77,7 @@ async def search_admin_organizations(
         session,
         query=q,
         limit=limit,
+        include_deleted=include_deleted,
     )
     return AdminOrganizationSearchResponseBody(
         organizations=[_organization_body(org) for org in organizations]

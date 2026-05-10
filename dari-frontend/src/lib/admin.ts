@@ -58,8 +58,12 @@ export type AdminCreditGrant = {
 
 export async function searchAdminOrganizations(
   query: string,
+  options: { includeDeleted?: boolean } = {},
 ): Promise<AdminOrganizationSearch> {
   const params = new URLSearchParams({ q: query });
+  if (options.includeDeleted) {
+    params.set("include_deleted", "true");
+  }
   return apiFetch<AdminOrganizationSearch>(
     `/v1/admin/organizations/search?${params.toString()}`,
   );
