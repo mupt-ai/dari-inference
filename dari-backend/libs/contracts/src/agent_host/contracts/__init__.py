@@ -10,7 +10,7 @@ from .admin_api import (
     AdminUpdateOrganizationLimitsPayload,
     AdminUserSummaryResponseBody,
 )
-from .auth_api import AuthConfigResponseBody
+from .auth_api import AuthConfigResponseBody, AuthUserInfoResponseBody
 from .agents_api import (
     AgentResponseBody,
     AgentVersionDetailResponseBody,
@@ -309,6 +309,7 @@ __all__ = [
     "ToolResultEventPayload",
     "ToolResultSubmittedEventPayload",
     "AuthConfigResponseBody",
+    "AuthUserInfoResponseBody",
     "BootstrapUserRequest",
     "BootstrapUserResponse",
     "BootstrapUserResponseBody",
