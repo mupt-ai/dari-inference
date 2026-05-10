@@ -34,7 +34,6 @@ from agent_host.contracts import (
     OrganizationMembersResponseBody,
     OrganizationResponseBody,
     OrganizationsResponseBody,
-    OrganizationSummary,
 )
 from app.dependencies import (
     get_cost_event_service,
@@ -56,7 +55,10 @@ async def list_organizations(
     """List the organizations visible to the current user."""
     organizations = await organization_service.list_organizations(session, user_id)
     return OrganizationsResponseBody(
-        organizations=[_build_organization_response(item) for item in organizations]
+        organizations=[
+            OrganizationResponseBody.model_validate(item, from_attributes=True)
+            for item in organizations
+        ]
     )
 
 
@@ -82,7 +84,7 @@ async def create_organization(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (OrganizationAccessError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return _build_organization_response(created)
+    return OrganizationResponseBody.model_validate(created, from_attributes=True)
 
 
 @router.delete(
@@ -108,7 +110,7 @@ async def delete_organization(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except OrganizationPermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return _build_organization_response(deleted)
+    return OrganizationResponseBody.model_validate(deleted, from_attributes=True)
 
 
 @router.get(
@@ -211,7 +213,10 @@ async def list_api_keys(
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return OrganizationApiKeysResponseBody(
-        api_keys=[_build_api_key_response(item) for item in api_keys]
+        api_keys=[
+            OrganizationApiKeyResponseBody.model_validate(item, from_attributes=True)
+            for item in api_keys
+        ]
     )
 
 
@@ -227,15 +232,12 @@ async def get_organization_usage(
     cost_event_service: CostEventService = Depends(get_cost_event_service),
 ) -> CostSummaryResponseBody:
     """Aggregate usage and credit balance for one dashboard-visible org."""
-    memberships = await organization_service.list_organizations(session, user_id)
-    if not any(org.id == organization_id for org in memberships):
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                f"User {user_id!r} cannot access organization {organization_id!r}."
-            ),
-        )
     try:
+        await organization_service.require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
         summary = await cost_event_service.get_organization_cost_summary(
             session,
             organization_id=organization_id,
@@ -305,7 +307,10 @@ async def revoke_api_key(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return _build_api_key_response(revoked)
+    return OrganizationApiKeyResponseBody.model_validate(
+        revoked,
+        from_attributes=True,
+    )
 
 
 @router.post(
@@ -334,40 +339,13 @@ async def ensure_managed_cli_key(
     return _build_issued_api_key_response(issued)
 
 
-def _build_organization_response(item: OrganizationSummary) -> OrganizationResponseBody:
-    return OrganizationResponseBody(
-        id=item.id,
-        name=item.name,
-        slug=item.slug,
-        role=item.role,
-        created_at=item.created_at,
-        outstanding_message_limit=item.outstanding_message_limit,
-        is_personal=item.is_personal,
-    )
-
-
-def _build_api_key_response(
-    item,
-) -> OrganizationApiKeyResponseBody:
-    return OrganizationApiKeyResponseBody(
-        id=item.id,
-        label=item.label,
-        key_prefix=item.key_prefix,
-        key_kind=item.key_kind,
-        created_by_user_id=item.created_by_user_id,
-        created_for_user_id=item.created_for_user_id,
-        device_name=item.device_name,
-        created_at=item.created_at,
-        last_used_at=item.last_used_at,
-        expires_at=item.expires_at,
-        revoked_at=item.revoked_at,
-    )
-
-
 def _build_issued_api_key_response(
     item: IssuedOrganizationApiKey,
 ) -> IssuedOrganizationApiKeyResponseBody:
-    response = _build_api_key_response(item.metadata)
+    response = OrganizationApiKeyResponseBody.model_validate(
+        item.metadata,
+        from_attributes=True,
+    )
     return IssuedOrganizationApiKeyResponseBody(
         **response.model_dump(),
         api_key=item.api_key,

@@ -9,7 +9,6 @@ from agent_host.application import OrganizationService
 from agent_host.contracts import (
     AuthConfigResponseBody,
     BootstrapUserRequest,
-    BootstrapUserResponse,
     BootstrapUserResponseBody,
     OrganizationResponseBody,
 )
@@ -62,27 +61,16 @@ async def bootstrap_user(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return _build_bootstrap_response(bootstrapped)
-
-
-def _build_bootstrap_response(
-    response: BootstrapUserResponse,
-) -> BootstrapUserResponseBody:
     return BootstrapUserResponseBody(
-        user_id=response.user_id,
-        email=response.email,
-        display_name=response.display_name,
+        user_id=bootstrapped.user_id,
+        email=bootstrapped.email,
+        display_name=bootstrapped.display_name,
         organizations=[
-            OrganizationResponseBody(
-                id=organization.id,
-                name=organization.name,
-                slug=organization.slug,
-                role=organization.role,
-                created_at=organization.created_at,
-                outstanding_message_limit=organization.outstanding_message_limit,
-                is_personal=organization.is_personal,
+            OrganizationResponseBody.model_validate(
+                organization,
+                from_attributes=True,
             )
-            for organization in response.organizations
+            for organization in bootstrapped.organizations
         ],
-        is_admin=response.is_admin,
+        is_admin=bootstrapped.is_admin,
     )
