@@ -65,7 +65,7 @@ function buildModel(piAi, modelJson) {
     maxTokens: optionalNumber(modelJson.maxTokens) || registered?.maxTokens || 16384,
     headers: coerceStringRecord(modelJson.headers) || registered?.headers,
     compat: modelJson.compat ?? registered?.compat,
-    dariRequestModelId: optionalString(modelJson.dariRequestModelId) || rawId,
+    dariRequestModelId: optionalString(modelJson.dariRequestModelId),
   };
 }
 
@@ -117,7 +117,7 @@ function buildProviderCost(message, model, startedAt, endedAt, settings) {
   const provider = normalizeCostProvider(model.provider);
   return {
     provider,
-    model: optionalString(model.dariRequestModelId) || qualifyModelId(provider, optionalString(message.model) || model.id),
+    model: qualifyModelId(provider, optionalString(model.dariRequestModelId) || optionalString(message.model) || model.id),
     input_tokens: optionalInteger(usage.input) || 0,
     cached_input_tokens: optionalInteger(usage.cacheRead) || 0,
     reasoning_tokens: 0,
