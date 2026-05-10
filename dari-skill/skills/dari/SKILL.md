@@ -93,19 +93,21 @@ dari agent delete <agent_id> --yes
 dari deploy . --agent-id <agent_id-or-name>
 ```
 
-## Runtime credentials and secrets
+## Runtime credentials and BYOK
 
-Dari manifests reference stored credential names, not raw secret values. Add credentials only when the manifest needs BYOK fields or runtime secrets:
+Most agents do not need stored credentials. Only add provider credential fields when the user is bringing their own keys:
+
+- `llm.api_key_secret` belongs only when using a BYOK LLM provider key, usually with `llm.base_url`.
+- `sandbox.provider_api_key_secret` belongs only when using a BYOK E2B key.
+
+Do not add placeholder `OPENROUTER_API_KEY` or `E2B_API_KEY` requirements by default. If the user does need BYOK, store the key as an org credential and reference the credential name in `dari.yml`:
 
 ```bash
 dari credentials list
 dari credentials add OPENROUTER_API_KEY
 dari credentials add E2B_API_KEY
-dari credentials add INTERNAL_API_TOKEN --value-stdin < token.txt
-dari credentials remove INTERNAL_API_TOKEN
+dari credentials remove OPENROUTER_API_KEY
 ```
-
-Examples:
 
 ```yaml
 llm:
@@ -116,11 +118,21 @@ llm:
 sandbox:
   provider: e2b
   provider_api_key_secret: E2B_API_KEY
+```
+
+Use `sandbox.secrets` only for app-specific runtime secrets that sandbox code needs, not for E2B or LLM provider keys:
+
+```bash
+dari credentials add INTERNAL_API_TOKEN --value-stdin < token.txt
+```
+
+```yaml
+sandbox:
   secrets:
     - INTERNAL_API_TOKEN
 ```
 
-Secret names must be env-var safe: `^[A-Z_][A-Z0-9_]*$`.
+Credential and secret names must be env-var safe: `^[A-Z_][A-Z0-9_]*$`.
 
 ## Configure the sandbox
 
@@ -501,6 +513,7 @@ jobs:
 ## Common mistakes
 
 - Putting raw secrets in `dari.yml`; use stored credential names.
+- Adding `llm.api_key_secret` or `sandbox.provider_api_key_secret` when the user is not bringing their own LLM/E2B key.
 - Using invalid built-in tool names; valid names are `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`.
 - Naming a custom tool `read`, `bash`, `edit`, `write`, `grep`, `find`, or `ls`.
 - Putting `runtime`, `handler`, or `retries` on an external tool.
