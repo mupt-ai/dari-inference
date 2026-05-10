@@ -9,8 +9,6 @@ from agent_host.application import (
     AgentAccessError,
     AgentNotFoundError,
     AgentPublishingService,
-    AgentSummary,
-    AgentWebhookConfig,
     AgentWebhookService,
     ManifestValidationError,
     PreparedRuntimeBuildError,
@@ -73,7 +71,10 @@ async def list_agents_for_principal(
         principal_id=principal_id,
     )
     return AgentsResponseBody(
-        agents=[build_agent_response(summary) for summary in summaries]
+        agents=[
+            AgentResponseBody.model_validate(summary, from_attributes=True)
+            for summary in summaries
+        ]
     )
 
 
@@ -307,7 +308,7 @@ async def get_agent_webhook(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return build_webhook_config_response(config)
+    return AgentWebhookConfigResponseBody.model_validate(config, from_attributes=True)
 
 
 @router.put("/{agent_id}/webhook", response_model=AgentWebhookConfigResponseBody)
@@ -332,7 +333,7 @@ async def put_agent_webhook(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return build_webhook_config_response(config)
+    return AgentWebhookConfigResponseBody.model_validate(config, from_attributes=True)
 
 
 @router.delete("/{agent_id}/webhook", response_model=AgentWebhookConfigResponseBody)
@@ -353,7 +354,7 @@ async def delete_agent_webhook(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return build_webhook_config_response(config)
+    return AgentWebhookConfigResponseBody.model_validate(config, from_attributes=True)
 
 
 @router.post(
@@ -377,7 +378,7 @@ async def rotate_agent_webhook_secret(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return build_webhook_config_response(config)
+    return AgentWebhookConfigResponseBody.model_validate(config, from_attributes=True)
 
 
 @router.delete("/{agent_id}", response_model=AgentResponseBody)
@@ -398,7 +399,7 @@ async def delete_agent(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return build_agent_response(deleted)
+    return AgentResponseBody.model_validate(deleted, from_attributes=True)
 
 
 @router.get(
@@ -472,23 +473,3 @@ def _build_agent_url(request: Request, agent_id: str) -> str:
     configured_base_url = request.app.state.settings.public_api_base_url
     base_url = configured_base_url or str(request.base_url).rstrip("/")
     return f"{base_url}{PUBLIC_API_PREFIX}/agents/{agent_id}"
-
-
-def build_agent_response(summary: AgentSummary) -> AgentResponseBody:
-    return AgentResponseBody(
-        id=summary.id,
-        name=summary.name,
-        active_version_id=summary.active_version_id,
-        created_at=summary.created_at,
-        deleted_at=summary.deleted_at,
-    )
-
-
-def build_webhook_config_response(
-    config: AgentWebhookConfig,
-) -> AgentWebhookConfigResponseBody:
-    return AgentWebhookConfigResponseBody(
-        webhook_url=config.webhook_url,
-        signing_enabled=config.signing_enabled,
-        signing_secret=config.signing_secret,
-    )

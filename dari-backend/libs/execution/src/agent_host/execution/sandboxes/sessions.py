@@ -213,12 +213,19 @@ class SessionSandboxManager:
             return None
 
         persisted_session_sandbox_id = await self._persist_active_handle(
-            session_sandbox_id=_existing_session_sandbox_id(context),
+            session_sandbox_id=(
+                None if context.session_sandbox is None else context.session_sandbox.id
+            ),
             session_id=session_id,
             version_id=context.version.id,
             provider=context.credentials.provider,
             provider_handle_json=provider_handle_json,
-            metadata_json=_build_metadata_for_context(context),
+            metadata_json=_build_session_sandbox_metadata(
+                source_bundle_bucket=context.source_bundle_bucket,
+                source_bundle_key=context.version.source_bundle_key,
+                source_bundle_sha256=context.source_bundle_sha256,
+                internet_access=context.internet_access,
+            ),
             provisioned_now=False,
             credentials=context.credentials,
             manifest_json=context.version.manifest_json,
@@ -269,14 +276,21 @@ class SessionSandboxManager:
             raise
 
         persisted_session_sandbox_id = await self._persist_active_handle(
-            session_sandbox_id=_existing_session_sandbox_id(context),
+            session_sandbox_id=(
+                None if context.session_sandbox is None else context.session_sandbox.id
+            ),
             session_id=session_id,
             version_id=context.version.id,
             provider=context.credentials.provider,
             provider_handle_json=self._backend_registry.get_backend(
                 context.credentials.provider
             ).build_provider_handle(sandbox),
-            metadata_json=_build_metadata_for_context(context),
+            metadata_json=_build_session_sandbox_metadata(
+                source_bundle_bucket=context.source_bundle_bucket,
+                source_bundle_key=context.version.source_bundle_key,
+                source_bundle_sha256=context.source_bundle_sha256,
+                internet_access=context.internet_access,
+            ),
             provisioned_now=True,
             credentials=context.credentials,
             manifest_json=context.version.manifest_json,
@@ -1008,23 +1022,6 @@ def _build_session_sandbox_metadata(
     if source_bundle_sha256:
         metadata["source_bundle_sha256"] = source_bundle_sha256
     return metadata
-
-
-def _build_metadata_for_context(
-    context: _LoadedSessionSandboxContext,
-) -> dict[str, Any]:
-    return _build_session_sandbox_metadata(
-        source_bundle_bucket=context.source_bundle_bucket,
-        source_bundle_key=context.version.source_bundle_key,
-        source_bundle_sha256=context.source_bundle_sha256,
-        internet_access=context.internet_access,
-    )
-
-
-def _existing_session_sandbox_id(
-    context: _LoadedSessionSandboxContext,
-) -> str | None:
-    return None if context.session_sandbox is None else context.session_sandbox.id
 
 
 _COST_METADATA_KEY = "cost_tracking"

@@ -56,8 +56,6 @@ from app.dependencies import (
 from app.routes.v1.agents.starter_agent import ensure_hello_pi_starter_agent
 from app.routes.v1.agents.views import (
     _build_agent_url,
-    build_agent_response,
-    build_webhook_config_response,
     list_agents_for_principal,
 )
 from app.routes.v1.sessions.views import build_session_events_stream_response
@@ -406,7 +404,7 @@ async def get_organization_agent_webhook(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return build_webhook_config_response(config)
+    return AgentWebhookConfigResponseBody.model_validate(config, from_attributes=True)
 
 
 @router.put(
@@ -442,7 +440,7 @@ async def put_organization_agent_webhook(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return build_webhook_config_response(config)
+    return AgentWebhookConfigResponseBody.model_validate(config, from_attributes=True)
 
 
 @router.delete(
@@ -474,7 +472,7 @@ async def delete_organization_agent_webhook(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return build_webhook_config_response(config)
+    return AgentWebhookConfigResponseBody.model_validate(config, from_attributes=True)
 
 
 @router.post(
@@ -506,7 +504,7 @@ async def rotate_organization_agent_webhook_secret(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return build_webhook_config_response(config)
+    return AgentWebhookConfigResponseBody.model_validate(config, from_attributes=True)
 
 
 @router.delete(
@@ -538,7 +536,7 @@ async def delete_organization_agent(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return build_agent_response(deleted)
+    return AgentResponseBody.model_validate(deleted, from_attributes=True)
 
 
 async def _require_organization_membership(

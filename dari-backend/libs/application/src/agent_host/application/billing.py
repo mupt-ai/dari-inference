@@ -115,7 +115,9 @@ class StripeSdkCheckoutClient:
         success_url: str,
         cancel_url: str,
     ) -> CreatedCheckoutSession:
-        amount_cents = _amount_to_cents(amount_usd)
+        amount_cents = int(
+            (normalize_credit_purchase_amount(amount_usd) * 100).to_integral_exact()
+        )
         try:
             session = stripe.checkout.Session.create(
                 api_key=self._secret_key,
@@ -910,10 +912,6 @@ async def _grant_credit_once(
             return False
         raise
     return True
-
-
-def _amount_to_cents(amount_usd: Decimal) -> int:
-    return int((normalize_credit_purchase_amount(amount_usd) * 100).to_integral_exact())
 
 
 def _decode_stripe_subscription(subscription: Any) -> CanceledSubscription:

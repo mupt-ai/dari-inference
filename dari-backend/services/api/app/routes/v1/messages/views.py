@@ -17,7 +17,6 @@ from app.dependencies import (
     get_message_service,
     get_principal_id,
 )
-from app.routes.v1.messages.translation import build_message_response
 
 router = APIRouter(tags=["messages"])
 
@@ -45,7 +44,10 @@ async def list_messages(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
     return MessagesResponseBody(
-        messages=[build_message_response(record) for record in records]
+        messages=[
+            MessageResponseBody.model_validate(record, from_attributes=True)
+            for record in records
+        ]
     )
 
 
@@ -73,4 +75,4 @@ async def get_message(
     except MessageNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    return build_message_response(record)
+    return MessageResponseBody.model_validate(record, from_attributes=True)
