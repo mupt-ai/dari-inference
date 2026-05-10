@@ -46,7 +46,7 @@ Sessions use the agent version that was active when the session was created. Pub
 
 ## Quickstart
 
-Create `dari.yml` plus a `Dockerfile` at the repo root. See [`docs/manifest.mdx`](docs/manifest.mdx) for the full schema, including how tools and skills are declared and discovered.
+Create `dari.yml` plus a `Dockerfile` at the repo root. See [`dari-docs/manifest.mdx`](../dari-docs/manifest.mdx) for the full schema, including how tools and skills are declared and discovered.
 
 Log in from the CLI:
 

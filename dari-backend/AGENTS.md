@@ -132,7 +132,7 @@ Normal Terraform apply flow is through GitHub Actions. Dev applies on push to `m
 - Treat `README.md` as external product description and Linear as internal implementation plan.
 - Keep branch history linear; do not create merge commits on feature branches.
 - Before reporting merge readiness, run the relevant tests/lint on a branch that can merge cleanly with latest `main`.
-- Before opening/updating a PR that touches this subproject, run `bash scripts/run_predeploy_checks.sh` from `agent-host/` in an environment with required DB env vars, and fix formatter changes.
+- Before opening/updating a PR that touches this subproject, run `bash scripts/run_predeploy_checks.sh` from `dari-backend/` in an environment with required DB env vars, and fix formatter changes.
 
 ## Current infra defaults
 

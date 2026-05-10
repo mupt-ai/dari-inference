@@ -31,7 +31,7 @@ jobs:
       TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
       GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
-      TF_WORKING_DIR: agent-host/terraform/bootstrap/${{ inputs.target_environment }}
+      TF_WORKING_DIR: dari-backend/terraform/bootstrap/${{ inputs.target_environment }}
 
     steps:
       - name: Check out repository
@@ -53,7 +53,7 @@ jobs:
 
       - name: Terraform init
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: bash "${GITHUB_WORKSPACE}/agent-host/scripts/terraform_init_with_retry.sh"
+        run: bash "${GITHUB_WORKSPACE}/dari-backend/scripts/terraform_init_with_retry.sh"
 
       - name: Terraform validate
         working-directory: ${{ env.TF_WORKING_DIR }}

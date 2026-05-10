@@ -6,19 +6,19 @@ This is the Dari monorepo root. `CLAUDE.md` is a symlink to this file so all cod
 
 Top-level projects are intentionally side-by-side. Each has its own build, tooling, and ownership boundary:
 
-- `agent-host/` — private Python control plane and workers. Contains FastAPI API, Temporal session worker, shared `libs/*`, and Terraform. Read `agent-host/AGENTS.md` before touching anything under this path.
-- `web/` — Vite/React frontend for the Dari app. It is served in local Compose behind the Vite dev server and proxies `/v1` and `/_dev` to the API when `VITE_API_URL` is empty.
+- `dari-backend/` — private Python control plane and workers. Contains FastAPI API, Temporal session worker, shared `libs/*`, and Terraform. Read `dari-backend/AGENTS.md` before touching anything under this path.
+- `dari-frontend/` — Vite/React frontend for the Dari app. It is served in local Compose behind the Vite dev server and proxies `/v1` and `/_dev` to the API when `VITE_API_URL` is empty.
 - `dari-cli/` — public Go CLI (`module github.com/mupt-ai/dari-cli`). Mirrored to `mupt-ai/dari-cli` when a GitHub release is published via `.github/workflows/mirror-public.yml`.
 - `dari-dev-examples/` — public runnable agent bundles. Mirrored to `mupt-ai/dari-dev-examples` on GitHub release publish.
 - `dari-skill/` — public AI-coding-tool skill for deploying Dari agents. Mirrored to `mupt-ai/dari-skill` on GitHub release publish.
-- `docs/` — Mintlify public docs at `https://docs.dari.dev`. Entry points are `docs/docs.json` and `docs/manifest.mdx`.
+- `dari-docs/` — Mintlify public docs at `https://docs.dari.dev`. Entry points are `dari-docs/docs.json` and `dari-docs/manifest.mdx`.
 - `compose.yml` — root local-development stack: postgres, temporal, db-migrate, API, session worker, and web.
 
-The public `dari` CLI is the one in `dari-cli/`. Do not make `agent-host/` services, images, tests, or local workflows depend on a sibling CLI checkout except for explicit end-to-end validation commands.
+The public `dari` CLI is the one in `dari-cli/`. Do not make `dari-backend/` services, images, tests, or local workflows depend on a sibling CLI checkout except for explicit end-to-end validation commands.
 
 ## Public mirror caveat
 
-Anything committed under `dari-cli/`, `dari-dev-examples/`, or `dari-skill/` becomes public immediately through subtree mirrors. Do not put secrets, internal-only docs, or private `agent-host/` implementation details in those paths. Mirror history is rewritten on each push, so external forks/PRs against the mirrors are not durable.
+Anything committed under `dari-cli/`, `dari-dev-examples/`, or `dari-skill/` becomes public immediately through subtree mirrors. Do not put secrets, internal-only docs, or private `dari-backend/` implementation details in those paths. Mirror history is rewritten on each push, so external forks/PRs against the mirrors are not durable.
 
 ## Common commands
 
@@ -26,17 +26,17 @@ Run commands from the relevant subproject unless shown otherwise.
 
 ```bash
 # Python services / Agent Host
-(cd agent-host && uv sync --group dev --frozen && uv run pytest tests)
-(cd agent-host && bash scripts/run_predeploy_checks.sh)
+(cd dari-backend && uv sync --group dev --frozen && uv run pytest tests)
+(cd dari-backend && bash scripts/run_predeploy_checks.sh)
 
 # Go CLI — mirrors CI
 (cd dari-cli && go vet ./... && go test -race ./... && go build ./...)
 
 # Web frontend
-(cd web && bun install && bun run build)
+(cd dari-frontend && bun install && bun run build)
 
 # Docs
-(cd docs && npm install && npx mint dev)
+(cd dari-docs && npm install && npx mint dev)
 ```
 
 ## Local Compose
@@ -96,14 +96,14 @@ To validate that an example in `dari-dev-examples/` deploys and runs against the
 
 ## Pre-commit and CI
 
-- The root `.pre-commit-config.yaml` only delegates changed `agent-host/` files to `agent-host`'s pre-commit config.
-- Install hooks once at the repo root. Do not additionally install hooks inside `agent-host/`.
+- The root `.pre-commit-config.yaml` only delegates changed `dari-backend/` files to `dari-backend`'s pre-commit config.
+- Install hooks once at the repo root. Do not additionally install hooks inside `dari-backend/`.
 - Do not add sibling hooks for `dari-cli/` or public examples unless explicitly requested.
 
 Root CI lives in `.github/workflows/`:
 
-- `pr-checks.yml` runs `agent-host/scripts/run_predeploy_checks.sh`, Go CLI vet/test/build, and Terraform fmt/plan when Terraform or workflow files changed.
-- `deploy-dev.yml`, `deploy-prod.yml`, and `deploy-reusable.yml` deploy the private stack. Keep `agent-host/...` path prefixes intact.
+- `pr-checks.yml` runs `dari-backend/scripts/run_predeploy_checks.sh`, Go CLI vet/test/build, and Terraform fmt/plan when Terraform or workflow files changed.
+- `deploy-dev.yml`, `deploy-prod.yml`, and `deploy-reusable.yml` deploy the private stack. Keep `dari-backend/...` path prefixes intact.
 - `mirror-public.yml` publishes the public subtrees.
 - `bootstrap.yml` is the one-time GCP bootstrap helper.
 

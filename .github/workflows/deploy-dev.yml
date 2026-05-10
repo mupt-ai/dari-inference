@@ -6,16 +6,16 @@ on:
     branches:
       - main
     paths:
-      - "agent-host/services/**"
-      - "agent-host/libs/**"
-      - "agent-host/tests/**"
-      - "agent-host/terraform/**"
-      - "agent-host/scripts/**"
-      - "agent-host/pyproject.toml"
-      - "agent-host/uv.lock"
-      - "agent-host/Dockerfile.db-migrate"
-      - "agent-host/.dockerignore"
-      - "web/**"
+      - "dari-backend/services/**"
+      - "dari-backend/libs/**"
+      - "dari-backend/tests/**"
+      - "dari-backend/terraform/**"
+      - "dari-backend/scripts/**"
+      - "dari-backend/pyproject.toml"
+      - "dari-backend/uv.lock"
+      - "dari-backend/Dockerfile.db-migrate"
+      - "dari-backend/.dockerignore"
+      - "dari-frontend/**"
       - ".github/workflows/**"
 
 permissions:
@@ -29,5 +29,5 @@ jobs:
     secrets: inherit
     with:
       target_environment: dev
-      tf_working_dir: agent-host/terraform/environments/dev
+      tf_working_dir: dari-backend/terraform/environments/dev
       skip_if_backend_missing: true
