@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.contracts import PiProviderCost
 from agent_host.db import Session as SessionRecord
 from agent_host.execution import CostAttribution
 
@@ -52,23 +51,3 @@ async def load_session_attribution(
         return SessionAttribution(user_id=None, organization_id=None)
     user_id, organization_id = row
     return SessionAttribution(user_id=user_id, organization_id=organization_id)
-
-
-def openrouter_response_json(cost: PiProviderCost) -> dict[str, object]:
-    return {
-        "id": cost.provider_request_id,
-        "model": cost.model,
-        "usage": {
-            "cost": cost.total_cost_usd,
-            "prompt_tokens": cost.input_tokens,
-            "completion_tokens": cost.output_tokens,
-            "prompt_tokens_details": {"cached_tokens": cost.cached_input_tokens},
-            "completion_tokens_details": {"reasoning_tokens": cost.reasoning_tokens},
-            "cost_details": {
-                "prompt_cost": cost.input_cost_usd,
-                "cached_prompt_cost": cost.cached_input_cost_usd,
-                "reasoning_cost": cost.reasoning_cost_usd,
-                "completion_cost": cost.output_cost_usd,
-            },
-        },
-    }
