@@ -5,7 +5,12 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.application import BillingService, OrganizationService
+from agent_host.application import (
+    BillingService,
+    OrganizationAccessError,
+    OrganizationNotFoundError,
+    OrganizationService,
+)
 from agent_host.contracts import (
     CancelSubscriptionResponseBody,
     CreateCreditCheckoutSessionPayload,
@@ -50,17 +55,20 @@ async def create_credit_checkout_session(
     billing_service: BillingService = Depends(get_billing_service),
 ) -> CreateCreditCheckoutSessionResponseBody:
     """Create a Stripe Checkout session to buy credits for an organization."""
-    memberships = await organization_service.list_organizations(session, user_id)
-    if not any(org.id == organization_id for org in memberships):
-        raise HTTPException(
-            status_code=403,
-            detail=f"User {user_id!r} cannot access organization {organization_id!r}.",
-        )
     try:
+        await organization_service.require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
         checkout = await billing_service.create_checkout_session(
             organization_id=organization_id,
             amount_usd=payload.amount_usd,
         )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
@@ -84,16 +92,19 @@ async def create_subscription_checkout_session(
     billing_service: BillingService = Depends(get_billing_service),
 ) -> CreateSubscriptionCheckoutSessionResponseBody:
     """Create a Stripe Checkout session for a monthly credit subscription."""
-    memberships = await organization_service.list_organizations(session, user_id)
-    if not any(org.id == organization_id for org in memberships):
-        raise HTTPException(
-            status_code=403,
-            detail=f"User {user_id!r} cannot access organization {organization_id!r}.",
-        )
     try:
+        await organization_service.require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
         checkout = await billing_service.create_subscription_checkout_session(
             organization_id=organization_id,
         )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return CreateSubscriptionCheckoutSessionResponseBody(
@@ -114,17 +125,20 @@ async def cancel_subscription(
     billing_service: BillingService = Depends(get_billing_service),
 ) -> CancelSubscriptionResponseBody:
     """Schedule cancellation for an organization's monthly credit subscription."""
-    memberships = await organization_service.list_organizations(session, user_id)
-    if not any(org.id == organization_id for org in memberships):
-        raise HTTPException(
-            status_code=403,
-            detail=f"User {user_id!r} cannot access organization {organization_id!r}.",
-        )
     try:
+        await organization_service.require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
         canceled = await billing_service.cancel_subscription(
             session,
             organization_id=organization_id,
         )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
@@ -148,17 +162,20 @@ async def resume_subscription(
     billing_service: BillingService = Depends(get_billing_service),
 ) -> ResumeSubscriptionResponseBody:
     """Undo a scheduled cancellation for an organization's monthly credit subscription."""
-    memberships = await organization_service.list_organizations(session, user_id)
-    if not any(org.id == organization_id for org in memberships):
-        raise HTTPException(
-            status_code=403,
-            detail=f"User {user_id!r} cannot access organization {organization_id!r}.",
-        )
     try:
+        await organization_service.require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
         resumed = await billing_service.resume_subscription(
             session,
             organization_id=organization_id,
         )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:

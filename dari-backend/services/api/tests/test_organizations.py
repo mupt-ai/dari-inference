@@ -608,8 +608,7 @@ def test_delete_organization_blocks_jwt_membership_endpoints() -> None:
             f"/v1/organizations/{extra_id}/agents",
             headers=_auth_headers(owner_token),
         )
-        # list_organizations excludes deleted orgs, so membership check fails.
-        assert agents_list.status_code == 403
+        assert agents_list.status_code == 404
 
 
 def test_delete_organization_blocks_new_agents_via_managed_key() -> None:

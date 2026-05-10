@@ -21,48 +21,6 @@ from app.dependencies import get_admin_service, get_admin_user_id, get_db_sessio
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 
-def _organization_body(organization) -> AdminOrganizationSummaryResponseBody:
-    return AdminOrganizationSummaryResponseBody(
-        id=organization.id,
-        name=organization.name,
-        slug=organization.slug,
-        created_by_user_id=organization.created_by_user_id,
-        created_by_email=organization.created_by_email,
-        created_at=organization.created_at,
-        deleted_at=organization.deleted_at,
-        credit_granted_usd=organization.credit_granted_usd,
-        credit_used_usd=organization.credit_used_usd,
-        credit_remaining_usd=organization.credit_remaining_usd,
-        outstanding_message_limit=organization.outstanding_message_limit,
-        agent_count=organization.agent_count,
-        session_count=organization.session_count,
-    )
-
-
-def _user_body(user) -> AdminUserSummaryResponseBody:
-    return AdminUserSummaryResponseBody(
-        user_id=user.user_id,
-        email=user.email,
-        display_name=user.display_name,
-        created_at=user.created_at,
-        session_count=user.session_count,
-        total_cost_usd=user.total_cost_usd,
-    )
-
-
-def _agent_body(agent) -> AdminAgentSummaryResponseBody:
-    return AdminAgentSummaryResponseBody(
-        id=agent.id,
-        name=agent.name,
-        organization_id=agent.organization_id,
-        organization_name=agent.organization_name,
-        created_at=agent.created_at,
-        deleted_at=agent.deleted_at,
-        total_cost_usd=agent.total_cost_usd,
-        session_count=agent.session_count,
-    )
-
-
 @router.get("/organizations/search", response_model=AdminOrganizationSearchResponseBody)
 async def search_admin_organizations(
     q: str = Query(min_length=1),
@@ -80,7 +38,13 @@ async def search_admin_organizations(
         include_deleted=include_deleted,
     )
     return AdminOrganizationSearchResponseBody(
-        organizations=[_organization_body(org) for org in organizations]
+        organizations=[
+            AdminOrganizationSummaryResponseBody.model_validate(
+                org,
+                from_attributes=True,
+            )
+            for org in organizations
+        ]
     )
 
 
@@ -103,9 +67,18 @@ async def get_admin_organization_detail(
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return AdminOrganizationDetailResponseBody(
-        organization=_organization_body(detail.organization),
-        users=[_user_body(user) for user in detail.users],
-        agents=[_agent_body(agent) for agent in detail.agents],
+        organization=AdminOrganizationSummaryResponseBody.model_validate(
+            detail.organization,
+            from_attributes=True,
+        ),
+        users=[
+            AdminUserSummaryResponseBody.model_validate(user, from_attributes=True)
+            for user in detail.users
+        ],
+        agents=[
+            AdminAgentSummaryResponseBody.model_validate(agent, from_attributes=True)
+            for agent in detail.agents
+        ],
     )
 
 
@@ -131,7 +104,10 @@ async def update_admin_organization_limits(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return _organization_body(organization)
+    return AdminOrganizationSummaryResponseBody.model_validate(
+        organization,
+        from_attributes=True,
+    )
 
 
 @router.post("/credits", response_model=AdminCreditGrantResponseBody, status_code=201)

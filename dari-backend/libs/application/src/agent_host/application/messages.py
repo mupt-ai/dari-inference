@@ -120,7 +120,7 @@ class MessageService:
             )
             if existing is not None:
                 await session.commit()
-                return [self._build_session_event_record(existing)]
+                return [build_session_event_record(existing)]
 
         await self._require_active_agent(session, session_record)
         await self._cost_event_service.ensure_organization_has_remaining_credit(
@@ -166,7 +166,7 @@ class MessageService:
                 ),
             )
             assert user_event is not None
-            persisted_events.append(self._build_session_event_record(user_event))
+            persisted_events.append(build_session_event_record(user_event))
 
             if session_record.status != SessionStatus.RUNNING.value:
                 await self._set_session_status(
@@ -244,7 +244,7 @@ class MessageService:
             )
             if existing_result is not None:
                 if existing_result.data == new_data:
-                    return [self._build_session_event_record(existing_result)], False
+                    return [build_session_event_record(existing_result)], False
                 raise ToolResultConflictError(
                     "A different result was already submitted for this tool call."
                 )
@@ -265,7 +265,7 @@ class MessageService:
             )
             if existing_result is not None:
                 if existing_result.data == new_data:
-                    return [self._build_session_event_record(existing_result)], False
+                    return [build_session_event_record(existing_result)], False
                 raise ToolResultConflictError(
                     "A different result was already submitted for this tool call."
                 )
@@ -280,7 +280,7 @@ class MessageService:
         )
         if existing_result is not None:
             if existing_result.data == new_data:
-                return [self._build_session_event_record(existing_result)], True
+                return [build_session_event_record(existing_result)], True
             raise ToolResultConflictError(
                 "A different result was already submitted for this tool call."
             )
@@ -307,7 +307,7 @@ class MessageService:
         )
         assert persisted is not None
         await session.commit()
-        return [self._build_session_event_record(persisted)], True
+        return [build_session_event_record(persisted)], True
 
     async def list_messages(
         self,
@@ -368,7 +368,7 @@ class MessageService:
             )
             .order_by(SessionEvent.sequence_number.asc())
         )
-        return [self._build_session_event_record(event) for event in result.scalars()]
+        return [build_session_event_record(event) for event in result.scalars()]
 
     async def get_session_event_snapshot(
         self,
@@ -396,7 +396,7 @@ class MessageService:
         return SessionEventSnapshot(
             status=SessionStatus(session_record.status),
             events=tuple(
-                self._build_session_event_record(event) for event in result.scalars()
+                build_session_event_record(event) for event in result.scalars()
             ),
         )
 
@@ -1009,10 +1009,6 @@ class MessageService:
             data=dict(record.data),
             created_at=created_at,
         )
-
-    @staticmethod
-    def _build_session_event_record(record: SessionEvent) -> SessionEventRecord:
-        return build_session_event_record(record)
 
     async def _append_session_event(
         self,

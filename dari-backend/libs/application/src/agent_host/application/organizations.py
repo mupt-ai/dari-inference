@@ -219,6 +219,20 @@ class OrganizationService:
             for membership, organization in result.all()
         ]
 
+    async def require_membership(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        user_id: str,
+    ) -> None:
+        """Require that a user belongs to an active organization."""
+        await self._require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+
     async def delete_organization(
         self,
         session: AsyncSession,

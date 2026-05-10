@@ -38,7 +38,7 @@ async function runProviderCall(piAi, request, settings) {
 
 function buildModel(piAi, modelJson) {
   const id = requireString(modelJson.id, 'model_json.id');
-  const provider = optionalString(modelJson.provider) || inferProvider(modelJson);
+  const provider = optionalString(modelJson.provider) || DEFAULT_PROVIDER;
   const registered = piAi.getModel ? piAi.getModel(provider, id) : undefined;
   const api = optionalString(modelJson.api) || registered?.api || DEFAULT_API;
   return {
@@ -120,7 +120,6 @@ function buildOpenRouterCost(message, requestModelId, startedAt, endedAt, settin
   };
 }
 
-function inferProvider(modelJson) { return String(modelJson.baseUrl || '').includes('openrouter.ai') ? DEFAULT_PROVIDER : DEFAULT_PROVIDER; }
 function requireString(value, label) { if (typeof value === 'string' && value) return value; throw new Error(`Expected non-empty string ${label}.`); }
 function optionalString(value) { return typeof value === 'string' && value ? value : undefined; }
 function optionalBoolean(value) { return typeof value === 'boolean' ? value : undefined; }

@@ -397,7 +397,7 @@ class AgentWebhookService:
             ),
         )
         await session.commit()
-        return _build_session_event_record(event)
+        return build_session_event_record(event)
 
     async def _require_agent_for_principal(
         self,
@@ -477,7 +477,3 @@ def _require_str(value: object, field: str) -> str:
     if not isinstance(value, str) or not value:
         raise RuntimeError(f"tool.call_requested missing {field}.")
     return value
-
-
-def _build_session_event_record(event: SessionEvent) -> SessionEventRecord:
-    return build_session_event_record(event)

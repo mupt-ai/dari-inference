@@ -52,7 +52,13 @@ async def list_credentials(
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return OrganizationCredentialsResponseBody(
-        credentials=[_build_response(item) for item in credentials]
+        credentials=[
+            OrganizationCredentialResponseBody.model_validate(
+                item,
+                from_attributes=True,
+            )
+            for item in credentials
+        ]
     )
 
 
@@ -89,7 +95,10 @@ async def upsert_credential(
         status.HTTP_201_CREATED if stored.created else status.HTTP_200_OK
     )
     return UpsertOrganizationCredentialResponseBody(
-        **_build_response(stored.credential).model_dump(),
+        **OrganizationCredentialResponseBody.model_validate(
+            stored.credential,
+            from_attributes=True,
+        ).model_dump(),
         created=stored.created,
     )
 
@@ -123,17 +132,7 @@ async def delete_credential(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return _build_response(deleted)
-
-
-def _build_response(credential) -> OrganizationCredentialResponseBody:
-    return OrganizationCredentialResponseBody(
-        id=credential.id,
-        name=credential.name,
-        created_by_user_id=credential.created_by_user_id,
-        updated_by_user_id=credential.updated_by_user_id,
-        created_at=credential.created_at,
-        updated_at=credential.updated_at,
-        last_used_at=credential.last_used_at,
-        deleted_at=credential.deleted_at,
+    return OrganizationCredentialResponseBody.model_validate(
+        deleted,
+        from_attributes=True,
     )

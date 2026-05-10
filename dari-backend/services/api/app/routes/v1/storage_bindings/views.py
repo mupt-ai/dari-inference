@@ -52,7 +52,10 @@ async def list_storage_bindings(
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return StorageBindingsResponseBody(
-        storage_bindings=[_build_response(item) for item in storage_bindings]
+        storage_bindings=[
+            StorageBindingResponseBody.model_validate(item, from_attributes=True)
+            for item in storage_bindings
+        ]
     )
 
 
@@ -94,7 +97,7 @@ async def create_storage_binding(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return _build_response(created)
+    return StorageBindingResponseBody.model_validate(created, from_attributes=True)
 
 
 @router.get(
@@ -122,7 +125,10 @@ async def get_storage_binding(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return _build_response(storage_binding)
+    return StorageBindingResponseBody.model_validate(
+        storage_binding,
+        from_attributes=True,
+    )
 
 
 @router.delete(
@@ -150,22 +156,4 @@ async def delete_storage_binding(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return _build_response(deleted)
-
-
-def _build_response(storage_binding) -> StorageBindingResponseBody:
-    return StorageBindingResponseBody(
-        id=storage_binding.id,
-        name=storage_binding.name,
-        provider=storage_binding.provider,
-        bucket=storage_binding.bucket,
-        base_prefix=storage_binding.base_prefix,
-        service_account_key_credential_name=(
-            storage_binding.service_account_key_credential_name
-        ),
-        created_by_user_id=storage_binding.created_by_user_id,
-        updated_by_user_id=storage_binding.updated_by_user_id,
-        created_at=storage_binding.created_at,
-        updated_at=storage_binding.updated_at,
-        deleted_at=storage_binding.deleted_at,
-    )
+    return StorageBindingResponseBody.model_validate(deleted, from_attributes=True)

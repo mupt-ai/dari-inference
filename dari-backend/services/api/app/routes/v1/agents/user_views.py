@@ -19,6 +19,8 @@ from agent_host.application import (
     AgentPublishingService,
     AgentWebhookService,
     MessageService,
+    OrganizationAccessError,
+    OrganizationNotFoundError,
     OrganizationService,
     SessionAccessError,
     SessionNotFoundError,
@@ -54,8 +56,6 @@ from app.dependencies import (
 from app.routes.v1.agents.starter_agent import ensure_hello_pi_starter_agent
 from app.routes.v1.agents.views import (
     _build_agent_url,
-    build_agent_response,
-    build_webhook_config_response,
     list_agents_for_principal,
 )
 from app.routes.v1.sessions.views import build_session_events_stream_response
@@ -137,14 +137,12 @@ async def list_organization_agent_sessions(
     session_service: SessionService = Depends(get_session_service),
 ) -> AgentSessionsResponseBody:
     """List session summaries for one agent visible in the dashboard."""
-    memberships = await organization_service.list_organizations(session, user_id)
-    if not any(org.id == organization_id for org in memberships):
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                f"User {user_id!r} cannot access organization {organization_id!r}."
-            ),
-        )
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
     try:
         return await session_service.list_agent_sessions(
             session,
@@ -171,14 +169,12 @@ async def get_organization_agent_session_detail(
     session_service: SessionService = Depends(get_session_service),
 ) -> AgentSessionDetailResponseBody:
     """Return the full persisted conversation for one dashboard session."""
-    memberships = await organization_service.list_organizations(session, user_id)
-    if not any(org.id == organization_id for org in memberships):
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                f"User {user_id!r} cannot access organization {organization_id!r}."
-            ),
-        )
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
     try:
         return await session_service.get_agent_session_detail(
             session,
@@ -215,14 +211,12 @@ async def stream_organization_agent_session_events(
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
 
-        memberships = await organization_service.list_organizations(session, user_id)
-        if not any(org.id == organization_id for org in memberships):
-            raise HTTPException(
-                status_code=403,
-                detail=(
-                    f"User {user_id!r} cannot access organization {organization_id!r}."
-                ),
-            )
+        await _require_organization_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+            organization_service=organization_service,
+        )
         try:
             await session_service.get_agent_session_detail(
                 session,
@@ -410,7 +404,7 @@ async def get_organization_agent_webhook(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return build_webhook_config_response(config)
+    return AgentWebhookConfigResponseBody.model_validate(config, from_attributes=True)
 
 
 @router.put(
@@ -446,7 +440,7 @@ async def put_organization_agent_webhook(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return build_webhook_config_response(config)
+    return AgentWebhookConfigResponseBody.model_validate(config, from_attributes=True)
 
 
 @router.delete(
@@ -478,7 +472,7 @@ async def delete_organization_agent_webhook(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return build_webhook_config_response(config)
+    return AgentWebhookConfigResponseBody.model_validate(config, from_attributes=True)
 
 
 @router.post(
@@ -510,7 +504,7 @@ async def rotate_organization_agent_webhook_secret(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return build_webhook_config_response(config)
+    return AgentWebhookConfigResponseBody.model_validate(config, from_attributes=True)
 
 
 @router.delete(
@@ -526,14 +520,12 @@ async def delete_organization_agent(
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> AgentResponseBody:
     """Soft-delete one agent, authorized by the caller's org membership."""
-    memberships = await organization_service.list_organizations(session, user_id)
-    if not any(org.id == organization_id for org in memberships):
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                f"User {user_id!r} cannot access organization {organization_id!r}."
-            ),
-        )
+    await _require_organization_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
     try:
         deleted = await publishing_service.delete_agent(
             session,
@@ -544,7 +536,7 @@ async def delete_organization_agent(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return build_agent_response(deleted)
+    return AgentResponseBody.model_validate(deleted, from_attributes=True)
 
 
 async def _require_organization_membership(
@@ -554,11 +546,13 @@ async def _require_organization_membership(
     user_id: str,
     organization_service: OrganizationService,
 ) -> None:
-    memberships = await organization_service.list_organizations(session, user_id)
-    if not any(org.id == organization_id for org in memberships):
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                f"User {user_id!r} cannot access organization {organization_id!r}."
-            ),
+    try:
+        await organization_service.require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
         )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
