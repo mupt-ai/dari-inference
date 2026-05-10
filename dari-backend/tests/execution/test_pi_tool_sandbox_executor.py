@@ -535,7 +535,7 @@ async def test_pi_tool_sandbox_executor_preserves_saved_output_path_for_large_ba
     output_chars = tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES + 100
     command = (
         "python3 -c 'import sys; "
-        f"sys.stderr.write(\"e\" * {output_chars}); sys.exit(7)'"
+        f'sys.stderr.write("e" * {output_chars}); sys.exit(7)\''
     )
 
     try:
@@ -568,7 +568,9 @@ async def test_pi_tool_sandbox_executor_preserves_saved_output_path_for_large_ba
     assert text.startswith("e" * 100)
     assert "Output truncated by Dari" in text
     assert saved_message in text
-    assert len(text.encode("utf-8")) <= tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES
+    assert (
+        len(text.encode("utf-8")) <= tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES
+    )
     assert saved_stderr.decode("utf-8") == "e" * output_chars
 
 
