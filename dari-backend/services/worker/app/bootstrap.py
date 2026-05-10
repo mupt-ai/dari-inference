@@ -65,6 +65,8 @@ def build_worker_dependencies(
     )
     managed_keys = ManagedKeyConfig(
         openrouter_api_key=settings.dari_managed_openrouter_api_key,
+        openai_api_key=settings.dari_managed_openai_api_key,
+        anthropic_api_key=settings.dari_managed_anthropic_api_key,
         e2b_api_key=settings.dari_managed_e2b_api_key,
     )
     managed_credential_resolver = ManagedCredentialResolver(

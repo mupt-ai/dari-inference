@@ -4,8 +4,15 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
+const OPENAI_BASE_URL = 'https://api.openai.com/v1';
+const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
 const DEFAULT_PROVIDER = 'openrouter';
 const DEFAULT_API = 'openai-completions';
+const PROVIDER_KEY_ENV = {
+  openrouter: 'DARI_MANAGED_OPENROUTER_API_KEY',
+  openai: 'DARI_MANAGED_OPENAI_API_KEY',
+  anthropic: 'DARI_MANAGED_ANTHROPIC_API_KEY',
+};
 
 async function main() {
   const input = JSON.parse(await fs.readFile('/dev/stdin', 'utf8'));
@@ -31,23 +38,26 @@ async function runProviderCall(piAi, request, settings) {
   const startedAt = new Date();
   const message = await piAi.complete(model, context, options);
   const endedAt = new Date();
-  const cost = buildOpenRouterCost(message, model.id, startedAt, endedAt, settings);
+  const cost = buildProviderCost(message, model, startedAt, endedAt, settings);
   if (request.kind === 'compaction') return { kind: 'raw_result', result_json: message, cost_json: cost };
   return { kind: 'assistant_message', message_json: message, cost_json: cost };
 }
 
 function buildModel(piAi, modelJson) {
-  const id = requireString(modelJson.id, 'model_json.id');
-  const provider = optionalString(modelJson.provider) || DEFAULT_PROVIDER;
-  const registered = piAi.getModel ? piAi.getModel(provider, id) : undefined;
-  const api = optionalString(modelJson.api) || registered?.api || DEFAULT_API;
+  const rawId = requireString(modelJson.id, 'model_json.id');
+  const explicitBaseUrl = optionalString(modelJson.baseUrl);
+  const provider = optionalString(modelJson.provider) || inferProvider(rawId, explicitBaseUrl);
+  const nativeId = nativeModelId(provider, rawId);
+  const registered = piAi.getModel ? (piAi.getModel(provider, nativeId) || piAi.getModel(provider, rawId)) : undefined;
+  const id = optionalString(modelJson.idOverride) || registered?.id || nativeId;
+  const api = optionalString(modelJson.api) || registered?.api || defaultApi(provider);
   return {
     ...(registered || {}),
     id,
     name: optionalString(modelJson.name) || registered?.name || id,
     api,
     provider,
-    baseUrl: optionalString(modelJson.baseUrl) || registered?.baseUrl || OPENROUTER_BASE_URL,
+    baseUrl: explicitBaseUrl || registered?.baseUrl || defaultBaseUrl(provider),
     reasoning: optionalBoolean(modelJson.reasoning) ?? registered?.reasoning ?? false,
     input: coerceInput(modelJson.input) || registered?.input || ['text'],
     cost: coerceCost(modelJson.cost) || registered?.cost || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -55,6 +65,7 @@ function buildModel(piAi, modelJson) {
     maxTokens: optionalNumber(modelJson.maxTokens) || registered?.maxTokens || 16384,
     headers: coerceStringRecord(modelJson.headers) || registered?.headers,
     compat: modelJson.compat ?? registered?.compat,
+    dariRequestModelId: optionalString(modelJson.dariRequestModelId) || rawId,
   };
 }
 
@@ -64,8 +75,7 @@ function buildContext(contextJson) {
 }
 
 function buildOptions(optionsJson, settings, model) {
-  const apiKey = settings.openrouter_api_key || process.env.DARI_MANAGED_OPENROUTER_API_KEY;
-  if (!apiKey) throw new Error('DARI_MANAGED_OPENROUTER_API_KEY is required for PI provider execution.');
+  const apiKey = resolveApiKey(settings, model.provider);
   return {
     ...optionsJson,
     apiKey,
@@ -101,11 +111,13 @@ async function hydrateImageInputs(context, settings) {
   return { ...context, messages };
 }
 
-function buildOpenRouterCost(message, requestModelId, startedAt, endedAt, settings) {
+function buildProviderCost(message, model, startedAt, endedAt, settings) {
   const usage = message?.usage; const cost = usage?.cost;
   if (!usage || !cost || typeof cost.total !== 'number') return null;
+  const provider = normalizeCostProvider(model.provider);
   return {
-    provider: 'openrouter', model: optionalString(message.model) || requestModelId,
+    provider,
+    model: optionalString(model.dariRequestModelId) || qualifyModelId(provider, optionalString(message.model) || model.id),
     input_tokens: optionalInteger(usage.input) || 0,
     cached_input_tokens: optionalInteger(usage.cacheRead) || 0,
     reasoning_tokens: 0,
@@ -115,9 +127,49 @@ function buildOpenRouterCost(message, requestModelId, startedAt, endedAt, settin
     provider_request_id: optionalString(message.responseId) || null,
     input_cost_usd: optionalCostString(cost.input), cached_input_cost_usd: optionalCostString(cost.cacheRead),
     reasoning_cost_usd: '0', output_cost_usd: optionalCostString(cost.output),
-    metadata_json: { api: optionalString(message.api), provider: optionalString(message.provider) },
-    managed: settings.openrouter_api_key_managed !== false,
+    metadata_json: { api: optionalString(message.api), provider: optionalString(message.provider) || model.provider },
+    managed: settings.llm_api_key_managed !== false && settings.openrouter_api_key_managed !== false,
   };
+}
+
+function inferProvider(modelId, explicitBaseUrl) {
+  if (explicitBaseUrl) return DEFAULT_PROVIDER;
+  if (modelId.startsWith('openai/')) return 'openai';
+  if (modelId.startsWith('anthropic/')) return 'anthropic';
+  return DEFAULT_PROVIDER;
+}
+
+function nativeModelId(provider, modelId) {
+  const prefix = `${provider}/`;
+  return (provider === 'openai' || provider === 'anthropic') && modelId.startsWith(prefix) ? modelId.slice(prefix.length) : modelId;
+}
+
+function defaultApi(provider) {
+  if (provider === 'openai') return 'openai-responses';
+  if (provider === 'anthropic') return 'anthropic-messages';
+  return DEFAULT_API;
+}
+
+function defaultBaseUrl(provider) {
+  if (provider === 'openai') return OPENAI_BASE_URL;
+  if (provider === 'anthropic') return ANTHROPIC_BASE_URL;
+  return OPENROUTER_BASE_URL;
+}
+
+function resolveApiKey(settings, provider) {
+  const legacyOpenRouterKey = provider === 'openrouter' ? settings.openrouter_api_key : undefined;
+  const apiKey = settings.llm_api_key || legacyOpenRouterKey || process.env[PROVIDER_KEY_ENV[provider] || PROVIDER_KEY_ENV.openrouter];
+  if (!apiKey) throw new Error(`${PROVIDER_KEY_ENV[provider] || PROVIDER_KEY_ENV.openrouter} is required for PI provider execution.`);
+  return apiKey;
+}
+
+function normalizeCostProvider(provider) {
+  return provider === 'openai' || provider === 'anthropic' ? provider : 'openrouter';
+}
+
+function qualifyModelId(provider, modelId) {
+  if ((provider === 'openai' || provider === 'anthropic') && !modelId.startsWith(`${provider}/`)) return `${provider}/${modelId}`;
+  return modelId;
 }
 
 function requireString(value, label) { if (typeof value === 'string' && value) return value; throw new Error(`Expected non-empty string ${label}.`); }

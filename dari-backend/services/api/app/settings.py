@@ -211,6 +211,14 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="DARI_MANAGED_OPENROUTER_API_KEY",
     )
+    dari_managed_openai_api_key: str | None = Field(
+        default=None,
+        validation_alias="DARI_MANAGED_OPENAI_API_KEY",
+    )
+    dari_managed_anthropic_api_key: str | None = Field(
+        default=None,
+        validation_alias="DARI_MANAGED_ANTHROPIC_API_KEY",
+    )
     dari_managed_e2b_api_key: str | None = Field(
         default=None,
         validation_alias="DARI_MANAGED_E2B_API_KEY",

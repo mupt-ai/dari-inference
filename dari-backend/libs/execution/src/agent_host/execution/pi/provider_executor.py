@@ -7,6 +7,7 @@ from dataclasses import asdict
 import json
 import os
 from pathlib import Path
+from typing import Literal, cast
 
 from agent_host.contracts import (
     PiProviderCallRequest,
@@ -59,6 +60,17 @@ class PiAiProviderExecutor:
         payload = {
             "request": asdict(request),
             "settings": {
+                "llm_api_key": (
+                    None if llm_credential is None else llm_credential.value
+                ),
+                "llm_api_key_name": (
+                    None if llm_credential is None else llm_credential.name
+                ),
+                "llm_api_key_managed": (
+                    llm_credential is None or llm_credential.managed
+                ),
+                # Backward-compatible setting names for the runner while callers
+                # migrate to the provider-neutral keys above.
                 "openrouter_api_key": (
                     None if llm_credential is None else llm_credential.value
                 ),
@@ -126,10 +138,10 @@ def parse_provider_cost(value: object) -> PiProviderCost | None:
     if not isinstance(value, dict):
         raise RuntimeError("Expected provider runner cost_json to be an object.")
     provider = require_string(value, "provider", label="provider cost field")
-    if provider != "openrouter":
+    if provider not in {"openrouter", "openai", "anthropic"}:
         raise RuntimeError(f"Unsupported provider cost provider {provider!r}.")
     return PiProviderCost(
-        provider="openrouter",
+        provider=cast(Literal["openrouter", "openai", "anthropic"], provider),
         model=require_string(value, "model", label="provider cost field"),
         input_tokens=require_int(value, "input_tokens", label="provider cost field"),
         cached_input_tokens=require_int(

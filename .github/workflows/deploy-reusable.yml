@@ -128,6 +128,8 @@ jobs:
       TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
       TF_VAR_e2b_api_key: ${{ secrets.E2B_API_KEY }}
       TF_VAR_openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
+      TF_VAR_openai_api_key: ${{ secrets.OPENAI_API_KEY }}
+      TF_VAR_anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
       TF_VAR_posthog_api_key: ${{ secrets.PROD_POSTHOG_API_KEY }}
@@ -479,6 +481,8 @@ jobs:
       TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
       TF_VAR_e2b_api_key: ${{ secrets.E2B_API_KEY }}
       TF_VAR_openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
+      TF_VAR_openai_api_key: ${{ secrets.OPENAI_API_KEY }}
+      TF_VAR_anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
       TF_VAR_posthog_api_key: ${{ secrets.PROD_POSTHOG_API_KEY }}

@@ -24,6 +24,8 @@ from agent_host.contracts import (
 from agent_host.db import Session, SessionSecret, Version
 
 from ..managed_keys import (
+    MANAGED_ANTHROPIC_CREDENTIAL_NAME,
+    MANAGED_OPENAI_CREDENTIAL_NAME,
     MANAGED_OPENROUTER_CREDENTIAL_NAME,
     ManagedCredentialResolver,
     ResolvedCredential,
@@ -35,6 +37,7 @@ from ..organization_credentials import OrganizationCredentialResolver
 class _ResolvedRuntimeCredential:
     """Runtime-only LLM credential plus provenance."""
 
+    name: str
     value: str
     managed: bool
 
@@ -186,15 +189,15 @@ class SessionRuntimeEnvironmentResolver:
                     managed=False,
                 )
             elif llm.api_key_secret is None:
-                value = _managed_key_for(
-                    self._credential_resolver, MANAGED_OPENROUTER_CREDENTIAL_NAME
-                )
+                managed_name, managed_label = _managed_llm_credential_for(llm.model)
+                value = _managed_key_for(self._credential_resolver, managed_name)
                 if value is None:
                     raise RuntimeEnvironmentResolutionError(
-                        "manifest.llm.api_key_secret is omitted, but managed OpenRouter credentials are not configured."
+                        "manifest.llm.api_key_secret is omitted, but managed "
+                        f"{managed_label} credentials are not configured."
                     )
                 credential = ResolvedCredential(
-                    name=MANAGED_OPENROUTER_CREDENTIAL_NAME,
+                    name=managed_name,
                     value=value,
                     managed=True,
                 )
@@ -214,6 +217,7 @@ class SessionRuntimeEnvironmentResolver:
         except (OrganizationCredentialNotFoundError, ValueError) as exc:
             raise RuntimeEnvironmentResolutionError(str(exc)) from exc
         return _ResolvedRuntimeCredential(
+            name=credential.name,
             value=credential.value,
             managed=credential.managed,
         )
@@ -297,6 +301,15 @@ async def _resolve_explicit_many(
         )
         for name, credential in resolved.items()
     }
+
+
+def _managed_llm_credential_for(model: str) -> tuple[str, str]:
+    normalized = model.strip().lower()
+    if normalized.startswith("openai/"):
+        return MANAGED_OPENAI_CREDENTIAL_NAME, "OpenAI"
+    if normalized.startswith("anthropic/"):
+        return MANAGED_ANTHROPIC_CREDENTIAL_NAME, "Anthropic"
+    return MANAGED_OPENROUTER_CREDENTIAL_NAME, "OpenRouter"
 
 
 def _managed_key_for(

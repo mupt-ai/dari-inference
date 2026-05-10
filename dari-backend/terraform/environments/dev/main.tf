@@ -48,7 +48,7 @@ module "agent_host_stack" {
   supabase_publishable_key           = var.supabase_publishable_key
   supabase_url                       = var.supabase_url
   secret_names = concat(
-    ["OPENAI_API_KEY", "OPENROUTER_API_KEY", "INTERNAL_API_TOKEN"],
+    ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "INTERNAL_API_TOKEN"],
     ["E2B_API_KEY", "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"],
     ["SENTRY_DSN_API", "SENTRY_DSN_WORKER"],
     ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
@@ -58,6 +58,8 @@ module "agent_host_stack" {
   sentry_dsn_worker                    = var.sentry_dsn_worker
   e2b_api_key                          = var.e2b_api_key
   openrouter_api_key                   = var.openrouter_api_key
+  openai_api_key                       = var.openai_api_key
+  anthropic_api_key                    = var.anthropic_api_key
   stripe_secret_key                    = var.stripe_secret_key
   stripe_webhook_secret                = var.stripe_webhook_secret
   stripe_monthly_subscription_price_id = var.stripe_monthly_subscription_price_id

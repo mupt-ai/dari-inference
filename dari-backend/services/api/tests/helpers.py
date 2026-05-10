@@ -69,6 +69,8 @@ def build_settings(**overrides: Any) -> Settings:
         "temporal_namespace": "test",
         "temporal_task_queue": "dari-sessions-test",
         "dari_managed_openrouter_api_key": "test-managed-openrouter-key",
+        "dari_managed_openai_api_key": "test-managed-openai-key",
+        "dari_managed_anthropic_api_key": "test-managed-anthropic-key",
         "dari_managed_e2b_api_key": "test-managed-e2b-key",
     }
     defaults.update(overrides)

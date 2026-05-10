@@ -169,6 +169,8 @@ GitHub Actions should be configured with:
   - `TEMPORAL_CLOUD_API_KEY`
   - `E2B_API_KEY`
   - `OPENROUTER_API_KEY`
+  - `OPENAI_API_KEY`
+  - `ANTHROPIC_API_KEY`
 - repository variables for the `PR Checks` workflow:
   - `DEV_SENTRY_DSN_API`
   - `PROD_SENTRY_DSN_API`
@@ -181,6 +183,10 @@ GitHub Actions should be configured with:
   - `PROD_E2B_API_KEY`
   - `DEV_OPENROUTER_API_KEY`
   - `PROD_OPENROUTER_API_KEY`
+  - `DEV_OPENAI_API_KEY`
+  - `PROD_OPENAI_API_KEY`
+  - `DEV_ANTHROPIC_API_KEY`
+  - `PROD_ANTHROPIC_API_KEY`
 
 If both environments live in the same Temporal Cloud account, both account ID
 variables can use the same value. Likewise, the same bootstrap API key can be

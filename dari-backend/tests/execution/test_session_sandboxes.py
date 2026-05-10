@@ -566,6 +566,10 @@ class RecordingCostTracker:
         self.llm_calls.append(dict(kwargs))
         return None
 
+    async def record_llm_call(self, **kwargs: object) -> str | None:
+        self.llm_calls.append(dict(kwargs))
+        return None
+
     async def record_e2b_sandbox_runtime(self, **kwargs: object) -> str | None:
         self.sandbox_calls.append(dict(kwargs))
         return "cost_fake"

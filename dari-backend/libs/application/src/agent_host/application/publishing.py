@@ -78,6 +78,8 @@ from .errors import (
 logger = logging.getLogger(__name__)
 
 MANAGED_OPENROUTER_CREDENTIAL_NAME = "OPENROUTER_API_KEY"
+MANAGED_OPENAI_CREDENTIAL_NAME = "OPENAI_API_KEY"
+MANAGED_ANTHROPIC_CREDENTIAL_NAME = "ANTHROPIC_API_KEY"
 MANAGED_E2B_CREDENTIAL_NAME = "E2B_API_KEY"
 
 # Leased window during which a snapshot is protected from concurrent deletes
@@ -728,9 +730,13 @@ class AgentPublishingService:
                 "manifest.llm.api_key_secret is required when manifest.llm.base_url is set."
             )
         if manifest.llm.api_key_secret is None:
+            managed_name, managed_label = _managed_llm_credential_for(
+                manifest.llm.model
+            )
             self._require_managed_key(
-                MANAGED_OPENROUTER_CREDENTIAL_NAME,
-                "manifest.llm.api_key_secret is omitted, but managed OpenRouter credentials are not configured.",
+                managed_name,
+                "manifest.llm.api_key_secret is omitted, but managed "
+                f"{managed_label} credentials are not configured.",
             )
         else:
             names.append(manifest.llm.api_key_secret)
@@ -1107,6 +1113,15 @@ def _normalize_bundle_file_request_path(path: str) -> str:
     ):
         raise ValueError("Bundle file path must be a relative file path.")
     return normalized.as_posix()
+
+
+def _managed_llm_credential_for(model: str) -> tuple[str, str]:
+    normalized = model.strip().lower()
+    if normalized.startswith("openai/"):
+        return MANAGED_OPENAI_CREDENTIAL_NAME, "OpenAI"
+    if normalized.startswith("anthropic/"):
+        return MANAGED_ANTHROPIC_CREDENTIAL_NAME, "Anthropic"
+    return MANAGED_OPENROUTER_CREDENTIAL_NAME, "OpenRouter"
 
 
 def _resolve_agent_name(explicit_name: str | None, manifest: AgentManifest) -> str:

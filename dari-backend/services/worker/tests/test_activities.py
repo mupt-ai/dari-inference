@@ -70,9 +70,14 @@ from app.activities.session import SessionWorkflowActivities
 class FakeCostTracker:
     def __init__(self) -> None:
         self.openrouter_calls: list[dict[str, object]] = []
+        self.llm_calls: list[dict[str, object]] = []
 
     async def record_openrouter_llm_call(self, **kwargs: object) -> str | None:
         self.openrouter_calls.append(kwargs)
+        return "cost_123"
+
+    async def record_llm_call(self, **kwargs: object) -> str | None:
+        self.llm_calls.append(kwargs)
         return "cost_123"
 
     async def record_e2b_sandbox_runtime(self, **kwargs: object) -> str | None:
@@ -422,7 +427,6 @@ async def test_prepare_session_execution_includes_snapshot_ref(
     )
     assert prepared.llm_config_json == {
         "model": "openai/gpt-5.5",
-        "base_url": "https://openrouter.ai/api/v1",
     }
     assert prepared.llm_retry_policy_json == {
         "maximum_attempts": 3,
@@ -1220,30 +1224,13 @@ async def test_record_provider_cost_delegates_to_cost_tracker(
         ),
     )
 
-    assert len(fake_cost_tracker.openrouter_calls) == 1
-    call = fake_cost_tracker.openrouter_calls[0]
-    assert call["model_id"] == "anthropic/claude-sonnet-4.6"
-    assert call["managed"] is True
+    assert len(fake_cost_tracker.llm_calls) == 1
+    call = fake_cost_tracker.llm_calls[0]
+    assert call["cost"].model == "anthropic/claude-sonnet-4.6"
+    assert call["cost"].managed is True
     assert isinstance(call["attribution"], CostAttribution)
     assert call["attribution"].session_id == seeded["session_id"]
     assert call["attribution"].message_id == "msg_1"
-    assert call["response_json"] == {
-        "id": "or_req_123",
-        "model": "anthropic/claude-sonnet-4.6",
-        "usage": {
-            "cost": "0.33",
-            "prompt_tokens": 10,
-            "completion_tokens": 3,
-            "prompt_tokens_details": {"cached_tokens": 2},
-            "completion_tokens_details": {"reasoning_tokens": 1},
-            "cost_details": {
-                "prompt_cost": "0.1",
-                "cached_prompt_cost": "0.01",
-                "reasoning_cost": "0.02",
-                "completion_cost": "0.2",
-            },
-        },
-    }
 
 
 @pytest.mark.asyncio
@@ -1271,7 +1258,7 @@ async def test_record_provider_cost_preserves_byok_cost_provenance(
         ),
     )
 
-    assert fake_cost_tracker.openrouter_calls[0]["managed"] is False
+    assert fake_cost_tracker.llm_calls[0]["cost"].managed is False
 
 
 @pytest.mark.asyncio

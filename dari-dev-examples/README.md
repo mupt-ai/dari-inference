@@ -25,9 +25,13 @@ org API key locally.
 
 ### 3. Store runtime credentials when needed
 
-Examples use Dari-managed OpenRouter and E2B keys by default. Upload credentials
-only when an example references explicit BYOK fields (`llm.api_key_secret`,
-`sandbox.provider_api_key_secret`) or names under `sandbox.secrets`:
+Examples use Dari-managed model-provider and E2B keys by default. For OpenAI
+or Anthropic models, leave `llm.base_url` and `llm.api_key_secret` out of
+`dari.yml`; a model such as `openai/gpt-4.1-mini` uses managed OpenAI, and a
+model such as `anthropic/claude-sonnet-4-5-20250929` uses managed Anthropic.
+Upload credentials only when an example references explicit BYOK fields
+(`llm.api_key_secret`, `sandbox.provider_api_key_secret`) or names under
+`sandbox.secrets`:
 
 ```bash
 dari credentials add MY_API_KEY

@@ -23,6 +23,8 @@ from .organization_credentials import OrganizationCredentialResolver
 
 
 MANAGED_OPENROUTER_CREDENTIAL_NAME = "OPENROUTER_API_KEY"
+MANAGED_OPENAI_CREDENTIAL_NAME = "OPENAI_API_KEY"
+MANAGED_ANTHROPIC_CREDENTIAL_NAME = "ANTHROPIC_API_KEY"
 MANAGED_E2B_CREDENTIAL_NAME = "E2B_API_KEY"
 
 
@@ -31,12 +33,18 @@ class ManagedKeyConfig:
     """Platform-managed keys the runtime can use as a fallback."""
 
     openrouter_api_key: str | None = None
+    openai_api_key: str | None = None
+    anthropic_api_key: str | None = None
     e2b_api_key: str | None = None
 
     def __post_init__(self) -> None:
         """Normalize empty settings values so they do not count as configured keys."""
         object.__setattr__(
             self, "openrouter_api_key", _strip_or_none(self.openrouter_api_key)
+        )
+        object.__setattr__(self, "openai_api_key", _strip_or_none(self.openai_api_key))
+        object.__setattr__(
+            self, "anthropic_api_key", _strip_or_none(self.anthropic_api_key)
         )
         object.__setattr__(self, "e2b_api_key", _strip_or_none(self.e2b_api_key))
 
@@ -47,6 +55,12 @@ class ManagedKeyConfig:
             openrouter_api_key=_strip_or_none(
                 os.environ.get("DARI_MANAGED_OPENROUTER_API_KEY")
             ),
+            openai_api_key=_strip_or_none(
+                os.environ.get("DARI_MANAGED_OPENAI_API_KEY")
+            ),
+            anthropic_api_key=_strip_or_none(
+                os.environ.get("DARI_MANAGED_ANTHROPIC_API_KEY")
+            ),
             e2b_api_key=_strip_or_none(os.environ.get("DARI_MANAGED_E2B_API_KEY")),
         )
 
@@ -55,6 +69,10 @@ class ManagedKeyConfig:
         normalized = normalize_environment_variable_name(name)
         if normalized == MANAGED_OPENROUTER_CREDENTIAL_NAME:
             return self.openrouter_api_key
+        if normalized == MANAGED_OPENAI_CREDENTIAL_NAME:
+            return self.openai_api_key
+        if normalized == MANAGED_ANTHROPIC_CREDENTIAL_NAME:
+            return self.anthropic_api_key
         if normalized == MANAGED_E2B_CREDENTIAL_NAME:
             return self.e2b_api_key
         return None

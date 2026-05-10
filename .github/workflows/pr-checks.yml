@@ -167,6 +167,8 @@ jobs:
       DEV_TEMPORAL_CLOUD_API_KEY: ${{ secrets.DEV_TEMPORAL_CLOUD_API_KEY }}
       DEV_E2B_API_KEY: ${{ secrets.DEV_E2B_API_KEY }}
       DEV_OPENROUTER_API_KEY: ${{ secrets.DEV_OPENROUTER_API_KEY }}
+      DEV_OPENAI_API_KEY: ${{ secrets.DEV_OPENAI_API_KEY }}
+      DEV_ANTHROPIC_API_KEY: ${{ secrets.DEV_ANTHROPIC_API_KEY }}
       DEV_SENTRY_DSN_API: ${{ vars.DEV_SENTRY_DSN_API }}
       DEV_SENTRY_DSN_WORKER: ${{ vars.DEV_SENTRY_DSN_WORKER }}
       PROD_GCP_PROJECT_ID: ${{ vars.PROD_GCP_PROJECT_ID }}
@@ -175,6 +177,8 @@ jobs:
       PROD_TEMPORAL_CLOUD_API_KEY: ${{ secrets.PROD_TEMPORAL_CLOUD_API_KEY }}
       PROD_E2B_API_KEY: ${{ secrets.PROD_E2B_API_KEY }}
       PROD_OPENROUTER_API_KEY: ${{ secrets.PROD_OPENROUTER_API_KEY }}
+      PROD_OPENAI_API_KEY: ${{ secrets.PROD_OPENAI_API_KEY }}
+      PROD_ANTHROPIC_API_KEY: ${{ secrets.PROD_ANTHROPIC_API_KEY }}
       PROD_SENTRY_DSN_API: ${{ vars.PROD_SENTRY_DSN_API }}
       PROD_SENTRY_DSN_WORKER: ${{ vars.PROD_SENTRY_DSN_WORKER }}
       PROD_POSTHOG_API_KEY: ${{ secrets.PROD_POSTHOG_API_KEY }}
@@ -197,6 +201,8 @@ jobs:
             echo "TEMPORAL_CLOUD_API_KEY=${DEV_TEMPORAL_CLOUD_API_KEY}" >> "$GITHUB_ENV"
             echo "TF_VAR_e2b_api_key=${DEV_E2B_API_KEY}" >> "$GITHUB_ENV"
             echo "TF_VAR_openrouter_api_key=${DEV_OPENROUTER_API_KEY}" >> "$GITHUB_ENV"
+            echo "TF_VAR_openai_api_key=${DEV_OPENAI_API_KEY}" >> "$GITHUB_ENV"
+            echo "TF_VAR_anthropic_api_key=${DEV_ANTHROPIC_API_KEY}" >> "$GITHUB_ENV"
             echo "TF_VAR_sentry_dsn_api=${DEV_SENTRY_DSN_API}" >> "$GITHUB_ENV"
             echo "TF_VAR_sentry_dsn_worker=${DEV_SENTRY_DSN_WORKER}" >> "$GITHUB_ENV"
           else
@@ -210,6 +216,8 @@ jobs:
             echo "TEMPORAL_CLOUD_API_KEY=${PROD_TEMPORAL_CLOUD_API_KEY}" >> "$GITHUB_ENV"
             echo "TF_VAR_e2b_api_key=${PROD_E2B_API_KEY}" >> "$GITHUB_ENV"
             echo "TF_VAR_openrouter_api_key=${PROD_OPENROUTER_API_KEY}" >> "$GITHUB_ENV"
+            echo "TF_VAR_openai_api_key=${PROD_OPENAI_API_KEY}" >> "$GITHUB_ENV"
+            echo "TF_VAR_anthropic_api_key=${PROD_ANTHROPIC_API_KEY}" >> "$GITHUB_ENV"
             echo "TF_VAR_sentry_dsn_api=${PROD_SENTRY_DSN_API}" >> "$GITHUB_ENV"
             echo "TF_VAR_sentry_dsn_worker=${PROD_SENTRY_DSN_WORKER}" >> "$GITHUB_ENV"
             echo "TF_VAR_posthog_api_key=${PROD_POSTHOG_API_KEY}" >> "$GITHUB_ENV"

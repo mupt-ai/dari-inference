@@ -18,6 +18,8 @@ class CostEventProvider(StrEnum):
     """Upstream service we attribute the cost to."""
 
     OPENROUTER = "openrouter"
+    OPENAI = "openai"
+    ANTHROPIC = "anthropic"
     E2B = "e2b"
 
 

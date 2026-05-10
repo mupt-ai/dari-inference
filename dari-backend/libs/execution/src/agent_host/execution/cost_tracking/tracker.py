@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, Protocol
+
+from agent_host.contracts import PiProviderCost
 
 from ..sandboxes.e2b.constants import E2BPricing
 from ..sandboxes.e2b.costs import compute_e2b_sandbox_cost
@@ -34,6 +37,17 @@ class CostTracker(Protocol):
         ended_at: datetime | None = None,
     ) -> str | None:
         """Record one OpenRouter call. Returns the event id, or None if skipped."""
+        ...
+
+    async def record_llm_call(
+        self,
+        *,
+        attribution: CostAttribution,
+        cost: PiProviderCost,
+        started_at: datetime | None = None,
+        ended_at: datetime | None = None,
+    ) -> str | None:
+        """Record one provider-side LLM call. Returns the event id, or None."""
         ...
 
     async def record_e2b_sandbox_runtime(
@@ -77,34 +91,67 @@ class DatabaseCostTracker:
         breakdown = extract_openrouter_cost(response_json, model_id=model_id)
         if breakdown is None:
             return None
-        event = CostEvent(
-            attribution=attribution,
-            kind=CostEventKind.OPENROUTER_LLM_CALL,
-            provider=CostEventProvider.OPENROUTER,
-            managed=managed,
+        cost = PiProviderCost(
+            provider="openrouter",
             provider_request_id=breakdown.provider_request_id,
             model=breakdown.model,
             input_tokens=breakdown.input_tokens,
             cached_input_tokens=breakdown.cached_input_tokens,
             reasoning_tokens=breakdown.reasoning_tokens,
             output_tokens=breakdown.output_tokens,
-            input_cost_usd=breakdown.input_cost_usd,
-            cached_input_cost_usd=breakdown.cached_input_cost_usd,
-            reasoning_cost_usd=breakdown.reasoning_cost_usd,
-            output_cost_usd=breakdown.output_cost_usd,
-            total_cost_usd=breakdown.total_cost_usd,
+            input_cost_usd=_string_or_none(breakdown.input_cost_usd),
+            cached_input_cost_usd=_string_or_none(breakdown.cached_input_cost_usd),
+            reasoning_cost_usd=_string_or_none(breakdown.reasoning_cost_usd),
+            output_cost_usd=_string_or_none(breakdown.output_cost_usd),
+            total_cost_usd=str(breakdown.total_cost_usd),
+            started_at=started_at.isoformat() if started_at else "",
+            ended_at=ended_at.isoformat() if ended_at else "",
+            managed=managed,
+        )
+        return await self.record_llm_call(
+            attribution=attribution,
+            cost=cost,
             started_at=started_at,
             ended_at=ended_at,
+        )
+
+    async def record_llm_call(
+        self,
+        *,
+        attribution: CostAttribution,
+        cost: PiProviderCost,
+        started_at: datetime | None = None,
+        ended_at: datetime | None = None,
+    ) -> str | None:
+        event = CostEvent(
+            attribution=attribution,
+            kind=CostEventKind.OPENROUTER_LLM_CALL,
+            provider=CostEventProvider(cost.provider),
+            managed=cost.managed,
+            provider_request_id=cost.provider_request_id,
+            model=cost.model,
+            input_tokens=cost.input_tokens,
+            cached_input_tokens=cost.cached_input_tokens,
+            reasoning_tokens=cost.reasoning_tokens,
+            output_tokens=cost.output_tokens,
+            input_cost_usd=_decimal_or_none(cost.input_cost_usd),
+            cached_input_cost_usd=_decimal_or_none(cost.cached_input_cost_usd),
+            reasoning_cost_usd=_decimal_or_none(cost.reasoning_cost_usd),
+            output_cost_usd=_decimal_or_none(cost.output_cost_usd),
+            total_cost_usd=Decimal(cost.total_cost_usd),
+            started_at=started_at,
+            ended_at=ended_at,
+            metadata_json=cost.metadata_json or {},
         )
         try:
             return await self._repository.record_once_by_provider_request_id(event)
         except Exception:
             # Never let cost-tracking failures break a running turn — log and move on.
             logger.exception(
-                "cost_tracking.openrouter_record_failed",
+                "cost_tracking.llm_record_failed",
                 extra={
                     "session_id": attribution.session_id,
-                    "model_id": model_id,
+                    "model_id": cost.model,
                 },
             )
             return None
@@ -155,3 +202,15 @@ class DatabaseCostTracker:
                 },
             )
             return None
+
+
+def _string_or_none(value: Decimal | None) -> str | None:
+    if value is None:
+        return None
+    return str(value)
+
+
+def _decimal_or_none(value: str | None) -> Decimal | None:
+    if value is None:
+        return None
+    return Decimal(value)

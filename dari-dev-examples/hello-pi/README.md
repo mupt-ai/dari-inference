@@ -9,6 +9,7 @@ From the repo root:
 dari deploy hello-pi --dry-run
 ```
 
-The bundle uses Dari-managed OpenRouter and E2B keys by default. Add stored
-credentials only if you add explicit BYOK fields or sandbox secrets to
-`dari.yml`.
+The bundle uses Dari-managed provider keys and E2B by default. Because the
+manifest only sets `llm.model`, OpenAI models route to managed OpenAI and
+Anthropic models route to managed Anthropic. Add stored credentials only if you
+add explicit BYOK fields or sandbox secrets to `dari.yml`.

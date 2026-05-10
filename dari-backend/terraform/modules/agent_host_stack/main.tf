@@ -72,6 +72,8 @@ locals {
   )
   e2b_runtime_uses_api_key               = var.e2b_api_key != null && var.e2b_api_key != ""
   openrouter_runtime_uses_api_key        = var.openrouter_api_key != null && var.openrouter_api_key != ""
+  openai_runtime_uses_api_key            = var.openai_api_key != null && var.openai_api_key != ""
+  anthropic_runtime_uses_api_key         = var.anthropic_api_key != null && var.anthropic_api_key != ""
   posthog_runtime_uses_api_key           = var.posthog_api_key != null && var.posthog_api_key != ""
   stripe_runtime_configured              = var.stripe_secret_key != null && var.stripe_secret_key != ""
   stripe_webhook_configured              = var.stripe_webhook_secret != null && var.stripe_webhook_secret != ""
@@ -449,6 +451,20 @@ resource "google_secret_manager_secret_version" "openrouter_api_key" {
   secret_data = var.openrouter_api_key
 }
 
+resource "google_secret_manager_secret_version" "openai_api_key" {
+  count = local.openai_runtime_uses_api_key ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["OPENAI_API_KEY"].id
+  secret_data = var.openai_api_key
+}
+
+resource "google_secret_manager_secret_version" "anthropic_api_key" {
+  count = local.anthropic_runtime_uses_api_key ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["ANTHROPIC_API_KEY"].id
+  secret_data = var.anthropic_api_key
+}
+
 resource "google_secret_manager_secret_version" "posthog_api_key" {
   count = local.posthog_runtime_uses_api_key ? 1 : 0
 
@@ -705,6 +721,28 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       env {
+        name = "DARI_MANAGED_OPENAI_API_KEY"
+
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.runtime["OPENAI_API_KEY"].secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
+        name = "DARI_MANAGED_ANTHROPIC_API_KEY"
+
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.runtime["ANTHROPIC_API_KEY"].secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
         name  = "DARI_ENV"
         value = var.environment
       }
@@ -806,6 +844,8 @@ resource "google_cloud_run_v2_service" "api" {
     google_service_account_iam_member.api_act_as_image_builder,
     google_secret_manager_secret_version.e2b_api_key,
     google_secret_manager_secret_version.openrouter_api_key,
+    google_secret_manager_secret_version.openai_api_key,
+    google_secret_manager_secret_version.anthropic_api_key,
     google_secret_manager_secret_version.posthog_api_key,
     google_secret_manager_secret_version.stripe_secret_key,
     google_secret_manager_secret_version.stripe_webhook_secret,
@@ -989,6 +1029,28 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       }
 
       env {
+        name = "DARI_MANAGED_OPENAI_API_KEY"
+
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.runtime["OPENAI_API_KEY"].secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
+        name = "DARI_MANAGED_ANTHROPIC_API_KEY"
+
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.runtime["ANTHROPIC_API_KEY"].secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
         name  = "DARI_ENV"
         value = var.environment
       }
@@ -1034,6 +1096,8 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
     google_kms_crypto_key_iam_member.worker_credentials_access,
     google_secret_manager_secret_version.e2b_api_key,
     google_secret_manager_secret_version.openrouter_api_key,
+    google_secret_manager_secret_version.openai_api_key,
+    google_secret_manager_secret_version.anthropic_api_key,
     google_secret_manager_secret_version.posthog_api_key,
     google_secret_manager_secret_version.temporal_api_key,
     google_secret_manager_secret_version.sentry_dsn_worker,

@@ -46,7 +46,9 @@ from .sandboxes.e2b import (
 )
 from .organization_credentials import OrganizationCredentialResolver
 from .managed_keys import (
+    MANAGED_ANTHROPIC_CREDENTIAL_NAME,
     MANAGED_E2B_CREDENTIAL_NAME,
+    MANAGED_OPENAI_CREDENTIAL_NAME,
     MANAGED_OPENROUTER_CREDENTIAL_NAME,
     ManagedCredentialResolver,
     ManagedKeyConfig,
@@ -120,7 +122,9 @@ __all__ = [
     "DEFAULT_E2B_PRICING",
     "E2BPricing",
     "E2BSandboxCostBreakdown",
+    "MANAGED_ANTHROPIC_CREDENTIAL_NAME",
     "MANAGED_E2B_CREDENTIAL_NAME",
+    "MANAGED_OPENAI_CREDENTIAL_NAME",
     "MANAGED_OPENROUTER_CREDENTIAL_NAME",
     "MANAGED_EXTENSIONS_ROOT",
     "MANAGED_SOURCE_BUNDLE_ROOT",
