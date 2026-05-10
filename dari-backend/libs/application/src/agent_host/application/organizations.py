@@ -227,22 +227,11 @@ class OrganizationService:
         user_id: str,
     ) -> None:
         """Require that a user belongs to an active organization."""
-        result = await session.execute(
-            select(OrganizationMembership)
-            .join(
-                Organization,
-                Organization.id == OrganizationMembership.organization_id,
-            )
-            .where(
-                OrganizationMembership.organization_id == organization_id,
-                OrganizationMembership.user_id == user_id,
-                Organization.deleted_at.is_(None),
-            )
+        await self._require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
         )
-        if result.scalar_one_or_none() is None:
-            raise OrganizationAccessError(
-                f"User {user_id!r} cannot access organization {organization_id!r}."
-            )
 
     async def delete_organization(
         self,
