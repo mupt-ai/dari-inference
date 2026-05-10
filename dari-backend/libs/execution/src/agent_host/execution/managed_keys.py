@@ -18,13 +18,15 @@ from agent_host.application import (
     OrganizationCredentialNotFoundError,
     normalize_environment_variable_name,
 )
+from agent_host.contracts.managed_llm import (
+    MANAGED_ANTHROPIC_CREDENTIAL_NAME,
+    MANAGED_OPENAI_CREDENTIAL_NAME,
+    MANAGED_OPENROUTER_CREDENTIAL_NAME,
+)
 
 from .organization_credentials import OrganizationCredentialResolver
 
 
-MANAGED_OPENROUTER_CREDENTIAL_NAME = "OPENROUTER_API_KEY"
-MANAGED_OPENAI_CREDENTIAL_NAME = "OPENAI_API_KEY"
-MANAGED_ANTHROPIC_CREDENTIAL_NAME = "ANTHROPIC_API_KEY"
 MANAGED_E2B_CREDENTIAL_NAME = "E2B_API_KEY"
 
 

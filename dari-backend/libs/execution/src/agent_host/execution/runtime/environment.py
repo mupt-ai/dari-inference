@@ -21,12 +21,10 @@ from agent_host.contracts import (
     AgentManifest,
     ManifestLlm,
 )
+from agent_host.contracts.managed_llm import managed_llm_credential_for_model
 from agent_host.db import Session, SessionSecret, Version
 
 from ..managed_keys import (
-    MANAGED_ANTHROPIC_CREDENTIAL_NAME,
-    MANAGED_OPENAI_CREDENTIAL_NAME,
-    MANAGED_OPENROUTER_CREDENTIAL_NAME,
     ManagedCredentialResolver,
     ResolvedCredential,
 )
@@ -189,15 +187,17 @@ class SessionRuntimeEnvironmentResolver:
                     managed=False,
                 )
             elif llm.api_key_secret is None:
-                managed_name, managed_label = _managed_llm_credential_for(llm.model)
-                value = _managed_key_for(self._credential_resolver, managed_name)
+                managed_credential = managed_llm_credential_for_model(llm.model)
+                value = _managed_key_for(
+                    self._credential_resolver, managed_credential.name
+                )
                 if value is None:
                     raise RuntimeEnvironmentResolutionError(
                         "manifest.llm.api_key_secret is omitted, but managed "
-                        f"{managed_label} credentials are not configured."
+                        f"{managed_credential.provider_label} credentials are not configured."
                     )
                 credential = ResolvedCredential(
-                    name=managed_name,
+                    name=managed_credential.name,
                     value=value,
                     managed=True,
                 )
@@ -301,15 +301,6 @@ async def _resolve_explicit_many(
         )
         for name, credential in resolved.items()
     }
-
-
-def _managed_llm_credential_for(model: str) -> tuple[str, str]:
-    normalized = model.strip().lower()
-    if normalized.startswith("openai/"):
-        return MANAGED_OPENAI_CREDENTIAL_NAME, "OpenAI"
-    if normalized.startswith("anthropic/"):
-        return MANAGED_ANTHROPIC_CREDENTIAL_NAME, "Anthropic"
-    return MANAGED_OPENROUTER_CREDENTIAL_NAME, "OpenRouter"
 
 
 def _managed_key_for(

@@ -191,36 +191,40 @@ jobs:
       - name: Select environment configuration
         run: |
           if [ "${{ matrix.environment }}" = "dev" ]; then
-            echo "GCP_PROJECT_ID=${DEV_GCP_PROJECT_ID}" >> "$GITHUB_ENV"
-            echo "GCP_PROJECT_NUMBER=${DEV_GCP_PROJECT_NUMBER}" >> "$GITHUB_ENV"
-            echo "GCP_REGION=${DEV_GCP_REGION}" >> "$GITHUB_ENV"
-            # Do not export TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID for routine
-            # -refresh=false plans. The Temporal provider validates it during
-            # configuration, which makes unrelated Terraform checks depend on
-            # the short-lived bootstrap key being fresh.
-            echo "TEMPORAL_CLOUD_API_KEY=${DEV_TEMPORAL_CLOUD_API_KEY}" >> "$GITHUB_ENV"
-            echo "TF_VAR_e2b_api_key=${DEV_E2B_API_KEY}" >> "$GITHUB_ENV"
-            echo "TF_VAR_openrouter_api_key=${DEV_OPENROUTER_API_KEY}" >> "$GITHUB_ENV"
-            echo "TF_VAR_openai_api_key=${DEV_OPENAI_API_KEY}" >> "$GITHUB_ENV"
-            echo "TF_VAR_anthropic_api_key=${DEV_ANTHROPIC_API_KEY}" >> "$GITHUB_ENV"
-            echo "TF_VAR_sentry_dsn_api=${DEV_SENTRY_DSN_API}" >> "$GITHUB_ENV"
-            echo "TF_VAR_sentry_dsn_worker=${DEV_SENTRY_DSN_WORKER}" >> "$GITHUB_ENV"
+            {
+              echo "GCP_PROJECT_ID=${DEV_GCP_PROJECT_ID}"
+              echo "GCP_PROJECT_NUMBER=${DEV_GCP_PROJECT_NUMBER}"
+              echo "GCP_REGION=${DEV_GCP_REGION}"
+              # Do not export TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID for routine
+              # -refresh=false plans. The Temporal provider validates it during
+              # configuration, which makes unrelated Terraform checks depend on
+              # the short-lived bootstrap key being fresh.
+              echo "TEMPORAL_CLOUD_API_KEY=${DEV_TEMPORAL_CLOUD_API_KEY}"
+              echo "TF_VAR_e2b_api_key=${DEV_E2B_API_KEY}"
+              echo "TF_VAR_openrouter_api_key=${DEV_OPENROUTER_API_KEY}"
+              echo "TF_VAR_openai_api_key=${DEV_OPENAI_API_KEY}"
+              echo "TF_VAR_anthropic_api_key=${DEV_ANTHROPIC_API_KEY}"
+              echo "TF_VAR_sentry_dsn_api=${DEV_SENTRY_DSN_API}"
+              echo "TF_VAR_sentry_dsn_worker=${DEV_SENTRY_DSN_WORKER}"
+            } >> "$GITHUB_ENV"
           else
-            echo "GCP_PROJECT_ID=${PROD_GCP_PROJECT_ID}" >> "$GITHUB_ENV"
-            echo "GCP_PROJECT_NUMBER=${PROD_GCP_PROJECT_NUMBER}" >> "$GITHUB_ENV"
-            echo "GCP_REGION=${PROD_GCP_REGION}" >> "$GITHUB_ENV"
-            # Do not export TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID for routine
-            # -refresh=false plans. The Temporal provider validates it during
-            # configuration, which makes unrelated Terraform checks depend on
-            # the short-lived bootstrap key being fresh.
-            echo "TEMPORAL_CLOUD_API_KEY=${PROD_TEMPORAL_CLOUD_API_KEY}" >> "$GITHUB_ENV"
-            echo "TF_VAR_e2b_api_key=${PROD_E2B_API_KEY}" >> "$GITHUB_ENV"
-            echo "TF_VAR_openrouter_api_key=${PROD_OPENROUTER_API_KEY}" >> "$GITHUB_ENV"
-            echo "TF_VAR_openai_api_key=${PROD_OPENAI_API_KEY}" >> "$GITHUB_ENV"
-            echo "TF_VAR_anthropic_api_key=${PROD_ANTHROPIC_API_KEY}" >> "$GITHUB_ENV"
-            echo "TF_VAR_sentry_dsn_api=${PROD_SENTRY_DSN_API}" >> "$GITHUB_ENV"
-            echo "TF_VAR_sentry_dsn_worker=${PROD_SENTRY_DSN_WORKER}" >> "$GITHUB_ENV"
-            echo "TF_VAR_posthog_api_key=${PROD_POSTHOG_API_KEY}" >> "$GITHUB_ENV"
+            {
+              echo "GCP_PROJECT_ID=${PROD_GCP_PROJECT_ID}"
+              echo "GCP_PROJECT_NUMBER=${PROD_GCP_PROJECT_NUMBER}"
+              echo "GCP_REGION=${PROD_GCP_REGION}"
+              # Do not export TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID for routine
+              # -refresh=false plans. The Temporal provider validates it during
+              # configuration, which makes unrelated Terraform checks depend on
+              # the short-lived bootstrap key being fresh.
+              echo "TEMPORAL_CLOUD_API_KEY=${PROD_TEMPORAL_CLOUD_API_KEY}"
+              echo "TF_VAR_e2b_api_key=${PROD_E2B_API_KEY}"
+              echo "TF_VAR_openrouter_api_key=${PROD_OPENROUTER_API_KEY}"
+              echo "TF_VAR_openai_api_key=${PROD_OPENAI_API_KEY}"
+              echo "TF_VAR_anthropic_api_key=${PROD_ANTHROPIC_API_KEY}"
+              echo "TF_VAR_sentry_dsn_api=${PROD_SENTRY_DSN_API}"
+              echo "TF_VAR_sentry_dsn_worker=${PROD_SENTRY_DSN_WORKER}"
+              echo "TF_VAR_posthog_api_key=${PROD_POSTHOG_API_KEY}"
+            } >> "$GITHUB_ENV"
           fi
 
       - name: Set up Terraform
