@@ -515,6 +515,64 @@ async def test_pi_tool_sandbox_executor_compacts_large_bash_output_for_temporal(
 
 
 @pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_preserves_saved_output_path_for_large_bash_error() -> (
+    None
+):
+    provider = LocalRuntimeSandboxProvider()
+    sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+    prepared = _build_prepared()
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    output_chars = tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES + 100
+    command = (
+        "python3 -c 'import sys; "
+        f"sys.stderr.write(\"e\" * {output_chars}); sys.exit(7)'"
+    )
+
+    try:
+        bash_result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_bash_large_error",
+                tool_name="bash",
+                raw_arguments={"command": command},
+                args={"command": command},
+            ),
+        )
+        saved_stderr = await sandbox.read_file(
+            f"{sandbox.workspace_root}/.dari/agent-resources/tool-outputs/"
+            "tool_bash_large_error-stderr.txt"
+        )
+    finally:
+        await sandbox.close()
+
+    assert bash_result.is_error is True
+    assert isinstance(bash_result.result, dict)
+    text = bash_result.result["content"][0]["text"]
+    error_detail = bash_result.result["details"]["error"]
+    saved_message = (
+        "Full output saved in the workspace (read it if needed): "
+        "stderr: .dari/agent-resources/tool-outputs/"
+        "tool_bash_large_error-stderr.txt"
+    )
+    assert text == error_detail
+    assert text.startswith("e" * 100)
+    assert "Output truncated by Dari" in text
+    assert saved_message in text
+    assert len(text.encode("utf-8")) <= tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES
+    assert saved_stderr.decode("utf-8") == "e" * output_chars
+
+
+@pytest.mark.asyncio
 async def test_tool_result_compactor_resolves_many_small_values() -> None:
     provider = LocalRuntimeSandboxProvider()
     sandbox = await provider.create_sandbox(

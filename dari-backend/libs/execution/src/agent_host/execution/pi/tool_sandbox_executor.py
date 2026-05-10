@@ -330,9 +330,10 @@ class PiToolSandboxExecutor:
             error_message = result.stderr.strip() or result.error or "Command failed."
             saved_message = _saved_output_message(output_paths)
             if saved_message:
-                if _tool_text_was_truncated(error_message):
-                    error_message = _truncate_tool_text(error_message)
-                error_message = f"{error_message}\n\n{saved_message}"
+                error_message = _truncate_tool_text(
+                    error_message,
+                    preserve_suffix=f"\n\n{saved_message}",
+                )
             raise RuntimeError(error_message)
         stdout = result.stdout.strip()
         stderr = result.stderr.strip()
@@ -719,16 +720,42 @@ def _render_custom_tool_output_text(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
 
 
-def _truncate_tool_text(value: str) -> str:
-    if not _tool_text_was_truncated(value):
-        return value
+def _truncate_tool_text(value: str, *, preserve_suffix: str = "") -> str:
+    if _utf8_size(value) + _utf8_size(preserve_suffix) <= _MAX_TOOL_TEXT_BYTES:
+        return value + preserve_suffix
+
     encoded = value.encode("utf-8")
-    prefix = encoded[:_MAX_TOOL_TEXT_BYTES].decode("utf-8", errors="ignore")
-    truncated_chars = len(value) - len(prefix)
-    truncated_bytes = len(encoded) - _utf8_size(prefix)
+    suffix_bytes = _utf8_size(preserve_suffix)
+    prefix_budget = _MAX_TOOL_TEXT_BYTES - suffix_bytes
+    if prefix_budget <= 0:
+        return preserve_suffix
+
+    while True:
+        prefix = encoded[:prefix_budget].decode("utf-8", errors="ignore")
+        truncated_chars = len(value) - len(prefix)
+        truncated_bytes = len(encoded) - _utf8_size(prefix)
+        notice = _tool_text_truncation_notice(
+            truncated_chars=truncated_chars,
+            truncated_bytes=truncated_bytes,
+        )
+        next_prefix_budget = max(
+            0,
+            _MAX_TOOL_TEXT_BYTES - suffix_bytes - _utf8_size(notice),
+        )
+        if next_prefix_budget == prefix_budget:
+            break
+        prefix_budget = next_prefix_budget
+
+    return prefix + notice + preserve_suffix
+
+
+def _tool_text_truncation_notice(
+    *,
+    truncated_chars: int,
+    truncated_bytes: int,
+) -> str:
     return (
-        prefix
-        + "\n\n[Output truncated by Dari: "
+        "\n\n[Output truncated by Dari: "
         + f"{truncated_chars} characters / {truncated_bytes} bytes omitted "
         + "to keep the session within Temporal payload limits."
         + "]"
