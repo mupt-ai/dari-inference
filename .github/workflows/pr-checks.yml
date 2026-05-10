@@ -58,7 +58,7 @@ jobs:
       - name: Run shared PR checks
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: bash agent-host/scripts/run_predeploy_checks.sh
+        run: bash dari-backend/scripts/run_predeploy_checks.sh
 
   dari-cli:
     name: dari-cli
@@ -91,7 +91,7 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     defaults:
       run:
-        working-directory: web
+        working-directory: dari-frontend
 
     steps:
       - name: Check out repository
@@ -123,7 +123,7 @@ jobs:
         with:
           filters: |
             terraform_or_workflow:
-              - 'agent-host/terraform/**'
+              - 'dari-backend/terraform/**'
               - '.github/workflows/**'
 
   terraform-fmt:
@@ -140,7 +140,7 @@ jobs:
         uses: hashicorp/setup-terraform@v3
 
       - name: Terraform fmt
-        run: terraform fmt -check -recursive agent-host/terraform
+        run: terraform fmt -check -recursive dari-backend/terraform
 
   terraform-plan:
     name: terraform-plan (${{ matrix.environment }})
@@ -178,7 +178,7 @@ jobs:
       PROD_SENTRY_DSN_API: ${{ vars.PROD_SENTRY_DSN_API }}
       PROD_SENTRY_DSN_WORKER: ${{ vars.PROD_SENTRY_DSN_WORKER }}
       PROD_POSTHOG_API_KEY: ${{ secrets.PROD_POSTHOG_API_KEY }}
-      TF_WORKING_DIR: agent-host/terraform/environments/${{ matrix.environment }}
+      TF_WORKING_DIR: dari-backend/terraform/environments/${{ matrix.environment }}
 
     steps:
       - name: Check out repository
@@ -243,7 +243,7 @@ jobs:
       - name: Terraform init
         if: steps.backend.outputs.exists == 'true'
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: bash "${GITHUB_WORKSPACE}/agent-host/scripts/terraform_init_with_retry.sh"
+        run: bash "${GITHUB_WORKSPACE}/dari-backend/scripts/terraform_init_with_retry.sh"
 
       - name: Terraform validate
         if: steps.backend.outputs.exists == 'true'

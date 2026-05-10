@@ -67,7 +67,7 @@ jobs:
       - name: Run shared deploy checks
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: bash agent-host/scripts/run_predeploy_checks.sh
+        run: bash dari-backend/scripts/run_predeploy_checks.sh
 
   check-backend:
     name: check-backend
@@ -158,11 +158,11 @@ jobs:
           TERRAFORM_DEPLOYER_SERVICE_ACCOUNT: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
           TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
         run: |
-          bash agent-host/scripts/verify_bootstrap_iam.sh
+          bash dari-backend/scripts/verify_bootstrap_iam.sh
 
       - name: Terraform init
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: bash "${GITHUB_WORKSPACE}/agent-host/scripts/terraform_init_with_retry.sh"
+        run: bash "${GITHUB_WORKSPACE}/dari-backend/scripts/terraform_init_with_retry.sh"
 
       - name: Terraform validate
         working-directory: ${{ env.TF_WORKING_DIR }}
@@ -189,10 +189,10 @@ jobs:
         with:
           filters: |
             migrations:
-              - 'agent-host/libs/db/**'
-              - 'agent-host/Dockerfile.db-migrate'
-              - 'agent-host/pyproject.toml'
-              - 'agent-host/uv.lock'
+              - 'dari-backend/libs/db/**'
+              - 'dari-backend/Dockerfile.db-migrate'
+              - 'dari-backend/pyproject.toml'
+              - 'dari-backend/uv.lock'
 
   apply-db-migrations:
     name: apply-db-migrations
@@ -237,7 +237,7 @@ jobs:
 
       - name: Build and push migration image
         run: |
-          docker build -f agent-host/Dockerfile.db-migrate -t "${{ steps.image.outputs.db_migration_image }}" agent-host
+          docker build -f dari-backend/Dockerfile.db-migrate -t "${{ steps.image.outputs.db_migration_image }}" dari-backend
           docker push "${{ steps.image.outputs.db_migration_image }}"
 
       - name: Update migration job image
@@ -301,15 +301,15 @@ jobs:
       - name: Build and push API image
         run: |
           set -eu
-          source agent-host/pi-runtime-packages.env
+          source dari-backend/pi-runtime-packages.env
           docker buildx build \
             --build-arg "GIT_SHA=${GITHUB_SHA}" \
             --build-arg "MUPT_PI_NPM_VERSION=${MUPT_PI_NPM_VERSION}" \
             --build-arg "PI_AI_NPM_VERSION=${PI_AI_NPM_VERSION}" \
-            -f agent-host/services/api/Dockerfile \
+            -f dari-backend/services/api/Dockerfile \
             -t "${{ steps.api-image.outputs.api_image }}" \
             --push \
-            agent-host
+            dari-backend
 
       - name: Set session worker image name
         id: session-worker-image
@@ -319,15 +319,15 @@ jobs:
       - name: Build and push session worker image
         run: |
           set -eu
-          source agent-host/pi-runtime-packages.env
+          source dari-backend/pi-runtime-packages.env
           docker buildx build \
             --build-arg "GIT_SHA=${GITHUB_SHA}" \
             --build-arg "MUPT_PI_NPM_VERSION=${MUPT_PI_NPM_VERSION}" \
             --build-arg "PI_AI_NPM_VERSION=${PI_AI_NPM_VERSION}" \
-            -f agent-host/services/worker/Dockerfile \
+            -f dari-backend/services/worker/Dockerfile \
             -t "${{ steps.session-worker-image.outputs.session_worker_image }}" \
             --push \
-            agent-host
+            dari-backend
 
       - name: Ensure API service exists
         run: |
@@ -401,7 +401,7 @@ jobs:
 
       - name: Terraform init (read outputs)
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: bash "${GITHUB_WORKSPACE}/agent-host/scripts/terraform_init_with_retry.sh"
+        run: bash "${GITHUB_WORKSPACE}/dari-backend/scripts/terraform_init_with_retry.sh"
 
       - name: Resolve frontend deploy targets
         id: targets
@@ -416,11 +416,11 @@ jobs:
           echo "url_map=${URL_MAP}" >> "$GITHUB_OUTPUT"
 
       - name: Install web dependencies
-        working-directory: web
+        working-directory: dari-frontend
         run: bun install --frozen-lockfile
 
       - name: Build web bundle
-        working-directory: web
+        working-directory: dari-frontend
         env:
           VITE_API_URL: ${{ steps.targets.outputs.api_base_url }}
         run: bun run build
@@ -434,7 +434,7 @@ jobs:
           BUCKET: ${{ steps.targets.outputs.bucket }}
         run: |
           set -euo pipefail
-          gcloud storage rsync web/dist "gs://${BUCKET}" \
+          gcloud storage rsync dari-frontend/dist "gs://${BUCKET}" \
             --recursive \
             --delete-unmatched-destination-objects
 
@@ -509,7 +509,7 @@ jobs:
 
       - name: Terraform init
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: bash "${GITHUB_WORKSPACE}/agent-host/scripts/terraform_init_with_retry.sh"
+        run: bash "${GITHUB_WORKSPACE}/dari-backend/scripts/terraform_init_with_retry.sh"
 
       - name: Resolve API base URL
         working-directory: ${{ env.TF_WORKING_DIR }}

@@ -22,10 +22,10 @@ The same `skills/dari/SKILL.md` serves Claude Code's plugin marketplace, Codex's
 
 The skill body mirrors two files in this monorepo:
 
-- `docs/quickstart.mdx` — end-to-end flow (install → auth → credentials → `dari.yml` → deploy → first message).
-- `docs/manifest.mdx` — the "Common mistakes" list the skill inlines.
+- `dari-docs/quickstart.mdx` — end-to-end flow (install → auth → credentials → `dari.yml` → deploy → first message).
+- `dari-docs/manifest.mdx` — the "Common mistakes" list the skill inlines.
 
-When either of those changes, update `skills/dari/SKILL.md` in the same PR. CLI command surface is in `dari-cli/README.md` and `docs/cli.mdx`.
+When either of those changes, update `skills/dari/SKILL.md` in the same PR. CLI command surface is in `dari-cli/README.md` and `dari-docs/cli.mdx`.
 
 ## Testing a change locally
 
