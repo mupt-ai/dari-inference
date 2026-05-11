@@ -16,7 +16,12 @@ from agent_host.contracts import (
     PiToolExecutionRequest,
     PreparedSessionExecution,
 )
-from agent_host.contracts.payload_helpers import optional_string, require_string
+from agent_host.contracts.payload_helpers import (
+    optional_string,
+    require_string,
+    truncate_utf8,
+    utf8_size,
+)
 from agent_host.observability import capture as capture_event
 
 from ..source_bundle_paths import (
@@ -26,6 +31,11 @@ from ..source_bundle_paths import (
 from .custom_tool_runners import (
     PYTHON_CUSTOM_TOOL_RUNNER,
     TYPESCRIPT_CUSTOM_TOOL_RUNNER,
+)
+from .snapshot_store import ObjectStorePiWorkflowSnapshotStore
+from .tool_payload_refs import (
+    resolve_tool_input_ref,
+    store_tool_result_by_ref_for_temporal,
 )
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..sandboxes.sessions import SessionSandboxAcquireResult, SessionSandboxManager
@@ -38,6 +48,7 @@ _CUSTOM_TOOL_RUNNERS_ROOT = (
 _CUSTOM_TOOL_RESULTS_ROOT = (
     PurePosixPath(".dari") / "agent-resources" / "custom-tool-results"
 )
+_TOOL_OUTPUTS_ROOT = PurePosixPath(".dari") / "agent-resources" / "tool-outputs"
 _PYTHON_CUSTOM_TOOL_RUNNER_PATH = _CUSTOM_TOOL_RUNNERS_ROOT / "python_runner.py"
 _TYPESCRIPT_CUSTOM_TOOL_RUNNER_PATH = (
     _CUSTOM_TOOL_RUNNERS_ROOT / "typescript_runner.mjs"
@@ -50,9 +61,10 @@ _TYPESCRIPT_STDERR_NOISE_PATTERNS = (
     re.compile(r"^source: (?:not found|command not found)$"),
 )
 # Keep tool results comfortably below Temporal's default 2 MiB payload limit.
-# Results are also fed back into PI and persisted in snapshots, so large stdout or
-# file reads must be truncated at the boundary instead of uploaded to Temporal.
-_MAX_TOOL_TEXT_CHARS = 200_000
+# Results are also fed back into PI and persisted in snapshots, and PI may echo
+# tool results into later provider requests. Keep previews small and save full
+# command output in the sandbox instead of uploading it through Temporal.
+_MAX_TOOL_TEXT_BYTES = 50 * 1024
 _WORKSPACE_ABSOLUTE_ALIAS = PurePosixPath("/workspace")
 
 
@@ -65,10 +77,12 @@ class PiToolSandboxExecutor:
         session_sandbox_manager: SessionSandboxManager,
         runtime_environment_resolver: SessionRuntimeEnvironmentResolver,
         command_timeout_seconds: int = 1800,
+        snapshot_store: ObjectStorePiWorkflowSnapshotStore | None = None,
     ) -> None:
         self._session_sandbox_manager = session_sandbox_manager
         self._runtime_environment_resolver = runtime_environment_resolver
         self._command_timeout_seconds = command_timeout_seconds
+        self._snapshot_store = snapshot_store
 
     async def execute_tool_call(
         self,
@@ -102,11 +116,16 @@ class PiToolSandboxExecutor:
                 runtime_environment=runtime_environment,
             )
             sandbox = acquisition.sandbox
-            result = await self._run_tool(
-                sandbox=sandbox,
-                request=request,
-                runtime_environment=runtime_environment,
-                prepared=prepared_execution,
+            result = await store_tool_result_by_ref_for_temporal(
+                snapshot_store=self._snapshot_store,
+                session_id=resolved_tool_context.session_id,
+                tool_call_id=request.tool_call_id,
+                result=await self._run_tool(
+                    sandbox=sandbox,
+                    request=request,
+                    runtime_environment=runtime_environment,
+                    prepared=prepared_execution,
+                ),
             )
             _emit_tool_call_event(
                 request=request,
@@ -194,6 +213,11 @@ class PiToolSandboxExecutor:
         prepared: PreparedSessionExecution | None,
     ):
         args = request.args
+        if self._snapshot_store is not None:
+            args = await resolve_tool_input_ref(
+                snapshot_store=self._snapshot_store,
+                payload=args,
+            )
         if not isinstance(args, dict):
             raise RuntimeError("Managed PI tool arguments must be an object.")
 
@@ -207,6 +231,7 @@ class PiToolSandboxExecutor:
             case "bash":
                 return await self._run_bash_tool(
                     sandbox=sandbox,
+                    request=request,
                     args=args,
                     runtime_environment=runtime_environment,
                 )
@@ -253,7 +278,7 @@ class PiToolSandboxExecutor:
             "filePath": file_path,
             "sizeBytes": len(data),
         }
-        if len(text) > _MAX_TOOL_TEXT_CHARS:
+        if _tool_text_was_truncated(text):
             details["truncated"] = True
         return {
             "content": [{"type": "text", "text": _truncate_tool_text(text)}],
@@ -270,7 +295,7 @@ class PiToolSandboxExecutor:
             "content": [{"type": "text", "text": f"Wrote {file_path}"}],
             "details": {
                 "filePath": file_path,
-                "bytesWritten": len(content.encode("utf-8")),
+                "bytesWritten": utf8_size(content),
             },
         }
 
@@ -295,12 +320,16 @@ class PiToolSandboxExecutor:
         self,
         *,
         sandbox,
+        request: PiToolExecutionRequest,
         args: dict[str, object],
         runtime_environment: dict[str, str],
     ) -> dict:
         command = require_string(args, "command", label="managed PI tool argument")
+        timeout_arg = args.get("timeoutSeconds")
+        if timeout_arg is None:
+            timeout_arg = args.get("timeout")
         timeout_seconds = _coerce_timeout(
-            args.get("timeoutSeconds"),
+            timeout_arg,
             default=self._command_timeout_seconds,
         )
         result = await sandbox.run_command(
@@ -308,27 +337,46 @@ class PiToolSandboxExecutor:
             envs=runtime_environment,
             timeout_seconds=timeout_seconds,
         )
+        output_paths = await _persist_large_command_outputs(
+            sandbox=sandbox,
+            tool_call_id=request.tool_call_id,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        )
         if result.exit_code != 0:
-            raise RuntimeError(
-                result.stderr.strip() or result.error or "Command failed."
-            )
+            error_message = result.stderr.strip() or result.error or "Command failed."
+            saved_message = _saved_output_message(output_paths)
+            if saved_message:
+                error_message = _truncate_tool_text(
+                    error_message,
+                    preserve_suffix=f"\n\n{saved_message}",
+                )
+            raise RuntimeError(error_message)
         stdout = result.stdout.strip()
         stderr = result.stderr.strip()
         text = stdout or stderr or "(no output)"
+        saved_message = _saved_output_message(output_paths)
+        content_text = text
+        if saved_message:
+            content_text = f"{content_text}\n\n{saved_message}"
         details: dict[str, object] = {
             "command": command,
             "exitCode": result.exit_code,
-            "stdout": _truncate_tool_text(result.stdout),
-            "stderr": _truncate_tool_text(result.stderr),
+            "stdout": result.stdout,
+            "stderr": result.stderr,
         }
-        if len(result.stdout) > _MAX_TOOL_TEXT_CHARS:
-            details["stdoutBytes"] = len(result.stdout.encode("utf-8"))
+        if _tool_text_was_truncated(result.stdout):
+            details["stdoutBytes"] = utf8_size(result.stdout)
             details["stdoutTruncated"] = True
-        if len(result.stderr) > _MAX_TOOL_TEXT_CHARS:
-            details["stderrBytes"] = len(result.stderr.encode("utf-8"))
+        if _tool_text_was_truncated(result.stderr):
+            details["stderrBytes"] = utf8_size(result.stderr)
             details["stderrTruncated"] = True
+        if "stdout" in output_paths:
+            details["stdoutPath"] = output_paths["stdout"]
+        if "stderr" in output_paths:
+            details["stderrPath"] = output_paths["stderr"]
         return {
-            "content": [{"type": "text", "text": _truncate_tool_text(text)}],
+            "content": [{"type": "text", "text": content_text}],
             "details": details,
         }
 
@@ -689,16 +737,79 @@ def _render_custom_tool_output_text(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
 
 
-def _truncate_tool_text(value: str) -> str:
-    if len(value) <= _MAX_TOOL_TEXT_CHARS:
-        return value
-    truncated_chars = len(value) - _MAX_TOOL_TEXT_CHARS
-    truncated_bytes = len(value[_MAX_TOOL_TEXT_CHARS:].encode("utf-8"))
+def _truncate_tool_text(value: str, *, preserve_suffix: str = "") -> str:
+    if utf8_size(value) + utf8_size(preserve_suffix) <= _MAX_TOOL_TEXT_BYTES:
+        return value + preserve_suffix
+
+    suffix_bytes = utf8_size(preserve_suffix)
+    prefix_budget = _MAX_TOOL_TEXT_BYTES - suffix_bytes
+    if prefix_budget <= 0:
+        return preserve_suffix
+
+    while True:
+        prefix, truncated_bytes = truncate_utf8(value, prefix_budget)
+        truncated_chars = len(value) - len(prefix)
+        notice = _tool_text_truncation_notice(
+            truncated_chars=truncated_chars,
+            truncated_bytes=truncated_bytes,
+        )
+        next_prefix_budget = max(
+            0,
+            _MAX_TOOL_TEXT_BYTES - suffix_bytes - utf8_size(notice),
+        )
+        if next_prefix_budget == prefix_budget:
+            break
+        prefix_budget = next_prefix_budget
+
+    return prefix + notice + preserve_suffix
+
+
+def _tool_text_truncation_notice(
+    *,
+    truncated_chars: int,
+    truncated_bytes: int,
+) -> str:
     return (
-        value[:_MAX_TOOL_TEXT_CHARS]
-        + "\n\n[Output truncated by Dari: "
+        "\n\n[Output truncated by Dari: "
         + f"{truncated_chars} characters / {truncated_bytes} bytes omitted "
-        + "to keep the session within Temporal payload limits.]"
+        + "to keep the session within Temporal payload limits."
+        + "]"
+    )
+
+
+def _tool_text_was_truncated(value: str) -> bool:
+    return utf8_size(value) > _MAX_TOOL_TEXT_BYTES
+
+
+async def _persist_large_command_outputs(
+    *,
+    sandbox,
+    tool_call_id: str,
+    stdout: str,
+    stderr: str,
+) -> dict[str, str]:
+    paths: dict[str, str] = {}
+    safe_tool_call_id = re.sub(r"[^A-Za-z0-9_.-]", "_", tool_call_id) or "tool-call"
+    for stream_name, value in (("stdout", stdout), ("stderr", stderr)):
+        if not _tool_text_was_truncated(value):
+            continue
+        relative_path = _TOOL_OUTPUTS_ROOT / f"{safe_tool_call_id}-{stream_name}.txt"
+        output_path = _sandbox_path(sandbox.workspace_root, relative_path)
+        await sandbox.write_file(output_path, value)
+        paths[stream_name] = str(relative_path)
+    return paths
+
+
+def _saved_output_message(output_paths: dict[str, str]) -> str:
+    if not output_paths:
+        return ""
+    pieces = []
+    if "stdout" in output_paths:
+        pieces.append(f"stdout: {output_paths['stdout']}")
+    if "stderr" in output_paths:
+        pieces.append(f"stderr: {output_paths['stderr']}")
+    return "Full output saved in the workspace (read it if needed): " + ", ".join(
+        pieces
     )
 
 

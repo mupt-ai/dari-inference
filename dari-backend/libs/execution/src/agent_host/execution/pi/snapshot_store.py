@@ -13,7 +13,11 @@ from typing import Any
 from uuid import uuid4
 
 from agent_host.contracts import PiWorkflowSnapshotRef
-from agent_host.contracts.payload_helpers import require_dict, value_error
+from agent_host.contracts.payload_helpers import (
+    normalize_non_empty_path_part,
+    require_dict,
+    value_error,
+)
 
 from ..storage.object_store import ObjectStore
 
@@ -133,8 +137,11 @@ class ObjectStorePiWorkflowSnapshotStore:
         session_id: str,
         payload: dict[str, Any],
         schema_version: int = SNAPSHOT_SCHEMA_VERSION,
+        object_key: str | None = None,
     ) -> PiWorkflowSnapshotRef:
-        object_key = build_snapshot_object_key(session_id)
+        object_key = (
+            build_snapshot_object_key(session_id) if object_key is None else object_key
+        )
         await self._object_store.write_object(
             bucket=self._bucket,
             object_key=object_key,
@@ -179,9 +186,7 @@ class ObjectStorePiWorkflowSnapshotStore:
 
 def build_snapshot_object_key(session_id: str, snapshot_id: str | None = None) -> str:
     """Build the object key shape used by the TypeScript snapshot store."""
-    normalized_session_id = session_id.strip()
-    if not normalized_session_id:
-        raise ValueError("session_id must be non-empty.")
+    normalized_session_id = normalize_non_empty_path_part(session_id, "session_id")
     normalized_snapshot_id = (
         str(uuid4()) if snapshot_id is None else snapshot_id.strip()
     )

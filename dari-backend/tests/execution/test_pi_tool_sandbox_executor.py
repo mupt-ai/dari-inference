@@ -20,12 +20,15 @@ from agent_host.execution import (
     build_managed_source_bundle_root,
 )
 from agent_host.execution.pi import (
+    tool_payload_refs as tool_payload_refs_module,
     tool_sandbox_executor as tool_sandbox_executor_module,
 )
+from agent_host.execution.pi.snapshot_store import ObjectStorePiWorkflowSnapshotStore
 from agent_host.execution.pi.tool_sandbox_executor import (
     ManagedCustomToolExecutionError,
     _custom_tool_process_error,
 )
+from agent_host.execution.storage.object_store import InMemoryObjectStore
 
 
 @dataclass(slots=True)
@@ -438,7 +441,85 @@ async def test_pi_tool_sandbox_executor_edits_and_runs_bash() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_truncates_large_bash_output() -> None:
+async def test_pi_tool_sandbox_executor_stores_large_bash_output_by_ref_for_temporal() -> (
+    None
+):
+    provider = LocalRuntimeSandboxProvider()
+    sandbox = await provider.create_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        envs={},
+        metadata={},
+        timeout_seconds=60,
+    )
+    prepared = _build_prepared()
+    snapshot_store = ObjectStorePiWorkflowSnapshotStore(
+        object_store=InMemoryObjectStore(),
+        bucket="pi-snapshots",
+    )
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=FakeSessionSandboxManager(sandbox),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+        snapshot_store=snapshot_store,
+    )
+    output_chars = tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES + 100
+    command = f"python3 -c 'print(\"x\" * {output_chars})'"
+
+    try:
+        bash_result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_bash_large",
+                tool_name="bash",
+                raw_arguments={"command": command},
+                args={"command": command},
+            ),
+        )
+        saved_stdout = await sandbox.read_file(
+            f"{sandbox.workspace_root}/.dari/agent-resources/tool-outputs/tool_bash_large-stdout.txt"
+        )
+        resolved_input = await tool_payload_refs_module.resolve_tool_result_refs(
+            snapshot_store=snapshot_store,
+            payload={
+                "type": "tool_result",
+                "callId": "tool_bash_large",
+                "result": bash_result.result,
+                "isError": False,
+            },
+        )
+    finally:
+        await sandbox.close()
+
+    full_result = resolved_input["result"]
+    assert bash_result.is_error is False
+    assert isinstance(bash_result.result, dict)
+    assert len(json.dumps(bash_result.result).encode("utf-8")) < 12 * 1024
+    ref = bash_result.result["_dariRef"]
+    assert ref["preview"].startswith("x" * 100)
+    assert ref["originalBytes"] > output_chars
+    assert ref["objectKey"].startswith(
+        "session-runtimes/pi/sess_123/tool-results/tool_bash_large/"
+    )
+    assert full_result["details"]["stdoutTruncated"] is True
+    assert full_result["details"]["stdoutBytes"] > output_chars
+    assert (
+        full_result["details"]["stdoutPath"]
+        == ".dari/agent-resources/tool-outputs/tool_bash_large-stdout.txt"
+    )
+    assert full_result["details"]["stdout"].startswith("x" * output_chars)
+    assert full_result["content"][0]["text"].startswith("x" * output_chars)
+    assert saved_stdout.decode("utf-8").startswith("x" * output_chars)
+    assert resolved_input["result"] == full_result
+    assert not await sandbox.path_exists(
+        f"{sandbox.workspace_root}/.dari/agent-resources/tool-results/tool_bash_large.json"
+    )
+
+
+@pytest.mark.asyncio
+async def test_pi_tool_sandbox_executor_preserves_saved_output_path_for_large_bash_error() -> (
+    None
+):
     provider = LocalRuntimeSandboxProvider()
     sandbox = await provider.create_sandbox(
         session_id="sess_123",
@@ -453,34 +534,81 @@ async def test_pi_tool_sandbox_executor_truncates_large_bash_output() -> None:
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
-    output_chars = tool_sandbox_executor_module._MAX_TOOL_TEXT_CHARS + 100
-    command = f"python3 -c 'print(\"x\" * {output_chars})'"
+    output_chars = tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES + 100
+    command = (
+        "python3 -c 'import sys; "
+        f'sys.stderr.write("e" * {output_chars}); sys.exit(7)\''
+    )
 
     try:
         bash_result = await executor.execute_tool_call(
             prepared=prepared,
             request=PiToolExecutionRequest(
-                tool_call_id="tool_bash_large",
+                tool_call_id="tool_bash_large_error",
                 tool_name="bash",
                 raw_arguments={"command": command},
                 args={"command": command},
             ),
         )
+        saved_stderr = await sandbox.read_file(
+            f"{sandbox.workspace_root}/.dari/agent-resources/tool-outputs/"
+            "tool_bash_large_error-stderr.txt"
+        )
     finally:
         await sandbox.close()
 
-    assert bash_result.is_error is False
+    assert bash_result.is_error is True
     assert isinstance(bash_result.result, dict)
     text = bash_result.result["content"][0]["text"]
-    details = bash_result.result["details"]
-    assert len(text) < tool_sandbox_executor_module._MAX_TOOL_TEXT_CHARS + 200
-    assert text.startswith("x" * tool_sandbox_executor_module._MAX_TOOL_TEXT_CHARS)
-    assert "Output truncated by Dari" in text
-    assert details["stdoutTruncated"] is True
-    assert details["stdoutBytes"] > output_chars
-    assert (
-        len(details["stdout"]) < tool_sandbox_executor_module._MAX_TOOL_TEXT_CHARS + 200
+    error_detail = bash_result.result["details"]["error"]
+    saved_message = (
+        "Full output saved in the workspace (read it if needed): "
+        "stderr: .dari/agent-resources/tool-outputs/"
+        "tool_bash_large_error-stderr.txt"
     )
+    assert text == error_detail
+    assert text.startswith("e" * 100)
+    assert "Output truncated by Dari" in text
+    assert saved_message in text
+    assert (
+        len(text.encode("utf-8")) <= tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES
+    )
+    assert saved_stderr.decode("utf-8") == "e" * output_chars
+
+
+@pytest.mark.asyncio
+async def test_tool_result_ref_store_resolves_many_small_values() -> None:
+    snapshot_store = ObjectStorePiWorkflowSnapshotStore(
+        object_store=InMemoryObjectStore(),
+        bucket="pi-snapshots",
+    )
+    result = {
+        "content": [{"type": "text", "text": "small preview"}],
+        "details": {"rows": ["x" * 100 for _ in range(4000)]},
+    }
+
+    stored_by_ref = (
+        await tool_payload_refs_module.store_tool_result_by_ref_for_temporal(
+            snapshot_store=snapshot_store,
+            session_id="sess_123",
+            tool_call_id="tool_many_values",
+            result=result,
+        )
+    )
+    resolved = await tool_payload_refs_module.resolve_tool_result_refs(
+        snapshot_store=snapshot_store,
+        payload=stored_by_ref,
+    )
+
+    assert stored_by_ref != result
+    ref = stored_by_ref["_dariRef"]
+    assert ref["objectKey"].startswith(
+        "session-runtimes/pi/sess_123/tool-results/tool_many_values/"
+    )
+    assert ref["originalBytes"] > 32 * 1024
+    assert ref["preview"] == "small preview"
+    assert len(json.dumps(stored_by_ref).encode("utf-8")) < 12 * 1024
+    assert resolved == result
 
 
 @pytest.mark.asyncio
@@ -569,8 +697,8 @@ async def test_pi_tool_sandbox_executor_uses_bash_for_shell_wrapped_tools() -> N
         request=PiToolExecutionRequest(
             tool_call_id="tool_bash_shell",
             tool_name="bash",
-            raw_arguments={"command": "printf ok"},
-            args={"command": "printf ok"},
+            raw_arguments={"command": "printf ok", "timeout": 7},
+            args={"command": "printf ok", "timeout": 7},
         ),
     )
     grep_result = await executor.execute_tool_call(
@@ -593,6 +721,7 @@ async def test_pi_tool_sandbox_executor_uses_bash_for_shell_wrapped_tools() -> N
     )
     assert sandbox.commands[0][1] == {"TEST_ENV": "1"}
     assert sandbox.commands[1][1] == {"TEST_ENV": "1"}
+    assert sandbox.commands[0][2] == 7
 
 
 @pytest.mark.asyncio
