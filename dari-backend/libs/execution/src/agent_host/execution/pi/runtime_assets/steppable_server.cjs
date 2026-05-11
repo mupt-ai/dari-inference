@@ -72,15 +72,36 @@ async function applyBeforeAgentStart(session, input) {
 
 function resolveModel(piAi, config) {
   const modelId = config.llmConfig?.model || 'openai/gpt-5.5';
-  const provider = config.llmConfig?.provider || 'openrouter';
   const baseUrl = config.llmConfig?.base_url || config.llmConfig?.baseUrl;
+  const provider = config.llmConfig?.provider || inferProvider(modelId, baseUrl);
+  const nativeId = nativeModelId(provider, modelId);
   const registered = (
-    piAi.getModel?.(provider, modelId)
+    piAi.getModel?.(provider, nativeId)
+    || piAi.getModel?.(provider, modelId)
     || piAi.getModel?.('openrouter', modelId)
-    || piAi.getModel?.('openai', modelId)
+    || piAi.getModel?.('openai', nativeId)
+    || piAi.getModel?.('anthropic', nativeId)
   );
-  const model = registered || { provider, id: modelId, api: 'openai-completions', input: ['text'] };
-  return baseUrl ? { ...model, baseUrl } : model;
+  const model = registered || { provider, id: nativeId, api: defaultApi(provider), input: ['text'] };
+  return { ...(baseUrl ? { ...model, baseUrl } : model), dariRequestModelId: modelId };
+}
+
+function inferProvider(modelId, baseUrl) {
+  if (baseUrl) return 'openrouter';
+  if (modelId.startsWith('openai/')) return 'openai';
+  if (modelId.startsWith('anthropic/')) return 'anthropic';
+  return 'openrouter';
+}
+
+function nativeModelId(provider, modelId) {
+  const prefix = `${provider}/`;
+  return (provider === 'openai' || provider === 'anthropic') && modelId.startsWith(prefix) ? modelId.slice(prefix.length) : modelId;
+}
+
+function defaultApi(provider) {
+  if (provider === 'openai') return 'openai-responses';
+  if (provider === 'anthropic') return 'anthropic-messages';
+  return 'openai-completions';
 }
 
 function normalizeToolResult(result) {

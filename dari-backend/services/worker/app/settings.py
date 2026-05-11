@@ -117,13 +117,21 @@ class Settings(BaseSettings):
         default="https://us.i.posthog.com",
         validation_alias="POSTHOG_HOST",
     )
-    dari_managed_openrouter_api_key: str | None = Field(
+    openrouter_api_key: str | None = Field(
         default=None,
-        validation_alias="DARI_MANAGED_OPENROUTER_API_KEY",
+        validation_alias="OPENROUTER_API_KEY",
     )
-    dari_managed_e2b_api_key: str | None = Field(
+    openai_api_key: str | None = Field(
         default=None,
-        validation_alias="DARI_MANAGED_E2B_API_KEY",
+        validation_alias="OPENAI_API_KEY",
+    )
+    anthropic_api_key: str | None = Field(
+        default=None,
+        validation_alias="ANTHROPIC_API_KEY",
+    )
+    e2b_api_key: str | None = Field(
+        default=None,
+        validation_alias="E2B_API_KEY",
     )
 
     @field_validator("log_level", mode="before")

@@ -60,7 +60,6 @@ from app.activity_names import (
 from app.activities.support import (
     load_cost_attribution,
     load_session_attribution,
-    openrouter_response_json,
 )
 
 
@@ -276,13 +275,13 @@ class SessionWorkflowActivities:
             )
         if attribution is None:
             return
-        await self._cost_tracker.record_openrouter_llm_call(
+        started_at = parse_datetime(cost.started_at)
+        ended_at = parse_datetime(cost.ended_at)
+        await self._cost_tracker.record_llm_call(
             attribution=attribution,
-            response_json=openrouter_response_json(cost),
-            model_id=cost.model,
-            managed=cost.managed,
-            started_at=parse_datetime(cost.started_at),
-            ended_at=parse_datetime(cost.ended_at),
+            cost=cost,
+            started_at=started_at,
+            ended_at=ended_at,
         )
 
     @activity.defn(name=RUN_TOOL_CALL_ACTIVITY_NAME)

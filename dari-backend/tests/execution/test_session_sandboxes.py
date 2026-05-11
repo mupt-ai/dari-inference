@@ -562,7 +562,7 @@ class RecordingCostTracker:
         self.llm_calls: list[dict[str, object]] = []
         self.sandbox_calls: list[dict[str, object]] = []
 
-    async def record_openrouter_llm_call(self, **kwargs: object) -> str | None:
+    async def record_llm_call(self, **kwargs: object) -> str | None:
         self.llm_calls.append(dict(kwargs))
         return None
 

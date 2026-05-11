@@ -99,8 +99,15 @@ async def test_resolve_one_raises_when_managed_slot_not_configured() -> None:
 
 @pytest.mark.anyio
 async def test_empty_managed_keys_are_treated_as_not_configured() -> None:
-    config = ManagedKeyConfig(openrouter_api_key="  ", e2b_api_key="")
+    config = ManagedKeyConfig(
+        openrouter_api_key="  ",
+        openai_api_key="",
+        anthropic_api_key="  ",
+        e2b_api_key="",
+    )
     assert config.managed_key_for("OPENROUTER_API_KEY") is None
+    assert config.managed_key_for("OPENAI_API_KEY") is None
+    assert config.managed_key_for("ANTHROPIC_API_KEY") is None
     assert config.managed_key_for("E2B_API_KEY") is None
 
     resolver = ManagedCredentialResolver(
@@ -117,14 +124,20 @@ async def test_resolve_many_mixes_user_and_managed_slots() -> None:
         _FakeOrganizationResolver({"E2B_API_KEY": "user-e2b"}),
         ManagedKeyConfig(
             openrouter_api_key="managed-or",
+            openai_api_key="managed-openai",
+            anthropic_api_key="managed-anthropic",
             e2b_api_key="managed-e2b",
         ),
     )
     resolved = await resolver.resolve_many(
         "org_1",
-        ["OPENROUTER_API_KEY", "E2B_API_KEY"],
+        ["OPENROUTER_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "E2B_API_KEY"],
     )
     assert resolved["OPENROUTER_API_KEY"].value == "managed-or"
     assert resolved["OPENROUTER_API_KEY"].managed is True
+    assert resolved["OPENAI_API_KEY"].value == "managed-openai"
+    assert resolved["OPENAI_API_KEY"].managed is True
+    assert resolved["ANTHROPIC_API_KEY"].value == "managed-anthropic"
+    assert resolved["ANTHROPIC_API_KEY"].managed is True
     assert resolved["E2B_API_KEY"].value == "user-e2b"
     assert resolved["E2B_API_KEY"].managed is False

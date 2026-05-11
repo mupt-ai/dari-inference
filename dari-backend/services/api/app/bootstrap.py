@@ -88,8 +88,10 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     managed_credential_resolver = ManagedCredentialResolver(
         organization_credential_resolver,
         ManagedKeyConfig(
-            openrouter_api_key=settings.dari_managed_openrouter_api_key,
-            e2b_api_key=settings.dari_managed_e2b_api_key,
+            openrouter_api_key=settings.openrouter_api_key,
+            openai_api_key=settings.openai_api_key,
+            anthropic_api_key=settings.anthropic_api_key,
+            e2b_api_key=settings.e2b_api_key,
         ),
     )
     prepared_runtime_builder = build_prepared_runtime_builder(settings)

@@ -163,11 +163,13 @@ GitHub Actions should be configured with:
   - `TEMPORAL_CLOUD_API_KEY`
   - `E2B_API_KEY`
   - `OPENROUTER_API_KEY`
+  - `OPENAI_API_KEY`
+  - `ANTHROPIC_API_KEY`
   - `POSTHOG_API_KEY` (prod only, unless telemetry is enabled elsewhere)
   - `STRIPE_SECRET_KEY`
   - `STRIPE_WEBHOOK_SECRET`
 
-PR Terraform plans set `TF_VAR_manage_runtime_secret_versions=false`, so they do not require duplicate repository-level runtime provider keys such as E2B or OpenRouter. Deploy workflows keep using environment-scoped runtime secrets.
+PR Terraform plans set `TF_VAR_manage_runtime_secret_versions=false`, so they do not require duplicate repository-level runtime provider keys. Deploy workflows keep using environment-scoped runtime secrets.
 
 If both environments live in the same Temporal Cloud account, both account ID
 variables can use the same value. Likewise, the same bootstrap API key can be

@@ -21,10 +21,10 @@ from agent_host.contracts import (
     AgentManifest,
     ManifestLlm,
 )
+from agent_host.contracts.managed_llm import managed_llm_credential_for_model
 from agent_host.db import Session, SessionSecret, Version
 
 from ..managed_keys import (
-    MANAGED_OPENROUTER_CREDENTIAL_NAME,
     ManagedCredentialResolver,
     ResolvedCredential,
 )
@@ -35,6 +35,7 @@ from ..organization_credentials import OrganizationCredentialResolver
 class _ResolvedRuntimeCredential:
     """Runtime-only LLM credential plus provenance."""
 
+    name: str
     value: str
     managed: bool
 
@@ -186,15 +187,17 @@ class SessionRuntimeEnvironmentResolver:
                     managed=False,
                 )
             elif llm.api_key_secret is None:
+                managed_credential = managed_llm_credential_for_model(llm.model)
                 value = _managed_key_for(
-                    self._credential_resolver, MANAGED_OPENROUTER_CREDENTIAL_NAME
+                    self._credential_resolver, managed_credential.name
                 )
                 if value is None:
                     raise RuntimeEnvironmentResolutionError(
-                        "manifest.llm.api_key_secret is omitted, but managed OpenRouter credentials are not configured."
+                        "manifest.llm.api_key_secret is omitted, but managed "
+                        f"{managed_credential.provider_label} credentials are not configured."
                     )
                 credential = ResolvedCredential(
-                    name=MANAGED_OPENROUTER_CREDENTIAL_NAME,
+                    name=managed_credential.name,
                     value=value,
                     managed=True,
                 )
@@ -214,6 +217,7 @@ class SessionRuntimeEnvironmentResolver:
         except (OrganizationCredentialNotFoundError, ValueError) as exc:
             raise RuntimeEnvironmentResolutionError(str(exc)) from exc
         return _ResolvedRuntimeCredential(
+            name=credential.name,
             value=credential.value,
             managed=credential.managed,
         )

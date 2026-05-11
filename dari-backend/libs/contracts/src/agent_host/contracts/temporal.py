@@ -305,7 +305,7 @@ class PiProviderCallRequest:
 class PiProviderCost:
     """Safe provider cost metadata returned by external provider execution."""
 
-    provider: Literal["openrouter"]
+    provider: Literal["openrouter", "openai", "anthropic"]
     model: str
     input_tokens: int
     cached_input_tokens: int

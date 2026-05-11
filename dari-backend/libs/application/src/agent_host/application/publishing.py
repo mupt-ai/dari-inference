@@ -58,6 +58,7 @@ from agent_host.execution.runtime.prepared import (
 from agent_host.execution.storage.object_store import (
     SourceSnapshotObjectStore,
 )
+from agent_host.contracts.managed_llm import managed_llm_credential_for_model
 from agent_host.observability import capture as capture_event
 
 from ._utils import _normalize_utc
@@ -77,7 +78,6 @@ from .errors import (
 
 logger = logging.getLogger(__name__)
 
-MANAGED_OPENROUTER_CREDENTIAL_NAME = "OPENROUTER_API_KEY"
 MANAGED_E2B_CREDENTIAL_NAME = "E2B_API_KEY"
 
 # Leased window during which a snapshot is protected from concurrent deletes
@@ -728,9 +728,11 @@ class AgentPublishingService:
                 "manifest.llm.api_key_secret is required when manifest.llm.base_url is set."
             )
         if manifest.llm.api_key_secret is None:
+            managed_credential = managed_llm_credential_for_model(manifest.llm.model)
             self._require_managed_key(
-                MANAGED_OPENROUTER_CREDENTIAL_NAME,
-                "manifest.llm.api_key_secret is omitted, but managed OpenRouter credentials are not configured.",
+                managed_credential.name,
+                "manifest.llm.api_key_secret is omitted, but managed "
+                f"{managed_credential.provider_label} credentials are not configured.",
             )
         else:
             names.append(manifest.llm.api_key_secret)

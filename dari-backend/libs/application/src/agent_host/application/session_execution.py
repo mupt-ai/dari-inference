@@ -547,11 +547,19 @@ def _extract_llm_config_json(manifest_json: object) -> dict | None:
     if not isinstance(llm_config, dict):
         return None
     effective = deepcopy(llm_config)
-    if "base_url" not in effective:
+    if "base_url" not in effective and not _uses_managed_native_llm(effective):
         effective["base_url"] = DEFAULT_LLM_BASE_URL
     if "retry_policy" not in effective:
         effective["retry_policy"] = ManifestRetryPolicy.default().to_dict()
     return effective
+
+
+def _uses_managed_native_llm(llm_config: dict) -> bool:
+    model = llm_config.get("model")
+    if not isinstance(model, str):
+        return False
+    normalized = model.strip().lower()
+    return normalized.startswith(("openai/", "anthropic/"))
 
 
 def _build_attachment_workspace_path(file_record: File) -> PurePosixPath:

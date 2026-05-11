@@ -140,7 +140,21 @@ variable "e2b_api_key" {
 }
 
 variable "openrouter_api_key" {
-  description = "OpenRouter API key for dev managed LLM fallback."
+  description = "OpenRouter API key for dev managed OpenRouter fallback."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "openai_api_key" {
+  description = "OpenAI API key for dev managed OpenAI fallback."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "anthropic_api_key" {
+  description = "Anthropic API key for dev managed Anthropic fallback."
   type        = string
   default     = null
   sensitive   = true

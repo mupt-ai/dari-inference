@@ -18,11 +18,15 @@ from agent_host.application import (
     OrganizationCredentialNotFoundError,
     normalize_environment_variable_name,
 )
+from agent_host.contracts.managed_llm import (
+    MANAGED_ANTHROPIC_CREDENTIAL_NAME,
+    MANAGED_OPENAI_CREDENTIAL_NAME,
+    MANAGED_OPENROUTER_CREDENTIAL_NAME,
+)
 
 from .organization_credentials import OrganizationCredentialResolver
 
 
-MANAGED_OPENROUTER_CREDENTIAL_NAME = "OPENROUTER_API_KEY"
 MANAGED_E2B_CREDENTIAL_NAME = "E2B_API_KEY"
 
 
@@ -31,6 +35,8 @@ class ManagedKeyConfig:
     """Platform-managed keys the runtime can use as a fallback."""
 
     openrouter_api_key: str | None = None
+    openai_api_key: str | None = None
+    anthropic_api_key: str | None = None
     e2b_api_key: str | None = None
 
     def __post_init__(self) -> None:
@@ -38,16 +44,20 @@ class ManagedKeyConfig:
         object.__setattr__(
             self, "openrouter_api_key", _strip_or_none(self.openrouter_api_key)
         )
+        object.__setattr__(self, "openai_api_key", _strip_or_none(self.openai_api_key))
+        object.__setattr__(
+            self, "anthropic_api_key", _strip_or_none(self.anthropic_api_key)
+        )
         object.__setattr__(self, "e2b_api_key", _strip_or_none(self.e2b_api_key))
 
     @classmethod
     def from_env(cls) -> ManagedKeyConfig:
         """Read managed keys from the canonical env vars."""
         return cls(
-            openrouter_api_key=_strip_or_none(
-                os.environ.get("DARI_MANAGED_OPENROUTER_API_KEY")
-            ),
-            e2b_api_key=_strip_or_none(os.environ.get("DARI_MANAGED_E2B_API_KEY")),
+            openrouter_api_key=_strip_or_none(os.environ.get("OPENROUTER_API_KEY")),
+            openai_api_key=_strip_or_none(os.environ.get("OPENAI_API_KEY")),
+            anthropic_api_key=_strip_or_none(os.environ.get("ANTHROPIC_API_KEY")),
+            e2b_api_key=_strip_or_none(os.environ.get("E2B_API_KEY")),
         )
 
     def managed_key_for(self, name: str) -> str | None:
@@ -55,6 +65,10 @@ class ManagedKeyConfig:
         normalized = normalize_environment_variable_name(name)
         if normalized == MANAGED_OPENROUTER_CREDENTIAL_NAME:
             return self.openrouter_api_key
+        if normalized == MANAGED_OPENAI_CREDENTIAL_NAME:
+            return self.openai_api_key
+        if normalized == MANAGED_ANTHROPIC_CREDENTIAL_NAME:
+            return self.anthropic_api_key
         if normalized == MANAGED_E2B_CREDENTIAL_NAME:
             return self.e2b_api_key
         return None

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import StaticPool
 
+from agent_host.contracts import PiProviderCost
 from agent_host.db import (
     Agent,
     CostEvent as CostEventRow,
@@ -140,7 +141,7 @@ async def test_repository_persists_all_granular_columns(
 
 
 @pytest.mark.anyio
-async def test_tracker_deduplicates_openrouter_provider_request_id(
+async def test_tracker_deduplicates_provider_request_id(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     organization_id, agent_id, version_id, session_id = await _seed_minimal_fixtures(
@@ -156,28 +157,22 @@ async def test_tracker_deduplicates_openrouter_provider_request_id(
         version_id=version_id,
         session_id=session_id,
     )
-    response_json = {
-        "id": "gen-duplicate",
-        "model": "anthropic/claude-sonnet-4.6",
-        "usage": {
-            "cost": "0.0042",
-            "prompt_tokens": 100,
-            "completion_tokens": 10,
-        },
-    }
+    cost = PiProviderCost(
+        provider="openrouter",
+        provider_request_id="gen-duplicate",
+        model="anthropic/claude-sonnet-4.6",
+        input_tokens=100,
+        cached_input_tokens=0,
+        reasoning_tokens=0,
+        output_tokens=10,
+        total_cost_usd="0.0042",
+        started_at="2026-04-29T00:00:00.000Z",
+        ended_at="2026-04-29T00:00:01.000Z",
+        managed=True,
+    )
 
-    first_id = await tracker.record_openrouter_llm_call(
-        attribution=attribution,
-        response_json=response_json,
-        model_id="anthropic/claude-sonnet-4.6",
-        managed=True,
-    )
-    second_id = await tracker.record_openrouter_llm_call(
-        attribution=attribution,
-        response_json=response_json,
-        model_id="anthropic/claude-sonnet-4.6",
-        managed=True,
-    )
+    first_id = await tracker.record_llm_call(attribution=attribution, cost=cost)
+    second_id = await tracker.record_llm_call(attribution=attribution, cost=cost)
 
     assert second_id == first_id
     async with session_factory() as session:
@@ -187,24 +182,51 @@ async def test_tracker_deduplicates_openrouter_provider_request_id(
 
 
 @pytest.mark.anyio
-async def test_tracker_skips_openrouter_event_when_cost_field_missing(
+async def test_tracker_records_managed_native_llm_provider(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    organization_id, *_ = await _seed_minimal_fixtures(session_factory)
+    organization_id, agent_id, version_id, session_id = await _seed_minimal_fixtures(
+        session_factory
+    )
     tracker = DatabaseCostTracker(
         CostEventRepository(session_factory),
         e2b_pricing=E2BPricing(),
     )
-    event_id = await tracker.record_openrouter_llm_call(
-        attribution=CostAttribution(organization_id=organization_id),
-        response_json={"id": "resp-1", "usage": {"input_tokens": 10}},
-        model_id="provider/m",
-        managed=True,
+
+    event_id = await tracker.record_llm_call(
+        attribution=CostAttribution(
+            organization_id=organization_id,
+            agent_id=agent_id,
+            version_id=version_id,
+            session_id=session_id,
+        ),
+        cost=PiProviderCost(
+            provider="openai",
+            provider_request_id="resp_openai_1",
+            model="openai/gpt-5.5",
+            input_tokens=10,
+            cached_input_tokens=2,
+            reasoning_tokens=0,
+            output_tokens=5,
+            input_cost_usd="0.0001",
+            cached_input_cost_usd="0.00001",
+            reasoning_cost_usd="0",
+            output_cost_usd="0.0002",
+            total_cost_usd="0.00031",
+            started_at="2026-04-29T00:00:00.000Z",
+            ended_at="2026-04-29T00:00:01.000Z",
+            managed=True,
+        ),
     )
-    assert event_id is None
+
+    assert event_id is not None
     async with session_factory() as session:
-        count = (await session.execute(select(CostEventRow))).scalars().all()
-    assert count == []
+        row = (await session.execute(select(CostEventRow))).scalar_one()
+    assert row.provider == "openai"
+    assert row.event_kind == "openrouter_llm_call"
+    assert row.provider_request_id == "resp_openai_1"
+    assert row.model == "openai/gpt-5.5"
+    assert as_decimal(row.total_cost_usd) == Decimal("0.00031")
 
 
 @pytest.mark.anyio

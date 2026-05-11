@@ -129,7 +129,21 @@ variable "e2b_api_key" {
 }
 
 variable "openrouter_api_key" {
-  description = "OpenRouter API key exposed to the app as the Dari-managed LLM fallback key."
+  description = "OpenRouter API key exposed to the app as the Dari-managed OpenRouter fallback key."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "openai_api_key" {
+  description = "OpenAI API key exposed to the app as the Dari-managed OpenAI fallback key."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "anthropic_api_key" {
+  description = "Anthropic API key exposed to the app as the Dari-managed Anthropic fallback key."
   type        = string
   default     = null
   sensitive   = true
