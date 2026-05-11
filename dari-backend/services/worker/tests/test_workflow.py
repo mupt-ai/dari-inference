@@ -81,6 +81,7 @@ def _build_prepared(
     message_id: str = "msg_1",
     *,
     llm_config_json: dict | None = None,
+    snapshot_ref: PiWorkflowSnapshotRef | None = None,
 ) -> PreparedSessionExecution:
     return PreparedSessionExecution(
         session_id="sess_123",
@@ -90,6 +91,7 @@ def _build_prepared(
         message_parts=[{"type": "text", "text": "Hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
         llm_config_json=llm_config_json,
+        snapshot_ref=snapshot_ref,
     )
 
 
@@ -763,9 +765,76 @@ async def test_session_workflow_uses_manifest_retry_policy_for_provider_calls() 
     assert provider_timeouts == [
         (
             PROVIDER_ACTIVITY_TIMEOUT,
-            timedelta(seconds=184),
+            PROVIDER_ACTIVITY_TIMEOUT * 5 + timedelta(seconds=34),
         )
     ]
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_rolls_back_snapshot_when_llm_activity_times_out() -> (
+    None
+):
+    workflow_instance = workflow_module.SessionWorkflow()
+    message = _build_message()
+    previous_snapshot = PiWorkflowSnapshotRef(object_key="snap-before-turn.json")
+    claim_results: list[ClaimedQueuedMessage | None] = [message, None]
+    completed_results: list[SessionTurnResult] = []
+
+    async def execute_activity(name: str, *args, **kwargs):  # noqa: ANN002, ANN003
+        if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
+            return claim_results.pop(0)
+        if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
+            return _build_prepared(snapshot_ref=previous_snapshot).as_pi_turn_prepared()
+        if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
+            return None
+        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+            return _steppable_call_llm()
+        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+            return None
+        if name == RUN_PROVIDER_CALL_ACTIVITY_NAME:
+            raise _activity_timeout_error(RUN_PROVIDER_CALL_ACTIVITY_NAME)
+        if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
+            completed_results.append(kwargs["args"][2])
+            return message
+        if name == SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME:
+            return None
+        raise AssertionError(f"Unexpected activity {name!r}")
+
+    wait_calls = 0
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 1:
+            workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+            return None
+        raise TimeoutError
+
+    with (
+        patch.object(
+            workflow_module.workflow,
+            "wait_condition",
+            AsyncMock(side_effect=wait_condition_side_effect),
+        ),
+        patch.object(
+            workflow_module.workflow,
+            "execute_activity",
+            AsyncMock(side_effect=execute_activity),
+        ),
+        patch.object(workflow_module.workflow, "logger", MagicMock()),
+    ):
+        run_result = await workflow_instance.run(
+            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+        )
+
+    assert run_result == "idle_timeout"
+    assert completed_results[0].status == "failed"
+    assert completed_results[0].rollback_snapshot_ref == previous_snapshot
+    assert completed_results[0].output is not None
+    error = completed_results[0].output["error"]
+    assert error["activity"] == RUN_PROVIDER_CALL_ACTIVITY_NAME
+    assert error["message"] == "LLM Tool Call Timed Out"
+    assert error["reason"] == "llm_timeout"
 
 
 @pytest.mark.asyncio
