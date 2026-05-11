@@ -13,6 +13,7 @@ from agent_host.contracts import (
     PiToolExecutionRequest,
     PreparedSessionExecution,
 )
+from agent_host.contracts.payload_helpers import utf8_size
 from agent_host.execution import (
     LocalRuntimeSandboxProvider,
     PiToolSandboxExecutor,
@@ -507,8 +508,19 @@ async def test_pi_tool_sandbox_executor_stores_large_bash_output_by_ref_for_temp
         full_result["details"]["stdoutPath"]
         == ".dari/agent-resources/tool-outputs/tool_bash_large-stdout.txt"
     )
-    assert full_result["details"]["stdout"].startswith("x" * output_chars)
-    assert full_result["content"][0]["text"].startswith("x" * output_chars)
+    assert full_result["details"]["stdout"].startswith("x" * 100)
+    assert "Output truncated by Dari" in full_result["details"]["stdout"]
+    assert full_result["content"][0]["text"].startswith("x" * 100)
+    assert "Output truncated by Dari" in full_result["content"][0]["text"]
+    assert "Full output saved in the workspace" in full_result["content"][0]["text"]
+    assert (
+        utf8_size(full_result["details"]["stdout"])
+        <= tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES
+    )
+    assert (
+        utf8_size(full_result["content"][0]["text"])
+        <= tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES
+    )
     assert saved_stdout.decode("utf-8").startswith("x" * output_chars)
     assert resolved_input["result"] == full_result
     assert not await sandbox.path_exists(

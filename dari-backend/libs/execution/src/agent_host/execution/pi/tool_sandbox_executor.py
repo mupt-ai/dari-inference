@@ -356,14 +356,15 @@ class PiToolSandboxExecutor:
         stderr = result.stderr.strip()
         text = stdout or stderr or "(no output)"
         saved_message = _saved_output_message(output_paths)
-        content_text = text
-        if saved_message:
-            content_text = f"{content_text}\n\n{saved_message}"
+        content_text = _truncate_tool_text(
+            text,
+            preserve_suffix=f"\n\n{saved_message}" if saved_message else "",
+        )
         details: dict[str, object] = {
             "command": command,
             "exitCode": result.exit_code,
-            "stdout": result.stdout,
-            "stderr": result.stderr,
+            "stdout": _truncate_tool_text(result.stdout),
+            "stderr": _truncate_tool_text(result.stderr),
         }
         if _tool_text_was_truncated(result.stdout):
             details["stdoutBytes"] = utf8_size(result.stdout)
