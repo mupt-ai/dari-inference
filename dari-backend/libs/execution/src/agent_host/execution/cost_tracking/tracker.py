@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from decimal import Decimal
 from typing import Any, Protocol
 
 from agent_host.contracts import PiProviderCost
+from agent_host.domain.decimals import as_decimal, decimal_to_string
 
 from ..sandboxes.e2b.constants import E2BPricing
 from ..sandboxes.e2b.costs import compute_e2b_sandbox_cost
@@ -99,10 +99,10 @@ class DatabaseCostTracker:
             cached_input_tokens=breakdown.cached_input_tokens,
             reasoning_tokens=breakdown.reasoning_tokens,
             output_tokens=breakdown.output_tokens,
-            input_cost_usd=_string_or_none(breakdown.input_cost_usd),
-            cached_input_cost_usd=_string_or_none(breakdown.cached_input_cost_usd),
-            reasoning_cost_usd=_string_or_none(breakdown.reasoning_cost_usd),
-            output_cost_usd=_string_or_none(breakdown.output_cost_usd),
+            input_cost_usd=decimal_to_string(breakdown.input_cost_usd),
+            cached_input_cost_usd=decimal_to_string(breakdown.cached_input_cost_usd),
+            reasoning_cost_usd=decimal_to_string(breakdown.reasoning_cost_usd),
+            output_cost_usd=decimal_to_string(breakdown.output_cost_usd),
             total_cost_usd=str(breakdown.total_cost_usd),
             started_at=started_at.isoformat() if started_at else "",
             ended_at=ended_at.isoformat() if ended_at else "",
@@ -134,11 +134,25 @@ class DatabaseCostTracker:
             cached_input_tokens=cost.cached_input_tokens,
             reasoning_tokens=cost.reasoning_tokens,
             output_tokens=cost.output_tokens,
-            input_cost_usd=_decimal_or_none(cost.input_cost_usd),
-            cached_input_cost_usd=_decimal_or_none(cost.cached_input_cost_usd),
-            reasoning_cost_usd=_decimal_or_none(cost.reasoning_cost_usd),
-            output_cost_usd=_decimal_or_none(cost.output_cost_usd),
-            total_cost_usd=Decimal(cost.total_cost_usd),
+            input_cost_usd=(
+                None if cost.input_cost_usd is None else as_decimal(cost.input_cost_usd)
+            ),
+            cached_input_cost_usd=(
+                None
+                if cost.cached_input_cost_usd is None
+                else as_decimal(cost.cached_input_cost_usd)
+            ),
+            reasoning_cost_usd=(
+                None
+                if cost.reasoning_cost_usd is None
+                else as_decimal(cost.reasoning_cost_usd)
+            ),
+            output_cost_usd=(
+                None
+                if cost.output_cost_usd is None
+                else as_decimal(cost.output_cost_usd)
+            ),
+            total_cost_usd=as_decimal(cost.total_cost_usd),
             started_at=started_at,
             ended_at=ended_at,
             metadata_json=cost.metadata_json or {},
@@ -202,15 +216,3 @@ class DatabaseCostTracker:
                 },
             )
             return None
-
-
-def _string_or_none(value: Decimal | None) -> str | None:
-    if value is None:
-        return None
-    return str(value)
-
-
-def _decimal_or_none(value: str | None) -> Decimal | None:
-    if value is None:
-        return None
-    return Decimal(value)
