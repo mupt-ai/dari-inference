@@ -334,7 +334,7 @@ def test_e2b_base_image_applies_manifest_sandbox_requirements(tmp_path: Path) ->
     rendered = "\n".join(str(instruction) for instruction in instructions)
     assert "ripgrep" in rendered
     assert "go1.23.4.linux-amd64.tar.gz" in rendered
-    assert "/bundle/scripts/setup.sh" in rendered
+    assert "/workspace/scripts/setup.sh" in rendered
 
 
 def test_e2b_base_image_adds_python_when_node_base_is_required(tmp_path: Path) -> None:

@@ -191,7 +191,6 @@ class E2BRuntimeSandboxProvider:
             secure=self._secure,
             allow_internet_access=internet_access,
         )
-        await asyncio.to_thread(sandbox.files.make_dir, BUNDLE_ROOT)
         await asyncio.to_thread(sandbox.files.make_dir, WORKSPACE_ROOT)
         return E2BRuntimeSandbox(sandbox)
 

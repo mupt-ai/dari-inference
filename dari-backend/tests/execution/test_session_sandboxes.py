@@ -286,7 +286,7 @@ async def test_e2b_session_sandbox_backend_provisions_with_manifest_template(
             return SimpleNamespace(
                 sandbox_id="sbx_123",
                 backend_name="e2b",
-                bundle_root="/bundle",
+                bundle_root="/workspace",
                 workspace_root="/workspace",
             )
 

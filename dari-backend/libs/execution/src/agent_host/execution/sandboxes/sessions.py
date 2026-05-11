@@ -393,7 +393,7 @@ class SessionSandboxManager:
                 )
             # Local sandboxes never start from a provider-prepared image, so they
             # still need the pinned source bundle materialized even when publish
-            # stored manifest prepared-runtime metadata. This legacy path targets
+            # stored manifest prepared-runtime metadata. This path targets
             # sandbox.bundle_root and should not be treated as the canonical
             # main custom-tool source root for prepared runtimes.
             if prepared_runtime is None or isinstance(
@@ -406,8 +406,7 @@ class SessionSandboxManager:
                 )
             # Managed bundle-backed resources always get an Agent Host-owned
             # pinned source copy under the workspace-managed source-bundle root
-            # so tool and skill access does not depend on image-specific
-            # /bundle layout.
+            # so tool and skill access does not depend on image-specific layout.
             if _needs_managed_source_bundle(version):
                 await self._materialize_source_bundle(
                     sandbox=sandbox,

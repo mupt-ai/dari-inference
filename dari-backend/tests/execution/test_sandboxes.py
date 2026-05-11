@@ -236,4 +236,4 @@ async def test_e2b_runtime_sandbox_provider_creates_with_template(monkeypatch) -
             "allow_internet_access": False,
         }
     ]
-    assert make_dir_calls == [sandbox.bundle_root, sandbox.workspace_root]
+    assert make_dir_calls == [sandbox.workspace_root]
