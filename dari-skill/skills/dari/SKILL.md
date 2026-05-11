@@ -407,14 +407,14 @@ payload = json.load(sys.stdin)
 print(payload["message"]["id"], payload["message"]["status"])' < "$send_json"
 ```
 
-When a running Dari agent builds and deploys a child bundle from inside its sandbox, always put generated work under `/workspace`. If an override points somewhere unwritable, fall back to `/workspace/.nba-gm-work`:
+When a running Dari agent builds and deploys a child bundle from inside its sandbox, always put generated work under `/workspace`. If an override points somewhere unwritable, fall back to `/workspace/.dari-work`:
 
 ```bash
 set -euo pipefail
 
-WORK_ROOT="${NBA_GM_WORK_ROOT:-/workspace/.nba-gm-work}"
+WORK_ROOT="${DARI_WORK_ROOT:-/workspace/.dari-work}"
 if ! mkdir -p "$WORK_ROOT" 2>/dev/null || ! touch "$WORK_ROOT/.write-test" 2>/dev/null; then
-  WORK_ROOT="/workspace/.nba-gm-work"
+  WORK_ROOT="/workspace/.dari-work"
   mkdir -p "$WORK_ROOT"
   touch "$WORK_ROOT/.write-test"
 fi
