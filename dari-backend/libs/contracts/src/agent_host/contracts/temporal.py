@@ -295,9 +295,10 @@ class PiProviderCallRequest:
     """Unified provider-call request used by Pi steppable RPC."""
 
     kind: Literal["provider", "compaction"]
-    model_json: dict
-    context_json: dict
-    options_json: dict
+    model_json: dict | None = None
+    context_json: dict | None = None
+    options_json: dict | None = None
+    request_ref: PiWorkflowSnapshotRef | None = None
 
 
 @dataclass(frozen=True, slots=True)

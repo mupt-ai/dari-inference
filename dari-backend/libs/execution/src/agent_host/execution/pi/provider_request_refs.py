@@ -13,7 +13,7 @@ from agent_host.contracts.payload_helpers import (
 
 from .snapshot_store import ObjectStorePiWorkflowSnapshotStore
 
-_PROVIDER_REQUEST_REF_KEY = "_dariProviderRequestRef"
+_PROVIDER_REQUEST_STORED_BY_REF_KEY = "storedByRef"
 _MAX_INLINE_PROVIDER_REQUEST_BYTES = 256 * 1024
 
 
@@ -48,14 +48,13 @@ async def resolve_provider_call_request(
     request: PiProviderCallRequest,
 ) -> PiProviderCallRequest:
     """Resolve a by-ref provider request before invoking pi-ai."""
-    ref_payload = _provider_request_ref_from_request(request)
-    if ref_payload is None:
+    if request.request_ref is None:
         return request
     if snapshot_store is None:
         raise RuntimeError(
             "Provider request ref cannot be resolved without a snapshot store."
         )
-    bundle = await snapshot_store.read_json(_ref_from_payload(ref_payload))
+    bundle = await snapshot_store.read_json(request.request_ref)
     full_request = bundle.get("providerRequest")
     if not isinstance(full_request, dict):
         raise RuntimeError("Provider request ref payload is missing providerRequest.")
@@ -74,41 +73,11 @@ async def resolve_provider_call_request(
 def _provider_request_ref_payload(
     ref: PiWorkflowSnapshotRef, original_bytes: int
 ) -> dict[str, object]:
-    ref_payload = {
+    return {
+        _PROVIDER_REQUEST_STORED_BY_REF_KEY: True,
         "bucket": ref.bucket,
         "objectKey": ref.object_key,
         "schemaVersion": ref.schema_version,
         "originalBytes": original_bytes,
     }
-    return {
-        "model": {_PROVIDER_REQUEST_REF_KEY: ref_payload},
-        "context": {_PROVIDER_REQUEST_REF_KEY: ref_payload},
-        "options": {_PROVIDER_REQUEST_REF_KEY: ref_payload},
-    }
 
-
-def _provider_request_ref_from_request(
-    request: PiProviderCallRequest,
-) -> dict[str, object] | None:
-    for payload in (request.model_json, request.context_json, request.options_json):
-        ref_payload = payload.get(_PROVIDER_REQUEST_REF_KEY)
-        if isinstance(ref_payload, dict):
-            return ref_payload
-    return None
-
-
-def _ref_from_payload(ref_payload: dict[str, object]) -> PiWorkflowSnapshotRef:
-    object_key = ref_payload.get("objectKey")
-    if not isinstance(object_key, str) or not object_key:
-        raise RuntimeError("Provider request ref is missing objectKey.")
-    bucket = ref_payload.get("bucket")
-    if bucket is not None and not isinstance(bucket, str):
-        raise RuntimeError("Provider request ref bucket must be a string.")
-    schema_version = ref_payload.get("schemaVersion", 1)
-    if not isinstance(schema_version, int):
-        raise RuntimeError("Provider request ref schemaVersion must be an integer.")
-    return PiWorkflowSnapshotRef(
-        object_key=object_key,
-        bucket=bucket,
-        schema_version=schema_version,
-    )

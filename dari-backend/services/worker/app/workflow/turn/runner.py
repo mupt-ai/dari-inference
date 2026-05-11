@@ -18,6 +18,7 @@ from agent_host.contracts import (
     ExternalToolResultSignal,
     PiProviderCallRequest,
     PiProviderCallResult,
+    PiWorkflowSnapshotRef,
     PiSteppableAdvanceRequest,
     PiSteppableState,
     SessionTurnEvent,
@@ -223,12 +224,7 @@ class PiTurnRunner:
         return await self._activities.run_provider_call(
             session_id=session_id,
             message_id=message_id,
-            request=PiProviderCallRequest(
-                kind="provider",
-                model_json=require_dict(request, "model"),
-                context_json=require_dict(request, "context"),
-                options_json=require_dict(request, "options"),
-            ),
+            request=_provider_call_request_from_action_request(request),
             retry_policy=retry_policy,
             schedule_to_close_timeout=schedule_to_close_timeout,
         )
@@ -243,3 +239,29 @@ class PiTurnRunner:
                 "session_sandbox_suspend_failed",
                 extra={"session_id": session_id},
             )
+
+
+def _provider_call_request_from_action_request(
+    request: dict[str, object],
+) -> PiProviderCallRequest:
+    if request.get("storedByRef") is True:
+        bucket = request.get("bucket")
+        if bucket is not None and not isinstance(bucket, str):
+            raise RuntimeError("Provider request ref bucket must be a string.")
+        schema_version = request.get("schemaVersion", 1)
+        if not isinstance(schema_version, int):
+            raise RuntimeError("Provider request ref schemaVersion must be an integer.")
+        return PiProviderCallRequest(
+            kind="provider",
+            request_ref=PiWorkflowSnapshotRef(
+                object_key=require_string(request, "objectKey"),
+                bucket=bucket,
+                schema_version=schema_version,
+            ),
+        )
+    return PiProviderCallRequest(
+        kind="provider",
+        model_json=require_dict(request, "model"),
+        context_json=require_dict(request, "context"),
+        options_json=require_dict(request, "options"),
+    )

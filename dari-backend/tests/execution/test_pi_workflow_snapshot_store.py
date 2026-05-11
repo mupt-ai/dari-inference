@@ -143,14 +143,20 @@ async def test_provider_request_refs_round_trip_large_next_action() -> None:
         snapshot_store=store,
         request=PiProviderCallRequest(
             kind="provider",
-            model_json=stored_by_ref_request["model"],
-            context_json=stored_by_ref_request["context"],
-            options_json=stored_by_ref_request["options"],
+            request_ref=PiWorkflowSnapshotRef(
+                bucket=stored_by_ref_request["bucket"],
+                object_key=stored_by_ref_request["objectKey"],
+                schema_version=stored_by_ref_request["schemaVersion"],
+            ),
         ),
     )
 
     assert stored_by_ref != next_action
     assert stored_by_ref["callId"] == "call_123"
+    assert stored_by_ref_request["storedByRef"] is True
+    assert stored_by_ref_request["objectKey"].startswith(
+        "session-runtimes/pi/sess_123/snapshots/"
+    )
     assert resolved.model_json == request["model"]
     assert resolved.context_json == request["context"]
     assert resolved.options_json == request["options"]
