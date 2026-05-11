@@ -146,16 +146,6 @@ class PiTurnRunner:
                     schedule_to_close_timeout=llm_provider_schedule_timeout,
                     retry_policy=llm_provider_retry_policy,
                 )
-                if provider_result.cost_json is not None:
-                    await self._activities.record_provider_cost(
-                        session_id=session_id,
-                        message_id=message_id,
-                        cost=provider_result.cost_json,
-                    )
-                if provider_result.message_json is None:
-                    raise RuntimeError(
-                        "PI provider call returned no assistant message."
-                    )
                 next_input = {
                     "type": "llm_result",
                     "callId": require_string(action, "callId"),
@@ -221,13 +211,22 @@ class PiTurnRunner:
         request = action.get("request")
         if not isinstance(request, dict):
             raise RuntimeError("PI call_llm action is missing request.")
-        return await self._activities.run_provider_call(
+        provider_result = await self._activities.run_provider_call(
             session_id=session_id,
             message_id=message_id,
             request=_provider_call_request_from_action_request(request),
             retry_policy=retry_policy,
             schedule_to_close_timeout=schedule_to_close_timeout,
         )
+        if provider_result.cost_json is not None:
+            await self._activities.record_provider_cost(
+                session_id=session_id,
+                message_id=message_id,
+                cost=provider_result.cost_json,
+            )
+        if provider_result.message_json is None:
+            raise RuntimeError("PI provider call returned no assistant message.")
+        return provider_result
 
     async def _suspend_session_sandbox_if_present(self, session_id: str) -> None:
         try:

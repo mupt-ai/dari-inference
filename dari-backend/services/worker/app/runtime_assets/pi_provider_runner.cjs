@@ -81,14 +81,49 @@ function buildOptions(optionsJson, settings, model) {
     apiKey,
     timeoutMs: (settings.timeout_seconds || 1800) * 1000,
     maxRetries: 0,
-    onPayload: async (payload) => withOpenRouterUsageInclude(payload, model),
+    onPayload: async (payload) => prepareProviderPayload(payload, model),
   };
+}
+
+function prepareProviderPayload(payload, model) {
+  return withOpenRouterUsageInclude(removeUnstoredOpenAIResponseItems(payload, model), model);
 }
 
 function withOpenRouterUsageInclude(payload, model) {
   if (model.provider !== DEFAULT_PROVIDER && !String(model.baseUrl || '').includes('openrouter.ai')) return payload;
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
   return { ...payload, usage: { ...((payload.usage && typeof payload.usage === 'object') ? payload.usage : {}), include: true } };
+}
+
+function removeUnstoredOpenAIResponseItems(payload, model) {
+  if (model.api !== 'openai-responses' && model.api !== 'azure-openai-responses') return payload;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !Array.isArray(payload.input)) return payload;
+
+  let changed = false;
+  const input = [];
+  for (const item of payload.input) {
+    if (isUnstoredOpenAIReasoningItem(item)) {
+      changed = true;
+      continue;
+    }
+    input.push(item);
+  }
+  return changed ? { ...payload, input } : payload;
+}
+
+function isUnstoredOpenAIReasoningItem(item) {
+  // pi-ai calls the Responses API with store=false. Reasoning item ids (rs_*)
+  // are therefore not persisted server-side, and replaying them in a later turn
+  // can fail with: "Item with id 'rs_...' not found". Drop those opaque
+  // reasoning items; the visible assistant/tool transcript remains in input.
+  return !!(
+    item &&
+    typeof item === 'object' &&
+    !Array.isArray(item) &&
+    item.type === 'reasoning' &&
+    typeof item.id === 'string' &&
+    item.id.startsWith('rs_')
+  );
 }
 
 async function hydrateImageInputs(context, settings) {
