@@ -781,7 +781,7 @@ async def test_pi_tool_sandbox_executor_rejects_workspace_escape_paths() -> None
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_rejects_source_bundle_mutation() -> None:
+async def test_pi_tool_sandbox_executor_allows_source_bundle_write_and_edit() -> None:
     provider = LocalRuntimeSandboxProvider()
     sandbox = await provider.create_sandbox(
         session_id="sess_123",
@@ -797,61 +797,56 @@ async def test_pi_tool_sandbox_executor_rejects_source_bundle_mutation() -> None
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
 
+    relative_path = ".dari/agent-resources/source-bundle/skills/review/SKILL.md"
+    absolute_path = f"/workspace/{relative_path}"
     try:
-        result = await executor.execute_tool_call(
+        write_result = await executor.execute_tool_call(
             prepared=prepared,
             request=PiToolExecutionRequest(
                 tool_call_id="tool_source_bundle_write",
                 tool_name="write",
-                raw_arguments={
-                    "filePath": ".dari/agent-resources/source-bundle/skills/review/SKILL.md",
-                    "content": "mutate",
-                },
-                args={
-                    "filePath": ".dari/agent-resources/source-bundle/skills/review/SKILL.md",
-                    "content": "mutate",
-                },
+                raw_arguments={"filePath": relative_path, "content": "mutate"},
+                args={"filePath": relative_path, "content": "mutate"},
             ),
         )
-        absolute_result = await executor.execute_tool_call(
+        edit_result = await executor.execute_tool_call(
             prepared=prepared,
             request=PiToolExecutionRequest(
-                tool_call_id="tool_source_bundle_absolute_write",
-                tool_name="write",
+                tool_call_id="tool_source_bundle_absolute_edit",
+                tool_name="edit",
                 raw_arguments={
-                    "filePath": "/workspace/.dari/agent-resources/source-bundle/skills/review/SKILL.md",
-                    "content": "mutate",
+                    "filePath": absolute_path,
+                    "oldText": "mutate",
+                    "newText": "mutated",
                 },
                 args={
-                    "filePath": "/workspace/.dari/agent-resources/source-bundle/skills/review/SKILL.md",
-                    "content": "mutate",
+                    "filePath": absolute_path,
+                    "oldText": "mutate",
+                    "newText": "mutated",
                 },
             ),
         )
+        final_content = (
+            await sandbox.read_file(f"{sandbox.workspace_root}/{relative_path}")
+        ).decode("utf-8")
     finally:
         await sandbox.close()
 
-    expected_error = {
-        "content": [
-            {
-                "type": "text",
-                "text": (
-                    "Managed PI write/edit tools must not modify "
-                    ".dari/agent-resources/source-bundle."
-                ),
-            }
-        ],
+    assert write_result.is_error is False
+    assert write_result.result == {
+        "content": [{"type": "text", "text": f"Wrote {relative_path}"}],
+        "details": {"filePath": relative_path, "bytesWritten": 6},
+    }
+    assert edit_result.is_error is False
+    assert edit_result.result == {
+        "content": [{"type": "text", "text": f"Edited {absolute_path}"}],
         "details": {
-            "error": (
-                "Managed PI write/edit tools must not modify "
-                ".dari/agent-resources/source-bundle."
-            ),
+            "filePath": absolute_path,
+            "replaceAll": False,
+            "editCount": 1,
         },
     }
-    assert result.is_error is True
-    assert result.result == expected_error
-    assert absolute_result.is_error is True
-    assert absolute_result.result == expected_error
+    assert final_content == "mutated"
 
 
 @pytest.mark.asyncio

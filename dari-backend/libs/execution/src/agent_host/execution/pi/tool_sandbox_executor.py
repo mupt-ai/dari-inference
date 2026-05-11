@@ -24,10 +24,7 @@ from agent_host.contracts.payload_helpers import (
 )
 from agent_host.observability import capture as capture_event
 
-from ..source_bundle_paths import (
-    MANAGED_SOURCE_BUNDLE_ROOT,
-    build_managed_source_bundle_root,
-)
+from ..source_bundle_paths import build_managed_source_bundle_root
 from .custom_tool_runners import (
     PYTHON_CUSTOM_TOOL_RUNNER,
     TYPESCRIPT_CUSTOM_TOOL_RUNNER,
@@ -288,7 +285,6 @@ class PiToolSandboxExecutor:
     async def _run_write_tool(self, *, sandbox, args: dict[str, object]) -> dict:
         file_path = _require_path_arg(args)
         content = require_string(args, "content", label="managed PI tool argument")
-        _reject_source_bundle_mutation(sandbox.workspace_root, file_path)
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, file_path)
         await sandbox.write_file(resolved_path, content)
         return {
@@ -302,7 +298,6 @@ class PiToolSandboxExecutor:
     async def _run_edit_tool(self, *, sandbox, args: dict[str, object]) -> dict:
         file_path = _require_path_arg(args)
         edits = _coerce_edit_replacements(args)
-        _reject_source_bundle_mutation(sandbox.workspace_root, file_path)
         resolved_path = _resolve_workspace_path(sandbox.workspace_root, file_path)
         original = (await sandbox.read_file(resolved_path)).decode("utf-8")
         updated = _apply_exact_text_edits(original, edits, file_path=file_path)
@@ -896,17 +891,6 @@ def _relative_to_workspace_absolute_roots(
         except ValueError:
             continue
     raise RuntimeError("Managed PI tool paths must stay within the workspace.")
-
-
-def _reject_source_bundle_mutation(workspace_root: str, candidate: str) -> None:
-    relative = _workspace_relative_path(workspace_root, candidate)
-    if (
-        relative == MANAGED_SOURCE_BUNDLE_ROOT
-        or MANAGED_SOURCE_BUNDLE_ROOT in relative.parents
-    ):
-        raise RuntimeError(
-            "Managed PI write/edit tools must not modify .dari/agent-resources/source-bundle."
-        )
 
 
 def _resolve_tool_context(
