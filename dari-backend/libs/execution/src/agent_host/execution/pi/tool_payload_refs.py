@@ -34,33 +34,18 @@ async def store_tool_input_by_ref_in_next_action(
     if isinstance(tool_name, str) and tool_name in external_tool_names:
         return next_action
     tool_call_id = _tool_call_id_from_action(next_action)
-    stored_input = await store_tool_input_by_ref_for_temporal(
+    stored_input = await _store_tool_payload_by_ref_for_temporal(
         snapshot_store=snapshot_store,
         session_id=session_id,
         tool_call_id=tool_call_id,
-        tool_input=next_action.get("input"),
+        payload=next_action.get("input"),
+        payload_kind="input",
     )
     if stored_input is next_action.get("input"):
         return next_action
     stored_by_ref = dict(next_action)
     stored_by_ref["input"] = stored_input
     return stored_by_ref
-
-
-async def store_tool_input_by_ref_for_temporal(
-    *,
-    snapshot_store: ObjectStorePiWorkflowSnapshotStore,
-    session_id: str,
-    tool_call_id: str,
-    tool_input: object,
-) -> object:
-    return await _store_tool_payload_by_ref_for_temporal(
-        snapshot_store=snapshot_store,
-        session_id=session_id,
-        tool_call_id=tool_call_id,
-        payload=tool_input,
-        payload_kind="input",
-    )
 
 
 async def store_tool_result_by_ref_for_temporal(
