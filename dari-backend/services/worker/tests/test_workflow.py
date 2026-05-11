@@ -725,7 +725,10 @@ async def test_session_workflow_uses_manifest_retry_policy_for_provider_calls() 
             )
             return PiProviderCallResult(
                 kind="assistant_message",
-                message_json={"role": "assistant", "content": []},
+                message_json={
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "done"}],
+                },
             )
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             return message

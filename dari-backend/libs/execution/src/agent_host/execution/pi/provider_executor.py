@@ -122,14 +122,55 @@ class PiAiProviderExecutor:
             ) from exc
         if not isinstance(decoded, dict):
             raise RuntimeError("pi-ai provider runner response must be an object.")
+        message_json = optional_dict(
+            decoded.get("message_json"), label="provider runner message_json"
+        )
+        provider_failure = provider_failure_from_assistant_message(message_json)
+        if provider_failure is not None:
+            raise RuntimeError(
+                f"pi-ai provider runner returned unusable assistant message: {provider_failure}"
+            )
         return PiProviderCallResult(
             kind=require_string(decoded, "kind", label="provider runner field"),
-            message_json=optional_dict(
-                decoded.get("message_json"), label="provider runner message_json"
-            ),
+            message_json=message_json,
             result_json=decoded.get("result_json"),
             cost_json=parse_provider_cost(decoded.get("cost_json")),
         )
+
+
+def provider_failure_from_assistant_message(message: dict | None) -> str | None:
+    """Return failure text for assistant messages that should fail the activity.
+
+    pi-ai provider streams encode API/stream failures as assistant messages with
+    stopReason=error. Empty assistant messages are also unusable for Pi turns.
+    Treat both as activity failures so Temporal's provider retry policy handles
+    retries at the activity boundary.
+    """
+    if message is None:
+        return "provider call returned no assistant message"
+    if message.get("stopReason") == "error":
+        error_message = message.get("errorMessage")
+        if isinstance(error_message, str) and error_message.strip():
+            return error_message
+        return "assistant message had stopReason=error"
+    if _is_empty_assistant_message(message):
+        return "assistant message had empty content"
+    return None
+
+
+def _is_empty_assistant_message(message: dict) -> bool:
+    content = message.get("content")
+    if not isinstance(content, list):
+        return True
+    for item in content:
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") == "toolCall":
+            return False
+        text = item.get("text")
+        if item.get("type") == "text" and isinstance(text, str) and text.strip():
+            return False
+    return True
 
 
 def parse_provider_cost(value: object) -> PiProviderCost | None:
