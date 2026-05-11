@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 
 from agent_host.contracts import (
     PiSteppableAdvanceRequest,
@@ -11,7 +12,12 @@ from agent_host.contracts import (
     SessionTurnEvent,
 )
 
-from agent_host.contracts.payload_helpers import require_dict
+from agent_host.contracts.payload_helpers import (
+    minified_json_dumps,
+    require_dict,
+    truncate_utf8,
+    utf8_size,
+)
 
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..sandboxes.sessions import SessionSandboxManager
@@ -22,6 +28,11 @@ from .tool_payload_refs import (
     resolve_tool_result_refs,
     store_tool_input_by_ref_in_next_action,
 )
+
+_MAX_EVENT_FIELD_BYTES = 16 * 1024
+_MAX_EVENT_PREVIEW_BYTES = 64 * 1024
+_MAX_EVENT_PAYLOAD_BYTES = 128 * 1024
+_MAX_EVENT_LIST_ITEMS = 100
 
 
 class PiSteppableRpcExecutor:
@@ -126,5 +137,64 @@ def _normalize_events(payload: object) -> list[SessionTurnEvent]:
             event_type = item["type"]
             data = dict(item)
             data.pop("type", None)
-            events.append(SessionTurnEvent(event_type=f"pi.{event_type}", data=data))
+            events.append(
+                SessionTurnEvent(
+                    event_type=f"pi.{event_type}",
+                    data=_bounded_event_data(data),
+                )
+            )
     return events
+
+
+def _bounded_event_data(data: dict[str, Any]) -> dict[str, Any]:
+    """Keep PI-emitted events small enough to cross Temporal safely."""
+    serialized = minified_json_dumps(data)
+    original_bytes = utf8_size(serialized)
+    if original_bytes <= _MAX_EVENT_PAYLOAD_BYTES:
+        return data
+
+    truncated = _truncate_event_value(data)
+    if isinstance(truncated, dict):
+        truncated_with_metadata = {
+            **truncated,
+            "_dariTruncated": True,
+            "originalBytes": original_bytes,
+        }
+        if (
+            utf8_size(minified_json_dumps(truncated_with_metadata))
+            <= _MAX_EVENT_PAYLOAD_BYTES
+        ):
+            return truncated_with_metadata
+
+    preview, omitted = truncate_utf8(serialized, _MAX_EVENT_PREVIEW_BYTES)
+    return {
+        "_dariTruncated": True,
+        "originalBytes": original_bytes,
+        "preview": preview,
+        "omittedBytes": omitted,
+    }
+
+
+def _truncate_event_value(value: Any) -> Any:
+    if isinstance(value, str):
+        prefix, omitted = truncate_utf8(value, _MAX_EVENT_FIELD_BYTES)
+        if omitted == 0:
+            return value
+        return (
+            prefix
+            + "\n\n[Event field truncated by Dari: "
+            + f"{omitted} bytes omitted to keep Temporal payloads small.]"
+        )
+    if isinstance(value, list):
+        truncated_items = [
+            _truncate_event_value(item) for item in value[:_MAX_EVENT_LIST_ITEMS]
+        ]
+        omitted_items = len(value) - len(truncated_items)
+        if omitted_items > 0:
+            truncated_items.append(
+                {"_dariTruncated": True, "omittedItems": omitted_items}
+            )
+        return truncated_items
+    if isinstance(value, dict):
+        return {key: _truncate_event_value(item) for key, item in value.items()}
+    return value
