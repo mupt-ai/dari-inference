@@ -9,9 +9,9 @@ const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
 const DEFAULT_PROVIDER = 'openrouter';
 const DEFAULT_API = 'openai-completions';
 const PROVIDER_KEY_ENV = {
-  openrouter: 'DARI_MANAGED_OPENROUTER_API_KEY',
-  openai: 'DARI_MANAGED_OPENAI_API_KEY',
-  anthropic: 'DARI_MANAGED_ANTHROPIC_API_KEY',
+  openrouter: 'OPENROUTER_API_KEY',
+  openai: 'OPENAI_API_KEY',
+  anthropic: 'ANTHROPIC_API_KEY',
 };
 
 async function main() {

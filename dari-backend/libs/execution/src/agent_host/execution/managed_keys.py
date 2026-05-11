@@ -54,16 +54,10 @@ class ManagedKeyConfig:
     def from_env(cls) -> ManagedKeyConfig:
         """Read managed keys from the canonical env vars."""
         return cls(
-            openrouter_api_key=_strip_or_none(
-                os.environ.get("DARI_MANAGED_OPENROUTER_API_KEY")
-            ),
-            openai_api_key=_strip_or_none(
-                os.environ.get("DARI_MANAGED_OPENAI_API_KEY")
-            ),
-            anthropic_api_key=_strip_or_none(
-                os.environ.get("DARI_MANAGED_ANTHROPIC_API_KEY")
-            ),
-            e2b_api_key=_strip_or_none(os.environ.get("DARI_MANAGED_E2B_API_KEY")),
+            openrouter_api_key=_strip_or_none(os.environ.get("OPENROUTER_API_KEY")),
+            openai_api_key=_strip_or_none(os.environ.get("OPENAI_API_KEY")),
+            anthropic_api_key=_strip_or_none(os.environ.get("ANTHROPIC_API_KEY")),
+            e2b_api_key=_strip_or_none(os.environ.get("E2B_API_KEY")),
         )
 
     def managed_key_for(self, name: str) -> str | None:

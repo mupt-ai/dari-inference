@@ -558,13 +558,8 @@ def _uses_managed_native_llm(llm_config: dict) -> bool:
     model = llm_config.get("model")
     if not isinstance(model, str):
         return False
-    api_key_secret = llm_config.get("api_key_secret")
     normalized = model.strip().lower()
-    if normalized.startswith("openai/"):
-        return api_key_secret in {None, "OPENAI_API_KEY"}
-    if normalized.startswith("anthropic/"):
-        return api_key_secret in {None, "ANTHROPIC_API_KEY"}
-    return False
+    return normalized.startswith(("openai/", "anthropic/"))
 
 
 def _build_attachment_workspace_path(file_record: File) -> PurePosixPath:

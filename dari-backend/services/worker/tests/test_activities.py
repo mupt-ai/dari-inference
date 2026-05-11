@@ -481,6 +481,39 @@ async def test_prepare_session_execution_includes_llm_config_json(
 
 
 @pytest.mark.asyncio
+async def test_prepare_session_execution_keeps_native_provider_for_byok_openai(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    async with session_factory() as session:
+        version = await session.get(Version, seeded["version_id"])
+        assert version is not None
+        version.manifest_json = {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "llm": {
+                "model": "openai/gpt-4.1-mini",
+                "api_key_secret": "MY_OPENAI_KEY",
+            },
+            "built_in_tools": [],
+            "custom_tools": [],
+            "sandbox": {
+                "provider": "e2b",
+                "provider_api_key_secret": "E2B_API_KEY",
+                "dockerfile": "Dockerfile",
+            },
+        }
+        await session.commit()
+
+    activities = _build_activities(session_factory)
+
+    prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
+
+    assert prepared.llm_config_json == {"model": "openai/gpt-4.1-mini"}
+
+
+@pytest.mark.asyncio
 async def test_prepare_session_execution_builds_managed_skills_payload(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
