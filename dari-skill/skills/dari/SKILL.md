@@ -12,14 +12,14 @@ Use this as a quick guide. Run safe, non-secret commands for the user. For crede
 ## Install and authenticate
 
 ```bash
-brew install mupt-ai/tap/dari
+curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash
 dari --version
 dari update --check
 dari auth login
 dari auth status
 ```
 
-No Homebrew: download a release from https://github.com/mupt-ai/dari-cli/releases.
+Homebrew is also supported: `brew install mupt-ai/tap/dari`. Without either installer, download a release from https://github.com/mupt-ai/dari-cli/releases.
 
 For scripts or CI, create an org API key from a logged-in shell and store it as `DARI_API_KEY`:
 
@@ -504,7 +504,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: brew install mupt-ai/tap/dari
+      - run: curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash
       - run: dari deploy .
         env:
           DARI_API_KEY: ${{ secrets.DARI_API_KEY }}
