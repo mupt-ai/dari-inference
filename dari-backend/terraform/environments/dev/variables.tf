@@ -126,6 +126,12 @@ variable "temporal_api_key" {
   sensitive   = true
 }
 
+variable "manage_runtime_secret_versions" {
+  description = "Whether Terraform should create Secret Manager versions containing runtime secret values. Disable in PR plans that intentionally omit runtime provider keys."
+  type        = bool
+  default     = true
+}
+
 variable "e2b_api_key" {
   description = "E2B API key for dev sandbox-backed execution and managed E2B fallback."
   type        = string
