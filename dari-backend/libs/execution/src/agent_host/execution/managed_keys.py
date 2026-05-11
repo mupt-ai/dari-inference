@@ -1,9 +1,9 @@
 """Dari-managed API-key fallbacks for well-known credential slots.
 
-When a user deploys an agent without uploading their own `OPENROUTER_API_KEY`
-or `E2B_API_KEY` credential, the runtime falls back to platform-managed keys
-so the first-run experience stays `dari deploy` → working hosted agent with
-no external signup. Cost for every managed call is tracked separately and
+When a user deploys an agent without uploading their own provider credentials,
+the runtime falls back to platform-managed OpenAI, Anthropic, OpenRouter, and
+E2B keys so the first-run experience stays `dari deploy` → working hosted agent
+with no external signup. Cost for every managed call is tracked separately and
 attributed back to the user via the `cost_events` table.
 """
 

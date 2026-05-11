@@ -21,6 +21,7 @@ from agent_host.contracts import (
     SessionTurnEvent,
     SessionTurnResult,
 )
+from agent_host.contracts.managed_llm import is_managed_native_llm_model
 from agent_host.db import (
     File,
     Message,
@@ -595,10 +596,7 @@ def _extract_llm_config_json(manifest_json: object) -> dict | None:
 
 def _uses_managed_native_llm(llm_config: dict) -> bool:
     model = llm_config.get("model")
-    if not isinstance(model, str):
-        return False
-    normalized = model.strip().lower()
-    return normalized.startswith(("openai/", "anthropic/"))
+    return isinstance(model, str) and is_managed_native_llm_model(model)
 
 
 def _build_attachment_workspace_path(file_record: File) -> PurePosixPath:

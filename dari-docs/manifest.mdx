@@ -16,9 +16,10 @@ llm:
 ```
 
 When you use an OpenAI or Anthropic model through Dari-managed credentials, do
-not set `llm.base_url` or `llm.api_key_secret`. For example,
-`model: openai/gpt-4.1-mini` uses Dari-managed OpenAI, and
-`model: anthropic/claude-sonnet-4-5-20250929` uses Dari-managed Anthropic. Set
+not set `llm.base_url` or `llm.api_key_secret`. Models starting with `openai/`,
+such as `model: openai/gpt-4.1-mini`, use Dari-managed OpenAI. Models starting
+with `anthropic/`, such as `model: anthropic/claude-sonnet-4.6`, use
+Dari-managed Anthropic. Everything else uses Dari-managed OpenRouter. Set
 `llm.api_key_secret` only when you want to bring your own provider key, and set
 `llm.base_url` only for a custom OpenAI-compatible endpoint.
 
@@ -48,7 +49,7 @@ Unknown top-level keys are rejected.
 
 | Field | Required | Value |
 | --- | --- | --- |
-| `model` | yes | Model identifier. Use `openai/...` for managed OpenAI models, `anthropic/...` for managed Anthropic models, or another provider-prefixed model for OpenRouter. |
+| `model` | yes | Model identifier. Models starting with `openai/` use managed OpenAI. Models starting with `anthropic/` use managed Anthropic. Everything else uses managed OpenRouter. |
 | `base_url` | no | Custom provider base URL. Omit this for Dari-managed OpenAI, Anthropic, and OpenRouter. |
 | `api_key_secret` | Required when `base_url` is set | Stored org credential name. Omit this to use Dari-managed provider credentials. |
 | `retry_policy` | no | Retry policy object. |
