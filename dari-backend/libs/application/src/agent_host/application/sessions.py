@@ -713,7 +713,24 @@ def _build_session_timeline(events: list[SessionEvent]) -> SessionTimelineBody:
 def _timeline_assistant_content(content: Any) -> list[Any]:
     if not isinstance(content, list):
         return []
-    return [block for block in content if not _is_tool_result_content_block(block)]
+    return [
+        block
+        for block in content
+        if not _is_tool_result_content_block(block)
+        and not _is_empty_assistant_content_block(block)
+    ]
+
+
+def _is_empty_assistant_content_block(block: Any) -> bool:
+    if not isinstance(block, dict):
+        return False
+    if block.get("type") == "thinking":
+        thinking = block.get("thinking")
+        return not isinstance(thinking, str) or thinking.strip() == ""
+    if block.get("type") == "text":
+        text = block.get("text")
+        return not isinstance(text, str) or text.strip() == ""
+    return False
 
 
 def _is_tool_result_content_block(block: Any) -> bool:
