@@ -225,13 +225,18 @@ class OrganizationService:
         *,
         organization_id: str,
         user_id: str,
-    ) -> None:
+    ) -> OrganizationMembership:
         """Require that a user belongs to an active organization."""
-        await self._require_membership(
-            session,
-            organization_id=organization_id,
-            user_id=user_id,
+        await self._require_organization(session, organization_id)
+        membership = await session.get(
+            OrganizationMembership,
+            {"organization_id": organization_id, "user_id": user_id},
         )
+        if membership is None:
+            raise OrganizationAccessError(
+                f"User {user_id!r} cannot access organization {organization_id!r}."
+            )
+        return membership
 
     async def delete_organization(
         self,
@@ -302,7 +307,7 @@ class OrganizationService:
         user_id: str,
     ) -> list[OrganizationMemberSummary]:
         """Return all members of one accessible organization."""
-        await self._require_membership(
+        await self.require_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
@@ -437,7 +442,7 @@ class OrganizationService:
         user_id: str,
     ) -> IssuedOrganizationApiKey:
         """Rotate the caller's per-org managed CLI key and return the new secret."""
-        await self._require_membership(
+        await self.require_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
@@ -839,23 +844,6 @@ class OrganizationService:
             )
         return organization
 
-    async def _require_membership(
-        self,
-        session: AsyncSession,
-        *,
-        organization_id: str,
-        user_id: str,
-    ) -> OrganizationMembership:
-        await self._require_organization(session, organization_id)
-        membership = await session.get(
-            OrganizationMembership,
-            {"organization_id": organization_id, "user_id": user_id},
-        )
-        if membership is None:
-            raise OrganizationAccessError(
-                f"User {user_id!r} cannot access organization {organization_id!r}."
-            )
-        return membership
 
     @staticmethod
     def _build_organization_summary(
