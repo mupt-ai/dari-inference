@@ -13,8 +13,6 @@ from agent_host.execution.pi.snapshot_store import (
     ObjectStorePiWorkflowSnapshotStore,
     PiWorkflowSnapshotBundle,
     build_snapshot_object_key,
-    build_tool_input_object_key,
-    build_tool_result_object_key,
 )
 from agent_host.execution.storage.object_store import InMemoryObjectStore
 
@@ -74,7 +72,7 @@ async def test_tool_input_refs_round_trip_large_managed_tool_input() -> None:
     next_action = {
         "type": "call_tool",
         "callId": "call_123",
-        "toolCallId": "tool_123",
+        "toolCallId": "tool/123",
         "tool": "bash",
         "input": {"command": "printf '%s' " + "x" * 40_000},
     }
@@ -178,20 +176,6 @@ def test_build_snapshot_object_key_matches_typescript_shape() -> None:
     assert (
         build_snapshot_object_key("sess_123", "snap_123")
         == "session-runtimes/pi/sess_123/snapshots/snap_123.json"
-    )
-
-
-def test_build_tool_input_object_key_uses_tool_input_prefix() -> None:
-    assert (
-        build_tool_input_object_key("sess_123", "tool/call", "input_123")
-        == "session-runtimes/pi/sess_123/tool-inputs/tool_call/input_123.json"
-    )
-
-
-def test_build_tool_result_object_key_uses_tool_result_prefix() -> None:
-    assert (
-        build_tool_result_object_key("sess_123", "tool/call", "result_123")
-        == "session-runtimes/pi/sess_123/tool-results/tool_call/result_123.json"
     )
 
 

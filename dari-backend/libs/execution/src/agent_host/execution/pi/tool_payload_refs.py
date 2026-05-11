@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
+from uuid import uuid4
 
 from agent_host.contracts import PiWorkflowSnapshotRef
 from agent_host.contracts.payload_helpers import (
@@ -11,11 +13,7 @@ from agent_host.contracts.payload_helpers import (
     utf8_size,
 )
 
-from .snapshot_store import (
-    ObjectStorePiWorkflowSnapshotStore,
-    build_tool_input_object_key,
-    build_tool_result_object_key,
-)
+from .snapshot_store import ObjectStorePiWorkflowSnapshotStore
 
 _TOOL_INPUT_REF_KEY = "_dariToolInputRef"
 _TOOL_RESULT_REF_KEY = "_dariToolResultRef"
@@ -288,14 +286,20 @@ def _tool_payload_object_key(
     tool_call_id: str,
     payload_kind: PayloadKind,
 ) -> str:
-    if payload_kind == "input":
-        return build_tool_input_object_key(
-            session_id=session_id,
-            tool_call_id=tool_call_id,
-        )
-    return build_tool_result_object_key(
-        session_id=session_id,
-        tool_call_id=tool_call_id,
+    normalized_session_id = session_id.strip()
+    if not normalized_session_id:
+        raise ValueError("session_id must be non-empty.")
+    if normalized_session_id.startswith("/") or any(
+        part in {"", ".", ".."} for part in normalized_session_id.split("/")
+    ):
+        raise ValueError(f"Invalid session_id {session_id!r}.")
+    safe_tool_call_id = re.sub(r"[^A-Za-z0-9_.-]", "_", tool_call_id.strip())
+    if not safe_tool_call_id:
+        safe_tool_call_id = "tool-call"
+    payload_directory = "tool-inputs" if payload_kind == "input" else "tool-results"
+    return (
+        f"session-runtimes/pi/{normalized_session_id}/{payload_directory}/"
+        f"{safe_tool_call_id}/{uuid4()}.json"
     )
 
 
