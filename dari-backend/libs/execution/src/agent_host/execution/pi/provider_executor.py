@@ -69,14 +69,6 @@ class PiAiProviderExecutor:
                 "llm_api_key_managed": (
                     llm_credential is None or llm_credential.managed
                 ),
-                # Backward-compatible setting names for the runner while callers
-                # migrate to the provider-neutral keys above.
-                "openrouter_api_key": (
-                    None if llm_credential is None else llm_credential.value
-                ),
-                "openrouter_api_key_managed": (
-                    llm_credential is None or llm_credential.managed
-                ),
                 "timeout_seconds": self._timeout_seconds,
                 "object_store_bucket": self._object_store_bucket,
                 "object_store_filesystem_root": self._object_store_filesystem_root,

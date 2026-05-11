@@ -128,7 +128,7 @@ function buildProviderCost(message, model, startedAt, endedAt, settings) {
     input_cost_usd: optionalCostString(cost.input), cached_input_cost_usd: optionalCostString(cost.cacheRead),
     reasoning_cost_usd: '0', output_cost_usd: optionalCostString(cost.output),
     metadata_json: { api: optionalString(message.api), provider: optionalString(message.provider) || model.provider },
-    managed: settings.llm_api_key_managed !== false && settings.openrouter_api_key_managed !== false,
+    managed: settings.llm_api_key_managed !== false,
   };
 }
 
@@ -157,8 +157,7 @@ function defaultBaseUrl(provider) {
 }
 
 function resolveApiKey(settings, provider) {
-  const legacyOpenRouterKey = provider === 'openrouter' ? settings.openrouter_api_key : undefined;
-  const apiKey = settings.llm_api_key || legacyOpenRouterKey || process.env[PROVIDER_KEY_ENV[provider] || PROVIDER_KEY_ENV.openrouter];
+  const apiKey = settings.llm_api_key || process.env[PROVIDER_KEY_ENV[provider] || PROVIDER_KEY_ENV.openrouter];
   if (!apiKey) throw new Error(`${PROVIDER_KEY_ENV[provider] || PROVIDER_KEY_ENV.openrouter} is required for PI provider execution.`);
   return apiKey;
 }
