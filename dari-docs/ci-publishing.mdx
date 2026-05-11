@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: brew install mupt-ai/tap/dari
+      - run: curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash
       - run: dari deploy .
         env:
           DARI_API_KEY: ${{ secrets.DARI_API_KEY }}
