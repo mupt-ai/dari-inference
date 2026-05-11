@@ -32,7 +32,7 @@ handling sessions.
 
 ## Managed runtime
 
-If you omit `sandbox.dockerfile` in `dari.yml`, Dari uses its managed E2B runtime and copies your bundle to `/bundle` inside the sandbox. Dari infers runtimes required by your harness and tools, and you can request more with `sandbox.runtimes`, `sandbox.packages`, and `sandbox.setup`:
+If you omit `sandbox.dockerfile` in `dari.yml`, Dari uses its managed E2B runtime. Dari infers runtimes required by your harness and tools, materializes source for managed resources under the session workspace, and lets you request more with `sandbox.runtimes`, `sandbox.packages`, and `sandbox.setup`:
 
 ```yaml
 sandbox:
