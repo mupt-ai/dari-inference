@@ -89,16 +89,7 @@ The workflows derive these values from the naming convention:
 - Workload Identity Provider ID: `github-actions`
 - Terraform deployer service account: `terraform-deployer@<project>.iam.gserviceaccount.com`
 
-Also set repository-level variables for the `PR Checks` workflow:
-
-- `DEV_GCP_PROJECT_ID`
-- `DEV_GCP_PROJECT_NUMBER`
-- `DEV_GCP_REGION`
-- `PROD_GCP_PROJECT_ID`
-- `PROD_GCP_PROJECT_NUMBER`
-- `PROD_GCP_REGION`
-
-This keeps PR checks unblocked by protected GitHub environments while still allowing `prod` deploys to use the `prod` environment.
+The `PR Checks` workflow uses the same GitHub environments as deploys, so Terraform configuration should live on the `dev` and `prod` environments rather than in duplicate repository-level `DEV_*` / `PROD_*` variables.
 
 ## Main stack
 
@@ -163,6 +154,9 @@ Do not set `TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID` in routine GitHub Actions app dep
 GitHub Actions should be configured with:
 
 - environment variables:
+  - `GCP_PROJECT_ID`
+  - `GCP_PROJECT_NUMBER`
+  - `GCP_REGION`
   - `SENTRY_DSN_API`
   - `SENTRY_DSN_WORKER`
 - environment secrets:
@@ -171,22 +165,11 @@ GitHub Actions should be configured with:
   - `OPENROUTER_API_KEY`
   - `OPENAI_API_KEY`
   - `ANTHROPIC_API_KEY`
-- repository variables for the `PR Checks` workflow:
-  - `DEV_SENTRY_DSN_API`
-  - `PROD_SENTRY_DSN_API`
-  - `DEV_SENTRY_DSN_WORKER`
-  - `PROD_SENTRY_DSN_WORKER`
-- repository secrets for the `PR Checks` workflow:
-  - `DEV_TEMPORAL_CLOUD_API_KEY`
-  - `PROD_TEMPORAL_CLOUD_API_KEY`
-  - `DEV_E2B_API_KEY`
-  - `PROD_E2B_API_KEY`
-  - `DEV_OPENROUTER_API_KEY`
-  - `PROD_OPENROUTER_API_KEY`
-  - `DEV_OPENAI_API_KEY`
-  - `PROD_OPENAI_API_KEY`
-  - `DEV_ANTHROPIC_API_KEY`
-  - `PROD_ANTHROPIC_API_KEY`
+  - `POSTHOG_API_KEY` (prod only, unless telemetry is enabled elsewhere)
+  - `STRIPE_SECRET_KEY`
+  - `STRIPE_WEBHOOK_SECRET`
+
+PR Terraform plans set `TF_VAR_manage_runtime_secret_versions=false`, so they do not require duplicate repository-level runtime provider keys. Deploy workflows keep using environment-scoped runtime secrets.
 
 If both environments live in the same Temporal Cloud account, both account ID
 variables can use the same value. Likewise, the same bootstrap API key can be

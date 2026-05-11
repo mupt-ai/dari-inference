@@ -431,56 +431,56 @@ resource "google_secret_manager_secret_version" "database_password" {
 }
 
 resource "google_secret_manager_secret_version" "temporal_api_key" {
-  count = local.temporal_runtime_uses_api_key ? 1 : 0
+  count = var.manage_runtime_secret_versions && local.temporal_runtime_uses_api_key ? 1 : 0
 
   secret      = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].id
   secret_data = var.temporal_api_key
 }
 
 resource "google_secret_manager_secret_version" "e2b_api_key" {
-  count = local.e2b_runtime_uses_api_key ? 1 : 0
+  count = var.manage_runtime_secret_versions && local.e2b_runtime_uses_api_key ? 1 : 0
 
   secret      = google_secret_manager_secret.runtime["E2B_API_KEY"].id
   secret_data = var.e2b_api_key
 }
 
 resource "google_secret_manager_secret_version" "openrouter_api_key" {
-  count = local.openrouter_runtime_uses_api_key ? 1 : 0
+  count = var.manage_runtime_secret_versions && local.openrouter_runtime_uses_api_key ? 1 : 0
 
   secret      = google_secret_manager_secret.runtime["OPENROUTER_API_KEY"].id
   secret_data = var.openrouter_api_key
 }
 
 resource "google_secret_manager_secret_version" "openai_api_key" {
-  count = local.openai_runtime_uses_api_key ? 1 : 0
+  count = var.manage_runtime_secret_versions && local.openai_runtime_uses_api_key ? 1 : 0
 
   secret      = google_secret_manager_secret.runtime["OPENAI_API_KEY"].id
   secret_data = var.openai_api_key
 }
 
 resource "google_secret_manager_secret_version" "anthropic_api_key" {
-  count = local.anthropic_runtime_uses_api_key ? 1 : 0
+  count = var.manage_runtime_secret_versions && local.anthropic_runtime_uses_api_key ? 1 : 0
 
   secret      = google_secret_manager_secret.runtime["ANTHROPIC_API_KEY"].id
   secret_data = var.anthropic_api_key
 }
 
 resource "google_secret_manager_secret_version" "posthog_api_key" {
-  count = local.posthog_runtime_uses_api_key ? 1 : 0
+  count = var.manage_runtime_secret_versions && local.posthog_runtime_uses_api_key ? 1 : 0
 
   secret      = google_secret_manager_secret.runtime["POSTHOG_API_KEY"].id
   secret_data = var.posthog_api_key
 }
 
 resource "google_secret_manager_secret_version" "stripe_secret_key" {
-  count = local.stripe_runtime_configured ? 1 : 0
+  count = var.manage_runtime_secret_versions && local.stripe_runtime_configured ? 1 : 0
 
   secret      = google_secret_manager_secret.runtime["STRIPE_SECRET_KEY"].id
   secret_data = var.stripe_secret_key
 }
 
 resource "google_secret_manager_secret_version" "stripe_webhook_secret" {
-  count = local.stripe_webhook_configured ? 1 : 0
+  count = var.manage_runtime_secret_versions && local.stripe_webhook_configured ? 1 : 0
 
   secret      = google_secret_manager_secret.runtime["STRIPE_WEBHOOK_SECRET"].id
   secret_data = var.stripe_webhook_secret
@@ -669,7 +669,7 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       dynamic "env" {
-        for_each = local.temporal_runtime_uses_api_key ? [google_secret_manager_secret_version.temporal_api_key[0]] : []
+        for_each = local.temporal_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.temporal_api_key[0].version : "latest"] : []
 
         content {
           name = "TEMPORAL_API_KEY"
@@ -677,14 +677,14 @@ resource "google_cloud_run_v2_service" "api" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].secret_id
-              version = env.value.version
+              version = env.value
             }
           }
         }
       }
 
       dynamic "env" {
-        for_each = local.e2b_runtime_uses_api_key ? [google_secret_manager_secret_version.e2b_api_key[0]] : []
+        for_each = local.e2b_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.e2b_api_key[0].version : "latest"] : []
 
         content {
           name = "E2B_API_KEY"
@@ -692,14 +692,14 @@ resource "google_cloud_run_v2_service" "api" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["E2B_API_KEY"].secret_id
-              version = env.value.version
+              version = env.value
             }
           }
         }
       }
 
       dynamic "env" {
-        for_each = local.openrouter_runtime_uses_api_key ? [google_secret_manager_secret_version.openrouter_api_key[0]] : []
+        for_each = local.openrouter_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.openrouter_api_key[0].version : "latest"] : []
 
         content {
           name = "OPENROUTER_API_KEY"
@@ -707,14 +707,14 @@ resource "google_cloud_run_v2_service" "api" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["OPENROUTER_API_KEY"].secret_id
-              version = env.value.version
+              version = env.value
             }
           }
         }
       }
 
       dynamic "env" {
-        for_each = local.openai_runtime_uses_api_key ? [google_secret_manager_secret_version.openai_api_key[0]] : []
+        for_each = local.openai_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.openai_api_key[0].version : "latest"] : []
 
         content {
           name = "OPENAI_API_KEY"
@@ -722,14 +722,14 @@ resource "google_cloud_run_v2_service" "api" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["OPENAI_API_KEY"].secret_id
-              version = env.value.version
+              version = env.value
             }
           }
         }
       }
 
       dynamic "env" {
-        for_each = local.anthropic_runtime_uses_api_key ? [google_secret_manager_secret_version.anthropic_api_key[0]] : []
+        for_each = local.anthropic_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.anthropic_api_key[0].version : "latest"] : []
 
         content {
           name = "ANTHROPIC_API_KEY"
@@ -737,7 +737,7 @@ resource "google_cloud_run_v2_service" "api" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["ANTHROPIC_API_KEY"].secret_id
-              version = env.value.version
+              version = env.value
             }
           }
         }
@@ -758,7 +758,7 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       dynamic "env" {
-        for_each = local.posthog_runtime_uses_api_key ? [google_secret_manager_secret_version.posthog_api_key[0]] : []
+        for_each = local.posthog_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.posthog_api_key[0].version : "latest"] : []
 
         content {
           name = "POSTHOG_API_KEY"
@@ -766,7 +766,7 @@ resource "google_cloud_run_v2_service" "api" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["POSTHOG_API_KEY"].secret_id
-              version = env.value.version
+              version = env.value
             }
           }
         }
@@ -791,7 +791,7 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       dynamic "env" {
-        for_each = local.stripe_runtime_configured ? [google_secret_manager_secret_version.stripe_secret_key[0]] : []
+        for_each = local.stripe_runtime_configured ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.stripe_secret_key[0].version : "latest"] : []
 
         content {
           name = "STRIPE_SECRET_KEY"
@@ -799,14 +799,14 @@ resource "google_cloud_run_v2_service" "api" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["STRIPE_SECRET_KEY"].secret_id
-              version = env.value.version
+              version = env.value
             }
           }
         }
       }
 
       dynamic "env" {
-        for_each = local.stripe_webhook_configured ? [google_secret_manager_secret_version.stripe_webhook_secret[0]] : []
+        for_each = local.stripe_webhook_configured ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.stripe_webhook_secret[0].version : "latest"] : []
 
         content {
           name = "STRIPE_WEBHOOK_SECRET"
@@ -814,7 +814,7 @@ resource "google_cloud_run_v2_service" "api" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["STRIPE_WEBHOOK_SECRET"].secret_id
-              version = env.value.version
+              version = env.value
             }
           }
         }
@@ -843,16 +843,8 @@ resource "google_cloud_run_v2_service" "api" {
     google_service_account_iam_member.cloudbuild_service_agent_token_creator_image_builder,
     google_kms_crypto_key_iam_member.api_credentials_access,
     google_service_account_iam_member.api_act_as_image_builder,
-    google_secret_manager_secret_version.e2b_api_key,
-    google_secret_manager_secret_version.openrouter_api_key,
-    google_secret_manager_secret_version.openai_api_key,
-    google_secret_manager_secret_version.anthropic_api_key,
-    google_secret_manager_secret_version.posthog_api_key,
-    google_secret_manager_secret_version.stripe_secret_key,
-    google_secret_manager_secret_version.stripe_webhook_secret,
+
     google_secret_manager_secret_version.prepared_runtime_registry_service_account_json,
-    google_secret_manager_secret_version.temporal_api_key,
-    google_secret_manager_secret_version.sentry_dsn_api,
     google_secret_manager_secret_iam_member.api_database_password_access,
     google_secret_manager_secret_iam_member.api_secret_access,
     google_secret_manager_secret_version.database_password,
@@ -978,7 +970,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       }
 
       dynamic "env" {
-        for_each = local.temporal_runtime_uses_api_key ? [google_secret_manager_secret_version.temporal_api_key[0]] : []
+        for_each = local.temporal_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.temporal_api_key[0].version : "latest"] : []
 
         content {
           name = "TEMPORAL_API_KEY"
@@ -986,14 +978,14 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].secret_id
-              version = env.value.version
+              version = env.value
             }
           }
         }
       }
 
       dynamic "env" {
-        for_each = local.e2b_runtime_uses_api_key ? [google_secret_manager_secret_version.e2b_api_key[0]] : []
+        for_each = local.e2b_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.e2b_api_key[0].version : "latest"] : []
 
         content {
           name = "E2B_API_KEY"
@@ -1001,14 +993,14 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["E2B_API_KEY"].secret_id
-              version = env.value.version
+              version = env.value
             }
           }
         }
       }
 
       dynamic "env" {
-        for_each = local.openrouter_runtime_uses_api_key ? [google_secret_manager_secret_version.openrouter_api_key[0]] : []
+        for_each = local.openrouter_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.openrouter_api_key[0].version : "latest"] : []
 
         content {
           name = "OPENROUTER_API_KEY"
@@ -1016,14 +1008,14 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["OPENROUTER_API_KEY"].secret_id
-              version = env.value.version
+              version = env.value
             }
           }
         }
       }
 
       dynamic "env" {
-        for_each = local.openai_runtime_uses_api_key ? [google_secret_manager_secret_version.openai_api_key[0]] : []
+        for_each = local.openai_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.openai_api_key[0].version : "latest"] : []
 
         content {
           name = "OPENAI_API_KEY"
@@ -1031,14 +1023,14 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["OPENAI_API_KEY"].secret_id
-              version = env.value.version
+              version = env.value
             }
           }
         }
       }
 
       dynamic "env" {
-        for_each = local.anthropic_runtime_uses_api_key ? [google_secret_manager_secret_version.anthropic_api_key[0]] : []
+        for_each = local.anthropic_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.anthropic_api_key[0].version : "latest"] : []
 
         content {
           name = "ANTHROPIC_API_KEY"
@@ -1046,7 +1038,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["ANTHROPIC_API_KEY"].secret_id
-              version = env.value.version
+              version = env.value
             }
           }
         }
@@ -1067,7 +1059,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       }
 
       dynamic "env" {
-        for_each = local.posthog_runtime_uses_api_key ? [google_secret_manager_secret_version.posthog_api_key[0]] : []
+        for_each = local.posthog_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.posthog_api_key[0].version : "latest"] : []
 
         content {
           name = "POSTHOG_API_KEY"
@@ -1075,7 +1067,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["POSTHOG_API_KEY"].secret_id
-              version = env.value.version
+              version = env.value
             }
           }
         }
@@ -1096,13 +1088,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
     google_artifact_registry_repository.main,
     google_project_iam_member.worker_cloudsql_client,
     google_kms_crypto_key_iam_member.worker_credentials_access,
-    google_secret_manager_secret_version.e2b_api_key,
-    google_secret_manager_secret_version.openrouter_api_key,
-    google_secret_manager_secret_version.openai_api_key,
-    google_secret_manager_secret_version.anthropic_api_key,
-    google_secret_manager_secret_version.posthog_api_key,
-    google_secret_manager_secret_version.temporal_api_key,
-    google_secret_manager_secret_version.sentry_dsn_worker,
+
     google_secret_manager_secret_iam_member.worker_database_password_access,
     google_secret_manager_secret_iam_member.worker_secret_access,
     google_secret_manager_secret_version.database_password,

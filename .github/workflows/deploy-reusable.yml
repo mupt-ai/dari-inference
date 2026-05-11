@@ -132,7 +132,7 @@ jobs:
       TF_VAR_anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
-      TF_VAR_posthog_api_key: ${{ secrets.PROD_POSTHOG_API_KEY }}
+      TF_VAR_posthog_api_key: ${{ secrets.POSTHOG_API_KEY }}
       TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
       TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
@@ -485,7 +485,7 @@ jobs:
       TF_VAR_anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
-      TF_VAR_posthog_api_key: ${{ secrets.PROD_POSTHOG_API_KEY }}
+      TF_VAR_posthog_api_key: ${{ secrets.POSTHOG_API_KEY }}
       TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
       TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
