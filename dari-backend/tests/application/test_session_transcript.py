@@ -168,6 +168,61 @@ def test_timeline_omits_tool_result_only_assistant_messages() -> None:
     assert [item.type for item in timeline.items] == []
 
 
+def test_timeline_omits_empty_thinking_blocks() -> None:
+    timeline = _build_session_timeline(
+        [
+            _event(
+                sequence=1,
+                type_="assistant.message_completed",
+                message_id="msg_1",
+                data={
+                    "content": [
+                        {"type": "thinking", "thinking": "   "},
+                        {"type": "text", "text": "final response"},
+                    ]
+                },
+                source="pi",
+                actor_type="assistant",
+            ),
+        ]
+    )
+
+    assistant_items = [
+        item for item in timeline.items if item.type == "assistant_message"
+    ]
+    assert len(assistant_items) == 1
+    assert assistant_items[0].content == [{"type": "text", "text": "final response"}]
+
+
+def test_timeline_preserves_non_empty_thinking_blocks() -> None:
+    timeline = _build_session_timeline(
+        [
+            _event(
+                sequence=1,
+                type_="assistant.message_completed",
+                message_id="msg_1",
+                data={
+                    "content": [
+                        {"type": "thinking", "thinking": "reasoning summary"},
+                        {"type": "text", "text": "final response"},
+                    ]
+                },
+                source="pi",
+                actor_type="assistant",
+            ),
+        ]
+    )
+
+    assistant_items = [
+        item for item in timeline.items if item.type == "assistant_message"
+    ]
+    assert len(assistant_items) == 1
+    assert assistant_items[0].content == [
+        {"type": "thinking", "thinking": "reasoning summary"},
+        {"type": "text", "text": "final response"},
+    ]
+
+
 def test_timeline_places_tool_calls_before_final_assistant_response() -> None:
     timeline = _build_session_timeline(
         [
