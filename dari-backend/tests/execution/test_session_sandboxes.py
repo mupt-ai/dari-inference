@@ -41,6 +41,7 @@ from agent_host.execution import (
     InMemoryObjectStore,
     LocalSessionSandboxBackend,
     ResolvedSandboxCredentials,
+    SandboxCommandResult,
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
 )
@@ -58,6 +59,58 @@ from agent_host.execution.sandboxes.sessions import (
     _manifest_storage_mount_path,
     _storage_mount_target,
 )
+
+
+class ArchivePathRecordingSandbox:
+    sandbox_id = "sandbox_123"
+    backend_name = "test"
+    bundle_root = "/bundle"
+    workspace_root = "/workspace"
+
+    def __init__(self) -> None:
+        self.directories: list[str] = []
+        self.commands: list[str] = []
+        self.writes: dict[str, bytes | str] = {}
+
+    async def run_command(self, *, command, envs, timeout_seconds, stdin_text=None):
+        del envs, timeout_seconds, stdin_text
+        command_text = str(command[-1])
+        self.commands.append(command_text)
+        if "/workspace/.dari/source-bundle.tar.gz" in command_text:
+            return SandboxCommandResult(
+                exit_code=1,
+                stdout="",
+                stderr=(
+                    "rm: cannot remove '/workspace/.dari/source-bundle.tar.gz': "
+                    "Permission denied"
+                ),
+            )
+        return SandboxCommandResult(exit_code=0, stdout="", stderr="")
+
+    async def path_exists(self, path: str) -> bool:
+        return path in self.writes
+
+    async def make_dir(self, path: str) -> bool:
+        self.directories.append(path)
+        return True
+
+    async def read_file(self, path: str) -> bytes:
+        value = self.writes[path]
+        if isinstance(value, str):
+            return value.encode("utf-8")
+        return value
+
+    async def write_file(self, path: str, data: bytes | str) -> None:
+        self.writes[path] = data
+
+    def get_host(self, port: int) -> str:
+        return f"localhost:{port}"
+
+    async def pause(self) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
 
 
 class FakeOrganizationCredentialResolver:
@@ -98,6 +151,38 @@ def _build_bundle_archive_bytes(files: dict[str, bytes]) -> bytes:
             info.size = len(contents)
             archive.addfile(info, io.BytesIO(contents))
     return buffer.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_materialize_source_bundle_uses_temp_archive_outside_workspace() -> None:
+    object_store = InMemoryObjectStore()
+    await object_store.write_object(
+        bucket="source-bucket",
+        object_key="source-snapshots/src_123/source.tar.gz",
+        content_type="application/gzip",
+        payload=_build_bundle_archive_bytes({"dari.yml": b"name: support-agent\n"}),
+    )
+    manager = SessionSandboxManager(
+        session_factory=object(),
+        object_store=object_store,
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=object(),
+        backend_registry=SessionSandboxBackendRegistry({}),
+    )
+    sandbox = ArchivePathRecordingSandbox()
+
+    await manager._materialize_source_bundle(
+        sandbox=sandbox,
+        source_bundle_bucket="source-bucket",
+        source_bundle_key="source-snapshots/src_123/source.tar.gz",
+    )
+
+    assert "/tmp/dari-agent-host-source-bundle/source-bundle.tar.gz" in sandbox.writes
+    assert all(not path.startswith("/workspace/") for path in sandbox.writes)
+    assert all(
+        "/workspace/.dari/source-bundle.tar.gz" not in command
+        for command in sandbox.commands
+    )
 
 
 def _build_stored_manifest_json(
