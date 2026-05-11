@@ -47,3 +47,23 @@ def test_normalize_events_replaces_still_oversized_event_with_preview() -> None:
     assert event.data["originalBytes"] > module._MAX_EVENT_PAYLOAD_BYTES
     assert "preview" in event.data
     assert utf8_size(minified_json_dumps(event.data)) < module._MAX_EVENT_PAYLOAD_BYTES
+
+
+def test_normalize_events_includes_metadata_in_size_check() -> None:
+    events = _normalize_events(
+        [
+            {
+                "type": "agent_end",
+                "metadata": {
+                    f"key_{index}": "x" * module._MAX_EVENT_FIELD_BYTES
+                    for index in range(8)
+                },
+            }
+        ]
+    )
+
+    event = events[0]
+    assert event.event_type == "pi.agent_end"
+    assert event.data["_dariTruncated"] is True
+    assert "preview" in event.data
+    assert utf8_size(minified_json_dumps(event.data)) < module._MAX_EVENT_PAYLOAD_BYTES

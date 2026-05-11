@@ -154,12 +154,17 @@ def _bounded_event_data(data: dict[str, Any]) -> dict[str, Any]:
         return data
 
     truncated = _truncate_event_value(data)
-    truncated_serialized = minified_json_dumps(truncated)
-    if utf8_size(truncated_serialized) <= _MAX_EVENT_PAYLOAD_BYTES:
-        if isinstance(truncated, dict):
-            truncated.setdefault("_dariTruncated", True)
-            truncated.setdefault("originalBytes", original_bytes)
-            return truncated
+    if isinstance(truncated, dict):
+        truncated_with_metadata = {
+            **truncated,
+            "_dariTruncated": True,
+            "originalBytes": original_bytes,
+        }
+        if (
+            utf8_size(minified_json_dumps(truncated_with_metadata))
+            <= _MAX_EVENT_PAYLOAD_BYTES
+        ):
+            return truncated_with_metadata
 
     preview, omitted = truncate_utf8(serialized, _MAX_EVENT_PREVIEW_BYTES)
     return {
