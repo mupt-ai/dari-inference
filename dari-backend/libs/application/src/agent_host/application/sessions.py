@@ -619,9 +619,6 @@ def _build_session_timeline(events: list[SessionEvent]) -> SessionTimelineBody:
                 item.status = "completed"
                 item.content = content_parts
                 item.error_message = None
-            else:
-                assistant_items_by_message.pop(event.message_id, None)
-                items.remove(item)
             continue
 
         if event.message_id is not None and event.event_type in {

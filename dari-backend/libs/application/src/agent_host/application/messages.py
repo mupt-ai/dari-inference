@@ -546,36 +546,13 @@ class MessageService:
         message.status = terminal_status
         message.output = result.output
         message.completed_at = completed_at
-        assistant_message_appended = False
         for event in result.events:
-            appended = await self._append_session_event(
+            await self._append_session_event(
                 session,
                 session_id=session_id,
                 message_id=message.id,
                 event_type=event.event_type,
                 data=event.data,
-                created_at=completed_at,
-            )
-            if (
-                appended is not None
-                and appended.event_type == "assistant.message_completed"
-            ):
-                assistant_message_appended = True
-        if (
-            terminal_status == MessageStatus.COMPLETED.value
-            and not assistant_message_appended
-        ):
-            output_parts: object = None
-            if isinstance(result.output, dict):
-                output_parts = result.output.get("parts")
-            await self._append_session_event(
-                session,
-                session_id=session_id,
-                message_id=message.id,
-                event_type="assistant.message_completed",
-                data={
-                    "content": output_parts if isinstance(output_parts, list) else []
-                },
                 created_at=completed_at,
             )
         terminal_event_data: dict[str, object] = {
