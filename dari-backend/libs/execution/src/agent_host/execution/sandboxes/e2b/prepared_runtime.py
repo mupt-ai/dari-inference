@@ -43,7 +43,7 @@ _PI_RUNTIME_PACKAGES_BUNDLE_DIR = Path(".dari/pi-runtime-packages")
 _MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX = "DARI_MANAGED_TYPESCRIPT_RUNTIME_ERROR:"
 _MANAGED_PI_RUNTIME_ERROR_PREFIX = "DARI_MANAGED_PI_RUNTIME_ERROR:"
 _AUGMENTED_DOCKERFILE_NAME = "Dockerfile.dari-managed"
-_DEFAULT_BUNDLE_DEST = "/bundle"
+_DEFAULT_BUNDLE_DEST = "/workspace"
 
 
 @dataclass(frozen=True, slots=True)
@@ -511,7 +511,9 @@ def _setup_script_command(script: str) -> str:
 
 
 def _managed_pi_install_command() -> str:
-    return _managed_pi_install_shell("/bundle/.dari/pi-runtime-packages")
+    return _managed_pi_install_shell(
+        f"{_DEFAULT_BUNDLE_DEST}/.dari/pi-runtime-packages"
+    )
 
 
 def _managed_typescript_install_command() -> str:

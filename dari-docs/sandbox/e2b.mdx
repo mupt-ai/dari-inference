@@ -46,7 +46,13 @@ sandbox:
     script: scripts/setup.sh
 ```
 
-Use a `Dockerfile` only when you need full image control. Add it at the repo root and reference it from the sandbox block:
+Use a `Dockerfile` only when you need full image control. Add it at the repo root, copy your project into `/workspace`, and reference it from the sandbox block:
+
+```Dockerfile
+FROM node:20-bookworm
+WORKDIR /workspace
+COPY . /workspace
+```
 
 ```yaml
 sandbox:
