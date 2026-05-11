@@ -5,12 +5,13 @@ from __future__ import annotations
 from datetime import timedelta
 
 # start_to_close bounds one picked-up activity attempt. Most activities stay
-# at or below 60s. Sandbox tool calls get a longer per-attempt window because
-# async activity completion releases the worker slot while the command runs.
+# at or below 60s. Provider calls and sandbox tool calls get longer per-attempt
+# windows because large contexts and long-running commands can legitimately take
+# minutes.
 CLAIM_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PREPARE_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PI_ACTIVITY_TIMEOUT = timedelta(seconds=60)
-PROVIDER_ACTIVITY_TIMEOUT = timedelta(seconds=30)
+PROVIDER_ACTIVITY_TIMEOUT = timedelta(minutes=10)
 TOOL_ACTIVITY_TIMEOUT = timedelta(minutes=10)
 PERSIST_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 

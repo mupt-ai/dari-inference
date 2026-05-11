@@ -415,29 +415,68 @@ class SessionExecutionService:
             )
         if result.status == "failed":
             try:
-                await self._clear_pi_runtime_snapshot(session_id=session_id)
+                await self._rollback_pi_runtime_snapshot(
+                    session_id=session_id,
+                    snapshot_ref=result.rollback_snapshot_ref,
+                )
             except Exception:
                 logger.exception(
-                    "pi_runtime_snapshot_cleanup_failed",
+                    "pi_runtime_snapshot_rollback_failed",
                     extra={"session_id": session_id, "message_id": message_id},
                 )
         return response
 
-    async def _clear_pi_runtime_snapshot(self, *, session_id: str) -> None:
-        """Drop a PI snapshot after a failed turn so the next turn can start cleanly."""
+    async def _rollback_pi_runtime_snapshot(
+        self,
+        *,
+        session_id: str,
+        snapshot_ref: PiWorkflowSnapshotRef | None,
+    ) -> None:
+        """Restore PI to the pre-turn snapshot after a failed turn.
+
+        Failed turns can leave the latest snapshot at an intermediate boundary
+        (for example, waiting for an LLM result). Rolling back preserves the
+        existing conversation while excluding the failed user turn. If the turn
+        had no pre-existing snapshot, clear the runtime ref.
+        """
         async with self._session_factory() as session:
             runtime_state = await session.get(
                 SessionRuntimeState,
                 session_id,
                 with_for_update=True,
             )
-            if runtime_state is None or runtime_state.runtime_kind != PI_RUNTIME_KIND:
+            if snapshot_ref is None:
+                if (
+                    runtime_state is None
+                    or runtime_state.runtime_kind != PI_RUNTIME_KIND
+                ):
+                    return
+                if runtime_state.snapshot_object_key is None:
+                    return
+                runtime_state.snapshot_bucket = None
+                runtime_state.snapshot_object_key = None
+                runtime_state.updated_at = datetime.now(tz=UTC)
+                await session.commit()
                 return
-            if runtime_state.snapshot_object_key is None:
+
+            now = datetime.now(tz=UTC)
+            if runtime_state is None:
+                session.add(
+                    SessionRuntimeState(
+                        session_id=session_id,
+                        runtime_kind=PI_RUNTIME_KIND,
+                        snapshot_bucket=snapshot_ref.bucket,
+                        snapshot_object_key=snapshot_ref.object_key,
+                        updated_at=now,
+                    )
+                )
+                await session.commit()
                 return
-            runtime_state.snapshot_bucket = None
-            runtime_state.snapshot_object_key = None
-            runtime_state.updated_at = datetime.now(tz=UTC)
+            if runtime_state.runtime_kind != PI_RUNTIME_KIND:
+                return
+            runtime_state.snapshot_bucket = snapshot_ref.bucket
+            runtime_state.snapshot_object_key = snapshot_ref.object_key
+            runtime_state.updated_at = now
             await session.commit()
 
     async def _prepare_message_parts(

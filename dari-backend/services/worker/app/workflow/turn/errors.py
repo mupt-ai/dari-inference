@@ -4,6 +4,40 @@ from __future__ import annotations
 
 from temporalio.exceptions import ActivityError, ApplicationError, RetryState
 
+from app.activity_names import (
+    CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
+    COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+    DELIVER_TOOL_CALL_WEBHOOK_ACTIVITY_NAME,
+    PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
+    PERSIST_PI_EVENTS_ACTIVITY_NAME,
+    PERSIST_PI_PROGRESS_ACTIVITY_NAME,
+    PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
+    PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+    PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
+    RECORD_PROVIDER_COST_ACTIVITY_NAME,
+    RECORD_WEBHOOK_DELIVERY_FAILED_ACTIVITY_NAME,
+    RUN_PROVIDER_CALL_ACTIVITY_NAME,
+    RUN_TOOL_CALL_ACTIVITY_NAME,
+    SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
+)
+
+_ACTIVITY_TIMEOUT_MESSAGES = {
+    CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME: "Message Queue Timed Out",
+    PREPARE_SESSION_EXECUTION_ACTIVITY_NAME: "Session Preparation Timed Out",
+    PROVISION_SESSION_SANDBOX_ACTIVITY_NAME: "Sandbox Provisioning Timed Out",
+    RUN_PROVIDER_CALL_ACTIVITY_NAME: "LLM Tool Call Timed Out",
+    RUN_TOOL_CALL_ACTIVITY_NAME: "Tool Call Timed Out",
+    RECORD_PROVIDER_COST_ACTIVITY_NAME: "Usage Recording Timed Out",
+    PI_STEPPABLE_ADVANCE_ACTIVITY_NAME: "Agent Runtime Timed Out",
+    PERSIST_PI_EVENTS_ACTIVITY_NAME: "Session Persistence Timed Out",
+    PERSIST_PI_PROGRESS_ACTIVITY_NAME: "Session Persistence Timed Out",
+    PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME: "Tool Request Persistence Timed Out",
+    DELIVER_TOOL_CALL_WEBHOOK_ACTIVITY_NAME: "Tool Webhook Timed Out",
+    RECORD_WEBHOOK_DELIVERY_FAILED_ACTIVITY_NAME: "Webhook Failure Recording Timed Out",
+    SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME: "Sandbox Suspension Timed Out",
+    COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME: "Message Completion Timed Out",
+}
+
 
 def is_non_retryable_failure(exc: BaseException) -> bool:
     """True iff the cause chain contains ``ApplicationError(non_retryable=True)``."""
@@ -62,6 +96,10 @@ def extract_failure_error(exc: BaseException) -> dict[str, object]:
             break
 
     message = getattr(root, "message", None) or str(root) or type(root).__name__
+    activity_name = _activity_name_from_chain(chain)
+    timed_out = _activity_timeout_from_chain(chain)
+    if timed_out:
+        message = _activity_timeout_message(activity_name)
     if isinstance(root, ApplicationError) and root.type:
         error_type = root.type
     else:
@@ -71,12 +109,12 @@ def extract_failure_error(exc: BaseException) -> dict[str, object]:
         "type": error_type,
         "message": message,
     }
+    if timed_out:
+        payload["reason"] = "activity_timeout"
     if isinstance(root, ApplicationError):
         payload["non_retryable"] = root.non_retryable
-    for link in chain:
-        if isinstance(link, ActivityError):
-            payload["activity"] = link.activity_type
-            break
+    if activity_name is not None:
+        payload["activity"] = activity_name
 
     cause_chain: list[dict[str, str]] = []
     seen_messages: set[str] = set()
@@ -90,3 +128,22 @@ def extract_failure_error(exc: BaseException) -> dict[str, object]:
         payload["cause_chain"] = cause_chain
 
     return payload
+
+
+def _activity_name_from_chain(chain: list[BaseException]) -> str | None:
+    for link in chain:
+        if isinstance(link, ActivityError):
+            return link.activity_type
+    return None
+
+
+def _activity_timeout_from_chain(chain: list[BaseException]) -> bool:
+    return any(
+        isinstance(link, ActivityError) and activity_timed_out(link) for link in chain
+    )
+
+
+def _activity_timeout_message(activity_name: str | None) -> str:
+    if activity_name is None:
+        return "Activity Timed Out"
+    return _ACTIVITY_TIMEOUT_MESSAGES.get(activity_name, "Activity Timed Out")

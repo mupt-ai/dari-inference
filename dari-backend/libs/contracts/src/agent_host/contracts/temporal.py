@@ -238,6 +238,7 @@ class SessionTurnResult:
     status: str
     output: dict | None = None
     events: tuple[SessionTurnEvent, ...] = ()
+    rollback_snapshot_ref: PiWorkflowSnapshotRef | None = None
 
 
 @dataclass(frozen=True, slots=True)

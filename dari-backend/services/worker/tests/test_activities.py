@@ -979,7 +979,57 @@ async def test_persist_pi_progress_activity_is_idempotent_for_same_snapshot(
 
 
 @pytest.mark.asyncio
-async def test_complete_processed_message_clears_runtime_snapshot_after_failed_turn(
+async def test_complete_processed_message_rolls_back_runtime_snapshot_after_failed_turn(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(
+        session_factory,
+        session_status=SessionStatus.RUNNING,
+        message_statuses=(MessageStatus.RUNNING,),
+    )
+    async with session_factory() as session:
+        session.add(
+            SessionRuntimeState(
+                session_id=seeded["session_id"],
+                runtime_kind="pi",
+                snapshot_bucket="workflow-snapshots",
+                snapshot_object_key="sessions/sess_123/snapshots/tool-call.json",
+                updated_at=datetime.now(tz=UTC),
+            )
+        )
+        await session.commit()
+
+    activities = _build_activities(session_factory)
+
+    await activities.complete_processed_message(
+        seeded["session_id"],
+        "msg_1",
+        SessionTurnResult(
+            status="failed",
+            output={"error": {"message": "activity StartToClose timeout"}},
+            rollback_snapshot_ref=PiWorkflowSnapshotRef(
+                bucket="workflow-snapshots",
+                object_key="sessions/sess_123/snapshots/before-turn.json",
+            ),
+        ),
+    )
+
+    async with session_factory() as session:
+        runtime_state = await session.get(SessionRuntimeState, seeded["session_id"])
+        message = await session.get(Message, "msg_1")
+
+    assert runtime_state is not None
+    assert runtime_state.snapshot_bucket == "workflow-snapshots"
+    assert (
+        runtime_state.snapshot_object_key
+        == "sessions/sess_123/snapshots/before-turn.json"
+    )
+    assert message is not None
+    assert message.status == MessageStatus.FAILED.value
+
+
+@pytest.mark.asyncio
+async def test_complete_processed_message_clears_runtime_snapshot_without_rollback_ref(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     seeded = await _seed_session_context(
@@ -1012,17 +1062,14 @@ async def test_complete_processed_message_clears_runtime_snapshot_after_failed_t
 
     async with session_factory() as session:
         runtime_state = await session.get(SessionRuntimeState, seeded["session_id"])
-        message = await session.get(Message, "msg_1")
 
     assert runtime_state is not None
     assert runtime_state.snapshot_bucket is None
     assert runtime_state.snapshot_object_key is None
-    assert message is not None
-    assert message.status == MessageStatus.FAILED.value
 
 
 @pytest.mark.asyncio
-async def test_complete_processed_message_ignores_snapshot_cleanup_failure(
+async def test_complete_processed_message_ignores_snapshot_rollback_failure(
     session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1033,14 +1080,18 @@ async def test_complete_processed_message_ignores_snapshot_cleanup_failure(
     )
     activities = _build_activities(session_factory)
 
-    async def fail_cleanup(*, session_id: str) -> None:
-        del session_id
-        raise RuntimeError("snapshot cleanup unavailable")
+    async def fail_rollback(
+        *,
+        session_id: str,
+        snapshot_ref: PiWorkflowSnapshotRef | None,
+    ) -> None:
+        del session_id, snapshot_ref
+        raise RuntimeError("snapshot rollback unavailable")
 
     monkeypatch.setattr(
         activities._execution_service,
-        "_clear_pi_runtime_snapshot",
-        fail_cleanup,
+        "_rollback_pi_runtime_snapshot",
+        fail_rollback,
     )
 
     completed = await activities.complete_processed_message(

@@ -21,6 +21,7 @@ from agent_host.contracts import (
     PiWorkflowSnapshotRef,
     PiSteppableAdvanceRequest,
     PiSteppableState,
+    PiTurnPrepared,
     SessionTurnEvent,
     SessionTurnResult,
 )
@@ -65,7 +66,10 @@ class PiTurnRunner:
     ) -> SessionTurnResult:
         """Run one PI turn and convert boundary failures into turn results."""
         try:
-            return await self._run(session_id=session_id, message_id=message_id)
+            prepared = await self._activities.prepare_session_execution(
+                session_id=session_id,
+                message_id=message_id,
+            )
         except (
             ActivityError,
             ApplicationError,
@@ -74,32 +78,41 @@ class PiTurnRunner:
             TimeoutError,
             RuntimeError,
         ) as exc:
-            error_payload = extract_failure_error(exc)
-            workflow.logger.exception(
-                "session_workflow_turn_failed",
-                extra={
-                    "session_id": session_id,
-                    "message_id": message_id,
-                    "error_type": error_payload.get("type"),
-                    "error_activity": error_payload.get("activity"),
-                },
-            )
-            await self._suspend_session_sandbox_if_present(session_id)
-            return SessionTurnResult(
-                status="failed",
-                output={"error": error_payload},
+            return await self._failed_turn_result(
+                exc=exc,
+                session_id=session_id,
+                message_id=message_id,
+                rollback_snapshot_ref=None,
             )
 
-    async def _run(
+        try:
+            return await self._run_prepared(
+                session_id=session_id,
+                message_id=message_id,
+                prepared=prepared,
+            )
+        except (
+            ActivityError,
+            ApplicationError,
+            CancelledError,
+            ChildWorkflowError,
+            TimeoutError,
+            RuntimeError,
+        ) as exc:
+            return await self._failed_turn_result(
+                exc=exc,
+                session_id=session_id,
+                message_id=message_id,
+                rollback_snapshot_ref=prepared.snapshot_ref,
+            )
+
+    async def _run_prepared(
         self,
         *,
         session_id: str,
         message_id: str,
+        prepared: PiTurnPrepared,
     ) -> SessionTurnResult:
-        prepared = await self._activities.prepare_session_execution(
-            session_id=session_id,
-            message_id=message_id,
-        )
         await self._activities.provision_session_sandbox(
             session_id=session_id,
             message_id=message_id,
@@ -107,9 +120,10 @@ class PiTurnRunner:
         llm_provider_retry_policy = llm_provider_retry_policy_from_json(
             prepared.llm_retry_policy_json
         )
+        llm_provider_activity_timeout = PROVIDER_ACTIVITY_TIMEOUT
         llm_provider_schedule_timeout = llm_provider_schedule_to_close_timeout(
             retry_policy=llm_provider_retry_policy,
-            per_attempt_timeout=PROVIDER_ACTIVITY_TIMEOUT,
+            per_attempt_timeout=llm_provider_activity_timeout,
         )
         state = PiSteppableState(
             session_id=session_id,
@@ -143,6 +157,7 @@ class PiTurnRunner:
                     session_id=session_id,
                     message_id=message_id,
                     action=action,
+                    start_to_close_timeout=llm_provider_activity_timeout,
                     schedule_to_close_timeout=llm_provider_schedule_timeout,
                     retry_policy=llm_provider_retry_policy,
                 )
@@ -193,6 +208,7 @@ class PiTurnRunner:
                 return SessionTurnResult(
                     status="failed",
                     output={"error": action.get("error") or {"message": "PI failed."}},
+                    rollback_snapshot_ref=prepared.snapshot_ref,
                 )
 
             raise RuntimeError(f"Unsupported PI steppable action {action_type!r}.")
@@ -207,6 +223,7 @@ class PiTurnRunner:
         action: dict[str, object],
         schedule_to_close_timeout: timedelta,
         retry_policy: RetryPolicy,
+        start_to_close_timeout: timedelta,
     ) -> PiProviderCallResult:
         request = action.get("request")
         if not isinstance(request, dict):
@@ -216,6 +233,7 @@ class PiTurnRunner:
             message_id=message_id,
             request=_provider_call_request_from_action_request(request),
             retry_policy=retry_policy,
+            start_to_close_timeout=start_to_close_timeout,
             schedule_to_close_timeout=schedule_to_close_timeout,
         )
         if provider_result.cost_json is not None:
@@ -227,6 +245,31 @@ class PiTurnRunner:
         if provider_result.message_json is None:
             raise RuntimeError("PI provider call returned no assistant message.")
         return provider_result
+
+    async def _failed_turn_result(
+        self,
+        *,
+        exc: BaseException,
+        session_id: str,
+        message_id: str,
+        rollback_snapshot_ref: PiWorkflowSnapshotRef | None,
+    ) -> SessionTurnResult:
+        error_payload = extract_failure_error(exc)
+        workflow.logger.exception(
+            "session_workflow_turn_failed",
+            extra={
+                "session_id": session_id,
+                "message_id": message_id,
+                "error_type": error_payload.get("type"),
+                "error_activity": error_payload.get("activity"),
+            },
+        )
+        await self._suspend_session_sandbox_if_present(session_id)
+        return SessionTurnResult(
+            status="failed",
+            output={"error": error_payload},
+            rollback_snapshot_ref=rollback_snapshot_ref,
+        )
 
     async def _suspend_session_sandbox_if_present(self, session_id: str) -> None:
         try:
