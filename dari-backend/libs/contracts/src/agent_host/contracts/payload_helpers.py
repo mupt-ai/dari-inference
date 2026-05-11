@@ -221,6 +221,17 @@ def coerce_optional_bool(value: object) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
+def normalize_non_empty_path_part(value: str, label: str) -> str:
+    normalized = value.strip()
+    if not normalized:
+        raise ValueError(f"{label} must be non-empty.")
+    if normalized.startswith("/") or any(
+        part in {"", ".", ".."} for part in normalized.split("/")
+    ):
+        raise ValueError(f"Invalid {label} {value!r}.")
+    return normalized
+
+
 def utf8_size(value: str) -> int:
     """Return the UTF-8 byte length of a string."""
     return len(value.encode("utf-8"))

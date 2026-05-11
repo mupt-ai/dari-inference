@@ -9,6 +9,7 @@ from uuid import uuid4
 from agent_host.contracts import PiWorkflowSnapshotRef
 from agent_host.contracts.payload_helpers import (
     minified_json_dumps,
+    normalize_non_empty_path_part,
     truncate_utf8,
     utf8_size,
 )
@@ -242,13 +243,7 @@ def _tool_payload_object_key(
     tool_call_id: str,
     payload_kind: PayloadKind,
 ) -> str:
-    normalized_session_id = session_id.strip()
-    if not normalized_session_id:
-        raise ValueError("session_id must be non-empty.")
-    if normalized_session_id.startswith("/") or any(
-        part in {"", ".", ".."} for part in normalized_session_id.split("/")
-    ):
-        raise ValueError(f"Invalid session_id {session_id!r}.")
+    normalized_session_id = normalize_non_empty_path_part(session_id, "session_id")
     safe_tool_call_id = re.sub(r"[^A-Za-z0-9_.-]", "_", tool_call_id.strip())
     if not safe_tool_call_id:
         safe_tool_call_id = "tool-call"

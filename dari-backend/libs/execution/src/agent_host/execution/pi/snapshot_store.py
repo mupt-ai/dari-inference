@@ -13,7 +13,11 @@ from typing import Any
 from uuid import uuid4
 
 from agent_host.contracts import PiWorkflowSnapshotRef
-from agent_host.contracts.payload_helpers import require_dict, value_error
+from agent_host.contracts.payload_helpers import (
+    normalize_non_empty_path_part,
+    require_dict,
+    value_error,
+)
 
 from ..storage.object_store import ObjectStore
 
@@ -182,7 +186,7 @@ class ObjectStorePiWorkflowSnapshotStore:
 
 def build_snapshot_object_key(session_id: str, snapshot_id: str | None = None) -> str:
     """Build the object key shape used by the TypeScript snapshot store."""
-    normalized_session_id = _normalize_non_empty_path_part(session_id, "session_id")
+    normalized_session_id = normalize_non_empty_path_part(session_id, "session_id")
     normalized_snapshot_id = (
         str(uuid4()) if snapshot_id is None else snapshot_id.strip()
     )
@@ -192,17 +196,6 @@ def build_snapshot_object_key(session_id: str, snapshot_id: str | None = None) -
         f"session-runtimes/pi/{normalized_session_id}/snapshots/"
         f"{normalized_snapshot_id}.json"
     )
-
-
-def _normalize_non_empty_path_part(value: str, label: str) -> str:
-    normalized = value.strip()
-    if not normalized:
-        raise ValueError(f"{label} must be non-empty.")
-    if normalized.startswith("/") or any(
-        part in {"", ".", ".."} for part in normalized.split("/")
-    ):
-        raise ValueError(f"Invalid {label} {value!r}.")
-    return normalized
 
 
 def _validate_snapshot_object_key(object_key: str) -> str:
