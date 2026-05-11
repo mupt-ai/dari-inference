@@ -26,14 +26,13 @@ from agent_host.contracts import (
     SessionTurnResult,
 )
 from agent_host.contracts.payload_helpers import require_dict, require_string
-from app.activity_names import RUN_PROVIDER_CALL_ACTIVITY_NAME
 from app.workflow.activities.client import SessionWorkflowActivityClient
 from app.workflow.activities.retry_policies import (
     llm_provider_retry_policy_from_json,
     llm_provider_schedule_to_close_timeout,
 )
 from app.workflow.activities.timeouts import PROVIDER_ACTIVITY_TIMEOUT
-from app.workflow.turn.errors import activity_timed_out, extract_failure_error
+from app.workflow.turn.errors import extract_failure_error
 from app.workflow.turn.handlers.tools import ExternalToolHandler, ManagedToolHandler
 from app.workflow.turn.payloads import build_user_message, completed_turn_result
 
@@ -257,12 +256,6 @@ class PiTurnRunner:
         rollback_snapshot_ref: PiWorkflowSnapshotRef | None,
     ) -> SessionTurnResult:
         error_payload = extract_failure_error(exc)
-        if _is_llm_provider_activity_timeout(exc):
-            error_payload = {
-                **error_payload,
-                "message": "LLM Tool Call Timed Out",
-                "reason": "llm_timeout",
-            }
         workflow.logger.exception(
             "session_workflow_turn_failed",
             extra={
@@ -289,14 +282,6 @@ class PiTurnRunner:
                 "session_sandbox_suspend_failed",
                 extra={"session_id": session_id},
             )
-
-
-def _is_llm_provider_activity_timeout(exc: BaseException) -> bool:
-    return (
-        isinstance(exc, ActivityError)
-        and exc.activity_type == RUN_PROVIDER_CALL_ACTIVITY_NAME
-        and activity_timed_out(exc)
-    )
 
 
 def _provider_call_request_from_action_request(

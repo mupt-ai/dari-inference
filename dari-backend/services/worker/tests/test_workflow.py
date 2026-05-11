@@ -578,10 +578,10 @@ async def test_session_workflow_returns_tool_error_when_builtin_tool_times_out()
             "content": [
                 {
                     "type": "text",
-                    "text": "Tool read failed: activity StartToClose timeout",
+                    "text": "Tool read failed: Tool Call Timed Out",
                 }
             ],
-            "details": {"error": "Tool read failed: activity StartToClose timeout"},
+            "details": {"error": "Tool read failed: Tool Call Timed Out"},
         },
         "isError": True,
     }
@@ -592,7 +592,7 @@ async def test_session_workflow_returns_tool_error_when_builtin_tool_times_out()
     assert persisted_events[1].data == {
         "tool_call_id": "tool_read_1",
         "tool_name": "read",
-        "error": "Tool read failed: activity StartToClose timeout",
+        "error": "Tool read failed: Tool Call Timed Out",
         "is_error": True,
         "reason": "activity_timeout",
         "activity": RUN_TOOL_CALL_ACTIVITY_NAME,
@@ -834,7 +834,7 @@ async def test_session_workflow_rolls_back_snapshot_when_llm_activity_times_out(
     error = completed_results[0].output["error"]
     assert error["activity"] == RUN_PROVIDER_CALL_ACTIVITY_NAME
     assert error["message"] == "LLM Tool Call Timed Out"
-    assert error["reason"] == "llm_timeout"
+    assert error["reason"] == "activity_timeout"
 
 
 @pytest.mark.asyncio
