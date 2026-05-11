@@ -80,4 +80,3 @@ def _provider_request_ref_payload(
         "schemaVersion": ref.schema_version,
         "originalBytes": original_bytes,
     }
-
