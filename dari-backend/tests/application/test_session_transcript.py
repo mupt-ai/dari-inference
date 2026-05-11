@@ -384,6 +384,51 @@ def test_latest_assistant_message_completed_replaces_earlier_content() -> None:
     assert assistant_items[0].content == [{"type": "text", "text": "final"}]
 
 
+def test_empty_assistant_message_completed_does_not_replace_content() -> None:
+    timeline = _build_session_timeline(
+        [
+            _event(
+                sequence=1,
+                type_="user.message",
+                message_id="msg_1",
+                data={"content": [{"type": "text", "text": "hi"}]},
+                source="user",
+                actor_type="user",
+            ),
+            _event(
+                sequence=2,
+                type_="assistant.message_completed",
+                message_id="msg_1",
+                data={"content": [{"type": "text", "text": "real final answer"}]},
+                source="pi",
+                actor_type="assistant",
+            ),
+            _event(
+                sequence=3,
+                type_="assistant.message_completed",
+                message_id="msg_1",
+                data={"content": []},
+                source="platform",
+                actor_type="assistant",
+            ),
+            _event(
+                sequence=4,
+                type_="message.status_changed",
+                message_id="msg_1",
+                data={"from": "running", "to": "completed", "attempt": 1},
+            ),
+        ]
+    )
+
+    assistant_items = [
+        item for item in timeline.items if item.type == "assistant_message"
+    ]
+    assert len(assistant_items) == 1
+    assert assistant_items[0].id == "sess_x:evt_2"
+    assert assistant_items[0].status == "completed"
+    assert assistant_items[0].content == [{"type": "text", "text": "real final answer"}]
+
+
 def test_running_message_status_overrides_existing_assistant_item() -> None:
     timeline = _build_session_timeline(
         [

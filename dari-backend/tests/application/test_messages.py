@@ -469,7 +469,7 @@ async def test_processing_persists_ordered_session_and_message_events() -> None:
 
 
 @pytest.mark.asyncio
-async def test_completed_processing_falls_back_to_output_when_events_are_dropped() -> (
+async def test_completed_processing_does_not_synthesize_assistant_event_from_output() -> (
     None
 ):
     session, engine = await build_session()
@@ -504,13 +504,9 @@ async def test_completed_processing_falls_back_to_output_when_events_are_dropped
         session_id="sess_123",
         principal_id="org_123",
     )
-    assistant_events = [
-        event for event in events if event.event_type == "assistant.message_completed"
-    ]
-    assert len(assistant_events) == 1
-    assert assistant_events[0].data == {
-        "content": [{"type": "text", "text": "fallback"}]
-    }
+    assert not any(
+        event.event_type == "assistant.message_completed" for event in events
+    )
 
     await session.close()
     await engine.dispose()
