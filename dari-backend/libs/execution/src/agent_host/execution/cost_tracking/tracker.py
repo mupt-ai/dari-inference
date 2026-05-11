@@ -7,11 +7,10 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from agent_host.contracts import PiProviderCost
-from agent_host.domain.decimals import as_decimal, decimal_to_string
+from agent_host.domain.decimals import as_decimal
 
 from ..sandboxes.e2b.constants import E2BPricing
 from ..sandboxes.e2b.costs import compute_e2b_sandbox_cost
-from ..llm.openrouter import extract_openrouter_cost
 from .events import (
     CostAttribution,
     CostEvent,
@@ -25,19 +24,6 @@ logger = logging.getLogger(__name__)
 
 class CostTracker(Protocol):
     """Record cost events for one LLM call or one sandbox lifecycle."""
-
-    async def record_openrouter_llm_call(
-        self,
-        *,
-        attribution: CostAttribution,
-        response_json: dict[str, Any] | None,
-        model_id: str | None,
-        managed: bool,
-        started_at: datetime | None = None,
-        ended_at: datetime | None = None,
-    ) -> str | None:
-        """Record one OpenRouter call. Returns the event id, or None if skipped."""
-        ...
 
     async def record_llm_call(
         self,
@@ -77,43 +63,6 @@ class DatabaseCostTracker:
     ) -> None:
         self._repository = repository
         self._e2b_pricing = e2b_pricing
-
-    async def record_openrouter_llm_call(
-        self,
-        *,
-        attribution: CostAttribution,
-        response_json: dict[str, Any] | None,
-        model_id: str | None,
-        managed: bool,
-        started_at: datetime | None = None,
-        ended_at: datetime | None = None,
-    ) -> str | None:
-        breakdown = extract_openrouter_cost(response_json, model_id=model_id)
-        if breakdown is None:
-            return None
-        cost = PiProviderCost(
-            provider="openrouter",
-            provider_request_id=breakdown.provider_request_id,
-            model=breakdown.model,
-            input_tokens=breakdown.input_tokens,
-            cached_input_tokens=breakdown.cached_input_tokens,
-            reasoning_tokens=breakdown.reasoning_tokens,
-            output_tokens=breakdown.output_tokens,
-            input_cost_usd=decimal_to_string(breakdown.input_cost_usd),
-            cached_input_cost_usd=decimal_to_string(breakdown.cached_input_cost_usd),
-            reasoning_cost_usd=decimal_to_string(breakdown.reasoning_cost_usd),
-            output_cost_usd=decimal_to_string(breakdown.output_cost_usd),
-            total_cost_usd=str(breakdown.total_cost_usd),
-            started_at=started_at.isoformat() if started_at else "",
-            ended_at=ended_at.isoformat() if ended_at else "",
-            managed=managed,
-        )
-        return await self.record_llm_call(
-            attribution=attribution,
-            cost=cost,
-            started_at=started_at,
-            ended_at=ended_at,
-        )
 
     async def record_llm_call(
         self,

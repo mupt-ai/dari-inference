@@ -29,10 +29,3 @@ def optional_decimal(value: object | None) -> Decimal | None:
         return as_decimal(value)
     except (InvalidOperation, ValueError):
         return None
-
-
-def decimal_to_string(value: Decimal | None) -> str | None:
-    """Serialize an optional Decimal while preserving None."""
-    if value is None:
-        return None
-    return str(value)

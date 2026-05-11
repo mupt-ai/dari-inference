@@ -69,12 +69,7 @@ from app.activities.session import SessionWorkflowActivities
 
 class FakeCostTracker:
     def __init__(self) -> None:
-        self.openrouter_calls: list[dict[str, object]] = []
         self.llm_calls: list[dict[str, object]] = []
-
-    async def record_openrouter_llm_call(self, **kwargs: object) -> str | None:
-        self.openrouter_calls.append(kwargs)
-        return "cost_123"
 
     async def record_llm_call(self, **kwargs: object) -> str | None:
         self.llm_calls.append(kwargs)
