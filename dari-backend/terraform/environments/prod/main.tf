@@ -57,6 +57,7 @@ module "agent_host_stack" {
   )
   sentry_dsn_api                       = var.sentry_dsn_api
   sentry_dsn_worker                    = var.sentry_dsn_worker
+  manage_runtime_secret_versions       = var.manage_runtime_secret_versions
   e2b_api_key                          = var.e2b_api_key
   openrouter_api_key                   = var.openrouter_api_key
   posthog_api_key                      = var.posthog_api_key
