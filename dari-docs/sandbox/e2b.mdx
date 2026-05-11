@@ -46,6 +46,41 @@ sandbox:
     script: scripts/setup.sh
 ```
 
+The `setup.script` value is repo-relative in your bundle; at build time, that file is available under `/bundle` and runs from `/bundle` as root after Dari installs the requested apt packages and managed runtimes. For example, this manifest asks Dari for Node and Go, installs the standard download tools needed by the setup hook, then runs `scripts/setup-sandbox.sh`:
+
+```yaml title="dari.yml"
+sandbox:
+  provider: e2b
+  runtimes:
+    node: "20"
+    go: "1.23.4"
+  packages:
+    apt:
+      - ca-certificates
+      - curl
+      - tar
+      - gzip
+  setup:
+    script: scripts/setup-sandbox.sh
+```
+
+```bash title="scripts/setup-sandbox.sh"
+#!/usr/bin/env bash
+set -euo pipefail
+
+YQ_VERSION="v4.44.6"
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+curl -fsSL \
+  "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64.tar.gz" \
+  -o "$TMP_DIR/yq.tar.gz"
+tar -xzf "$TMP_DIR/yq.tar.gz" -C "$TMP_DIR"
+install -m 0755 "$TMP_DIR/yq_linux_amd64" /usr/local/bin/yq
+
+yq --version
+```
+
 Use a `Dockerfile` only when you need full image control. Add it at the repo root, copy your project into `/workspace`, and reference it from the sandbox block:
 
 ```Dockerfile
