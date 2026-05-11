@@ -494,17 +494,13 @@ async def test_pi_tool_sandbox_executor_stores_large_bash_output_by_ref_for_temp
     full_result = resolved_input["result"]
     assert bash_result.is_error is False
     assert isinstance(bash_result.result, dict)
-    text = bash_result.result["content"][0]["text"]
-    details = bash_result.result["details"]
     assert len(json.dumps(bash_result.result).encode("utf-8")) < 12 * 1024
-    assert text.startswith("x" * 100)
-    assert "Full tool result omitted from Temporal payload" in text
-    assert details["temporalPayloadStoredByRef"] is True
-    assert details["originalBytes"] > output_chars
-    assert details["fullResultObjectKey"].startswith(
+    ref = bash_result.result["_dariRef"]
+    assert ref["preview"].startswith("x" * 100)
+    assert ref["originalBytes"] > output_chars
+    assert ref["objectKey"].startswith(
         "session-runtimes/pi/sess_123/tool-results/tool_bash_large/"
     )
-    assert tool_payload_refs_module.tool_result_ref_key() in bash_result.result
     assert full_result["details"]["stdoutTruncated"] is True
     assert full_result["details"]["stdoutBytes"] > output_chars
     assert (
@@ -605,10 +601,12 @@ async def test_tool_result_ref_store_resolves_many_small_values() -> None:
     )
 
     assert stored_by_ref != result
-    assert stored_by_ref["details"]["temporalPayloadStoredByRef"] is True
-    assert stored_by_ref["details"]["fullResultObjectKey"].startswith(
+    ref = stored_by_ref["_dariRef"]
+    assert ref["objectKey"].startswith(
         "session-runtimes/pi/sess_123/tool-results/tool_many_values/"
     )
+    assert ref["originalBytes"] > 32 * 1024
+    assert ref["preview"] == "small preview"
     assert len(json.dumps(stored_by_ref).encode("utf-8")) < 12 * 1024
     assert resolved == result
 

@@ -88,9 +88,12 @@ async def test_tool_input_refs_round_trip_large_managed_tool_input() -> None:
     )
 
     assert stored_by_ref != next_action
-    assert stored_by_ref["input"]["details"]["fullInputObjectKey"].startswith(
+    ref = stored_by_ref["input"]["_dariRef"]
+    assert ref["objectKey"].startswith(
         "session-runtimes/pi/sess_123/tool-inputs/tool_123/"
     )
+    assert ref["originalBytes"] > 40_000
+    assert "preview" in ref
     assert resolved == next_action["input"]
 
 

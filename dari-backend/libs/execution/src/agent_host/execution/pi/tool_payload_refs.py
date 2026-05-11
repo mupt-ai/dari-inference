@@ -15,16 +15,9 @@ from agent_host.contracts.payload_helpers import (
 
 from .snapshot_store import ObjectStorePiWorkflowSnapshotStore
 
-_TOOL_INPUT_REF_KEY = "_dariToolInputRef"
-_TOOL_RESULT_REF_KEY = "_dariToolResultRef"
-_REF_KIND = "object_store"
 _MAX_INLINE_TOOL_PAYLOAD_BYTES = 32 * 1024
 _MAX_TEMPORAL_PREVIEW_BYTES = 8 * 1024
 PayloadKind = Literal["input", "result"]
-
-
-def tool_result_ref_key() -> str:
-    return _TOOL_RESULT_REF_KEY
 
 
 async def store_tool_input_by_ref_in_next_action(
@@ -107,15 +100,15 @@ async def resolve_tool_input_ref(
     """Resolve one by-ref tool input payload before executing a managed tool."""
     if not isinstance(payload, dict):
         return payload
-    ref_payload = payload.get(_TOOL_INPUT_REF_KEY)
-    if not (isinstance(ref_payload, dict) and ref_payload.get("kind") == _REF_KIND):
+    ref_payload = payload.get("_dariRef")
+    if not isinstance(ref_payload, dict):
         return payload
     bundle = await snapshot_store.read_json(
         _ref_from_payload(ref_payload, label="input")
     )
-    if "toolInput" not in bundle:
-        raise RuntimeError("Tool input ref payload is missing toolInput.")
-    return bundle["toolInput"]
+    if "payload" not in bundle:
+        raise RuntimeError("Tool input ref payload is missing payload.")
+    return bundle["payload"]
 
 
 async def resolve_tool_result_refs(
@@ -132,15 +125,14 @@ async def resolve_tool_result_refs(
     if not isinstance(payload, dict):
         return payload
 
-    ref_payload = payload.get(_TOOL_RESULT_REF_KEY)
-    if isinstance(ref_payload, dict) and ref_payload.get("kind") == _REF_KIND:
+    ref_payload = payload.get("_dariRef")
+    if isinstance(ref_payload, dict):
         bundle = await snapshot_store.read_json(
             _ref_from_payload(ref_payload, label="result")
         )
-        tool_result = bundle.get("toolResult")
-        if tool_result is None:
-            raise RuntimeError("Tool result ref payload is missing toolResult.")
-        return tool_result
+        if "payload" not in bundle:
+            raise RuntimeError("Tool result ref payload is missing payload.")
+        return bundle["payload"]
 
     return {
         key: await resolve_tool_result_refs(
@@ -165,7 +157,7 @@ async def _store_tool_payload_by_ref_for_temporal(
 
     ref = await snapshot_store.write_json(
         session_id=session_id,
-        payload={"schemaVersion": 1, _stored_payload_key(payload_kind): payload},
+        payload={"schemaVersion": 1, "payload": payload},
         object_key=_tool_payload_object_key(
             session_id=session_id,
             tool_call_id=tool_call_id,
@@ -188,34 +180,12 @@ def _tool_payload_ref_payload(
     original_bytes: int,
 ) -> dict[str, object]:
     preview = _preview_for_payload(value, payload_kind=payload_kind)
-    ref_payload = _ref_payload_from_ref(ref, original_bytes=original_bytes)
-    if payload_kind == "input":
-        return {
-            "preview": preview,
-            "details": {
-                "temporalPayloadStoredByRef": True,
-                "fullInputObjectKey": ref.object_key,
-                "originalBytes": original_bytes,
-            },
-            _TOOL_INPUT_REF_KEY: ref_payload,
-        }
     return {
-        "content": [
-            {
-                "type": "text",
-                "text": (
-                    preview
-                    + "\n\n[Full tool result omitted from Temporal payload; "
-                    + "stored in object storage and restored before PI advances.]"
-                ),
-            }
-        ],
-        "details": {
-            "temporalPayloadStoredByRef": True,
-            "fullResultObjectKey": ref.object_key,
-            "originalBytes": original_bytes,
-        },
-        _TOOL_RESULT_REF_KEY: ref_payload,
+        "_dariRef": _ref_payload_from_ref(
+            ref,
+            original_bytes=original_bytes,
+            preview=preview,
+        )
     }
 
 
@@ -251,13 +221,14 @@ def _ref_payload_from_ref(
     ref: PiWorkflowSnapshotRef,
     *,
     original_bytes: int,
+    preview: str,
 ) -> dict[str, object]:
     return {
-        "kind": _REF_KIND,
         "bucket": ref.bucket,
         "objectKey": ref.object_key,
         "schemaVersion": ref.schema_version,
         "originalBytes": original_bytes,
+        "preview": preview,
     }
 
 
@@ -301,10 +272,6 @@ def _tool_payload_object_key(
         f"session-runtimes/pi/{normalized_session_id}/{payload_directory}/"
         f"{safe_tool_call_id}/{uuid4()}.json"
     )
-
-
-def _stored_payload_key(payload_kind: PayloadKind) -> str:
-    return "toolInput" if payload_kind == "input" else "toolResult"
 
 
 def _tool_call_id_from_action(next_action: dict[str, Any]) -> str:
