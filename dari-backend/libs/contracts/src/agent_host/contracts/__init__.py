@@ -147,6 +147,7 @@ from .session_events import (
     UserMessageEventRequest,
 )
 from .session_events_api import (
+    SendAgentMessagePayload,
     SendSessionEventResponseBody,
     SendSessionEventsPayload,
     SessionEventActorBody,
@@ -298,6 +299,7 @@ __all__ = [
     "ManifestSandboxResources",
     "ManifestSandboxRuntimes",
     "ManifestSandboxSetup",
+    "SendAgentMessagePayload",
     "SendSessionEventResponseBody",
     "SendSessionEventsPayload",
     "SessionEventActorBody",

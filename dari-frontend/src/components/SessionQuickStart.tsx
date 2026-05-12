@@ -37,14 +37,17 @@ export function SessionQuickStart(props: SessionQuickStartProps) {
         {
           key: "cli",
           label: "CLI",
-          helper: "Run `dari auth login` once first.",
-          value: `dari session create --agent ${shellArg(props.agentId)}${cliApiUrlFlag}`,
+          helper: "Run `dari auth login` once first. Creates a new session automatically.",
+          value: `dari session send --agent ${shellArg(props.agentId)} ${shellArg(SAMPLE_MESSAGE)}${cliApiUrlFlag}`,
         },
         {
           key: "curl",
           label: "cURL",
-          helper: "Set `DARI_API_KEY` to an API key.",
-          value: `curl -X POST ${apiBaseUrl}/v1/agents/${encodeURIComponent(props.agentId)}/sessions \\\n  -H "Authorization: Bearer $DARI_API_KEY"`,
+          helper: "Set `DARI_API_KEY` to an API key. Creates a new session automatically.",
+          value: `curl -X POST ${apiBaseUrl}/v1/agents/${encodeURIComponent(props.agentId)}/messages \\\n  -H "Authorization: Bearer $DARI_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{
+    "type": "user.message",
+    "content": [{ "type": "text", "text": "${SAMPLE_MESSAGE}" }]
+  }'`,
         },
       ];
     }

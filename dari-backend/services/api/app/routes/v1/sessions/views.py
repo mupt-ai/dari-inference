@@ -115,6 +115,32 @@ async def send_session_events(
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> SendSessionEventResponseBody:
     """Append one user-facing event to a durable session."""
+    return await append_session_event_and_wake_workflow(
+        session_id=session_id,
+        payload=payload,
+        principal_id=principal_id,
+        session=session,
+        message_service=message_service,
+        session_service=session_service,
+        temporal_client=temporal_client,
+        settings=settings,
+        idempotency_key=idempotency_key,
+    )
+
+
+async def append_session_event_and_wake_workflow(
+    *,
+    session_id: str,
+    payload: SendSessionEventsPayload,
+    principal_id: str,
+    session: AsyncSession,
+    message_service: MessageService,
+    session_service: SessionService,
+    temporal_client: TemporalClientLike,
+    settings: Settings,
+    idempotency_key: str | None = None,
+) -> SendSessionEventResponseBody:
+    """Append one session event and wake the backing Temporal workflow."""
     event_type = payload.type
     should_signal_tool_result = False
     tool_result_signal: ExternalToolResultSignal | None = None

@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from .messages_api import MessagePart
-from .sessions_api import SessionResponseBody
+from .sessions_api import CreateSessionPayload, SessionResponseBody
 
 
 class UserMessageEventPayload(BaseModel):
@@ -40,6 +40,17 @@ SessionEventPayload = Annotated[
 
 
 SendSessionEventsPayload = SessionEventPayload
+
+
+class SendAgentMessagePayload(BaseModel):
+    """Create a session for an agent and submit its first user message."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["user.message"]
+    content: list[MessagePart] = Field(min_length=1)
+    metadata: dict[str, Any] | None = None
+    session: CreateSessionPayload | None = None
 
 
 class SessionEventActorBody(BaseModel):
