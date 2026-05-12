@@ -442,7 +442,7 @@ async def test_create_agent_attributes_events_to_user_and_org(
 
         events: list[dict] = []
 
-        def _record_event(event: str, **kwargs) -> None:
+        async def _record_event(event: str, **kwargs) -> None:
             events.append({"event": event, **kwargs})
 
         from agent_host.application import publishing as publishing_module
@@ -501,7 +501,7 @@ async def test_create_agent_falls_back_to_principal_without_user_id(
 
         events: list[dict] = []
 
-        def _record_event(event: str, **kwargs) -> None:
+        async def _record_event(event: str, **kwargs) -> None:
             events.append({"event": event, **kwargs})
 
         from agent_host.application import publishing as publishing_module

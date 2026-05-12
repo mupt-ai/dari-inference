@@ -42,9 +42,9 @@ from agent_host.domain import (
 )
 from agent_host.observability import (
     ORGANIZATION_GROUP_TYPE,
-    capture as capture_event,
-    group_identify,
-    identify_user,
+    capture_async as capture_event,
+    group_identify_async as group_identify,
+    identify_user_async as identify_user,
     should_identify_organization,
     should_identify_user,
 )
@@ -109,18 +109,18 @@ class OrganizationService:
             organizations = await self.list_organizations(session, user.id)
         await session.commit()
         primary_org_id = organizations[0].id if organizations else None
-        identify_user(
+        await identify_user(
             user_id=user.id,
             email=user.email,
             display_name=user.display_name,
         )
         for org in organizations:
-            group_identify(
+            await group_identify(
                 group_type=ORGANIZATION_GROUP_TYPE,
                 group_key=org.id,
                 properties={"name": org.name, "slug": org.slug},
             )
-        capture_event(
+        await capture_event(
             "user.logged_in",
             distinct_id=user.id,
             organization_id=primary_org_id,
@@ -162,7 +162,7 @@ class OrganizationService:
         if user_id is not None:
             user = await session.get(User, user_id)
             if user is not None:
-                identify_user(
+                await identify_user(
                     user_id=user.id,
                     email=user.email,
                     display_name=user.display_name,
@@ -170,7 +170,7 @@ class OrganizationService:
         if organization_id is not None:
             organization = await session.get(Organization, organization_id)
             if organization is not None:
-                group_identify(
+                await group_identify(
                     group_type=ORGANIZATION_GROUP_TYPE,
                     group_key=organization.id,
                     properties={
@@ -599,7 +599,7 @@ class OrganizationService:
         record.last_used_at = datetime.now(tz=UTC)
         await session.commit()
         if is_new_org:
-            capture_event(
+            await capture_event(
                 "api_key.provisioned",
                 distinct_id=user.id,
                 organization_id=organization.id,
@@ -843,7 +843,6 @@ class OrganizationService:
                 f"Unknown organization {organization_id!r}."
             )
         return organization
-
 
     @staticmethod
     def _build_organization_summary(

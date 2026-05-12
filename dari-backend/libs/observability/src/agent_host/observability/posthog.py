@@ -1,12 +1,13 @@
 """Thin PostHog wrapper for product-analytics events.
 
-Capture is fire-and-forget and non-blocking — PostHog batches events on a
-background thread. Unconfigured calls are no-ops so emit sites don't need
-defensive checks.
+Capture is best-effort and synchronous so serverless runtimes do not strand
+queued events when request CPU is throttled. Unconfigured calls are no-ops so
+emit sites don't need defensive checks.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -33,7 +34,12 @@ def init_posthog(
     except ImportError:
         logger.warning("telemetry.posthog_import_failed")
         return
-    _client = Posthog(project_api_key=api_key, host=host)
+    _client = Posthog(
+        project_api_key=api_key,
+        host=host,
+        sync_mode=True,
+        timeout=2,
+    )
 
 
 def is_enabled() -> bool:
@@ -75,6 +81,23 @@ def capture(
         )
 
 
+async def capture_async(
+    event: str,
+    *,
+    distinct_id: str,
+    properties: dict[str, Any] | None = None,
+    organization_id: str | None = None,
+) -> None:
+    """Emit one product-analytics event without blocking the asyncio loop."""
+    await asyncio.to_thread(
+        capture,
+        event,
+        distinct_id=distinct_id,
+        properties=properties,
+        organization_id=organization_id,
+    )
+
+
 def identify_user(
     *,
     user_id: str,
@@ -102,6 +125,21 @@ def identify_user(
         logger.warning("telemetry.identify_failed", exc_info=True)
 
 
+async def identify_user_async(
+    *,
+    user_id: str,
+    email: str | None = None,
+    display_name: str | None = None,
+) -> None:
+    """Set person properties without blocking the asyncio loop."""
+    await asyncio.to_thread(
+        identify_user,
+        user_id=user_id,
+        email=email,
+        display_name=display_name,
+    )
+
+
 def group_identify(
     *,
     group_type: str,
@@ -119,6 +157,21 @@ def group_identify(
         )
     except Exception:
         logger.warning("telemetry.group_identify_failed", exc_info=True)
+
+
+async def group_identify_async(
+    *,
+    group_type: str,
+    group_key: str,
+    properties: dict[str, Any] | None = None,
+) -> None:
+    """Set group properties without blocking the asyncio loop."""
+    await asyncio.to_thread(
+        group_identify,
+        group_type=group_type,
+        group_key=group_key,
+        properties=properties,
+    )
 
 
 def shutdown() -> None:
