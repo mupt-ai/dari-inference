@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from agent_host.domain import ExecutionBackendProvider, normalize_storage_binding_name
 
+from .json_schema_validation import check_json_schema
 from .manifest_constants import (
     BUILT_IN_EXECUTION_MODES,
     BUILT_IN_TOOL_FIELDS,
@@ -496,11 +497,13 @@ class CustomTool:
     source_name: str
     source_path: str
     description: str
-    input_schema: str
+    input_schema: str | None = None
+    input_schema_json: dict[str, Any] | None = None
     runtime: Literal["typescript", "python"] | None = None
     handler: str | None = None
     execution_mode: Literal["external", "main"] = "external"
     output_schema: str | None = None
+    output_schema_json: dict[str, Any] | None = None
     retries: int | None = None
     retry_policy: ManifestRetryPolicy | None = None
     timeout_seconds: int | None = None
@@ -528,20 +531,40 @@ class CustomTool:
             value.get("description"),
             label=f"{label}.description",
         )
-        input_schema = _normalize_relative_path(
-            _require_non_empty_string(
-                value.get("input_schema"),
+        input_schema = None
+        input_schema_json = None
+        if value.get("input_schema_json") is not None:
+            input_schema_json = _parse_json_schema_object(
+                value.get("input_schema_json"), label=f"{label}.input_schema_json"
+            )
+        if value.get("input_schema") is not None:
+            input_schema = _normalize_relative_path(
+                _require_non_empty_string(
+                    value.get("input_schema"),
+                    label=f"{label}.input_schema",
+                ),
                 label=f"{label}.input_schema",
-            ),
-            label=f"{label}.input_schema",
-        )
-        _ensure_descends_from_source_path(
-            input_schema,
-            source_path=source_path,
-            label=f"{label}.input_schema",
-        )
+            )
+            _ensure_descends_from_source_path(
+                input_schema,
+                source_path=source_path,
+                label=f"{label}.input_schema",
+            )
+        if input_schema is None and input_schema_json is None:
+            raise ValueError(
+                f"Manifest {label} must set input_schema or input_schema_json."
+            )
+        if input_schema is not None and input_schema_json is not None:
+            raise ValueError(
+                f"Manifest {label} must not set both input_schema and input_schema_json."
+            )
         raw_output_schema = value.get("output_schema")
         output_schema = None
+        output_schema_json = None
+        if value.get("output_schema_json") is not None:
+            output_schema_json = _parse_json_schema_object(
+                value.get("output_schema_json"), label=f"{label}.output_schema_json"
+            )
         if raw_output_schema is not None:
             output_schema = _normalize_relative_path(
                 _require_non_empty_string(
@@ -554,6 +577,10 @@ class CustomTool:
                 output_schema,
                 source_path=source_path,
                 label=f"{label}.output_schema",
+            )
+        if output_schema is not None and output_schema_json is not None:
+            raise ValueError(
+                f"Manifest {label} must not set both output_schema and output_schema_json."
             )
 
         execution_mode = _require_non_empty_string(
@@ -615,7 +642,9 @@ class CustomTool:
             source_path=source_path,
             description=description,
             input_schema=input_schema,
+            input_schema_json=input_schema_json,
             output_schema=output_schema,
+            output_schema_json=output_schema_json,
             runtime=runtime,  # type: ignore[arg-type]
             handler=handler,
             execution_mode=execution_mode,  # type: ignore[arg-type]
@@ -630,15 +659,20 @@ class CustomTool:
             "source_name": self.source_name,
             "source_path": self.source_path,
             "description": self.description,
-            "input_schema": self.input_schema,
             "execution_mode": self.execution_mode,
         }
+        if self.input_schema is not None:
+            payload["input_schema"] = self.input_schema
+        if self.input_schema_json is not None:
+            payload["input_schema_json"] = self.input_schema_json
         if self.runtime is not None:
             payload["runtime"] = self.runtime
         if self.handler is not None:
             payload["handler"] = self.handler
         if self.output_schema is not None:
             payload["output_schema"] = self.output_schema
+        if self.output_schema_json is not None:
+            payload["output_schema_json"] = self.output_schema_json
         if self.retries is not None:
             payload["retries"] = self.retries
         if self.retry_policy is not None:
@@ -978,6 +1012,15 @@ def _reject_duplicate_extension_paths(extensions: Sequence[BundleExtension]) -> 
         seen.add(extension.source_path)
 
 
+def _parse_json_schema_object(value: Any, *, label: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"Manifest {label} must be a JSON Schema object.")
+    validation_error = check_json_schema(value, label=f"Manifest {label}")
+    if validation_error is not None:
+        raise ValueError(validation_error)
+    return value
+
+
 def _ensure_descends_from_source_path(
     file_path: str,
     *,
@@ -988,7 +1031,7 @@ def _ensure_descends_from_source_path(
     candidate = PurePosixPath(file_path)
     if not candidate.is_relative_to(source_prefix):
         raise ValueError(f"Manifest {label} must point inside {source_path!r}.")
-    if candidate == source_prefix:
+    if candidate == source_prefix and not source_prefix.suffix:
         raise ValueError(
             f"Manifest {label} must point to a file inside {source_path!r}."
         )

@@ -4,9 +4,42 @@ description: "Define custom tools that Dari runs inside the session sandbox."
 icon: "screwdriver-wrench"
 ---
 
-Dari-executed tools are custom tools that run inside Dari's session sandbox. They include executable handler code in your agent bundle, so the model can call them without waiting for your application to run anything externally.
+Dari-executed tools are custom tools that run inside Dari's session sandbox. Use one when the work should happen in the session workspace, such as reading generated files, transforming repository content, or wrapping a repeatable command behind a typed schema.
 
-Use a Dari-executed tool when the work should happen in the session workspace, such as reading generated files, transforming repository content, or wrapping a repeatable command behind a typed schema.
+The simplest way to add a TypeScript tool is to place a tool file directly under `tools/`. The file exports a JSON Schema input schema and a handler. `dari deploy` reads the module locally and uploads a normalized manifest entry for the tool; it does not generate `tool.yml` or schema files.
+
+```ts
+// tools/repo_search.ts
+export const description = "Search the checked-out repository for matching content.";
+
+export const inputSchema = {
+  type: "object",
+  properties: {
+    query: { type: "string", minLength: 1 },
+  },
+  required: ["query"],
+  additionalProperties: false,
+};
+
+export async function handler(input: { query: string }) {
+  return { matches: [`searched for ${input.query}`] };
+}
+```
+
+The tool name is inferred from the filename, so `tools/repo_search.ts` becomes `repo_search`. For a larger tool, use `tools/repo_search/tool.ts` and keep helper modules next to it:
+
+```txt
+tools/repo_search/
+  tool.ts
+  github.ts
+  scoring.ts
+```
+
+`dari deploy` treats `tools/repo_search/tool.ts` as the `repo_search` tool and includes the sibling helper files in the uploaded bundle. The only optional export is `outputSchema`.
+
+Code-first TypeScript tools are compiled locally by the Dari CLI during deploy. Your machine or CI runner needs either `tsx` or a Node.js version that supports `--experimental-strip-types`.
+
+For Python tools, external tools, or cases where you want to manage every file yourself, use the explicit manifest layout:
 
 ```yaml
 # dari.yml
@@ -38,4 +71,4 @@ input_schema: input.schema.json
 }
 ```
 
-Supported runtimes: `typescript`, `python`.
+Supported explicit runtimes are `typescript` and `python`.

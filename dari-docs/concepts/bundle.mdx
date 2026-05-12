@@ -11,7 +11,7 @@ The **bundle** is the set of files uploaded from your agent project — the dire
 When the deploy root is inside a Git repository, the CLI uses `git ls-files --cached --others --exclude-standard`, so tracked files and unignored untracked files are included, while ignored files are skipped. Outside Git, the CLI walks the directory and skips common local-only paths such as `.git`, `.dari`, `.venv`, `node_modules`, `.pytest_cache`, `__pycache__`, and `.DS_Store`. The manifest validator enforces rules on known paths:
 
 - `dari.yml` at the root
-- `tools/<name>/tool.yml` for each custom tool
+- `tools/<name>/tool.yml` for each explicit custom tool, plus code-first TypeScript tool modules such as `tools/<name>.ts` or `tools/<name>/tool.ts`
 - `skills/<name>/SKILL.md` for each declared skill
 - `prompts/system.md` (or whatever `instructions.system` points at)
 - the Dockerfile path named by `sandbox.dockerfile`, if set

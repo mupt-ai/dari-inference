@@ -191,53 +191,43 @@ Dari exposes custom tools to the model as typed functions. There are two kinds:
 
 ### Dari-executed function
 
-```yaml
-# dari.yml
-custom_tools:
-  - name: repo_search
-    path: tools/repo_search
-    kind: main
-    runtime: typescript
-    handler: handler.ts:main
-    retries: 3
-    timeout_seconds: 20
-```
-
-```yaml
-# tools/repo_search/tool.yml
-name: repo_search
-description: Search the repository for matching content.
-input_schema: input.schema.json
-output_schema: output.schema.json
-```
-
-```json
-// tools/repo_search/input.schema.json
-{
-  "type": "object",
-  "properties": {
-    "query": { "type": "string" }
-  },
-  "required": ["query"]
-}
-```
+Prefer code-first TypeScript tools when possible. Put a `.ts` file directly under `tools/`, or use `tools/<name>/tool.ts` when the tool has helper files. `dari deploy` infers the tool name from the filename/folder and adds a normalized custom-tool entry to the uploaded manifest.
 
 ```ts
-// tools/repo_search/handler.ts
-export async function main(input: { query: string }) {
+// tools/repo_search.ts
+export const description = "Search the repository for matching content.";
+
+export const inputSchema = {
+  type: "object",
+  properties: {
+    query: { type: "string", minLength: 1 },
+  },
+  required: ["query"],
+  additionalProperties: false,
+};
+
+export async function handler(input: { query: string }) {
   return { matches: [] };
 }
 ```
 
-Python handlers are also supported:
+Use explicit `custom_tools` + `tool.yml` for Python tools, external tools, or when the user wants to manage the files manually:
 
 ```yaml
+# dari.yml
 custom_tools:
   - name: summarize_file
     path: tools/summarize_file
     kind: main
     runtime: python
     handler: handler.py:main
+```
+
+```yaml
+# tools/summarize_file/tool.yml
+name: summarize_file
+description: Summarize one file.
+input_schema: input.schema.json
 ```
 
 ```python
