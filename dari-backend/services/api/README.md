@@ -41,6 +41,7 @@ This service now owns the current public control-plane surface.
 - `POST /v1/agents` creates an agent and its initial active version
 - `POST /v1/agents/{agent_id}/versions` publishes a new version
 - `POST /v1/agents/{agent_id}/sessions` creates a session from the active version
+- `POST /v1/agents/{agent_id}/messages` creates a session and appends its first user message
 - `GET /v1/sessions/{session_id}` returns the canonical session record
 - `POST /v1/sessions/{session_id}/events` appends session events and wakes background execution
 - `GET /v1/sessions/{session_id}/events` lists persisted session events
@@ -169,6 +170,7 @@ Route-group ownership should follow the public URL structure:
   - `POST /v1/agents`
   - `POST /v1/agents/{agent_id}/versions`
   - `POST /v1/agents/{agent_id}/sessions`
+  - `POST /v1/agents/{agent_id}/messages`
 - `sessions/views.py`
   - `GET /v1/sessions/{session_id}`
   - `POST /v1/sessions/{session_id}/events`
