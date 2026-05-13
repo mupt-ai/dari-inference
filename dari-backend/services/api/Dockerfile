@@ -32,7 +32,8 @@ RUN set -eu; \
     test -n "$PI_AI_NPM_VERSION"; \
     mkdir -p /opt/dari-pi-sdk-packages; \
     npm pack --pack-destination /opt/dari-pi-sdk-packages \
-        "@mariozechner/pi-ai@${PI_AI_NPM_VERSION}" \
+        "@earendil-works/pi-ai@${PI_AI_NPM_VERSION}" \
+        "@earendil-works/pi-tui@${MUPT_PI_NPM_VERSION}" \
         "@mupt-ai/pi-agent-core@${MUPT_PI_NPM_VERSION}" \
         "@mupt-ai/pi-coding-agent@${MUPT_PI_NPM_VERSION}"
 

@@ -64,9 +64,14 @@ RUN --mount=type=bind,from=pi_mono,source=.,target=/mnt/pi_mono,readonly \
         npm init -y >/dev/null; \
         npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save "${pack_dir}"/*.tgz; \
         mkdir -p node_modules/@mupt-ai; \
-        if [ -d node_modules/@mariozechner/pi-coding-agent ] && [ ! -e node_modules/@mupt-ai/pi-coding-agent ]; then \
-            ln -s ../@mariozechner/pi-coding-agent node_modules/@mupt-ai/pi-coding-agent; \
-        fi; \
+        for pkg in pi-agent-core pi-coding-agent; do \
+            if [ -d "node_modules/@earendil-works/${pkg}" ] && [ ! -e "node_modules/@mupt-ai/${pkg}" ]; then \
+                ln -s "../@earendil-works/${pkg}" "node_modules/@mupt-ai/${pkg}"; \
+            fi; \
+            if [ -d "node_modules/@mariozechner/${pkg}" ] && [ ! -e "node_modules/@mupt-ai/${pkg}" ]; then \
+                ln -s "../@mariozechner/${pkg}" "node_modules/@mupt-ai/${pkg}"; \
+            fi; \
+        done; \
         rm -rf "${pack_dir}"; \
     else \
         echo "PI_MONO_PATH is not set; installing published Pi packages from npm"; \
@@ -74,7 +79,8 @@ RUN --mount=type=bind,from=pi_mono,source=.,target=/mnt/pi_mono,readonly \
         cd /opt/dari-pi-sdk; \
         npm init -y >/dev/null; \
         npm install --ignore-scripts --no-fund --no-audit --loglevel=error --no-save \
-            "@mariozechner/pi-ai" \
+            "@earendil-works/pi-ai" \
+            "@earendil-works/pi-tui" \
             "@mupt-ai/pi-agent-core" \
             "@mupt-ai/pi-coding-agent"; \
     fi

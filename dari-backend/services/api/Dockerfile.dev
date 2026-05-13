@@ -23,7 +23,8 @@ RUN uv sync --group dev --frozen
 RUN set -eu; \
     mkdir -p /opt/dari-pi-sdk-packages; \
     npm pack --pack-destination /opt/dari-pi-sdk-packages \
-        @mariozechner/pi-ai \
+        @earendil-works/pi-ai \
+        @earendil-works/pi-tui \
         @mupt-ai/pi-agent-core \
         @mupt-ai/pi-coding-agent
 

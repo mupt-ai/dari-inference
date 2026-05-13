@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const readline = require('node:readline');
 
 const BAKED_PI_SDK_IMPORT = '/opt/dari-pi-sdk/node_modules/@mupt-ai/pi-coding-agent';
-const BAKED_PI_AI_IMPORT = '/opt/dari-pi-sdk/node_modules/@mariozechner/pi-ai';
+const BAKED_PI_AI_IMPORT = '/opt/dari-pi-sdk/node_modules/@earendil-works/pi-ai';
 
 async function importModule(packageRoot) {
   const modulePath = fs.existsSync(path.join(packageRoot, 'dist', 'index.js'))
