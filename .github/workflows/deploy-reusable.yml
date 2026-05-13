@@ -425,6 +425,7 @@ jobs:
         working-directory: dari-frontend
         env:
           VITE_API_URL: ${{ steps.targets.outputs.api_base_url }}
+          VITE_POSTHOG_KEY: ${{ secrets.POSTHOG_API_KEY }}
         run: bun run build
 
       # Vite emits content-hashed filenames under `dist/assets/`, so those are

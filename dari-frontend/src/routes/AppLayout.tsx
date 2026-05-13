@@ -35,6 +35,7 @@ import {
   type BootstrappedUser,
   type Organization,
 } from "@/lib/auth";
+import { identifyPostHogUser } from "@/lib/posthog";
 import { signOut } from "@/lib/supabase";
 
 export type AppContext = {
@@ -127,6 +128,16 @@ export default function AppLayout({ session }: { session: Session }) {
     []
   );
 
+  const currentOrg = currentOrgId
+    ? organizations.find((o) => o.id === currentOrgId) ?? null
+    : null;
+
+  useEffect(() => {
+    if (user && currentOrg) {
+      identifyPostHogUser(user, currentOrg);
+    }
+  }, [currentOrg, user]);
+
   if (error) {
     return (
       <div className="flex h-screen items-center justify-center px-6">
@@ -146,7 +157,6 @@ export default function AppLayout({ session }: { session: Session }) {
     );
   }
 
-  const currentOrg = organizations.find((o) => o.id === currentOrgId);
   if (!currentOrg) {
     return (
       <div className="flex h-screen items-center justify-center px-6">
