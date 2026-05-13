@@ -61,6 +61,10 @@ class Settings(BaseSettings):
         default="e2b",
         validation_alias="SESSION_SANDBOX_BACKEND",
     )
+    prepared_runtime_builder_backend: Literal["e2b", "memory"] = Field(
+        default="e2b",
+        validation_alias="PREPARED_RUNTIME_BUILDER_BACKEND",
+    )
     credentials_cipher_backend: Literal["kms", "insecure"] = Field(
         default="kms",
         validation_alias="CREDENTIALS_CIPHER_BACKEND",

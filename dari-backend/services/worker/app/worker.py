@@ -20,7 +20,7 @@ from app.bootstrap import build_worker_dependencies
 from app.health import start_health_server
 from app.observability.temporal_interceptors import SentryWorkerInterceptor
 from app.settings import Settings
-from app.workflow import SessionWorkflow
+from app.workflow import SessionWorkflow, StarterAgentPublishWorkflow
 
 logger = logging.getLogger(__name__)
 
@@ -78,8 +78,10 @@ async def main(settings: Settings) -> None:
             dependencies.activities.run_tool_call,
             dependencies.activities.suspend_session_sandbox_if_present,
             dependencies.activities.complete_processed_message,
+            dependencies.activities.publish_starter_agent,
+            dependencies.activities.mark_starter_agent_publish_failed,
         ],
-        workflows=[SessionWorkflow],
+        workflows=[SessionWorkflow, StarterAgentPublishWorkflow],
         interceptors=[SentryWorkerInterceptor()],
         max_concurrent_activities=settings.max_concurrent_activities,
         max_concurrent_workflow_tasks=settings.max_concurrent_workflow_tasks,

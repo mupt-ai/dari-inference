@@ -18,12 +18,14 @@ from agent_host.application import (
     SESSION_WORKFLOW_EXTERNAL_TOOL_RESULT_SIGNAL,
     SESSION_WORKFLOW_NAME,
     SESSION_WORKFLOW_WAKE_SIGNAL,
+    STARTER_AGENT_WORKFLOW_NAME,
 )
 from agent_host.contracts import (
     AgentManifest,
     ExternalToolResultSignal,
     SessionWorkflowInput,
     SessionWorkflowWakeSignal,
+    StarterAgentPublishWorkflowInput,
 )
 from agent_host.db import Session, Version
 from agent_host.execution import (
@@ -81,7 +83,7 @@ class InMemoryTemporalClient:
     async def start_workflow(
         self,
         workflow_name: str,
-        workflow_input: SessionWorkflowInput,
+        workflow_input: object,
         *,
         id: str,
         task_queue: str,
@@ -146,6 +148,34 @@ async def signal_external_tool_result(
     require_temporal_client(client)
     handle = client.get_workflow_handle(session_id)
     await handle.signal(SESSION_WORKFLOW_EXTERNAL_TOOL_RESULT_SIGNAL, signal)
+
+
+async def start_starter_agent_workflow(
+    client: TemporalClientLike,
+    *,
+    settings: Settings,
+    agent_id: str,
+    organization_id: str,
+    user_id: str,
+) -> None:
+    """Start the durable publish workflow for a dashboard starter agent."""
+    require_temporal_client(client)
+    workflow_id = f"starter-agent-{agent_id}"
+    try:
+        await client.start_workflow(
+            STARTER_AGENT_WORKFLOW_NAME,
+            StarterAgentPublishWorkflowInput(
+                agent_id=agent_id,
+                organization_id=organization_id,
+                user_id=user_id,
+                activity_task_queue=settings.temporal_task_queue,
+            ),
+            id=workflow_id,
+            task_queue=settings.temporal_task_queue,
+            run_timeout=timedelta(minutes=45),
+        )
+    except WorkflowAlreadyStartedError:
+        pass
 
 
 async def start_or_signal_session_workflow(

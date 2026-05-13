@@ -986,13 +986,17 @@ def test_dashboard_can_create_starter_agent_without_cli() -> None:
     assert created.status_code == 201, created.text
     created_payload = created.json()
     assert created_payload["agent_id"].startswith("agt_")
-    assert created_payload["active_version_id"] == created_payload["version_id"]
+    assert created_payload["active_version_id"] is None
+    assert created_payload["version_id"] is None
     assert listed.status_code == 200
     agents = listed.json()["agents"]
     assert [agent["name"] for agent in agents] == ["hello-pi"]
     assert agents[0]["id"] == created_payload["agent_id"]
+    assert agents[0]["active_version_id"] is None
     assert repeated.status_code == 201, repeated.text
-    assert repeated.json()["agent_id"] == created_payload["agent_id"]
+    repeated_payload = repeated.json()
+    assert repeated_payload["agent_id"] == created_payload["agent_id"]
+    assert repeated_payload["active_version_id"] is None
 
 
 def test_list_agents_returns_only_caller_org_agents() -> None:

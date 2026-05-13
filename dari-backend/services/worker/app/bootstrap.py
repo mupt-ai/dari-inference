@@ -10,10 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from temporalio.client import Client
 
 from agent_host.application import (
+    AgentPublishingService,
     AgentWebhookService,
     CostEventService,
     MessageService,
     SessionExecutionService,
+    SourceSnapshotService,
     UrlLibWebhookHttpDispatcher,
 )
 from agent_host.db import build_async_engine, build_async_session_factory
@@ -22,10 +24,12 @@ from agent_host.execution import (
     CostEventRepository,
     DatabaseCostTracker,
     DEFAULT_E2B_PRICING,
+    E2BPreparedRuntimeBuilder,
     E2BSessionSandboxBackend,
     FileSystemObjectStore,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
+    InMemoryPreparedRuntimeBuilder,
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
     LocalSessionSandboxBackend,
@@ -97,6 +101,16 @@ def build_worker_dependencies(
         CostEventRepository(session_factory),
         e2b_pricing=DEFAULT_E2B_PRICING,
     )
+    prepared_runtime_builder = build_prepared_runtime_builder(settings)
+    source_snapshot_service = SourceSnapshotService(
+        bucket=settings.source_snapshot_bucket,
+        object_store=object_store,
+    )
+    agent_publishing_service = AgentPublishingService(
+        object_store=object_store,
+        organization_credential_resolver=managed_credential_resolver,
+        prepared_runtime_builder=prepared_runtime_builder,
+    )
     session_sandbox_manager = SessionSandboxManager(
         session_factory,
         object_store=object_store,
@@ -145,6 +159,8 @@ def build_worker_dependencies(
             session_factory=session_factory,
             execution_service=execution_service,
             agent_webhook_service=agent_webhook_service,
+            source_snapshot_service=source_snapshot_service,
+            agent_publishing_service=agent_publishing_service,
             cost_tracker=cost_tracker,
             pi_tool_sandbox_executor=pi_tool_sandbox_executor,
             pi_steppable_rpc_executor=pi_steppable_rpc_executor,
@@ -166,6 +182,14 @@ def build_credential_cipher(
         settings.credentials_kms_key_name,
         client=kms.KeyManagementServiceClient(),
     )
+
+
+def build_prepared_runtime_builder(
+    settings: Settings,
+) -> E2BPreparedRuntimeBuilder | InMemoryPreparedRuntimeBuilder:
+    if settings.prepared_runtime_builder_backend == "memory":
+        return InMemoryPreparedRuntimeBuilder()
+    return E2BPreparedRuntimeBuilder()
 
 
 def build_object_store(

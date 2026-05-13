@@ -97,6 +97,8 @@ class AgentSummary:
     active_version_id: str | None
     created_at: datetime
     deleted_at: datetime | None
+    publish_status: str = "ready"
+    publish_failure_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -342,9 +344,11 @@ class AgentPublishingService:
             validated_bundle = await self._load_snapshot_bundle(snapshot)
             bundle = validated_bundle.bundle
             manifest = bundle.manifest
-            _, prior_runtime_metadata = await self._get_active_version_data(
-                session, agent
-            )
+            prior_runtime_metadata: dict[str, Any] | None = None
+            if agent.active_version_id is not None:
+                _, prior_runtime_metadata = await self._get_active_version_data(
+                    session, agent
+                )
             requested_runtime_metadata = (
                 request.runtime_metadata
                 if request.runtime_metadata is not None
@@ -988,6 +992,8 @@ def _build_agent_summary(agent: Agent) -> AgentSummary:
         active_version_id=agent.active_version_id,
         created_at=_normalize_utc(agent.created_at),
         deleted_at=_normalize_utc(agent.deleted_at),
+        publish_status=agent.publish_status,
+        publish_failure_reason=agent.publish_failure_reason,
     )
 
 
@@ -998,6 +1004,8 @@ def _build_agent_response_body(agent: Agent) -> AgentResponseBody:
         active_version_id=agent.active_version_id,
         created_at=_normalize_utc(agent.created_at),
         deleted_at=_normalize_utc(agent.deleted_at),
+        publish_status=agent.publish_status,
+        publish_failure_reason=agent.publish_failure_reason,
     )
 
 

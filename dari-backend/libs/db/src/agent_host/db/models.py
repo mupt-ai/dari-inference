@@ -728,6 +728,15 @@ class Agent(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    publish_status: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        server_default="ready",
+    )
+    publish_failure_reason: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
 
     organization: Mapped[Organization] = relationship(
         back_populates="agents",

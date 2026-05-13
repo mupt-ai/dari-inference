@@ -19,13 +19,13 @@ from agent_host.application import (
     AgentPublishingService,
     AgentWebhookService,
     MessageService,
+    ensure_hello_pi_starter_agent,
     OrganizationAccessError,
     OrganizationNotFoundError,
     OrganizationService,
     SessionAccessError,
     SessionNotFoundError,
     SessionService,
-    SourceSnapshotService,
 )
 from agent_host.contracts import (
     AgentResponseBody,
@@ -34,8 +34,8 @@ from agent_host.contracts import (
     AgentVersionsResponseBody,
     BundleFileContentResponseBody,
     BundleFileTreeResponseBody,
-    CreateAgentResponseBody,
     AgentSessionsResponseBody,
+    StarterAgentResponseBody,
     AgentWebhookConfigPayload,
     AgentWebhookConfigResponseBody,
     AgentsResponseBody,
@@ -44,21 +44,28 @@ from app.auth import VerifiedSupabaseUser
 from app.dependencies import (
     get_agent_publishing_service,
     get_agent_webhook_service,
+    get_app_settings,
     get_current_user_id,
     get_db_session,
     get_db_session_factory,
     get_message_service,
     get_organization_service,
     get_session_service,
-    get_source_snapshot_service,
+    get_temporal_client,
     get_verified_user,
 )
-from app.routes.v1.agents.starter_agent import ensure_hello_pi_starter_agent
 from app.routes.v1.agents.views import (
     _build_agent_url,
     list_agents_for_principal,
 )
 from app.routes.v1.sessions.views import build_session_events_stream_response
+from app.settings import Settings
+from app.temporal import (
+    TemporalClientLike,
+    TemporalNotConfiguredError,
+    require_temporal_client,
+    start_starter_agent_workflow,
+)
 
 router = APIRouter(prefix="/organizations", tags=["agents"])
 
@@ -86,7 +93,7 @@ async def list_organization_agents(
 
 @router.post(
     "/{organization_id}/agents/starter",
-    response_model=CreateAgentResponseBody,
+    response_model=StarterAgentResponseBody,
     status_code=status.HTTP_201_CREATED,
 )
 async def ensure_starter_agent(
@@ -95,32 +102,46 @@ async def ensure_starter_agent(
     session: AsyncSession = Depends(get_db_session),
     user_id: str = Depends(get_current_user_id),
     organization_service: OrganizationService = Depends(get_organization_service),
-    source_snapshot_service: SourceSnapshotService = Depends(
-        get_source_snapshot_service
-    ),
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
-) -> CreateAgentResponseBody:
-    """Publish the built-in Hello Pi starter agent for one dashboard org."""
+    temporal_client: TemporalClientLike = Depends(get_temporal_client),
+    settings: Settings = Depends(get_app_settings),
+) -> StarterAgentResponseBody:
+    """Create the built-in starter agent shell."""
     await _require_organization_membership(
         session,
         organization_id=organization_id,
         user_id=user_id,
         organization_service=organization_service,
     )
+    try:
+        require_temporal_client(temporal_client)
+    except TemporalNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     created = await ensure_hello_pi_starter_agent(
         session,
         organization_id=organization_id,
-        user_id=user_id,
-        source_snapshot_service=source_snapshot_service,
         publishing_service=publishing_service,
     )
-    return CreateAgentResponseBody(
+    if created.active_version_id is None:
+        try:
+            await start_starter_agent_workflow(
+                temporal_client,
+                settings=settings,
+                agent_id=created.agent_id,
+                organization_id=organization_id,
+                user_id=user_id,
+            )
+        except TemporalNotConfiguredError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return StarterAgentResponseBody(
         id=created.agent_id,
         agent_id=created.agent_id,
         version_id=created.version_id,
         agent_url=_build_agent_url(request, created.agent_id),
         active_version_id=created.active_version_id,
+        publish_status=created.publish_status,
+        publish_failure_reason=created.publish_failure_reason,
     )
 
 

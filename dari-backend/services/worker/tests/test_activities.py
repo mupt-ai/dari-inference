@@ -274,6 +274,8 @@ def _build_activities(
             credential_cipher=InsecureTestCredentialCipher(),
             dispatcher=FakeWebhookDispatcher(),
         ),
+        source_snapshot_service=object(),
+        agent_publishing_service=object(),
         cost_tracker=cost_tracker or FakeCostTracker(),
         pi_tool_sandbox_executor=(
             pi_tool_sandbox_executor or FakePiToolSandboxExecutor()

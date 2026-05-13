@@ -15,6 +15,16 @@ class SessionWorkflowInput:
 
 
 @dataclass(frozen=True, slots=True)
+class StarterAgentPublishWorkflowInput:
+    """Startup payload for one dashboard starter-agent publish workflow."""
+
+    agent_id: str
+    organization_id: str
+    user_id: str
+    activity_task_queue: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class PiWorkflowSnapshotRef:
     """Durable ref for one persisted PI workflow snapshot bundle."""
 

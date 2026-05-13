@@ -13,6 +13,7 @@ from temporalio.exceptions import (
 )
 
 from app.workflow import session_workflow as workflow_module
+from app.workflow import starter_agent_workflow as starter_workflow_module
 from app.workflow.activities.timeouts import (
     PROVIDER_ACTIVITY_TIMEOUT,
     TOOL_ACTIVITY_TIMEOUT,
@@ -33,17 +34,20 @@ from agent_host.contracts import (
     SessionTurnResult,
     SessionWorkflowInput,
     SessionWorkflowWakeSignal,
+    StarterAgentPublishWorkflowInput,
 )
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
     DELIVER_TOOL_CALL_WEBHOOK_ACTIVITY_NAME,
     PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
+    MARK_STARTER_AGENT_PUBLISH_FAILED_ACTIVITY_NAME,
     PERSIST_PI_EVENTS_ACTIVITY_NAME,
     PERSIST_PI_PROGRESS_ACTIVITY_NAME,
     PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
+    PUBLISH_STARTER_AGENT_ACTIVITY_NAME,
     RUN_PROVIDER_CALL_ACTIVITY_NAME,
     RUN_TOOL_CALL_ACTIVITY_NAME,
     SUSPEND_SESSION_SANDBOX_IF_PRESENT_ACTIVITY_NAME,
@@ -1120,3 +1124,65 @@ async def test_complete_processed_message_retryable_failure_propagates() -> None
         await workflow_instance.run(
             SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
         )
+
+
+async def test_starter_agent_publish_workflow_runs_publish_activity() -> None:
+    workflow_instance = starter_workflow_module.StarterAgentPublishWorkflow()
+    execute_activity = AsyncMock(return_value="ver_123")
+
+    with patch.object(
+        starter_workflow_module.workflow,
+        "execute_activity",
+        execute_activity,
+    ):
+        result = await workflow_instance.run(
+            StarterAgentPublishWorkflowInput(
+                agent_id="agt_123",
+                organization_id="org_123",
+                user_id="usr_123",
+                activity_task_queue="dari-sessions-test",
+            )
+        )
+
+    assert result == "ver_123"
+    execute_activity.assert_awaited_once()
+    assert execute_activity.await_args.args[0] == PUBLISH_STARTER_AGENT_ACTIVITY_NAME
+    assert execute_activity.await_args.kwargs["args"] == [
+        "agt_123",
+        "org_123",
+        "usr_123",
+    ]
+
+
+async def test_starter_agent_publish_workflow_marks_failure_after_retries() -> None:
+    workflow_instance = starter_workflow_module.StarterAgentPublishWorkflow()
+    execute_activity = AsyncMock(
+        side_effect=[ApplicationError("template build failed"), None]
+    )
+
+    with (
+        patch.object(
+            starter_workflow_module.workflow,
+            "execute_activity",
+            execute_activity,
+        ),
+        pytest.raises(ApplicationError, match="template build failed"),
+    ):
+        await workflow_instance.run(
+            StarterAgentPublishWorkflowInput(
+                agent_id="agt_123",
+                organization_id="org_123",
+                user_id="usr_123",
+                activity_task_queue="dari-sessions-test",
+            )
+        )
+
+    assert execute_activity.await_count == 2
+    assert execute_activity.await_args_list[1].args[0] == (
+        MARK_STARTER_AGENT_PUBLISH_FAILED_ACTIVITY_NAME
+    )
+    assert execute_activity.await_args_list[1].kwargs["args"] == [
+        "agt_123",
+        "org_123",
+        "template build failed",
+    ]
