@@ -21,6 +21,7 @@ class CreateSessionPayload(BaseModel):
 
     name: str | None = None
     storage_binding_id: str | None = None
+    version_id: str | None = None
     secrets: dict[str, str] | None = None
     llm_api_key: str | None = None
     internet_access: bool | None = None

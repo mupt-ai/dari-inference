@@ -759,6 +759,84 @@ def test_create_session_pins_version_active_at_creation_time() -> None:
     assert sessions[1].status == "idle"
 
 
+def test_create_session_can_pin_explicit_agent_version() -> None:
+    app = build_test_app()
+    initial_archive = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+    next_archive = build_archive_bytes(sandbox=_MANIFEST_SANDBOX, suffix=b"// v2\n")
+
+    with TestClient(app, base_url="https://dev-api.dari.dev") as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        initial_source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=initial_archive,
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": initial_source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        created_payload = created.json()
+
+        next_source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=next_archive,
+        )
+        published = client.post(
+            f"/v1/agents/{created_payload['id']}/versions",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "source_snapshot_id": next_source_snapshot_id,
+            },
+        )
+        assert published.status_code == 201
+
+        explicit_session = client.post(
+            f"/v1/agents/{created_payload['id']}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={"version_id": created_payload["version_id"]},
+        )
+
+    explicit_payload = explicit_session.json()
+    assert explicit_session.status_code == 201
+    assert explicit_payload["agent_id"] == created_payload["id"]
+    assert explicit_payload["version_id"] == created_payload["version_id"]
+
+
+def test_create_session_rejects_version_from_another_agent() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        first = _create_agent_for_api_key(client, api_key="owner-key")
+        second = _create_agent_for_api_key(client, api_key="owner-key")
+
+        response = client.post(
+            f"/v1/agents/{first['id']}/sessions",
+            headers={"Authorization": "Bearer owner-key"},
+            json={"version_id": second["version_id"]},
+        )
+
+    assert response.status_code == 404
+
+
+def test_create_session_rejects_unknown_explicit_version() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        created = _create_agent_for_api_key(client, api_key="owner-key")
+
+        response = client.post(
+            f"/v1/agents/{created['id']}/sessions",
+            headers={"Authorization": "Bearer owner-key"},
+            json={"version_id": "ver_missing"},
+        )
+
+    assert response.status_code == 404
+
+
 def test_create_session_returns_403_for_non_owner() -> None:
     app = build_test_app()
     archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)

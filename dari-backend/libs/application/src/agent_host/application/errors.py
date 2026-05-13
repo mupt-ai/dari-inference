@@ -39,6 +39,10 @@ class AgentAccessError(PermissionError):
     """Raised when a principal cannot publish to an agent."""
 
 
+class VersionNotFoundError(LookupError):
+    """Raised when an agent version does not exist."""
+
+
 class AgentDeletedError(RuntimeError, ExpectedUserError):
     """Raised when a write targets a session whose agent has been deleted."""
 
