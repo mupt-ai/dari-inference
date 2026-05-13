@@ -11,6 +11,7 @@ from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution.sandboxes.e2b import E2BPreparedRuntimeBuilder
 from agent_host.execution.sandboxes.e2b.prepared_runtime import (
     _build_base_image_template,
+    _write_managed_base_dockerfile,
 )
 from agent_host.execution.runtime import (
     PreparedRuntimeBuildFailure,
@@ -335,6 +336,26 @@ def test_e2b_base_image_applies_manifest_sandbox_requirements(tmp_path: Path) ->
     assert "ripgrep" in rendered
     assert "go1.23.4.linux-amd64.tar.gz" in rendered
     assert "/workspace/scripts/setup.sh" in rendered
+
+
+def test_e2b_managed_base_dockerfile_makes_workspace_writable(
+    tmp_path: Path,
+) -> None:
+    dockerfile = _write_managed_base_dockerfile(
+        bundle_root=tmp_path,
+        managed_tool_runtimes=(),
+        install_pi_runtime=False,
+        sandbox_runtimes={},
+        apt_packages=(),
+        setup_script=None,
+    )
+
+    lines = dockerfile.read_text(encoding="utf-8").splitlines()
+    assert "RUN chown -R 1001:1001 /workspace && chmod -R u+rwX /workspace" in lines
+    assert lines[-1] == "USER user"
+    assert lines.index(
+        "RUN chown -R 1001:1001 /workspace && chmod -R u+rwX /workspace"
+    ) < lines.index("USER user")
 
 
 def test_e2b_base_image_adds_python_when_node_base_is_required(tmp_path: Path) -> None:

@@ -44,6 +44,8 @@ _MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX = "DARI_MANAGED_TYPESCRIPT_RUNTIME_ERRO
 _MANAGED_PI_RUNTIME_ERROR_PREFIX = "DARI_MANAGED_PI_RUNTIME_ERROR:"
 _AUGMENTED_DOCKERFILE_NAME = "Dockerfile.dari-managed"
 _DEFAULT_BUNDLE_DEST = "/workspace"
+_DEFAULT_RUNTIME_OWNER = "1001:1001"
+_DEFAULT_RUNTIME_USER = "user"
 
 
 @dataclass(frozen=True, slots=True)
@@ -415,7 +417,15 @@ def _write_managed_base_dockerfile(
             + " && rm -rf /var/lib/apt/lists/*"
         )
     lines.extend("RUN " + command for command in plan.run_commands)
-    lines.append("USER user")
+    lines.append(
+        "RUN chown -R "
+        + shlex.quote(_DEFAULT_RUNTIME_OWNER)
+        + " "
+        + shlex.quote(_DEFAULT_BUNDLE_DEST)
+        + " && chmod -R u+rwX "
+        + shlex.quote(_DEFAULT_BUNDLE_DEST)
+    )
+    lines.append(f"USER {_DEFAULT_RUNTIME_USER}")
     dockerfile.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return dockerfile
 
