@@ -3,6 +3,7 @@ import { Link, useOutletContext, useParams } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 
 import { SessionQuickStart } from "@/components/SessionQuickStart";
+import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
 import { AgentLayout } from "@/routes/AgentLayout";
 import type { AppContext } from "@/routes/AppLayout";
@@ -13,6 +14,8 @@ type Agent = {
   active_version_id: string | null;
   created_at: string;
   deleted_at: string | null;
+  publish_status: "publishing" | "ready" | "failed";
+  publish_failure_reason?: string | null;
 };
 
 type AgentSessionSummary = {
@@ -43,27 +46,57 @@ export default function AgentSessions() {
   const { agentId } = useParams<{ agentId: string }>();
   const [data, setData] = useState<AgentSessionsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retryingDeploy, setRetryingDeploy] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     if (!agentId) return;
     let cancelled = false;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
     setData(null);
     setError(null);
 
-    apiFetch<AgentSessionsResponse>(
-      `/v1/organizations/${ctx.currentOrg.id}/agents/${agentId}/sessions`
-    )
-      .then((resp) => {
-        if (!cancelled) setData(resp);
-      })
-      .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      });
+    const load = () => {
+      apiFetch<AgentSessionsResponse>(
+        `/v1/organizations/${ctx.currentOrg.id}/agents/${agentId}/sessions`
+      )
+        .then((resp) => {
+          if (cancelled) return;
+          setData(resp);
+          if (
+            resp.agent.active_version_id === null &&
+            resp.agent.publish_status === "publishing"
+          ) {
+            pollTimer = setTimeout(load, 2000);
+          }
+        })
+        .catch((e) => {
+          if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        });
+    };
+
+    load();
 
     return () => {
       cancelled = true;
+      if (pollTimer) clearTimeout(pollTimer);
     };
-  }, [ctx.currentOrg.id, agentId]);
+  }, [ctx.currentOrg.id, agentId, refreshKey]);
+
+  const handleRetryDeploy = async () => {
+    setRetryingDeploy(true);
+    setError(null);
+    try {
+      await apiFetch(`/v1/organizations/${ctx.currentOrg.id}/agents/starter`, {
+        method: "POST",
+      });
+      setRefreshKey((value) => value + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRetryingDeploy(false);
+    }
+  };
 
   return (
     <AgentLayout activeTab="sessions" agent={data?.agent ?? null}>
@@ -75,6 +108,31 @@ export default function AgentSessions() {
 
       {data === null && !error ? (
         <div className="text-sm text-muted-foreground">loading…</div>
+      ) : data && data.agent.publish_status === "failed" ? (
+        <div className="border border-destructive/50 bg-destructive/10 p-4">
+          <h2 className="text-sm font-medium">Agent deployment failed</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {data.agent.publish_failure_reason ||
+              "The sample agent could not be deployed."}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            className="mt-3"
+            onClick={handleRetryDeploy}
+            disabled={retryingDeploy}
+          >
+            {retryingDeploy ? "Retrying…" : "Retry deploy"}
+          </Button>
+        </div>
+      ) : data && data.agent.active_version_id === null ? (
+        <div className="border border-border bg-card p-4">
+          <h2 className="text-sm font-medium">Deploying agent…</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Your sample agent has been created. This page will update as soon as
+            its first version is ready.
+          </p>
+        </div>
       ) : data && data.sessions.length === 0 && agentId ? (
         <SessionQuickStart mode="create" agentId={agentId} />
       ) : (

@@ -567,6 +567,8 @@ class SessionService:
             active_version_id=record.active_version_id,
             created_at=created_at,
             deleted_at=deleted_at,
+            publish_status=record.publish_status,
+            publish_failure_reason=record.publish_failure_reason,
         )
 
 

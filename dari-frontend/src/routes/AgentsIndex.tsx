@@ -43,6 +43,8 @@ type Agent = {
   active_version_id: string | null;
   created_at: string;
   deleted_at: string | null;
+  publish_status: "publishing" | "ready" | "failed";
+  publish_failure_reason?: string | null;
 };
 
 type AgentsResponse = {
@@ -51,6 +53,10 @@ type AgentsResponse = {
 
 type CreateStarterResponse = {
   agent_id: string;
+  version_id?: string | null;
+  active_version_id?: string | null;
+  publish_status?: "publishing" | "ready" | "failed";
+  publish_failure_reason?: string | null;
 };
 
 export default function AgentsIndex() {
@@ -220,7 +226,10 @@ export default function AgentsIndex() {
                     <div>
                       <span className="uppercase tracking-widest">version</span>{" "}
                       <code className="text-foreground">
-                        {agent.active_version_id ?? "—"}
+                        {agent.active_version_id ??
+                          (agent.publish_status === "failed"
+                            ? "Failed"
+                            : "Deploying…")}
                       </code>
                     </div>
                   </CardContent>

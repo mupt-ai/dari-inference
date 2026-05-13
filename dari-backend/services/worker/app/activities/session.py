@@ -12,7 +12,14 @@ from temporalio import activity
 from temporalio.client import Client
 from temporalio.exceptions import ApplicationError
 
-from agent_host.application import AgentWebhookService, SessionExecutionService
+from agent_host.application import (
+    AgentPublishingService,
+    AgentWebhookService,
+    SessionExecutionService,
+    SourceSnapshotService,
+    mark_hello_pi_starter_agent_publish_failed,
+    publish_hello_pi_starter_agent,
+)
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     MessageResponse,
@@ -44,12 +51,14 @@ from agent_host.observability import capture_async as capture_event
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
+    MARK_STARTER_AGENT_PUBLISH_FAILED_ACTIVITY_NAME,
     DELIVER_TOOL_CALL_WEBHOOK_ACTIVITY_NAME,
     PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
     PERSIST_PI_EVENTS_ACTIVITY_NAME,
     PERSIST_PI_PROGRESS_ACTIVITY_NAME,
     PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
+    PUBLISH_STARTER_AGENT_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
     RECORD_PROVIDER_COST_ACTIVITY_NAME,
     RECORD_WEBHOOK_DELIVERY_FAILED_ACTIVITY_NAME,
@@ -75,6 +84,8 @@ class SessionWorkflowActivities:
         session_factory: async_sessionmaker[AsyncSession],
         execution_service: SessionExecutionService,
         agent_webhook_service: AgentWebhookService,
+        source_snapshot_service: SourceSnapshotService,
+        agent_publishing_service: AgentPublishingService,
         cost_tracker: CostTracker,
         pi_tool_sandbox_executor: PiToolSandboxExecutor,
         session_sandbox_manager: SessionSandboxManager,
@@ -85,6 +96,8 @@ class SessionWorkflowActivities:
         self._session_factory = session_factory
         self._execution_service = execution_service
         self._agent_webhook_service = agent_webhook_service
+        self._source_snapshot_service = source_snapshot_service
+        self._agent_publishing_service = agent_publishing_service
         self._cost_tracker = cost_tracker
         self._pi_tool_sandbox_executor = pi_tool_sandbox_executor
         self._pi_steppable_rpc_executor = pi_steppable_rpc_executor
@@ -92,6 +105,42 @@ class SessionWorkflowActivities:
         self._session_sandbox_manager = session_sandbox_manager
         self._temporal_client = temporal_client
         self._background_tool_tasks: set[asyncio.Task[None]] = set()
+
+    @activity.defn(name=PUBLISH_STARTER_AGENT_ACTIVITY_NAME)
+    async def publish_starter_agent(
+        self,
+        agent_id: str,
+        organization_id: str,
+        user_id: str,
+    ) -> str:
+        """Publish the dashboard starter agent's first version."""
+        async with self._session_factory() as session:
+            published = await publish_hello_pi_starter_agent(
+                session,
+                agent_id=agent_id,
+                organization_id=organization_id,
+                user_id=user_id,
+                source_snapshot_service=self._source_snapshot_service,
+                publishing_service=self._agent_publishing_service,
+            )
+        assert published.active_version_id is not None
+        return published.active_version_id
+
+    @activity.defn(name=MARK_STARTER_AGENT_PUBLISH_FAILED_ACTIVITY_NAME)
+    async def mark_starter_agent_publish_failed(
+        self,
+        agent_id: str,
+        organization_id: str,
+        failure_reason: str,
+    ) -> None:
+        """Persist the starter agent's terminal publish failure."""
+        async with self._session_factory() as session:
+            await mark_hello_pi_starter_agent_publish_failed(
+                session,
+                agent_id=agent_id,
+                organization_id=organization_id,
+                failure_reason=failure_reason,
+            )
 
     @activity.defn(name=CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME)
     async def claim_next_queued_message(

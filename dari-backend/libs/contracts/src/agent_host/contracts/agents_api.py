@@ -41,6 +41,18 @@ class CreateAgentResponseBody(BaseModel):
     active_version_id: str
 
 
+class StarterAgentResponseBody(BaseModel):
+    """Dashboard starter-agent response payload."""
+
+    id: str
+    agent_id: str
+    version_id: str | None
+    agent_url: str
+    active_version_id: str | None
+    publish_status: Literal["publishing", "ready", "failed"] = "ready"
+    publish_failure_reason: str | None = None
+
+
 class PublishAgentVersionResponseBody(BaseModel):
     """Publish-version response payload."""
 
@@ -128,6 +140,8 @@ class AgentResponseBody(BaseModel):
     active_version_id: str | None
     created_at: datetime
     deleted_at: datetime | None
+    publish_status: Literal["publishing", "ready", "failed"] = "ready"
+    publish_failure_reason: str | None = None
 
 
 class AgentsResponseBody(BaseModel):

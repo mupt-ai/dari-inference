@@ -70,12 +70,20 @@ from .session_workflow import (
     SESSION_WORKFLOW_SHUTDOWN_SIGNAL,
     SESSION_WORKFLOW_STATE_QUERY,
     SESSION_WORKFLOW_WAKE_SIGNAL,
+    STARTER_AGENT_WORKFLOW_NAME,
 )
 from .source_snapshots import (
     SourceSnapshotService,
     build_create_source_snapshot_request,
 )
 from .sessions import SessionService
+from .starter_agents import (
+    StarterAgentNotFoundError,
+    StarterAgentPublication,
+    ensure_hello_pi_starter_agent,
+    mark_hello_pi_starter_agent_publish_failed,
+    publish_hello_pi_starter_agent,
+)
 from .workspace_archives import WorkspaceArchiveService
 from .storage_bindings import StorageBindingService
 from .webhooks import (
@@ -151,6 +159,9 @@ __all__ = [
     "SESSION_WORKFLOW_SHUTDOWN_SIGNAL",
     "SESSION_WORKFLOW_STATE_QUERY",
     "SESSION_WORKFLOW_WAKE_SIGNAL",
+    "STARTER_AGENT_WORKFLOW_NAME",
+    "StarterAgentNotFoundError",
+    "StarterAgentPublication",
     "StoredOrganizationCredential",
     "SourceSnapshotFinalizeError",
     "SourceSnapshotAccessError",
@@ -159,5 +170,8 @@ __all__ = [
     "SourceSnapshotNotReadyError",
     "SourceSnapshotService",
     "build_create_source_snapshot_request",
+    "ensure_hello_pi_starter_agent",
+    "mark_hello_pi_starter_agent_publish_failed",
     "normalize_environment_variable_name",
+    "publish_hello_pi_starter_agent",
 ]

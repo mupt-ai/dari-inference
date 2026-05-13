@@ -308,6 +308,8 @@ def test_agent_model_exposes_organization_and_active_version_relationship() -> N
         "active_version_id",
         "created_at",
         "deleted_at",
+        "publish_status",
+        "publish_failure_reason",
     } == set(table.c.keys())
     assert {index.name for index in table.indexes} == {"ix_agents_organization_id"}
     foreign_key_targets = {
