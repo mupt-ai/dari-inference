@@ -327,6 +327,150 @@ def test_load_bundle_from_directory_accepts_root_tool_runtime_and_handler(
     assert tool.timeout_seconds == 20
 
 
+def test_load_bundle_from_directory_rejects_inline_schema_in_custom_tools(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["sandbox"].pop("dockerfile")
+    manifest["custom_tools"] = [
+        {
+            "name": "repo_search",
+            "path": "tools/repo_search",
+            "kind": "main",
+            "input_schema_json": {"type": "object"},
+        }
+    ]
+    _write_bundle(tmp_path, manifest=manifest, include_dockerfile=False)
+
+    with pytest.raises(
+        ManifestValidationError, match="input_schema_json.*unsupported field"
+    ):
+        load_bundle_from_directory(tmp_path)
+
+
+def test_load_bundle_from_directory_rejects_file_tool_path_without_metadata(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["sandbox"].pop("dockerfile")
+    manifest["custom_tools"] = [
+        {
+            "name": "repo_search",
+            "path": "tools/repo_search.ts",
+            "kind": "main",
+        }
+    ]
+    _write_bundle(tmp_path, manifest=manifest, include_dockerfile=False)
+    (tmp_path / "tools").mkdir(parents=True)
+    (tmp_path / "tools" / "repo_search.ts").write_text("", encoding="utf-8")
+
+    with pytest.raises(
+        ManifestValidationError, match="referenced tool path must be a directory"
+    ):
+        load_bundle_from_directory(tmp_path)
+
+
+def test_load_bundle_from_directory_rejects_file_code_first_tool_metadata(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["sandbox"].pop("dockerfile")
+    manifest["custom_tools"] = [
+        {
+            "name": "repo_search",
+            "path": "tools/repo_search.ts",
+            "kind": "main",
+            "runtime": "typescript",
+            "handler": "tools/repo_search.ts:handler",
+            "description": "Search files.",
+        }
+    ]
+    _write_bundle(tmp_path, manifest=manifest, include_dockerfile=False)
+    (tmp_path / "tools").mkdir(parents=True)
+    (tmp_path / "tools" / "repo_search.ts").write_text("", encoding="utf-8")
+    (tmp_path / ".dari").mkdir()
+    (tmp_path / ".dari" / "code-first-tools.json").write_text(
+        '{"version":1,"tools":[{"path":"tools/repo_search.ts",'
+        '"input_schema_json":{"type":"object"}}]}',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ManifestValidationError, match="expected a tool directory"):
+        load_bundle_from_directory(tmp_path)
+
+
+def test_load_bundle_from_directory_accepts_folder_code_first_tool_metadata(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["sandbox"].pop("dockerfile")
+    manifest["custom_tools"] = [
+        {
+            "name": "repo_search",
+            "path": "tools/repo_search",
+            "kind": "main",
+            "runtime": "typescript",
+            "handler": "tools/repo_search/tool.ts:handler",
+            "description": "Search files.",
+        }
+    ]
+    _write_bundle(tmp_path, manifest=manifest, include_dockerfile=False)
+    tool_dir = tmp_path / "tools" / "repo_search"
+    tool_dir.mkdir(parents=True)
+    (tool_dir / "tool.ts").write_text(
+        "export const inputSchema = { type: 'object' };\n"
+        "export function handler(input: unknown) { return input; }\n",
+        encoding="utf-8",
+    )
+    (tmp_path / ".dari").mkdir()
+    (tmp_path / ".dari" / "code-first-tools.json").write_text(
+        '{"version":1,"tools":[{"path":"tools/repo_search",'
+        '"input_schema_json":{"type":"object"}}]}',
+        encoding="utf-8",
+    )
+
+    loaded = load_bundle_from_directory(tmp_path)
+
+    assert len(loaded.custom_tools) == 1
+    tool = loaded.custom_tools[0]
+    assert tool.source_path == "tools/repo_search"
+    assert tool.input_schema_json == {"type": "object"}
+    assert tool.handler == "tools/repo_search/tool.ts:handler"
+
+
+def test_load_bundle_from_directory_rejects_code_first_handler_outside_source_path(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["sandbox"].pop("dockerfile")
+    manifest["custom_tools"] = [
+        {
+            "name": "repo_search",
+            "path": "tools/repo_search",
+            "kind": "main",
+            "runtime": "typescript",
+            "handler": "tools/other.ts:handler",
+            "description": "Search files.",
+        }
+    ]
+    _write_bundle(tmp_path, manifest=manifest, include_dockerfile=False)
+    (tmp_path / ".dari").mkdir()
+    (tmp_path / ".dari" / "code-first-tools.json").write_text(
+        '{"version":1,"tools":[{"path":"tools/repo_search",'
+        '"input_schema_json":{"type":"object"}}]}',
+        encoding="utf-8",
+    )
+    (tmp_path / "tools" / "repo_search").mkdir(parents=True)
+    (tmp_path / "tools" / "repo_search" / "tool.ts").write_text("", encoding="utf-8")
+    (tmp_path / "tools" / "other.ts").write_text(
+        "export function handler(input: unknown) { return input; }\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ManifestValidationError, match="must point inside"):
+        load_bundle_from_directory(tmp_path)
+
+
 def test_load_bundle_from_directory_accepts_non_default_dockerfile_path(
     tmp_path: Path,
 ) -> None:

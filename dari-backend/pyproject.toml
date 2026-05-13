@@ -81,6 +81,7 @@ agent_host = "libs/db/src/agent_host"
 [tool.setuptools.package-data]
 "agent_host.application" = [
   "starter_agent_templates/hello-pi/*",
+  "starter_agent_templates/hello-pi/.dari/*",
   "starter_agent_templates/hello-pi/prompts/*",
   "starter_agent_templates/hello-pi/tools/repo_search/*",
 ]

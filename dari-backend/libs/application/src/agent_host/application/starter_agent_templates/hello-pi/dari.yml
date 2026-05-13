@@ -22,3 +22,8 @@ custom_tools:
   - name: repo_search
     path: tools/repo_search
     kind: main
+    runtime: typescript
+    handler: tools/repo_search/tool.ts:handler
+    description: Case-insensitive content search over the checked-out repository.
+    retries: 2
+    timeout_seconds: 20
