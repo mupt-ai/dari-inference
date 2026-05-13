@@ -1,6 +1,8 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { useEffect } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { useAuthState } from "@/lib/auth";
+import { capturePostHogPageView, resetPostHog } from "@/lib/posthog";
 import Admin from "@/routes/Admin";
 import AgentSessionDetail from "@/routes/AgentSessionDetail";
 import AgentSessions from "@/routes/AgentSessions";
@@ -17,6 +19,14 @@ import Usage from "@/routes/Usage";
 
 export default function App() {
   const auth = useAuthState();
+
+  useEffect(() => {
+    if (auth.status === "signed_out") {
+      resetPostHog();
+    }
+  }, [auth.status]);
+
+  usePostHogPageViews();
 
   if (auth.status === "loading") {
     return (
@@ -52,4 +62,12 @@ export default function App() {
       )}
     </Routes>
   );
+}
+
+function usePostHogPageViews(): void {
+  const location = useLocation();
+
+  useEffect(() => {
+    capturePostHogPageView();
+  }, [location.pathname, location.search, location.hash]);
 }
