@@ -82,13 +82,18 @@ ROOT_TOOL_FIELDS = {
     "kind",
     "runtime",
     "handler",
+    "description",
+    "input_schema_json",
+    "output_schema_json",
     "retries",
     "retry_policy",
     "timeout_seconds",
 }
 ROOT_SKILL_FIELDS = {"name", "path"}
 ROOT_EXTENSION_FIELDS = {"name", "path"}
-TOOL_FIELDS = {
+# Deprecated: legacy explicit tools/<name>/tool.yml manifests. Code-first
+# TypeScript tools are normalized into custom_tools[] with inline schemas.
+DEPRECATED_TOOL_MANIFEST_FIELDS = {
     "name",
     "description",
     "input_schema",
@@ -119,6 +124,9 @@ class RootToolOverride:
     path: str | None = None
     runtime: Literal["typescript", "python"] | None = None
     handler: str | None = None
+    description: str | None = None
+    input_schema_json: dict[str, Any] | None = None
+    output_schema_json: dict[str, Any] | None = None
     retries: int | None = None
     retry_policy: ManifestRetryPolicy | None = None
     timeout_seconds: int | None = None
@@ -131,10 +139,12 @@ class DiscoveredTool:
     source_name: str
     source_path: str
     description: str
-    input_schema: str
+    input_schema: str | None
     runtime: Literal["typescript", "python"] | None
     handler: str | None
     output_schema: str | None = None
+    input_schema_json: dict[str, Any] | None = None
+    output_schema_json: dict[str, Any] | None = None
     retries: int | None = None
     retry_policy: ManifestRetryPolicy | None = None
     timeout_seconds: int | None = None
@@ -782,6 +792,19 @@ def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, 
         handler = coerce_optional_non_empty_string(
             item.get("handler"), f"{label}.handler", issues
         )
+        description = coerce_optional_non_empty_string(
+            item.get("description"), f"{label}.description", issues
+        )
+        input_schema_json = _parse_inline_json_schema(
+            item.get("input_schema_json"),
+            field_name=f"{label}.input_schema_json",
+            issues=issues,
+        )
+        output_schema_json = _parse_inline_json_schema(
+            item.get("output_schema_json"),
+            field_name=f"{label}.output_schema_json",
+            issues=issues,
+        )
         raw_retries = item.get("retries")
         raw_retry_policy = item.get("retry_policy")
         if raw_retries is not None and raw_retry_policy is not None:
@@ -813,12 +836,33 @@ def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, 
                 path=normalized_path,
                 runtime=(runtime if runtime in ("typescript", "python") else None),  # type: ignore[arg-type]
                 handler=handler,
+                description=description,
+                input_schema_json=input_schema_json,
+                output_schema_json=output_schema_json,
                 retries=retries,
                 retry_policy=retry_policy,
                 timeout_seconds=timeout_seconds,
             )
         )
     return tuple(parsed)
+
+
+def _parse_inline_json_schema(
+    value: Any,
+    *,
+    field_name: str,
+    issues: list[str],
+) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        issues.append(f"{field_name}: expected a JSON Schema object")
+        return None
+    validation_error = check_json_schema(value, label=field_name)
+    if validation_error is not None:
+        issues.append(validation_error)
+        return None
+    return value
 
 
 def _parse_root_skills(
@@ -924,24 +968,86 @@ def _discover_tools(
 
     discovered: dict[str, DiscoveredTool] = {}
     for relative_path, override in sorted(referenced_tools.items()):
-        tool_dir = repo_root / relative_path
-        if not tool_dir.exists():
-            issues.append(f"{relative_path}: referenced tool directory does not exist")
-            continue
-        if not tool_dir.is_dir():
-            issues.append(f"{relative_path}: referenced tool path must be a directory")
-            continue
-        tool = _load_tool_dir(
-            tool_dir=tool_dir,
-            repo_root=repo_root,
-            override=override,
-            issues=issues,
-        )
+        if override.input_schema_json is not None:
+            tool = _load_inline_tool(
+                repo_root=repo_root,
+                relative_path=relative_path,
+                override=override,
+                issues=issues,
+            )
+        else:
+            tool_dir = repo_root / relative_path
+            if not tool_dir.exists():
+                issues.append(
+                    f"{relative_path}: referenced tool directory does not exist"
+                )
+                continue
+            if not tool_dir.is_dir():
+                issues.append(
+                    f"{relative_path}: referenced tool path must be a directory"
+                )
+                continue
+            tool = _load_tool_dir(
+                tool_dir=tool_dir,
+                repo_root=repo_root,
+                override=override,
+                issues=issues,
+            )
         if tool is not None:
             discovered[tool.source_path] = tool
     return discovered
 
 
+def _load_inline_tool(
+    *,
+    repo_root: Path,
+    relative_path: str,
+    override: RootToolOverride,
+    issues: list[str],
+) -> DiscoveredTool | None:
+    target_path = repo_root / relative_path
+    if not target_path.exists():
+        issues.append(f"{relative_path}: referenced tool path does not exist")
+        return None
+    if not (target_path.is_file() or target_path.is_dir()):
+        issues.append(
+            f"{relative_path}: referenced tool path must be a file or directory"
+        )
+        return None
+    if override.description is None:
+        issues.append(f"{relative_path}: code-first tools must set description")
+        return None
+    if override.kind == "main" and override.runtime not in ("typescript", "python"):
+        issues.append(f"{relative_path}: code-first main tools must set runtime")
+        return None
+    resolved_handler = None
+    if override.kind == "main":
+        resolved_handler = _validate_repo_handler_reference(
+            field_name=f"{relative_path}.handler",
+            raw_value=override.handler,
+            repo_root=repo_root,
+            source_path=relative_path,
+            issues=issues,
+        )
+        if resolved_handler is None:
+            return None
+    return DiscoveredTool(
+        source_name=override.name,
+        source_path=relative_path,
+        description=override.description,
+        input_schema=None,
+        input_schema_json=override.input_schema_json,
+        output_schema=None,
+        output_schema_json=override.output_schema_json,
+        runtime=override.runtime,
+        handler=resolved_handler,
+        retries=override.retries,
+        retry_policy=override.retry_policy,
+        timeout_seconds=override.timeout_seconds,
+    )
+
+
+# Deprecated: support existing explicit tools/<name>/tool.yml bundles.
 def _load_tool_dir(
     *,
     tool_dir: Path,
@@ -960,7 +1066,12 @@ def _load_tool_dir(
         tool_manifest_path.read_text(encoding="utf-8"),
         tool_manifest_path,
     )
-    _report_unknown_keys(tool_data, TOOL_FIELDS, issues, prefix=f"{relative_dir}.tool")
+    _report_unknown_keys(
+        tool_data,
+        DEPRECATED_TOOL_MANIFEST_FIELDS,
+        issues,
+        prefix=f"{relative_dir}.tool",
+    )
     source_name = coerce_non_empty_string(
         tool_data.get("name"),
         f"{relative_dir}.tool.name",
@@ -1162,7 +1273,9 @@ def _build_effective_tools(
                 source_path=tool.source_path,
                 description=tool.description,
                 input_schema=tool.input_schema,
+                input_schema_json=tool.input_schema_json,
                 output_schema=tool.output_schema,
+                output_schema_json=tool.output_schema_json,
                 runtime=tool.runtime,
                 handler=tool.handler,
                 retries=tool.retries,
@@ -1407,6 +1520,61 @@ def _validate_tool_file_reference(
         issues.append(f"{field_name}: file does not exist")
         return None
     return target_path.relative_to(repo_root).as_posix()
+
+
+def _validate_repo_handler_reference(
+    *,
+    field_name: str,
+    raw_value: str | None,
+    repo_root: Path,
+    source_path: str,
+    issues: list[str],
+) -> str | None:
+    if raw_value is None:
+        issues.append(f"{field_name}: expected a '<module-or-path>:<export>' reference")
+        return None
+    module_path, separator, export_name = raw_value.partition(":")
+    if (
+        separator != ":"
+        or not module_path.strip()
+        or not export_name.strip()
+        or ":" in export_name
+    ):
+        issues.append(f"{field_name}: expected a '<module-or-path>:<export>' reference")
+        return None
+    normalized = _normalize_relative_path(module_path, label=field_name, issues=issues)
+    if normalized is None:
+        return None
+    if not _path_descends_from_source_path(
+        normalized,
+        source_path=source_path,
+        field_name=field_name,
+        issues=issues,
+    ):
+        return None
+    target_path = repo_root / normalized
+    if not target_path.is_file():
+        issues.append(f"{field_name}: handler target file does not exist")
+        return None
+    return f"{target_path.relative_to(repo_root).as_posix()}:{export_name.strip()}"
+
+
+def _path_descends_from_source_path(
+    file_path: str,
+    *,
+    source_path: str,
+    field_name: str,
+    issues: list[str],
+) -> bool:
+    source_prefix = PurePosixPath(source_path)
+    candidate = PurePosixPath(file_path)
+    if not candidate.is_relative_to(source_prefix):
+        issues.append(f"{field_name}: must point inside {source_path!r}")
+        return False
+    if candidate == source_prefix and not source_prefix.suffix:
+        issues.append(f"{field_name}: must point to a file inside {source_path!r}")
+        return False
+    return True
 
 
 def _validate_handler_reference(

@@ -32,14 +32,21 @@ def build_external_custom_tools(
 
         registrations: list[PiExternalCustomTool] = []
         for tool in external_tools:
-            input_schema_json = _read_schema(
-                extracted_root / tool.input_schema,
-                tool_name=tool.name,
-                schema_label="input schema",
-                schema_path=tool.input_schema,
-            )
-            output_schema_json = None
-            if tool.output_schema is not None:
+            if tool.input_schema_json is not None:
+                input_schema_json = tool.input_schema_json
+            else:
+                if tool.input_schema is None:
+                    raise RuntimeError(
+                        f"External custom tool {tool.name!r} did not declare an input schema."
+                    )
+                input_schema_json = _read_schema(
+                    extracted_root / tool.input_schema,
+                    tool_name=tool.name,
+                    schema_label="input schema",
+                    schema_path=tool.input_schema,
+                )
+            output_schema_json = tool.output_schema_json
+            if output_schema_json is None and tool.output_schema is not None:
                 output_schema_json = _read_schema(
                     extracted_root / tool.output_schema,
                     tool_name=tool.name,
