@@ -837,6 +837,21 @@ def test_create_session_rejects_unknown_explicit_version() -> None:
     assert response.status_code == 404
 
 
+def test_create_session_rejects_empty_explicit_version() -> None:
+    app = build_test_app()
+
+    with TestClient(app) as client:
+        created = _create_agent_for_api_key(client, api_key="owner-key")
+
+        response = client.post(
+            f"/v1/agents/{created['id']}/sessions",
+            headers={"Authorization": "Bearer owner-key"},
+            json={"version_id": ""},
+        )
+
+    assert response.status_code == 404
+
+
 def test_create_session_returns_403_for_non_owner() -> None:
     app = build_test_app()
     archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)

@@ -105,7 +105,9 @@ class SessionService:
             agent_id,
             principal_id=principal_id,
         )
-        selected_version_id = version_id or agent.active_version_id
+        selected_version_id = (
+            version_id if version_id is not None else agent.active_version_id
+        )
         if selected_version_id is None:
             raise RuntimeError(f"Agent {agent.id!r} does not have an active version.")
         selected_version = await session.get(Version, selected_version_id)
