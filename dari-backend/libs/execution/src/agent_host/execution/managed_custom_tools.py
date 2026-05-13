@@ -32,36 +32,29 @@ def build_managed_custom_tools(
 
         registrations: list[PiManagedCustomTool] = []
         for tool in main_tools:
-            if tool.input_schema_json is not None:
-                input_schema_json = tool.input_schema_json
-            else:
-                if tool.input_schema is None:
-                    raise RuntimeError(
-                        f"Managed custom tool {tool.name!r} did not declare an input schema."
-                    )
-                input_schema_path = extracted_root / tool.input_schema
-                if not input_schema_path.is_file():
-                    raise RuntimeError(
-                        "Managed custom tool "
-                        f"{tool.name!r} input schema {tool.input_schema!r} "
-                        "was missing from the pinned bundle."
-                    )
-                try:
-                    input_schema_json = json.loads(
-                        input_schema_path.read_text(encoding="utf-8")
-                    )
-                except json.JSONDecodeError as exc:
-                    raise RuntimeError(
-                        "Managed custom tool "
-                        f"{tool.name!r} input schema {tool.input_schema!r} "
-                        "did not contain valid JSON."
-                    ) from exc
-                if not isinstance(input_schema_json, dict):
-                    raise RuntimeError(
-                        "Managed custom tool "
-                        f"{tool.name!r} input schema {tool.input_schema!r} "
-                        "must contain a JSON object."
-                    )
+            input_schema_path = extracted_root / tool.input_schema
+            if not input_schema_path.is_file():
+                raise RuntimeError(
+                    "Managed custom tool "
+                    f"{tool.name!r} input schema {tool.input_schema!r} "
+                    "was missing from the pinned bundle."
+                )
+            try:
+                input_schema_json = json.loads(
+                    input_schema_path.read_text(encoding="utf-8")
+                )
+            except json.JSONDecodeError as exc:
+                raise RuntimeError(
+                    "Managed custom tool "
+                    f"{tool.name!r} input schema {tool.input_schema!r} "
+                    "did not contain valid JSON."
+                ) from exc
+            if not isinstance(input_schema_json, dict):
+                raise RuntimeError(
+                    "Managed custom tool "
+                    f"{tool.name!r} input schema {tool.input_schema!r} "
+                    "must contain a JSON object."
+                )
             registrations.append(
                 PiManagedCustomTool(
                     name=tool.name,

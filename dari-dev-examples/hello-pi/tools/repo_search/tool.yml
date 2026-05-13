@@ -1,0 +1,7 @@
+name: repo_search
+description: Case-insensitive content search over the checked-out repository.
+input_schema: input.schema.json
+runtime: typescript
+handler: handler.ts:main
+retries: 2
+timeout_seconds: 20
