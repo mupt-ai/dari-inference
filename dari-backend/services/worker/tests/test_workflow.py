@@ -1152,6 +1152,7 @@ async def test_starter_agent_publish_workflow_runs_publish_activity() -> None:
         "org_123",
         "usr_123",
     ]
+    assert execute_activity.await_args.kwargs["task_queue"] == "dari-sessions-test"
 
 
 async def test_starter_agent_publish_workflow_marks_failure_after_retries() -> None:
@@ -1186,3 +1187,5 @@ async def test_starter_agent_publish_workflow_marks_failure_after_retries() -> N
         "org_123",
         "template build failed",
     ]
+    assert execute_activity.await_args_list[0].kwargs["task_queue"] == "dari-sessions-test"
+    assert execute_activity.await_args_list[1].kwargs["task_queue"] == "dari-sessions-test"

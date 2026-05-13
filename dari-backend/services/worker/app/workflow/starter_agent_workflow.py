@@ -36,6 +36,7 @@ class StarterAgentPublishWorkflow:
                     maximum_interval=timedelta(minutes=2),
                     maximum_attempts=5,
                 ),
+                task_queue=input.activity_task_queue,
             )
         except Exception as exc:
             await workflow.execute_activity(
@@ -53,6 +54,7 @@ class StarterAgentPublishWorkflow:
                     maximum_interval=timedelta(seconds=10),
                     maximum_attempts=5,
                 ),
+                task_queue=input.activity_task_queue,
             )
             raise
 
