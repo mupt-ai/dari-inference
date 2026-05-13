@@ -83,16 +83,14 @@ ROOT_TOOL_FIELDS = {
     "runtime",
     "handler",
     "description",
-    "input_schema_json",
-    "output_schema_json",
     "retries",
     "retry_policy",
     "timeout_seconds",
 }
 ROOT_SKILL_FIELDS = {"name", "path"}
 ROOT_EXTENSION_FIELDS = {"name", "path"}
-# Deprecated: legacy explicit tools/<name>/tool.yml manifests. Code-first
-# TypeScript tools are normalized into custom_tools[] with inline schemas.
+CODE_FIRST_TOOL_METADATA_PATH = Path(".dari/code-first-tools.json")
+# Deprecated: legacy explicit tools/<name>/tool.yml manifests.
 DEPRECATED_TOOL_MANIFEST_FIELDS = {
     "name",
     "description",
@@ -125,8 +123,6 @@ class RootToolOverride:
     runtime: Literal["typescript", "python"] | None = None
     handler: str | None = None
     description: str | None = None
-    input_schema_json: dict[str, Any] | None = None
-    output_schema_json: dict[str, Any] | None = None
     retries: int | None = None
     retry_policy: ManifestRetryPolicy | None = None
     timeout_seconds: int | None = None
@@ -148,6 +144,14 @@ class DiscoveredTool:
     retries: int | None = None
     retry_policy: ManifestRetryPolicy | None = None
     timeout_seconds: int | None = None
+
+
+@dataclass(frozen=True)
+class CodeFirstToolMetadata:
+    """CLI-generated schema metadata for a code-first tool."""
+
+    input_schema_json: dict[str, Any]
+    output_schema_json: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -795,16 +799,6 @@ def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, 
         description = coerce_optional_non_empty_string(
             item.get("description"), f"{label}.description", issues
         )
-        input_schema_json = _parse_inline_json_schema(
-            item.get("input_schema_json"),
-            field_name=f"{label}.input_schema_json",
-            issues=issues,
-        )
-        output_schema_json = _parse_inline_json_schema(
-            item.get("output_schema_json"),
-            field_name=f"{label}.output_schema_json",
-            issues=issues,
-        )
         raw_retries = item.get("retries")
         raw_retry_policy = item.get("retry_policy")
         if raw_retries is not None and raw_retry_policy is not None:
@@ -837,8 +831,6 @@ def _parse_root_tools(value: Any, issues: list[str]) -> tuple[RootToolOverride, 
                 runtime=(runtime if runtime in ("typescript", "python") else None),  # type: ignore[arg-type]
                 handler=handler,
                 description=description,
-                input_schema_json=input_schema_json,
-                output_schema_json=output_schema_json,
                 retries=retries,
                 retry_policy=retry_policy,
                 timeout_seconds=timeout_seconds,
@@ -953,6 +945,76 @@ def _parse_root_extensions(
     return tuple(parsed)
 
 
+def _parse_code_first_tool_metadata(
+    repo_root: Path,
+    issues: list[str],
+) -> dict[str, CodeFirstToolMetadata]:
+    metadata_path = repo_root / CODE_FIRST_TOOL_METADATA_PATH
+    if not metadata_path.exists():
+        return {}
+    try:
+        data = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        issues.append(f"{CODE_FIRST_TOOL_METADATA_PATH}: invalid JSON: {exc.msg}")
+        return {}
+    if not isinstance(data, Mapping):
+        issues.append(f"{CODE_FIRST_TOOL_METADATA_PATH}: expected an object")
+        return {}
+    if data.get("version") != 1:
+        issues.append(f"{CODE_FIRST_TOOL_METADATA_PATH}.version: expected 1")
+        return {}
+    raw_tools = data.get("tools")
+    if not isinstance(raw_tools, list):
+        issues.append(f"{CODE_FIRST_TOOL_METADATA_PATH}.tools: expected a list")
+        return {}
+
+    parsed: dict[str, CodeFirstToolMetadata] = {}
+    for index, item in enumerate(raw_tools):
+        label = f"{CODE_FIRST_TOOL_METADATA_PATH}.tools[{index}]"
+        if not isinstance(item, Mapping):
+            issues.append(f"{label}: expected an object")
+            continue
+        relative_path = _normalize_relative_path(
+            item.get("path"),
+            label=f"{label}.path",
+            issues=issues,
+        )
+        if relative_path is None:
+            continue
+        metadata_tool_path = PurePosixPath(relative_path)
+        if not metadata_tool_path.is_relative_to(PurePosixPath("tools")):
+            issues.append(f"{label}.path: expected a path under tools/")
+            continue
+        if metadata_tool_path.suffix:
+            issues.append(f"{label}.path: expected a tool directory under tools/")
+            continue
+        if item.get("input_schema_json") is None:
+            issues.append(f"{label}.input_schema_json: expected a JSON Schema object")
+            continue
+        input_schema_json = _parse_inline_json_schema(
+            item.get("input_schema_json"),
+            field_name=f"{label}.input_schema_json",
+            issues=issues,
+        )
+        output_schema_json = _parse_inline_json_schema(
+            item.get("output_schema_json"),
+            field_name=f"{label}.output_schema_json",
+            issues=issues,
+        )
+        if input_schema_json is None:
+            continue
+        if relative_path in parsed:
+            issues.append(
+                f"{label}.path: duplicate code-first tool path {relative_path!r}"
+            )
+            continue
+        parsed[relative_path] = CodeFirstToolMetadata(
+            input_schema_json=input_schema_json,
+            output_schema_json=output_schema_json,
+        )
+    return parsed
+
+
 def _discover_tools(
     repo_root: Path,
     issues: list[str],
@@ -966,13 +1028,16 @@ def _discover_tools(
         issues.append("custom_tools: expected tools/ to be a directory")
         return {}
 
+    code_first_tools = _parse_code_first_tool_metadata(repo_root, issues)
     discovered: dict[str, DiscoveredTool] = {}
     for relative_path, override in sorted(referenced_tools.items()):
-        if override.input_schema_json is not None:
-            tool = _load_inline_tool(
+        code_first_metadata = code_first_tools.get(relative_path)
+        if code_first_metadata is not None:
+            tool = _load_code_first_tool(
                 repo_root=repo_root,
                 relative_path=relative_path,
                 override=override,
+                metadata=code_first_metadata,
                 issues=issues,
             )
         else:
@@ -998,27 +1063,32 @@ def _discover_tools(
     return discovered
 
 
-def _load_inline_tool(
+def _load_code_first_tool(
     *,
     repo_root: Path,
     relative_path: str,
     override: RootToolOverride,
+    metadata: CodeFirstToolMetadata,
     issues: list[str],
 ) -> DiscoveredTool | None:
     target_path = repo_root / relative_path
     if not target_path.exists():
-        issues.append(f"{relative_path}: referenced tool path does not exist")
-        return None
-    if not (target_path.is_file() or target_path.is_dir()):
         issues.append(
-            f"{relative_path}: referenced tool path must be a file or directory"
+            f"{relative_path}: referenced code-first tool path does not exist"
+        )
+        return None
+    if not target_path.is_dir():
+        issues.append(
+            f"{relative_path}: referenced code-first tool path must be a directory"
         )
         return None
     if override.description is None:
         issues.append(f"{relative_path}: code-first tools must set description")
         return None
-    if override.kind == "main" and override.runtime not in ("typescript", "python"):
-        issues.append(f"{relative_path}: code-first main tools must set runtime")
+    if override.kind == "main" and override.runtime != "typescript":
+        issues.append(
+            f"{relative_path}: code-first main tools must use typescript runtime"
+        )
         return None
     resolved_handler = None
     if override.kind == "main":
@@ -1036,9 +1106,9 @@ def _load_inline_tool(
         source_path=relative_path,
         description=override.description,
         input_schema=None,
-        input_schema_json=override.input_schema_json,
+        input_schema_json=metadata.input_schema_json,
         output_schema=None,
-        output_schema_json=override.output_schema_json,
+        output_schema_json=metadata.output_schema_json,
         runtime=override.runtime,
         handler=resolved_handler,
         retries=override.retries,

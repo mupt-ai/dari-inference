@@ -14,7 +14,7 @@ The Pi harness is part of the control plane. When the harness needs actual
 runtime execution, it uses a sandbox behind the scenes.
 
 Agent projects currently use `harness: pi`. TypeScript custom tools are
-code-first modules such as `tools/<name>.ts` or `tools/<name>/tool.ts`.
+code-first modules at `tools/<name>/tool.ts`.
 
 Full docs live at `https://docs.dari.dev`.
 The public CLI source lives in [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli).

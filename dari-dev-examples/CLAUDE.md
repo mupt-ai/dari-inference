@@ -20,7 +20,7 @@ Every example must follow the same layout so the `dari` CLI can package it:
 ├── dari.yml                 # manifest (name, harness, instructions, sandbox, llm)
 ├── Dockerfile               # only needed when dari.yml sets `sandbox.dockerfile`
 ├── prompts/                 # files referenced by instructions.* in dari.yml
-└── tools/<name>.ts          # code-first custom tools
+└── tools/<name>/tool.ts     # code-first custom tools
 ```
 
 Canonical manifest schema: https://docs.dari.dev/manifest. Supported `harness`

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from agent_host.application import AgentPublishingService
+from agent_host.application.bundle_inspection import load_bundle_from_archive_bytes
 from agent_host.application.source_snapshot_metadata import (
     normalize_source_snapshot_metadata,
 )
@@ -25,6 +26,7 @@ from agent_host.execution import (
     PreparedRuntimeBuildPlatformError,
     InMemorySourceSnapshotObjectStore,
 )
+from app.routes.v1.agents.starter_agent import _build_hello_pi_archive_bytes
 from tests.helpers import (
     build_archive_bytes,
     build_expected_runtime_metadata,
@@ -950,6 +952,20 @@ def _create_agent_for_api_key(
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def test_dashboard_starter_agent_bundle_includes_code_first_tool() -> None:
+    manifest = load_bundle_from_archive_bytes(_build_hello_pi_archive_bytes())
+
+    assert len(manifest.custom_tools) == 1
+    tool = manifest.custom_tools[0]
+    assert tool.name == "repo_search"
+    assert tool.source_path == "tools/repo_search"
+    assert tool.input_schema_json is not None
+    assert tool.input_schema_json["properties"]["query"]["type"] == "string"
+    assert tool.handler == "tools/repo_search/tool.ts:handler"
+    assert tool.retries == 2
+    assert tool.timeout_seconds == 20
 
 
 def test_dashboard_can_create_starter_agent_without_cli() -> None:

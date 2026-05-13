@@ -72,7 +72,8 @@ hello-pi/
 ├── dari.yml                 # manifest
 ├── prompts/system.md        # referenced from instructions.system
 └── tools/
-    └── repo_search.ts       # code-first custom tool
+    └── repo_search/
+        └── tool.ts          # code-first custom tool
 ```
 
 See https://docs.dari.dev/manifest for the full manifest schema.
