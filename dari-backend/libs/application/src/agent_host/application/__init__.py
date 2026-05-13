@@ -35,6 +35,7 @@ from .errors import (
     SourceSnapshotInUseError,
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
+    VersionNotFoundError,
 )
 from .admin import AdminService
 from .billing import (
@@ -143,6 +144,7 @@ __all__ = [
     "StripeCheckoutClient",
     "StripeSdkCheckoutClient",
     "UrlLibWebhookHttpDispatcher",
+    "VersionNotFoundError",
     "WebhookHttpDispatcher",
     "SESSION_WORKFLOW_EXTERNAL_TOOL_RESULT_SIGNAL",
     "SESSION_WORKFLOW_NAME",

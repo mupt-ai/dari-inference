@@ -21,6 +21,7 @@ from agent_host.application import (
     StorageBindingAccessError,
     StorageBindingNotFoundError,
     StorageBindingValidationError,
+    VersionNotFoundError,
 )
 from agent_host.contracts import (
     AgentResponseBody,
@@ -530,6 +531,7 @@ async def _create_agent_session(
             storage_binding_id=(
                 None if payload is None else payload.storage_binding_id
             ),
+            version_id=None if payload is None else payload.version_id,
             runtime_secrets=None if payload is None else payload.secrets,
             llm_api_key=None if payload is None else payload.llm_api_key,
             internet_access=None if payload is None else payload.internet_access,
@@ -538,6 +540,8 @@ async def _create_agent_session(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except VersionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except StorageBindingNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except StorageBindingAccessError as exc:

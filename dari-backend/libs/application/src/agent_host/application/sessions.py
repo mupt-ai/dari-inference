@@ -57,6 +57,7 @@ from .errors import (
     StorageBindingAccessError,
     StorageBindingNotFoundError,
     StorageBindingValidationError,
+    VersionNotFoundError,
 )
 from .storage_bindings import validate_storage_binding_service_account_key_credential
 
@@ -93,27 +94,33 @@ class SessionService:
         user_id: str | None = None,
         name: str | None = None,
         storage_binding_id: str | None = None,
+        version_id: str | None = None,
         runtime_secrets: Mapping[str, str] | None = None,
         llm_api_key: str | None = None,
         internet_access: bool | None = None,
     ) -> SessionResponseBody:
-        """Create a session pinned to the agent version active right now."""
+        """Create a session pinned to the requested or active agent version."""
         agent = await self.require_accessible_agent(
             session,
             agent_id,
             principal_id=principal_id,
         )
-        if agent.active_version_id is None:
+        selected_version_id = (
+            version_id if version_id is not None else agent.active_version_id
+        )
+        if selected_version_id is None:
             raise RuntimeError(f"Agent {agent.id!r} does not have an active version.")
-        active_version = await session.get(Version, agent.active_version_id)
-        if active_version is None:
+        selected_version = await session.get(Version, selected_version_id)
+        if selected_version is None or selected_version.agent_id != agent.id:
+            if version_id is not None:
+                raise VersionNotFoundError(f"Unknown version {version_id!r}.")
             raise RuntimeError(
                 f"Agent {agent.id!r} active version {agent.active_version_id!r} was not found."
             )
         effective_internet_access = (
             internet_access
             if internet_access is not None
-            else _manifest_internet_access(active_version.manifest_json)
+            else _manifest_internet_access(selected_version.manifest_json)
         )
 
         storage_binding = await self._resolve_session_storage_binding(
@@ -129,7 +136,7 @@ class SessionService:
             organization_id=principal_id,
             name=name,
             agent_id=agent.id,
-            version_id=agent.active_version_id,
+            version_id=selected_version.id,
             storage_binding_id=(
                 None if storage_binding is None else storage_binding.id
             ),
