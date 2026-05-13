@@ -55,7 +55,12 @@ from .backends import (
 from .local_backend import LocalSessionSandboxBackend
 from .runtime import RuntimeSandbox
 
-_SESSION_BUNDLE_ARCHIVE = PurePosixPath(".dari") / "source-bundle.tar.gz"
+# Keep the transient source archive out of /workspace: sessions may mount
+# /workspace through a storage binding, and FUSE-backed deletes can fail there.
+_SESSION_BUNDLE_ARCHIVE_DIRECTORY = "/tmp/dari-agent-host-source-bundle"
+_SESSION_BUNDLE_ARCHIVE_PATH = (
+    _SESSION_BUNDLE_ARCHIVE_DIRECTORY + "/source-bundle.tar.gz"
+)
 _WORKSPACE_STORAGE_MOUNT_PATH = "/workspace"
 _DEFAULT_STORAGE_MOUNT_PATH = _WORKSPACE_STORAGE_MOUNT_PATH
 _GCSFUSE_CREDENTIALS_ROOT = PurePosixPath("/tmp/dari-gcsfuse")
@@ -393,7 +398,7 @@ class SessionSandboxManager:
                 )
             # Local sandboxes never start from a provider-prepared image, so they
             # still need the pinned source bundle materialized even when publish
-            # stored manifest prepared-runtime metadata. This legacy path targets
+            # stored manifest prepared-runtime metadata. This path targets
             # sandbox.bundle_root and should not be treated as the canonical
             # main custom-tool source root for prepared runtimes.
             if prepared_runtime is None or isinstance(
@@ -406,8 +411,7 @@ class SessionSandboxManager:
                 )
             # Managed bundle-backed resources always get an Agent Host-owned
             # pinned source copy under the workspace-managed source-bundle root
-            # so tool and skill access does not depend on image-specific
-            # /bundle layout.
+            # so tool and skill access does not depend on image-specific layout.
             if _needs_managed_source_bundle(version):
                 await self._materialize_source_bundle(
                     sandbox=sandbox,
@@ -475,10 +479,34 @@ class SessionSandboxManager:
             object_key=source_bundle_key,
         )
         destination_root = target_root or sandbox.bundle_root
-        archive_path = _sandbox_path(sandbox.workspace_root, _SESSION_BUNDLE_ARCHIVE)
-        await sandbox.make_dir(
-            _sandbox_path(sandbox.workspace_root, PurePosixPath(".dari"))
+        archive_path = _SESSION_BUNDLE_ARCHIVE_PATH
+        temp_directory = _SESSION_BUNDLE_ARCHIVE_DIRECTORY
+        temp_directory_result = await sandbox.run_command(
+            command=(
+                "sh",
+                "-c",
+                "mkdir -p "
+                + shlex.quote(temp_directory)
+                + " && chmod 700 "
+                + shlex.quote(temp_directory),
+            ),
+            envs={},
+            timeout_seconds=self._sandbox_timeout_seconds,
         )
+        if (
+            temp_directory_result.exit_code != 0
+            or temp_directory_result.error is not None
+        ):
+            stderr_text = temp_directory_result.stderr.strip()
+            raise RuntimeError(
+                "Failed to prepare source bundle scratch space inside the session sandbox."
+                + (f" stderr: {stderr_text}" if stderr_text else "")
+                + (
+                    f" error: {temp_directory_result.error}"
+                    if temp_directory_result.error
+                    else ""
+                )
+            )
         await sandbox.make_dir(destination_root)
         await sandbox.write_file(archive_path, archive_bytes)
         extraction = await sandbox.run_command(
@@ -491,8 +519,9 @@ class SessionSandboxManager:
                 + shlex.quote(archive_path)
                 + " -C "
                 + shlex.quote(destination_root)
-                + " && rm -f "
-                + shlex.quote(archive_path),
+                + " && { rm -f "
+                + shlex.quote(archive_path)
+                + " || true; }",
             ),
             envs={},
             timeout_seconds=self._sandbox_timeout_seconds,

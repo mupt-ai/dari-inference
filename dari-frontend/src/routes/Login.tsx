@@ -31,7 +31,9 @@ export default function Login() {
           </div>
           <h1 className="mt-2 text-2xl font-medium">Sign in</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Sign in with Google to run a prebuilt example agent in the browser.
+            Sign in with Google to manage your Dari agents: publish agents,
+            inspect versions, create and monitor sessions, configure webhooks,
+            and track usage for your organization.
           </p>
         </div>
         <Button

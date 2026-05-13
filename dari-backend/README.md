@@ -108,8 +108,21 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
   -H "Content-Type: application/json"
 ```
 
+Or create a session and send its first user message in one request:
+
+```bash
+curl -X POST https://api.dari.dev/v1/agents/agt_123/messages \
+  -H "Authorization: Bearer $DARI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "type": "user.message",
+    "content": [{ "type": "text", "text": "Summarize this ticket." }]
+  }'
+```
+
 If you want a bucket-backed `/workspace`, create the session with a
-`storage_binding_id`.
+`storage_binding_id` or pass it under `session.storage_binding_id` in the
+one-request message API.
 
 Upload a file:
 
@@ -126,18 +139,14 @@ curl -X POST https://api.dari.dev/v1/sessions/sess_123/events \
   -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "events": [
-      {
-        "type": "user.message",
-        "content": [
-          { "type": "text", "text": "Summarize this ticket and draft a reply." },
-          { "type": "file", "file_id": "file_456" }
-        ],
-        "metadata": {
-          "ticket_id": "T-1042"
-        }
-      }
-    ]
+    "type": "user.message",
+    "content": [
+      { "type": "text", "text": "Summarize this ticket and draft a reply." },
+      { "type": "file", "file_id": "file_456" }
+    ],
+    "metadata": {
+      "ticket_id": "T-1042"
+    }
   }'
 ```
 

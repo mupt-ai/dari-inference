@@ -10,6 +10,7 @@ from agent_host.application import (
     AgentNotFoundError,
     AgentPublishingService,
     AgentWebhookService,
+    MessageService,
     ManifestValidationError,
     PreparedRuntimeBuildError,
     PreparedRuntimeBuildPlatformError,
@@ -36,19 +37,32 @@ from agent_host.contracts import (
     CreateAgentResponseBody,
     CreateSessionPayload,
     PublishAgentVersionPayload,
+    SendAgentMessagePayload,
+    SendSessionEventResponseBody,
     PublishAgentVersionRequest,
     PublishAgentVersionResponseBody,
     SessionResponseBody,
+    UserMessageEventPayload,
 )
 from app.constants import PUBLIC_API_PREFIX
 from app.dependencies import (
     get_agent_publishing_service,
     get_agent_webhook_service,
     get_api_key_id,
+    get_app_settings,
     get_api_key_user_id,
     get_db_session,
+    get_message_service,
     get_principal_id,
     get_session_service,
+    get_temporal_client,
+)
+from app.routes.v1.sessions.views import append_session_event_and_wake_workflow
+from app.settings import Settings
+from app.temporal import (
+    TemporalClientLike,
+    TemporalNotConfiguredError,
+    require_temporal_client,
 )
 
 router = APIRouter(prefix="/agents", tags=["agents"])
@@ -439,8 +453,75 @@ async def create_session(
     session_service: SessionService = Depends(get_session_service),
 ) -> SessionResponseBody:
     """Create a session from the agent version active at request time."""
+    return await _create_agent_session(
+        agent_id=agent_id,
+        payload=payload,
+        principal_id=principal_id,
+        user_id=user_id,
+        session=session,
+        session_service=session_service,
+    )
+
+
+@router.post(
+    "/{agent_id}/messages",
+    response_model=SendSessionEventResponseBody,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_session_and_send_message(
+    agent_id: str,
+    payload: SendAgentMessagePayload,
+    principal_id: str = Depends(get_principal_id),
+    user_id: str = Depends(get_api_key_user_id),
+    session: AsyncSession = Depends(get_db_session),
+    session_service: SessionService = Depends(get_session_service),
+    message_service: MessageService = Depends(get_message_service),
+    temporal_client: TemporalClientLike = Depends(get_temporal_client),
+    settings: Settings = Depends(get_app_settings),
+) -> SendSessionEventResponseBody:
+    """Create a new session for an agent and submit its first user message."""
     try:
-        created = await session_service.create_session(
+        require_temporal_client(temporal_client)
+    except TemporalNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    created = await _create_agent_session(
+        agent_id=agent_id,
+        payload=payload.session,
+        principal_id=principal_id,
+        user_id=user_id,
+        session=session,
+        session_service=session_service,
+    )
+    event_payload = UserMessageEventPayload(
+        type="user.message",
+        content=payload.content,
+        metadata=payload.metadata,
+    )
+    return await append_session_event_and_wake_workflow(
+        session_id=created.id,
+        payload=event_payload,
+        principal_id=principal_id,
+        session=session,
+        message_service=message_service,
+        session_service=session_service,
+        temporal_client=temporal_client,
+        settings=settings,
+    )
+
+
+async def _create_agent_session(
+    *,
+    agent_id: str,
+    payload: CreateSessionPayload | None,
+    principal_id: str,
+    user_id: str | None,
+    session: AsyncSession,
+    session_service: SessionService,
+) -> SessionResponseBody:
+    """Create a session and translate expected service errors to HTTP errors."""
+    try:
+        return await session_service.create_session(
             session=session,
             agent_id=agent_id,
             principal_id=principal_id,
@@ -465,8 +546,6 @@ async def create_session(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    return created
 
 
 def _build_agent_url(request: Request, agent_id: str) -> str:

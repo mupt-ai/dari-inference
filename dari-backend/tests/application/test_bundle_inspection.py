@@ -370,6 +370,34 @@ def test_load_bundle_from_directory_accepts_code_first_inline_tool(
     assert tool.timeout_seconds == 20
 
 
+def test_load_bundle_from_directory_rejects_inline_tool_handler_outside_source_path(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["sandbox"].pop("dockerfile")
+    manifest["custom_tools"] = [
+        {
+            "name": "repo_search",
+            "path": "tools/repo_search.ts",
+            "kind": "main",
+            "runtime": "typescript",
+            "handler": "tools/other.ts:handler",
+            "description": "Search files.",
+            "input_schema_json": {"type": "object"},
+        }
+    ]
+    _write_bundle(tmp_path, manifest=manifest, include_dockerfile=False)
+    (tmp_path / "tools").mkdir(parents=True)
+    (tmp_path / "tools" / "repo_search.ts").write_text("", encoding="utf-8")
+    (tmp_path / "tools" / "other.ts").write_text(
+        "export function handler(input: unknown) { return input; }\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ManifestValidationError, match="must point inside"):
+        load_bundle_from_directory(tmp_path)
+
+
 def test_load_bundle_from_directory_accepts_non_default_dockerfile_path(
     tmp_path: Path,
 ) -> None:

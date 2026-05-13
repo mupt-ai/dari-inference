@@ -40,7 +40,7 @@ from agent_host.execution import (
 from agent_host.execution.pi.tool_sandbox_executor import (
     ManagedCustomToolExecutionError,
 )
-from agent_host.observability import capture as capture_event
+from agent_host.observability import capture_async as capture_event
 from app.activity_names import (
     CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME,
     COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME,
@@ -131,7 +131,7 @@ class SessionWorkflowActivities:
         acquisition = await self._pi_tool_sandbox_executor.acquire_session_sandbox(
             prepared=prepared
         )
-        capture_event(
+        await capture_event(
             "sandbox.provisioned",
             distinct_id=prepared.created_by_user_id or prepared.session_id,
             organization_id=prepared.organization_id,
@@ -419,7 +419,7 @@ class SessionWorkflowActivities:
         if session_sandbox_id is None:
             return
         await self._session_sandbox_manager.suspend_session_sandbox(session_sandbox_id)
-        capture_event(
+        await capture_event(
             "sandbox.suspended",
             distinct_id=attribution.user_id or session_id,
             organization_id=attribution.organization_id,
@@ -444,7 +444,7 @@ class SessionWorkflowActivities:
         )
         async with self._session_factory() as session:
             attribution = await load_session_attribution(session, session_id)
-        capture_event(
+        await capture_event(
             "session.turn_completed",
             distinct_id=attribution.user_id or session_id,
             organization_id=attribution.organization_id,

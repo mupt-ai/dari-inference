@@ -48,16 +48,18 @@ function buildModel(piAi, modelJson) {
   const explicitBaseUrl = optionalString(modelJson.baseUrl);
   const provider = optionalString(modelJson.provider) || inferProvider(rawId, explicitBaseUrl);
   const nativeId = nativeModelId(provider, rawId);
-  const registered = piAi.getModel ? (piAi.getModel(provider, nativeId) || piAi.getModel(provider, rawId)) : undefined;
-  const id = optionalString(modelJson.idOverride) || registered?.id || nativeId;
-  const api = optionalString(modelJson.api) || registered?.api || defaultApi(provider);
+  const normalizedNativeId = normalizeNativeModelId(provider, nativeId);
+  const registered = resolveRegisteredModel(piAi, provider, rawId, nativeId, normalizedNativeId);
+  const resolvedProvider = optionalString(registered?.provider) || provider;
+  const id = optionalString(modelJson.idOverride) || registered?.id || normalizedNativeId;
+  const api = optionalString(modelJson.api) || registered?.api || defaultApi(resolvedProvider);
   return {
     ...(registered || {}),
     id,
     name: optionalString(modelJson.name) || registered?.name || id,
     api,
-    provider,
-    baseUrl: explicitBaseUrl || registered?.baseUrl || defaultBaseUrl(provider),
+    provider: resolvedProvider,
+    baseUrl: explicitBaseUrl || registered?.baseUrl || defaultBaseUrl(resolvedProvider),
     reasoning: optionalBoolean(modelJson.reasoning) ?? registered?.reasoning ?? false,
     input: coerceInput(modelJson.input) || registered?.input || ['text'],
     cost: coerceCost(modelJson.cost) || registered?.cost || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -176,7 +178,26 @@ function inferProvider(modelId, explicitBaseUrl) {
 
 function nativeModelId(provider, modelId) {
   const prefix = `${provider}/`;
-  return (provider === 'openai' || provider === 'anthropic') && modelId.startsWith(prefix) ? modelId.slice(prefix.length) : modelId;
+  return isDirectProvider(provider) && modelId.startsWith(prefix) ? modelId.slice(prefix.length) : modelId;
+}
+
+function normalizeNativeModelId(provider, modelId) {
+  if (provider !== 'anthropic') return modelId;
+  return modelId.replace(/(?<=\d)\.(?=\d)/g, '-');
+}
+
+function resolveRegisteredModel(piAi, provider, rawId, nativeId, normalizedNativeId) {
+  if (!piAi.getModel) return undefined;
+  return (
+    piAi.getModel(provider, nativeId)
+    || (normalizedNativeId === nativeId ? undefined : piAi.getModel(provider, normalizedNativeId))
+    || piAi.getModel(provider, rawId)
+    || (isDirectProvider(provider) ? undefined : piAi.getModel(DEFAULT_PROVIDER, rawId))
+  );
+}
+
+function isDirectProvider(provider) {
+  return provider === 'openai' || provider === 'anthropic';
 }
 
 function defaultApi(provider) {
@@ -192,9 +213,20 @@ function defaultBaseUrl(provider) {
 }
 
 function resolveApiKey(settings, provider) {
-  const apiKey = settings.llm_api_key || process.env[PROVIDER_KEY_ENV[provider] || PROVIDER_KEY_ENV.openrouter];
-  if (!apiKey) throw new Error(`${PROVIDER_KEY_ENV[provider] || PROVIDER_KEY_ENV.openrouter} is required for PI provider execution.`);
-  return apiKey;
+  const keyEnv = PROVIDER_KEY_ENV[provider] || PROVIDER_KEY_ENV.openrouter;
+  const suppliedApiKey = stripOrNone(settings.llm_api_key);
+  const suppliedName = normalizeCredentialName(settings.llm_api_key_name);
+  const managed = settings.llm_api_key_managed !== false;
+
+  if (suppliedApiKey && managed && suppliedName && suppliedName !== keyEnv) {
+    throw new Error(`${keyEnv} is required for PI provider execution; managed ${suppliedName} was resolved but the model uses ${provider}.`);
+  }
+  if (suppliedApiKey) return suppliedApiKey;
+
+  const providerEnvApiKey = stripOrNone(process.env[keyEnv]);
+  if (providerEnvApiKey) return providerEnvApiKey;
+
+  throw new Error(`${keyEnv} is required for PI provider execution.`);
 }
 
 function normalizeCostProvider(provider) {
@@ -208,6 +240,8 @@ function qualifyModelId(provider, modelId) {
 
 function requireString(value, label) { if (typeof value === 'string' && value) return value; throw new Error(`Expected non-empty string ${label}.`); }
 function optionalString(value) { return typeof value === 'string' && value ? value : undefined; }
+function stripOrNone(value) { if (typeof value !== 'string') return undefined; const trimmed = value.trim(); return trimmed ? trimmed : undefined; }
+function normalizeCredentialName(value) { const trimmed = stripOrNone(value); return trimmed ? trimmed.toUpperCase() : undefined; }
 function optionalBoolean(value) { return typeof value === 'boolean' ? value : undefined; }
 function optionalNumber(value) { return typeof value === 'number' && Number.isFinite(value) ? value : undefined; }
 function optionalInteger(value) { return Number.isInteger(value) ? value : undefined; }

@@ -44,6 +44,7 @@ from agent_host.domain import (
     generate_prefixed_id,
     normalize_storage_binding_name,
 )
+from agent_host.observability import capture_async as capture_event
 
 from ._utils import _normalize_utc
 from .cost_events import CostEventService
@@ -155,6 +156,18 @@ class SessionService:
                 )
             )
         await session.commit()
+        await capture_event(
+            "session.created",
+            distinct_id=user_id or principal_id,
+            organization_id=principal_id,
+            properties={
+                "session_id": created.id,
+                "agent_id": created.agent_id,
+                "version_id": created.version_id,
+                "storage_binding_id": created.storage_binding_id,
+                "internet_access": created.internet_access,
+            },
+        )
 
         return self._build_response(created)
 
@@ -619,9 +632,6 @@ def _build_session_timeline(events: list[SessionEvent]) -> SessionTimelineBody:
                 item.status = "completed"
                 item.content = content_parts
                 item.error_message = None
-            else:
-                assistant_items_by_message.pop(event.message_id, None)
-                items.remove(item)
             continue
 
         if event.message_id is not None and event.event_type in {
@@ -713,7 +723,24 @@ def _build_session_timeline(events: list[SessionEvent]) -> SessionTimelineBody:
 def _timeline_assistant_content(content: Any) -> list[Any]:
     if not isinstance(content, list):
         return []
-    return [block for block in content if not _is_tool_result_content_block(block)]
+    return [
+        block
+        for block in content
+        if not _is_tool_result_content_block(block)
+        and not _is_empty_assistant_content_block(block)
+    ]
+
+
+def _is_empty_assistant_content_block(block: Any) -> bool:
+    if not isinstance(block, dict):
+        return False
+    if block.get("type") == "thinking":
+        thinking = block.get("thinking")
+        return not isinstance(thinking, str) or thinking.strip() == ""
+    if block.get("type") == "text":
+        text = block.get("text")
+        return not isinstance(text, str) or text.strip() == ""
+    return False
 
 
 def _is_tool_result_content_block(block: Any) -> bool:

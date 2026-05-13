@@ -26,3 +26,9 @@ def managed_llm_credential_for_model(model: str) -> ManagedLlmCredential:
     if normalized.startswith("anthropic/"):
         return ManagedLlmCredential(MANAGED_ANTHROPIC_CREDENTIAL_NAME, "Anthropic")
     return ManagedLlmCredential(MANAGED_OPENROUTER_CREDENTIAL_NAME, "OpenRouter")
+
+
+def is_managed_native_llm_model(model: str) -> bool:
+    """Return whether one manifest model id uses direct managed OpenAI/Anthropic."""
+    normalized = model.strip().lower()
+    return normalized.startswith(("openai/", "anthropic/"))

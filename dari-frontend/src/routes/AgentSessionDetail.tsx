@@ -371,9 +371,11 @@ function PartRenderer({ part }: { part: MessagePart }) {
 
 function AssistantBlock({ block }: { block: AssistantContentBlock }) {
   if (block.type === "text" && typeof block.text === "string") {
+    if (block.text.trim() === "") return null;
     return <div className="whitespace-pre-wrap text-sm text-foreground">{block.text}</div>;
   }
   if (block.type === "thinking" && typeof block.thinking === "string") {
+    if (block.thinking.trim() === "") return null;
     return (
       <CollapsibleBlock label="Thinking">
         <pre className="whitespace-pre-wrap font-mono text-xs text-muted-foreground">{block.thinking}</pre>

@@ -1024,6 +1024,7 @@ def _load_inline_tool(
             field_name=f"{relative_path}.handler",
             raw_value=override.handler,
             repo_root=repo_root,
+            source_path=relative_path,
             issues=issues,
         )
         if resolved_handler is None:
@@ -1518,6 +1519,7 @@ def _validate_repo_handler_reference(
     field_name: str,
     raw_value: str | None,
     repo_root: Path,
+    source_path: str,
     issues: list[str],
 ) -> str | None:
     if raw_value is None:
@@ -1535,11 +1537,36 @@ def _validate_repo_handler_reference(
     normalized = _normalize_relative_path(module_path, label=field_name, issues=issues)
     if normalized is None:
         return None
+    if not _path_descends_from_source_path(
+        normalized,
+        source_path=source_path,
+        field_name=field_name,
+        issues=issues,
+    ):
+        return None
     target_path = repo_root / normalized
     if not target_path.is_file():
         issues.append(f"{field_name}: handler target file does not exist")
         return None
     return f"{target_path.relative_to(repo_root).as_posix()}:{export_name.strip()}"
+
+
+def _path_descends_from_source_path(
+    file_path: str,
+    *,
+    source_path: str,
+    field_name: str,
+    issues: list[str],
+) -> bool:
+    source_prefix = PurePosixPath(source_path)
+    candidate = PurePosixPath(file_path)
+    if not candidate.is_relative_to(source_prefix):
+        issues.append(f"{field_name}: must point inside {source_path!r}")
+        return False
+    if candidate == source_prefix and not source_prefix.suffix:
+        issues.append(f"{field_name}: must point to a file inside {source_path!r}")
+        return False
+    return True
 
 
 def _validate_handler_reference(

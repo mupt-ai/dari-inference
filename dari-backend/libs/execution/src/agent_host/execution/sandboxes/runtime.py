@@ -17,11 +17,10 @@ from typing import Protocol
 
 from agent_host.domain import generate_prefixed_id
 
-# Legacy sandbox convention for an Agent Host-managed source materialization
-# path. This is not derived from the user Dockerfile and is not the canonical
-# main custom-tool source root in prepared-runtime sessions.
-BUNDLE_ROOT = "/bundle"
 WORKSPACE_ROOT = "/workspace"
+# Agent Host materializes source into the sandbox workspace. Keep this alias for
+# call sites that still refer to the source root as the bundle root.
+BUNDLE_ROOT = WORKSPACE_ROOT
 _LOCAL_PORT_LOCK = threading.Lock()
 _LOCAL_RESERVED_PORTS: set[int] = set()
 _LOCAL_PI_RPC_PID_FILE = (
@@ -108,12 +107,10 @@ class LocalRuntimeSandbox:
     ) -> None:
         self.sandbox_id = sandbox_id
         self._root_dir = root_dir
-        self._bundle_dir = root_dir / "bundle"
         self._workspace_dir = root_dir / "workspace"
-        self._bundle_dir.mkdir(parents=True, exist_ok=True)
         self._workspace_dir.mkdir(parents=True, exist_ok=True)
-        self.bundle_root = str(self._bundle_dir)
         self.workspace_root = str(self._workspace_dir)
+        self.bundle_root = self.workspace_root
         self._registry = registry
         self._host_ports: dict[int, int] = {}
         self._host_ports_lock = threading.Lock()

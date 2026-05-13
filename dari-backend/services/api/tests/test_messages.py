@@ -239,6 +239,73 @@ def _seed_session_credit_usage(app, *, session_id: str, total: Decimal) -> None:
     asyncio.run(seed())
 
 
+def test_send_agent_message_creates_session_and_queues_first_message(
+    monkeypatch,
+) -> None:
+    start_or_signal = AsyncMock()
+    monkeypatch.setattr(
+        "app.routes.v1.sessions.views.start_or_signal_session_workflow",
+        start_or_signal,
+    )
+
+    with build_test_client() as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=build_archive_bytes(sandbox=_MANIFEST_SANDBOX),
+        )
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+            },
+        )
+        assert created.status_code == 201
+        agent_id = created.json()["id"]
+
+        response = client.post(
+            f"/v1/agents/{agent_id}/messages",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "type": "user.message",
+                "content": [{"type": "text", "text": "Start a fresh run."}],
+                "metadata": {"source": "one-shot"},
+                "session": {"name": "first run", "internet_access": False},
+            },
+        )
+        sessions_response = client.get(
+            f"/v1/agents/{agent_id}/sessions",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["session"]["id"].startswith("sess_")
+    assert payload["session"]["agent_id"] == agent_id
+    assert payload["session"]["name"] == "first run"
+    assert payload["session"]["internet_access"] is False
+    assert payload["session"]["status"] == "running"
+    assert payload["event"]["type"] == "user.message"
+    assert payload["event"]["data"]["content"] == [
+        {"type": "text", "text": "Start a fresh run."}
+    ]
+    assert payload["event"]["data"]["metadata"] == {"source": "one-shot"}
+    assert payload["message"] == {
+        "id": payload["event"]["message_id"],
+        "status": "queued",
+    }
+    assert sessions_response.status_code == 200
+    listed_sessions = sessions_response.json()["sessions"]
+    assert len(listed_sessions) == 1
+    assert listed_sessions[0]["id"] == payload["session"]["id"]
+    assert listed_sessions[0]["name"] == "first run"
+    assert listed_sessions[0]["message_count"] == 1
+    assert listed_sessions[0]["last_message_created_at"] is not None
+    start_or_signal.assert_awaited_once()
+
+
 def test_send_session_events_creates_user_message_event_and_updates_session_summary(
     monkeypatch,
 ) -> None:

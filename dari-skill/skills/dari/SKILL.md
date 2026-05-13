@@ -359,6 +359,74 @@ dari session events "debug run" --agent <agent_id-or-name> --limit 50
 
 Session-scoped secrets are only exposed to sandbox code if the manifest lists the name under `sandbox.secrets`. `--llm-api-key` / `--llm-api-key-env` affects model calls only and is not exposed to sandbox code.
 
+## Scripted sessions and child-agent deploys
+
+When writing shell scripts that deploy agents, create sessions, copy bundles, or send messages, start every script block with strict mode so failed `mkdir`, `cp`, `cat > file`, or CLI calls stop the script instead of printing a false success:
+
+```bash
+set -euo pipefail
+```
+
+For long prompts, use stdin. `dari session send` does not have a `--message` flag:
+
+```bash
+printf '%s\n' "$TASK" | dari session send "$session_id" --stdin
+```
+
+When creating sessions, use `--agent`, not `--agent-id`:
+
+```bash
+dari session create --agent "$agent_id" --name "$session_name"
+```
+
+When capturing JSON from the CLI, save or parse the full stdout. Do not pipe JSON through `head`, `tail`, or other truncating commands before parsing; that can turn valid JSON into invalid JSON. For deploys whose output will be parsed, use `--quiet` so progress text stays out of the captured result:
+
+```bash
+deploy_json="$WORK_ROOT/deploy.json"
+dari deploy "$child_root" --quiet > "$deploy_json"
+agent_id="$(python3 -c 'import json, sys; print(json.load(sys.stdin)["agent_id"])' < "$deploy_json")"
+```
+
+`dari session send` returns nested objects for the event, message, and session. It does not return top-level `id` or `status` fields for the created message. Parse message fields through `payload["message"]`:
+
+```bash
+send_json="$WORK_ROOT/send.json"
+printf '%s\n' "$TASK" | dari session send "$session_id" --stdin > "$send_json"
+python3 -c 'import json, sys
+payload = json.load(sys.stdin)
+print(payload["message"]["id"], payload["message"]["status"])' < "$send_json"
+```
+
+When a running Dari agent builds and deploys a child bundle from inside its sandbox, always put generated work under `/workspace`. If an override points somewhere unwritable, fall back to `/workspace/.dari-work`:
+
+```bash
+set -euo pipefail
+
+WORK_ROOT="${DARI_WORK_ROOT:-/workspace/.dari-work}"
+if ! mkdir -p "$WORK_ROOT" 2>/dev/null || ! touch "$WORK_ROOT/.write-test" 2>/dev/null; then
+  WORK_ROOT="/workspace/.dari-work"
+  mkdir -p "$WORK_ROOT"
+  touch "$WORK_ROOT/.write-test"
+fi
+rm -f "$WORK_ROOT/.write-test"
+```
+
+Inside a deployed sandbox, prefer the source bundle at `/workspace/.dari/agent-resources/source-bundle` unless `DARI_SOURCE_BUNDLE_ROOT` points to an existing directory:
+
+```bash
+SOURCE="${DARI_SOURCE_BUNDLE_ROOT:-/workspace/.dari/agent-resources/source-bundle}"
+[ -d "$SOURCE" ] || SOURCE="/workspace/.dari/agent-resources/source-bundle"
+test -d "$SOURCE"
+```
+
+After copying and pruning a child bundle, verify it is deployable before calling `dari deploy`:
+
+```bash
+test -f "$child_root/dari.yml"
+test -d "$child_root/skills"
+test -d "$child_root/tools"
+```
+
 ## HTTP API basics
 
 Base URL:
@@ -510,6 +578,10 @@ jobs:
 - Forgetting that session secrets must also be listed in `sandbox.secrets` to reach sandbox code.
 - Using non-env-var-safe secret names.
 - Pointing `sandbox.dockerfile`, prompt paths, tool paths, skill paths, or extension paths outside the bundle.
+- Writing generated sandbox work outside `/workspace`.
+- Using `dari session create --agent-id`; the session command expects `--agent`.
+- Using `dari session send --message`; send text positionally or with `--stdin`.
+- Parsing truncated CLI JSON, such as JSON piped through `head`; parse the full response.
 - Assuming webhook secrets can be fetched later; store them when returned.
 
 ## References

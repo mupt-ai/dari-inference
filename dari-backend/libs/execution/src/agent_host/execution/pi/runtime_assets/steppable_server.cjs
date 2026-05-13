@@ -75,14 +75,9 @@ function resolveModel(piAi, config) {
   const baseUrl = config.llmConfig?.base_url || config.llmConfig?.baseUrl;
   const provider = config.llmConfig?.provider || inferProvider(modelId, baseUrl);
   const nativeId = nativeModelId(provider, modelId);
-  const registered = (
-    piAi.getModel?.(provider, nativeId)
-    || piAi.getModel?.(provider, modelId)
-    || piAi.getModel?.('openrouter', modelId)
-    || piAi.getModel?.('openai', nativeId)
-    || piAi.getModel?.('anthropic', nativeId)
-  );
-  const model = registered || { provider, id: nativeId, api: defaultApi(provider), input: ['text'] };
+  const normalizedNativeId = normalizeNativeModelId(provider, nativeId);
+  const registered = resolveRegisteredModel(piAi, provider, modelId, nativeId, normalizedNativeId);
+  const model = registered || { provider, id: normalizedNativeId, api: defaultApi(provider), input: ['text'] };
   return { ...(baseUrl ? { ...model, baseUrl } : model), dariRequestModelId: modelId };
 }
 
@@ -95,7 +90,25 @@ function inferProvider(modelId, baseUrl) {
 
 function nativeModelId(provider, modelId) {
   const prefix = `${provider}/`;
-  return (provider === 'openai' || provider === 'anthropic') && modelId.startsWith(prefix) ? modelId.slice(prefix.length) : modelId;
+  return isDirectProvider(provider) && modelId.startsWith(prefix) ? modelId.slice(prefix.length) : modelId;
+}
+
+function normalizeNativeModelId(provider, modelId) {
+  if (provider !== 'anthropic') return modelId;
+  return modelId.replace(/(?<=\d)\.(?=\d)/g, '-');
+}
+
+function resolveRegisteredModel(piAi, provider, modelId, nativeId, normalizedNativeId) {
+  return (
+    piAi.getModel?.(provider, nativeId)
+    || (normalizedNativeId === nativeId ? undefined : piAi.getModel?.(provider, normalizedNativeId))
+    || piAi.getModel?.(provider, modelId)
+    || (isDirectProvider(provider) ? undefined : piAi.getModel?.('openrouter', modelId))
+  );
+}
+
+function isDirectProvider(provider) {
+  return provider === 'openai' || provider === 'anthropic';
 }
 
 function defaultApi(provider) {

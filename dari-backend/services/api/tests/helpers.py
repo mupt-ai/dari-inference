@@ -147,7 +147,7 @@ def build_archive_bytes(
     ) as archive:
         files = {
             "dari.yml": yaml.safe_dump(manifest, sort_keys=False).encode("utf-8"),
-            "Dockerfile": b"FROM node:20-bookworm\nWORKDIR /bundle\nCOPY . /bundle\n",
+            "Dockerfile": b"FROM node:20-bookworm\nWORKDIR /workspace\nCOPY . /workspace\n",
             "prompts/system.md": b"You are a managed API test bundle.\n",
             "skills/review/SKILL.md": (
                 "\n".join(

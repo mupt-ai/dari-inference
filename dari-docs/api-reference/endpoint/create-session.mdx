@@ -31,6 +31,10 @@ the session is created and are never returned in API responses.
 
 ## Request Body
 
+<ParamField body="name" type="string">
+  Optional user-visible session name.
+</ParamField>
+
 <ParamField body="storage_binding_id" type="string">
   Optional storage binding ID to mount into this session.
 </ParamField>
@@ -57,6 +61,10 @@ the session is created and are never returned in API responses.
 
 <ResponseField name="id" type="string">
   Session ID.
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  User-visible session name, if one was supplied.
 </ResponseField>
 
 <ResponseField name="agent_id" type="string">
@@ -121,6 +129,7 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
 ```json 201 Created
 {
   "id": "sess_123",
+  "name": null,
   "agent_id": "agt_123",
   "version_id": "ver_9",
   "storage_binding_id": null,
