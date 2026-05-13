@@ -8,8 +8,11 @@ from agent_host.observability.identity_cache import (
 from agent_host.observability.posthog import (
     ORGANIZATION_GROUP_TYPE,
     capture,
+    capture_async,
     group_identify,
+    group_identify_async,
     identify_user,
+    identify_user_async,
     init_posthog,
     is_enabled,
     shutdown as shutdown_posthog,
@@ -19,8 +22,11 @@ from agent_host.observability.sentry import init_sentry, start_sentry_heartbeat
 __all__ = [
     "ORGANIZATION_GROUP_TYPE",
     "capture",
+    "capture_async",
     "group_identify",
+    "group_identify_async",
     "identify_user",
+    "identify_user_async",
     "init_posthog",
     "init_sentry",
     "is_enabled",

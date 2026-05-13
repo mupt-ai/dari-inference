@@ -44,6 +44,7 @@ from agent_host.domain import (
     generate_prefixed_id,
     normalize_storage_binding_name,
 )
+from agent_host.observability import capture_async as capture_event
 
 from ._utils import _normalize_utc
 from .cost_events import CostEventService
@@ -155,6 +156,18 @@ class SessionService:
                 )
             )
         await session.commit()
+        await capture_event(
+            "session.created",
+            distinct_id=user_id or principal_id,
+            organization_id=principal_id,
+            properties={
+                "session_id": created.id,
+                "agent_id": created.agent_id,
+                "version_id": created.version_id,
+                "storage_binding_id": created.storage_binding_id,
+                "internet_access": created.internet_access,
+            },
+        )
 
         return self._build_response(created)
 

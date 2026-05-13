@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+import sys
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -12,8 +14,12 @@ from agent_host.observability import posthog as posthog_module
 from agent_host.observability.posthog import (
     ORGANIZATION_GROUP_TYPE,
     capture,
+    capture_async,
     group_identify,
+    group_identify_async,
     identify_user,
+    identify_user_async,
+    init_posthog,
 )
 
 
@@ -56,6 +62,33 @@ def test_capture_without_client_is_noop() -> None:
         posthog_module._client = original_client
 
 
+def test_init_posthog_uses_sync_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    created: dict[str, Any] = {}
+
+    class _FakePosthog:
+        def __init__(self, **kwargs: Any) -> None:
+            created.update(kwargs)
+
+    original_client = posthog_module._client
+    posthog_module._client = None
+    monkeypatch.setitem(
+        sys.modules,
+        "posthog",
+        SimpleNamespace(Posthog=_FakePosthog),
+    )
+    try:
+        init_posthog(api_key="phc_test", host="https://us.i.posthog.com")
+    finally:
+        posthog_module._client = original_client
+
+    assert created == {
+        "project_api_key": "phc_test",
+        "host": "https://us.i.posthog.com",
+        "sync_mode": True,
+        "timeout": 2,
+    }
+
+
 def test_capture_sends_distinct_id_and_properties(fake_client: _FakeClient) -> None:
     capture(
         "publish.started",
@@ -69,6 +102,19 @@ def test_capture_sends_distinct_id_and_properties(fake_client: _FakeClient) -> N
     assert payload["event"] == "publish.started"
     assert payload["properties"] == {"agent_id": "agt_1"}
     assert payload["groups"] is None
+
+
+@pytest.mark.asyncio
+async def test_async_helpers_dispatch_without_blocking_loop(
+    fake_client: _FakeClient,
+) -> None:
+    await capture_async("publish.started", distinct_id="usr_alice")
+    await identify_user_async(user_id="usr_alice", email="alice@example.com")
+    await group_identify_async(group_type=ORGANIZATION_GROUP_TYPE, group_key="org_acme")
+
+    assert fake_client.captures[0]["event"] == "publish.started"
+    assert fake_client.sets[0]["distinct_id"] == "usr_alice"
+    assert fake_client.group_identifies[0]["group_key"] == "org_acme"
 
 
 def test_capture_with_organization_id_adds_group_and_property(
@@ -103,7 +149,7 @@ def test_capture_does_not_mutate_caller_properties(fake_client: _FakeClient) -> 
 
 
 def test_capture_swallows_client_errors() -> None:
-    """A failing client must not raise into callers — capture is fire-and-forget."""
+    """A failing client must not raise into callers."""
 
     class _RaisingClient:
         def capture(self, **_: Any) -> None:

@@ -59,7 +59,7 @@ from agent_host.execution.storage.object_store import (
     SourceSnapshotObjectStore,
 )
 from agent_host.contracts.managed_llm import managed_llm_credential_for_model
-from agent_host.observability import capture as capture_event
+from agent_host.observability import capture_async as capture_event
 
 from ._utils import _normalize_utc
 from .bundle_inspection import LoadedBundle, load_bundle_details_from_archive_bytes
@@ -156,7 +156,7 @@ class AgentPublishingService:
     ) -> CreateAgentResponse:
         """Create an agent and its initial active version."""
         event_user_id = user_id or principal_id
-        capture_event(
+        await capture_event(
             "publish.started",
             distinct_id=event_user_id,
             organization_id=principal_id,
@@ -177,7 +177,7 @@ class AgentPublishingService:
             await self._validate_manifest_credentials(
                 principal_id=principal_id, manifest=manifest
             )
-            capture_event(
+            await capture_event(
                 "publish.manifest_parsed",
                 distinct_id=event_user_id,
                 organization_id=principal_id,
@@ -187,7 +187,7 @@ class AgentPublishingService:
                 ),
             )
         except Exception as exc:
-            capture_event(
+            await capture_event(
                 "publish.failed",
                 distinct_id=event_user_id,
                 organization_id=principal_id,
@@ -226,7 +226,7 @@ class AgentPublishingService:
                 agents_md=bundle.agents_md,
                 prepared_runtime=prepared_runtime,
             )
-            capture_event(
+            await capture_event(
                 "publish.runtime_metadata_finalized",
                 distinct_id=event_user_id,
                 organization_id=principal_id,
@@ -275,7 +275,7 @@ class AgentPublishingService:
                 manifest=manifest,
                 prepared_runtime=prepared_runtime,
             )
-            capture_event(
+            await capture_event(
                 "publish.failed",
                 distinct_id=event_user_id,
                 organization_id=principal_id,
@@ -291,7 +291,7 @@ class AgentPublishingService:
             )
             raise
 
-        capture_event(
+        await capture_event(
             "publish.completed",
             distinct_id=event_user_id,
             organization_id=principal_id,
@@ -318,7 +318,7 @@ class AgentPublishingService:
     ) -> PublishAgentVersionResponse:
         """Publish a new version for an existing agent."""
         event_user_id = user_id or principal_id
-        capture_event(
+        await capture_event(
             "publish.started",
             distinct_id=event_user_id,
             organization_id=principal_id,
@@ -353,7 +353,7 @@ class AgentPublishingService:
             await self._validate_manifest_credentials(
                 principal_id=principal_id, manifest=manifest
             )
-            capture_event(
+            await capture_event(
                 "publish.manifest_parsed",
                 distinct_id=event_user_id,
                 organization_id=principal_id,
@@ -364,7 +364,7 @@ class AgentPublishingService:
                 ),
             )
         except Exception as exc:
-            capture_event(
+            await capture_event(
                 "publish.failed",
                 distinct_id=event_user_id,
                 organization_id=principal_id,
@@ -404,7 +404,7 @@ class AgentPublishingService:
                 agents_md=bundle.agents_md,
                 prepared_runtime=prepared_runtime,
             )
-            capture_event(
+            await capture_event(
                 "publish.runtime_metadata_finalized",
                 distinct_id=event_user_id,
                 organization_id=principal_id,
@@ -453,7 +453,7 @@ class AgentPublishingService:
                 manifest=manifest,
                 prepared_runtime=prepared_runtime,
             )
-            capture_event(
+            await capture_event(
                 "publish.failed",
                 distinct_id=event_user_id,
                 organization_id=principal_id,
@@ -470,7 +470,7 @@ class AgentPublishingService:
             )
             raise
 
-        capture_event(
+        await capture_event(
             "publish.completed",
             distinct_id=event_user_id,
             organization_id=principal_id,
