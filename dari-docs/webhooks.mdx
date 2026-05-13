@@ -10,24 +10,23 @@ A webhook is optional. Without one, you can still watch the session event stream
 
 ## Define an external tool
 
-First, declare an external tool with `kind: external` in `dari.yml`:
+First, declare an external tool with `kind: external` in `dari.yml`. External tools include schemas, but no handler code, because your infrastructure runs the tool.
 
 ```yaml
+# dari.yml
 custom_tools:
   - name: repo_search
     path: tools/repo_search
     kind: external
+    timeout_seconds: 60
 ```
-
-External tools include schemas, but no handler code, because your infrastructure runs the tool.
 
 ```yaml
 # tools/repo_search/tool.yml
 name: repo_search
 description: Search the checked-out repository for matching content.
 input_schema: input.schema.json
-output_schema: output.schema.json # optional
-timeout_seconds: 60 # optional
+output_schema: output.schema.json
 ```
 
 ## Configure the webhook URL
