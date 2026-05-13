@@ -91,7 +91,9 @@ ROOT_TOOL_FIELDS = {
 }
 ROOT_SKILL_FIELDS = {"name", "path"}
 ROOT_EXTENSION_FIELDS = {"name", "path"}
-TOOL_FIELDS = {
+# Deprecated: legacy explicit tools/<name>/tool.yml manifests. Code-first
+# TypeScript tools are normalized into custom_tools[] with inline schemas.
+DEPRECATED_TOOL_MANIFEST_FIELDS = {
     "name",
     "description",
     "input_schema",
@@ -1045,6 +1047,7 @@ def _load_inline_tool(
     )
 
 
+# Deprecated: support existing explicit tools/<name>/tool.yml bundles.
 def _load_tool_dir(
     *,
     tool_dir: Path,
@@ -1063,7 +1066,12 @@ def _load_tool_dir(
         tool_manifest_path.read_text(encoding="utf-8"),
         tool_manifest_path,
     )
-    _report_unknown_keys(tool_data, TOOL_FIELDS, issues, prefix=f"{relative_dir}.tool")
+    _report_unknown_keys(
+        tool_data,
+        DEPRECATED_TOOL_MANIFEST_FIELDS,
+        issues,
+        prefix=f"{relative_dir}.tool",
+    )
     source_name = coerce_non_empty_string(
         tool_data.get("name"),
         f"{relative_dir}.tool.name",
