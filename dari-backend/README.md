@@ -13,8 +13,8 @@ get:
 The Pi harness is part of the control plane. When the harness needs actual
 runtime execution, it uses a sandbox behind the scenes.
 
-Agent projects currently use `harness: pi`. Custom tools can declare
-`runtime: typescript` or `runtime: python` in `tools/<name>/tool.yml`.
+Agent projects currently use `harness: pi`. TypeScript custom tools are
+code-first modules such as `tools/<name>.ts` or `tools/<name>/tool.ts`.
 
 Full docs live at `https://docs.dari.dev`.
 The public CLI source lives in [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli).
@@ -188,7 +188,7 @@ Dari manages runtime concerns that normally require extra infrastructure:
 - The harness executes against a session workspace in the sandbox environment
 - Files written by the runtime can remain attached to the session lifecycle over time
 - Optional bucket-backed workspace mounts can expose a customer-approved GCS session prefix inside the session workspace today. S3 is not available yet.
-- Custom tool retry policy is declared in `tools/<name>/tool.yml` and applied by the platform
+- Custom tool retry policy is declared in `dari.yml` and applied by the platform
 
 For GCS on E2B, Dari stores a customer-managed GCP service account JSON key as
 an org credential, references it from a storage binding, and mounts the derived

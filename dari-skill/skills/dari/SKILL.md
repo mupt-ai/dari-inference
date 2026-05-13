@@ -191,57 +191,47 @@ Dari exposes custom tools to the model as typed functions. There are two kinds:
 
 ### Dari-executed function
 
-```yaml
-# dari.yml
-custom_tools:
-  - name: repo_search
-    path: tools/repo_search
-    kind: main
-    runtime: typescript
-    handler: handler.ts:main
-    retries: 3
-    timeout_seconds: 20
-```
-
-```yaml
-# tools/repo_search/tool.yml
-name: repo_search
-description: Search the repository for matching content.
-input_schema: input.schema.json
-output_schema: output.schema.json
-```
-
-```json
-// tools/repo_search/input.schema.json
-{
-  "type": "object",
-  "properties": {
-    "query": { "type": "string" }
-  },
-  "required": ["query"]
-}
-```
+Prefer code-first TypeScript tools when possible. Put a `.ts` file directly under `tools/`, or use `tools/<name>/tool.ts` when the tool has helper files. `dari deploy` infers the tool name from the filename/folder and adds a normalized custom-tool entry to the uploaded manifest.
 
 ```ts
-// tools/repo_search/handler.ts
-export async function main(input: { query: string }) {
+// tools/repo_search.ts
+export const description = "Search the repository for matching content.";
+
+export const inputSchema = {
+  type: "object",
+  properties: {
+    query: { type: "string", minLength: 1 },
+  },
+  required: ["query"],
+  additionalProperties: false,
+};
+
+export async function handler(input: { query: string }) {
   return { matches: [] };
 }
 ```
 
-Python handlers are also supported:
+For Python tools, declare the tool in `dari.yml` with an inline schema:
 
 ```yaml
+# dari.yml
 custom_tools:
   - name: summarize_file
-    path: tools/summarize_file
+    path: tools/summarize_file.py
     kind: main
     runtime: python
-    handler: handler.py:main
+    handler: tools/summarize_file.py:main
+    description: Summarize one file.
+    input_schema_json:
+      type: object
+      properties:
+        path:
+          type: string
+      required: [path]
 ```
 
 ```python
-# tools/summarize_file/handler.py
+# tools/summarize_file.py
 def main(input):
     return {"summary": "..."}
 ```
@@ -256,15 +246,19 @@ custom_tools:
   - name: lookup_ticket
     path: tools/lookup_ticket
     kind: external
-```
-
-```yaml
-# tools/lookup_ticket/tool.yml
-name: lookup_ticket
-description: Look up a support ticket by ID.
-input_schema: input.schema.json
-output_schema: output.schema.json
-timeout_seconds: 60
+    description: Look up a support ticket by ID.
+    input_schema_json:
+      type: object
+      properties:
+        id:
+          type: string
+      required: [id]
+    output_schema_json:
+      type: object
+      properties:
+        title:
+          type: string
+    timeout_seconds: 60
 ```
 
 External functions do not declare `runtime`, `handler`, or `retries`. When the model calls one, Dari emits `tool.call_requested`. The user's app must send `tool.result_submitted` to resume the agent.
