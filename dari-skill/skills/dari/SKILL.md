@@ -211,27 +211,27 @@ export async function handler(input: { query: string }) {
 }
 ```
 
-Use explicit `custom_tools` + `tool.yml` for Python tools, external tools, or when the user wants to manage the files manually:
+For Python tools, declare the tool in `dari.yml` with an inline schema:
 
 ```yaml
 # dari.yml
 custom_tools:
   - name: summarize_file
-    path: tools/summarize_file
+    path: tools/summarize_file.py
     kind: main
     runtime: python
-    handler: handler.py:main
-```
-
-```yaml
-# tools/summarize_file/tool.yml
-name: summarize_file
-description: Summarize one file.
-input_schema: input.schema.json
+    handler: tools/summarize_file.py:main
+    description: Summarize one file.
+    input_schema_json:
+      type: object
+      properties:
+        path:
+          type: string
+      required: [path]
 ```
 
 ```python
-# tools/summarize_file/handler.py
+# tools/summarize_file.py
 def main(input):
     return {"summary": "..."}
 ```
@@ -246,15 +246,19 @@ custom_tools:
   - name: lookup_ticket
     path: tools/lookup_ticket
     kind: external
-```
-
-```yaml
-# tools/lookup_ticket/tool.yml
-name: lookup_ticket
-description: Look up a support ticket by ID.
-input_schema: input.schema.json
-output_schema: output.schema.json
-timeout_seconds: 60
+    description: Look up a support ticket by ID.
+    input_schema_json:
+      type: object
+      properties:
+        id:
+          type: string
+      required: [id]
+    output_schema_json:
+      type: object
+      properties:
+        title:
+          type: string
+    timeout_seconds: 60
 ```
 
 External functions do not declare `runtime`, `handler`, or `retries`. When the model calls one, Dari emits `tool.call_requested`. The user's app must send `tool.result_submitted` to resume the agent.

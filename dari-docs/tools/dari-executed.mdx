@@ -6,7 +6,7 @@ icon: "screwdriver-wrench"
 
 Dari-executed tools are custom tools that run inside Dari's session sandbox. Use one when the work should happen in the session workspace, such as reading generated files, transforming repository content, or wrapping a repeatable command behind a typed schema.
 
-The simplest way to add a TypeScript tool is to place a tool file directly under `tools/`. The file exports a JSON Schema input schema and a handler. `dari deploy` reads the module locally and uploads a normalized manifest entry for the tool; it does not generate `tool.yml` or schema files.
+The simplest way to add a TypeScript tool is to place a tool file directly under `tools/`. The file exports a JSON Schema input schema and a handler. `dari deploy` reads the module locally and uploads a normalized manifest entry for the tool.
 
 ```ts
 // tools/repo_search.ts
@@ -39,36 +39,26 @@ tools/repo_search/
 
 Code-first TypeScript tools are compiled locally by the Dari CLI during deploy. Your machine or CI runner needs either `tsx` or a Node.js version that supports `--experimental-strip-types`.
 
-For Python tools, external tools, or cases where you want to manage every file yourself, use the explicit manifest layout:
+For Python tools, declare the tool in `dari.yml` with an inline JSON Schema and point `handler` at the Python function:
 
 ```yaml
-# dari.yml
 custom_tools:
-  - name: repo_search
-    path: tools/repo_search
+  - name: summarize_file
+    path: tools/summarize_file.py
     kind: main
-    runtime: typescript
-    handler: handler.ts:main
-    retries: 3
-    timeout_seconds: 20
+    runtime: python
+    handler: tools/summarize_file.py:main
+    description: Summarize one file.
+    input_schema_json:
+      type: object
+      properties:
+        path:
+          type: string
+      required: [path]
 ```
 
-```yaml
-# tools/repo_search/tool.yml
-name: repo_search
-description: Search the checked-out repository for matching content.
-input_schema: input.schema.json
+```py
+# tools/summarize_file.py
+def main(input):
+    return {"summary": "..."}
 ```
-
-```json
-// tools/repo_search/input.schema.json
-{
-  "type": "object",
-  "properties": {
-    "query": { "type": "string" }
-  },
-  "required": ["query"]
-}
-```
-
-Supported explicit runtimes are `typescript` and `python`.
