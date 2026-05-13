@@ -17,10 +17,13 @@ Every example must follow the same layout so the `dari` CLI can package it:
 
 ```
 <example>/
-├── dari.yml                 # manifest (name, harness, instructions, sandbox, llm)
+├── dari.yml                 # manifest (name, harness, instructions, sandbox, llm, tools)
 ├── Dockerfile               # only needed when dari.yml sets `sandbox.dockerfile`
 ├── prompts/                 # files referenced by instructions.* in dari.yml
-└── tools/<name>.ts          # code-first custom tools
+└── tools/<name>/            # one directory per custom tool
+    ├── tool.yml
+    ├── input.schema.json
+    └── handler.ts           # or handler.py
 ```
 
 Canonical manifest schema: https://docs.dari.dev/manifest. Supported `harness`
@@ -36,8 +39,8 @@ dari deploy <example>                # real publish (requires dari auth login)
 ```
 
 Always run at least `dari deploy <example> --dry-run` after editing any
-`dari.yml`, prompt file, or tool handler. These examples are what new users
-copy from, so a broken bundle here means broken onboarding.
+`dari.yml`, `tool.yml`, prompt file, or tool handler. These examples are what
+new users copy from, so a broken bundle here means broken onboarding.
 
 ## Adding a new example
 

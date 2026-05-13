@@ -9,12 +9,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# The local session-worker dev image doubles as the local sandbox backend.
-# Install tsx so managed TypeScript custom tools can execute in local Compose.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates nodejs npm \
     && rm -rf /var/lib/apt/lists/* \
-    && npm install -g --no-fund --no-audit tsx@4.20.6 \
     && pip install --no-cache-dir uv
 
 COPY pyproject.toml uv.lock README.md ./

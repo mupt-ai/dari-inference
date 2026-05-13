@@ -4,61 +4,38 @@ description: "Define custom tools that Dari runs inside the session sandbox."
 icon: "screwdriver-wrench"
 ---
 
-Dari-executed tools are custom tools that run inside Dari's session sandbox. Use one when the work should happen in the session workspace, such as reading generated files, transforming repository content, or wrapping a repeatable command behind a typed schema.
+Dari-executed tools are custom tools that run inside Dari's session sandbox. They include executable handler code in your agent bundle, so the model can call them without waiting for your application to run anything externally.
 
-The simplest way to add a TypeScript tool is to place a tool file directly under `tools/`. The file exports a JSON Schema input schema and a handler. `dari deploy` reads the module locally and uploads a normalized manifest entry for the tool.
+Use a Dari-executed tool when the work should happen in the session workspace, such as reading generated files, transforming repository content, or wrapping a repeatable command behind a typed schema.
 
-```ts
-// tools/repo_search.ts
-export const description = "Search the checked-out repository for matching content.";
+```yaml
+# dari.yml
+custom_tools:
+  - name: repo_search
+    path: tools/repo_search
+    kind: main
+    runtime: typescript
+    handler: handler.ts:main
+    retries: 3
+    timeout_seconds: 20
+```
 
-export const inputSchema = {
-  type: "object",
-  properties: {
-    query: { type: "string", minLength: 1 },
+```yaml
+# tools/repo_search/tool.yml
+name: repo_search
+description: Search the checked-out repository for matching content.
+input_schema: input.schema.json
+```
+
+```json
+// tools/repo_search/input.schema.json
+{
+  "type": "object",
+  "properties": {
+    "query": { "type": "string" }
   },
-  required: ["query"],
-  additionalProperties: false,
-};
-
-export async function handler(input: { query: string }) {
-  return { matches: [`searched for ${input.query}`] };
+  "required": ["query"]
 }
 ```
 
-The tool name is inferred from the filename, so `tools/repo_search.ts` becomes `repo_search`. For a larger tool, use `tools/repo_search/tool.ts` and keep helper modules next to it:
-
-```txt
-tools/repo_search/
-  tool.ts
-  github.ts
-  scoring.ts
-```
-
-`dari deploy` treats `tools/repo_search/tool.ts` as the `repo_search` tool and includes the sibling helper files in the uploaded bundle. The only optional export is `outputSchema`.
-
-Code-first TypeScript tools are compiled locally by the Dari CLI during deploy. Your machine or CI runner needs either `tsx` or a Node.js version that supports `--experimental-strip-types`.
-
-For Python tools, declare the tool in `dari.yml` with an inline JSON Schema and point `handler` at the Python function:
-
-```yaml
-custom_tools:
-  - name: summarize_file
-    path: tools/summarize_file.py
-    kind: main
-    runtime: python
-    handler: tools/summarize_file.py:main
-    description: Summarize one file.
-    input_schema_json:
-      type: object
-      properties:
-        path:
-          type: string
-      required: [path]
-```
-
-```py
-# tools/summarize_file.py
-def main(input):
-    return {"summary": "..."}
-```
+Supported runtimes: `typescript`, `python`.

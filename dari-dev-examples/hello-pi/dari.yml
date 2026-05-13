@@ -17,3 +17,8 @@ built_in_tools:
   - bash
   - edit
   - write
+
+custom_tools:
+  - name: repo_search
+    path: tools/repo_search
+    kind: main
