@@ -3,7 +3,6 @@
 from .errors import (
     AgentAccessError,
     AgentDeletedError,
-    AgentNameAmbiguousError,
     AgentNotFoundError,
     ExpectedUserError,
     FileAccessError,
@@ -98,7 +97,6 @@ __all__ = [
     "AdminService",
     "AgentAccessError",
     "AgentDeletedError",
-    "AgentNameAmbiguousError",
     "AgentNotFoundError",
     "AgentPublishingService",
     "AgentSummary",

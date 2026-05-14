@@ -97,7 +97,6 @@ def build_test_client(
 
 def build_archive_bytes(
     *,
-    name: str = "support-agent",
     harness: str = "pi",
     sandbox: dict[str, Any] | None = None,
     env: dict[str, str] | None = None,
@@ -108,7 +107,7 @@ def build_archive_bytes(
     """Create a small deterministic managed-bundle tar.gz source snapshot."""
     buffer = io.BytesIO()
     manifest: dict[str, Any] = {
-        "name": name,
+        "name": "support-agent",
         "harness": harness,
         "instructions": {"system": "prompts/system.md"},
     }

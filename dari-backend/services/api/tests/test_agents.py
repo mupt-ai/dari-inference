@@ -307,41 +307,6 @@ def test_create_agent_uses_configured_public_api_base_url_for_agent_url() -> Non
     assert payload["agent_url"] == f"https://dev-api.dari.dev/v1/agents/{payload['id']}"
 
 
-def test_create_agent_with_existing_name_publishes_new_version() -> None:
-    app = build_test_app()
-    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
-
-    with TestClient(app, base_url="https://dev-api.dari.dev") as client:
-        ensure_test_manifest_sandbox_credential(client.app)
-        first_source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        first = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={"source_snapshot_id": first_source_snapshot_id},
-        )
-        assert first.status_code == 201
-        first_payload = first.json()
-
-        second_source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        second = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={"source_snapshot_id": second_source_snapshot_id},
-        )
-
-    assert second.status_code == 201
-    second_payload = second.json()
-    assert second_payload["id"] == first_payload["id"]
-    assert second_payload["version_id"] != first_payload["version_id"]
-    assert second_payload["active_version_id"] == second_payload["version_id"]
-
-
 def test_publish_version_stores_new_snapshot_and_updates_active_version() -> None:
     app = build_test_app()
     initial_archive = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
@@ -848,9 +813,7 @@ def test_create_session_rejects_version_from_another_agent() -> None:
 
     with TestClient(app) as client:
         first = _create_agent_for_api_key(client, api_key="owner-key")
-        second = _create_agent_for_api_key(
-            client, api_key="owner-key", name="other-agent"
-        )
+        second = _create_agent_for_api_key(client, api_key="owner-key")
 
         response = client.post(
             f"/v1/agents/{first['id']}/sessions",
@@ -973,12 +936,11 @@ def _create_agent_for_api_key(
     client: TestClient,
     *,
     api_key: str,
-    name: str = "support-agent",
 ) -> dict[str, Any]:
     ensure_test_manifest_sandbox_credential(client.app, api_key=api_key)
     source_snapshot_id = create_ready_source_snapshot(
         client=client,
-        archive_bytes=build_archive_bytes(name=name, sandbox=_MANIFEST_SANDBOX),
+        archive_bytes=build_archive_bytes(sandbox=_MANIFEST_SANDBOX),
         api_key=api_key,
     )
     response = client.post(
@@ -1080,9 +1042,7 @@ def test_list_agents_hides_soft_deleted() -> None:
 
     with TestClient(app) as client:
         kept = _create_agent_for_api_key(client, api_key="owner-key")
-        removed = _create_agent_for_api_key(
-            client, api_key="owner-key", name="removed-agent"
-        )
+        removed = _create_agent_for_api_key(client, api_key="owner-key")
 
         deleted = client.delete(
             f"/v1/agents/{removed['id']}",
@@ -1105,12 +1065,8 @@ def test_list_agents_returns_all_owned_agents() -> None:
 
     with TestClient(app) as client:
         first = _create_agent_for_api_key(client, api_key="owner-key")
-        second = _create_agent_for_api_key(
-            client, api_key="owner-key", name="second-agent"
-        )
-        third = _create_agent_for_api_key(
-            client, api_key="owner-key", name="third-agent"
-        )
+        second = _create_agent_for_api_key(client, api_key="owner-key")
+        third = _create_agent_for_api_key(client, api_key="owner-key")
 
         response = client.get(
             "/v1/agents",
