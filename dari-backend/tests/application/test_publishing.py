@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
+    AgentNameAmbiguousError,
     AgentPublishingService,
     InlineAgentPublishingService,
     ManifestValidationError,
@@ -216,6 +217,7 @@ async def _ingest_snapshot(
     object_store: InMemorySourceSnapshotObjectStore,
     archive_bytes: bytes,
     snapshot_id: str = "src_123",
+    organization_id: str = DEFAULT_ORG_ID,
 ) -> SourceSnapshot:
     from datetime import UTC, datetime
 
@@ -230,7 +232,7 @@ async def _ingest_snapshot(
     )
     snapshot = SourceSnapshot(
         id=snapshot_id,
-        organization_id=DEFAULT_ORG_ID,
+        organization_id=organization_id,
         status=SourceSnapshotStatus.READY,
         storage_provider=StorageProvider.GCS,
         bucket="source-bucket",
@@ -600,6 +602,42 @@ async def test_create_agent_rejects_missing_llm_api_key_secret() -> None:
 
 
 @pytest.mark.asyncio
+async def test_create_agent_rejects_missing_sandbox_provider_api_key_secret() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(
+            _manifest_yaml(
+                sandbox={
+                    "provider": "e2b",
+                    "provider_api_key_secret": "MISSING_E2B_API_KEY",
+                    "dockerfile": "Dockerfile",
+                }
+            ),
+            b"FROM alpine\n",
+        )
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+
+        service = _build_publishing_service(session, object_store)
+
+        with pytest.raises(ManifestValidationError) as excinfo:
+            await service.create_agent(
+                session,
+                CreateAgentRequest(
+                    name="support-agent",
+                    source_snapshot_id=snapshot.id,
+                ),
+                principal_id=DEFAULT_ORG_ID,
+            )
+        assert "MISSING_E2B_API_KEY" in str(excinfo.value)
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_create_agent_rejects_missing_manifest_secret() -> None:
     session, engine, object_store = await build_session()
     try:
@@ -755,6 +793,217 @@ class _CapturingPreparedRuntimeBuilder:
 
     async def delete_prepared_runtime(self, request):  # noqa: ANN001
         return None
+
+
+@pytest.mark.asyncio
+async def test_create_agent_with_existing_name_publishes_new_version() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
+        first_snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        second_snapshot = await _ingest_snapshot(
+            session,
+            object_store=object_store,
+            archive_bytes=archive_bytes,
+            snapshot_id="src_same_name_v2",
+        )
+        await session.commit()
+        service = _build_publishing_service(session, object_store)
+
+        first = await service.create_agent(
+            session,
+            CreateAgentRequest(source_snapshot_id=first_snapshot.id),
+            principal_id=DEFAULT_ORG_ID,
+        )
+        second = await service.create_agent(
+            session,
+            CreateAgentRequest(source_snapshot_id=second_snapshot.id),
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+        agents = await service.list_agents(session, principal_id=DEFAULT_ORG_ID)
+        assert len(agents) == 1
+        assert second.agent_id == first.agent_id
+        assert second.version_id != first.version_id
+        assert second.active_version_id == second.version_id
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_rechecks_name_after_publish_lease_commit() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+        service = _build_publishing_service(session, object_store)
+        original_acquire_publish_lease = service._acquire_publish_lease
+        injected = False
+
+        async def injecting_acquire_publish_lease(
+            session: AsyncSession,
+            source_snapshot_id: str,
+        ) -> None:
+            nonlocal injected
+            await original_acquire_publish_lease(session, source_snapshot_id)
+            if injected:
+                return
+            injected = True
+            session.add(
+                Agent(
+                    id="agt_concurrent_name_winner",
+                    name="support-agent",
+                    organization_id=DEFAULT_ORG_ID,
+                )
+            )
+            await session.commit()
+
+        service._acquire_publish_lease = injecting_acquire_publish_lease  # type: ignore[method-assign]
+
+        created = await service.create_agent(
+            session,
+            CreateAgentRequest(source_snapshot_id=snapshot.id),
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+        agents = await service.list_agents(session, principal_id=DEFAULT_ORG_ID)
+        assert len(agents) == 1
+        assert created.agent_id == "agt_concurrent_name_winner"
+        assert agents[0].active_version_id == created.version_id
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_matches_exact_existing_name() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(
+            _manifest_yaml(name="Support Agent"), b"FROM alpine\n"
+        )
+        first_snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        second_snapshot = await _ingest_snapshot(
+            session,
+            object_store=object_store,
+            archive_bytes=archive_bytes,
+            snapshot_id="src_exact_name_v2",
+        )
+        await session.commit()
+        service = _build_publishing_service(session, object_store)
+
+        first = await service.create_agent(
+            session,
+            CreateAgentRequest(source_snapshot_id=first_snapshot.id),
+            principal_id=DEFAULT_ORG_ID,
+        )
+        second = await service.create_agent(
+            session,
+            CreateAgentRequest(source_snapshot_id=second_snapshot.id),
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+        assert second.agent_id == first.agent_id
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_allows_same_name_in_different_organizations() -> None:
+    other_org_id = "org_principal_456"
+    session, engine, object_store = await build_session()
+    try:
+        await seed_organization_credential(
+            session,
+            organization_id=other_org_id,
+            name=E2B_CREDENTIAL_NAME,
+            value=E2B_CREDENTIAL_VALUE,
+        )
+        await _seed_credential(
+            session,
+            organization_id=other_org_id,
+            name=OPENROUTER_CREDENTIAL_NAME,
+            value=OPENROUTER_CREDENTIAL_VALUE,
+        )
+        archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
+        first_snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        second_snapshot = await _ingest_snapshot(
+            session,
+            object_store=object_store,
+            archive_bytes=archive_bytes,
+            snapshot_id="src_other_org",
+            organization_id=other_org_id,
+        )
+        await session.commit()
+        service = _build_publishing_service(session, object_store)
+
+        first = await service.create_agent(
+            session,
+            CreateAgentRequest(source_snapshot_id=first_snapshot.id),
+            principal_id=DEFAULT_ORG_ID,
+        )
+        second = await service.create_agent(
+            session,
+            CreateAgentRequest(source_snapshot_id=second_snapshot.id),
+            principal_id=other_org_id,
+        )
+
+        assert second.agent_id != first.agent_id
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_rejects_ambiguous_existing_name() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        session.add_all(
+            [
+                Agent(
+                    id="agt_duplicate_1",
+                    name="support-agent",
+                    organization_id=DEFAULT_ORG_ID,
+                ),
+                Agent(
+                    id="agt_duplicate_2",
+                    name="support-agent",
+                    organization_id=DEFAULT_ORG_ID,
+                ),
+            ]
+        )
+        archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+        service = _build_publishing_service(session, object_store)
+
+        with pytest.raises(AgentNameAmbiguousError) as excinfo:
+            await service.create_agent(
+                session,
+                CreateAgentRequest(source_snapshot_id=snapshot.id),
+                principal_id=DEFAULT_ORG_ID,
+            )
+
+        assert [agent["id"] for agent in excinfo.value.agents] == [
+            "agt_duplicate_1",
+            "agt_duplicate_2",
+        ]
+    finally:
+        await session.close()
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

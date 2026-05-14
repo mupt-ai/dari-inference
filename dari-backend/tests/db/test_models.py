@@ -305,13 +305,17 @@ def test_agent_model_exposes_organization_and_active_version_relationship() -> N
         "id",
         "name",
         "organization_id",
+        "name_normalized",
         "active_version_id",
         "created_at",
         "deleted_at",
         "publish_status",
         "publish_failure_reason",
     } == set(table.c.keys())
-    assert {index.name for index in table.indexes} == {"ix_agents_organization_id"}
+    assert {index.name for index in table.indexes} == {
+        "ix_agents_organization_id",
+        "ix_agents_organization_name_normalized",
+    }
     foreign_key_targets = {
         element.target_fullname
         for constraint in table.foreign_key_constraints
