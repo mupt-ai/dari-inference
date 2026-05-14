@@ -2,10 +2,9 @@ import {
   FormEvent,
   useEffect,
   useState,
-  type ComponentType,
   type ReactNode,
 } from "react";
-import { Bot, Building2, Plus, Search, Users } from "lucide-react";
+import { ArrowLeft, Bot, Plus, Search, Sliders, Users } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -83,6 +82,7 @@ export default function Admin() {
   const selectOrganization = async (org: AdminOrganizationSummary) => {
     setError(null);
     setInfo(null);
+    setQuery("");
     setLoadingDetail(true);
     try {
       setDetail(await getAdminOrganizationDetail(org.id));
@@ -96,6 +96,12 @@ export default function Admin() {
   const refreshDetail = async () => {
     if (!detail) return;
     setDetail(await getAdminOrganizationDetail(detail.organization.id));
+  };
+
+  const clearSelection = () => {
+    setDetail(null);
+    setInfo(null);
+    setError(null);
   };
 
   const handleGranted = (orgName: string, amount: string) => {
@@ -113,36 +119,16 @@ export default function Admin() {
   };
 
   const selected = detail?.organization ?? null;
+  const showingResults = query.trim().length >= 2;
 
   return (
     <div className="px-6 py-6">
-      <div className="mb-6 flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-medium">Admin</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Search for an organization, select it, then inspect users, agents,
-            usage, and credit grants.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setLimitOpen(true)}
-            disabled={!selected}
-          >
-            Update limit
-          </Button>
-          <Button
-            type="button"
-            onClick={() => setGrantOpen(true)}
-            disabled={!selected}
-            className="gap-2"
-          >
-            <Plus className="h-4 w-4" />
-            Grant credits
-          </Button>
-        </div>
+      <div className="mb-6">
+        <h1 className="text-xl font-medium">Admin</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Search for an organization to inspect users, agents, and usage, or
+          grant credits.
+        </p>
       </div>
 
       {error ? (
@@ -156,95 +142,50 @@ export default function Admin() {
         </Banner>
       ) : null}
 
-      <div className="space-y-6">
-        <Card>
-          <CardHeader className="flex-row items-center gap-2 space-y-0">
-            <Search className="h-4 w-4 text-muted-foreground" />
-            <CardTitle className="text-base">Find organization</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search name, slug, id, or creator email"
-                autoFocus
-              />
-              <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={includeDeleted}
-                  onChange={(e) => setIncludeDeleted(e.target.checked)}
-                  className="h-4 w-4"
-                />
-                Include deleted organizations
-              </label>
-            </div>
-            <div className="space-y-2">
-              {searching ? (
-                <SearchSkeleton />
-              ) : results.length > 0 ? (
-                <DataTable
-                  empty="No matching organizations."
-                  headers={[
-                    { key: "org", label: "Organization" },
-                    { key: "owner", label: "Created by" },
-                    { key: "agents", label: "Agents", align: "right" },
-                    { key: "sessions", label: "Sessions", align: "right" },
-                  ]}
-                  rows={results.map((org) => ({
-                    key: org.id,
-                    cells: {
-                      org: (
-                        <button
-                          type="button"
-                          onClick={() => void selectOrganization(org)}
-                          className="text-left hover:text-foreground"
-                        >
-                          <NameWithId
-                            name={org.name}
-                            id={org.id}
-                            deletedAt={org.deleted_at}
-                          />
-                        </button>
-                      ),
-                      owner: org.created_by_email,
-                      agents: <span className="tabular-nums">{formatCount(org.agent_count)}</span>,
-                      sessions: <span className="tabular-nums">{formatCount(org.session_count)}</span>,
-                    },
-                  }))}
-                />
-              ) : hasSearched ? (
-                <div className="py-2 text-sm text-muted-foreground">
-                  No matching organizations.
-                </div>
-              ) : (
-                <div className="py-2 text-sm text-muted-foreground">
-                  Type at least 2 characters to search. Results are limited so
-                  the admin page never loads every organization.
-                </div>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        {loadingDetail ? (
-          <LoadingSkeleton />
-        ) : detail ? (
-          <OrganizationDetail
-            detail={detail}
-            onGrant={() => setGrantOpen(true)}
-            onUpdateLimit={() => setLimitOpen(true)}
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search by name, slug, id, or creator email"
+            className="pl-9"
+            autoFocus
           />
-        ) : (
-          <Card>
-            <CardContent className="py-10 text-sm text-muted-foreground">
-              Select an organization to view its users, agents, sessions, and
-              credit balance.
-            </CardContent>
-          </Card>
-        )}
+        </div>
+        <label className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground sm:px-1">
+          <input
+            type="checkbox"
+            checked={includeDeleted}
+            onChange={(e) => setIncludeDeleted(e.target.checked)}
+            className="h-4 w-4 accent-foreground"
+          />
+          Include deleted
+        </label>
       </div>
+
+      {showingResults ? (
+        <SearchResults
+          searching={searching}
+          hasSearched={hasSearched}
+          results={results}
+          onSelect={selectOrganization}
+        />
+      ) : loadingDetail ? (
+        <DetailSkeleton />
+      ) : detail ? (
+        <OrganizationDetail
+          detail={detail}
+          onBack={clearSelection}
+          onGrant={() => setGrantOpen(true)}
+          onUpdateLimit={() => setLimitOpen(true)}
+        />
+      ) : (
+        <EmptyState>
+          Type at least 2 characters to search. Results are limited so the
+          admin page never loads every organization.
+        </EmptyState>
+      )}
 
       {selected ? (
         <>
@@ -270,108 +211,306 @@ export default function Admin() {
   );
 }
 
+function SearchResults({
+  searching,
+  hasSearched,
+  results,
+  onSelect,
+}: {
+  searching: boolean;
+  hasSearched: boolean;
+  results: AdminOrganizationSummary[];
+  onSelect: (org: AdminOrganizationSummary) => void;
+}) {
+  if (searching) {
+    return (
+      <div className="space-y-2">
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-16 w-full" />
+      </div>
+    );
+  }
+  if (results.length === 0) {
+    return (
+      <EmptyState>
+        {hasSearched ? "No matching organizations." : "Searching…"}
+      </EmptyState>
+    );
+  }
+  return (
+    <Card className="overflow-hidden">
+      <ul className="divide-y divide-border">
+        {results.map((org) => (
+          <li key={org.id}>
+            <button
+              type="button"
+              onClick={() => onSelect(org)}
+              className="flex w-full items-center gap-6 px-4 py-3 text-left transition-colors hover:bg-muted/40"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="truncate font-medium">{org.name}</span>
+                  {org.deleted_at ? <DeletedBadge /> : null}
+                </div>
+                <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                  <span className="font-mono">{org.slug}</span>
+                  <span className="px-1.5">·</span>
+                  {org.created_by_email}
+                </div>
+              </div>
+              <div className="hidden shrink-0 items-center gap-6 sm:flex">
+                <ResultMetric label="Agents" value={formatCount(org.agent_count)} />
+                <ResultMetric
+                  label="Sessions"
+                  value={formatCount(org.session_count)}
+                />
+                <ResultMetric
+                  label="Credits"
+                  value={formatUsd(org.credit_remaining_usd)}
+                />
+              </div>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function ResultMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="w-20 text-right">
+      <div className="text-sm tabular-nums text-foreground">{value}</div>
+      <div className="text-[10px] uppercase tracking-widest text-muted-foreground">
+        {label}
+      </div>
+    </div>
+  );
+}
+
 function OrganizationDetail({
   detail,
+  onBack,
   onGrant,
   onUpdateLimit,
 }: {
   detail: AdminOrganizationDetail;
+  onBack: () => void;
   onGrant: () => void;
   onUpdateLimit: () => void;
 }) {
   const org = detail.organization;
   return (
-    <div className="space-y-6">
-      <Section title="Organization" count={1} icon={Building2}>
-        <DataTable
-          empty="No organization selected."
-          headers={[
-            { key: "org", label: "Organization" },
-            { key: "owner", label: "Created by" },
-            { key: "credits", label: "Remaining credits", align: "right" },
-            { key: "spent", label: "Spent", align: "right" },
-            { key: "limit", label: "Concurrency", align: "right" },
-            { key: "agents", label: "Agents", align: "right" },
-            { key: "sessions", label: "Sessions", align: "right" },
-            { key: "actions", label: "", align: "right" },
-          ]}
-          rows={[
-            {
-              key: org.id,
-              cells: {
-                org: (
-                  <NameWithId
-                    name={org.name}
-                    id={org.id}
-                    deletedAt={org.deleted_at}
-                  />
-                ),
-                owner: org.created_by_email,
-                credits: <CreditsCell org={org} />,
-                spent: <span className="tabular-nums">{formatUsd(org.credit_used_usd)}</span>,
-                limit: <span className="tabular-nums">{formatCount(org.outstanding_message_limit)}</span>,
-                agents: <span className="tabular-nums">{formatCount(org.agent_count)}</span>,
-                sessions: <span className="tabular-nums">{formatCount(org.session_count)}</span>,
-                actions: (
-                  <div className="flex justify-end gap-2">
-                    <Button type="button" variant="outline" size="sm" onClick={onUpdateLimit}>
-                      Limit
-                    </Button>
-                    <Button type="button" variant="outline" size="sm" onClick={onGrant}>
-                      Grant
-                    </Button>
-                  </div>
-                ),
-              },
-            },
-          ]}
-        />
-      </Section>
+    <div className="flex flex-col gap-6">
+      <button
+        type="button"
+        onClick={onBack}
+        className="flex items-center gap-1.5 self-start text-xs uppercase tracking-widest text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />
+        Back to search
+      </button>
 
-      <Section title="Users" count={detail.users.length} icon={Users}>
-        <DataTable
-          empty="No users in this organization."
-          headers={[
-            { key: "user", label: "User" },
-            { key: "sessions", label: "Sessions", align: "right" },
-            { key: "spend", label: "Spend", align: "right" },
-          ]}
-          rows={detail.users.map((user) => ({
-            key: user.user_id,
-            cells: {
-              user: (
-                <div>
-                  <div>{user.display_name ?? user.email}</div>
-                  {user.display_name ? (
-                    <div className="text-xs text-muted-foreground">{user.email}</div>
-                  ) : null}
-                </div>
-              ),
-              sessions: <span className="tabular-nums">{formatCount(user.session_count)}</span>,
-              spend: <span className="tabular-nums">{formatUsd(user.total_cost_usd)}</span>,
-            },
-          }))}
-        />
-      </Section>
+      <Card>
+        <CardHeader className="flex flex-col gap-4 space-y-0 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <CardTitle className="truncate text-xl">{org.name}</CardTitle>
+              {org.deleted_at ? <DeletedBadge /> : null}
+            </div>
+            <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[max-content_1fr]">
+              <DetailRow label="slug" value={<code>{org.slug}</code>} />
+              <DetailRow label="id" value={<code>{org.id}</code>} />
+              <DetailRow label="created by" value={org.created_by_email} />
+            </dl>
+          </div>
+          <div className="flex shrink-0 gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onUpdateLimit}
+              className="gap-2"
+            >
+              <Sliders className="h-4 w-4" />
+              Update limit
+            </Button>
+            <Button type="button" onClick={onGrant} className="gap-2">
+              <Plus className="h-4 w-4" />
+              Grant credits
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 gap-px overflow-hidden border border-border bg-border sm:grid-cols-3 lg:grid-cols-6">
+            <Stat
+              label="Credits remaining"
+              value={formatUsd(org.credit_remaining_usd)}
+              emphasized
+            />
+            <Stat label="Spent" value={formatUsd(org.credit_used_usd)} />
+            <Stat
+              label="Concurrency"
+              value={formatCount(org.outstanding_message_limit)}
+            />
+            <Stat label="Users" value={formatCount(detail.users.length)} />
+            <Stat label="Agents" value={formatCount(org.agent_count)} />
+            <Stat label="Sessions" value={formatCount(org.session_count)} />
+          </div>
+        </CardContent>
+      </Card>
 
-      <Section title="Agents" count={detail.agents.length} icon={Bot}>
-        <DataTable
-          empty="No agents yet."
-          headers={[
-            { key: "agent", label: "Agent" },
-            { key: "sessions", label: "Sessions", align: "right" },
-            { key: "spend", label: "Spend", align: "right" },
-          ]}
-          rows={detail.agents.map((agent) => ({
-            key: agent.id,
-            cells: {
-              agent: <NameWithId name={agent.name} id={agent.id} />,
-              sessions: <span className="tabular-nums">{formatCount(agent.session_count)}</span>,
-              spend: <span className="tabular-nums">{formatUsd(agent.total_cost_usd)}</span>,
-            },
-          }))}
-        />
-      </Section>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="flex-row items-center gap-2 space-y-0">
+            <Users className="h-4 w-4 text-muted-foreground" />
+            <CardTitle className="flex-1 text-base">Users</CardTitle>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {detail.users.length}
+            </span>
+          </CardHeader>
+          <CardContent>
+            <DataTable
+              empty="No users in this organization."
+              headers={[
+                { key: "user", label: "User" },
+                { key: "sessions", label: "Sessions", align: "right" },
+                { key: "spend", label: "Spend", align: "right" },
+              ]}
+              rows={detail.users.map((user) => ({
+                key: user.user_id,
+                cells: {
+                  user: (
+                    <div className="min-w-0">
+                      <div className="truncate">
+                        {user.display_name ?? user.email}
+                      </div>
+                      {user.display_name ? (
+                        <div className="truncate text-xs text-muted-foreground">
+                          {user.email}
+                        </div>
+                      ) : null}
+                    </div>
+                  ),
+                  sessions: (
+                    <span className="tabular-nums">
+                      {formatCount(user.session_count)}
+                    </span>
+                  ),
+                  spend: (
+                    <span className="tabular-nums">
+                      {formatUsd(user.total_cost_usd)}
+                    </span>
+                  ),
+                },
+              }))}
+            />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex-row items-center gap-2 space-y-0">
+            <Bot className="h-4 w-4 text-muted-foreground" />
+            <CardTitle className="flex-1 text-base">Agents</CardTitle>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {detail.agents.length}
+            </span>
+          </CardHeader>
+          <CardContent>
+            <DataTable
+              empty="No agents yet."
+              headers={[
+                { key: "agent", label: "Agent" },
+                { key: "sessions", label: "Sessions", align: "right" },
+                { key: "spend", label: "Spend", align: "right" },
+              ]}
+              rows={detail.agents.map((agent) => ({
+                key: agent.id,
+                cells: {
+                  agent: (
+                    <div className="min-w-0">
+                      <div className="truncate">{agent.name}</div>
+                      <div className="truncate font-mono text-xs text-muted-foreground">
+                        {agent.id}
+                      </div>
+                    </div>
+                  ),
+                  sessions: (
+                    <span className="tabular-nums">
+                      {formatCount(agent.session_count)}
+                    </span>
+                  ),
+                  spend: (
+                    <span className="tabular-nums">
+                      {formatUsd(agent.total_cost_usd)}
+                    </span>
+                  ),
+                },
+              }))}
+            />
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  emphasized,
+}: {
+  label: string;
+  value: string;
+  emphasized?: boolean;
+}) {
+  return (
+    <div className="bg-card p-4">
+      <div
+        className={
+          emphasized
+            ? "text-xl font-medium tabular-nums tracking-tight"
+            : "text-base font-medium tabular-nums"
+        }
+      >
+        {value}
+      </div>
+      <div className="mt-1 text-[10px] uppercase tracking-widest text-muted-foreground">
+        {label}
+      </div>
+    </div>
+  );
+}
+
+function DetailRow({
+  label,
+  value,
+}: {
+  label: string;
+  value: ReactNode;
+}) {
+  return (
+    <>
+      <dt className="uppercase tracking-widest text-muted-foreground">
+        {label}
+      </dt>
+      <dd className="min-w-0 truncate text-foreground">{value}</dd>
+    </>
+  );
+}
+
+function DeletedBadge() {
+  return (
+    <span className="border border-destructive/40 px-1.5 py-0.5 text-[10px] uppercase tracking-widest text-destructive">
+      Deleted
+    </span>
+  );
+}
+
+function EmptyState({ children }: { children: ReactNode }) {
+  return (
+    <div className="border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+      {children}
     </div>
   );
 }
@@ -405,94 +544,45 @@ function Banner({
   );
 }
 
-function LoadingSkeleton() {
+function DetailSkeleton() {
   return (
     <div className="space-y-6">
-      {[0, 1, 2].map((i) => (
-        <Card key={i}>
-          <CardHeader>
-            <Skeleton className="h-5 w-40" />
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-3/4" />
-          </CardContent>
-        </Card>
-      ))}
-    </div>
-  );
-}
-
-function SearchSkeleton() {
-  return (
-    <div className="space-y-2">
-      <Skeleton className="h-16 w-full" />
-      <Skeleton className="h-16 w-full" />
-      <Skeleton className="h-16 w-full" />
-    </div>
-  );
-}
-
-function NameWithId({
-  name,
-  id,
-  deletedAt,
-}: {
-  name: string;
-  id: string;
-  deletedAt?: string | null;
-}) {
-  return (
-    <div>
-      <div className="flex items-center gap-2">
-        <span>{name}</span>
-        {deletedAt ? (
-          <span className="border border-destructive/40 px-1.5 py-0.5 text-[10px] uppercase tracking-widest text-destructive">
-            Deleted
-          </span>
-        ) : null}
+      <Card>
+        <CardHeader>
+          <Skeleton className="h-6 w-48" />
+          <Skeleton className="mt-2 h-3 w-72" />
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 gap-px overflow-hidden border border-border bg-border sm:grid-cols-3 lg:grid-cols-6">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="bg-card p-4">
+                <Skeleton className="h-5 w-20" />
+                <Skeleton className="mt-2 h-3 w-16" />
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+      <div className="grid gap-6 lg:grid-cols-2">
+        {[0, 1].map((i) => (
+          <Card key={i}>
+            <CardHeader>
+              <Skeleton className="h-5 w-32" />
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-3/4" />
+            </CardContent>
+          </Card>
+        ))}
       </div>
-      <div className="font-mono text-xs text-muted-foreground">{id}</div>
     </div>
-  );
-}
-
-function CreditsCell({ org }: { org: AdminOrganizationSummary }) {
-  return (
-    <span className="tabular-nums">
-      {formatUsd(org.credit_remaining_usd)}
-    </span>
   );
 }
 
 type Header = { key: string; label: string; align?: "left" | "right" };
 type Row = { key: string; cells: Record<string, ReactNode> };
-
-function Section({
-  title,
-  count,
-  icon: Icon,
-  children,
-}: {
-  title: string;
-  count: number;
-  icon: ComponentType<{ className?: string }>;
-  children: ReactNode;
-}) {
-  return (
-    <Card>
-      <CardHeader className="flex-row items-center gap-2 space-y-0">
-        <Icon className="h-4 w-4 text-muted-foreground" />
-        <CardTitle className="flex-1 text-base">{title}</CardTitle>
-        <span className="tabular-nums text-xs text-muted-foreground">
-          {count}
-        </span>
-      </CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
-  );
-}
 
 function DataTable({
   headers,
@@ -604,7 +694,12 @@ function LimitSheet({
           className="flex flex-1 flex-col gap-5 overflow-y-auto"
         >
           <Field label="Organization">
-            <NameWithId name={target.name} id={target.id} />
+            <div className="text-sm">
+              {target.name}
+              <div className="font-mono text-xs text-muted-foreground">
+                {target.id}
+              </div>
+            </div>
           </Field>
 
           <Field label="Concurrency limit" htmlFor="concurrency-limit">
@@ -702,7 +797,12 @@ function GrantSheet({
           className="flex flex-1 flex-col gap-5 overflow-y-auto"
         >
           <Field label="Organization">
-            <NameWithId name={target.name} id={target.id} />
+            <div className="text-sm">
+              {target.name}
+              <div className="font-mono text-xs text-muted-foreground">
+                {target.id}
+              </div>
+            </div>
           </Field>
 
           <Field label="Amount (USD)" htmlFor="grant-amount">
