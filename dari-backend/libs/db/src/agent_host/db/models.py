@@ -1019,6 +1019,7 @@ class Session(Base):
         nullable=True,
         index=True,
     )
+    llm_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     internet_access: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,

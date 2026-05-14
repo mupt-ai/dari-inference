@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import base64
 from dataclasses import dataclass
-from typing import cast
 
 from google.cloud import kms
 from sqlalchemy import select
@@ -19,9 +18,8 @@ from agent_host.application import (
 from agent_host.contracts import (
     SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME,
     AgentManifest,
-    ManifestLlm,
 )
-from agent_host.contracts.managed_llm import managed_llm_credential_for_model
+from agent_host.contracts.managed_llm import managed_llm_credential_for
 from agent_host.db import Session, SessionSecret, Version
 
 from ..managed_keys import (
@@ -119,20 +117,28 @@ class SessionRuntimeEnvironmentResolver:
         Session runtime secrets are included except for LLM provider keys,
         which belong only to the provider-call path.
         """
-        organization_id, manifest, runtime_secrets = await self._load_session_context(
-            session_id
-        )
-        llm = cast(ManifestLlm, manifest.llm)
+        (
+            organization_id,
+            manifest,
+            runtime_secrets,
+            _llm_id,
+        ) = await self._load_session_context(session_id)
         env_values = {} if manifest.sandbox is None else dict(manifest.sandbox.env)
         sandbox_secrets = () if manifest.sandbox is None else manifest.sandbox.secrets
-        llm_api_key_secret = llm.api_key_secret
+        llm_api_key_secrets = {
+            option.api_key_secret
+            for option in (
+                () if manifest.llm is None else manifest.llm.options.values()
+            )
+            if option.api_key_secret is not None
+        }
         sandbox_env_secrets = tuple(
             name
             for name in sandbox_secrets
             if name
             not in {
                 SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME,
-                llm_api_key_secret,
+                *llm_api_key_secrets,
             }
         )
         unresolved_sandbox_secrets = [
@@ -158,8 +164,8 @@ class SessionRuntimeEnvironmentResolver:
             )
 
         sandbox_runtime_secrets = dict(runtime_secrets)
-        if llm_api_key_secret is not None:
-            sandbox_runtime_secrets.pop(llm_api_key_secret, None)
+        for secret_name in llm_api_key_secrets:
+            sandbox_runtime_secrets.pop(secret_name, None)
         sandbox_runtime_secrets.pop(SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME, None)
 
         env_values.update(sandbox_runtime_secrets)
@@ -174,10 +180,15 @@ class SessionRuntimeEnvironmentResolver:
         self, session_id: str
     ) -> _ResolvedRuntimeCredential:
         """Resolve the LLM provider API key plus managed/user provenance."""
-        organization_id, manifest, runtime_secrets = await self._load_session_context(
-            session_id
-        )
-        llm = cast(ManifestLlm, manifest.llm)
+        (
+            organization_id,
+            manifest,
+            runtime_secrets,
+            llm_id,
+        ) = await self._load_session_context(session_id)
+        if manifest.llm is None:
+            raise RuntimeEnvironmentResolutionError("manifest.llm is required.")
+        llm = manifest.llm.resolve_option(llm_id)
 
         try:
             if SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME in runtime_secrets:
@@ -187,7 +198,11 @@ class SessionRuntimeEnvironmentResolver:
                     managed=False,
                 )
             elif llm.api_key_secret is None:
-                managed_credential = managed_llm_credential_for_model(llm.model)
+                if llm.base_url is not None:
+                    raise RuntimeEnvironmentResolutionError(
+                        f"LLM option {llm.id!r} uses a custom base_url and requires a session LLM API key."
+                    )
+                managed_credential = managed_llm_credential_for(llm.provider, llm.model)
                 value = _managed_key_for(
                     self._credential_resolver, managed_credential.name
                 )
@@ -224,7 +239,7 @@ class SessionRuntimeEnvironmentResolver:
 
     async def _load_session_context(
         self, session_id: str
-    ) -> tuple[str, AgentManifest, dict[str, str]]:
+    ) -> tuple[str, AgentManifest, dict[str, str], str | None]:
         async with self._session_factory() as session:
             session_record = await session.get(Session, session_id)
             if session_record is None:
@@ -240,6 +255,7 @@ class SessionRuntimeEnvironmentResolver:
                 session_record.organization_id,
                 _load_manifest(version),
                 await self._load_session_secrets(session, session_id),
+                session_record.llm_id,
             )
 
     async def _load_session_secrets(

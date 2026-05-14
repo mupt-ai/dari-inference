@@ -96,6 +96,7 @@ class SessionService:
         storage_binding_id: str | None = None,
         version_id: str | None = None,
         runtime_secrets: Mapping[str, str] | None = None,
+        llm_id: str | None = None,
         llm_api_key: str | None = None,
         internet_access: bool | None = None,
     ) -> SessionResponseBody:
@@ -117,6 +118,11 @@ class SessionService:
             raise RuntimeError(
                 f"Agent {agent.id!r} active version {agent.active_version_id!r} was not found."
             )
+        effective_llm_id = _resolve_session_llm_id(
+            selected_version.manifest_json,
+            llm_id,
+            llm_api_key=llm_api_key,
+        )
         effective_internet_access = (
             internet_access
             if internet_access is not None
@@ -140,6 +146,7 @@ class SessionService:
             storage_binding_id=(
                 None if storage_binding is None else storage_binding.id
             ),
+            llm_id=effective_llm_id,
             internet_access=effective_internet_access,
             created_by_user_id=user_id,
             status=SessionStatus.IDLE.value,
@@ -172,6 +179,7 @@ class SessionService:
                 "agent_id": created.agent_id,
                 "version_id": created.version_id,
                 "storage_binding_id": created.storage_binding_id,
+                "llm_id": created.llm_id,
                 "internet_access": created.internet_access,
             },
         )
@@ -548,6 +556,7 @@ class SessionService:
             agent_id=record.agent_id,
             version_id=record.version_id,
             storage_binding_id=record.storage_binding_id,
+            llm_id=record.llm_id,
             internet_access=record.internet_access,
             status=SessionStatus(record.status),
             last_message_id=record.last_message_id,
@@ -570,6 +579,27 @@ class SessionService:
             publish_status=record.publish_status,
             publish_failure_reason=record.publish_failure_reason,
         )
+
+
+def _resolve_session_llm_id(
+    manifest_json: Any,
+    llm_id: str | None,
+    *,
+    llm_api_key: str | None,
+) -> str | None:
+    manifest = AgentManifest.from_stored_object(manifest_json)
+    if manifest.llm is None:
+        return None
+    llm_option = manifest.llm.resolve_option(llm_id)
+    if (
+        llm_option.base_url is not None
+        and llm_option.api_key_secret is None
+        and llm_api_key is None
+    ):
+        raise ValueError(
+            f"LLM option {llm_option.id!r} uses a custom base_url and requires llm_api_key."
+        )
+    return llm_option.id
 
 
 def _manifest_internet_access(manifest_json: Any) -> bool:

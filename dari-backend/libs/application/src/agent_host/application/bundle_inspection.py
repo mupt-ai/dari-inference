@@ -75,7 +75,8 @@ SANDBOX_RESOURCES_FIELDS = {"cpu", "memory_mb"}
 SANDBOX_RUNTIMES_FIELDS = {"node", "python", "go"}
 SANDBOX_PACKAGES_FIELDS = {"apt"}
 SANDBOX_SETUP_FIELDS = {"script"}
-LLM_FIELDS = {"model", "base_url", "api_key_secret", "retry_policy"}
+LLM_OPTION_FIELDS = {"provider", "model", "base_url", "api_key_secret", "retry_policy"}
+LLM_FIELDS = LLM_OPTION_FIELDS | {"default", "options"}
 ROOT_TOOL_FIELDS = {
     "name",
     "path",
@@ -365,36 +366,11 @@ def _parse_llm(value: Any, issues: list[str]) -> ManifestLlm | None:
     if value is None:
         issues.append("llm: field is required")
         return None
-    if not isinstance(value, Mapping):
-        issues.append("llm: expected a mapping")
+    try:
+        return ManifestLlm.from_object(value)
+    except ValueError as exc:
+        issues.append(str(exc).removeprefix("Manifest "))
         return None
-    _report_unknown_keys(value, LLM_FIELDS, issues, prefix="llm")
-    model = coerce_non_empty_string(value.get("model"), "llm.model", issues)
-    base_url = coerce_optional_non_empty_string(
-        value.get("base_url"), "llm.base_url", issues
-    )
-    api_key_secret = coerce_optional_environment_variable_name_field(
-        value.get("api_key_secret"),
-        "llm.api_key_secret",
-        issues,
-        expected_label="secret name",
-    )
-    retry_policy = _parse_retry_policy(
-        value.get("retry_policy"),
-        label="llm.retry_policy",
-        issues=issues,
-        default_when_missing=True,
-    )
-    if base_url and not api_key_secret:
-        issues.append("llm.api_key_secret: required when llm.base_url is set")
-    if not model or (base_url and not api_key_secret) or retry_policy is None:
-        return None
-    return ManifestLlm(
-        model=model,
-        base_url=base_url,
-        api_key_secret=api_key_secret,
-        retry_policy=retry_policy,
-    )
 
 
 def _parse_retry_policy(

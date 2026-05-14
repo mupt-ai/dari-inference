@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
+import re
 from typing import Any, Literal
 
 from agent_host.domain import ExecutionBackendProvider, normalize_storage_binding_name
@@ -22,6 +23,7 @@ from .manifest_constants import (
     EXTENSION_FIELDS,
     INSTRUCTIONS_FIELDS,
     LLM_FIELDS,
+    LLM_OPTION_FIELDS,
     RETRY_POLICY_FIELDS,
     MAX_LLM_RETRY_POLICY_BACKOFF_COEFFICIENT,
     MAX_LLM_RETRY_POLICY_INTERVAL_SECONDS,
@@ -35,6 +37,7 @@ from .manifest_constants import (
     SKILL_FIELDS,
     SUPPORTED_BUILT_IN_TOOL_NAMES,
     SUPPORTED_HARNESSES,
+    SUPPORTED_LLM_PROVIDERS,
     SUPPORTED_TOOL_RUNTIMES,
 )
 from .manifest_type_helpers import (
@@ -162,18 +165,80 @@ class ManifestRetryPolicy:
 
 
 ManifestLlmRetryPolicy = ManifestRetryPolicy
+_LLM_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
+_LEGACY_LLM_OPTION_ID = "default"
 
 
 @dataclass(frozen=True, slots=True)
-class ManifestLlm:
-    """Provider-compatible LLM settings for one managed bundle."""
+class ManifestLlmOption:
+    """One selectable LLM configuration in a bundle manifest."""
 
+    id: str
     model: str
+    provider: str | None = None
     base_url: str | None = None
     api_key_secret: str | None = None
     retry_policy: ManifestRetryPolicy = field(
         default_factory=ManifestRetryPolicy.default
     )
+
+    @classmethod
+    def from_object(
+        cls, value: Any, *, option_id: str, label: str
+    ) -> ManifestLlmOption:
+        if not isinstance(value, Mapping):
+            raise ValueError(f"Manifest {label} must be a mapping.")
+        _reject_unknown_keys(value, LLM_OPTION_FIELDS, context=label)
+        normalized_id = _normalize_llm_id(option_id, label=f"{label} id")
+        provider = _optional_non_empty_string(
+            value.get("provider"), label=f"{label}.provider"
+        )
+        if provider is not None:
+            provider = provider.lower()
+            if provider not in SUPPORTED_LLM_PROVIDERS:
+                raise ValueError(
+                    f"Manifest {label}.provider must be one of "
+                    + ", ".join(repr(item) for item in SUPPORTED_LLM_PROVIDERS)
+                    + "."
+                )
+        base_url = _optional_non_empty_string(
+            value.get("base_url"), label=f"{label}.base_url"
+        )
+        api_key_secret = _optional_environment_variable_name(
+            value.get("api_key_secret"),
+            label=f"{label}.api_key_secret",
+        )
+        return cls(
+            id=normalized_id,
+            provider=provider,
+            model=_require_non_empty_string(value.get("model"), label=f"{label}.model"),
+            base_url=base_url,
+            api_key_secret=api_key_secret,
+            retry_policy=ManifestRetryPolicy.from_object(
+                value.get("retry_policy"), label=f"{label}.retry_policy"
+            ),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "retry_policy": self.retry_policy.to_dict(),
+        }
+        if self.provider is not None:
+            payload["provider"] = self.provider
+        if self.base_url is not None:
+            payload["base_url"] = self.base_url
+        if self.api_key_secret is not None:
+            payload["api_key_secret"] = self.api_key_secret
+        return payload
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestLlm:
+    """Selectable LLM settings for one managed bundle."""
+
+    default: str
+    options: dict[str, ManifestLlmOption]
 
     @classmethod
     def from_object(cls, value: Any) -> ManifestLlm | None:
@@ -182,34 +247,105 @@ class ManifestLlm:
         if not isinstance(value, Mapping):
             raise ValueError("Manifest llm must be a mapping.")
         _reject_unknown_keys(value, LLM_FIELDS, context="llm")
-        base_url = _optional_non_empty_string(
-            value.get("base_url"), label="llm.base_url"
+        if "options" in value or "default" in value:
+            return cls._from_options_object(value)
+        option = ManifestLlmOption.from_object(
+            value,
+            option_id=_LEGACY_LLM_OPTION_ID,
+            label="llm",
         )
-        api_key_secret = _optional_environment_variable_name(
-            value.get("api_key_secret"),
-            label="llm.api_key_secret",
-        )
-        if base_url is not None and api_key_secret is None:
+        return cls(default=option.id, options={option.id: option})
+
+    @classmethod
+    def _from_options_object(cls, value: Mapping[str, Any]) -> ManifestLlm:
+        raw_options = value.get("options")
+        if not isinstance(raw_options, Mapping) or not raw_options:
+            raise ValueError("Manifest llm.options must be a non-empty mapping.")
+        disallowed_top_level = set(value).intersection(LLM_OPTION_FIELDS)
+        if disallowed_top_level:
             raise ValueError(
-                "Manifest llm.api_key_secret is required when llm.base_url is set."
+                "Manifest llm must not mix top-level model/provider fields with llm.options."
             )
-        return cls(
-            model=_require_non_empty_string(value.get("model"), label="llm.model"),
-            base_url=base_url,
-            api_key_secret=api_key_secret,
-            retry_policy=ManifestRetryPolicy.from_object(value.get("retry_policy")),
+        options: dict[str, ManifestLlmOption] = {}
+        for raw_id, raw_option in raw_options.items():
+            option_id = _normalize_llm_id(raw_id, label="llm.options key")
+            if option_id in options:
+                raise ValueError(
+                    f"Manifest llm.options contains duplicate id {option_id!r}."
+                )
+            options[option_id] = ManifestLlmOption.from_object(
+                raw_option,
+                option_id=option_id,
+                label=f"llm.options.{option_id}",
+            )
+        default = _normalize_llm_id(value.get("default"), label="llm.default")
+        if default not in options:
+            raise ValueError(
+                "Manifest llm.default must reference a key in llm.options."
+            )
+        return cls(default=default, options=options)
+
+    @property
+    def default_option(self) -> ManifestLlmOption:
+        return self.options[self.default]
+
+    @property
+    def model(self) -> str:
+        return self.default_option.model
+
+    @property
+    def provider(self) -> str | None:
+        return self.default_option.provider
+
+    @property
+    def base_url(self) -> str | None:
+        return self.default_option.base_url
+
+    @property
+    def api_key_secret(self) -> str | None:
+        return self.default_option.api_key_secret
+
+    @property
+    def retry_policy(self) -> ManifestRetryPolicy:
+        return self.default_option.retry_policy
+
+    def resolve_option(self, llm_id: str | None) -> ManifestLlmOption:
+        option_id = (
+            self.default
+            if llm_id is None
+            else _normalize_llm_id(llm_id, label="llm_id")
         )
+        try:
+            return self.options[option_id]
+        except KeyError as exc:
+            raise ValueError(f"Unknown llm_id {option_id!r}.") from exc
 
     def to_dict(self) -> dict[str, Any]:
-        payload: dict[str, Any] = {
-            "model": self.model,
-            "retry_policy": self.retry_policy.to_dict(),
+        if (
+            set(self.options) == {_LEGACY_LLM_OPTION_ID}
+            and self.default == _LEGACY_LLM_OPTION_ID
+        ):
+            return self.default_option.to_dict()
+        return {
+            "default": self.default,
+            "options": {
+                option_id: option.to_dict()
+                for option_id, option in self.options.items()
+            },
         }
-        if self.base_url is not None:
-            payload["base_url"] = self.base_url
-        if self.api_key_secret is not None:
-            payload["api_key_secret"] = self.api_key_secret
-        return payload
+
+
+def _normalize_llm_id(value: Any, *, label: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"Manifest {label} must be a non-empty string.")
+    normalized = value.strip()
+    if not normalized:
+        raise ValueError(f"Manifest {label} must be a non-empty string.")
+    if not _LLM_ID_PATTERN.fullmatch(normalized):
+        raise ValueError(
+            f"Manifest {label} must contain only letters, numbers, '.', '_', or '-'."
+        )
+    return normalized
 
 
 @dataclass(frozen=True, slots=True)

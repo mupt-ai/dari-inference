@@ -100,6 +100,62 @@ def test_agent_manifest_merges_llm_retry_policy_with_defaults() -> None:
     }
 
 
+def test_agent_manifest_accepts_selectable_llm_options() -> None:
+    manifest = AgentManifest.from_mapping(
+        {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "llm": {
+                "default": "fast",
+                "options": {
+                    "fast": {"provider": "openrouter", "model": "openai/gpt-5.5"},
+                    "claude": {"provider": "anthropic", "model": "claude-sonnet-4-5"},
+                    "compatible": {
+                        "model": "custom-model",
+                        "base_url": "https://llm.example.com/v1",
+                        "api_key_secret": "CUSTOM_LLM_API_KEY",
+                    },
+                },
+            },
+            "built_in_tools": [],
+            "custom_tools": [],
+        }
+    )
+
+    assert manifest.llm is not None
+    assert manifest.llm.resolve_option(None).id == "fast"
+    assert manifest.llm.resolve_option("claude").provider == "anthropic"
+    assert (
+        manifest.llm.resolve_option("compatible").base_url
+        == "https://llm.example.com/v1"
+    )
+
+
+def test_agent_manifest_allows_custom_llm_endpoint_without_key_secret() -> None:
+    manifest = AgentManifest.from_mapping(
+        {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "llm": {
+                "default": "compatible",
+                "options": {
+                    "compatible": {
+                        "model": "custom-model",
+                        "base_url": "https://llm.example.com/v1",
+                    },
+                },
+            },
+            "built_in_tools": [],
+            "custom_tools": [],
+        }
+    )
+
+    assert manifest.llm is not None
+    assert manifest.llm.resolve_option("compatible").api_key_secret is None
+
+
 @pytest.mark.parametrize(
     ("retry_policy", "error"),
     [

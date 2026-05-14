@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from agent_host.contracts import (
     DEFAULT_LLM_BASE_URL,
     AgentManifest,
+    ManifestLlm,
     ManifestRetryPolicy,
     ClaimedQueuedMessage,
     MessageResponse,
@@ -21,7 +22,7 @@ from agent_host.contracts import (
     SessionTurnEvent,
     SessionTurnResult,
 )
-from agent_host.contracts.managed_llm import is_managed_native_llm_model
+from agent_host.contracts.managed_llm import is_managed_native_llm
 from agent_host.db import (
     File,
     Message,
@@ -161,7 +162,10 @@ class SessionExecutionService:
                 version_id=version.id,
                 message_parts=prepared_message_parts,
                 version_runtime_metadata_json=deepcopy(version.runtime_metadata_json),
-                llm_config_json=_extract_llm_config_json(version.manifest_json),
+                llm_config_json=_extract_llm_config_json(
+                    version.manifest_json,
+                    session_record.llm_id,
+                ),
                 session_sandbox_id=(
                     None if session_sandbox is None else session_sandbox.id
                 ),
@@ -580,23 +584,33 @@ class SessionExecutionService:
         return _infer_image_content_type(bytes(prefix))
 
 
-def _extract_llm_config_json(manifest_json: object) -> dict | None:
-    if not isinstance(manifest_json, dict):
+def _extract_llm_config_json(
+    manifest_json: object,
+    llm_id: str | None = None,
+) -> dict | None:
+    try:
+        manifest = AgentManifest.from_stored_object(manifest_json)
+        llm = manifest.llm
+    except ValueError:
+        llm_config = (
+            manifest_json.get("llm") if isinstance(manifest_json, dict) else None
+        )
+        try:
+            llm = ManifestLlm.from_object(llm_config)
+        except ValueError:
+            return None
+    if llm is None:
         return None
-    llm_config = manifest_json.get("llm")
-    if not isinstance(llm_config, dict):
-        return None
-    effective = deepcopy(llm_config)
-    if "base_url" not in effective and not _uses_managed_native_llm(effective):
+    llm_option = llm.resolve_option(llm_id)
+    effective = llm_option.to_dict()
+    if "base_url" not in effective and not is_managed_native_llm(
+        llm_option.provider,
+        llm_option.model,
+    ):
         effective["base_url"] = DEFAULT_LLM_BASE_URL
     if "retry_policy" not in effective:
         effective["retry_policy"] = ManifestRetryPolicy.default().to_dict()
     return effective
-
-
-def _uses_managed_native_llm(llm_config: dict) -> bool:
-    model = llm_config.get("model")
-    return isinstance(model, str) and is_managed_native_llm_model(model)
 
 
 def _build_attachment_workspace_path(file_record: File) -> PurePosixPath:

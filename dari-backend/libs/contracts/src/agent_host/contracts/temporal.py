@@ -192,7 +192,11 @@ def _pi_turn_llm_config(llm_config: dict | None) -> dict | None:
     """Drop host-only LLM credential references before handing a turn to PI."""
     if not isinstance(llm_config, dict):
         return None
-    return {key: llm_config[key] for key in ("model", "base_url") if key in llm_config}
+    return {
+        key: llm_config[key]
+        for key in ("provider", "model", "base_url")
+        if key in llm_config
+    }
 
 
 def _pi_turn_llm_retry_policy(llm_config: dict | None) -> dict | None:

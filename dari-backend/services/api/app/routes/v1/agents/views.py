@@ -533,6 +533,7 @@ async def _create_agent_session(
             ),
             version_id=None if payload is None else payload.version_id,
             runtime_secrets=None if payload is None else payload.secrets,
+            llm_id=None if payload is None else payload.llm_id,
             llm_api_key=None if payload is None else payload.llm_api_key,
             internet_access=None if payload is None else payload.internet_access,
         )

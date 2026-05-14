@@ -58,7 +58,7 @@ from agent_host.execution.runtime.prepared import (
 from agent_host.execution.storage.object_store import (
     SourceSnapshotObjectStore,
 )
-from agent_host.contracts.managed_llm import managed_llm_credential_for_model
+from agent_host.contracts.managed_llm import managed_llm_credential_for
 from agent_host.observability import capture_async as capture_event
 
 from ._utils import _normalize_utc
@@ -727,19 +727,21 @@ class AgentPublishingService:
         names: list[str] = []
         if manifest.llm is None:
             raise ManifestValidationError("manifest.llm is required.")
-        if manifest.llm.base_url is not None and manifest.llm.api_key_secret is None:
-            raise ManifestValidationError(
-                "manifest.llm.api_key_secret is required when manifest.llm.base_url is set."
-            )
-        if manifest.llm.api_key_secret is None:
-            managed_credential = managed_llm_credential_for_model(manifest.llm.model)
-            self._require_managed_key(
-                managed_credential.name,
-                "manifest.llm.api_key_secret is omitted, but managed "
-                f"{managed_credential.provider_label} credentials are not configured.",
-            )
-        else:
-            names.append(manifest.llm.api_key_secret)
+        for option_id, llm_option in manifest.llm.options.items():
+            if llm_option.api_key_secret is None:
+                if llm_option.base_url is not None:
+                    continue
+                managed_credential = managed_llm_credential_for(
+                    llm_option.provider,
+                    llm_option.model,
+                )
+                self._require_managed_key(
+                    managed_credential.name,
+                    f"manifest llm option {option_id!r} omits api_key_secret, but managed "
+                    f"{managed_credential.provider_label} credentials are not configured.",
+                )
+            else:
+                names.append(llm_option.api_key_secret)
 
         if manifest.sandbox is None or manifest.sandbox.provider_api_key_secret is None:
             self._require_managed_key(

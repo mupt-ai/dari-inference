@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import re
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
@@ -12,6 +13,7 @@ from agent_host.contracts.environment_variables import (
 from agent_host.domain import MessageStatus, SessionStatus
 
 SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME = "_DARI_SESSION_LLM_API_KEY"
+_LLM_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 
 class CreateSessionPayload(BaseModel):
@@ -23,6 +25,7 @@ class CreateSessionPayload(BaseModel):
     storage_binding_id: str | None = None
     version_id: str | None = None
     secrets: dict[str, str] | None = None
+    llm_id: str | None = None
     llm_api_key: str | None = None
     internet_access: bool | None = None
 
@@ -61,6 +64,21 @@ class CreateSessionPayload(BaseModel):
             normalized[name] = secret_value
         return normalized
 
+    @field_validator("llm_id")
+    @classmethod
+    def validate_llm_id(cls, value: str | None) -> str | None:
+        """Validate optional manifest LLM selection."""
+        if value is None:
+            return None
+        normalized = value.strip()
+        if normalized == "":
+            raise ValueError("Session llm_id must be a non-empty string when provided.")
+        if not _LLM_ID_PATTERN.fullmatch(normalized):
+            raise ValueError(
+                "Session llm_id must contain only letters, numbers, '.', '_', or '-'."
+            )
+        return normalized
+
     @field_validator("llm_api_key")
     @classmethod
     def validate_llm_api_key(cls, value: str | None) -> str | None:
@@ -82,6 +100,7 @@ class SessionResponseBody(BaseModel):
     agent_id: str
     version_id: str
     storage_binding_id: str | None = None
+    llm_id: str | None = None
     internet_access: bool
     status: SessionStatus
     last_message_id: str | None = None

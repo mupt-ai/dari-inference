@@ -130,13 +130,18 @@ def build_archive_bytes(
             sandbox_block["secrets"] = list(secrets)
         manifest["sandbox"] = sandbox_block
     llm_config = llm or {"model": "openai/gpt-5.5"}
-    manifest["llm"] = {"model": llm_config["model"]}
-    if "base_url" in llm_config:
-        manifest["llm"]["base_url"] = llm_config["base_url"]
-    if "api_key_secret" in llm_config:
-        manifest["llm"]["api_key_secret"] = llm_config["api_key_secret"]
-    if "retry_policy" in llm_config:
-        manifest["llm"]["retry_policy"] = llm_config["retry_policy"]
+    if "options" in llm_config or "default" in llm_config:
+        manifest["llm"] = deepcopy(llm_config)
+    else:
+        manifest["llm"] = {"model": llm_config["model"]}
+        if "provider" in llm_config:
+            manifest["llm"]["provider"] = llm_config["provider"]
+        if "base_url" in llm_config:
+            manifest["llm"]["base_url"] = llm_config["base_url"]
+        if "api_key_secret" in llm_config:
+            manifest["llm"]["api_key_secret"] = llm_config["api_key_secret"]
+        if "retry_policy" in llm_config:
+            manifest["llm"]["retry_policy"] = llm_config["retry_policy"]
     manifest["built_in_tools"] = ["read", "bash", "edit", "write"]
     manifest["custom_tools"] = [
         {"name": "repo_search", "path": "tools/repo_search", "kind": "main"},

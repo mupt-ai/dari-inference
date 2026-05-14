@@ -33,7 +33,9 @@ SANDBOX_RESOURCES_FIELDS = {"cpu", "memory_mb"}
 SANDBOX_RUNTIMES_FIELDS = {"node", "python", "go"}
 SANDBOX_PACKAGES_FIELDS = {"apt"}
 SANDBOX_SETUP_FIELDS = {"script"}
-LLM_FIELDS = {"model", "base_url", "api_key_secret", "retry_policy"}
+LLM_OPTION_FIELDS = {"provider", "model", "base_url", "api_key_secret", "retry_policy"}
+LLM_FIELDS = LLM_OPTION_FIELDS | {"default", "options"}
+SUPPORTED_LLM_PROVIDERS = ("openrouter", "openai", "anthropic")
 RETRY_POLICY_FIELDS = {
     "maximum_attempts",
     "initial_interval_seconds",
