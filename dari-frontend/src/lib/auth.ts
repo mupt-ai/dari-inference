@@ -54,6 +54,14 @@ export async function listOrganizations(): Promise<Organization[]> {
   return resp.organizations;
 }
 
+export async function getOrganization(
+  organizationId: string
+): Promise<Organization> {
+  return apiFetch<Organization>(
+    `/v1/organizations/${encodeURIComponent(organizationId)}`
+  );
+}
+
 export async function createOrganization(name: string): Promise<Organization> {
   return apiFetch<Organization>("/v1/organizations", {
     method: "POST",

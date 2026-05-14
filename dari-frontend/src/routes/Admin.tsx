@@ -4,7 +4,16 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ArrowLeft, Bot, Plus, Search, Sliders, Users } from "lucide-react";
+import { useOutletContext } from "react-router-dom";
+import {
+  ArrowLeft,
+  ArrowRightLeft,
+  Bot,
+  Plus,
+  Search,
+  Sliders,
+  Users,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -32,11 +41,13 @@ import {
   type AdminOrganizationSummary,
 } from "@/lib/admin";
 import { formatUsd } from "@/lib/utils";
+import type { AppContext } from "@/routes/AppLayout";
 
 type GrantTarget = { id: string; name: string };
 type LimitTarget = { id: string; name: string; concurrencyLimit: number };
 
 export default function Admin() {
+  const ctx = useOutletContext<AppContext>();
   const [query, setQuery] = useState("");
   const [includeDeleted, setIncludeDeleted] = useState(false);
   const [results, setResults] = useState<AdminOrganizationSummary[]>([]);
@@ -48,6 +59,7 @@ export default function Admin() {
   const [info, setInfo] = useState<string | null>(null);
   const [grantOpen, setGrantOpen] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
+  const [switchingOrgId, setSwitchingOrgId] = useState<string | null>(null);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -104,6 +116,21 @@ export default function Admin() {
     setDetail(null);
     setInfo(null);
     setError(null);
+  };
+
+  const switchToOrganization = async (org: AdminOrganizationSummary) => {
+    if (org.deleted_at) return;
+    setError(null);
+    setInfo(null);
+    setSwitchingOrgId(org.id);
+    try {
+      await ctx.onSwitchOrg(org.id);
+      setInfo(`Switched to ${org.name}.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSwitchingOrgId(null);
+    }
   };
 
   const handleGranted = (orgName: string, amount: string) => {
@@ -171,16 +198,22 @@ export default function Admin() {
           searching={searching}
           hasSearched={hasSearched}
           results={results}
+          currentOrgId={ctx.currentOrg.id}
+          switchingOrgId={switchingOrgId}
           onSelect={selectOrganization}
+          onSwitch={switchToOrganization}
         />
       ) : loadingDetail ? (
         <DetailSkeleton />
       ) : detail ? (
         <OrganizationDetail
           detail={detail}
+          currentOrgId={ctx.currentOrg.id}
+          switchingOrgId={switchingOrgId}
           onBack={clearSelection}
           onGrant={() => setGrantOpen(true)}
           onUpdateLimit={() => setLimitOpen(true)}
+          onSwitch={switchToOrganization}
         />
       ) : (
         <EmptyState>
@@ -217,12 +250,18 @@ function SearchResults({
   searching,
   hasSearched,
   results,
+  currentOrgId,
+  switchingOrgId,
   onSelect,
+  onSwitch,
 }: {
   searching: boolean;
   hasSearched: boolean;
   results: AdminOrganizationSummary[];
+  currentOrgId: string;
+  switchingOrgId: string | null;
   onSelect: (org: AdminOrganizationSummary) => void;
+  onSwitch: (org: AdminOrganizationSummary) => Promise<void>;
 }) {
   if (searching) {
     return (
@@ -243,38 +282,61 @@ function SearchResults({
   return (
     <Card className="overflow-hidden">
       <ul className="divide-y divide-border">
-        {results.map((org) => (
-          <li key={org.id}>
-            <button
-              type="button"
-              onClick={() => onSelect(org)}
-              className="flex w-full items-center gap-6 px-4 py-3 text-left transition-colors hover:bg-muted/40"
+        {results.map((org) => {
+          const isCurrent = currentOrgId === org.id;
+          const isDeleted = Boolean(org.deleted_at);
+          const isSwitching = switchingOrgId === org.id;
+          return (
+            <li
+              key={org.id}
+              className="flex items-center gap-4 pr-4 transition-colors hover:bg-muted/40"
             >
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="truncate font-medium">{org.name}</span>
-                  {org.deleted_at ? <DeletedBadge /> : null}
+              <button
+                type="button"
+                onClick={() => onSelect(org)}
+                className="flex flex-1 items-center gap-6 px-4 py-3 text-left"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate font-medium">{org.name}</span>
+                    {isDeleted ? <DeletedBadge /> : null}
+                    {isCurrent ? <ActiveBadge /> : null}
+                  </div>
+                  <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                    <span className="font-mono">{org.slug}</span>
+                    <span className="px-1.5">·</span>
+                    {org.created_by_email}
+                  </div>
                 </div>
-                <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                  <span className="font-mono">{org.slug}</span>
-                  <span className="px-1.5">·</span>
-                  {org.created_by_email}
+                <div className="hidden shrink-0 items-center gap-6 sm:flex">
+                  <ResultMetric label="Agents" value={formatCount(org.agent_count)} />
+                  <ResultMetric
+                    label="Sessions"
+                    value={formatCount(org.session_count)}
+                  />
+                  <ResultMetric
+                    label="Credits"
+                    value={formatUsd(org.credit_remaining_usd)}
+                  />
                 </div>
-              </div>
-              <div className="hidden shrink-0 items-center gap-6 sm:flex">
-                <ResultMetric label="Agents" value={formatCount(org.agent_count)} />
-                <ResultMetric
-                  label="Sessions"
-                  value={formatCount(org.session_count)}
-                />
-                <ResultMetric
-                  label="Credits"
-                  value={formatUsd(org.credit_remaining_usd)}
-                />
-              </div>
-            </button>
-          </li>
-        ))}
+              </button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void onSwitch(org)}
+                disabled={isCurrent || isDeleted || isSwitching}
+                className="shrink-0"
+              >
+                {isCurrent
+                  ? "Current"
+                  : isSwitching
+                    ? "Switching…"
+                    : "Switch"}
+              </Button>
+            </li>
+          );
+        })}
       </ul>
     </Card>
   );
@@ -293,16 +355,25 @@ function ResultMetric({ label, value }: { label: string; value: string }) {
 
 function OrganizationDetail({
   detail,
+  currentOrgId,
+  switchingOrgId,
   onBack,
   onGrant,
   onUpdateLimit,
+  onSwitch,
 }: {
   detail: AdminOrganizationDetail;
+  currentOrgId: string;
+  switchingOrgId: string | null;
   onBack: () => void;
   onGrant: () => void;
   onUpdateLimit: () => void;
+  onSwitch: (org: AdminOrganizationSummary) => Promise<void>;
 }) {
   const org = detail.organization;
+  const isCurrent = currentOrgId === org.id;
+  const isDeleted = Boolean(org.deleted_at);
+  const isSwitching = switchingOrgId === org.id;
   return (
     <div className="flex flex-col gap-6">
       <button
@@ -319,7 +390,8 @@ function OrganizationDetail({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <CardTitle className="truncate text-xl">{org.name}</CardTitle>
-              {org.deleted_at ? <DeletedBadge /> : null}
+              {isDeleted ? <DeletedBadge /> : null}
+              {isCurrent ? <ActiveBadge /> : null}
             </div>
             <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[max-content_1fr]">
               <DetailRow label="slug" value={<code>{org.slug}</code>} />
@@ -327,7 +399,21 @@ function OrganizationDetail({
               <DetailRow label="created by" value={org.created_by_email} />
             </dl>
           </div>
-          <div className="flex shrink-0 gap-2">
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void onSwitch(org)}
+              disabled={isCurrent || isDeleted || isSwitching}
+              className="gap-2"
+            >
+              <ArrowRightLeft className="h-4 w-4" />
+              {isCurrent
+                ? "Current"
+                : isSwitching
+                  ? "Switching…"
+                  : "Switch to org"}
+            </Button>
             <Button
               type="button"
               variant="outline"
@@ -505,6 +591,14 @@ function DeletedBadge() {
   return (
     <span className="border border-destructive/40 px-1.5 py-0.5 text-[10px] uppercase tracking-widest text-destructive">
       Deleted
+    </span>
+  );
+}
+
+function ActiveBadge() {
+  return (
+    <span className="border border-brand/60 bg-brand/10 px-1.5 py-0.5 text-[10px] uppercase tracking-widest text-brand">
+      Active
     </span>
   );
 }

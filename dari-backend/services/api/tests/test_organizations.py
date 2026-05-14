@@ -101,6 +101,80 @@ def test_bootstrap_marks_hardcoded_platform_admins() -> None:
     assert user_bootstrap.json()["is_admin"] is False
 
 
+def test_platform_admin_can_access_non_member_organization_dashboard_routes() -> None:
+    with build_test_client() as client:
+        admin_token = install_test_supabase_user(
+            client.app,
+            token="header.admin.switch",
+            subject="sup_admin_switch",
+            email="avyay@mupt.ai",
+            display_name="Admin User",
+        )
+        owner_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.switch",
+            subject="sup_owner_switch",
+            email="owner-switch@example.test",
+            display_name="Owner User",
+        )
+        outsider_token = install_test_supabase_user(
+            client.app,
+            token="header.outsider.switch",
+            subject="sup_outsider_switch",
+            email="outsider-switch@example.test",
+            display_name="Outsider User",
+        )
+        owner_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(owner_token),
+        )
+        admin_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(admin_token),
+        )
+        outsider_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(outsider_token),
+        )
+        organization_id = owner_bootstrap.json()["organizations"][0]["id"]
+
+        admin_org = client.get(
+            f"/v1/organizations/{organization_id}",
+            headers=_auth_headers(admin_token),
+        )
+        admin_agents = client.get(
+            f"/v1/organizations/{organization_id}/agents",
+            headers=_auth_headers(admin_token),
+        )
+        outsider_org = client.get(
+            f"/v1/organizations/{organization_id}",
+            headers=_auth_headers(outsider_token),
+        )
+        admin_listed = client.get(
+            "/v1/organizations",
+            headers=_auth_headers(admin_token),
+        )
+        delete_attempt = client.delete(
+            f"/v1/organizations/{organization_id}",
+            headers=_auth_headers(admin_token),
+        )
+
+    assert owner_bootstrap.status_code == 200
+    assert admin_bootstrap.status_code == 200
+    assert outsider_bootstrap.status_code == 200
+    assert admin_org.status_code == 200
+    assert admin_org.json()["id"] == organization_id
+    assert admin_org.json()["role"] == "admin"
+    assert admin_agents.status_code == 200
+    assert admin_agents.json()["agents"] == []
+    assert outsider_org.status_code == 403
+    assert admin_listed.status_code == 200
+    assert organization_id not in {
+        org["id"] for org in admin_listed.json()["organizations"]
+    }
+    assert delete_attempt.status_code == 403
+
+
 def test_admin_search_detail_and_credit_grant_require_hardcoded_admin() -> None:
     with build_test_client() as client:
         admin_token = install_test_supabase_user(

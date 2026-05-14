@@ -219,6 +219,22 @@ class OrganizationService:
             for membership, organization in result.all()
         ]
 
+    async def get_organization(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+    ) -> OrganizationSummary:
+        """Return one organization visible to a member or platform admin."""
+        organization = await self._require_organization(session, organization_id)
+        membership = await self.require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        return self._build_organization_summary(organization, membership.role)
+
     async def require_membership(
         self,
         session: AsyncSession,
@@ -226,17 +242,29 @@ class OrganizationService:
         organization_id: str,
         user_id: str,
     ) -> OrganizationMembership:
-        """Require that a user belongs to an active organization."""
+        """Require that a user belongs to an active organization.
+
+        Platform admins may access any active organization from the dashboard
+        without creating a real organization_memberships row. In that case we
+        return an unsaved ADMIN-role membership shim so callers can continue to
+        use the existing role checks without confusing platform access with
+        ownership.
+        """
         await self._require_organization(session, organization_id)
         membership = await session.get(
             OrganizationMembership,
             {"organization_id": organization_id, "user_id": user_id},
         )
-        if membership is None:
-            raise OrganizationAccessError(
-                f"User {user_id!r} cannot access organization {organization_id!r}."
+        if membership is not None:
+            return membership
+        if await _is_platform_admin_user(session, user_id=user_id):
+            return _build_platform_admin_membership(
+                organization_id=organization_id,
+                user_id=user_id,
             )
-        return membership
+        raise OrganizationAccessError(
+            f"User {user_id!r} cannot access organization {organization_id!r}."
+        )
 
     async def delete_organization(
         self,
@@ -947,6 +975,24 @@ def _optional_string(value: str | None) -> str | None:
     return stripped or None
 
 
+async def _is_platform_admin_user(session: AsyncSession, *, user_id: str) -> bool:
+    result = await session.execute(select(User.email).where(User.id == user_id))
+    email = result.scalar_one_or_none()
+    return email is not None and email.strip().lower() in ADMIN_EMAILS
+
+
+def _build_platform_admin_membership(
+    *,
+    organization_id: str,
+    user_id: str,
+) -> OrganizationMembership:
+    return OrganizationMembership(
+        organization_id=organization_id,
+        user_id=user_id,
+        role=OrganizationRole.ADMIN,
+    )
+
+
 async def _require_admin_membership(
     session: AsyncSession,
     *,
@@ -965,6 +1011,11 @@ async def _require_admin_membership(
         {"organization_id": organization_id, "user_id": user_id},
     )
     if membership is None:
+        if await _is_platform_admin_user(session, user_id=user_id):
+            return organization, _build_platform_admin_membership(
+                organization_id=organization_id,
+                user_id=user_id,
+            )
         raise OrganizationAccessError(
             f"User {user_id!r} cannot access organization {organization_id!r}."
         )

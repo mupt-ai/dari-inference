@@ -31,6 +31,7 @@ import {
   bootstrapUser,
   createOrganization,
   deleteOrganization,
+  getOrganization,
   listOrganizations,
   type BootstrappedUser,
   type Organization,
@@ -42,7 +43,7 @@ export type AppContext = {
   user: BootstrappedUser;
   currentOrg: Organization;
   organizations: Organization[];
-  onSwitchOrg: (organizationId: string) => void;
+  onSwitchOrg: (organizationId: string) => Promise<void>;
   onDeleteOrg: (organizationId: string) => Promise<void>;
 };
 
@@ -68,6 +69,18 @@ function writeStoredOrgId(id: string | null): void {
   }
 }
 
+function upsertOrganization(
+  organizations: Organization[],
+  organization: Organization
+): Organization[] {
+  if (organizations.some((item) => item.id === organization.id)) {
+    return organizations.map((item) =>
+      item.id === organization.id ? organization : item
+    );
+  }
+  return [...organizations, organization];
+}
+
 export default function AppLayout({ session }: { session: Session }) {
   const [user, setUser] = useState<BootstrappedUser | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
@@ -77,14 +90,30 @@ export default function AppLayout({ session }: { session: Session }) {
   useEffect(() => {
     let cancelled = false;
     bootstrapUser()
-      .then((u) => {
+      .then(async (u) => {
+        let nextOrganizations = u.organizations;
+        let nextOrgId = u.organizations[0]?.id ?? null;
+        const stored = readStoredOrgId();
+        if (stored !== null) {
+          const storedOrg = u.organizations.find((o) => o.id === stored);
+          if (storedOrg) {
+            nextOrgId = storedOrg.id;
+          } else if (u.is_admin) {
+            try {
+              const adminOrg = await getOrganization(stored);
+              nextOrganizations = upsertOrganization(nextOrganizations, adminOrg);
+              nextOrgId = adminOrg.id;
+            } catch {
+              writeStoredOrgId(nextOrgId);
+            }
+          } else {
+            writeStoredOrgId(nextOrgId);
+          }
+        }
         if (cancelled) return;
         setUser(u);
-        setOrganizations(u.organizations);
-        const stored = readStoredOrgId();
-        const hasStored =
-          stored !== null && u.organizations.some((o) => o.id === stored);
-        setCurrentOrgId(hasStored ? stored : u.organizations[0]?.id ?? null);
+        setOrganizations(nextOrganizations);
+        setCurrentOrgId(nextOrgId);
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -94,15 +123,38 @@ export default function AppLayout({ session }: { session: Session }) {
     };
   }, []);
 
-  const handleSwitchOrg = useCallback((organizationId: string) => {
-    setCurrentOrgId(organizationId);
-    writeStoredOrgId(organizationId);
-  }, []);
+  const hydrateOrganization = useCallback(
+    async (organizationId: string): Promise<Organization> => {
+      const existing = organizations.find((org) => org.id === organizationId);
+      if (existing) return existing;
+      const organization = await getOrganization(organizationId);
+      setOrganizations((prev) => upsertOrganization(prev, organization));
+      return organization;
+    },
+    [organizations]
+  );
+
+  const handleSwitchOrg = useCallback(
+    async (organizationId: string) => {
+      const organization = await hydrateOrganization(organizationId);
+      setCurrentOrgId(organization.id);
+      writeStoredOrgId(organization.id);
+    },
+    [hydrateOrganization]
+  );
 
   const handleOrganizationsChanged = useCallback(async () => {
     const orgs = await listOrganizations();
-    setOrganizations(orgs);
-  }, []);
+    setOrganizations((prev) => {
+      const current = currentOrgId
+        ? prev.find((org) => org.id === currentOrgId)
+        : null;
+      if (current && !orgs.some((org) => org.id === current.id)) {
+        return [...orgs, current];
+      }
+      return orgs;
+    });
+  }, [currentOrgId]);
 
   const handleCreateOrg = useCallback(
     async (name: string) => {
@@ -117,7 +169,19 @@ export default function AppLayout({ session }: { session: Session }) {
     async (organizationId: string) => {
       await deleteOrganization(organizationId);
       const orgs = await listOrganizations();
-      setOrganizations(orgs);
+      setOrganizations((prev) => {
+        const current = currentOrgId
+          ? prev.find((org) => org.id === currentOrgId)
+          : null;
+        if (
+          current &&
+          current.id !== organizationId &&
+          !orgs.some((org) => org.id === current.id)
+        ) {
+          return [...orgs, current];
+        }
+        return orgs;
+      });
       setCurrentOrgId((prev) => {
         if (prev !== organizationId) return prev;
         const next = orgs[0]?.id ?? null;
@@ -125,7 +189,7 @@ export default function AppLayout({ session }: { session: Session }) {
         return next;
       });
     },
-    []
+    [currentOrgId]
   );
 
   const currentOrg = currentOrgId

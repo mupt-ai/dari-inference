@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 type Props = {
   organizations: Organization[];
   currentOrgId: string;
-  onSwitch: (organizationId: string) => void;
+  onSwitch: (organizationId: string) => void | Promise<void>;
   onCreate: (name: string) => Promise<Organization>;
 };
 
@@ -49,10 +49,10 @@ export default function OrgSwitcher({
     setError(null);
     try {
       const created = await onCreate(name);
+      await onSwitch(created.id);
       setNewName("");
       setCreating(false);
       setOpen(false);
-      onSwitch(created.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

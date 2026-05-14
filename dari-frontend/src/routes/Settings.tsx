@@ -61,12 +61,15 @@ export default function Settings() {
 
   const isPersonal = ctx.currentOrg.is_personal;
   const isOnlyOrg = ctx.organizations.length <= 1;
-  const canDelete = !isPersonal && !isOnlyOrg;
-  const disabledReason = isPersonal
-    ? "Personal organizations can't be deleted."
-    : isOnlyOrg
-      ? "You can't delete your only organization."
-      : null;
+  const isOwner = ctx.currentOrg.role === "owner";
+  const canDelete = isOwner && !isPersonal && !isOnlyOrg;
+  const disabledReason = !isOwner
+    ? "Only organization owners can delete organizations."
+    : isPersonal
+      ? "Personal organizations can't be deleted."
+      : isOnlyOrg
+        ? "You can't delete your only organization."
+        : null;
   const canInvite =
     ctx.currentOrg.role === "owner" || ctx.currentOrg.role === "admin";
 

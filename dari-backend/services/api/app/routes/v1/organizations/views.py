@@ -87,6 +87,30 @@ async def create_organization(
     return OrganizationResponseBody.model_validate(created, from_attributes=True)
 
 
+@router.get(
+    "/{organization_id}",
+    response_model=OrganizationResponseBody,
+)
+async def get_organization(
+    organization_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> OrganizationResponseBody:
+    """Return one organization visible to a member or platform admin."""
+    try:
+        organization = await organization_service.get_organization(
+            session,
+            organization_id,
+            user_id=user_id,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return OrganizationResponseBody.model_validate(organization, from_attributes=True)
+
+
 @router.delete(
     "/{organization_id}",
     response_model=OrganizationResponseBody,
