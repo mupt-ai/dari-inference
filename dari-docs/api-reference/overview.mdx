@@ -38,13 +38,16 @@ See [Authentication](/authentication) for how to create one.
   <Card title="Files" icon="folder">
     Uploaded assets referenced by messages.
   </Card>
+  <Card title="Webhooks" icon="plug">
+    Agent-level push delivery for external-tool requests.
+  </Card>
 </CardGroup>
 
 ## Sending work
 
 - `POST /v1/agents/{agent_id}/messages` creates a new session and sends its first `user.message` when you do not already have a `session_id`.
 - `POST /v1/sessions/{session_id}/events` accepts one `user.message` event and returns `202 Accepted` with the recorded ledger event and derived `message_id`. The same endpoint accepts `tool.result_submitted` to answer a pending external tool call.
-- `PUT /v1/agents/{agent_id}/webhook` configures where Dari sends external-tool requests for an agent. See [Webhooks](/webhooks) for setup and signature verification.
+- [Set Agent Webhook](/api-reference/endpoint/configure-agent-webhook) configures where Dari sends external-tool requests for an agent. See [Webhooks](/webhooks) for setup and signature verification.
 
 ## Observing execution
 

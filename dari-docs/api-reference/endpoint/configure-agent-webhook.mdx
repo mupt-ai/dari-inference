@@ -1,21 +1,12 @@
 ---
-title: "Configure Agent Webhook"
+title: "Set Agent Webhook"
 api: "PUT https://api.dari.dev/v1/agents/{agent_id}/webhook"
-description: "Set the webhook URL for external tool requests"
+description: "Create or update the webhook URL for one agent"
 ---
 
-Configure the HTTPS endpoint that receives `tool.call_requested` webhooks for one agent. See [Webhooks](/webhooks) for payloads, signing, and result submission.
+Create or update the HTTPS endpoint that receives `tool.call_requested` webhooks for one agent. Use this endpoint after deploying an agent with external tools. See [Webhooks](/webhooks) for the webhook payload, signature verification, and result submission flow.
 
-## Related endpoints
-
-```http
-GET /v1/agents/{agent_id}/webhook
-PUT /v1/agents/{agent_id}/webhook
-DELETE /v1/agents/{agent_id}/webhook
-POST /v1/agents/{agent_id}/webhook/rotate-secret
-```
-
-`PUT` creates or updates the webhook URL. `GET` returns the current URL and whether signing is enabled, but never returns the existing secret. `POST /rotate-secret` replaces the signing secret and returns the new value once. `DELETE` clears the webhook configuration.
+When you set a webhook for the first time, the response includes a `signing_secret`. Store it immediately. Dari does not return that secret again unless you [rotate the webhook secret](/api-reference/endpoint/rotate-agent-webhook-secret).
 
 ## Path Parameters
 
@@ -30,19 +21,19 @@ POST /v1/agents/{agent_id}/webhook/rotate-secret
 </ParamField>
 
 <ParamField header="Content-Type" type="string" required>
-  Must be `application/json` for `PUT`.
+  Must be `application/json`.
 </ParamField>
 
 ## Request Body
 
 <ParamField body="webhook_url" type="string" required>
-  Absolute webhook URL. Production URLs must use HTTPS, must not include username/password information, and must resolve to public IP addresses.
+  Absolute webhook URL. Production URLs must use HTTPS, must not include username/password information, and must resolve only to public IP addresses.
 </ParamField>
 
 ## Response Fields
 
 <ResponseField name="webhook_url" type="string | null">
-  Configured webhook URL, or `null` when no webhook is configured.
+  Configured webhook URL.
 </ResponseField>
 
 <ResponseField name="signing_enabled" type="boolean">
@@ -50,7 +41,7 @@ POST /v1/agents/{agent_id}/webhook/rotate-secret
 </ResponseField>
 
 <ResponseField name="signing_secret" type="string | null">
-  Returned only when the secret is created or rotated. Store it immediately.
+  New signing secret when the webhook is created for the first time. `null` when updating an existing webhook URL.
 </ResponseField>
 
 <RequestExample>
