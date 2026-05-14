@@ -85,7 +85,9 @@ export default function Admin() {
     setQuery("");
     setLoadingDetail(true);
     try {
-      setDetail(await getAdminOrganizationDetail(org.id));
+      const nextDetail = await getAdminOrganizationDetail(org.id);
+      setDetail(nextDetail);
+      setQuery("");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
