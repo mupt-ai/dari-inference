@@ -1,5 +1,6 @@
 """Domain helpers for Agent Host."""
 
+from .agent_names import normalize_agent_name
 from .execution_backends import ExecutionBackendProvider
 from .files import build_file_storage_key, normalize_uploaded_filename
 from .ids import generate_prefixed_id
@@ -30,6 +31,7 @@ __all__ = [
     "normalize_storage_base_prefix",
     "normalize_storage_binding_name",
     "MessageStatus",
+    "normalize_agent_name",
     "OrganizationApiKeyKind",
     "OrganizationRole",
     "SessionSandboxStatus",

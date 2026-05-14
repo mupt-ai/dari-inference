@@ -251,6 +251,25 @@ async def list_agents_for_organization(
     return list(result.scalars())
 
 
+async def list_agents_by_normalized_name_for_organization(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    name_normalized: str,
+) -> list[Agent]:
+    """List non-deleted agents in an organization with a canonical name."""
+    result = await session.execute(
+        select(Agent)
+        .where(
+            Agent.organization_id == organization_id,
+            Agent.name_normalized == name_normalized,
+            Agent.deleted_at.is_(None),
+        )
+        .order_by(Agent.created_at.asc(), Agent.id.asc())
+    )
+    return list(result.scalars())
+
+
 async def lookup_session_for_principal(
     session: AsyncSession,
     *,

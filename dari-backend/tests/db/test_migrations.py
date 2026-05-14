@@ -93,6 +93,8 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert "DELETE FROM session_events" in sql
     assert "duplicate_number > 1" in sql
     assert "ALTER TABLE agents ADD COLUMN organization_id TEXT" in sql
+    assert "ALTER TABLE agents ADD COLUMN name_normalized TEXT" in sql
+    assert "ix_agents_organization_name_normalized" in sql
     assert "UPDATE agents" in sql
     assert "ALTER TABLE agents ALTER COLUMN organization_id SET NOT NULL" in sql
     assert "DROP INDEX ix_agents_owner_principal_id" in sql

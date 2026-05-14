@@ -39,6 +39,18 @@ class AgentAccessError(PermissionError):
     """Raised when a principal cannot publish to an agent."""
 
 
+class AgentNameAmbiguousError(RuntimeError, ExpectedUserError):
+    """Raised when deploy-by-name cannot choose one existing agent."""
+
+    def __init__(self, *, name: str, agents: list[dict[str, str]]) -> None:
+        self.name = name
+        self.agents = agents
+        super().__init__(
+            f"Multiple agents named {name!r} exist in this organization. "
+            "Deploy with an explicit agent id."
+        )
+
+
 class VersionNotFoundError(LookupError):
     """Raised when an agent version does not exist."""
 

@@ -23,7 +23,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from agent_host.domain import (
     ArchiveFormat,
@@ -37,6 +37,7 @@ from agent_host.domain import (
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
     StorageProvider,
+    normalize_agent_name,
 )
 
 from .base import Base
@@ -696,9 +697,17 @@ class Agent(Base):
     """Hosted agent definition with one stable public handle."""
 
     __tablename__ = "agents"
+    __table_args__ = (
+        Index(
+            "ix_agents_organization_name_normalized",
+            "organization_id",
+            "name_normalized",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     name: Mapped[str] = mapped_column(Text, nullable=False)
+    name_normalized: Mapped[str] = mapped_column(Text, nullable=False)
     organization_id: Mapped[str] = mapped_column(
         Text,
         ForeignKey(
@@ -758,6 +767,11 @@ class Agent(Base):
         foreign_keys=[active_version_id],
         post_update=True,
     )
+
+    @validates("name")
+    def _set_normalized_name(self, key: str, value: str) -> str:
+        self.name_normalized = normalize_agent_name(value)
+        return value
 
 
 class AgentWebhook(Base):

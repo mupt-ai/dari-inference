@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
     AgentAccessError,
+    AgentNameAmbiguousError,
     AgentNotFoundError,
     AgentPublishingService,
     AgentWebhookService,
@@ -142,6 +143,15 @@ async def create_agent(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ManifestValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except AgentNameAmbiguousError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "ambiguous_agent_name",
+                "message": str(exc),
+                "agents": exc.agents,
+            },
+        ) from exc
 
     return CreateAgentResponseBody(
         id=created.agent_id,

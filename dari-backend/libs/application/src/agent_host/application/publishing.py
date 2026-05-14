@@ -12,7 +12,7 @@ import tarfile
 from collections.abc import Sequence
 from typing import Any, Literal, Protocol
 
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +35,7 @@ from agent_host.db import (
     SourceSnapshot,
     Version,
     get_version,
+    list_agents_by_normalized_name_for_organization,
     list_agents_for_organization,
     lookup_agent_for_principal,
     lookup_source_snapshot_for_principal,
@@ -44,6 +45,7 @@ from agent_host.domain import (
     SourceSnapshotStatus,
     StorageBindingProvider,
     generate_prefixed_id,
+    normalize_agent_name,
 )
 from agent_host.execution.runtime.managed import SUPPORTED_MANAGED_BUILTIN_TOOLS
 from agent_host.execution.runtime.prepared import (
@@ -65,6 +67,7 @@ from ._utils import _normalize_utc
 from .bundle_inspection import LoadedBundle, load_bundle_details_from_archive_bytes
 from .errors import (
     AgentAccessError,
+    AgentNameAmbiguousError,
     AgentNotFoundError,
     ManifestValidationError,
     OrganizationCredentialNotFoundError,
@@ -156,8 +159,70 @@ class AgentPublishingService:
         api_key_id: str | None = None,
         user_id: str | None = None,
     ) -> CreateAgentResponse:
-        """Create an agent and its initial active version."""
+        """Create an agent or publish a new version by org-scoped name."""
         event_user_id = user_id or principal_id
+        try:
+            snapshot = await self._require_ready_snapshot(
+                session, request.source_snapshot_id, principal_id=principal_id
+            )
+            validated_bundle = await self._load_snapshot_bundle(snapshot)
+            bundle = validated_bundle.bundle
+            manifest = bundle.manifest
+            agent_name = _resolve_agent_name(request.name, manifest)
+            agent_name_normalized = normalize_agent_name(agent_name)
+            await self._lock_agent_name_lookup(
+                session,
+                organization_id=principal_id,
+                name_normalized=agent_name_normalized,
+            )
+            matching_agents = await list_agents_by_normalized_name_for_organization(
+                session,
+                organization_id=principal_id,
+                name_normalized=agent_name_normalized,
+            )
+            if len(matching_agents) > 1:
+                raise AgentNameAmbiguousError(
+                    name=agent_name,
+                    agents=[
+                        {
+                            "id": agent.id,
+                            "name": agent.name,
+                            "created_at": agent.created_at.isoformat(),
+                        }
+                        for agent in matching_agents
+                    ],
+                )
+        except Exception as exc:
+            await capture_event(
+                "publish.failed",
+                distinct_id=event_user_id,
+                organization_id=principal_id,
+                properties={
+                    "stage": "manifest_parse",
+                    "is_new_agent": True,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            raise
+
+        if matching_agents:
+            published = await self.publish_agent_version(
+                session,
+                PublishAgentVersionRequest(
+                    agent_id=matching_agents[0].id,
+                    source_snapshot_id=request.source_snapshot_id,
+                    runtime_metadata=request.runtime_metadata,
+                ),
+                principal_id=principal_id,
+                api_key_id=api_key_id,
+                user_id=user_id,
+            )
+            return CreateAgentResponse(
+                agent_id=published.agent_id,
+                version_id=published.version_id,
+                active_version_id=published.version_id,
+            )
+
         await capture_event(
             "publish.started",
             distinct_id=event_user_id,
@@ -168,14 +233,7 @@ class AgentPublishingService:
             },
         )
         try:
-            snapshot = await self._require_ready_snapshot(
-                session, request.source_snapshot_id, principal_id=principal_id
-            )
             await self._acquire_publish_lease(session, snapshot.id)
-            validated_bundle = await self._load_snapshot_bundle(snapshot)
-            bundle = validated_bundle.bundle
-            manifest = bundle.manifest
-            agent_name = _resolve_agent_name(request.name, manifest)
             await self._validate_manifest_credentials(
                 principal_id=principal_id, manifest=manifest
             )
@@ -189,6 +247,7 @@ class AgentPublishingService:
                 ),
             )
         except Exception as exc:
+            await self._release_publish_lease(session, snapshot.id)
             await capture_event(
                 "publish.failed",
                 distinct_id=event_user_id,
@@ -200,6 +259,7 @@ class AgentPublishingService:
                 },
             )
             raise
+
         agent_id = generate_prefixed_id("agt")
         version_id = generate_prefixed_id("ver")
         snapshot_id = snapshot.id
@@ -487,6 +547,22 @@ class AgentPublishingService:
         return PublishAgentVersionResponse(
             agent_id=agent_id,
             version_id=version.id,
+        )
+
+    async def _lock_agent_name_lookup(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        name_normalized: str,
+    ) -> None:
+        """Serialize deploy-by-name decisions for one org/name on Postgres."""
+        bind = session.get_bind()
+        if bind is None or bind.dialect.name != "postgresql":
+            return
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+            {"lock_key": f"agent-name:{organization_id}:{name_normalized}"},
         )
 
     async def list_agents(
@@ -1122,7 +1198,7 @@ def _normalize_bundle_file_request_path(path: str) -> str:
 
 
 def _resolve_agent_name(explicit_name: str | None, manifest: AgentManifest) -> str:
-    manifest_name = manifest.name
+    manifest_name = manifest.name.strip() if isinstance(manifest.name, str) else None
     override = explicit_name.strip() if isinstance(explicit_name, str) else None
     if override and manifest_name and override != manifest_name:
         raise ManifestValidationError(
