@@ -4,14 +4,33 @@ import type { Session } from "@supabase/supabase-js";
 import { apiFetch } from "@/lib/api";
 import { getSupabaseClient } from "@/lib/supabase";
 
+export type OrganizationRole = "owner" | "admin" | "member";
+
 export type Organization = {
   id: string;
   name: string;
   slug: string;
-  role: string;
+  role: OrganizationRole;
   created_at: string;
   outstanding_message_limit: number;
   is_personal: boolean;
+};
+
+export type OrganizationMember = {
+  user_id: string;
+  email: string;
+  display_name: string | null;
+  role: OrganizationRole;
+  created_at: string;
+};
+
+export type OrganizationInvitation = {
+  id: string;
+  email: string;
+  role: OrganizationRole;
+  created_at: string;
+  accepted_at: string | null;
+  revoked_at: string | null;
 };
 
 export type BootstrappedUser = {
@@ -48,6 +67,30 @@ export async function deleteOrganization(
   return apiFetch<Organization>(`/v1/organizations/${organizationId}`, {
     method: "DELETE",
   });
+}
+
+type OrganizationMembersResponse = {
+  members: OrganizationMember[];
+};
+
+export async function listOrganizationMembers(
+  organizationId: string
+): Promise<OrganizationMember[]> {
+  const resp = await apiFetch<OrganizationMembersResponse>(
+    `/v1/organizations/${organizationId}/members`
+  );
+  return resp.members;
+}
+
+export async function inviteOrganizationMember(
+  organizationId: string,
+  email: string,
+  role: OrganizationRole
+): Promise<OrganizationInvitation> {
+  return apiFetch<OrganizationInvitation>(
+    `/v1/organizations/${organizationId}/invitations`,
+    { method: "POST", body: { email, role } }
+  );
 }
 
 export async function deleteAgent(
