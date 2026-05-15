@@ -11,8 +11,13 @@ bun run build
 ```
 
 Auth flow: the dashboard fetches `/v1/auth/config` from the API, builds a
-Supabase client from the returned URL + publishable key, and runs the
-standard `@supabase/supabase-js` PKCE OAuth flow. Local sign-in redirects to
+Supabase client from the returned URL + publishable key, and supports Google
+OAuth plus Supabase email magic links. Local sign-in redirects to
 `window.location.origin + "/auth/callback"`, so add the localhost web origin
 shown by Vite/Compose to Supabase's allowed redirect URLs. The resulting
 access token is the Bearer for every API call.
+
+`dari auth login` opens this same `/login` page with loopback callback params.
+After web sign-in, the app asks the API for a short-lived one-time CLI auth code
+and redirects only that code back to the local CLI callback. Set
+`DARI_WEB_APP_URL` on the API so CLI login knows which web origin to open.

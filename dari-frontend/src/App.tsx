@@ -39,11 +39,9 @@ export default function App() {
   return (
     <Routes>
       <Route path="/auth/callback" element={<AuthCallback />} />
+      <Route path="/login" element={<Login />} />
       {auth.status === "signed_out" ? (
-        <>
-          <Route path="/login" element={<Login />} />
-          <Route path="*" element={<Navigate to="/login" replace />} />
-        </>
+        <Route path="*" element={<Navigate to="/login" replace />} />
       ) : (
         <Route element={<AppLayout session={auth.session} />}>
           <Route index element={<Navigate to="/agents" replace />} />

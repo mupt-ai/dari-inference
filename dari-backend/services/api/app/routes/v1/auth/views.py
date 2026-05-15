@@ -40,7 +40,8 @@ async def get_auth_config(
     return AuthConfigResponseBody(
         supabase_url=settings.supabase_url,
         supabase_publishable_key=settings.supabase_publishable_key,
-        providers=["google"],
+        providers=["google", "email"],
+        web_app_url=settings.web_app_url,
     )
 
 

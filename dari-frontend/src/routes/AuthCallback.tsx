@@ -1,17 +1,59 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import {
+  buildCliCallbackErrorUrl,
+  buildCliCallbackUrl,
+  clearPendingCliLogin,
+  getPendingCliLogin,
+} from "@/lib/cliAuth";
 import { getSupabaseClient } from "@/lib/supabase";
 
 export default function AuthCallback() {
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState("signing in…");
 
   useEffect(() => {
     let cancelled = false;
 
     (async () => {
       try {
+        const params = new URLSearchParams(window.location.search);
+        const isCliCallback = params.get("cli_login") === "1";
+        const pendingCliLogin = isCliCallback ? getPendingCliLogin() : null;
+        if (!isCliCallback) {
+          clearPendingCliLogin();
+        }
+        if (isCliCallback) {
+          setMessage("completing CLI login…");
+          if (!pendingCliLogin) {
+            setError("CLI login state expired. Run `dari auth login` again.");
+            return;
+          }
+          const authError =
+            params.get("error_description") ?? params.get("error");
+          const authCode = params.get("code");
+          clearPendingCliLogin();
+          if (authError) {
+            window.location.assign(
+              buildCliCallbackErrorUrl(pendingCliLogin, authError)
+            );
+            return;
+          }
+          if (!authCode) {
+            window.location.assign(
+              buildCliCallbackErrorUrl(
+                pendingCliLogin,
+                "Supabase did not return an auth code for the CLI login."
+              )
+            );
+            return;
+          }
+          window.location.assign(buildCliCallbackUrl(pendingCliLogin, authCode));
+          return;
+        }
+
         const client = await getSupabaseClient();
         // supabase-js with detectSessionInUrl:true consumes ?code / #access_token
         // automatically on getSession(). Wait for it and redirect.
@@ -21,11 +63,12 @@ export default function AuthCallback() {
           setError(sbError.message);
           return;
         }
-        if (data.session) {
-          navigate("/", { replace: true });
-        } else {
+        if (!data.session) {
           navigate("/login", { replace: true });
+          return;
         }
+
+        navigate("/", { replace: true });
       } catch (e) {
         if (cancelled) return;
         setError(e instanceof Error ? e.message : String(e));
@@ -50,7 +93,7 @@ export default function AuthCallback() {
 
   return (
     <div className="flex h-screen items-center justify-center text-muted-foreground">
-      signing in…
+      {message}
     </div>
   );
 }

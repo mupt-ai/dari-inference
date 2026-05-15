@@ -192,8 +192,13 @@ async function copyText(value: string): Promise<boolean> {
 }
 
 function getDisplayApiUrl(): string {
-  if (API_URL.startsWith("http://") || API_URL.startsWith("https://")) {
-    return API_URL;
+  try {
+    const url = new URL(API_URL);
+    if (url.protocol === "http:" || url.protocol === "https:") {
+      return API_URL;
+    }
+  } catch {
+    // Fall back to the production API for unset or malformed env values.
   }
   return DEFAULT_API_URL;
 }

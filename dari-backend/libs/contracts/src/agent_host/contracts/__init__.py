@@ -10,7 +10,10 @@ from .admin_api import (
     AdminUpdateOrganizationLimitsPayload,
     AdminUserSummaryResponseBody,
 )
-from .auth_api import AuthConfigResponseBody, AuthUserInfoResponseBody
+from .auth_api import (
+    AuthConfigResponseBody,
+    AuthUserInfoResponseBody,
+)
 from .agents_api import (
     AgentResponseBody,
     AgentVersionDetailResponseBody,

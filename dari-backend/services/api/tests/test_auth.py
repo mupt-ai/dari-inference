@@ -1,5 +1,4 @@
 import asyncio
-
 from fastapi import APIRouter, Depends
 from fastapi.testclient import TestClient
 import pytest
@@ -55,6 +54,15 @@ def test_route_dependency_accepts_bearer_auth_scheme() -> None:
 
     assert response.status_code == 200
     assert response.json() == {"token": "abc"}
+
+
+def test_auth_config_includes_web_cli_magic_link_config() -> None:
+    with build_test_client(web_app_url="https://app.dari.test") as client:
+        response = client.get("/v1/auth/config")
+
+    assert response.status_code == 200
+    assert response.json()["providers"] == ["google", "email"]
+    assert response.json()["web_app_url"] == "https://app.dari.test"
 
 
 def test_auth_userinfo_returns_identity_without_platform_bootstrap() -> None:
