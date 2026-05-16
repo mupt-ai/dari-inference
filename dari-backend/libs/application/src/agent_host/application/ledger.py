@@ -89,7 +89,8 @@ async def append_session_ledger_event(
 def build_session_event_record(record: SessionEvent) -> SessionEventRecord:
     """Translate a DB ledger row into the application contract."""
     created_at = normalize_utc(record.created_at)
-    assert created_at is not None
+    if created_at is None:
+        raise RuntimeError(f"Session event {record.id!r} is missing created_at.")
     return SessionEventRecord(
         event_id=record.id,
         session_id=record.session_id,

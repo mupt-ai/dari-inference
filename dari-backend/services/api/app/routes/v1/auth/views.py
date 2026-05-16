@@ -35,8 +35,11 @@ async def get_auth_config(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Supabase auth is not configured.",
         )
-    assert settings.supabase_url is not None
-    assert settings.supabase_publishable_key is not None
+    if settings.supabase_url is None or settings.supabase_publishable_key is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Supabase auth is not fully configured.",
+        )
     return AuthConfigResponseBody(
         supabase_url=settings.supabase_url,
         supabase_publishable_key=settings.supabase_publishable_key,

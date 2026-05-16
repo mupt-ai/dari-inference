@@ -130,7 +130,8 @@ class SessionWorkflow:
                 )
 
     async def _drain_queued_messages(self) -> None:
-        assert self._session_id is not None
+        if self._session_id is None:
+            raise RuntimeError("Session workflow has not been initialized.")
 
         while not self._shutdown_requested:
             message = await self._activities.claim_next_queued_message(self._session_id)

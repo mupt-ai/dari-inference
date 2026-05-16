@@ -330,9 +330,11 @@ def _run_git(
 
     output = completed.stdout
     if text:
-        assert isinstance(output, str)
+        if not isinstance(output, str):
+            raise TypeError("Expected git command stdout to be text.")
         return output.strip()
-    assert isinstance(output, bytes)
+    if not isinstance(output, bytes):
+        raise TypeError("Expected git command stdout to be bytes.")
     return output
 
 

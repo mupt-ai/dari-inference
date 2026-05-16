@@ -121,8 +121,10 @@ async def create_temporal_client(
         raise RuntimeError(
             "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE are not configured."
         )
-    assert settings.temporal_address is not None
-    assert settings.temporal_namespace is not None
+    if settings.temporal_address is None:
+        raise RuntimeError("TEMPORAL_ADDRESS is not configured.")
+    if settings.temporal_namespace is None:
+        raise RuntimeError("TEMPORAL_NAMESPACE is not configured.")
 
     return await connect_temporal_client(
         address=settings.temporal_address,

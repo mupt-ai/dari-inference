@@ -123,7 +123,8 @@ class SessionWorkflowActivities:
                 source_snapshot_service=self._source_snapshot_service,
                 publishing_service=self._agent_publishing_service,
             )
-        assert published.active_version_id is not None
+        if published.active_version_id is None:
+            raise RuntimeError("Published starter agent is missing active_version_id.")
         return published.active_version_id
 
     @activity.defn(name=MARK_STARTER_AGENT_PUBLISH_FAILED_ACTIVITY_NAME)
@@ -375,7 +376,8 @@ class SessionWorkflowActivities:
         message_id: str,
         request: PiToolExecutionRequest,
     ) -> None:
-        assert self._temporal_client is not None
+        if self._temporal_client is None:
+            raise RuntimeError("Temporal client is required for async tool completion.")
         handle = self._temporal_client.get_async_activity_handle(task_token=task_token)
         try:
             result = await self._execute_tool_call(

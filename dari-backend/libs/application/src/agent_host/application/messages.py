@@ -167,7 +167,8 @@ class MessageService:
                     else None
                 ),
             )
-            assert user_event is not None
+            if user_event is None:
+                raise RuntimeError("user.message event was not persisted.")
             persisted_events.append(build_session_event_record(user_event))
             telemetry_events.append((message.id, len(message.parts)))
 
@@ -325,7 +326,8 @@ class MessageService:
             actor_type="webhook",
             dedup_key=f"tool.result_submitted:{event.message_id}:{event.tool_call_id}",
         )
-        assert persisted is not None
+        if persisted is None:
+            raise RuntimeError("tool.result_submitted event was not persisted.")
         await session.commit()
         return [build_session_event_record(persisted)], True
 
@@ -953,7 +955,10 @@ class MessageService:
         except ValueError:
             return True
         normalized = normalize_utc(parsed)
-        assert normalized is not None
+        if normalized is None:
+            raise RuntimeError(
+                "tool call expiration timestamp could not be normalized."
+            )
         return datetime.now(tz=UTC) >= normalized
 
     async def _session_has_pending_work(
@@ -978,7 +983,8 @@ class MessageService:
     def _build_response(message: Message) -> MessageResponse:
         created_at = normalize_utc(message.created_at)
         completed_at = normalize_utc(message.completed_at)
-        assert created_at is not None
+        if created_at is None:
+            raise RuntimeError(f"Message {message.id!r} is missing created_at.")
         return MessageResponse(
             id=message.id,
             session_id=message.session_id,
@@ -995,8 +1001,10 @@ class MessageService:
     @staticmethod
     def _build_message_event_record(record: SessionEvent) -> MessageEventRecord:
         created_at = normalize_utc(record.created_at)
-        assert created_at is not None
-        assert record.message_id is not None
+        if created_at is None:
+            raise RuntimeError(f"Session event {record.id!r} is missing created_at.")
+        if record.message_id is None:
+            raise RuntimeError(f"Session event {record.id!r} is missing message_id.")
         return MessageEventRecord(
             event_id=record.id,
             message_id=record.message_id,

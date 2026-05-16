@@ -544,7 +544,8 @@ class SessionService:
     @staticmethod
     def _build_response(record: Session) -> SessionResponseBody:
         created_at = normalize_utc(record.created_at)
-        assert created_at is not None
+        if created_at is None:
+            raise RuntimeError(f"Session {record.id!r} is missing created_at.")
 
         last_message_status = None
         if record.last_message_status is not None:
@@ -567,7 +568,8 @@ class SessionService:
     @staticmethod
     def _build_agent_response(record: Agent) -> AgentResponseBody:
         created_at = normalize_utc(record.created_at)
-        assert created_at is not None
+        if created_at is None:
+            raise RuntimeError(f"Agent {record.id!r} is missing created_at.")
         deleted_at = normalize_utc(record.deleted_at)
 
         return AgentResponseBody(
@@ -621,7 +623,8 @@ def _build_session_timeline(events: list[SessionEvent]) -> SessionTimelineBody:
 
     for event in events:
         created_at = normalize_utc(event.created_at)
-        assert created_at is not None
+        if created_at is None:
+            raise RuntimeError(f"Session event {event.id!r} is missing created_at.")
 
         if event.event_type == "user.message":
             content = event.data.get("content")
@@ -741,7 +744,10 @@ def _build_session_timeline(events: list[SessionEvent]) -> SessionTimelineBody:
                 anchor.created_at if anchor is not None else status_event.created_at
             )
             created_at = normalize_utc(created_at)
-            assert created_at is not None
+            if created_at is None:
+                raise RuntimeError(
+                    f"Session event {status_event.id!r} is missing created_at."
+                )
             placeholder = TimelineAssistantMessageItemBody(
                 id=f"{message_id}:assistant-status",
                 message_id=message_id,
@@ -864,7 +870,8 @@ def _order_timeline_response_group(
 
 def _require_utc(value: datetime | None) -> datetime:
     normalized = normalize_utc(value)
-    assert normalized is not None
+    if normalized is None:
+        raise RuntimeError("Expected a non-null UTC datetime.")
     return normalized
 
 

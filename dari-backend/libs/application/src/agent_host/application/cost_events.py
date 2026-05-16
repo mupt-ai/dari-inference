@@ -160,8 +160,8 @@ class CostEventService:
             include_billing_state=False,
         )
         if summary.credit_exhausted:
-            assert summary.credit_granted_usd is not None
-            assert summary.credit_used_usd is not None
+            if summary.credit_granted_usd is None or summary.credit_used_usd is None:
+                raise RuntimeError("Credit summary is missing credit totals.")
             if summary.credit_granted_usd == 0:
                 message = (
                     "Organization credits are exhausted. "

@@ -904,7 +904,8 @@ class OrganizationService:
         )
         row = (await session.execute(stmt)).one()
         user = await session.get(User, row.id, populate_existing=True)
-        assert user is not None
+        if user is None:
+            raise RuntimeError(f"Upserted user {row.id!r} could not be loaded.")
         return user, bool(row.is_new_user)
 
     async def _get_user_by_email(

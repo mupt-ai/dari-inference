@@ -267,9 +267,11 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
         raise ManifestValidationError(
             "Managed bundle validation failed:\n- " + "\n- ".join(issues)
         )
+    if instructions is None:
+        raise ManifestValidationError("Managed bundle is missing instructions.")
+    if system_prompt is None:
+        raise ManifestValidationError("Managed bundle is missing system prompt.")
 
-    assert instructions is not None
-    assert system_prompt is not None
     return LoadedBundle(
         manifest=AgentManifest(
             name=name,

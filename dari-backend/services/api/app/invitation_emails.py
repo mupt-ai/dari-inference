@@ -91,8 +91,10 @@ def build_organization_invitation_email_sender(
 ) -> OrganizationInvitationEmailSender:
     """Build the configured invitation email sender for this API process."""
     if settings.resend_invitation_email_configured:
-        assert settings.resend_api_key is not None
-        assert settings.web_app_url is not None
+        if settings.resend_api_key is None:
+            raise RuntimeError("RESEND_API_KEY is required for invitation emails.")
+        if settings.web_app_url is None:
+            raise RuntimeError("DARI_WEB_APP_URL is required for invitation emails.")
         return ResendOrganizationInvitationEmailSender(
             api_key=settings.resend_api_key,
             from_email=settings.invitation_email_from,
