@@ -1,4 +1,4 @@
-"""PI tool action handling for the session workflow."""
+"""Pi tool action handling for the session workflow."""
 
 from __future__ import annotations
 
@@ -185,7 +185,7 @@ class ExternalToolHandler:
                 "isError": True,
             }
         if self._shutdown_requested():
-            raise CancelledError("PI steppable loop cancelled after shutdown")
+            raise CancelledError("Pi steppable loop cancelled after shutdown")
         submitted = self._get_external_tool_result()
         if submitted is None:
             return None
@@ -213,7 +213,7 @@ class ExternalToolHandler:
 
 
 class ManagedToolHandler:
-    """Executes built-in and manifest-managed custom PI tools."""
+    """Executes built-in and manifest-managed custom Pi tools."""
 
     def __init__(self, activities: SessionWorkflowActivityClient) -> None:
         self._activities = activities

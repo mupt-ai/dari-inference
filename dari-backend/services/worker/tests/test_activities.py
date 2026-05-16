@@ -1433,7 +1433,7 @@ async def test_load_session_attribution_missing_session_returns_none(
 async def test_prepare_session_execution_omits_host_only_attribution(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    """The PI loop bootstrap payload should not carry host attribution fields."""
+    """The Pi loop bootstrap payload should not carry host attribution fields."""
     seeded = await _seed_session_context(
         session_factory,
         session_created_by_user_id="user_123",

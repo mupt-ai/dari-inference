@@ -1,6 +1,6 @@
-"""Durable PI workflow snapshot storage helpers.
+"""Durable Pi workflow snapshot storage helpers.
 
-The TypeScript PI worker currently owns snapshot persistence. Sandbox-native PI
+The TypeScript Pi worker currently owns snapshot persistence. Sandbox-native Pi
 stepping needs the Python session worker to read and write the same snapshot
 bundle shape before handing it to a sandbox-side runner.
 """
@@ -27,7 +27,7 @@ SNAPSHOT_CONTENT_TYPE = "application/json"
 
 @dataclass(frozen=True, slots=True)
 class PiSteppableSnapshotBundle:
-    """Opaque upstream PI steppable snapshot persisted between boundaries."""
+    """Opaque upstream Pi steppable snapshot persisted between boundaries."""
 
     snapshot: dict[str, Any]
     schema_version: int = SNAPSHOT_SCHEMA_VERSION
@@ -41,19 +41,19 @@ class PiSteppableSnapshotBundle:
     @classmethod
     def from_json_dict(cls, payload: object) -> "PiSteppableSnapshotBundle":
         if not isinstance(payload, dict):
-            raise ValueError("PI steppable snapshot bundle must be a JSON object.")
+            raise ValueError("Pi steppable snapshot bundle must be a JSON object.")
         snapshot = require_dict(
-            payload, "snapshot", label="PI workflow snapshot", error=value_error
+            payload, "snapshot", label="Pi workflow snapshot", error=value_error
         )
         schema_version = payload.get("schemaVersion", SNAPSHOT_SCHEMA_VERSION)
         if not isinstance(schema_version, int):
-            raise ValueError("PI steppable snapshot schemaVersion must be an integer.")
+            raise ValueError("Pi steppable snapshot schemaVersion must be an integer.")
         return cls(snapshot=snapshot, schema_version=schema_version)
 
 
 @dataclass(frozen=True, slots=True)
 class PiWorkflowSnapshotBundle:
-    """Serializable PI loop state persisted between Temporal steps."""
+    """Serializable Pi loop state persisted between Temporal steps."""
 
     environment: dict[str, Any]
     session_log: dict[str, Any]
@@ -76,25 +76,25 @@ class PiWorkflowSnapshotBundle:
     @classmethod
     def from_json_dict(cls, payload: object) -> "PiWorkflowSnapshotBundle":
         if not isinstance(payload, dict):
-            raise ValueError("PI workflow snapshot bundle must be a JSON object.")
+            raise ValueError("Pi workflow snapshot bundle must be a JSON object.")
         environment = require_dict(
-            payload, "environment", label="PI workflow snapshot", error=value_error
+            payload, "environment", label="Pi workflow snapshot", error=value_error
         )
         session_log = require_dict(
-            payload, "sessionLog", label="PI workflow snapshot", error=value_error
+            payload, "sessionLog", label="Pi workflow snapshot", error=value_error
         )
         workflow_state = require_dict(
-            payload, "workflowState", label="PI workflow snapshot", error=value_error
+            payload, "workflowState", label="Pi workflow snapshot", error=value_error
         )
         schema_version = payload.get("schemaVersion", SNAPSHOT_SCHEMA_VERSION)
         if not isinstance(schema_version, int):
-            raise ValueError("PI workflow snapshot schemaVersion must be an integer.")
+            raise ValueError("Pi workflow snapshot schemaVersion must be an integer.")
         raw_terminal_messages = payload.get("lastTerminalMessages")
         if raw_terminal_messages is not None and not isinstance(
             raw_terminal_messages, list
         ):
             raise ValueError(
-                "PI workflow snapshot lastTerminalMessages must be an array."
+                "Pi workflow snapshot lastTerminalMessages must be an array."
             )
         return cls(
             environment=environment,
@@ -108,11 +108,11 @@ class PiWorkflowSnapshotBundle:
 
 
 class ObjectStorePiWorkflowSnapshotStore:
-    """Persist PI workflow snapshots in the platform object store."""
+    """Persist Pi workflow snapshots in the platform object store."""
 
     def __init__(self, *, object_store: ObjectStore, bucket: str) -> None:
         if not bucket.strip():
-            raise ValueError("PI workflow snapshot bucket must be non-empty.")
+            raise ValueError("Pi workflow snapshot bucket must be non-empty.")
         self._object_store = object_store
         self._bucket = bucket
 
@@ -128,7 +128,7 @@ class ObjectStorePiWorkflowSnapshotStore:
         payload = b"".join(chunks).decode("utf-8")
         decoded = json.loads(payload)
         if not isinstance(decoded, dict):
-            raise ValueError("PI snapshot payload must be a JSON object.")
+            raise ValueError("Pi snapshot payload must be a JSON object.")
         return decoded
 
     async def write_json(
@@ -204,5 +204,5 @@ def _validate_snapshot_object_key(object_key: str) -> str:
         raise ValueError("snapshot object_key must be non-empty.")
     parts = normalized.split("/")
     if normalized.startswith("/") or any(part in {"", ".", ".."} for part in parts):
-        raise ValueError(f"Invalid PI workflow snapshot path {object_key!r}.")
+        raise ValueError(f"Invalid Pi workflow snapshot path {object_key!r}.")
     return normalized

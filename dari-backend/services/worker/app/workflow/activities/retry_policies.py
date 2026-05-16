@@ -20,7 +20,7 @@ SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY = RetryPolicy(
     maximum_interval=timedelta(seconds=30),
     maximum_attempts=3,
 )
-# Provider requests, compaction calls, tool execution, and PI step advancement can
+# Provider requests, compaction calls, tool execution, and Pi step advancement can
 # create duplicate external side effects, costs, snapshots, or next actions if
 # Temporal retries them automatically. Keep them single-attempt until they are
 # backed by durable idempotency keys. LLM provider requests are the exception: the
@@ -77,7 +77,7 @@ def managed_custom_tool_schedule_to_close_timeout(
 
 
 def llm_provider_retry_policy_from_json(value: object) -> RetryPolicy:
-    """Build the Temporal retry policy for PI LLM provider-call activities."""
+    """Build the Temporal retry policy for Pi LLM provider-call activities."""
     return _retry_policy_from_json(value)
 
 

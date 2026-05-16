@@ -58,9 +58,9 @@ async def store_tool_result_by_ref_for_temporal(
 ) -> object:
     """Store large results in object storage and return a small Temporal payload.
 
-    The workflow carries the small by-ref payload. The next PI advance activity
-    resolves it back to the full result before handing it to PI, so the agent's
-    persisted PI state still contains the complete tool output.
+    The workflow carries the small by-ref payload. The next Pi advance activity
+    resolves it back to the full result before handing it to Pi, so the agent's
+    persisted Pi state still contains the complete tool output.
     """
     if snapshot_store is None:
         serialized = minified_json_dumps(result)
@@ -102,7 +102,7 @@ async def resolve_tool_result_refs(
     snapshot_store: ObjectStorePiWorkflowSnapshotStore,
     payload: object,
 ) -> object:
-    """Resolve by-ref tool results inside a PI advance input payload."""
+    """Resolve by-ref tool results inside a Pi advance input payload."""
     if isinstance(payload, list):
         return [
             await resolve_tool_result_refs(snapshot_store=snapshot_store, payload=item)

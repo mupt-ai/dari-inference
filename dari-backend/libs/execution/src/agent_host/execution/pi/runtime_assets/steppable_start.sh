@@ -38,5 +38,5 @@ req.on("error", () => process.exit(1));
   attempt=$((attempt + 1))
   sleep 0.1
 done
-echo "PI steppable HTTP RPC did not become healthy on port $port" >&2
+echo "Pi steppable HTTP RPC did not become healthy on port $port" >&2
 exit 1

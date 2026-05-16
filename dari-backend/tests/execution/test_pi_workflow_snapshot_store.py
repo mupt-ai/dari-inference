@@ -196,7 +196,7 @@ async def test_read_snapshot_rejects_invalid_object_key() -> None:
         bucket="pi-snapshots",
     )
 
-    with pytest.raises(ValueError, match="Invalid PI workflow snapshot path"):
+    with pytest.raises(ValueError, match="Invalid Pi workflow snapshot path"):
         await store.read_snapshot(
             PiWorkflowSnapshotRef(object_key="../bad.json", bucket="pi-snapshots")
         )

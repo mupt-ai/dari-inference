@@ -311,7 +311,7 @@ class SessionExecutionService:
         message_id: str,
         events: tuple[SessionTurnEvent, ...],
     ) -> None:
-        """Persist PI events without changing the stored workflow snapshot."""
+        """Persist Pi events without changing the stored workflow snapshot."""
         if not events:
             return
         async with self._session_factory() as session:
@@ -338,7 +338,7 @@ class SessionExecutionService:
         snapshot_ref: PiWorkflowSnapshotRef,
         events: tuple[SessionTurnEvent, ...] = (),
     ) -> None:
-        """Persist the current PI snapshot ref plus any emitted events."""
+        """Persist the current Pi snapshot ref plus any emitted events."""
         async with self._session_factory() as session:
             session_record = await session.get(
                 Session,
@@ -437,7 +437,7 @@ class SessionExecutionService:
         session_id: str,
         snapshot_ref: PiWorkflowSnapshotRef | None,
     ) -> None:
-        """Restore PI to the pre-turn snapshot after a failed turn.
+        """Restore Pi to the pre-turn snapshot after a failed turn.
 
         Failed turns can leave the latest snapshot at an intermediate boundary
         (for example, waiting for an LLM result). Rolling back preserves the
@@ -558,7 +558,7 @@ class SessionExecutionService:
             )
         if mime_type is None:
             raise RuntimeError(
-                "Managed PI runtime image attachments require one of "
+                "Managed Pi runtime image attachments require one of "
                 + ", ".join(sorted(_SUPPORTED_IMAGE_CONTENT_TYPES))
                 + f"; got {file_record.content_type!r} for file {file_record.id!r}."
             )

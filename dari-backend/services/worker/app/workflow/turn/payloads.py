@@ -6,7 +6,7 @@ from agent_host.contracts import SessionTurnEvent, SessionTurnResult
 
 
 def build_user_message(message_parts: list[dict]) -> dict[str, object]:
-    """Build the PI user-message payload for prepared message parts."""
+    """Build the Pi user-message payload for prepared message parts."""
     content: list[dict[str, object]] = []
     for part in message_parts:
         kind = part.get("type")
@@ -38,7 +38,7 @@ def build_user_message(message_parts: list[dict]) -> dict[str, object]:
 
 
 def completed_turn_result(events: list[SessionTurnEvent]) -> SessionTurnResult:
-    """Build a completed turn result from the final PI transcript events."""
+    """Build a completed turn result from the final Pi transcript events."""
     messages = _extract_agent_end_messages(events)
     parts = _extract_turn_output_parts(messages)
     return SessionTurnResult(

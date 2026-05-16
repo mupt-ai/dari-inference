@@ -285,7 +285,7 @@ async def test_pi_tool_sandbox_executor_reads_and_writes_workspace_files() -> No
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_accepts_pi_path_args_for_read_and_write() -> (
+async def test_pi_tool_sandbox_executor_accepts_absolute_path_args_for_read_and_write() -> (
     None
 ):
     provider = LocalRuntimeSandboxProvider()
@@ -303,14 +303,15 @@ async def test_pi_tool_sandbox_executor_accepts_pi_path_args_for_read_and_write(
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
 
+    absolute_path = f"{sandbox.workspace_root}/notes.txt"
     try:
         write_result = await executor.execute_tool_call(
             prepared=prepared,
             request=PiToolExecutionRequest(
                 tool_call_id="tool_write_path",
                 tool_name="write",
-                raw_arguments={"path": "/workspace/notes.txt", "content": "hello"},
-                args={"path": "/workspace/notes.txt", "content": "hello"},
+                raw_arguments={"path": absolute_path, "content": "hello"},
+                args={"path": absolute_path, "content": "hello"},
             ),
         )
         read_result = await executor.execute_tool_call(
@@ -318,8 +319,8 @@ async def test_pi_tool_sandbox_executor_accepts_pi_path_args_for_read_and_write(
             request=PiToolExecutionRequest(
                 tool_call_id="tool_read_path",
                 tool_name="read",
-                raw_arguments={"path": "/workspace/notes.txt"},
-                args={"path": "/workspace/notes.txt"},
+                raw_arguments={"path": absolute_path},
+                args={"path": absolute_path},
             ),
         )
     finally:
@@ -328,11 +329,11 @@ async def test_pi_tool_sandbox_executor_accepts_pi_path_args_for_read_and_write(
     assert write_result.is_error is False
     assert read_result.is_error is False
     assert write_result.result["details"] == {
-        "filePath": "/workspace/notes.txt",
+        "filePath": absolute_path,
         "bytesWritten": 5,
     }
     assert read_result.result["details"] == {
-        "filePath": "/workspace/notes.txt",
+        "filePath": absolute_path,
         "sizeBytes": 5,
     }
 
@@ -737,7 +738,7 @@ async def test_pi_tool_sandbox_executor_uses_bash_for_shell_wrapped_tools() -> N
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_rejects_workspace_escape_paths() -> None:
+async def test_pi_tool_sandbox_executor_allows_absolute_paths_outside_workspace() -> None:
     provider = LocalRuntimeSandboxProvider()
     sandbox = await provider.create_sandbox(
         session_id="sess_123",
@@ -752,31 +753,58 @@ async def test_pi_tool_sandbox_executor_rejects_workspace_escape_paths() -> None
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
+    absolute_path = f"/tmp/{sandbox.sandbox_id}-README.md"
 
     try:
-        result = await executor.execute_tool_call(
+        write_result = await executor.execute_tool_call(
             prepared=prepared,
             request=PiToolExecutionRequest(
-                tool_call_id="tool_escape",
+                tool_call_id="tool_absolute_write",
+                tool_name="write",
+                raw_arguments={"filePath": absolute_path, "content": "alpha"},
+                args={"filePath": absolute_path, "content": "alpha"},
+            ),
+        )
+        edit_result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_absolute_edit",
+                tool_name="edit",
+                raw_arguments={
+                    "filePath": absolute_path,
+                    "oldText": "alpha",
+                    "newText": "beta",
+                },
+                args={
+                    "filePath": absolute_path,
+                    "oldText": "alpha",
+                    "newText": "beta",
+                },
+            ),
+        )
+        read_result = await executor.execute_tool_call(
+            prepared=prepared,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_absolute_read",
                 tool_name="read",
-                raw_arguments={"filePath": "../secret.txt"},
-                args={"filePath": "../secret.txt"},
+                raw_arguments={"filePath": absolute_path},
+                args={"filePath": absolute_path},
             ),
         )
     finally:
+        await sandbox.run_command(
+            command=("rm", "-f", absolute_path),
+            envs={},
+            timeout_seconds=10,
+        )
         await sandbox.close()
 
-    assert result.is_error is True
-    assert result.result == {
-        "content": [
-            {
-                "type": "text",
-                "text": "Managed PI tool paths must stay within the workspace.",
-            }
-        ],
-        "details": {
-            "error": "Managed PI tool paths must stay within the workspace.",
-        },
+    assert write_result.is_error is False
+    assert edit_result.is_error is False
+    assert read_result.is_error is False
+    assert read_result.result == {
+        "content": [{"type": "text", "text": "beta"}],
+        "details": {"filePath": absolute_path, "sizeBytes": 4},
     }
 
 
@@ -798,7 +826,7 @@ async def test_pi_tool_sandbox_executor_allows_source_bundle_write_and_edit() ->
     )
 
     relative_path = ".dari/agent-resources/source-bundle/skills/review/SKILL.md"
-    absolute_path = f"/workspace/{relative_path}"
+    absolute_path = f"{sandbox.workspace_root}/{relative_path}"
     try:
         write_result = await executor.execute_tool_call(
             prepared=prepared,

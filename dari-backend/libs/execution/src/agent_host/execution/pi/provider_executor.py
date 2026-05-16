@@ -1,4 +1,4 @@
-"""Host-side PI provider execution through the Node pi-ai SDK."""
+"""Host-side Pi provider execution through the Node pi-ai SDK."""
 
 from __future__ import annotations
 

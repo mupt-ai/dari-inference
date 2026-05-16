@@ -33,7 +33,7 @@ child.on('exit', (code, signal) => {
   childExit = { code, signal };
   for (const [id, entry] of pending) {
     clearTimeout(entry.timeout);
-    entry.reject(new Error(`PI steppable child exited before response ${id}: code=${code} signal=${signal}; ${stderrBuffer}`));
+    entry.reject(new Error(`Pi steppable child exited before response ${id}: code=${code} signal=${signal}; ${stderrBuffer}`));
   }
   pending.clear();
 });
@@ -44,7 +44,7 @@ function handleLine(line) {
   try {
     msg = JSON.parse(line);
   } catch (error) {
-    process.stderr.write(`Ignoring non-JSON PI steppable output: ${line}\n`);
+    process.stderr.write(`Ignoring non-JSON Pi steppable output: ${line}\n`);
     return;
   }
   const id = msg && msg.id;
@@ -57,15 +57,15 @@ function handleLine(line) {
 
 function sendToChild(payload) {
   if (childExit) {
-    return Promise.reject(new Error(`PI steppable child is not running: code=${childExit.code} signal=${childExit.signal}; ${stderrBuffer}`));
+    return Promise.reject(new Error(`Pi steppable child is not running: code=${childExit.code} signal=${childExit.signal}; ${stderrBuffer}`));
   }
   if (!payload || typeof payload !== 'object' || typeof payload.id !== 'string') {
-    return Promise.reject(new Error('PI steppable HTTP request must include string id'));
+    return Promise.reject(new Error('Pi steppable HTTP request must include string id'));
   }
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       pending.delete(payload.id);
-      reject(new Error(`Timed out waiting for PI steppable response ${payload.id}`));
+      reject(new Error(`Timed out waiting for Pi steppable response ${payload.id}`));
     }, 30 * 60 * 1000);
     pending.set(payload.id, { resolve, reject, timeout });
     child.stdin.write(`${JSON.stringify(payload)}\n`, (error) => {
@@ -85,7 +85,7 @@ function readJson(req) {
     req.on('data', (chunk) => {
       body += chunk;
       if (body.length > 20 * 1024 * 1024) {
-        reject(new Error('PI steppable HTTP request too large'));
+        reject(new Error('Pi steppable HTTP request too large'));
         req.destroy();
       }
     });
@@ -137,7 +137,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(port, '0.0.0.0', () => {
-  process.stderr.write(`PI steppable HTTP RPC listening on ${port}\n`);
+  process.stderr.write(`Pi steppable HTTP RPC listening on ${port}\n`);
 });
 
 process.on('SIGTERM', () => {

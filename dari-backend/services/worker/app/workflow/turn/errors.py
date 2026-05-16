@@ -55,7 +55,7 @@ def activity_timed_out(exc: ActivityError) -> bool:
 
 
 def build_tool_error_result(message: str) -> dict[str, object]:
-    """Build a PI-compatible tool error result payload."""
+    """Build a Pi-compatible tool error result payload."""
     truncated = message[:2000]
     return {
         "content": [{"type": "text", "text": truncated}],

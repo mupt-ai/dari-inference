@@ -1,4 +1,4 @@
-"""External sandbox-backed execution for managed PI tool calls."""
+"""External sandbox-backed execution for managed Pi tool calls."""
 
 from __future__ import annotations
 
@@ -58,15 +58,14 @@ _TYPESCRIPT_STDERR_NOISE_PATTERNS = (
     re.compile(r"^source: (?:not found|command not found)$"),
 )
 # Keep tool results comfortably below Temporal's default 2 MiB payload limit.
-# Results are also fed back into PI and persisted in snapshots, and PI may echo
+# Results are also fed back into Pi and persisted in snapshots, and Pi may echo
 # tool results into later provider requests. Keep previews small and save full
 # command output in the sandbox instead of uploading it through Temporal.
 _MAX_TOOL_TEXT_BYTES = 50 * 1024
-_WORKSPACE_ABSOLUTE_ALIAS = PurePosixPath("/workspace")
 
 
 class PiToolSandboxExecutor:
-    """Execute built-in PI tools against the session-owned sandbox workspace."""
+    """Execute built-in Pi tools against the session-owned sandbox workspace."""
 
     def __init__(
         self,
@@ -216,7 +215,7 @@ class PiToolSandboxExecutor:
                 payload=args,
             )
         if not isinstance(args, dict):
-            raise RuntimeError("Managed PI tool arguments must be an object.")
+            raise RuntimeError("Managed Pi tool arguments must be an object.")
 
         match request.tool_name:
             case "read":
@@ -257,7 +256,7 @@ class PiToolSandboxExecutor:
                 )
                 if custom_tool is None:
                     raise RuntimeError(
-                        f"Unsupported managed PI tool {request.tool_name!r}."
+                        f"Unsupported managed Pi tool {request.tool_name!r}."
                     )
                 return await self._run_custom_tool(
                     sandbox=sandbox,
@@ -268,7 +267,7 @@ class PiToolSandboxExecutor:
 
     async def _run_read_tool(self, *, sandbox, args: dict[str, object]) -> dict:
         file_path = _require_path_arg(args)
-        resolved_path = _resolve_workspace_path(sandbox.workspace_root, file_path)
+        resolved_path = _file_tool_path(sandbox.workspace_root, file_path)
         data = await sandbox.read_file(resolved_path)
         text = data.decode("utf-8")
         details: dict[str, object] = {
@@ -284,8 +283,8 @@ class PiToolSandboxExecutor:
 
     async def _run_write_tool(self, *, sandbox, args: dict[str, object]) -> dict:
         file_path = _require_path_arg(args)
-        content = require_string(args, "content", label="managed PI tool argument")
-        resolved_path = _resolve_workspace_path(sandbox.workspace_root, file_path)
+        content = require_string(args, "content", label="managed Pi tool argument")
+        resolved_path = _file_tool_path(sandbox.workspace_root, file_path)
         await sandbox.write_file(resolved_path, content)
         return {
             "content": [{"type": "text", "text": f"Wrote {file_path}"}],
@@ -298,7 +297,7 @@ class PiToolSandboxExecutor:
     async def _run_edit_tool(self, *, sandbox, args: dict[str, object]) -> dict:
         file_path = _require_path_arg(args)
         edits = _coerce_edit_replacements(args)
-        resolved_path = _resolve_workspace_path(sandbox.workspace_root, file_path)
+        resolved_path = _file_tool_path(sandbox.workspace_root, file_path)
         original = (await sandbox.read_file(resolved_path)).decode("utf-8")
         updated = _apply_exact_text_edits(original, edits, file_path=file_path)
         await sandbox.write_file(resolved_path, updated)
@@ -319,7 +318,7 @@ class PiToolSandboxExecutor:
         args: dict[str, object],
         runtime_environment: dict[str, str],
     ) -> dict:
-        command = require_string(args, "command", label="managed PI tool argument")
+        command = require_string(args, "command", label="managed Pi tool argument")
         timeout_arg = args.get("timeoutSeconds")
         if timeout_arg is None:
             timeout_arg = args.get("timeout")
@@ -383,11 +382,10 @@ class PiToolSandboxExecutor:
         args: dict[str, object],
         runtime_environment: dict[str, str],
     ) -> dict:
-        pattern = require_string(args, "pattern", label="managed PI tool argument")
-        path = optional_string(args, "path", label="managed PI tool argument") or "."
-        search_path = _workspace_command_path(sandbox.workspace_root, path)
+        pattern = require_string(args, "pattern", label="managed Pi tool argument")
+        path = optional_string(args, "path", label="managed Pi tool argument") or "."
         escaped_pattern = shlex.quote(pattern)
-        escaped_path = shlex.quote(search_path)
+        escaped_path = shlex.quote(path)
         command = (
             "command -v rg >/dev/null 2>&1 "
             f"&& rg -n -- {escaped_pattern} {escaped_path} "
@@ -415,11 +413,10 @@ class PiToolSandboxExecutor:
         args: dict[str, object],
         runtime_environment: dict[str, str],
     ) -> dict:
-        pattern = require_string(args, "pattern", label="managed PI tool argument")
-        path = optional_string(args, "path", label="managed PI tool argument") or "."
-        search_path = _workspace_command_path(sandbox.workspace_root, path)
+        pattern = require_string(args, "pattern", label="managed Pi tool argument")
+        path = optional_string(args, "path", label="managed Pi tool argument") or "."
         result = await sandbox.run_command(
-            command=("find", search_path, "-name", pattern),
+            command=("find", path, "-name", pattern),
             envs=runtime_environment,
             timeout_seconds=self._command_timeout_seconds,
         )
@@ -438,10 +435,9 @@ class PiToolSandboxExecutor:
         args: dict[str, object],
         runtime_environment: dict[str, str],
     ) -> dict:
-        path = optional_string(args, "path", label="managed PI tool argument") or "."
-        listing_path = _workspace_command_path(sandbox.workspace_root, path)
+        path = optional_string(args, "path", label="managed Pi tool argument") or "."
         result = await sandbox.run_command(
-            command=("ls", "-la", listing_path),
+            command=("ls", "-la", path),
             envs=runtime_environment,
             timeout_seconds=self._command_timeout_seconds,
         )
@@ -856,41 +852,11 @@ def _sandbox_path(root: str, relative_path: PurePosixPath) -> str:
     return str(PurePosixPath(root).joinpath(relative_path))
 
 
-def _resolve_workspace_path(workspace_root: str, candidate: str) -> str:
-    relative = _workspace_relative_path(workspace_root, candidate)
-    return str(PurePosixPath(workspace_root).joinpath(relative))
-
-
-def _workspace_command_path(workspace_root: str, candidate: str) -> str:
-    relative = _workspace_relative_path(workspace_root, candidate)
-    if not relative.parts:
-        return "."
-    return str(relative)
-
-
-def _workspace_relative_path(workspace_root: str, candidate: str) -> PurePosixPath:
+def _file_tool_path(workspace_root: str, candidate: str) -> str:
     path = PurePosixPath(candidate)
     if path.is_absolute():
-        relative = _relative_to_workspace_absolute_roots(path, workspace_root)
-    else:
-        relative = path
-    if any(part in {"..", ""} for part in relative.parts):
-        raise RuntimeError("Managed PI tool paths must stay within the workspace.")
-    return relative
-
-
-def _relative_to_workspace_absolute_roots(
-    path: PurePosixPath, workspace_root: str
-) -> PurePosixPath:
-    absolute_roots = [PurePosixPath(workspace_root)]
-    if _WORKSPACE_ABSOLUTE_ALIAS not in absolute_roots:
-        absolute_roots.append(_WORKSPACE_ABSOLUTE_ALIAS)
-    for root in absolute_roots:
-        try:
-            return path.relative_to(root)
-        except ValueError:
-            continue
-    raise RuntimeError("Managed PI tool paths must stay within the workspace.")
+        return str(path)
+    return str(PurePosixPath(workspace_root).joinpath(path))
 
 
 def _resolve_tool_context(
@@ -916,10 +882,10 @@ def _require_path_arg(payload: dict[str, object]) -> str:
             continue
         if not isinstance(value, str) or not value:
             raise RuntimeError(
-                f"Managed PI tool argument {key!r} must be a non-empty string."
+                f"Managed Pi tool argument {key!r} must be a non-empty string."
             )
         return value
-    raise RuntimeError("Managed PI tool argument 'path' must be a non-empty string.")
+    raise RuntimeError("Managed Pi tool argument 'path' must be a non-empty string.")
 
 
 def _coerce_edit_replacements(
@@ -929,22 +895,22 @@ def _coerce_edit_replacements(
     if raw_edits is None:
         return [
             (
-                require_string(payload, "oldText", label="managed PI tool argument"),
-                require_string(payload, "newText", label="managed PI tool argument"),
+                require_string(payload, "oldText", label="managed Pi tool argument"),
+                require_string(payload, "newText", label="managed Pi tool argument"),
             )
         ]
     if not isinstance(raw_edits, list) or not raw_edits:
         raise RuntimeError(
-            "Managed PI tool argument 'edits' must contain at least one replacement."
+            "Managed Pi tool argument 'edits' must contain at least one replacement."
         )
     edits: list[tuple[str, str]] = []
     for index, raw_edit in enumerate(raw_edits):
         if not isinstance(raw_edit, dict):
-            raise RuntimeError(f"Managed PI tool edit {index} must be an object.")
+            raise RuntimeError(f"Managed Pi tool edit {index} must be an object.")
         edits.append(
             (
-                require_string(raw_edit, "oldText", label="managed PI tool argument"),
-                require_string(raw_edit, "newText", label="managed PI tool argument"),
+                require_string(raw_edit, "oldText", label="managed Pi tool argument"),
+                require_string(raw_edit, "newText", label="managed Pi tool argument"),
             )
         )
     return edits
@@ -971,7 +937,7 @@ def _apply_exact_text_edits(
     for (_, previous_end, _), (start, _, _) in zip(replacements, replacements[1:]):
         if start < previous_end:
             raise RuntimeError(
-                f"Managed PI edit replacements must not overlap in {file_path}."
+                f"Managed Pi edit replacements must not overlap in {file_path}."
             )
 
     updated_parts: list[str] = []
@@ -989,7 +955,7 @@ def _coerce_timeout(value: object, *, default: int) -> int:
         return default
     if isinstance(value, (int, float)) and value > 0:
         return min(int(value), default)
-    raise RuntimeError("Managed PI tool timeoutSeconds must be a positive number.")
+    raise RuntimeError("Managed Pi tool timeoutSeconds must be a positive number.")
 
 
 def _build_tool_error_result(message: str) -> dict[str, object]:

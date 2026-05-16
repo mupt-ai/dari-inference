@@ -1,4 +1,4 @@
-"""PI turn orchestration for the durable session workflow."""
+"""Pi turn orchestration for the durable session workflow."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ from app.workflow.turn.payloads import build_user_message, completed_turn_result
 
 
 class PiTurnRunner:
-    """Runs one claimed message through the PI steppable loop."""
+    """Runs one claimed message through the Pi steppable loop."""
 
     def __init__(
         self,
@@ -64,7 +64,7 @@ class PiTurnRunner:
         session_id: str,
         message_id: str,
     ) -> SessionTurnResult:
-        """Run one PI turn and convert boundary failures into turn results."""
+        """Run one Pi turn and convert boundary failures into turn results."""
         try:
             prepared = await self._activities.prepare_session_execution(
                 session_id=session_id,
@@ -207,13 +207,13 @@ class PiTurnRunner:
             if action_type == "error":
                 return SessionTurnResult(
                     status="failed",
-                    output={"error": action.get("error") or {"message": "PI failed."}},
+                    output={"error": action.get("error") or {"message": "Pi failed."}},
                     rollback_snapshot_ref=prepared.snapshot_ref,
                 )
 
-            raise RuntimeError(f"Unsupported PI steppable action {action_type!r}.")
+            raise RuntimeError(f"Unsupported Pi steppable action {action_type!r}.")
 
-        raise CancelledError("PI steppable loop cancelled after shutdown")
+        raise CancelledError("Pi steppable loop cancelled after shutdown")
 
     async def _run_provider_call(
         self,
@@ -227,7 +227,7 @@ class PiTurnRunner:
     ) -> PiProviderCallResult:
         request = action.get("request")
         if not isinstance(request, dict):
-            raise RuntimeError("PI call_llm action is missing request.")
+            raise RuntimeError("Pi call_llm action is missing request.")
         provider_result = await self._activities.run_provider_call(
             session_id=session_id,
             message_id=message_id,
@@ -243,7 +243,7 @@ class PiTurnRunner:
                 cost=provider_result.cost_json,
             )
         if provider_result.message_json is None:
-            raise RuntimeError("PI provider call returned no assistant message.")
+            raise RuntimeError("Pi provider call returned no assistant message.")
         return provider_result
 
     async def _failed_turn_result(

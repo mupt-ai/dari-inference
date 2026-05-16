@@ -1,4 +1,4 @@
-"""Advance upstream PI steppable RPC inside a session sandbox."""
+"""Advance upstream Pi steppable RPC inside a session sandbox."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ _MAX_EVENT_LIST_ITEMS = 100
 
 
 class PiSteppableRpcExecutor:
-    """Orchestrate one PI steppable advance against a session sandbox."""
+    """Orchestrate one Pi steppable advance against a session sandbox."""
 
     def __init__(
         self,
@@ -90,18 +90,18 @@ class PiSteppableRpcExecutor:
             payload=request.input_json,
         )
         if not isinstance(advance_input, dict):
-            raise RuntimeError("PI steppable advance input must resolve to an object.")
+            raise RuntimeError("Pi steppable advance input must resolve to an object.")
         response = await self._runtime.request(
             sandbox,
             {"type": "advance", "input": advance_input},
         )
-        result = require_dict(response, "data", label="PI steppable RPC field")
-        state_json = require_dict(result, "state", label="PI steppable RPC field")
+        result = require_dict(response, "data", label="Pi steppable RPC field")
+        state_json = require_dict(result, "state", label="Pi steppable RPC field")
         snapshot_ref = await self._snapshot_store.write_steppable_snapshot(
             session_id=request.state.session_id,
             snapshot=state_json,
         )
-        next_action = require_dict(result, "nextAction", label="PI steppable RPC field")
+        next_action = require_dict(result, "nextAction", label="Pi steppable RPC field")
         next_action = await store_tool_input_by_ref_in_next_action(
             snapshot_store=self._snapshot_store,
             session_id=request.state.session_id,
@@ -147,7 +147,7 @@ def _normalize_events(payload: object) -> list[SessionTurnEvent]:
 
 
 def _bounded_event_data(data: dict[str, Any]) -> dict[str, Any]:
-    """Keep PI-emitted events small enough to cross Temporal safely."""
+    """Keep Pi-emitted events small enough to cross Temporal safely."""
     serialized = minified_json_dumps(data)
     original_bytes = utf8_size(serialized)
     if original_bytes <= _MAX_EVENT_PAYLOAD_BYTES:

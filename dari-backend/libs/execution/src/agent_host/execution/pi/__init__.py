@@ -1,4 +1,4 @@
-"""Managed-PI execution helpers."""
+"""Managed-Pi execution helpers."""
 
 from ..source_bundle_paths import (
     MANAGED_EXTENSIONS_ROOT,

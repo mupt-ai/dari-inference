@@ -219,14 +219,14 @@ function resolveApiKey(settings, provider) {
   const managed = settings.llm_api_key_managed !== false;
 
   if (suppliedApiKey && managed && suppliedName && suppliedName !== keyEnv) {
-    throw new Error(`${keyEnv} is required for PI provider execution; managed ${suppliedName} was resolved but the model uses ${provider}.`);
+    throw new Error(`${keyEnv} is required for Pi provider execution; managed ${suppliedName} was resolved but the model uses ${provider}.`);
   }
   if (suppliedApiKey) return suppliedApiKey;
 
   const providerEnvApiKey = stripOrNone(process.env[keyEnv]);
   if (providerEnvApiKey) return providerEnvApiKey;
 
-  throw new Error(`${keyEnv} is required for PI provider execution.`);
+  throw new Error(`${keyEnv} is required for Pi provider execution.`);
 }
 
 function normalizeCostProvider(provider) {

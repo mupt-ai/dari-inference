@@ -26,7 +26,7 @@ class StarterAgentPublishWorkflowInput:
 
 @dataclass(frozen=True, slots=True)
 class PiWorkflowSnapshotRef:
-    """Durable ref for one persisted PI workflow snapshot bundle."""
+    """Durable ref for one persisted Pi workflow snapshot bundle."""
 
     object_key: str
     bucket: str | None = None
@@ -139,7 +139,7 @@ class PreparedSessionExecution:
     message_parts: list[dict]
     # Agent Host-managed runtime config copied from the pinned version.
     # This is used to construct or reconstruct the runtime environment and is not
-    # PI session state.
+    # Pi session state.
     version_runtime_metadata_json: dict | None
     session_sandbox_id: str | None = None
     snapshot_ref: PiWorkflowSnapshotRef | None = None
@@ -189,7 +189,7 @@ class PreparedSessionExecution:
 
 
 def _pi_turn_llm_config(llm_config: dict | None) -> dict | None:
-    """Drop host-only LLM credential references before handing a turn to PI."""
+    """Drop host-only LLM credential references before handing a turn to Pi."""
     if not isinstance(llm_config, dict):
         return None
     return {
@@ -210,7 +210,7 @@ def _pi_turn_llm_retry_policy(llm_config: dict | None) -> dict | None:
 
 
 def _pi_turn_runtime_metadata(runtime_metadata: dict | None) -> dict | None:
-    """Drop host-only runtime metadata before handing a turn to the PI loop."""
+    """Drop host-only runtime metadata before handing a turn to the Pi loop."""
     if not isinstance(runtime_metadata, dict):
         return None
     agent_host = runtime_metadata.get("agent_host")
@@ -245,8 +245,8 @@ class SessionTurnEvent:
 class SessionTurnResult:
     """Normalized result for one session workflow turn attempt.
 
-    This is the worker-facing terminal result for one message attempt after PI has
-    finished. It is not part of PI's own internal session file format.
+    This is the worker-facing terminal result for one message attempt after Pi has
+    finished. It is not part of Pi's own internal session file format.
     """
 
     status: str
@@ -259,13 +259,13 @@ class SessionTurnResult:
 class PiToolExecutionRequest:
     """One external Pi tool execution request prepared by the Node runtime.
 
-    These requests are extracted from one PI step result and carried by Temporal
+    These requests are extracted from one Pi step result and carried by Temporal
     only until the corresponding tool calls have been executed.
     """
 
     tool_call_id: str
     tool_name: str
-    # Original arguments as emitted by PI before any worker-side normalization.
+    # Original arguments as emitted by Pi before any worker-side normalization.
     raw_arguments: dict | list | str | int | float | bool | None
     # Arguments the worker should pass back into the tool execution boundary.
     args: dict | list | str | int | float | bool | None
@@ -273,7 +273,7 @@ class PiToolExecutionRequest:
 
 @dataclass(frozen=True, slots=True)
 class PiToolExecutionContext:
-    """Minimal sandbox acquisition context for one PI tool execution."""
+    """Minimal sandbox acquisition context for one Pi tool execution."""
 
     session_id: str
     message_id: str
@@ -286,19 +286,19 @@ class PiToolExecutionContext:
 
 @dataclass(frozen=True, slots=True)
 class PiPreparedProviderRequest:
-    """One external PI provider request prepared for host-side execution."""
+    """One external Pi provider request prepared for host-side execution."""
 
-    # Serialized PI model descriptor.
+    # Serialized Pi model descriptor.
     model_json: dict
-    # Serialized PI context payload containing system prompt, transcript, and tools.
+    # Serialized Pi context payload containing system prompt, transcript, and tools.
     context_json: dict
-    # Serialized PI stream options with auth/signal stripped.
+    # Serialized Pi stream options with auth/signal stripped.
     options_json: dict
 
 
 @dataclass(frozen=True, slots=True)
 class PiPreparedCompactionRequest:
-    """One external PI compaction request prepared for host-side execution."""
+    """One external Pi compaction request prepared for host-side execution."""
 
     model_json: dict
     context_json: dict
@@ -359,7 +359,7 @@ class PiCompletedToolCall:
 
 @dataclass(frozen=True, slots=True)
 class PiSteppableState:
-    """Minimal Temporal-owned handle for one in-flight steppable PI turn."""
+    """Minimal Temporal-owned handle for one in-flight steppable Pi turn."""
 
     session_id: str
     message_id: str
@@ -369,7 +369,7 @@ class PiSteppableState:
 
 @dataclass(frozen=True, slots=True)
 class PiSteppableAdvanceRequest:
-    """One upstream steppable PI advance request."""
+    """One upstream steppable Pi advance request."""
 
     state: PiSteppableState
     input_json: dict
@@ -377,7 +377,7 @@ class PiSteppableAdvanceRequest:
 
 @dataclass(frozen=True, slots=True)
 class PiSteppableAdvanceResult:
-    """Result of advancing upstream steppable PI to the next boundary."""
+    """Result of advancing upstream steppable Pi to the next boundary."""
 
     state: PiSteppableState
     events: tuple[SessionTurnEvent, ...]

@@ -1,4 +1,4 @@
-"""Store large PI provider requests by ref across Temporal boundaries."""
+"""Store large Pi provider requests by ref across Temporal boundaries."""
 
 from __future__ import annotations
 

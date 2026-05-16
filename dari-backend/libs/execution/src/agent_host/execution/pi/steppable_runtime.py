@@ -1,4 +1,4 @@
-"""Sandbox-side runtime lifecycle for upstream PI steppable RPC."""
+"""Sandbox-side runtime lifecycle for upstream Pi steppable RPC."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ _DEFAULT_HTTP_PORT = 8765
 
 
 class PiSandboxRpcRuntime:
-    """Manage the sandbox-local PI steppable RPC process and client protocol."""
+    """Manage the sandbox-local Pi steppable RPC process and client protocol."""
 
     def __init__(
         self,
@@ -97,7 +97,7 @@ class PiSandboxRpcRuntime:
         )
         if result.exit_code != 0:
             raise RuntimeError(
-                f"Failed to start PI steppable RPC: {result.stderr or result.stdout}"
+                f"Failed to start Pi steppable RPC: {result.stderr or result.stdout}"
             )
 
     async def request(self, sandbox: Any, command: dict[str, Any]) -> dict[str, Any]:
@@ -111,9 +111,9 @@ class PiSandboxRpcRuntime:
             self._timeout_seconds,
         )
         if not isinstance(decoded, dict):
-            raise RuntimeError("PI steppable RPC response must be an object.")
+            raise RuntimeError("Pi steppable RPC response must be an object.")
         if decoded.get("success") is False:
-            raise RuntimeError(str(decoded.get("error") or "PI steppable RPC failed"))
+            raise RuntimeError(str(decoded.get("error") or "Pi steppable RPC failed"))
         return decoded
 
 
@@ -142,19 +142,19 @@ def _post_rpc_request(
     except urllib_error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
         raise RuntimeError(
-            f"PI steppable RPC HTTP request failed with {exc.code}: {detail}"
+            f"Pi steppable RPC HTTP request failed with {exc.code}: {detail}"
         ) from exc
     except urllib_error.URLError as exc:
-        raise RuntimeError(f"PI steppable RPC HTTP request failed: {exc}") from exc
+        raise RuntimeError(f"Pi steppable RPC HTTP request failed: {exc}") from exc
     if not isinstance(decoded, dict):
-        raise RuntimeError("PI steppable RPC HTTP response must be an object.")
+        raise RuntimeError("Pi steppable RPC HTTP response must be an object.")
     return decoded
 
 
 def _rpc_server_host(sandbox: Any) -> str:
     get_host = getattr(sandbox, "get_host", None)
     if not callable(get_host):
-        raise RuntimeError("Sandbox does not expose HTTP port hosts for PI RPC.")
+        raise RuntimeError("Sandbox does not expose HTTP port hosts for Pi RPC.")
     return str(get_host(_DEFAULT_HTTP_PORT))
 
 
@@ -164,12 +164,12 @@ def _rpc_server_listen_port(sandbox: Any) -> int:
     host = _rpc_server_host(sandbox)
     _, separator, port_text = host.rpartition(":")
     if separator != ":":
-        raise RuntimeError(f"Local PI RPC host did not include a port: {host!r}.")
+        raise RuntimeError(f"Local Pi RPC host did not include a port: {host!r}.")
     try:
         return int(port_text)
     except ValueError as exc:
         raise RuntimeError(
-            f"Local PI RPC host port was not numeric: {host!r}."
+            f"Local Pi RPC host port was not numeric: {host!r}."
         ) from exc
 
 
