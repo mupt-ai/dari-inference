@@ -34,7 +34,7 @@ from agent_host.contracts.json_schema_validation import validate_json_schema_val
 from agent_host.domain import MessageStatus, SessionStatus, generate_prefixed_id
 from agent_host.observability import capture_async as capture_event
 
-from ._utils import _normalize_utc
+from agent_host.contracts.helpers.datetimes import normalize_utc
 from .cost_events import CostEventService
 from .ledger import (
     SessionLedgerEventSpec,
@@ -952,7 +952,7 @@ class MessageService:
             parsed = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
         except ValueError:
             return True
-        normalized = _normalize_utc(parsed)
+        normalized = normalize_utc(parsed)
         assert normalized is not None
         return datetime.now(tz=UTC) >= normalized
 
@@ -976,8 +976,8 @@ class MessageService:
 
     @staticmethod
     def _build_response(message: Message) -> MessageResponse:
-        created_at = _normalize_utc(message.created_at)
-        completed_at = _normalize_utc(message.completed_at)
+        created_at = normalize_utc(message.created_at)
+        completed_at = normalize_utc(message.completed_at)
         assert created_at is not None
         return MessageResponse(
             id=message.id,
@@ -994,7 +994,7 @@ class MessageService:
 
     @staticmethod
     def _build_message_event_record(record: SessionEvent) -> MessageEventRecord:
-        created_at = _normalize_utc(record.created_at)
+        created_at = normalize_utc(record.created_at)
         assert created_at is not None
         assert record.message_id is not None
         return MessageEventRecord(

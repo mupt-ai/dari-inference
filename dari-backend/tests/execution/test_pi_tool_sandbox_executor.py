@@ -13,7 +13,7 @@ from agent_host.contracts import (
     PiToolExecutionRequest,
     PreparedSessionExecution,
 )
-from agent_host.contracts.payload_helpers import utf8_size
+from agent_host.contracts.helpers.json_payloads import utf8_size
 from agent_host.execution import (
     LocalRuntimeSandboxProvider,
     PiToolSandboxExecutor,
@@ -738,7 +738,9 @@ async def test_pi_tool_sandbox_executor_uses_bash_for_shell_wrapped_tools() -> N
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_allows_absolute_paths_outside_workspace() -> None:
+async def test_pi_tool_sandbox_executor_allows_absolute_paths_outside_workspace() -> (
+    None
+):
     provider = LocalRuntimeSandboxProvider()
     sandbox = await provider.create_sandbox(
         session_id="sess_123",

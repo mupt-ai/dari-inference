@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.domain import SourceSnapshotStatus
-from agent_host.domain.decimals import as_decimal
+from agent_host.contracts.helpers.decimals import as_decimal
 
 from .models import (
     Agent,

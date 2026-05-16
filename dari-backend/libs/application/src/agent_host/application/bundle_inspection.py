@@ -27,7 +27,7 @@ from agent_host.contracts import (
     ManifestSandboxSetup,
 )
 from agent_host.contracts.json_schema_validation import check_json_schema
-from agent_host.contracts.payload_helpers import (
+from agent_host.contracts.helpers.diagnostic_fields import (
     coerce_non_empty_string,
     coerce_optional_environment_variable_name_field,
     coerce_optional_non_empty_string,

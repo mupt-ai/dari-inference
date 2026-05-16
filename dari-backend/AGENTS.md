@@ -43,7 +43,7 @@ Keep behavior aligned with upstream Pi's steppable RPC snapshot/advance API.
 - Canonical persistence lives in `libs/db`; services must not redeclare database models.
 - Provider-specific code belongs in `libs/execution`, not API or worker route/activity glue.
 - Reusable public API schemas belong in `libs/contracts`, not inline in `services/api/.../views.py`.
-- Generic untyped-payload/path validation helpers (for example non-empty strings, UTF-8 truncation, JSON sizing, and safe object-key path parts) belong in `libs/contracts/src/agent_host/contracts/payload_helpers.py`; do not add private copies in feature modules.
+- Generic boundary/coercion helpers (for example non-empty payload fields, diagnostic coercions, decimals, datetimes, UTF-8 truncation, JSON sizing, and safe object-key path parts) belong in `libs/contracts/src/agent_host/contracts/helpers/*`; do not add private copies in feature modules.
 - Keep the public API provider-neutral even if the execution layer supports multiple providers.
 - The public `dari` CLI lives in sibling `../dari-cli/`; do not make Agent Host builds/tests/images depend on that checkout.
 

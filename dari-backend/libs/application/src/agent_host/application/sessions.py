@@ -46,7 +46,7 @@ from agent_host.domain import (
 )
 from agent_host.observability import capture_async as capture_event
 
-from ._utils import _normalize_utc
+from agent_host.contracts.helpers.datetimes import normalize_utc
 from .cost_events import CostEventService
 from .credentials import CredentialCipher, normalize_environment_variable_name
 from .errors import (
@@ -263,7 +263,7 @@ class SessionService:
                     name=record.name,
                     message_count=int(message_count),
                     created_at=_require_utc(record.created_at),
-                    last_message_created_at=_normalize_utc(last_message_created_at),
+                    last_message_created_at=normalize_utc(last_message_created_at),
                 )
                 for record, message_count, last_message_created_at in result.all()
             ],
@@ -543,7 +543,7 @@ class SessionService:
 
     @staticmethod
     def _build_response(record: Session) -> SessionResponseBody:
-        created_at = _normalize_utc(record.created_at)
+        created_at = normalize_utc(record.created_at)
         assert created_at is not None
 
         last_message_status = None
@@ -566,9 +566,9 @@ class SessionService:
 
     @staticmethod
     def _build_agent_response(record: Agent) -> AgentResponseBody:
-        created_at = _normalize_utc(record.created_at)
+        created_at = normalize_utc(record.created_at)
         assert created_at is not None
-        deleted_at = _normalize_utc(record.deleted_at)
+        deleted_at = normalize_utc(record.deleted_at)
 
         return AgentResponseBody(
             id=record.id,
@@ -620,7 +620,7 @@ def _build_session_timeline(events: list[SessionEvent]) -> SessionTimelineBody:
     latest_status_by_message: dict[str, tuple[str, SessionEvent]] = {}
 
     for event in events:
-        created_at = _normalize_utc(event.created_at)
+        created_at = normalize_utc(event.created_at)
         assert created_at is not None
 
         if event.event_type == "user.message":
@@ -740,7 +740,7 @@ def _build_session_timeline(events: list[SessionEvent]) -> SessionTimelineBody:
             created_at = (
                 anchor.created_at if anchor is not None else status_event.created_at
             )
-            created_at = _normalize_utc(created_at)
+            created_at = normalize_utc(created_at)
             assert created_at is not None
             placeholder = TimelineAssistantMessageItemBody(
                 id=f"{message_id}:assistant-status",
@@ -863,7 +863,7 @@ def _order_timeline_response_group(
 
 
 def _require_utc(value: datetime | None) -> datetime:
-    normalized = _normalize_utc(value)
+    normalized = normalize_utc(value)
     assert normalized is not None
     return normalized
 

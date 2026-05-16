@@ -49,7 +49,7 @@ from agent_host.observability import (
     should_identify_user,
 )
 
-from ._utils import _normalize_utc
+from agent_host.contracts.helpers.datetimes import normalize_utc
 from .admin import ADMIN_EMAILS
 from .constants import (
     DEFAULT_ORGANIZATION_TRIAL_CREDIT_EXPIRATION_DAYS,
@@ -363,7 +363,7 @@ class OrganizationService:
                 email=member_user.email,
                 display_name=member_user.display_name,
                 role=membership.role,
-                created_at=_normalize_utc(membership.created_at),
+                created_at=normalize_utc(membership.created_at),
             )
             for membership, member_user in result.all()
         ]
@@ -658,7 +658,7 @@ class OrganizationService:
         now = datetime.now(tz=UTC)
         if record.revoked_at is not None:
             return None
-        if record.expires_at is not None and _normalize_utc(record.expires_at) <= now:
+        if record.expires_at is not None and normalize_utc(record.expires_at) <= now:
             return None
         organization = await session.get(Organization, record.organization_id)
         if organization is None or organization.deleted_at is not None:
@@ -947,7 +947,7 @@ class OrganizationService:
             name=organization.name,
             slug=organization.slug,
             role=role,
-            created_at=_normalize_utc(organization.created_at),
+            created_at=normalize_utc(organization.created_at),
             outstanding_message_limit=organization.outstanding_message_limit,
             is_personal=organization.personal_owner_user_id is not None,
         )
@@ -960,9 +960,9 @@ class OrganizationService:
             id=invitation.id,
             email=invitation.email,
             role=invitation.role,
-            created_at=_normalize_utc(invitation.created_at),
-            accepted_at=_normalize_utc(invitation.accepted_at),
-            revoked_at=_normalize_utc(invitation.revoked_at),
+            created_at=normalize_utc(invitation.created_at),
+            accepted_at=normalize_utc(invitation.accepted_at),
+            revoked_at=normalize_utc(invitation.revoked_at),
         )
 
     @staticmethod
@@ -977,10 +977,10 @@ class OrganizationService:
             created_by_user_id=record.created_by_user_id,
             created_for_user_id=record.created_for_user_id,
             device_name=record.device_name,
-            created_at=_normalize_utc(record.created_at),
-            last_used_at=_normalize_utc(record.last_used_at),
-            expires_at=_normalize_utc(record.expires_at),
-            revoked_at=_normalize_utc(record.revoked_at),
+            created_at=normalize_utc(record.created_at),
+            last_used_at=normalize_utc(record.last_used_at),
+            expires_at=normalize_utc(record.expires_at),
+            revoked_at=normalize_utc(record.revoked_at),
         )
 
     @staticmethod

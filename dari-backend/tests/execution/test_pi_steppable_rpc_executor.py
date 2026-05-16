@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from agent_host.contracts.payload_helpers import minified_json_dumps, utf8_size
+from agent_host.contracts.helpers.json_payloads import minified_json_dumps, utf8_size
 from agent_host.execution.pi import steppable_rpc_executor as module
 from agent_host.execution.pi.steppable_rpc_executor import _normalize_events
 

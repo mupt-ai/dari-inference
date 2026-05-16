@@ -7,12 +7,12 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from agent_host.contracts import PiWorkflowSnapshotRef
-from agent_host.contracts.payload_helpers import (
+from agent_host.contracts.helpers.json_payloads import (
     minified_json_dumps,
-    normalize_non_empty_path_part,
     truncate_utf8,
     utf8_size,
 )
+from agent_host.contracts.helpers.paths import normalize_non_empty_path_part
 
 from .snapshot_store import ObjectStorePiWorkflowSnapshotStore
 

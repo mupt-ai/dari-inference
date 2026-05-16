@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from agent_host.contracts import PiProviderCost
-from agent_host.domain.decimals import as_decimal
+from agent_host.contracts.helpers.decimals import as_decimal
 
 from ..sandboxes.e2b.constants import E2BPricing
 from ..sandboxes.e2b.costs import compute_e2b_sandbox_cost

@@ -25,7 +25,7 @@ from agent_host.db import (
     metadata,
 )
 from agent_host.domain import SessionStatus
-from agent_host.domain.decimals import as_decimal
+from agent_host.contracts.helpers.decimals import as_decimal
 from agent_host.execution.cost_tracking import (
     CostAttribution,
     CostEvent,

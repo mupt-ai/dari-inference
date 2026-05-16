@@ -16,12 +16,8 @@ from agent_host.contracts import (
     PiToolExecutionRequest,
     PreparedSessionExecution,
 )
-from agent_host.contracts.payload_helpers import (
-    optional_string,
-    require_string,
-    truncate_utf8,
-    utf8_size,
-)
+from agent_host.contracts.helpers.json_payloads import truncate_utf8, utf8_size
+from agent_host.contracts.helpers.payload_fields import optional_string, require_string
 from agent_host.observability import capture as capture_event
 
 from ..source_bundle_paths import build_managed_source_bundle_root

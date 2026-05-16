@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_host.contracts import SessionEventRecord
 from agent_host.db import Session, SessionEvent, get_next_session_event_sequence_number
 
-from ._utils import _normalize_utc
+from agent_host.contracts.helpers.datetimes import normalize_utc
 from .errors import SessionNotFoundError
 
 SessionEventSource = Literal["user", "platform", "pi", "webhook"]
@@ -88,7 +88,7 @@ async def append_session_ledger_event(
 
 def build_session_event_record(record: SessionEvent) -> SessionEventRecord:
     """Translate a DB ledger row into the application contract."""
-    created_at = _normalize_utc(record.created_at)
+    created_at = normalize_utc(record.created_at)
     assert created_at is not None
     return SessionEventRecord(
         event_id=record.id,

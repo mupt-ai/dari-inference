@@ -16,7 +16,7 @@ from agent_host.contracts import (
 from agent_host.db import StorageBinding
 from agent_host.domain import generate_prefixed_id
 
-from ._utils import _normalize_utc
+from agent_host.contracts.helpers.datetimes import normalize_utc
 from .errors import (
     OrganizationCredentialNotFoundError,
     StorageBindingNotFoundError,
@@ -247,7 +247,7 @@ class StorageBindingService:
             ),
             created_by_user_id=record.created_by_user_id,
             updated_by_user_id=record.updated_by_user_id,
-            created_at=_normalize_utc(record.created_at),
-            updated_at=_normalize_utc(record.updated_at),
-            deleted_at=_normalize_utc(record.deleted_at),
+            created_at=normalize_utc(record.created_at),
+            updated_at=normalize_utc(record.updated_at),
+            deleted_at=normalize_utc(record.deleted_at),
         )

@@ -62,7 +62,7 @@ from agent_host.execution.storage.object_store import (
 from agent_host.contracts.managed_llm import managed_llm_credential_for
 from agent_host.observability import capture_async as capture_event
 
-from ._utils import _normalize_utc
+from agent_host.contracts.helpers.datetimes import normalize_utc
 from .bundle_inspection import LoadedBundle, load_bundle_details_from_archive_bytes
 from .errors import (
     AgentAccessError,
@@ -1115,8 +1115,8 @@ def _build_agent_summary(agent: Agent) -> AgentSummary:
         id=agent.id,
         name=agent.name,
         active_version_id=agent.active_version_id,
-        created_at=_normalize_utc(agent.created_at),
-        deleted_at=_normalize_utc(agent.deleted_at),
+        created_at=normalize_utc(agent.created_at),
+        deleted_at=normalize_utc(agent.deleted_at),
         publish_status=agent.publish_status,
         publish_failure_reason=agent.publish_failure_reason,
     )
@@ -1127,8 +1127,8 @@ def _build_agent_response_body(agent: Agent) -> AgentResponseBody:
         id=agent.id,
         name=agent.name,
         active_version_id=agent.active_version_id,
-        created_at=_normalize_utc(agent.created_at),
-        deleted_at=_normalize_utc(agent.deleted_at),
+        created_at=normalize_utc(agent.created_at),
+        deleted_at=normalize_utc(agent.deleted_at),
         publish_status=agent.publish_status,
         publish_failure_reason=agent.publish_failure_reason,
     )
@@ -1152,7 +1152,7 @@ def _build_version_response_body(
         id=version.id,
         agent_id=version.agent_id,
         source_snapshot_id=version.source_snapshot_id,
-        created_at=_normalize_utc(version.created_at),
+        created_at=normalize_utc(version.created_at),
         created_by_api_key_id=version.created_by_api_key_id,
         is_active=agent.active_version_id == version.id,
         source_metadata=source_metadata,

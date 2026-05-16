@@ -12,12 +12,12 @@ from agent_host.contracts import (
     SessionTurnEvent,
 )
 
-from agent_host.contracts.payload_helpers import (
+from agent_host.contracts.helpers.json_payloads import (
     minified_json_dumps,
-    require_dict,
     truncate_utf8,
     utf8_size,
 )
+from agent_host.contracts.helpers.payload_fields import require_dict
 
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..sandboxes.sessions import SessionSandboxManager

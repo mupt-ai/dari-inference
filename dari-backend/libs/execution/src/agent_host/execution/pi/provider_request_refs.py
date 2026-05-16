@@ -5,11 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from agent_host.contracts import PiProviderCallRequest, PiWorkflowSnapshotRef
-from agent_host.contracts.payload_helpers import (
-    minified_json_dumps,
-    require_dict,
-    utf8_size,
-)
+from agent_host.contracts.helpers.json_payloads import minified_json_dumps, utf8_size
+from agent_host.contracts.helpers.payload_fields import require_dict
 
 from .snapshot_store import ObjectStorePiWorkflowSnapshotStore
 

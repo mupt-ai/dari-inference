@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+import hashlib
 from typing import Protocol
 
 from sqlalchemy import select
@@ -14,15 +15,19 @@ from agent_host.contracts import (
     UpsertOrganizationCredentialRequest,
     UpsertOrganizationCredentialResult,
 )
+from agent_host.contracts.helpers.datetimes import normalize_utc
 from agent_host.contracts.environment_variables import (
     normalize_environment_variable_name as _normalize_environment_variable_name,
 )
 from agent_host.db import OrganizationCredential
 from agent_host.domain import generate_prefixed_id
 
-from ._utils import _normalize_utc, _value_fingerprint
 from .errors import OrganizationCredentialNotFoundError
 from .organizations import _require_admin_membership
+
+
+def _value_fingerprint(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 class CredentialCipher(Protocol):
@@ -193,10 +198,10 @@ class OrganizationCredentialService:
             name=record.name,
             created_by_user_id=record.created_by_user_id,
             updated_by_user_id=record.updated_by_user_id,
-            created_at=_normalize_utc(record.created_at),
-            updated_at=_normalize_utc(record.updated_at),
-            last_used_at=_normalize_utc(record.last_used_at),
-            deleted_at=_normalize_utc(record.deleted_at),
+            created_at=normalize_utc(record.created_at),
+            updated_at=normalize_utc(record.updated_at),
+            last_used_at=normalize_utc(record.last_used_at),
+            deleted_at=normalize_utc(record.deleted_at),
         )
 
 

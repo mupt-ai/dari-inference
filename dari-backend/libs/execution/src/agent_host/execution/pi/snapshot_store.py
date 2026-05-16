@@ -13,16 +13,24 @@ from typing import Any
 from uuid import uuid4
 
 from agent_host.contracts import PiWorkflowSnapshotRef
-from agent_host.contracts.payload_helpers import (
-    normalize_non_empty_path_part,
-    require_dict,
-    value_error,
-)
+from agent_host.contracts.helpers.paths import normalize_non_empty_path_part
 
 from ..storage.object_store import ObjectStore
 
 SNAPSHOT_SCHEMA_VERSION = 1
 SNAPSHOT_CONTENT_TYPE = "application/json"
+
+
+def _require_snapshot_object_field(
+    payload: dict[str, Any],
+    key: str,
+    *,
+    label: str,
+) -> dict[str, Any]:
+    value = payload.get(key)
+    if isinstance(value, dict):
+        return value
+    raise ValueError(f"Expected object {label} {key!r}.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,8 +50,8 @@ class PiSteppableSnapshotBundle:
     def from_json_dict(cls, payload: object) -> "PiSteppableSnapshotBundle":
         if not isinstance(payload, dict):
             raise ValueError("Pi steppable snapshot bundle must be a JSON object.")
-        snapshot = require_dict(
-            payload, "snapshot", label="Pi workflow snapshot", error=value_error
+        snapshot = _require_snapshot_object_field(
+            payload, "snapshot", label="Pi workflow snapshot"
         )
         schema_version = payload.get("schemaVersion", SNAPSHOT_SCHEMA_VERSION)
         if not isinstance(schema_version, int):
@@ -77,14 +85,14 @@ class PiWorkflowSnapshotBundle:
     def from_json_dict(cls, payload: object) -> "PiWorkflowSnapshotBundle":
         if not isinstance(payload, dict):
             raise ValueError("Pi workflow snapshot bundle must be a JSON object.")
-        environment = require_dict(
-            payload, "environment", label="Pi workflow snapshot", error=value_error
+        environment = _require_snapshot_object_field(
+            payload, "environment", label="Pi workflow snapshot"
         )
-        session_log = require_dict(
-            payload, "sessionLog", label="Pi workflow snapshot", error=value_error
+        session_log = _require_snapshot_object_field(
+            payload, "sessionLog", label="Pi workflow snapshot"
         )
-        workflow_state = require_dict(
-            payload, "workflowState", label="Pi workflow snapshot", error=value_error
+        workflow_state = _require_snapshot_object_field(
+            payload, "workflowState", label="Pi workflow snapshot"
         )
         schema_version = payload.get("schemaVersion", SNAPSHOT_SCHEMA_VERSION)
         if not isinstance(schema_version, int):

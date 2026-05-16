@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from agent_host.domain.decimals import optional_decimal
+from agent_host.contracts.helpers.decimals import optional_decimal
 
 
 @dataclass(frozen=True, slots=True)

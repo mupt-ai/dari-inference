@@ -21,7 +21,7 @@ from agent_host.db import (
 from agent_host.db import aggregate_cost_events_by_scope, summarize_active_credit_grants
 from agent_host.domain import generate_prefixed_id
 
-from ._utils import _normalize_utc
+from agent_host.contracts.helpers.datetimes import normalize_utc
 
 ADMIN_EMAILS = frozenset({"avyay@mupt.ai", "ben@mupt.ai"})
 
@@ -217,8 +217,8 @@ class AdminService:
             organization_id=grant.organization_id,
             amount_usd=Decimal(grant.amount_usd),
             note=grant.note,
-            expires_at=_normalize_utc(grant.expires_at) if grant.expires_at else None,
-            created_at=_normalize_utc(grant.created_at),
+            expires_at=normalize_utc(grant.expires_at) if grant.expires_at else None,
+            created_at=normalize_utc(grant.created_at),
             created_by_user_id=grant.created_by_user_id or created_by_user_id,
         )
 
@@ -270,9 +270,9 @@ class AdminService:
                     slug=organization.slug,
                     created_by_user_id=organization.created_by_user_id,
                     created_by_email=email,
-                    created_at=_normalize_utc(organization.created_at),
+                    created_at=normalize_utc(organization.created_at),
                     deleted_at=(
-                        _normalize_utc(organization.deleted_at)
+                        normalize_utc(organization.deleted_at)
                         if organization.deleted_at
                         else None
                     ),
@@ -316,7 +316,7 @@ class AdminService:
                 user_id=user.id,
                 email=user.email,
                 display_name=user.display_name,
-                created_at=_normalize_utc(user.created_at),
+                created_at=normalize_utc(user.created_at),
                 session_count=int(session_count),
                 total_cost_usd=Decimal(total_cost),
             )
@@ -368,8 +368,8 @@ class AdminService:
                 name=agent.name,
                 organization_id=agent.organization_id,
                 organization_name=organization_name,
-                created_at=_normalize_utc(agent.created_at),
-                deleted_at=_normalize_utc(agent.deleted_at)
+                created_at=normalize_utc(agent.created_at),
+                deleted_at=normalize_utc(agent.deleted_at)
                 if agent.deleted_at
                 else None,
                 total_cost_usd=Decimal(total_cost),

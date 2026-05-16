@@ -25,7 +25,7 @@ from agent_host.contracts import (
     SessionTurnEvent,
     SessionTurnResult,
 )
-from agent_host.contracts.payload_helpers import require_dict, require_string
+from agent_host.contracts.helpers.payload_fields import require_dict, require_string
 from app.workflow.activities.client import SessionWorkflowActivityClient
 from app.workflow.activities.retry_policies import (
     llm_provider_retry_policy_from_json,

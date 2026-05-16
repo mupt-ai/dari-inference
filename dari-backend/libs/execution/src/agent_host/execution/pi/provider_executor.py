@@ -14,7 +14,7 @@ from agent_host.contracts import (
     PiProviderCallResult,
     PiProviderCost,
 )
-from agent_host.contracts.payload_helpers import (
+from agent_host.contracts.helpers.payload_fields import (
     optional_bool,
     optional_dict,
     optional_string,

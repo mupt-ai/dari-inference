@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from agent_host.contracts.payload_helpers import (
+from agent_host.contracts.helpers.diagnostic_fields import (
     coerce_optional_bool,
     coerce_optional_string,
 )

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
-from agent_host.domain.decimals import as_decimal
+from agent_host.contracts.helpers.decimals import as_decimal
 
 from .constants import DEFAULT_E2B_MEMORY_MB, DEFAULT_E2B_VCPU, E2BPricing
 

@@ -28,7 +28,7 @@ from agent_host.domain import (
 )
 from agent_host.execution import SourceSnapshotObjectStore
 
-from ._utils import _normalize_utc
+from agent_host.contracts.helpers.datetimes import normalize_utc
 from .bundle_inspection import load_bundle_details_from_archive_bytes
 from .errors import (
     SourceSnapshotAccessError,
@@ -265,7 +265,7 @@ class SourceSnapshotService:
                 f"version {referenced_version_id!r}."
             )
 
-        lease_expires_at = _normalize_utc(snapshot.publish_lease_expires_at)
+        lease_expires_at = normalize_utc(snapshot.publish_lease_expires_at)
         if lease_expires_at is not None and lease_expires_at > datetime.now(
             tz=timezone.utc
         ):
