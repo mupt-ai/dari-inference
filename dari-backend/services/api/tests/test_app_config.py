@@ -121,6 +121,20 @@ def test_settings_normalize_supabase_url() -> None:
         settings.supabase_openid_configuration_url
         == "https://project.supabase.co/auth/v1/.well-known/openid-configuration"
     )
+    assert not settings.resend_invitation_email_configured
+
+
+def test_settings_enable_resend_invitation_email_with_api_key() -> None:
+    settings = Settings(
+        runtime_image_builder_backend="memory",
+        credentials_cipher_backend="insecure",
+        resend_api_key="re_test",
+        web_app_url="https://app.example.com",
+        source_snapshot_store_backend="memory",
+    )
+
+    assert settings.resend_invitation_email_configured
+    assert settings.invitation_email_from == "Dari <noreply@dari.dev>"
 
 
 def test_settings_reject_unsupported_log_level() -> None:
@@ -157,6 +171,7 @@ def test_settings_allow_empty_supabase_env_values(monkeypatch) -> None:
     _set_minimal_runtime_env(monkeypatch)
     monkeypatch.setenv("SUPABASE_URL", "")
     monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", " ")
+    monkeypatch.setenv("RESEND_API_KEY", " ")
     monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example:7233")
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "agents")
 
@@ -164,6 +179,17 @@ def test_settings_allow_empty_supabase_env_values(monkeypatch) -> None:
 
     assert settings.supabase_url is None
     assert settings.supabase_publishable_key is None
+    assert settings.resend_api_key is None
+
+
+def test_settings_reject_resend_api_key_without_web_app_url() -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            runtime_image_builder_backend="memory",
+            credentials_cipher_backend="insecure",
+            resend_api_key="re_test",
+            source_snapshot_store_backend="memory",
+        )
 
 
 def test_settings_allow_empty_stripe_env_values(monkeypatch) -> None:

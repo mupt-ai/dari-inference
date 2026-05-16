@@ -85,6 +85,13 @@ variable "supabase_publishable_key" {
   default     = null
 }
 
+variable "resend_api_key" {
+  description = "Optional Resend API key used by the API service to send organization invitation emails from noreply@dari.dev."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
 variable "worker_pool_manual_instance_count" {
   description = "Manual instance count for the Cloud Run session worker pool."
   type        = number

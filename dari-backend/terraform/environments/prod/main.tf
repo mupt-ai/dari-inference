@@ -46,6 +46,7 @@ module "agent_host_stack" {
   project_id                         = var.project_id
   region                             = var.region
   supabase_publishable_key           = var.supabase_publishable_key
+  resend_api_key                     = var.resend_api_key
   supabase_url                       = var.supabase_url
   secret_names = concat(
     ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "INTERNAL_API_TOKEN"],

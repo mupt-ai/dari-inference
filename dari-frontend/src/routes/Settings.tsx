@@ -181,8 +181,8 @@ export default function Settings() {
           <CardHeader>
             <CardTitle>Invite member</CardTitle>
             <CardDescription>
-              Add a teammate to {ctx.currentOrg.name}. They will join the next
-              time they sign in with the invited email address.
+              Add a teammate to {ctx.currentOrg.name}. We’ll email them an
+              invitation link; they’ll join after signing in with that address.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
@@ -246,7 +246,8 @@ export default function Settings() {
             )}
             {lastInvitation && (
               <p className="text-xs text-brand">
-                Invited {lastInvitation.email} as {formatRole(lastInvitation.role)}.
+                Invitation email sent to {lastInvitation.email} for the{" "}
+                {formatRole(lastInvitation.role)} role.
               </p>
             )}
           </CardContent>

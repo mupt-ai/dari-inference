@@ -101,6 +101,15 @@ export async function inviteOrganizationMember(
   );
 }
 
+export async function acceptOrganizationInvitation(
+  invitationId: string
+): Promise<Organization> {
+  return apiFetch<Organization>(
+    `/v1/organizations/invitations/${encodeURIComponent(invitationId)}/accept`,
+    { method: "POST" }
+  );
+}
+
 export async function deleteAgent(
   organizationId: string,
   agentId: string

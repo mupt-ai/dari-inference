@@ -38,6 +38,7 @@ locals {
   credentials_key_ring_name        = "agent-host-credentials"
   credentials_crypto_key_name      = "runtime-credentials"
   db_password_secret_name          = "agent-host-database-password"
+  resend_api_key_secret_name       = "agent-host-resend-api-key"
   network_name                     = "agent-host-network"
   subnet_name                      = "agent-host-subnet"
   connector_name                   = "agent-host-vpc-connector"
@@ -60,8 +61,9 @@ locals {
     local.web_origin == null ? [] : [local.web_origin],
     var.additional_cors_allow_origins,
   ))
-  supabase_configured = var.supabase_url != null && var.supabase_publishable_key != null
-  temporal_task_queue = coalesce(var.temporal_task_queue, "dari-sessions-${var.environment}")
+  supabase_configured                = var.supabase_url != null && var.supabase_publishable_key != null
+  resend_invitation_email_configured = var.resend_api_key != null && var.resend_api_key != ""
+  temporal_task_queue                = coalesce(var.temporal_task_queue, "dari-sessions-${var.environment}")
   temporal_runtime_configured = (
     var.temporal_address != null
     && var.temporal_namespace != null
@@ -188,6 +190,19 @@ resource "google_secret_manager_secret" "runtime" {
 resource "google_secret_manager_secret" "database_password" {
   project   = var.project_id
   secret_id = local.db_password_secret_name
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_secret_manager_secret" "resend_api_key" {
+  count = local.resend_invitation_email_configured ? 1 : 0
+
+  project   = var.project_id
+  secret_id = local.resend_api_key_secret_name
 
   replication {
     auto {}
@@ -348,6 +363,15 @@ resource "google_secret_manager_secret_iam_member" "api_database_password_access
   member    = "serviceAccount:${google_service_account.api.email}"
 }
 
+resource "google_secret_manager_secret_iam_member" "api_resend_api_key_access" {
+  count = local.resend_invitation_email_configured ? 1 : 0
+
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.resend_api_key[0].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.api.email}"
+}
+
 resource "google_secret_manager_secret_iam_member" "worker_database_password_access" {
   project   = var.project_id
   secret_id = google_secret_manager_secret.database_password.secret_id
@@ -428,6 +452,13 @@ resource "google_sql_user" "app" {
 resource "google_secret_manager_secret_version" "database_password" {
   secret      = google_secret_manager_secret.database_password.id
   secret_data = random_password.database_password.result
+}
+
+resource "google_secret_manager_secret_version" "resend_api_key" {
+  count = var.manage_runtime_secret_versions && local.resend_invitation_email_configured ? 1 : 0
+
+  secret      = google_secret_manager_secret.resend_api_key[0].id
+  secret_data = var.resend_api_key
 }
 
 resource "google_secret_manager_secret_version" "temporal_api_key" {
@@ -602,6 +633,21 @@ resource "google_cloud_run_v2_service" "api" {
         content {
           name  = "SUPABASE_PUBLISHABLE_KEY"
           value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.resend_invitation_email_configured ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.resend_api_key[0].version : "latest"] : []
+
+        content {
+          name = "RESEND_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.resend_api_key[0].secret_id
+              version = env.value
+            }
+          }
         }
       }
 

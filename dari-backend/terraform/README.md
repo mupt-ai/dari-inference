@@ -165,6 +165,7 @@ GitHub Actions should be configured with:
   - `OPENROUTER_API_KEY`
   - `OPENAI_API_KEY`
   - `ANTHROPIC_API_KEY`
+  - `RESEND_API_KEY` (for organization invitation emails)
   - `POSTHOG_API_KEY` (prod only)
   - `STRIPE_SECRET_KEY`
   - `STRIPE_WEBHOOK_SECRET`

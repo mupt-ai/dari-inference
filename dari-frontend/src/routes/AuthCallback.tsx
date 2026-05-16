@@ -68,7 +68,9 @@ export default function AuthCallback() {
           return;
         }
 
-        navigate("/", { replace: true });
+        const next = window.sessionStorage.getItem("dari.loginNext");
+        window.sessionStorage.removeItem("dari.loginNext");
+        navigate(next && next.startsWith("/") ? next : "/", { replace: true });
       } catch (e) {
         if (cancelled) return;
         setError(e instanceof Error ? e.message : String(e));

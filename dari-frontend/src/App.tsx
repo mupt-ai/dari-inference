@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { useAuthState } from "@/lib/auth";
 import { capturePostHogPageView, resetPostHog } from "@/lib/posthog";
+import AcceptInvitation from "@/routes/AcceptInvitation";
 import Admin from "@/routes/Admin";
 import AgentSessionDetail from "@/routes/AgentSessionDetail";
 import AgentSessions from "@/routes/AgentSessions";
@@ -41,7 +42,7 @@ export default function App() {
       <Route path="/auth/callback" element={<AuthCallback />} />
       <Route path="/login" element={<Login />} />
       {auth.status === "signed_out" ? (
-        <Route path="*" element={<Navigate to="/login" replace />} />
+        <Route path="*" element={<RedirectToLogin />} />
       ) : (
         <Route element={<AppLayout session={auth.session} />}>
           <Route index element={<Navigate to="/agents" replace />} />
@@ -53,6 +54,7 @@ export default function App() {
           <Route path="/agents/:agentId/sessions/:sessionId" element={<AgentSessionDetail />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/api-keys" element={<ApiKeys />} />
+          <Route path="/invitations/:invitationId/accept" element={<AcceptInvitation />} />
           <Route path="/usage" element={<Usage />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/agents" replace />} />
@@ -60,6 +62,19 @@ export default function App() {
       )}
     </Routes>
   );
+}
+
+function RedirectToLogin() {
+  const location = useLocation();
+
+  useEffect(() => {
+    const next = `${location.pathname}${location.search}${location.hash}`;
+    if (next !== "/login") {
+      window.sessionStorage.setItem("dari.loginNext", next);
+    }
+  }, [location.hash, location.pathname, location.search]);
+
+  return <Navigate to="/login" replace />;
 }
 
 function usePostHogPageViews(): void {

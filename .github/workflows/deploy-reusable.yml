@@ -130,6 +130,7 @@ jobs:
       TF_VAR_openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
       TF_VAR_openai_api_key: ${{ secrets.OPENAI_API_KEY }}
       TF_VAR_anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+      TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
       TF_VAR_posthog_api_key: ${{ secrets.POSTHOG_API_KEY }}
@@ -484,6 +485,7 @@ jobs:
       TF_VAR_openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
       TF_VAR_openai_api_key: ${{ secrets.OPENAI_API_KEY }}
       TF_VAR_anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+      TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
       TF_VAR_posthog_api_key: ${{ secrets.POSTHOG_API_KEY }}

@@ -7,6 +7,7 @@ from tests.helpers import (
     build_test_client,
     create_ready_source_snapshot,
     ensure_test_manifest_sandbox_credential,
+    install_recording_invitation_email_sender,
     install_test_supabase_user,
 )
 
@@ -102,6 +103,7 @@ def test_owner_can_upsert_list_and_delete_credentials_without_plaintext_reads() 
 
 def test_non_admin_members_cannot_manage_credentials() -> None:
     with build_test_client() as client:
+        install_recording_invitation_email_sender(client.app)
         owner_token = install_test_supabase_user(
             client.app,
             token="header.owner.payload",
@@ -133,6 +135,11 @@ def test_non_admin_members_cannot_manage_credentials() -> None:
             headers=_auth_headers(member_token),
         )
         assert member_bootstrap.status_code == 200
+        accepted = client.post(
+            f"/v1/organizations/invitations/{invitation.json()['id']}/accept",
+            headers=_auth_headers(member_token),
+        )
+        assert accepted.status_code == 200
 
         listed = client.get(
             f"/v1/organizations/{organization_id}/credentials",

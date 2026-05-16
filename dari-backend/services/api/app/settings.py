@@ -98,6 +98,11 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="SUPABASE_PUBLISHABLE_KEY",
     )
+    resend_api_key: str | None = Field(
+        default=None,
+        validation_alias="RESEND_API_KEY",
+    )
+    invitation_email_from: str = "Dari <noreply@dari.dev>"
     source_snapshot_store_backend: Literal["memory", "filesystem", "gcs"] | None = (
         Field(
             default=None,
@@ -313,10 +318,10 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         return normalized
 
-    @field_validator("supabase_publishable_key", mode="before")
+    @field_validator("supabase_publishable_key", "resend_api_key", mode="before")
     @classmethod
-    def normalize_supabase_publishable_key(cls, value: object) -> object:
-        """Treat empty publishable-key values as unconfigured."""
+    def normalize_secret_like_values(cls, value: object) -> object:
+        """Treat empty secret-like config values as unconfigured."""
         if value in (None, ""):
             return None
         if not isinstance(value, str):
@@ -393,6 +398,9 @@ class Settings(BaseSettings):
         if (self.supabase_url is None) != (self.supabase_publishable_key is None):
             msg = "SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY must be set together"
             raise ValueError(msg)
+        if self.resend_api_key is not None and self.web_app_url is None:
+            msg = "DARI_WEB_APP_URL is required when RESEND_API_KEY is set"
+            raise ValueError(msg)
         if (
             self.credentials_cipher_backend == "kms"
             and self.credentials_kms_key_name is None
@@ -426,6 +434,11 @@ class Settings(BaseSettings):
         return (
             self.supabase_url is not None and self.supabase_publishable_key is not None
         )
+
+    @property
+    def resend_invitation_email_configured(self) -> bool:
+        """Return whether Resend can send organization invitation emails."""
+        return self.resend_api_key is not None
 
     @property
     def supabase_auth_url(self) -> str:

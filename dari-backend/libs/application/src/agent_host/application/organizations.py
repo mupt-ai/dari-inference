@@ -58,10 +58,15 @@ from .constants import (
 from .errors import (
     OrganizationAccessError,
     OrganizationApiKeyNotFoundError,
+    OrganizationInvitationEmailError,
     OrganizationInvitationError,
     OrganizationMembershipLimitExceededError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
+)
+from .invitation_emails import (
+    OrganizationInvitationEmail,
+    OrganizationInvitationEmailSender,
 )
 
 MAX_ACTIVE_ORGANIZATION_MEMBERSHIPS_PER_USER = 5
@@ -89,6 +94,13 @@ class AuthenticatedOrganizationApiKey:
 class OrganizationService:
     """Own user bootstrap, organization membership, and org API key flows."""
 
+    def __init__(
+        self,
+        *,
+        invitation_email_sender: OrganizationInvitationEmailSender,
+    ) -> None:
+        self._invitation_email_sender = invitation_email_sender
+
     async def bootstrap_user(
         self,
         session: AsyncSession,
@@ -102,7 +114,6 @@ class OrganizationService:
             email=normalized_email,
             display_name=request.display_name,
         )
-        await self._accept_pending_invitations(session, user)
         organizations = await self.list_organizations(session, user.id)
         if not organizations:
             await self._create_personal_organization(session, user)
@@ -366,11 +377,12 @@ class OrganizationService:
         user_id: str,
     ) -> OrganizationInvitationSummary:
         """Create or return a pending organization invitation."""
-        await _require_admin_membership(
+        organization, _membership = await _require_admin_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
         )
+        inviter = await self._require_user(session, user_id)
         normalized_email = _normalize_email(request.email)
         existing_user = await self._get_user_by_email(session, normalized_email)
         if existing_user is not None:
@@ -394,6 +406,8 @@ class OrganizationService:
             .order_by(OrganizationInvitation.created_at.desc())
         )
         invitation = result.scalar_one_or_none()
+        created_invitation = invitation is None
+        previous_role: OrganizationRole | None = None
         if invitation is None:
             invitation = OrganizationInvitation(
                 id=generate_prefixed_id("oinv"),
@@ -404,9 +418,104 @@ class OrganizationService:
             )
             session.add(invitation)
         elif invitation.role != request.role:
+            previous_role = invitation.role
             invitation.role = request.role
+        await session.flush()
+        summary = self._build_invitation_summary(invitation)
+        email = OrganizationInvitationEmail(
+            invitation_id=invitation.id,
+            email=invitation.email,
+            role=invitation.role,
+            organization_id=organization.id,
+            organization_name=organization.name,
+            organization_slug=organization.slug,
+            invited_by_user_id=inviter.id,
+            invited_by_email=inviter.email,
+            invited_by_display_name=inviter.display_name,
+        )
         await session.commit()
-        return self._build_invitation_summary(invitation)
+
+        try:
+            await self._invitation_email_sender.send_organization_invitation(email)
+        except OrganizationInvitationEmailError:
+            await self._compensate_failed_invitation_email(
+                session,
+                invitation_id=invitation.id,
+                delete_invitation=created_invitation,
+                previous_role=previous_role,
+            )
+            raise
+        return summary
+
+    async def _compensate_failed_invitation_email(
+        self,
+        session: AsyncSession,
+        *,
+        invitation_id: str,
+        delete_invitation: bool,
+        previous_role: OrganizationRole | None,
+    ) -> None:
+        try:
+            invitation = await session.get(OrganizationInvitation, invitation_id)
+            if (
+                invitation is not None
+                and invitation.accepted_at is None
+                and invitation.revoked_at is None
+            ):
+                if delete_invitation:
+                    await session.delete(invitation)
+                elif previous_role is not None:
+                    invitation.role = previous_role
+            await session.commit()
+        except Exception:
+            await session.rollback()
+
+    async def accept_invitation(
+        self,
+        session: AsyncSession,
+        invitation_id: str,
+        *,
+        user_id: str,
+    ) -> OrganizationSummary:
+        """Accept one pending invitation for the authenticated user's email."""
+        user = await self._require_user(session, user_id)
+        invitation = await session.get(OrganizationInvitation, invitation_id)
+        if (
+            invitation is None
+            or invitation.revoked_at is not None
+            or invitation.accepted_at is not None
+        ):
+            raise OrganizationInvitationError("Invitation is no longer available.")
+        if invitation.email != user.email:
+            raise OrganizationInvitationError(
+                "Invitation email does not match the authenticated user."
+            )
+        organization = await self._require_organization(
+            session,
+            invitation.organization_id,
+        )
+        existing_membership = await session.get(
+            OrganizationMembership,
+            {"organization_id": organization.id, "user_id": user.id},
+        )
+        if existing_membership is not None:
+            invitation.accepted_at = datetime.now(tz=UTC)
+            await session.commit()
+            return self._build_organization_summary(
+                organization,
+                existing_membership.role,
+            )
+
+        await self._ensure_user_can_join_another_organization(session, user_id=user.id)
+        membership = OrganizationMembership(
+            organization_id=organization.id,
+            user_id=user.id,
+            role=invitation.role,
+        )
+        session.add(membership)
+        invitation.accepted_at = datetime.now(tz=UTC)
+        await session.commit()
+        return self._build_organization_summary(organization, membership.role)
 
     async def list_api_keys(
         self,
@@ -641,50 +750,6 @@ class OrganizationService:
             created_by_user_id=record.created_by_user_id,
             created_for_user_id=record.created_for_user_id,
         )
-
-    async def _accept_pending_invitations(
-        self,
-        session: AsyncSession,
-        user: User,
-    ) -> None:
-        result = await session.execute(
-            select(OrganizationInvitation)
-            .where(
-                OrganizationInvitation.email == user.email,
-                OrganizationInvitation.accepted_at.is_(None),
-                OrganizationInvitation.revoked_at.is_(None),
-            )
-            .order_by(OrganizationInvitation.created_at.asc())
-        )
-        now = datetime.now(tz=UTC)
-        active_membership_count = await self._count_active_organization_memberships(
-            session,
-            user_id=user.id,
-        )
-        for invitation in result.scalars():
-            membership = await session.get(
-                OrganizationMembership,
-                {
-                    "organization_id": invitation.organization_id,
-                    "user_id": user.id,
-                },
-            )
-            if membership is None:
-                if (
-                    active_membership_count
-                    >= MAX_ACTIVE_ORGANIZATION_MEMBERSHIPS_PER_USER
-                ):
-                    continue
-                session.add(
-                    OrganizationMembership(
-                        organization_id=invitation.organization_id,
-                        user_id=user.id,
-                        role=invitation.role,
-                    )
-                )
-                active_membership_count += 1
-            invitation.accepted_at = now
-        await session.flush()
 
     async def _create_personal_organization(
         self,

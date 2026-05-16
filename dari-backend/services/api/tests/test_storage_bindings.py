@@ -4,6 +4,7 @@ import json
 
 from tests.helpers import (
     build_test_client,
+    install_recording_invitation_email_sender,
     install_test_supabase_user,
 )
 
@@ -90,6 +91,7 @@ def test_owner_can_create_list_get_and_delete_storage_bindings() -> None:
 
 def test_non_admin_members_cannot_manage_storage_bindings() -> None:
     with build_test_client() as client:
+        install_recording_invitation_email_sender(client.app)
         owner_token = install_test_supabase_user(
             client.app,
             token="header.owner.payload",
@@ -127,6 +129,11 @@ def test_non_admin_members_cannot_manage_storage_bindings() -> None:
             headers=_auth_headers(member_token),
         )
         assert member_bootstrap.status_code == 200
+        accepted = client.post(
+            f"/v1/organizations/invitations/{invitation.json()['id']}/accept",
+            headers=_auth_headers(member_token),
+        )
+        assert accepted.status_code == 200
 
         created = client.post(
             f"/v1/organizations/{organization_id}/storage-bindings",

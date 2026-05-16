@@ -93,6 +93,10 @@ class OrganizationInvitationError(RuntimeError):
     """Raised when an invitation cannot be created or applied."""
 
 
+class OrganizationInvitationEmailError(RuntimeError):
+    """Raised when an invitation email cannot be sent."""
+
+
 class OrganizationApiKeyNotFoundError(LookupError):
     """Raised when an organization API key does not exist."""
 

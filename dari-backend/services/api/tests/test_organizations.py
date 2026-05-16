@@ -8,7 +8,12 @@ from typing import Any
 
 from sqlalchemy import select
 
-from agent_host.db import Organization, OrganizationCreditGrant
+from agent_host.application import (
+    OrganizationInvitationEmail,
+    OrganizationInvitationEmailError,
+    OrganizationService,
+)
+from agent_host.db import Organization, OrganizationCreditGrant, OrganizationInvitation
 
 from agent_host.observability import posthog as posthog_module
 from agent_host.observability import reset_identity_cache
@@ -35,6 +40,35 @@ class _RecordingPosthogClient:
 
     def group_identify(self, **kwargs: Any) -> None:
         self.group_identifies.append(kwargs)
+
+
+@dataclass(slots=True)
+class _RecordingInvitationEmailSender:
+    sent: list[OrganizationInvitationEmail] = field(default_factory=list)
+
+    async def send_organization_invitation(
+        self,
+        invitation: OrganizationInvitationEmail,
+    ) -> None:
+        self.sent.append(invitation)
+
+
+class _FailingInvitationEmailSender:
+    async def send_organization_invitation(
+        self,
+        invitation: OrganizationInvitationEmail,
+    ) -> None:
+        raise OrganizationInvitationEmailError("email provider is unavailable")
+
+
+def _install_recording_invitation_email_sender(
+    app: Any,
+) -> _RecordingInvitationEmailSender:
+    sender = _RecordingInvitationEmailSender()
+    app.state.organization_service = OrganizationService(
+        invitation_email_sender=sender,
+    )
+    return sender
 
 
 def _auth_headers(token: str) -> dict[str, str]:
@@ -494,8 +528,9 @@ def test_manual_and_managed_api_keys_follow_auth_split() -> None:
     assert key_on_public_route.json()["source_snapshot_id"].startswith("src_")
 
 
-def test_bootstrap_accepts_pending_email_invitation() -> None:
+def test_invitation_requires_explicit_accept() -> None:
     with build_test_client() as client:
+        _install_recording_invitation_email_sender(client.app)
         owner_token = install_test_supabase_user(
             client.app,
             token="header.owner.payload",
@@ -526,7 +561,15 @@ def test_bootstrap_accepts_pending_email_invitation() -> None:
             "/v1/me/bootstrap",
             headers=_auth_headers(teammate_token),
         )
-        teammate_orgs = client.get(
+        teammate_orgs_before_accept = client.get(
+            "/v1/organizations",
+            headers=_auth_headers(teammate_token),
+        )
+        accepted = client.post(
+            f"/v1/organizations/invitations/{invitation.json()['id']}/accept",
+            headers=_auth_headers(teammate_token),
+        )
+        teammate_orgs_after_accept = client.get(
             "/v1/organizations",
             headers=_auth_headers(teammate_token),
         )
@@ -540,24 +583,98 @@ def test_bootstrap_accepts_pending_email_invitation() -> None:
     assert invitation.json()["role"] == "admin"
 
     assert teammate_bootstrap.status_code == 200
-    assert teammate_orgs.status_code == 200
-    assert teammate_orgs.json()["organizations"] == [
-        {
-            "id": organization_id,
-            "name": teammate_bootstrap.json()["organizations"][0]["name"],
-            "slug": teammate_bootstrap.json()["organizations"][0]["slug"],
-            "role": "admin",
-            "created_at": teammate_bootstrap.json()["organizations"][0]["created_at"],
-            "outstanding_message_limit": 3,
-            "is_personal": True,
-        }
-    ]
+    assert teammate_orgs_before_accept.status_code == 200
+    assert [
+        org["id"] for org in teammate_orgs_before_accept.json()["organizations"]
+    ] == [teammate_bootstrap.json()["organizations"][0]["id"]]
+
+    assert accepted.status_code == 200
+    assert accepted.json()["id"] == organization_id
+    assert accepted.json()["role"] == "admin"
+
+    assert teammate_orgs_after_accept.status_code == 200
+    assert {
+        org["id"] for org in teammate_orgs_after_accept.json()["organizations"]
+    } == {
+        teammate_bootstrap.json()["organizations"][0]["id"],
+        organization_id,
+    }
 
     assert members.status_code == 200
     assert {member["email"] for member in members.json()["members"]} == {
         "owner@example.test",
         "teammate@example.test",
     }
+
+
+def test_invite_member_sends_invitation_email() -> None:
+    with build_test_client() as client:
+        sender = _install_recording_invitation_email_sender(client.app)
+        owner_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.payload",
+            subject="sup_owner_123",
+            email="owner@example.test",
+            display_name="Owner",
+        )
+        owner_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(owner_token),
+        )
+        organization = owner_bootstrap.json()["organizations"][0]
+
+        invitation = client.post(
+            f"/v1/organizations/{organization['id']}/invitations",
+            headers=_auth_headers(owner_token),
+            json={"email": "teammate@example.test", "role": "member"},
+        )
+
+    assert invitation.status_code == 201
+    assert len(sender.sent) == 1
+    sent = sender.sent[0]
+    assert sent.invitation_id == invitation.json()["id"]
+    assert sent.email == "teammate@example.test"
+    assert sent.role == "member"
+    assert sent.organization_id == organization["id"]
+    assert sent.organization_name == organization["name"]
+    assert sent.invited_by_email == "owner@example.test"
+    assert sent.invited_by_display_name == "Owner"
+
+
+def test_invite_member_returns_503_when_invitation_email_fails() -> None:
+    with build_test_client() as client:
+        client.app.state.organization_service = OrganizationService(
+            invitation_email_sender=_FailingInvitationEmailSender(),
+        )
+        owner_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.payload",
+            subject="sup_owner_123",
+            email="owner@example.test",
+            display_name="Owner",
+        )
+        owner_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(owner_token),
+        )
+        organization_id = owner_bootstrap.json()["organizations"][0]["id"]
+
+        invitation = client.post(
+            f"/v1/organizations/{organization_id}/invitations",
+            headers=_auth_headers(owner_token),
+            json={"email": "teammate@example.test", "role": "member"},
+        )
+
+        async def count_invitations() -> int:
+            async with client.app.state.db_session_factory() as session:
+                result = await session.execute(select(OrganizationInvitation))
+                return len(result.scalars().all())
+
+        invitation_count = asyncio.run(count_invitations())
+
+    assert invitation.status_code == 503
+    assert invitation.json()["detail"] == "email provider is unavailable"
+    assert invitation_count == 0
 
 
 def test_managed_cli_key_ensure_rotates_across_device_names() -> None:
@@ -730,6 +847,7 @@ def test_delete_organization_blocks_new_agents_via_managed_key() -> None:
 def test_delete_organization_forbidden_for_non_owner_admin() -> None:
     """Admin-but-not-owner on an extra org cannot delete it."""
     with build_test_client() as client:
+        _install_recording_invitation_email_sender(client.app)
         owner_token = install_test_supabase_user(
             client.app,
             token="header.owner.nonowner",
@@ -793,6 +911,7 @@ def test_delete_personal_organization_is_forbidden() -> None:
 
 def test_reinviting_pending_member_updates_role() -> None:
     with build_test_client() as client:
+        _install_recording_invitation_email_sender(client.app)
         owner_token = install_test_supabase_user(
             client.app,
             token="header.owner.payload",

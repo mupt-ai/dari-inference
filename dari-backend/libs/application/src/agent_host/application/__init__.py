@@ -16,6 +16,7 @@ from .errors import (
     OrganizationApiKeyNotFoundError,
     OrganizationCredentialNotFoundError,
     OrganizationCreditExhaustedError,
+    OrganizationInvitationEmailError,
     OrganizationInvitationError,
     OrganizationMembershipLimitExceededError,
     OrganizationNotFoundError,
@@ -61,6 +62,10 @@ from .credentials import (
 )
 from .files import FileService
 from .inline_publishing import InlineAgentPublishingService
+from .invitation_emails import (
+    OrganizationInvitationEmail,
+    OrganizationInvitationEmailSender,
+)
 from .messages import MessageEventSpec, MessageProcessingResult, MessageService
 from .organizations import AuthenticatedOrganizationApiKey, OrganizationService
 from .publishing import AgentPublishingService, AgentSummary
@@ -130,6 +135,9 @@ __all__ = [
     "OrganizationCredentialNotFoundError",
     "OrganizationCredentialService",
     "OrganizationCreditExhaustedError",
+    "OrganizationInvitationEmail",
+    "OrganizationInvitationEmailError",
+    "OrganizationInvitationEmailSender",
     "OrganizationInvitationError",
     "OrganizationMembershipLimitExceededError",
     "OrganizationNotFoundError",

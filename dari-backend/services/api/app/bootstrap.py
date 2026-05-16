@@ -50,6 +50,7 @@ from agent_host.execution import (
 )
 from app.auth import SupabaseJwtVerifier
 from app.settings import Settings
+from app.invitation_emails import build_organization_invitation_email_sender
 from app.temporal import build_in_memory_session_signal_handler, create_temporal_client
 
 
@@ -160,7 +161,11 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             ),
             public_api_base_url=settings.public_api_base_url,
         ),
-        organization_service=OrganizationService(),
+        organization_service=OrganizationService(
+            invitation_email_sender=build_organization_invitation_email_sender(
+                settings
+            ),
+        ),
         organization_credential_service=OrganizationCredentialService(
             cipher=credential_cipher
         ),

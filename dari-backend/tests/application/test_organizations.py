@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
+    OrganizationInvitationEmail,
     OrganizationMembershipLimitExceededError,
     OrganizationService,
 )
@@ -26,6 +27,20 @@ from agent_host.db import (
     User,
     metadata,
 )
+
+
+class _UnexpectedInvitationEmailSender:
+    async def send_organization_invitation(
+        self,
+        invitation: OrganizationInvitationEmail,
+    ) -> None:
+        raise AssertionError("this test should not send invitation emails")
+
+
+def _organization_service() -> OrganizationService:
+    return OrganizationService(
+        invitation_email_sender=_UnexpectedInvitationEmailSender()
+    )
 
 
 async def build_sqlite_engine_and_factory() -> tuple[
@@ -43,7 +58,7 @@ async def build_sqlite_engine_and_factory() -> tuple[
 @pytest.mark.asyncio
 async def test_upsert_user_inserts_new_user_then_updates_in_place() -> None:
     engine, session_factory = await build_sqlite_engine_and_factory()
-    service = OrganizationService()
+    service = _organization_service()
     try:
         async with session_factory() as session:
             created, is_new_created = await service._upsert_user(
@@ -90,7 +105,7 @@ def _postgres_test_url() -> str | None:
 @pytest.mark.asyncio
 async def test_personal_organization_gets_initial_trial_credit_grant() -> None:
     engine, session_factory = await build_sqlite_engine_and_factory()
-    service = OrganizationService()
+    service = _organization_service()
     try:
         async with session_factory() as session:
             response = await service.bootstrap_user(
@@ -128,7 +143,7 @@ async def test_created_non_personal_organization_gets_no_initial_trial_credit_gr
     None
 ):
     engine, session_factory = await build_sqlite_engine_and_factory()
-    service = OrganizationService()
+    service = _organization_service()
     try:
         async with session_factory() as session:
             response = await service.bootstrap_user(
@@ -166,7 +181,7 @@ async def test_created_non_personal_organization_gets_no_initial_trial_credit_gr
 @pytest.mark.asyncio
 async def test_create_organization_rejects_more_than_five_active_memberships() -> None:
     engine, session_factory = await build_sqlite_engine_and_factory()
-    service = OrganizationService()
+    service = _organization_service()
     try:
         async with session_factory() as session:
             response = await service.bootstrap_user(
@@ -212,7 +227,7 @@ async def test_bootstrap_user_handles_parallel_calls_for_same_supabase_user() ->
 
     engine = create_async_engine(pg_url)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
-    service = OrganizationService()
+    service = _organization_service()
     # Unique per run so this test is safe to point at a shared dev Postgres
     # without trampling other rows.
     supabase_user_id = f"sup_parallel_bootstrap_{uuid.uuid4().hex}"

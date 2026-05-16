@@ -65,6 +65,13 @@ variable "supabase_publishable_key" {
   default     = "sb_publishable_7jjhnXR4l2hBJKyCQkGs3g_Tb0AR71p"
 }
 
+variable "resend_api_key" {
+  description = "Resend API key for sending dev organization invitation emails."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
 variable "worker_pool_manual_instance_count" {
   description = "Manual Cloud Run worker pool instance count in dev."
   type        = number

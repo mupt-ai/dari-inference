@@ -45,6 +45,7 @@ export type AppContext = {
   organizations: Organization[];
   onSwitchOrg: (organizationId: string) => Promise<void>;
   onDeleteOrg: (organizationId: string) => Promise<void>;
+  onInvitationAccepted: (organization: Organization) => Promise<void>;
 };
 
 const CURRENT_ORG_KEY = "dari.currentOrgId";
@@ -165,6 +166,15 @@ export default function AppLayout({ session }: { session: Session }) {
     [handleOrganizationsChanged]
   );
 
+  const handleInvitationAccepted = useCallback(
+    async (organization: Organization) => {
+      setOrganizations((prev) => upsertOrganization(prev, organization));
+      setCurrentOrgId(organization.id);
+      writeStoredOrgId(organization.id);
+    },
+    []
+  );
+
   const handleDeleteOrg = useCallback(
     async (organizationId: string) => {
       await deleteOrganization(organizationId);
@@ -237,6 +247,7 @@ export default function AppLayout({ session }: { session: Session }) {
     organizations,
     onSwitchOrg: handleSwitchOrg,
     onDeleteOrg: handleDeleteOrg,
+    onInvitationAccepted: handleInvitationAccepted,
   };
 
   return (

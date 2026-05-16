@@ -9,6 +9,7 @@ from agent_host.application import (
     CostEventService,
     OrganizationAccessError,
     OrganizationApiKeyNotFoundError,
+    OrganizationInvitationEmailError,
     OrganizationInvitationError,
     OrganizationMembershipLimitExceededError,
     OrganizationNotFoundError,
@@ -85,6 +86,34 @@ async def create_organization(
     except (OrganizationAccessError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return OrganizationResponseBody.model_validate(created, from_attributes=True)
+
+
+@router.post(
+    "/invitations/{invitation_id}/accept",
+    response_model=OrganizationResponseBody,
+)
+async def accept_invitation(
+    invitation_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> OrganizationResponseBody:
+    """Accept one pending organization invitation for the current user."""
+    try:
+        organization = await organization_service.accept_invitation(
+            session,
+            invitation_id,
+            user_id=user_id,
+        )
+    except OrganizationInvitationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except OrganizationMembershipLimitExceededError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return OrganizationResponseBody.model_validate(organization, from_attributes=True)
 
 
 @router.get(
@@ -203,6 +232,8 @@ async def invite_member(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except OrganizationInvitationError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except OrganizationInvitationEmailError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return OrganizationInvitationResponseBody(

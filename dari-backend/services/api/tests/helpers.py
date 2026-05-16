@@ -18,11 +18,25 @@ import jwt
 import yaml
 from sqlalchemy import select
 
+from agent_host.application import OrganizationInvitationEmail, OrganizationService
 from agent_host.db import Organization, OrganizationCredential
 from agent_host.execution import InMemorySourceSnapshotObjectStore
 from app.auth import VerifiedSupabaseUser
 from app.main import create_app
 from app.settings import Settings
+
+
+class RecordingOrganizationInvitationEmailSender:
+    """Test double that records organization invitation emails."""
+
+    def __init__(self) -> None:
+        self.sent: list[OrganizationInvitationEmail] = []
+
+    async def send_organization_invitation(
+        self,
+        invitation: OrganizationInvitationEmail,
+    ) -> None:
+        self.sent.append(invitation)
 
 
 class TestSettings(Settings):
@@ -93,6 +107,17 @@ def build_test_client(
         app,
         raise_server_exceptions=raise_server_exceptions,
     )
+
+
+def install_recording_invitation_email_sender(
+    app: FastAPI,
+) -> RecordingOrganizationInvitationEmailSender:
+    """Replace organization invite email delivery with a recording test double."""
+    sender = RecordingOrganizationInvitationEmailSender()
+    app.state.organization_service = OrganizationService(
+        invitation_email_sender=sender,
+    )
+    return sender
 
 
 def build_archive_bytes(

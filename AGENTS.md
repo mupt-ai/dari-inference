@@ -113,6 +113,7 @@ When moving paths referenced by CI, grep `.github/workflows/` and update every h
 
 - Do not revert unrelated user changes.
 - Keep public and private boundaries clear.
+- Avoid no-op/default implementations in regular application wiring. If a dependency is required for real behavior (email delivery, billing, auth, credentials, external APIs), make missing configuration fail explicitly rather than silently succeeding with a `Noop*`, `Disabled*`, or fake implementation. Use test fakes only inside tests, and keep local-dev shortcuts explicit at the boundary.
 - Prefer documented, reproducible commands over ad-hoc scripts.
 - For changes crossing service boundaries, validate with root Compose when practical.
 - For Terraform, use the Terraform skill/instructions and keep infrastructure changes in Terraform rather than console-only drift.
