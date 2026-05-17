@@ -5,12 +5,14 @@ from __future__ import annotations
 from datetime import datetime
 import re
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agent_host.contracts.environment_variables import (
     normalize_environment_variable_name,
 )
 from agent_host.domain import MessageStatus, SessionStatus
+
+from .session_metadata import validate_session_metadata
 
 SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME = "_DARI_SESSION_LLM_API_KEY"
 _LLM_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -28,6 +30,7 @@ class CreateSessionPayload(BaseModel):
     llm_id: str | None = None
     llm_api_key: str | None = None
     internet_access: bool | None = None
+    metadata: dict[str, str] | None = None
 
     @field_validator("name")
     @classmethod
@@ -63,6 +66,12 @@ class CreateSessionPayload(BaseModel):
                 raise ValueError(f"Duplicate session secret name {name!r}.")
             normalized[name] = secret_value
         return normalized
+
+    @field_validator("metadata")
+    @classmethod
+    def validate_metadata(cls, value: dict[str, str] | None) -> dict[str, str]:
+        """Validate optional caller-defined session metadata."""
+        return validate_session_metadata(value)
 
     @field_validator("llm_id")
     @classmethod
@@ -106,3 +115,12 @@ class SessionResponseBody(BaseModel):
     last_message_id: str | None = None
     last_message_status: MessageStatus | None = None
     created_at: datetime
+    metadata: dict[str, str] = Field(default_factory=dict)
+
+
+class SessionsResponseBody(BaseModel):
+    """List sessions response payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sessions: list[SessionResponseBody]

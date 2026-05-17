@@ -127,6 +127,7 @@ Normal Terraform apply flow is through GitHub Actions. Dev applies on push to `m
 
 ## Working rules
 
+- Do not use Python `assert` statements in production code. Use explicit checks that raise clear exceptions instead. `assert` is acceptable in tests.
 - Do not revert unrelated user changes.
 - Prefer updating docs and infra definitions over undocumented platform changes.
 - Define one canonical env var per setting; do not add aliases unless explicitly requested for migration.

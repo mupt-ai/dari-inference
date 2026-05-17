@@ -11,15 +11,19 @@ class ExpectedUserError(Exception):
     """
 
 
-class SourceSnapshotNotFoundError(LookupError):
+class UserInputError(ValueError, ExpectedUserError):
+    """Raised when application-level user input validation fails."""
+
+
+class SourceSnapshotNotFoundError(LookupError, ExpectedUserError):
     """Raised when a source snapshot does not exist."""
 
 
-class SourceSnapshotAccessError(PermissionError):
+class SourceSnapshotAccessError(PermissionError, ExpectedUserError):
     """Raised when a principal cannot access a source snapshot."""
 
 
-class SourceSnapshotNotReadyError(RuntimeError):
+class SourceSnapshotNotReadyError(RuntimeError, ExpectedUserError):
     """Raised when a snapshot has not reached the ready state."""
 
 
@@ -31,11 +35,11 @@ class SourceSnapshotInUseError(RuntimeError):
     """Raised when a source snapshot is already referenced by a version."""
 
 
-class AgentNotFoundError(LookupError):
+class AgentNotFoundError(LookupError, ExpectedUserError):
     """Raised when an agent does not exist."""
 
 
-class AgentAccessError(PermissionError):
+class AgentAccessError(PermissionError, ExpectedUserError):
     """Raised when a principal cannot publish to an agent."""
 
 
@@ -51,7 +55,7 @@ class AgentNameAmbiguousError(RuntimeError, ExpectedUserError):
         )
 
 
-class VersionNotFoundError(LookupError):
+class VersionNotFoundError(LookupError, ExpectedUserError):
     """Raised when an agent version does not exist."""
 
 
@@ -59,7 +63,7 @@ class AgentDeletedError(RuntimeError, ExpectedUserError):
     """Raised when a write targets a session whose agent has been deleted."""
 
 
-class OrganizationNotFoundError(LookupError):
+class OrganizationNotFoundError(LookupError, ExpectedUserError):
     """Raised when an organization does not exist."""
 
 
@@ -109,15 +113,15 @@ class OrganizationCreditExhaustedError(RuntimeError, ExpectedUserError):
     """Raised when an organization has no credits remaining for new work."""
 
 
-class StorageBindingNotFoundError(LookupError):
+class StorageBindingNotFoundError(LookupError, ExpectedUserError):
     """Raised when an organization storage binding does not exist."""
 
 
-class StorageBindingAccessError(PermissionError):
+class StorageBindingAccessError(PermissionError, ExpectedUserError):
     """Raised when a principal cannot access a storage binding."""
 
 
-class StorageBindingValidationError(ValueError):
+class StorageBindingValidationError(UserInputError):
     """Raised when storage binding input or compatibility checks fail."""
 
 
@@ -141,11 +145,11 @@ class FileTooLargeError(RuntimeError):
     """Raised when an uploaded file exceeds the configured size limit."""
 
 
-class FileNotFoundError(LookupError):
+class FileNotFoundError(LookupError, ExpectedUserError):
     """Raised when an uploaded file does not exist."""
 
 
-class FileAccessError(PermissionError):
+class FileAccessError(PermissionError, ExpectedUserError):
     """Raised when a principal cannot access an uploaded file."""
 
 
@@ -153,8 +157,16 @@ class SessionNotFoundError(LookupError, ExpectedUserError):
     """Raised when a session does not exist."""
 
 
-class SessionAccessError(PermissionError):
+class SessionAccessError(PermissionError, ExpectedUserError):
     """Raised when a principal cannot access a session."""
+
+
+class SessionBatchNotFoundError(LookupError, ExpectedUserError):
+    """Raised when a session batch does not exist."""
+
+
+class SessionBatchAccessError(PermissionError, ExpectedUserError):
+    """Raised when a principal cannot access a session batch."""
 
 
 class WorkspaceArchiveUnavailableError(RuntimeError):
@@ -165,9 +177,9 @@ class WorkspaceArchivePathError(ValueError):
     """Raised when a requested workspace archive path is invalid or missing."""
 
 
-class MessageNotFoundError(LookupError):
+class MessageNotFoundError(LookupError, ExpectedUserError):
     """Raised when a message does not exist for a session."""
 
 
-class ToolResultConflictError(RuntimeError):
+class ToolResultConflictError(RuntimeError, ExpectedUserError):
     """Raised when an external tool result does not match a pending call."""

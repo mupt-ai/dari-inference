@@ -6,8 +6,7 @@ description: "Create a session for an agent"
 
 Creates a durable session for an agent. The session uses the agent version that is active when the session is created.
 
-You can optionally attach session-scoped secrets and override sandbox internet
-access when creating the session. Values passed in `secrets` are available to the sandbox only when their names
+You can optionally attach string key/value metadata, session-scoped secrets, and sandbox internet access overrides when creating the session. Values passed in `secrets` are available to the sandbox only when their names
 are declared in the agent's `sandbox.secrets`. The `llm_api_key` field is a
 separate per-session LLM provider override; it is used for model calls and is
 not injected into the sandbox environment. Secret values are accepted only when
@@ -37,6 +36,13 @@ the session is created and are never returned in API responses.
 
 <ParamField body="storage_binding_id" type="string">
   Optional storage binding ID to mount into this session.
+</ParamField>
+
+<ParamField body="metadata" type="object">
+  Optional string key/value metadata. Metadata is returned by session endpoints,
+  can be used for exact-match session filtering, and is included in session and
+  batch webhook payloads. Use keys such as `managed_run_id`, `kind`,
+  `task_index`, or `llm_id` to correlate sessions with your own runs.
 </ParamField>
 
 <ParamField body="secrets" type="object">
@@ -99,6 +105,10 @@ the session is created and are never returned in API responses.
   ISO 8601 creation timestamp.
 </ResponseField>
 
+<ResponseField name="metadata" type="object">
+  Session metadata as string key/value pairs.
+</ResponseField>
+
 <RequestExample>
 ```bash cURL
 curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
@@ -114,6 +124,20 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
       "INTERNAL_API_TOKEN": "'"$INTERNAL_API_TOKEN"'"
     },
     "llm_api_key": "'"$OPENROUTER_API_KEY"'"
+  }'
+```
+
+```bash cURL with metadata
+curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
+  -H "Authorization: Bearer $DARI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "metadata": {
+      "managed_run_id": "run_123",
+      "kind": "tester",
+      "task_index": "1",
+      "llm_id": "medium-claude"
+    }
   }'
 ```
 
@@ -137,7 +161,8 @@ curl -X POST https://api.dari.dev/v1/agents/agt_123/sessions \
   "status": "idle",
   "last_message_id": null,
   "last_message_status": null,
-  "created_at": "2026-03-31T18:40:00Z"
+  "created_at": "2026-03-31T18:40:00Z",
+  "metadata": {}
 }
 ```
 </ResponseExample>

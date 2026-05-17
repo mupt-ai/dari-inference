@@ -13,6 +13,16 @@ class SessionStatus(StrEnum):
     TERMINATED = "terminated"
 
 
+class SessionBatchStatus(StrEnum):
+    """Supported aggregate and per-item session batch states."""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    PARTIAL_FAILED = "partial_failed"
+
+
 class SessionSandboxStatus(StrEnum):
     """Supported session-owned sandbox lifecycle states."""
 

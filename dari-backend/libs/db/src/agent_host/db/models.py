@@ -31,6 +31,7 @@ from agent_host.domain import (
     MessageStatus,
     OrganizationApiKeyKind,
     OrganizationRole,
+    SessionBatchStatus,
     SessionSandboxStatus,
     SessionStatus,
     StorageBindingProvider,
@@ -46,6 +47,10 @@ MESSAGE_STATUS_VALUES = tuple(status.value for status in MessageStatus)
 MESSAGE_STATUS_SQL = ", ".join(f"'{status}'" for status in MESSAGE_STATUS_VALUES)
 SESSION_STATUS_VALUES = tuple(status.value for status in SessionStatus)
 SESSION_STATUS_SQL = ", ".join(f"'{status}'" for status in SESSION_STATUS_VALUES)
+SESSION_BATCH_STATUS_VALUES = tuple(status.value for status in SessionBatchStatus)
+SESSION_BATCH_STATUS_SQL = ", ".join(
+    f"'{status}'" for status in SESSION_BATCH_STATUS_VALUES
+)
 SESSION_SANDBOX_STATUS_VALUES = tuple(status.value for status in SessionSandboxStatus)
 SESSION_SANDBOX_STATUS_SQL = ", ".join(
     f"'{status}'" for status in SESSION_SANDBOX_STATUS_VALUES
@@ -175,6 +180,10 @@ class Organization(Base):
     sessions: Mapped[list["Session"]] = relationship(
         back_populates="organization",
         foreign_keys="Session.organization_id",
+    )
+    session_batches: Mapped[list["SessionBatch"]] = relationship(
+        back_populates="organization",
+        foreign_keys="SessionBatch.organization_id",
     )
 
 
@@ -1033,6 +1042,10 @@ class Session(Base):
         index=True,
     )
     llm_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    metadata_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
+    )
     internet_access: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -1116,6 +1129,145 @@ class Session(Base):
     last_message: Mapped["Message | None"] = relationship(
         foreign_keys=[last_message_id],
         post_update=True,
+    )
+    batch_items: Mapped[list["SessionBatchItem"]] = relationship(
+        back_populates="session",
+        foreign_keys="SessionBatchItem.session_id",
+    )
+
+
+class SessionBatch(Base):
+    """A client-created group of sessions tracked together."""
+
+    __tablename__ = "session_batches"
+    __table_args__ = (
+        CheckConstraint(
+            f"status IN ({SESSION_BATCH_STATUS_SQL})",
+            name="ck_session_batches_status_valid",
+        ),
+        Index(
+            "ux_session_batches_organization_id_idempotency_key",
+            "organization_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+        ),
+        Index(
+            "ix_session_batches_organization_id_created_at",
+            "organization_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_session_batches_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by_user_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_session_batches_created_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    organization: Mapped[Organization] = relationship(
+        back_populates="session_batches",
+        foreign_keys=[organization_id],
+    )
+    items: Mapped[list["SessionBatchItem"]] = relationship(
+        back_populates="batch",
+        foreign_keys="SessionBatchItem.batch_id",
+        order_by="SessionBatchItem.item_index",
+    )
+
+
+class SessionBatchItem(Base):
+    """One requested session inside a session batch."""
+
+    __tablename__ = "session_batch_items"
+    __table_args__ = (
+        CheckConstraint(
+            "item_index >= 0",
+            name="ck_session_batch_items_item_index_non_negative",
+        ),
+        CheckConstraint(
+            f"status IN ({SESSION_BATCH_STATUS_SQL})",
+            name="ck_session_batch_items_status_valid",
+        ),
+        UniqueConstraint(
+            "batch_id",
+            "item_index",
+            name="uq_session_batch_items_batch_id_item_index",
+        ),
+        UniqueConstraint(
+            "batch_id",
+            "session_id",
+            name="uq_session_batch_items_batch_id_session_id",
+        ),
+        Index("ix_session_batch_items_session_id", "session_id"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    batch_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "session_batches.id",
+            name="fk_session_batch_items_batch_id_session_batches",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    item_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    session_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "sessions.id",
+            name="fk_session_batch_items_session_id_sessions",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+    )
+    agent_id: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    version_id: Mapped[str | None] = mapped_column(Text, nullable=True, index=True)
+    llm_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    metadata_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE, nullable=True
+    )
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    batch: Mapped[SessionBatch] = relationship(
+        back_populates="items",
+        foreign_keys=[batch_id],
+    )
+    session: Mapped["Session | None"] = relationship(
+        back_populates="batch_items",
+        foreign_keys=[session_id],
     )
 
 

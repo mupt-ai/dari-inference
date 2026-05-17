@@ -120,6 +120,9 @@
             "group": "Sessions",
             "pages": [
               "api-reference/endpoint/create-session",
+              "api-reference/endpoint/create-session-batch",
+              "api-reference/endpoint/get-session-batch",
+              "api-reference/endpoint/list-sessions",
               "api-reference/endpoint/get-session",
               "api-reference/endpoint/get-session-transcript",
               "api-reference/endpoint/download-session-workspace",

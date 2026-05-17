@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 import agent_host.application.messages as messages_module
+import agent_host.application.webhooks as webhooks_module
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -38,12 +39,19 @@ from agent_host.db import (
     OrganizationCreditGrant,
     OrganizationMembership,
     Session,
+    SessionBatch,
+    SessionBatchItem,
     SessionEvent,
     User,
     Version,
     metadata,
 )
-from agent_host.domain import MessageStatus, OrganizationRole, SessionStatus
+from agent_host.domain import (
+    MessageStatus,
+    OrganizationRole,
+    SessionBatchStatus,
+    SessionStatus,
+)
 from agent_host.execution import InsecureTestCredentialCipher
 
 
@@ -129,6 +137,20 @@ async def seed_session(session: AsyncSession) -> Session:
     return session_record
 
 
+def _build_message_service(
+    session_factory: async_sessionmaker[AsyncSession],
+    dispatcher: CapturingDispatcher | None = None,
+) -> MessageService:
+    return MessageService(
+        CostEventService(),
+        lifecycle_webhook_service=AgentWebhookService(
+            credential_cipher=InsecureTestCredentialCipher(),
+            dispatcher=dispatcher or CapturingDispatcher(),
+            session_factory=session_factory,
+        ),
+    )
+
+
 async def seed_waiting_tool_call(
     session: AsyncSession,
     service: MessageService,
@@ -191,7 +213,7 @@ async def seed_waiting_tool_call(
 async def test_send_session_events_persists_fifo_sequence_numbers() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
 
     first = await service.send_session_events(
         session,
@@ -265,7 +287,7 @@ async def test_send_session_events_captures_posthog_message_sent(
 ) -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
     captured: list[dict[str, object]] = []
 
     async def record_capture(event: str, **kwargs: object) -> None:
@@ -326,7 +348,7 @@ async def test_send_session_events_enforces_organization_outstanding_message_lim
     assert organization is not None
     organization.outstanding_message_limit = 2
     await session.commit()
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
 
     first_message_id = await seed_waiting_tool_call(session, service)
     second = await service.send_session_events(
@@ -359,7 +381,7 @@ async def test_send_session_events_enforces_organization_outstanding_message_lim
 async def test_send_session_events_rejects_non_owner() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
 
     with pytest.raises(SessionAccessError):
         await service.send_session_events(
@@ -383,7 +405,7 @@ async def test_send_session_events_rejects_deleted_agent() -> None:
     assert agent is not None
     agent.deleted_at = datetime.now(timezone.utc)
     await session.commit()
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
 
     with pytest.raises(AgentDeletedError):
         await service.send_session_events(
@@ -412,7 +434,7 @@ async def test_send_session_events_rejects_exhausted_organization_credits() -> N
         )
     )
     await session.commit()
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
 
     with pytest.raises(OrganizationCreditExhaustedError):
         await service.send_session_events(
@@ -432,7 +454,7 @@ async def test_send_session_events_rejects_exhausted_organization_credits() -> N
 @pytest.mark.asyncio
 async def test_send_session_events_rejects_unknown_session() -> None:
     session, engine = await build_session()
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
 
     with pytest.raises(SessionNotFoundError):
         await service.send_session_events(
@@ -452,7 +474,7 @@ async def test_send_session_events_rejects_unknown_session() -> None:
 async def test_processing_persists_ordered_session_and_message_events() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
 
     created = await service.send_session_events(
         session,
@@ -533,7 +555,7 @@ async def test_completed_processing_does_not_synthesize_assistant_event_from_out
 ):
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
 
     created = await service.send_session_events(
         session,
@@ -577,7 +599,7 @@ async def test_start_next_queued_message_returns_existing_running_message_idempo
 ):
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
 
     created = await service.send_session_events(
         session,
@@ -612,7 +634,7 @@ async def test_start_next_queued_message_returns_existing_running_message_idempo
 async def test_complete_processed_message_records_actual_previous_status() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
 
     created = await service.send_session_events(
         session,
@@ -660,7 +682,7 @@ async def test_complete_processed_message_records_actual_previous_status() -> No
 async def test_complete_processed_message_is_idempotent_for_terminal_message() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
 
     created = await service.send_session_events(
         session,
@@ -720,7 +742,7 @@ async def test_complete_processed_message_is_idempotent_for_terminal_message() -
 async def test_append_processing_events_persists_non_terminal_events() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
 
     created = await service.send_session_events(
         session,
@@ -776,7 +798,7 @@ async def test_append_processing_events_persists_non_terminal_events() -> None:
 async def test_append_processing_events_deduplicates_status_changes() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
 
     created = await service.send_session_events(
         session,
@@ -827,7 +849,7 @@ async def test_append_processing_events_deduplicates_status_changes() -> None:
 async def test_append_processing_events_canonicalizes_agent_end_summary() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
 
     created = await service.send_session_events(
         session,
@@ -869,7 +891,7 @@ async def test_append_processing_events_canonicalizes_agent_end_summary() -> Non
 async def test_submit_tool_result_duplicate_resignals_waiting_message() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
     message_id = await seed_waiting_tool_call(session, service)
     request = ToolResultEventRequest(
         message_id=message_id,
@@ -911,7 +933,7 @@ async def test_submit_tool_result_duplicate_resignals_waiting_message() -> None:
 async def test_submit_tool_result_duplicate_for_previous_call_is_idempotent() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
     message_id = await seed_waiting_tool_call(session, service, tool_call_id="call_old")
     request = ToolResultEventRequest(
         message_id=message_id,
@@ -964,7 +986,7 @@ async def test_submit_tool_result_duplicate_for_previous_call_is_idempotent() ->
 async def test_submit_tool_result_rejects_failed_call() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
     message_id = await seed_waiting_tool_call(session, service)
     await service.append_processing_events(
         session,
@@ -1005,7 +1027,7 @@ async def test_submit_tool_result_rejects_failed_call() -> None:
 async def test_submit_tool_result_rejects_old_call_when_later_call_is_pending() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
     message_id = await seed_waiting_tool_call(session, service, tool_call_id="call_old")
     await service.append_processing_events(
         session,
@@ -1048,7 +1070,7 @@ async def test_submit_tool_result_rejects_old_call_when_later_call_is_pending() 
 async def test_submit_tool_result_rejects_expired_call() -> None:
     session, engine = await build_session()
     await seed_session(session)
-    service = MessageService(CostEventService())
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
     message_id = await seed_waiting_tool_call(
         session,
         service,
@@ -1107,6 +1129,7 @@ async def test_upsert_webhook_config_rejects_urls_dispatcher_would_refuse() -> N
                 allow_private_networks=False,
                 require_https=True,
             ),
+            session_factory=async_sessionmaker(engine, expire_on_commit=False),
         )
 
         with pytest.raises(ValueError, match="absolute http"):
@@ -1137,7 +1160,9 @@ async def test_deliver_tool_call_requested_posts_flat_signed_payload() -> None:
     session, engine = await build_session()
     try:
         await seed_session(session)
-        message_service = MessageService(CostEventService())
+        message_service = _build_message_service(
+            async_sessionmaker(engine, expire_on_commit=False)
+        )
         message_id = await seed_waiting_tool_call(session, message_service)
         cipher = InsecureTestCredentialCipher()
         session.add(
@@ -1154,6 +1179,7 @@ async def test_deliver_tool_call_requested_posts_flat_signed_payload() -> None:
         service = AgentWebhookService(
             credential_cipher=cipher,
             dispatcher=dispatcher,
+            session_factory=async_sessionmaker(engine, expire_on_commit=False),
             public_api_base_url="https://api.dari.dev",
         )
         await service.deliver_tool_call_requested(
@@ -1188,7 +1214,9 @@ async def test_deliver_tool_call_requested_releases_db_before_posting() -> None:
     session, engine = await build_session()
     try:
         await seed_session(session)
-        message_service = MessageService(CostEventService())
+        message_service = _build_message_service(
+            async_sessionmaker(engine, expire_on_commit=False)
+        )
         message_id = await seed_waiting_tool_call(session, message_service)
         cipher = InsecureTestCredentialCipher()
         session.add(
@@ -1224,6 +1252,7 @@ async def test_deliver_tool_call_requested_releases_db_before_posting() -> None:
         service = AgentWebhookService(
             credential_cipher=cipher,
             dispatcher=dispatcher,
+            session_factory=async_sessionmaker(engine, expire_on_commit=False),
         )
         await service.deliver_tool_call_requested(
             session,
@@ -1239,15 +1268,201 @@ async def test_deliver_tool_call_requested_releases_db_before_posting() -> None:
 
 
 @pytest.mark.asyncio
+async def test_store_message_result_delivers_session_lifecycle_webhook() -> None:
+    session, engine = await build_session()
+    try:
+        session_record = await seed_session(session)
+        session_record.metadata_json = {"managed_run_id": "run_123", "kind": "tester"}
+        cipher = InsecureTestCredentialCipher()
+        session.add(
+            AgentWebhook(
+                agent_id="agt_123",
+                webhook_url="https://example.com/webhook",
+                signing_secret_ciphertext=await cipher.encrypt("whsec_test"),
+                signing_secret_key_name=cipher.key_name,
+            )
+        )
+        await session.commit()
+
+        dispatcher = CapturingDispatcher()
+        webhook_service = AgentWebhookService(
+            credential_cipher=cipher,
+            dispatcher=dispatcher,
+            session_factory=async_sessionmaker(engine, expire_on_commit=False),
+        )
+        message_service = MessageService(
+            CostEventService(),
+            lifecycle_webhook_service=webhook_service,
+        )
+        created = await message_service.send_session_events(
+            session,
+            session_id="sess_123",
+            principal_id="org_123",
+            events=[UserMessageEventRequest(content=[{"type": "text", "text": "go"}])],
+        )
+        message_id = created[0].message_id
+        assert message_id is not None
+        rollback_calls = 0
+        original_rollback = session.rollback
+
+        async def tracked_rollback() -> None:
+            nonlocal rollback_calls
+            rollback_calls += 1
+            await original_rollback()
+
+        session.rollback = tracked_rollback  # type: ignore[method-assign]
+        await message_service.complete_processed_message(
+            session,
+            session_id="sess_123",
+            message_id=message_id,
+            result=MessageProcessingResult(status="completed"),
+        )
+
+        assert rollback_calls == 0
+        assert len(dispatcher.posts) == 1
+        post = dispatcher.posts[0]
+        assert post["webhook_url"] == "https://example.com/webhook"
+        assert post["signing_secret"] == "whsec_test"
+        payload = post["payload"]
+        assert payload["id"].startswith("evt_")
+        assert payload["type"] == "session.completed"
+        assert payload["data"] == {
+            "session_id": "sess_123",
+            "batch_id": None,
+            "agent_id": "agt_123",
+            "version_id": "ver_123",
+            "llm_id": None,
+            "status": "completed",
+            "last_message_status": "completed",
+            "metadata": {"managed_run_id": "run_123", "kind": "tester"},
+        }
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_session_lifecycle_webhook_failure_does_not_block_batch_terminal_processing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _no_sleep(_delay: float) -> None:
+        return None
+
+    monkeypatch.setattr(webhooks_module.asyncio, "sleep", _no_sleep)
+    session, engine = await build_session()
+    try:
+        session_record = await seed_session(session)
+        session_record.metadata_json = {}
+        now = datetime.now(timezone.utc)
+        session.add_all(
+            [
+                SessionBatch(
+                    id="batch_123",
+                    organization_id="org_123",
+                    idempotency_key=None,
+                    status=SessionBatchStatus.RUNNING.value,
+                    created_by_user_id="usr_123",
+                    created_at=now,
+                ),
+                SessionBatchItem(
+                    id="bitem_123",
+                    batch_id="batch_123",
+                    item_index=0,
+                    session_id="sess_123",
+                    agent_id="agt_123",
+                    version_id="ver_123",
+                    llm_id=None,
+                    metadata_json={"managed_run_id": "item_metadata"},
+                    status=SessionBatchStatus.RUNNING.value,
+                    created_at=now,
+                ),
+            ]
+        )
+        cipher = InsecureTestCredentialCipher()
+        session.add(
+            AgentWebhook(
+                agent_id="agt_123",
+                webhook_url="https://example.com/webhook",
+                signing_secret_ciphertext=await cipher.encrypt("whsec_test"),
+                signing_secret_key_name=cipher.key_name,
+            )
+        )
+        await session.commit()
+
+        class SessionLifecycleFailingDispatcher(CapturingDispatcher):
+            async def post_json(
+                self,
+                *,
+                webhook_url: str,
+                payload: dict[str, object],
+                signing_secret: str,
+            ) -> None:
+                await super().post_json(
+                    webhook_url=webhook_url,
+                    payload=payload,
+                    signing_secret=signing_secret,
+                )
+                if payload["type"] == "session.completed":
+                    raise RuntimeError("session webhook down")
+
+        dispatcher = SessionLifecycleFailingDispatcher()
+        webhook_service = AgentWebhookService(
+            credential_cipher=cipher,
+            dispatcher=dispatcher,
+            session_factory=async_sessionmaker(engine, expire_on_commit=False),
+        )
+        message_service = MessageService(
+            CostEventService(),
+            lifecycle_webhook_service=webhook_service,
+        )
+        created = await message_service.send_session_events(
+            session,
+            session_id="sess_123",
+            principal_id="org_123",
+            events=[UserMessageEventRequest(content=[{"type": "text", "text": "go"}])],
+        )
+        message_id = created[0].message_id
+        assert message_id is not None
+
+        await message_service.complete_processed_message(
+            session,
+            session_id="sess_123",
+            message_id=message_id,
+            result=MessageProcessingResult(status="completed"),
+        )
+
+        batch = await session.get(SessionBatch, "batch_123")
+        assert batch is not None
+        assert batch.status == SessionBatchStatus.COMPLETED.value
+        payload_types = [post["payload"]["type"] for post in dispatcher.posts]
+        assert payload_types == [
+            "session.completed",
+            "session.completed",
+            "session.completed",
+            "batch.completed",
+        ]
+        batch_payload = dispatcher.posts[-1]["payload"]
+        assert batch_payload["data"]["batch_id"] == "batch_123"
+        assert batch_payload["data"]["status"] == "completed"
+        assert batch_payload["data"]["sessions"][0]["metadata"] == {}
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_record_delivery_failed_persists_diagnostic_event() -> None:
     session, engine = await build_session()
     try:
         await seed_session(session)
-        message_service = MessageService(CostEventService())
+        message_service = _build_message_service(
+            async_sessionmaker(engine, expire_on_commit=False)
+        )
         message_id = await seed_waiting_tool_call(session, message_service)
         service = AgentWebhookService(
             credential_cipher=InsecureTestCredentialCipher(),
             dispatcher=CapturingDispatcher(),
+            session_factory=async_sessionmaker(engine, expire_on_commit=False),
         )
 
         record = await service.record_delivery_failed(

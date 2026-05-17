@@ -36,6 +36,7 @@ from agent_host.contracts import (
     SessionEventPostMessageSummaryBody,
     SessionEventsResponseBody,
     SessionResponseBody,
+    SessionsResponseBody,
     ToolResultEventRequest,
     UserMessageEventRequest,
 )
@@ -71,6 +72,36 @@ from app.temporal import (
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 logger = logging.getLogger("dari.api.sessions")
 STREAM_IDLE_TIMEOUT_SECONDS = 30.0
+
+
+@router.get("", response_model=SessionsResponseBody)
+async def list_sessions(
+    request: Request,
+    principal_id: str = Depends(get_principal_id),
+    session: AsyncSession = Depends(get_db_session),
+    session_service: SessionService = Depends(get_session_service),
+) -> SessionsResponseBody:
+    """List sessions, optionally exact-matching metadata query filters."""
+    metadata_filters: dict[str, str] = {}
+    for key, value in request.query_params.multi_items():
+        if not key.startswith("metadata."):
+            continue
+        metadata_key = key.removeprefix("metadata.")
+        if metadata_key in metadata_filters:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Duplicate metadata filter {metadata_key!r}.",
+            )
+        metadata_filters[metadata_key] = value
+    try:
+        records = await session_service.list_sessions(
+            session,
+            principal_id=principal_id,
+            metadata_filters=metadata_filters,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return SessionsResponseBody(sessions=records)
 
 
 @router.get(

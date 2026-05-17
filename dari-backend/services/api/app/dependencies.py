@@ -21,6 +21,7 @@ from agent_host.application import (
     MessageService,
     OrganizationCredentialService,
     OrganizationService,
+    SessionBatchService,
     SessionService,
     StorageBindingService,
     SourceSnapshotService,
@@ -279,6 +280,14 @@ def get_session_service(request: Request) -> SessionService:
     service = getattr(request.app.state, "session_service", None)
     if service is None:
         raise RuntimeError("Session service is not configured.")
+    return service
+
+
+def get_session_batch_service(request: Request) -> SessionBatchService:
+    """Return the shared session batch application service."""
+    service = getattr(request.app.state, "session_batch_service", None)
+    if service is None:
+        raise RuntimeError("Session batch service is not configured.")
     return service
 
 

@@ -4,7 +4,7 @@ api: "GET https://api.dari.dev/v1/sessions/{session_id}"
 description: "Get the current session record"
 ---
 
-Returns the current session record, including the agent version and most recent message references.
+Returns the current session record, including metadata, the agent version, and most recent message references.
 
 ## Path Parameters
 
@@ -48,6 +48,10 @@ Returns the current session record, including the agent version and most recent 
   ISO 8601 creation timestamp.
 </ResponseField>
 
+<ResponseField name="metadata" type="object">
+  Session metadata as string key/value pairs.
+</ResponseField>
+
 <RequestExample>
 ```bash cURL
 curl https://api.dari.dev/v1/sessions/sess_123 \
@@ -64,7 +68,11 @@ curl https://api.dari.dev/v1/sessions/sess_123 \
   "status": "idle",
   "last_message_id": "msg_123",
   "last_message_status": "completed",
-  "created_at": "2026-03-31T18:40:00Z"
+  "created_at": "2026-03-31T18:40:00Z",
+  "metadata": {
+    "managed_run_id": "run_123",
+    "kind": "tester"
+  }
 }
 ```
 </ResponseExample>

@@ -24,6 +24,7 @@ from agent_host.contracts import (
     TimelineToolCallItemBody,
     TimelineUserMessageItemBody,
 )
+from agent_host.contracts.session_metadata import validate_session_metadata
 from agent_host.db import (
     Agent,
     Message,
@@ -57,6 +58,7 @@ from .errors import (
     StorageBindingAccessError,
     StorageBindingNotFoundError,
     StorageBindingValidationError,
+    UserInputError,
     VersionNotFoundError,
 )
 from .storage_bindings import validate_storage_binding_service_account_key_credential
@@ -99,6 +101,7 @@ class SessionService:
         llm_id: str | None = None,
         llm_api_key: str | None = None,
         internet_access: bool | None = None,
+        metadata: Mapping[str, str] | None = None,
     ) -> SessionResponseBody:
         """Create a session pinned to the requested or active agent version."""
         agent = await self.require_accessible_agent(
@@ -135,6 +138,12 @@ class SessionService:
             explicit_storage_binding_id=storage_binding_id,
             principal_id=principal_id,
         )
+        try:
+            metadata_json = validate_session_metadata(
+                None if metadata is None else dict(metadata)
+            )
+        except ValueError as exc:
+            raise UserInputError(str(exc)) from exc
 
         created_at = datetime.now(tz=UTC)
         created = Session(
@@ -147,6 +156,7 @@ class SessionService:
                 None if storage_binding is None else storage_binding.id
             ),
             llm_id=effective_llm_id,
+            metadata_json=metadata_json,
             internet_access=effective_internet_access,
             created_by_user_id=user_id,
             status=SessionStatus.IDLE.value,
@@ -181,6 +191,7 @@ class SessionService:
                 "storage_binding_id": created.storage_binding_id,
                 "llm_id": created.llm_id,
                 "internet_access": created.internet_access,
+                "metadata_keys": sorted(metadata_json),
             },
         )
 
@@ -199,18 +210,21 @@ class SessionService:
         encrypted: list[tuple[str, str]] = []
         seen: set[str] = set()
         for raw_name, value in (runtime_secrets or {}).items():
-            name = normalize_environment_variable_name(raw_name)
+            try:
+                name = normalize_environment_variable_name(raw_name)
+            except ValueError as exc:
+                raise UserInputError(str(exc)) from exc
             if name == SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME:
-                raise ValueError(f"Session secret name {name!r} is reserved.")
+                raise UserInputError(f"Session secret name {name!r} is reserved.")
             if name in seen:
-                raise ValueError(f"Duplicate session secret name {name!r}.")
+                raise UserInputError(f"Duplicate session secret name {name!r}.")
             if not isinstance(value, str) or value == "":
-                raise ValueError("Session secret values must be non-empty strings.")
+                raise UserInputError("Session secret values must be non-empty strings.")
             encrypted.append((name, await self._credential_cipher.encrypt(value)))
             seen.add(name)
         if llm_api_key is not None:
             if not isinstance(llm_api_key, str) or llm_api_key == "":
-                raise ValueError("Session LLM API key must be a non-empty string.")
+                raise UserInputError("Session LLM API key must be a non-empty string.")
             encrypted.append(
                 (
                     SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME,
@@ -268,6 +282,25 @@ class SessionService:
                 for record, message_count, last_message_created_at in result.all()
             ],
         )
+
+    async def list_sessions(
+        self,
+        session: AsyncSession,
+        *,
+        principal_id: str,
+        metadata_filters: Mapping[str, str] | None = None,
+    ) -> list[SessionResponseBody]:
+        """Return sessions visible to the caller, optionally filtered by metadata."""
+        filters = validate_session_metadata(
+            None if metadata_filters is None else dict(metadata_filters)
+        )
+        statement = select(Session).where(Session.organization_id == principal_id)
+        for key, value in filters.items():
+            statement = statement.where(Session.metadata_json[key].as_string() == value)
+        result = await session.execute(
+            statement.order_by(Session.created_at.desc(), Session.id.desc())
+        )
+        return [self._build_response(record) for record in result.scalars()]
 
     async def get_session(
         self,
@@ -563,6 +596,7 @@ class SessionService:
             last_message_id=record.last_message_id,
             last_message_status=last_message_status,
             created_at=created_at,
+            metadata=dict(record.metadata_json or {}),
         )
 
     @staticmethod
@@ -592,13 +626,16 @@ def _resolve_session_llm_id(
     manifest = AgentManifest.from_stored_object(manifest_json)
     if manifest.llm is None:
         return None
-    llm_option = manifest.llm.resolve_option(llm_id)
+    try:
+        llm_option = manifest.llm.resolve_option(llm_id)
+    except ValueError as exc:
+        raise UserInputError(str(exc)) from exc
     if (
         llm_option.base_url is not None
         and llm_option.api_key_secret is None
         and llm_api_key is None
     ):
-        raise ValueError(
+        raise UserInputError(
             f"LLM option {llm_option.id!r} uses a custom base_url and requires llm_api_key."
         )
     return llm_option.id

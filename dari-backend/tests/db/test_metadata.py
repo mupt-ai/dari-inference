@@ -17,6 +17,8 @@ def test_metadata_export_matches_declarative_base() -> None:
         "organization_memberships",
         "organizations",
         "sessions",
+        "session_batches",
+        "session_batch_items",
         "session_sandboxes",
         "session_events",
         "session_runtime_states",

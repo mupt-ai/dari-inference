@@ -83,7 +83,6 @@ def build_worker_dependencies(
         credential_cipher=credential_cipher,
     )
     object_store = build_object_store(settings)
-    message_service = MessageService(CostEventService())
     agent_webhook_service = AgentWebhookService(
         credential_cipher=credential_cipher,
         dispatcher=UrlLibWebhookHttpDispatcher(
@@ -91,6 +90,11 @@ def build_worker_dependencies(
             require_https=settings.is_prod,
         ),
         public_api_base_url=settings.public_api_base_url,
+        session_factory=session_factory,
+    )
+    message_service = MessageService(
+        CostEventService(),
+        lifecycle_webhook_service=agent_webhook_service,
     )
     execution_service = SessionExecutionService(
         session_factory,

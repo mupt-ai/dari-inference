@@ -12,6 +12,7 @@ from .errors import (
     ManifestValidationError,
     MessageNotFoundError,
     ToolResultConflictError,
+    UserInputError,
     OrganizationAccessError,
     OrganizationApiKeyNotFoundError,
     OrganizationCredentialNotFoundError,
@@ -26,6 +27,8 @@ from .errors import (
     PreparedRuntimeBuildPlatformError,
     RuntimeEnvironmentResolutionError,
     SessionAccessError,
+    SessionBatchAccessError,
+    SessionBatchNotFoundError,
     SessionNotFoundError,
     WorkspaceArchivePathError,
     WorkspaceArchiveUnavailableError,
@@ -69,6 +72,7 @@ from .invitation_emails import (
 from .messages import MessageEventSpec, MessageProcessingResult, MessageService
 from .organizations import AuthenticatedOrganizationApiKey, OrganizationService
 from .publishing import AgentPublishingService, AgentSummary
+from .session_batches import SessionBatchService
 from .session_execution import SessionExecutionService
 from .session_workflow import (
     SESSION_WORKFLOW_EXTERNAL_TOOL_RESULT_SIGNAL,
@@ -126,6 +130,7 @@ __all__ = [
     "MessageEventSpec",
     "MessageNotFoundError",
     "ToolResultConflictError",
+    "UserInputError",
     "MessageProcessingResult",
     "MessageService",
     "AuthenticatedOrganizationApiKey",
@@ -149,6 +154,9 @@ __all__ = [
     "RuntimeEnvironmentResolutionError",
     "SandboxCostBreakdown",
     "SessionAccessError",
+    "SessionBatchAccessError",
+    "SessionBatchNotFoundError",
+    "SessionBatchService",
     "SessionExecutionService",
     "SessionNotFoundError",
     "SessionService",

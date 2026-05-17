@@ -5,7 +5,7 @@ from .files import build_file_storage_key, normalize_uploaded_filename
 from .ids import generate_prefixed_id
 from .messages import MessageStatus
 from .organizations import OrganizationApiKeyKind, OrganizationRole, slugify_name
-from .sessions import SessionSandboxStatus, SessionStatus
+from .sessions import SessionBatchStatus, SessionSandboxStatus, SessionStatus
 from .storage_bindings import (
     StorageBindingProvider,
     build_storage_binding_session_prefix,
@@ -32,6 +32,7 @@ __all__ = [
     "MessageStatus",
     "OrganizationApiKeyKind",
     "OrganizationRole",
+    "SessionBatchStatus",
     "SessionSandboxStatus",
     "SessionStatus",
     "SourceSnapshotAuditMetadata",

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 import hashlib
 import json
+import logging
 from typing import Any, Literal
 
 from sqlalchemy import func, select
@@ -41,6 +42,7 @@ from .ledger import (
     append_session_ledger_event,
     build_session_event_record,
 )
+from .webhooks import AgentWebhookService
 from .errors import (
     AgentDeletedError,
     FileAccessError,
@@ -53,6 +55,7 @@ from .errors import (
     SessionNotFoundError,
 )
 
+logger = logging.getLogger("dari.application.messages")
 ProcessorStatus = Literal["completed", "failed"]
 
 
@@ -92,8 +95,14 @@ class SessionEventSnapshot:
 class MessageService:
     """Manage session event ingestion and durable message read models."""
 
-    def __init__(self, cost_event_service: CostEventService) -> None:
+    def __init__(
+        self,
+        cost_event_service: CostEventService,
+        *,
+        lifecycle_webhook_service: AgentWebhookService,
+    ) -> None:
         self._cost_event_service = cost_event_service
+        self._lifecycle_webhook_service = lifecycle_webhook_service
 
     async def send_session_events(
         self,
@@ -611,7 +620,24 @@ class MessageService:
                 created_at=completed_at,
             )
         await session.commit()
-        return self._build_response(message)
+        response = self._build_response(message)
+        try:
+            await self._lifecycle_webhook_service.deliver_lifecycle_event(
+                session,
+                session_id=session_id,
+                message_id=response.id,
+                terminal_status=terminal_status,
+            )
+        except Exception:
+            logger.exception(
+                "webhook.lifecycle_delivery_failed",
+                extra={
+                    "session_id": session_id,
+                    "message_id": response.id,
+                    "terminal_status": terminal_status,
+                },
+            )
+        return response
 
     async def append_processing_events(
         self,

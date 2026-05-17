@@ -263,17 +263,22 @@ def _build_activities(
     session_sandbox_manager: FakeSessionSandboxManager | None = None,
     object_store: InMemoryObjectStore | None = None,
 ) -> SessionWorkflowActivities:
+    agent_webhook_service = AgentWebhookService(
+        credential_cipher=InsecureTestCredentialCipher(),
+        dispatcher=FakeWebhookDispatcher(),
+        session_factory=session_factory,
+    )
     return SessionWorkflowActivities(
         session_factory=session_factory,
         execution_service=SessionExecutionService(
             session_factory,
-            message_service=MessageService(CostEventService()),
+            message_service=MessageService(
+                CostEventService(),
+                lifecycle_webhook_service=agent_webhook_service,
+            ),
             object_store=object_store or InMemoryObjectStore(),
         ),
-        agent_webhook_service=AgentWebhookService(
-            credential_cipher=InsecureTestCredentialCipher(),
-            dispatcher=FakeWebhookDispatcher(),
-        ),
+        agent_webhook_service=agent_webhook_service,
         source_snapshot_service=object(),
         agent_publishing_service=object(),
         cost_tracker=cost_tracker or FakeCostTracker(),

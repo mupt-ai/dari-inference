@@ -19,13 +19,16 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.contracts import SessionEventRecord
+from agent_host.domain import MessageStatus, SessionBatchStatus
 from agent_host.db import (
     Agent,
     AgentWebhook,
     Session,
+    SessionBatch,
+    SessionBatchItem,
     SessionEvent,
     lookup_agent_for_principal,
 )
@@ -207,10 +210,12 @@ class AgentWebhookService:
         *,
         credential_cipher: CredentialCipher,
         dispatcher: WebhookHttpDispatcher,
+        session_factory: async_sessionmaker[AsyncSession],
         public_api_base_url: str | None = None,
     ) -> None:
         self._credential_cipher = credential_cipher
         self._dispatcher = dispatcher
+        self._session_factory = session_factory
         self._public_api_base_url = (
             public_api_base_url.rstrip("/") if public_api_base_url else None
         )
@@ -315,6 +320,94 @@ class AgentWebhookService:
             signing_secret=signing_secret,
         )
 
+    async def deliver_batch_lifecycle_event(
+        self,
+        session: AsyncSession,
+        *,
+        batch_id: str,
+    ) -> None:
+        """Deliver a batch lifecycle webhook when all batch items are terminal."""
+        async with self._session_factory() as delivery_session:
+            await self._deliver_batch_lifecycle_event_with_session(
+                delivery_session,
+                batch_id=batch_id,
+            )
+
+    async def _deliver_batch_lifecycle_event_with_session(
+        self,
+        session: AsyncSession,
+        *,
+        batch_id: str,
+    ) -> None:
+        delivery_errors = await self._deliver_batch_lifecycle_if_terminal(
+            session,
+            batch_id=batch_id,
+        )
+        if delivery_errors:
+            raise delivery_errors[0]
+
+    async def deliver_lifecycle_event(
+        self,
+        session: AsyncSession,
+        *,
+        session_id: str,
+        message_id: str | None,
+        terminal_status: str,
+    ) -> None:
+        """Deliver session and batch lifecycle webhooks for a terminal message."""
+        async with self._session_factory() as delivery_session:
+            await self._deliver_lifecycle_event_with_session(
+                delivery_session,
+                session_id=session_id,
+                message_id=message_id,
+                terminal_status=terminal_status,
+            )
+
+    async def _deliver_lifecycle_event_with_session(
+        self,
+        session: AsyncSession,
+        *,
+        session_id: str,
+        message_id: str | None,
+        terminal_status: str,
+    ) -> None:
+        session_record = await session.get(Session, session_id)
+        if session_record is None:
+            raise SessionNotFoundError(f"Unknown session {session_id!r}.")
+        batch_id = await self._batch_id_for_session(session, session_id=session_id)
+        event_type = (
+            "session.completed" if terminal_status == "completed" else "session.failed"
+        )
+        delivery_errors: list[Exception] = []
+        try:
+            await self._deliver_to_session_agent(
+                session,
+                session_record=session_record,
+                event_type=event_type,
+                event_id=_lifecycle_event_id(event_type, session_id, message_id),
+                batch_id=batch_id,
+            )
+        except Exception as exc:
+            delivery_errors.append(exc)
+            logger.exception(
+                "webhook.session_lifecycle_delivery_failed",
+                extra={
+                    "session_id": session_id,
+                    "message_id": message_id,
+                    "event_type": event_type,
+                    "batch_id": batch_id,
+                },
+            )
+        if batch_id is not None:
+            delivery_errors.extend(
+                await self._deliver_batch_lifecycle_if_terminal(
+                    session,
+                    batch_id=batch_id,
+                )
+            )
+        if delivery_errors:
+            raise delivery_errors[0]
+
     async def deliver_tool_call_requested(
         self,
         session: AsyncSession,
@@ -347,7 +440,7 @@ class AgentWebhookService:
         # The activity's session is read-only here. End SQLAlchemy's implicit
         # transaction before user-controlled network I/O can block a DB connection.
         await session.rollback()
-        await self._dispatcher.post_json(
+        await self._post_json_with_retries(
             webhook_url=webhook_url,
             payload=payload.to_json_dict(),
             signing_secret=signing_secret,
@@ -443,6 +536,180 @@ class AgentWebhookService:
             f"No tool.call_requested event found for tool call {tool_call_id!r}."
         )
 
+    async def _deliver_to_session_agent(
+        self,
+        session: AsyncSession,
+        *,
+        session_record: Session,
+        event_type: str,
+        event_id: str,
+        batch_id: str | None,
+    ) -> None:
+        agent = await session.get(Agent, session_record.agent_id)
+        if agent is None or agent.deleted_at is not None:
+            return
+        webhook = await session.get(AgentWebhook, agent.id)
+        if webhook is None:
+            return
+        signing_secret = await self._credential_cipher.decrypt(
+            webhook.signing_secret_ciphertext,
+            key_name=webhook.signing_secret_key_name,
+        )
+        payload = _lifecycle_payload(
+            event_id=event_id,
+            event_type=event_type,
+            session_record=session_record,
+            batch_id=batch_id,
+        )
+        webhook_url = webhook.webhook_url
+        await session.rollback()
+        await self._post_json_with_retries(
+            webhook_url=webhook_url,
+            payload=payload,
+            signing_secret=signing_secret,
+        )
+
+    async def _deliver_batch_lifecycle_if_terminal(
+        self,
+        session: AsyncSession,
+        *,
+        batch_id: str,
+    ) -> list[Exception]:
+        rows = (
+            await session.execute(
+                select(SessionBatchItem, Session)
+                .outerjoin(Session, Session.id == SessionBatchItem.session_id)
+                .where(SessionBatchItem.batch_id == batch_id)
+                .order_by(SessionBatchItem.item_index.asc())
+            )
+        ).all()
+        if not rows:
+            return []
+        item_statuses: list[str] = []
+        for item, record in rows:
+            status = _batch_item_terminal_status(item, record)
+            if status is None:
+                return []
+            item_statuses.append(status)
+        completed = item_statuses.count(SessionBatchStatus.COMPLETED.value)
+        failed = item_statuses.count(SessionBatchStatus.FAILED.value)
+        if completed == len(item_statuses):
+            event_type = "batch.completed"
+            batch_status = SessionBatchStatus.COMPLETED.value
+        elif failed == len(item_statuses):
+            event_type = "batch.failed"
+            batch_status = SessionBatchStatus.FAILED.value
+        else:
+            event_type = "batch.partial_failed"
+            batch_status = SessionBatchStatus.PARTIAL_FAILED.value
+        batch = await session.get(SessionBatch, batch_id)
+        if batch is not None:
+            batch.status = batch_status
+            await session.commit()
+
+        payload_sessions = [
+            {
+                "index": item.item_index,
+                "session_id": item.session_id,
+                "agent_id": item.agent_id,
+                "version_id": record.version_id
+                if record is not None
+                else item.version_id,
+                "llm_id": record.llm_id if record is not None else item.llm_id,
+                "status": status,
+                "last_message_status": (
+                    None if record is None else record.last_message_status
+                ),
+                "metadata": _batch_item_metadata(item, record),
+            }
+            for (item, record), status in zip(rows, item_statuses, strict=True)
+        ]
+        delivery_errors: list[Exception] = []
+        agent_ids = sorted({item.agent_id for item, _record in rows})
+        for agent_id in agent_ids:
+            agent = await session.get(Agent, agent_id)
+            if agent is None or agent.deleted_at is not None:
+                continue
+            webhook = await session.get(AgentWebhook, agent.id)
+            if webhook is None:
+                continue
+            try:
+                signing_secret = await self._credential_cipher.decrypt(
+                    webhook.signing_secret_ciphertext,
+                    key_name=webhook.signing_secret_key_name,
+                )
+                payload = {
+                    "id": _lifecycle_event_id(event_type, batch_id, None),
+                    "type": event_type,
+                    "created_at": _iso_now(),
+                    "data": {
+                        "batch_id": batch_id,
+                        "status": batch_status,
+                        "counts": {
+                            "queued": 0,
+                            "running": 0,
+                            "completed": completed,
+                            "failed": failed,
+                        },
+                        "sessions": payload_sessions,
+                    },
+                }
+                webhook_url = webhook.webhook_url
+                await session.rollback()
+                await self._post_json_with_retries(
+                    webhook_url=webhook_url,
+                    payload=payload,
+                    signing_secret=signing_secret,
+                )
+            except Exception as exc:
+                delivery_errors.append(exc)
+                await session.rollback()
+                logger.exception(
+                    "webhook.batch_lifecycle_agent_delivery_failed",
+                    extra={
+                        "batch_id": batch_id,
+                        "agent_id": agent_id,
+                        "event_type": event_type,
+                    },
+                )
+        return delivery_errors
+
+    async def _batch_id_for_session(
+        self,
+        session: AsyncSession,
+        *,
+        session_id: str,
+    ) -> str | None:
+        return await session.scalar(
+            select(SessionBatchItem.batch_id).where(
+                SessionBatchItem.session_id == session_id
+            )
+        )
+
+    async def _post_json_with_retries(
+        self,
+        *,
+        webhook_url: str,
+        payload: dict[str, object],
+        signing_secret: str,
+    ) -> None:
+        last_error: Exception | None = None
+        for attempt in range(3):
+            try:
+                await self._dispatcher.post_json(
+                    webhook_url=webhook_url,
+                    payload=payload,
+                    signing_secret=signing_secret,
+                )
+                return
+            except Exception as exc:
+                last_error = exc
+                if attempt < 2:
+                    await asyncio.sleep(0.5 * (2**attempt))
+        if last_error is None:
+            raise RuntimeError("Webhook retry loop exited without attempting delivery.")
+        raise last_error
+
     def _build_payload(self, event: SessionEvent) -> ToolCallWebhookPayload:
         tool_call_id = _require_str(event.data.get("tool_call_id"), "tool_call_id")
         message_id = _require_str(event.message_id, "message_id")
@@ -471,6 +738,68 @@ def _generate_signing_secret() -> str:
 
 def _delivery_id(session_id: str, message_id: str, tool_call_id: str) -> str:
     return f"{session_id}:{message_id}:{tool_call_id}"
+
+
+def _lifecycle_event_id(
+    event_type: str,
+    resource_id: str,
+    message_id: str | None,
+) -> str:
+    suffix = "" if message_id is None else f":{message_id}"
+    digest = hashlib.sha256(f"{event_type}:{resource_id}{suffix}".encode()).hexdigest()
+    return "evt_" + digest[:32]
+
+
+def _lifecycle_payload(
+    *,
+    event_id: str,
+    event_type: str,
+    session_record: Session,
+    batch_id: str | None,
+) -> dict[str, object]:
+    return {
+        "id": event_id,
+        "type": event_type,
+        "created_at": _iso_now(),
+        "data": {
+            "session_id": session_record.id,
+            "batch_id": batch_id,
+            "agent_id": session_record.agent_id,
+            "version_id": session_record.version_id,
+            "llm_id": session_record.llm_id,
+            "status": ("completed" if event_type == "session.completed" else "failed"),
+            "last_message_status": session_record.last_message_status,
+            "metadata": dict(session_record.metadata_json or {}),
+        },
+    }
+
+
+def _batch_item_metadata(
+    item: SessionBatchItem,
+    record: Session | None,
+) -> dict[str, object]:
+    if record is not None and record.metadata_json is not None:
+        return dict(record.metadata_json)
+    return dict(item.metadata_json or {})
+
+
+def _batch_item_terminal_status(
+    item: SessionBatchItem,
+    record: Session | None,
+) -> str | None:
+    if item.status == SessionBatchStatus.FAILED.value and record is None:
+        return SessionBatchStatus.FAILED.value
+    if record is None:
+        return None
+    if record.last_message_status == MessageStatus.COMPLETED.value:
+        return SessionBatchStatus.COMPLETED.value
+    if record.last_message_status == MessageStatus.FAILED.value:
+        return SessionBatchStatus.FAILED.value
+    return None
+
+
+def _iso_now() -> str:
+    return datetime.now(tz=UTC).isoformat().replace("+00:00", "Z")
 
 
 def _require_str(value: object, field: str) -> str:

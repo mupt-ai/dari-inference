@@ -22,6 +22,7 @@ from agent_host.application import (
     MessageService,
     OrganizationCredentialService,
     OrganizationService,
+    SessionBatchService,
     SessionService,
     StorageBindingService,
     SourceSnapshotService,
@@ -71,6 +72,7 @@ class ApiDependencies:
     message_service: MessageService
     storage_binding_service: StorageBindingService
     session_service: SessionService
+    session_batch_service: SessionBatchService
     cost_event_service: CostEventService
     admin_service: AdminService
     billing_service: BillingService
@@ -98,7 +100,23 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     prepared_runtime_builder = build_prepared_runtime_builder(settings)
     cost_event_service = CostEventService()
     billing_service = build_billing_service(settings)
-    message_service = MessageService(cost_event_service)
+    agent_webhook_service = AgentWebhookService(
+        credential_cipher=credential_cipher,
+        dispatcher=UrlLibWebhookHttpDispatcher(
+            allow_private_networks=not settings.is_prod,
+            require_https=settings.is_prod,
+        ),
+        public_api_base_url=settings.public_api_base_url,
+        session_factory=session_factory,
+    )
+    message_service = MessageService(
+        cost_event_service,
+        lifecycle_webhook_service=agent_webhook_service,
+    )
+    session_service = SessionService(
+        credential_resolver=organization_credential_resolver,
+        credential_cipher=credential_cipher,
+    )
     runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
         session_factory,
         credential_resolver=managed_credential_resolver,
@@ -153,14 +171,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             organization_credential_resolver=managed_credential_resolver,
             prepared_runtime_builder=prepared_runtime_builder,
         ),
-        agent_webhook_service=AgentWebhookService(
-            credential_cipher=credential_cipher,
-            dispatcher=UrlLibWebhookHttpDispatcher(
-                allow_private_networks=not settings.is_prod,
-                require_https=settings.is_prod,
-            ),
-            public_api_base_url=settings.public_api_base_url,
-        ),
+        agent_webhook_service=agent_webhook_service,
         organization_service=OrganizationService(
             invitation_email_sender=build_organization_invitation_email_sender(
                 settings
@@ -173,9 +184,11 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         storage_binding_service=StorageBindingService(
             credential_resolver=organization_credential_resolver,
         ),
-        session_service=SessionService(
-            credential_resolver=organization_credential_resolver,
-            credential_cipher=credential_cipher,
+        session_service=session_service,
+        session_batch_service=SessionBatchService(
+            session_service=session_service,
+            message_service=message_service,
+            lifecycle_webhook_service=agent_webhook_service,
         ),
         cost_event_service=cost_event_service,
         admin_service=AdminService(),
@@ -211,6 +224,7 @@ def apply_app_state(
     app.state.message_service = dependencies.message_service
     app.state.storage_binding_service = dependencies.storage_binding_service
     app.state.session_service = dependencies.session_service
+    app.state.session_batch_service = dependencies.session_batch_service
     app.state.cost_event_service = dependencies.cost_event_service
     app.state.admin_service = dependencies.admin_service
     app.state.billing_service = dependencies.billing_service

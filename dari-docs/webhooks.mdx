@@ -1,12 +1,12 @@
 ---
 title: "Webhooks"
-description: "Receive external tool requests from Dari and send results back."
+description: "Receive external tool requests and lifecycle events from Dari."
 icon: "plug"
 ---
 
-Webhooks let your application run external tools. When the model calls an external tool, Dari records a `tool.call_requested` event, sends that event to your agent's webhook URL, and waits for your application to submit a `tool.result_submitted` event back to the session.
+Webhooks let your application receive push notifications from Dari. When the model calls an external tool, Dari records a `tool.call_requested` event, sends that event to your agent's webhook URL, and waits for your application to submit a `tool.result_submitted` event back to the session. The same webhook URL also receives session and batch lifecycle events such as `session.completed` and `batch.completed`.
 
-A webhook is optional. Without one, you can still watch the session event stream for `tool.call_requested` events and submit results yourself. Configure a webhook when you want Dari to push external tool requests directly to your server.
+A webhook is optional. Without one, you can still watch the session event stream for `tool.call_requested` events, poll session or batch status, and submit tool results yourself. Configure a webhook when you want Dari to push work and lifecycle updates directly to your server.
 
 ## Define an external tool
 
@@ -66,7 +66,7 @@ curl -X PUT https://api.dari.dev/v1/agents/agt_123/webhook \
 
 In production, webhook URLs must use HTTPS, must not contain username/password information, and must resolve to public IP addresses.
 
-## Webhook request
+## Webhook requests
 
 Dari sends a JSON `POST` when an external tool is requested:
 
@@ -95,7 +95,34 @@ Dari-Webhook-Timestamp: 1778178600
 Dari-Webhook-Signature: v1=<hex-hmac-sha256>
 ```
 
-Dari retries failed deliveries with the same webhook ID. Treat the `id` as an idempotency key on your side.
+Dari also sends lifecycle events using a nested `data` object. Session lifecycle events include the session metadata you provided at creation time, which makes it easy to correlate tester runs, task indexes, and LLM choices.
+
+```json
+{
+  "id": "evt_abc123",
+  "type": "session.completed",
+  "created_at": "2026-05-15T18:30:00Z",
+  "data": {
+    "session_id": "sess_123",
+    "batch_id": "batch_123",
+    "agent_id": "agt_123",
+    "version_id": "ver_9",
+    "llm_id": "medium-claude",
+    "status": "completed",
+    "last_message_status": "completed",
+    "metadata": {
+      "managed_run_id": "run_123",
+      "kind": "tester",
+      "task_index": "1",
+      "llm_id": "medium-claude"
+    }
+  }
+}
+```
+
+Batch lifecycle events are `batch.completed`, `batch.failed`, and `batch.partial_failed`. Session lifecycle events are `session.completed` and `session.failed`.
+
+Dari retries failed deliveries with the same webhook ID. Treat the `id` as an idempotency key on your side. Events may be delivered more than once and out of order. Store the `session_id` or `batch_id` from the payload and call the corresponding GET endpoint when you need the current source of truth.
 
 ## Verify the signature
 
