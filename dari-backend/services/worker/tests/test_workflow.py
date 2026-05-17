@@ -249,6 +249,20 @@ def _steppable_call_llm() -> PiSteppableAdvanceResult:
     )
 
 
+def test_session_workflow_signals_update_queryable_state() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+    workflow_instance.shutdown()
+
+    state = workflow_instance.get_state()
+
+    assert state.session_id is None
+    assert state.wake_count == 1
+    assert state.shutdown_requested is True
+    assert state.current_message_id is None
+    assert state.processed_message_count == 0
+
+
 @pytest.mark.asyncio
 async def test_session_workflow_advances_steppable_pi_and_completes_message() -> None:
     workflow_instance = workflow_module.SessionWorkflow()
@@ -1016,6 +1030,47 @@ async def test_session_workflow_returns_idle_timeout_when_no_signal_arrives() ->
 
 
 @pytest.mark.asyncio
+async def test_session_workflow_shutdown_paths_suspend_sandbox() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    workflow_instance.shutdown()
+    suspend = AsyncMock()
+    workflow_instance._suspend_session_sandbox_if_present = suspend  # type: ignore[method-assign]
+
+    result = await workflow_instance.run(
+        SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+    )
+
+    assert result == "shutdown"
+    suspend.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_session_workflow_post_wait_shutdown_handles_queued_wake() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    workflow_instance.wake(SessionWorkflowWakeSignal(trigger="manual"))
+    workflow_instance._drain_queued_messages = AsyncMock()  # type: ignore[method-assign]
+    suspend = AsyncMock()
+    workflow_instance._suspend_session_sandbox_if_present = suspend  # type: ignore[method-assign]
+
+    async def wait_condition_side_effect(*args, **kwargs):  # noqa: ANN002, ANN003
+        workflow_instance.shutdown()
+        return None
+
+    with patch.object(
+        workflow_module.workflow,
+        "wait_condition",
+        AsyncMock(side_effect=wait_condition_side_effect),
+    ):
+        result = await workflow_instance.run(
+            SessionWorkflowInput(session_id="sess_123", idle_timeout_seconds=1)
+        )
+
+    assert result == "shutdown"
+    workflow_instance._drain_queued_messages.assert_awaited_once()
+    suspend.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_session_workflow_continues_as_new_preserves_task_queues() -> None:
     workflow_instance = workflow_module.SessionWorkflow()
     message = _build_message()
@@ -1126,6 +1181,45 @@ async def test_complete_processed_message_retryable_failure_propagates() -> None
         )
 
 
+@pytest.mark.asyncio
+async def test_complete_processed_message_non_retryable_failure_is_logged() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    workflow_instance._activities = MagicMock()
+    workflow_instance._activities.complete_processed_message = AsyncMock(
+        side_effect=ApplicationError(
+            "message deleted",
+            type="SessionNotFoundError",
+            non_retryable=True,
+        )
+    )
+
+    with patch.object(workflow_module.workflow, "logger", MagicMock()) as logger:
+        await workflow_instance._complete_processed_message(
+            session_id="sess_123",
+            message_id="msg_123",
+            result=SessionTurnResult(status="completed", output={"parts": []}),
+        )
+
+    logger.warning.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_suspend_session_sandbox_noops_before_session_and_logs_failures() -> None:
+    workflow_instance = workflow_module.SessionWorkflow()
+    await workflow_instance._suspend_session_sandbox_if_present()
+
+    workflow_instance._session_id = "sess_123"
+    workflow_instance._activities = MagicMock()
+    workflow_instance._activities.suspend_session_sandbox_if_present = AsyncMock(
+        side_effect=RuntimeError("temporarily unavailable")
+    )
+
+    with patch.object(workflow_module.workflow, "logger", MagicMock()) as logger:
+        await workflow_instance._suspend_session_sandbox_if_present()
+
+    logger.exception.assert_called_once()
+
+
 async def test_starter_agent_publish_workflow_runs_publish_activity() -> None:
     workflow_instance = starter_workflow_module.StarterAgentPublishWorkflow()
     execute_activity = AsyncMock(return_value="ver_123")
@@ -1187,5 +1281,9 @@ async def test_starter_agent_publish_workflow_marks_failure_after_retries() -> N
         "org_123",
         "template build failed",
     ]
-    assert execute_activity.await_args_list[0].kwargs["task_queue"] == "dari-sessions-test"
-    assert execute_activity.await_args_list[1].kwargs["task_queue"] == "dari-sessions-test"
+    assert (
+        execute_activity.await_args_list[0].kwargs["task_queue"] == "dari-sessions-test"
+    )
+    assert (
+        execute_activity.await_args_list[1].kwargs["task_queue"] == "dari-sessions-test"
+    )

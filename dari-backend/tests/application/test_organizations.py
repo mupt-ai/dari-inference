@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime, timedelta
+import hashlib
 import os
 import uuid
 
@@ -15,18 +17,35 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
+    OrganizationAccessError,
+    OrganizationApiKeyNotFoundError,
     OrganizationInvitationEmail,
+    OrganizationInvitationEmailError,
+    OrganizationInvitationError,
     OrganizationMembershipLimitExceededError,
+    OrganizationNotFoundError,
+    OrganizationPermissionError,
     OrganizationService,
 )
-from agent_host.contracts import BootstrapUserRequest, CreateOrganizationRequest
+from agent_host.application import organizations as organization_module
+from agent_host.contracts import (
+    BootstrapUserRequest,
+    CreateOrganizationApiKeyRequest,
+    CreateOrganizationRequest,
+    EnsureManagedCliApiKeyRequest,
+    InviteOrganizationMemberRequest,
+)
 from agent_host.db import (
+    Agent,
     Organization,
+    OrganizationApiKey,
     OrganizationCreditGrant,
+    OrganizationInvitation,
     OrganizationMembership,
     User,
     metadata,
 )
+from agent_host.domain import OrganizationApiKeyKind, OrganizationRole
 
 
 class _UnexpectedInvitationEmailSender:
@@ -41,6 +60,20 @@ def _organization_service() -> OrganizationService:
     return OrganizationService(
         invitation_email_sender=_UnexpectedInvitationEmailSender()
     )
+
+
+class _CapturingInvitationEmailSender:
+    def __init__(self, *, fail: bool = False) -> None:
+        self.fail = fail
+        self.sent: list[OrganizationInvitationEmail] = []
+
+    async def send_organization_invitation(
+        self,
+        invitation: OrganizationInvitationEmail,
+    ) -> None:
+        self.sent.append(invitation)
+        if self.fail:
+            raise OrganizationInvitationEmailError("email down")
 
 
 async def build_sqlite_engine_and_factory() -> tuple[
@@ -205,6 +238,454 @@ async def test_create_organization_rejects_more_than_five_active_memberships() -
                     CreateOrganizationRequest(name="One Too Many"),
                     user_id=response.user_id,
                 )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_organization_error_helpers_and_slug_allocation() -> None:
+    engine, session_factory = await build_sqlite_engine_and_factory()
+    service = _organization_service()
+    try:
+        async with session_factory() as session:
+            user = User(
+                id="usr_slug",
+                supabase_user_id="sup_slug",
+                email="slug@example.test",
+                display_name="Slug User",
+            )
+            organization = Organization(
+                id="org_slug",
+                name="Dupe",
+                slug="dupe",
+                created_by_user_id=user.id,
+            )
+            session.add_all([user, organization])
+            await session.commit()
+
+            with pytest.raises(OrganizationAccessError):
+                await service.require_user_id(
+                    session,
+                    supabase_user_id="sup_missing",
+                )
+            with pytest.raises(OrganizationAccessError):
+                await service._require_user(session, "usr_missing")
+            with pytest.raises(OrganizationNotFoundError):
+                await organization_module._require_admin_membership(
+                    session,
+                    organization_id="org_missing",
+                    user_id=user.id,
+                )
+
+            assert await service._allocate_unique_slug(session, "Dupe") == "dupe-2"
+    finally:
+        await engine.dispose()
+
+    with pytest.raises(ValueError, match="Email must be non-empty"):
+        organization_module._normalize_email(" ")
+    assert organization_module._optional_string(None) is None
+    assert organization_module._optional_string("  ") is None
+    assert organization_module._email_domain("no-at-symbol") is None
+
+
+@pytest.mark.asyncio
+async def test_invitation_existing_member_and_acceptance_edges() -> None:
+    engine, session_factory = await build_sqlite_engine_and_factory()
+    service = _organization_service()
+    try:
+        async with session_factory() as session:
+            owner_response = await service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_owner",
+                    email="owner@example.test",
+                    display_name="Owner",
+                ),
+            )
+            organization_id = owner_response.organizations[0].id
+            member = User(
+                id="usr_member",
+                supabase_user_id="sup_member",
+                email="member@example.test",
+                display_name="Member",
+            )
+            other = User(
+                id="usr_other",
+                supabase_user_id="sup_other",
+                email="other@example.test",
+                display_name="Other",
+            )
+            session.add_all([member, other])
+            session.add(
+                OrganizationMembership(
+                    organization_id=organization_id,
+                    user_id=member.id,
+                    role=OrganizationRole.MEMBER,
+                )
+            )
+            mismatch_invitation = OrganizationInvitation(
+                id="oinv_mismatch",
+                organization_id=organization_id,
+                email="member@example.test",
+                role=OrganizationRole.ADMIN,
+                invited_by_user_id=owner_response.user_id,
+            )
+            session.add(mismatch_invitation)
+            await session.commit()
+
+            with pytest.raises(OrganizationInvitationError, match="already a member"):
+                await service.invite_member(
+                    session,
+                    organization_id,
+                    InviteOrganizationMemberRequest(
+                        email="member@example.test",
+                        role=OrganizationRole.ADMIN,
+                    ),
+                    user_id=owner_response.user_id,
+                )
+            with pytest.raises(OrganizationInvitationError, match="no longer"):
+                await service.accept_invitation(
+                    session,
+                    "oinv_missing",
+                    user_id=member.id,
+                )
+            with pytest.raises(OrganizationInvitationError, match="does not match"):
+                await service.accept_invitation(
+                    session,
+                    mismatch_invitation.id,
+                    user_id=other.id,
+                )
+
+            summary = await service.accept_invitation(
+                session,
+                mismatch_invitation.id,
+                user_id=member.id,
+            )
+
+            assert summary.id == organization_id
+            assert summary.role is OrganizationRole.MEMBER
+            assert mismatch_invitation.accepted_at is not None
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_api_key_revoke_and_authentication_edges() -> None:
+    engine, session_factory = await build_sqlite_engine_and_factory()
+    service = _organization_service()
+    try:
+        async with session_factory() as session:
+            response = await service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_keys",
+                    email="keys@example.test",
+                    display_name="Keys",
+                ),
+            )
+            organization_id = response.organizations[0].id
+
+            with pytest.raises(OrganizationApiKeyNotFoundError):
+                await service.revoke_api_key(
+                    session,
+                    organization_id,
+                    "oak_missing",
+                    user_id=response.user_id,
+                )
+
+            expired = await service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(
+                    label="Expired",
+                    expires_at=datetime.now(tz=UTC) - timedelta(seconds=1),
+                ),
+                user_id=response.user_id,
+            )
+            assert (
+                await service.authenticate_api_key(
+                    session,
+                    plaintext_key=expired.api_key,
+                )
+                is None
+            )
+
+            active = await service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="Active"),
+                user_id=response.user_id,
+            )
+            active_hash = hashlib.sha256(active.api_key.encode("utf-8")).hexdigest()
+            record = (
+                await session.execute(
+                    select(OrganizationApiKey).where(
+                        OrganizationApiKey.key_hash == active_hash
+                    )
+                )
+            ).scalar_one()
+            record.organization_id = "org_deleted"
+            session.add(
+                Organization(
+                    id="org_deleted",
+                    name="Deleted",
+                    slug="deleted",
+                    created_by_user_id=response.user_id,
+                    deleted_at=datetime.now(tz=UTC),
+                )
+            )
+            await session.commit()
+
+            assert (
+                await service.authenticate_api_key(
+                    session,
+                    plaintext_key=active.api_key,
+                )
+                is None
+            )
+
+            manual = service._build_api_key_record(
+                organization_id=organization_id,
+                label="Manual",
+                key_kind=OrganizationApiKeyKind.MANUAL,
+                created_by_user_id=response.user_id,
+                created_for_user_id=None,
+                device_name=None,
+                expires_at=None,
+            )
+            manual.record.revoked_at = datetime.now(tz=UTC)
+            session.add(manual.record)
+            await session.commit()
+            assert (
+                await service.authenticate_api_key(
+                    session,
+                    plaintext_key=manual.plaintext_key,
+                )
+                is None
+            )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_organization_service_invitation_member_and_identity_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, session_factory = await build_sqlite_engine_and_factory()
+    sender = _CapturingInvitationEmailSender()
+    service = OrganizationService(invitation_email_sender=sender)
+    identify_calls: list[tuple[str, dict[str, object]]] = []
+
+    async def capture_identify_user(**kwargs: object) -> None:
+        identify_calls.append(("user", dict(kwargs)))
+
+    async def capture_group_identify(**kwargs: object) -> None:
+        identify_calls.append(("group", dict(kwargs)))
+
+    monkeypatch.setattr(organization_module, "identify_user", capture_identify_user)
+    monkeypatch.setattr(organization_module, "group_identify", capture_group_identify)
+    try:
+        async with session_factory() as session:
+            owner = await service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_invite_owner",
+                    email="owner-invite@example.test",
+                    display_name="Owner Invite",
+                ),
+            )
+            member = User(
+                id="usr_invited",
+                supabase_user_id="sup_invited",
+                email="invited@example.test",
+                display_name="Invited",
+            )
+            admin = User(
+                id="usr_platform_admin",
+                supabase_user_id="sup_platform_admin",
+                email="avyay@mupt.ai",
+                display_name="Platform Admin",
+            )
+            session.add_all([member, admin])
+            await session.commit()
+            organization_id = owner.organizations[0].id
+
+            invited = await service.invite_member(
+                session,
+                organization_id,
+                InviteOrganizationMemberRequest(
+                    email="INVITED@example.test",
+                    role=OrganizationRole.ADMIN,
+                ),
+                user_id=owner.user_id,
+            )
+            members_before = await service.list_members(
+                session,
+                organization_id,
+                user_id=owner.user_id,
+            )
+            accepted = await service.accept_invitation(
+                session,
+                invited.id,
+                user_id=member.id,
+            )
+            fetched = await service.get_organization(
+                session,
+                organization_id,
+                user_id=member.id,
+            )
+            platform_membership = await service.require_membership(
+                session,
+                organization_id=organization_id,
+                user_id=admin.id,
+            )
+            await service.sync_posthog_identity(
+                session,
+                user_id=member.id,
+                organization_id=organization_id,
+            )
+            await service.sync_posthog_identity(
+                session,
+                user_id=None,
+                organization_id=None,
+            )
+
+        assert invited.email == "invited@example.test"
+        assert sender.sent[0].organization_id == organization_id
+        assert [member.email for member in members_before] == [
+            "owner-invite@example.test"
+        ]
+        assert accepted.role is OrganizationRole.ADMIN
+        assert fetched.role is OrganizationRole.ADMIN
+        assert platform_membership.role is OrganizationRole.ADMIN
+        assert [kind for kind, _ in identify_calls][-2:] == ["user", "group"]
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_organization_service_delete_managed_key_and_email_failure_paths() -> (
+    None
+):
+    engine, session_factory = await build_sqlite_engine_and_factory()
+    service = _organization_service()
+    try:
+        async with session_factory() as session:
+            owner = await service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_owner_delete",
+                    email="owner-delete@example.test",
+                    display_name="Owner Delete",
+                ),
+            )
+            team = await service.create_organization(
+                session,
+                CreateOrganizationRequest(name="Delete Me"),
+                user_id=owner.user_id,
+            )
+            admin_user = User(
+                id="usr_delete_admin",
+                supabase_user_id="sup_delete_admin",
+                email="delete-admin@example.test",
+                display_name="Delete Admin",
+            )
+            session.add(admin_user)
+            session.add(
+                OrganizationMembership(
+                    organization_id=team.id,
+                    user_id=admin_user.id,
+                    role=OrganizationRole.ADMIN,
+                )
+            )
+            session.add(
+                Agent(
+                    id="agt_delete",
+                    name="delete-agent",
+                    organization_id=team.id,
+                    active_version_id=None,
+                    created_at=datetime.now(tz=UTC),
+                )
+            )
+            await session.commit()
+
+            with pytest.raises(OrganizationPermissionError):
+                await service.delete_organization(
+                    session,
+                    team.id,
+                    user_id=admin_user.id,
+                )
+            with pytest.raises(OrganizationPermissionError, match="Personal"):
+                await service.delete_organization(
+                    session,
+                    owner.organizations[0].id,
+                    user_id=owner.user_id,
+                )
+            deleted = await service.delete_organization(
+                session,
+                team.id,
+                user_id=owner.user_id,
+            )
+            deleted_record = await session.get(Organization, team.id)
+            agent = await session.get(Agent, "agt_delete")
+            first_key = await service.ensure_managed_cli_api_key(
+                session,
+                owner.organizations[0].id,
+                EnsureManagedCliApiKeyRequest(device_name="laptop"),
+                user_id=owner.user_id,
+            )
+            second_key = await service.ensure_managed_cli_api_key(
+                session,
+                owner.organizations[0].id,
+                EnsureManagedCliApiKeyRequest(device_name=None),
+                user_id=owner.user_id,
+            )
+            revoked = await service.revoke_api_key(
+                session,
+                owner.organizations[0].id,
+                second_key.metadata.id,
+                user_id=owner.user_id,
+            )
+
+        assert deleted.id == team.id
+        assert deleted_record is not None
+        assert deleted_record.deleted_at is not None
+        assert agent is not None
+        assert agent.deleted_at is not None
+        assert first_key.metadata.device_name == "laptop"
+        assert second_key.metadata.label == "Managed CLI"
+        assert revoked.revoked_at is not None
+    finally:
+        await engine.dispose()
+
+    failing_sender = _CapturingInvitationEmailSender(fail=True)
+    failing_service = OrganizationService(invitation_email_sender=failing_sender)
+    engine, session_factory = await build_sqlite_engine_and_factory()
+    try:
+        async with session_factory() as session:
+            owner = await failing_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_email_failure_owner",
+                    email="email-failure-owner@example.test",
+                    display_name="Email Failure Owner",
+                ),
+            )
+            with pytest.raises(OrganizationInvitationEmailError):
+                await failing_service.invite_member(
+                    session,
+                    owner.organizations[0].id,
+                    InviteOrganizationMemberRequest(
+                        email="new-member@example.test",
+                        role=OrganizationRole.MEMBER,
+                    ),
+                    user_id=owner.user_id,
+                )
+            invitations = (
+                (await session.execute(select(OrganizationInvitation))).scalars().all()
+            )
+
+        assert invitations == []
     finally:
         await engine.dispose()
 

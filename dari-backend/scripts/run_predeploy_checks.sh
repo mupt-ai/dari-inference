@@ -21,17 +21,5 @@ uv sync --group dev --frozen
 )
 
 bash scripts/check_api_lint.sh
-uv run pytest tests
 bash scripts/run_db_migration_checks.sh
-
-(
-  cd services/api
-  uv sync --group dev --frozen
-  uv run pytest -q
-)
-
-(
-  cd services/worker
-  uv sync --group dev --frozen
-  uv run pytest -q
-)
+bash scripts/run_backend_coverage.sh

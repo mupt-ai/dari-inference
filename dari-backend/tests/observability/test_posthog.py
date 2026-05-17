@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+import builtins
 import sys
 from types import SimpleNamespace
 from typing import Any
@@ -20,6 +21,7 @@ from agent_host.observability.posthog import (
     identify_user,
     identify_user_async,
     init_posthog,
+    is_enabled,
 )
 
 
@@ -87,6 +89,24 @@ def test_init_posthog_uses_sync_mode(monkeypatch: pytest.MonkeyPatch) -> None:
         "sync_mode": True,
         "timeout": 2,
     }
+
+
+def test_init_posthog_import_failure_is_noop(monkeypatch: pytest.MonkeyPatch) -> None:
+    original_client = posthog_module._client
+    posthog_module._client = None
+    original_import = builtins.__import__
+
+    def fake_import(name: str, *args: object, **kwargs: object) -> object:
+        if name == "posthog":
+            raise ImportError("missing posthog")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    try:
+        init_posthog(api_key="phc_test")
+        assert is_enabled() is False
+    finally:
+        posthog_module._client = original_client
 
 
 def test_capture_sends_distinct_id_and_properties(fake_client: _FakeClient) -> None:
@@ -215,3 +235,20 @@ def test_group_identify_defaults_properties_to_empty_dict(
 ) -> None:
     group_identify(group_type=ORGANIZATION_GROUP_TYPE, group_key="org_acme")
     assert fake_client.group_identifies[0]["properties"] == {}
+
+
+def test_identify_and_group_identify_swallow_client_errors() -> None:
+    class _RaisingClient:
+        def set(self, **_: Any) -> None:
+            raise RuntimeError("set failed")
+
+        def group_identify(self, **_: Any) -> None:
+            raise RuntimeError("group failed")
+
+    original_client = posthog_module._client
+    posthog_module._client = _RaisingClient()
+    try:
+        identify_user(user_id="usr_alice", email="alice@example.com")
+        group_identify(group_type=ORGANIZATION_GROUP_TYPE, group_key="org_acme")
+    finally:
+        posthog_module._client = original_client

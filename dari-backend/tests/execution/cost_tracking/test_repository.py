@@ -269,3 +269,56 @@ async def test_tracker_records_e2b_sandbox_runtime(
     assert as_decimal(row.total_cost_usd) > Decimal("0")
     assert row.started_at is not None
     assert row.ended_at is not None
+
+
+@pytest.mark.anyio
+async def test_tracker_swallows_repository_failures() -> None:
+    class FailingRepository:
+        async def record_once_by_provider_request_id(self, event: object) -> str:
+            raise RuntimeError("db down")
+
+        async def record(self, event: object) -> str:
+            raise RuntimeError("db down")
+
+    tracker = DatabaseCostTracker(
+        FailingRepository(),  # type: ignore[arg-type]
+        e2b_pricing=E2BPricing(),
+    )
+    attribution = CostAttribution(
+        organization_id="org_1",
+        agent_id="agt_1",
+        version_id="ver_1",
+        session_id="ses_1",
+    )
+
+    assert (
+        await tracker.record_llm_call(
+            attribution=attribution,
+            cost=PiProviderCost(
+                provider="openrouter",
+                provider_request_id="gen-fail",
+                model="openai/gpt-5.5",
+                input_tokens=10,
+                cached_input_tokens=0,
+                reasoning_tokens=0,
+                output_tokens=5,
+                total_cost_usd="0.01",
+                started_at="2026-04-29T00:00:00Z",
+                ended_at="2026-04-29T00:00:01Z",
+                managed=True,
+            ),
+        )
+        is None
+    )
+    assert (
+        await tracker.record_e2b_sandbox_runtime(
+            attribution=attribution,
+            sandbox_id="sbx-fail",
+            cpu_count=2,
+            memory_mb=512,
+            started_at=datetime(2026, 4, 23, 12, 0, 0, tzinfo=UTC),
+            ended_at=datetime(2026, 4, 23, 12, 1, 0, tzinfo=UTC),
+            managed=True,
+        )
+        is None
+    )

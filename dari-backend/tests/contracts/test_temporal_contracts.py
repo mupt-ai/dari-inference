@@ -5,6 +5,9 @@ from typing import get_type_hints
 from agent_host.contracts.temporal import (
     PiWorkflowSnapshotRef,
     PreparedSessionExecution,
+    _pi_turn_llm_config,
+    _pi_turn_llm_retry_policy,
+    _pi_turn_runtime_metadata,
 )
 
 
@@ -68,3 +71,21 @@ def test_pi_turn_prepared_turn_prunes_host_only_runtime_metadata() -> None:
             },
         }
     }
+
+
+def test_prepared_session_execution_edge_helpers() -> None:
+    prepared = PreparedSessionExecution(
+        session_id="sess_123",
+        message_id="msg_1",
+        attempt=1,
+        version_id="ver_123",
+        message_parts=[],
+        version_runtime_metadata_json=None,
+    )
+
+    assert prepared.with_session_sandbox_id("sbx_123").session_sandbox_id == "sbx_123"
+    assert _pi_turn_llm_config(None) is None
+    assert _pi_turn_llm_retry_policy({"retry_policy": "fast"}) is None
+    assert _pi_turn_runtime_metadata(None) is None
+    assert _pi_turn_runtime_metadata({"agent_host": "metadata"}) is None
+    assert _pi_turn_runtime_metadata({"agent_host": {"other": True}}) is None

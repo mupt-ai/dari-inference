@@ -37,9 +37,97 @@ def test_parse_managed_runtime_config_loads_agents_md_and_tool_profile() -> None
     assert parsed.system_prompt == "You are the managed runtime prompt."
 
 
+def test_parse_managed_runtime_config_handles_worker_backend_and_extensions() -> None:
+    parsed = parse_managed_runtime_config(
+        {
+            "agent_host": {
+                "execution_backend": "worker",
+                "managed_resources": {
+                    "tool_profile": {},
+                    "extensions": [" review ", "deploy", "review"],
+                },
+            }
+        }
+    )
+
+    assert parsed.execution_backend == "worker"
+    assert parsed.tool_profile == ManagedToolProfile()
+    assert parsed.extension_names == ("review", "deploy")
+    assert build_managed_runtime_manifest(parsed) == {
+        "executionBackend": "worker",
+        "toolProfile": {"builtinTools": ["read", "bash", "edit", "write"]},
+        "extensions": ["review", "deploy"],
+    }
+
+
 @pytest.mark.parametrize(
     "runtime_metadata,error_fragment",
     [
+        ({"agent_host": "bad"}, "agent_host must be an object"),
+        (
+            {"agent_host": {"managed_resources": "bad"}},
+            "managed_resources must be an object",
+        ),
+        (
+            {
+                "agent_host": {
+                    "managed_resources": {
+                        "tool_profile": "bad",
+                    }
+                }
+            },
+            "tool_profile must be an object",
+        ),
+        (
+            {
+                "agent_host": {
+                    "managed_resources": {
+                        "tool_profile": {"builtin_tools": "read"}
+                    }
+                }
+            },
+            "builtin_tools must be a list",
+        ),
+        (
+            {
+                "agent_host": {
+                    "managed_resources": {
+                        "tool_profile": {"builtin_tools": [123]}
+                    }
+                }
+            },
+            "entries must be strings",
+        ),
+        (
+            {
+                "agent_host": {
+                    "managed_resources": {
+                        "tool_profile": {"builtin_tools": [" "]}
+                    }
+                }
+            },
+            "entries must not be empty",
+        ),
+        (
+            {
+                "agent_host": {
+                    "managed_resources": {
+                        "extensions": "review",
+                    }
+                }
+            },
+            "extensions must be a list",
+        ),
+        (
+            {
+                "agent_host": {
+                    "managed_resources": {
+                        "extensions": [""],
+                    }
+                }
+            },
+            "extensions entries must be non-empty strings",
+        ),
         (
             {
                 "agent_host": {

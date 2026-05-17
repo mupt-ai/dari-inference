@@ -10,7 +10,8 @@ from agent_host.contracts import (
     DEFAULT_SANDBOX_TIMEOUT_SECONDS,
     DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
 )
-from app.settings import Settings
+from app import settings as settings_module
+from app.settings import Settings, get_settings
 from tests.helpers import build_settings, build_test_client
 
 
@@ -376,3 +377,75 @@ def test_cors_middleware_uses_configured_origins() -> None:
     assert response.headers["access-control-allow-origin"] == "https://app.example.com"
     assert "X-Request-Id" in response.headers["access-control-expose-headers"]
     assert "access-control-allow-credentials" not in response.headers
+
+
+def test_settings_cover_validator_error_edges(monkeypatch) -> None:
+    base = {
+        "runtime_image_builder_backend": "memory",
+        "credentials_cipher_backend": "insecure",
+        "source_snapshot_store_backend": "memory",
+    }
+
+    monkeypatch.setattr(settings_module.json, "loads", lambda _value: {"origin": "x"})
+    with pytest.raises(ValueError, match="JSON value must be a list"):
+        Settings.parse_cors_allow_origins('["https://app.example.com"]')
+
+    for overrides in (
+        {"log_level": 20},
+        {"public_api_base_url": 123},
+        {"supabase_url": 123, "supabase_publishable_key": "sb_test"},
+        {"supabase_url": "https://supabase.test", "supabase_publishable_key": 123},
+        {"stripe_secret_key": 123},
+    ):
+        with pytest.raises(ValidationError):
+            Settings(**base, **overrides)
+
+    settings = Settings(
+        runtime_image_builder_backend="memory",
+        credentials_cipher_backend="insecure",
+        source_snapshot_bucket="snapshots",
+    )
+    assert settings.source_snapshot_store_backend == "gcs"
+    assert settings.file_bucket == "snapshots"
+
+    for overrides, match in (
+        (
+            {"source_snapshot_store_backend": "filesystem", "source_snapshot_bucket": None},
+            "SOURCE_SNAPSHOT_BUCKET",
+        ),
+        ({"file_upload_max_size_bytes": 0}, "FILE_UPLOAD_MAX_SIZE_BYTES"),
+        (
+            {"session_workflow_continue_as_new_after_messages": 0},
+            "CONTINUE_AS_NEW",
+        ),
+        (
+            {"session_workflow_run_timeout_seconds": 1},
+            "run_timeout_seconds",
+        ),
+        (
+            {
+                "temporal_client_backend": "temporal",
+                "temporal_address": None,
+                "temporal_namespace": None,
+            },
+            "TEMPORAL_ADDRESS",
+        ),
+        (
+            {"credentials_cipher_backend": "kms", "credentials_kms_key_name": None},
+            "CREDENTIALS_KMS_KEY_NAME",
+        ),
+    ):
+        with pytest.raises(ValidationError, match=match):
+            Settings(**(base | overrides))
+
+    with pytest.raises(RuntimeError, match="SUPABASE_URL"):
+        Settings(**base).supabase_auth_url
+
+    get_settings.cache_clear()
+    monkeypatch.setenv("RUNTIME_IMAGE_BUILDER_BACKEND", "memory")
+    monkeypatch.setenv("CREDENTIALS_CIPHER_BACKEND", "insecure")
+    monkeypatch.setenv("SOURCE_SNAPSHOT_STORE_BACKEND", "memory")
+    try:
+        assert isinstance(get_settings(), Settings)
+    finally:
+        get_settings.cache_clear()

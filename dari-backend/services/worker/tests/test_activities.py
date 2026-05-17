@@ -19,10 +19,17 @@ from agent_host.application import (
     SessionExecutionService,
 )
 from agent_host.contracts import (
+    ClaimedQueuedMessage,
+    MessageResponse,
     PiCompletedToolCall,
     PiManagedCustomTool,
     PiManagedSkill,
+    PiProviderCallRequest,
+    PiProviderCallResult,
     PiProviderCost,
+    PiSteppableAdvanceRequest,
+    PiSteppableAdvanceResult,
+    PiSteppableState,
     PiToolExecutionContext,
     PiToolExecutionRequest,
     PiWorkflowSnapshotRef,
@@ -65,6 +72,7 @@ from agent_host.execution.pi.tool_sandbox_executor import (
     ManagedCustomToolExecutionError,
 )
 from app.activities.session import SessionWorkflowActivities
+import app.activities.session as session_activities_module
 
 
 class FakeCostTracker:
@@ -130,6 +138,133 @@ class FakePiToolSandboxExecutor:
             result={"content": [{"type": "text", "text": "hello"}]},
             is_error=False,
         )
+
+
+class FakeExecutionService:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, object]]] = []
+        self.prepared = PreparedSessionExecution(
+            session_id="sess_123",
+            message_id="msg_1",
+            attempt=1,
+            version_id="ver_123",
+            message_parts=[{"type": "text", "text": "hello"}],
+            version_runtime_metadata_json=None,
+        )
+        self.completed_response = MessageResponse(
+            id="msg_1",
+            session_id="sess_123",
+            sequence_number=1,
+            parts=[{"type": "text", "text": "hello"}],
+            metadata=None,
+            status=MessageStatus.COMPLETED,
+            attempt=1,
+            output={"parts": []},
+            created_at=datetime.now(tz=UTC),
+            completed_at=datetime.now(tz=UTC),
+        )
+
+    async def claim_next_queued_message(self, *, session_id: str):
+        self.calls.append(("claim_next_queued_message", {"session_id": session_id}))
+        return ClaimedQueuedMessage(session_id=session_id, message_id="msg_1")
+
+    async def prepare_session_execution(self, *, session_id: str, message_id: str):
+        self.calls.append(
+            (
+                "prepare_session_execution",
+                {"session_id": session_id, "message_id": message_id},
+            )
+        )
+        return self.prepared
+
+    async def persist_pi_progress(self, **kwargs: object) -> None:
+        self.calls.append(("persist_pi_progress", dict(kwargs)))
+
+    async def persist_pi_events(self, **kwargs: object) -> None:
+        self.calls.append(("persist_pi_events", dict(kwargs)))
+
+    async def persist_external_tool_request(self, **kwargs: object) -> None:
+        self.calls.append(("persist_external_tool_request", dict(kwargs)))
+
+    async def complete_processed_message(self, **kwargs: object):
+        self.calls.append(("complete_processed_message", dict(kwargs)))
+        return self.completed_response
+
+
+class FakeAgentWebhookService:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    async def deliver_tool_call_requested(self, session, **kwargs: object) -> None:
+        self.calls.append(
+            ("deliver_tool_call_requested", {"session": session, **kwargs})
+        )
+
+    async def record_delivery_failed(self, session, **kwargs: object) -> None:
+        self.calls.append(("record_delivery_failed", {"session": session, **kwargs}))
+
+
+class FakePiSteppableRpcExecutor:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+
+    async def advance(self, *, prepared: PreparedSessionExecution, request):
+        self.calls.append({"prepared": prepared, "request": request})
+        return PiSteppableAdvanceResult(
+            state=request.state,
+            events=(),
+            next_action_json={"type": "done"},
+        )
+
+
+class FakePiProviderExecutor:
+    def __init__(self, *, error: RuntimeError | None = None) -> None:
+        self.error = error
+        self.calls: list[tuple[PiProviderCallRequest, str]] = []
+
+    async def run_provider_call(
+        self, request: PiProviderCallRequest, *, session_id: str
+    ):
+        self.calls.append((request, session_id))
+        if self.error is not None:
+            raise self.error
+        return PiProviderCallResult(
+            kind="assistant_message",
+            message_json={"content": [{"type": "text", "text": "hi"}]},
+        )
+
+
+class FakeAsyncActivityHandle:
+    def __init__(
+        self,
+        *,
+        fail_raises: Exception | None = None,
+        complete_raises: Exception | None = None,
+    ) -> None:
+        self.fail_raises = fail_raises
+        self.complete_raises = complete_raises
+        self.completed: list[object] = []
+        self.failed: list[Exception] = []
+
+    async def complete(self, result: object) -> None:
+        self.completed.append(result)
+        if self.complete_raises is not None:
+            raise self.complete_raises
+
+    async def fail(self, exc: Exception) -> None:
+        self.failed.append(exc)
+        if self.fail_raises is not None:
+            raise self.fail_raises
+
+
+class FakeTemporalClient:
+    def __init__(self, handle: FakeAsyncActivityHandle) -> None:
+        self.handle = handle
+        self.tokens: list[bytes] = []
+
+    def get_async_activity_handle(self, *, task_token: bytes):
+        self.tokens.append(task_token)
+        return self.handle
 
 
 @dataclass(slots=True)
@@ -259,36 +394,53 @@ def _build_activities(
     session_factory: async_sessionmaker[AsyncSession],
     *,
     cost_tracker: FakeCostTracker | None = None,
+    execution_service: object | None = None,
+    agent_webhook_service: object | None = None,
+    pi_steppable_rpc_executor: object | None = None,
+    pi_provider_executor: object | None = None,
     pi_tool_sandbox_executor: FakePiToolSandboxExecutor | None = None,
     session_sandbox_manager: FakeSessionSandboxManager | None = None,
     object_store: InMemoryObjectStore | None = None,
+    temporal_client: object | None = None,
 ) -> SessionWorkflowActivities:
-    agent_webhook_service = AgentWebhookService(
+    resolved_agent_webhook_service = agent_webhook_service or AgentWebhookService(
         credential_cipher=InsecureTestCredentialCipher(),
         dispatcher=FakeWebhookDispatcher(),
         session_factory=session_factory,
     )
+    resolved_execution_service = execution_service or SessionExecutionService(
+        session_factory,
+        message_service=MessageService(
+            CostEventService(),
+            lifecycle_webhook_service=resolved_agent_webhook_service,
+        ),
+        object_store=object_store or InMemoryObjectStore(),
+    )
     return SessionWorkflowActivities(
         session_factory=session_factory,
-        execution_service=SessionExecutionService(
-            session_factory,
-            message_service=MessageService(
-                CostEventService(),
-                lifecycle_webhook_service=agent_webhook_service,
-            ),
-            object_store=object_store or InMemoryObjectStore(),
-        ),
-        agent_webhook_service=agent_webhook_service,
+        execution_service=resolved_execution_service,
+        agent_webhook_service=resolved_agent_webhook_service,
         source_snapshot_service=object(),
         agent_publishing_service=object(),
         cost_tracker=cost_tracker or FakeCostTracker(),
         pi_tool_sandbox_executor=(
             pi_tool_sandbox_executor or FakePiToolSandboxExecutor()
         ),
+        pi_steppable_rpc_executor=pi_steppable_rpc_executor,
+        pi_provider_executor=pi_provider_executor,
         session_sandbox_manager=(
             session_sandbox_manager or FakeSessionSandboxManager(suspend_calls=[])
         ),
+        temporal_client=temporal_client,
     )
+
+
+def _replace_execution_service(
+    activities: SessionWorkflowActivities,
+    execution_service: FakeExecutionService,
+) -> SessionWorkflowActivities:
+    activities._execution_service = execution_service
+    return activities
 
 
 _DEFAULT_SANDBOX = {
@@ -401,6 +553,303 @@ def _build_bundle_archive_with_custom_tool() -> bytes:
             member.mtime = 0
             archive.addfile(member, io.BytesIO(payload))
     return buffer.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_starter_agent_activities_delegate_to_application_helpers(
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    async def publish_helper(session, **kwargs: object):
+        calls.append(("publish", {"session": session, **kwargs}))
+        return type("Published", (), {"active_version_id": "ver_published"})()
+
+    async def mark_failed_helper(session, **kwargs: object) -> None:
+        calls.append(("mark_failed", {"session": session, **kwargs}))
+
+    monkeypatch.setattr(
+        session_activities_module,
+        "publish_hello_pi_starter_agent",
+        publish_helper,
+    )
+    monkeypatch.setattr(
+        session_activities_module,
+        "mark_hello_pi_starter_agent_publish_failed",
+        mark_failed_helper,
+    )
+    activities = _build_activities(session_factory)
+
+    assert (
+        await activities.publish_starter_agent("agt_123", "org_123", "user_123")
+        == "ver_published"
+    )
+    await activities.mark_starter_agent_publish_failed(
+        "agt_123",
+        "org_123",
+        "bad bundle",
+    )
+
+    assert calls[0][0] == "publish"
+    assert calls[0][1]["agent_id"] == "agt_123"
+    assert calls[0][1]["organization_id"] == "org_123"
+    assert calls[0][1]["user_id"] == "user_123"
+    assert calls[0][1]["source_snapshot_service"] is activities._source_snapshot_service
+    assert calls[0][1]["publishing_service"] is activities._agent_publishing_service
+    assert calls[1][0] == "mark_failed"
+    assert calls[1][1]["failure_reason"] == "bad bundle"
+
+
+@pytest.mark.asyncio
+async def test_execution_and_webhook_activity_wrappers_forward_arguments(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    execution_service = FakeExecutionService()
+    webhook_service = FakeAgentWebhookService()
+    activities = _build_activities(
+        session_factory,
+        execution_service=execution_service,
+        agent_webhook_service=webhook_service,
+    )
+    event = SessionTurnEvent(event_type="pi.progress", data={"step": 1})
+    snapshot = PiWorkflowSnapshotRef(bucket="snapshots", object_key="snap.tar.gz")
+
+    claimed = await activities.claim_next_queued_message("sess_123")
+    await activities.persist_pi_progress("sess_123", "msg_1", snapshot, (event,))
+    await activities.persist_pi_events("sess_123", "msg_1", (event,))
+    await activities.persist_external_tool_request("sess_123", "msg_1", (event,))
+    await activities.deliver_tool_call_webhook("sess_123", "msg_1", "tool_123")
+    await activities.record_webhook_delivery_failed(
+        "sess_123",
+        "msg_1",
+        "tool_123",
+        "delivery timed out",
+    )
+
+    assert claimed == ClaimedQueuedMessage(session_id="sess_123", message_id="msg_1")
+    assert [name for name, _ in execution_service.calls] == [
+        "claim_next_queued_message",
+        "persist_pi_progress",
+        "persist_pi_events",
+        "persist_external_tool_request",
+    ]
+    assert execution_service.calls[1][1] == {
+        "session_id": "sess_123",
+        "message_id": "msg_1",
+        "snapshot_ref": snapshot,
+        "events": (event,),
+    }
+    assert [name for name, _ in webhook_service.calls] == [
+        "deliver_tool_call_requested",
+        "record_delivery_failed",
+    ]
+    assert webhook_service.calls[0][1]["tool_call_id"] == "tool_123"
+    assert webhook_service.calls[1][1]["error"] == "delivery timed out"
+
+
+@pytest.mark.asyncio
+async def test_pi_steppable_and_provider_activities_handle_config_and_errors(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    request = PiSteppableAdvanceRequest(
+        state=PiSteppableState(session_id="sess_123", message_id="msg_1", attempt=1),
+        input_json={"type": "start"},
+    )
+    provider_request = PiProviderCallRequest(
+        kind="provider",
+        model_json={"id": "openai/gpt-5.5"},
+        context_json={"messages": []},
+        options_json={},
+    )
+
+    missing = _build_activities(
+        session_factory,
+        execution_service=FakeExecutionService(),
+    )
+    with pytest.raises(RuntimeError, match="steppable RPC executor is not configured"):
+        await missing.pi_steppable_advance(request)
+    with pytest.raises(RuntimeError, match="provider executor is not configured"):
+        await missing.run_provider_call("sess_123", "msg_1", provider_request)
+
+    execution_service = FakeExecutionService()
+    steppable = FakePiSteppableRpcExecutor()
+    provider = FakePiProviderExecutor()
+    configured = _build_activities(
+        session_factory,
+        execution_service=execution_service,
+        pi_steppable_rpc_executor=steppable,
+        pi_provider_executor=provider,
+    )
+    advance_result = await configured.pi_steppable_advance(request)
+    provider_result = await configured.run_provider_call(
+        "sess_123",
+        "msg_1",
+        provider_request,
+    )
+
+    assert advance_result.next_action_json == {"type": "done"}
+    assert steppable.calls[0]["prepared"] is execution_service.prepared
+    assert provider_result.kind == "assistant_message"
+    assert provider.calls == [(provider_request, "sess_123")]
+
+    non_retryable = _build_activities(
+        session_factory,
+        execution_service=FakeExecutionService(),
+        pi_provider_executor=FakePiProviderExecutor(
+            error=RuntimeError("status 404 model not found")
+        ),
+    )
+    with pytest.raises(ApplicationError) as exc_info:
+        await non_retryable.run_provider_call("sess_123", "msg_1", provider_request)
+    assert exc_info.value.non_retryable is True
+
+    retryable = _build_activities(
+        session_factory,
+        execution_service=FakeExecutionService(),
+        pi_provider_executor=FakePiProviderExecutor(error=RuntimeError("socket reset")),
+    )
+    with pytest.raises(RuntimeError, match="socket reset"):
+        await retryable.run_provider_call("sess_123", "msg_1", provider_request)
+
+
+@pytest.mark.asyncio
+async def test_complete_run_tool_call_async_reports_success_and_failures(
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = PiToolExecutionRequest(
+        tool_call_id="tool_1",
+        tool_name="read",
+        raw_arguments={},
+        args={},
+    )
+    result = PiCompletedToolCall(
+        tool_call_id="tool_1",
+        result={"ok": True},
+        is_error=False,
+    )
+    handle = FakeAsyncActivityHandle()
+    activities = _build_activities(
+        session_factory,
+        temporal_client=FakeTemporalClient(handle),  # type: ignore[arg-type]
+    )
+
+    async def execute_success(**kwargs: object):
+        assert kwargs["session_id"] == "sess_123"
+        return result
+
+    monkeypatch.setattr(activities, "_execute_tool_call", execute_success)
+    await activities._complete_run_tool_call_async(
+        task_token=b"token",
+        session_id="sess_123",
+        message_id="msg_1",
+        request=request,
+    )
+    assert handle.completed == [result]
+    assert handle.failed == []
+
+    fail_handle = FakeAsyncActivityHandle()
+    failing = _build_activities(
+        session_factory,
+        temporal_client=FakeTemporalClient(fail_handle),  # type: ignore[arg-type]
+    )
+
+    async def execute_failure(**kwargs: object):
+        del kwargs
+        raise RuntimeError("tool exploded")
+
+    monkeypatch.setattr(failing, "_execute_tool_call", execute_failure)
+    await failing._complete_run_tool_call_async(
+        task_token=b"token",
+        session_id="sess_123",
+        message_id="msg_1",
+        request=request,
+    )
+    assert str(fail_handle.failed[0]) == "tool exploded"
+
+    report_fail_handle = FakeAsyncActivityHandle(fail_raises=RuntimeError("report bad"))
+    report_failing = _build_activities(
+        session_factory,
+        temporal_client=FakeTemporalClient(report_fail_handle),  # type: ignore[arg-type]
+    )
+    monkeypatch.setattr(report_failing, "_execute_tool_call", execute_failure)
+    await report_failing._complete_run_tool_call_async(
+        task_token=b"token",
+        session_id="sess_123",
+        message_id="msg_1",
+        request=request,
+    )
+    assert str(report_fail_handle.failed[0]) == "tool exploded"
+
+    complete_fail_handle = FakeAsyncActivityHandle(
+        complete_raises=RuntimeError("complete bad")
+    )
+    complete_failing = _build_activities(
+        session_factory,
+        temporal_client=FakeTemporalClient(complete_fail_handle),  # type: ignore[arg-type]
+    )
+    monkeypatch.setattr(complete_failing, "_execute_tool_call", execute_success)
+    await complete_failing._complete_run_tool_call_async(
+        task_token=b"token",
+        session_id="sess_123",
+        message_id="msg_1",
+        request=request,
+    )
+    assert complete_fail_handle.completed == [result]
+
+
+@pytest.mark.asyncio
+async def test_run_tool_call_temporal_async_path_schedules_background_completion(
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeTask:
+        def __init__(self) -> None:
+            self.callbacks: list[object] = []
+
+        def add_done_callback(self, callback) -> None:
+            self.callbacks.append(callback)
+
+    created: list[object] = []
+    fake_task = FakeTask()
+
+    def fake_create_task(coro):
+        created.append(coro)
+        coro.close()
+        return fake_task
+
+    monkeypatch.setattr(
+        session_activities_module.activity,
+        "info",
+        lambda: type("Info", (), {"task_token": b"task-token"})(),
+    )
+    monkeypatch.setattr(
+        session_activities_module.activity,
+        "raise_complete_async",
+        lambda: (_ for _ in ()).throw(RuntimeError("complete async")),
+    )
+    monkeypatch.setattr(
+        session_activities_module.asyncio, "create_task", fake_create_task
+    )
+    handle = FakeAsyncActivityHandle()
+    activities = _build_activities(
+        session_factory,
+        temporal_client=FakeTemporalClient(handle),  # type: ignore[arg-type]
+    )
+    request = PiToolExecutionRequest(
+        tool_call_id="tool_1",
+        tool_name="read",
+        raw_arguments={},
+        args={},
+    )
+
+    with pytest.raises(RuntimeError, match="complete async"):
+        await activities.run_tool_call("sess_123", "msg_1", request)
+
+    assert created
+    assert fake_task.callbacks
+    assert fake_task in activities._background_tool_tasks
 
 
 @pytest.mark.asyncio
@@ -1282,6 +1731,22 @@ async def test_suspend_session_sandbox_if_present_delegates_to_manager(
 
 
 @pytest.mark.asyncio
+async def test_suspend_session_sandbox_if_present_noops_without_sandbox(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_session_context(session_factory)
+    fake_manager = FakeSessionSandboxManager(suspend_calls=[])
+    activities = _build_activities(
+        session_factory,
+        session_sandbox_manager=fake_manager,
+    )
+
+    await activities.suspend_session_sandbox_if_present("sess_123")
+
+    assert fake_manager.suspend_calls == []
+
+
+@pytest.mark.asyncio
 async def test_record_provider_cost_delegates_to_cost_tracker(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -1317,6 +1782,33 @@ async def test_record_provider_cost_delegates_to_cost_tracker(
     assert isinstance(call["attribution"], CostAttribution)
     assert call["attribution"].session_id == seeded["session_id"]
     assert call["attribution"].message_id == "msg_1"
+
+
+@pytest.mark.asyncio
+async def test_record_provider_cost_noops_when_message_attribution_is_missing(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_session_context(session_factory)
+    fake_cost_tracker = FakeCostTracker()
+    activities = _build_activities(session_factory, cost_tracker=fake_cost_tracker)
+
+    await activities.record_provider_cost(
+        "sess_missing",
+        "msg_1",
+        PiProviderCost(
+            provider="openrouter",
+            model="anthropic/claude-sonnet-4.6",
+            input_tokens=10,
+            cached_input_tokens=2,
+            reasoning_tokens=1,
+            output_tokens=3,
+            total_cost_usd="0.33",
+            started_at="2026-04-29T00:00:00.000Z",
+            ended_at="2026-04-29T00:00:01.000Z",
+        ),
+    )
+
+    assert fake_cost_tracker.llm_calls == []
 
 
 @pytest.mark.asyncio

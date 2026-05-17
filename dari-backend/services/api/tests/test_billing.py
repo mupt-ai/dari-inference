@@ -5,11 +5,14 @@ from __future__ import annotations
 import asyncio
 from decimal import Decimal
 import json
+from types import SimpleNamespace
 
 from sqlalchemy import select
 from datetime import UTC, datetime
 
 import pytest
+import stripe
+from sqlalchemy.exc import IntegrityError
 
 from agent_host.application import (
     BillingService,
@@ -18,6 +21,23 @@ from agent_host.application import (
     StripeSdkCheckoutClient,
 )
 from agent_host.application.constants import PRO_ORGANIZATION_CONCURRENCY_LIMIT
+from agent_host.application.billing import (
+    MAXIMUM_CREDIT_PURCHASE_USD,
+    MINIMUM_CREDIT_PURCHASE_USD,
+    MONTHLY_SUBSCRIPTION_CREDIT_USD,
+    _ensure_pro_organization_concurrency_limit,
+    _grant_credit_once,
+    _datetime_from_unix,
+    _decode_stripe_subscription,
+    _is_duplicate_credit_source_error,
+    _nested_dict,
+    _stripe_value,
+    _subscription_invoice_metadata,
+    _subscription_invoice_subscription_id,
+    _upsert_billing_subscription,
+    normalize_credit_purchase_amount,
+    normalize_subscription_credit_amount,
+)
 from agent_host.db import (
     Organization,
     OrganizationBillingSubscription,
@@ -25,6 +45,10 @@ from agent_host.db import (
 )
 
 from tests.helpers import build_test_client, install_test_supabase_user
+
+
+def _auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
 
 
 class FakeStripeClient:
@@ -84,6 +108,8 @@ def test_stripe_secret_key_requires_webhook_secret() -> None:
     with pytest.raises(ValueError, match="STRIPE_WEBHOOK_SECRET"):
         with build_test_client(stripe_secret_key="sk_test_missing_webhook_secret"):
             pass
+    with pytest.raises(ValueError, match="STRIPE_WEBHOOK_SECRET"):
+        StripeSdkCheckoutClient(secret_key="sk_test_123", webhook_secret="")
 
 
 def test_stripe_sdk_client_creates_checkout_session(monkeypatch) -> None:
@@ -189,6 +215,36 @@ def test_stripe_sdk_client_resumes_subscription(monkeypatch) -> None:
     }
 
 
+def test_stripe_sdk_client_cancels_subscription(monkeypatch) -> None:
+    updated: dict | None = None
+
+    def fake_modify(subscription_id, **kwargs):  # noqa: ANN001, ANN202
+        nonlocal updated
+        updated = {"subscription_id": subscription_id, **kwargs}
+        return {
+            "id": subscription_id,
+            "status": "active",
+            "cancel_at_period_end": True,
+            "current_period_end": 1_800_000_000,
+        }
+
+    monkeypatch.setattr("stripe.Subscription.modify", fake_modify)
+
+    canceled = StripeSdkCheckoutClient(
+        secret_key="sk_test_123",
+        webhook_secret="whsec_test_123",
+    ).cancel_subscription(subscription_id="sub_test_123")
+
+    assert canceled.id == "sub_test_123"
+    assert canceled.cancel_at_period_end is True
+    assert canceled.current_period_end == datetime.fromtimestamp(1_800_000_000, tz=UTC)
+    assert updated == {
+        "subscription_id": "sub_test_123",
+        "api_key": "sk_test_123",
+        "cancel_at_period_end": True,
+    }
+
+
 def test_stripe_sdk_client_parses_webhook_event(monkeypatch) -> None:
     constructed: dict | None = None
 
@@ -210,6 +266,257 @@ def test_stripe_sdk_client_parses_webhook_event(monkeypatch) -> None:
         "sig_header": "test_signature",
         "secret": "whsec_test_123",
     }
+
+
+def test_stripe_sdk_client_raises_on_stripe_errors(monkeypatch) -> None:
+    client = StripeSdkCheckoutClient(
+        secret_key="sk_test_123",
+        webhook_secret="whsec_test_123",
+    )
+
+    monkeypatch.setattr(
+        "stripe.checkout.Session.create",
+        lambda **kwargs: (_ for _ in ()).throw(stripe.StripeError("checkout down")),
+    )
+    with pytest.raises(RuntimeError, match="Checkout session creation failed"):
+        client.create_checkout_session(
+            organization_id="org_123",
+            amount_usd=Decimal("10.00"),
+            success_url="https://app.test/success",
+            cancel_url="https://app.test/cancel",
+        )
+    with pytest.raises(RuntimeError, match="subscription Checkout"):
+        client.create_subscription_checkout_session(
+            organization_id="org_123",
+            price_id="price_123",
+            amount_usd=Decimal("200.00"),
+            success_url="https://app.test/success",
+            cancel_url="https://app.test/cancel",
+        )
+
+    monkeypatch.setattr(
+        "stripe.Subscription.modify",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            stripe.StripeError("modify down")
+        ),
+    )
+    with pytest.raises(RuntimeError, match="cancellation failed"):
+        client.cancel_subscription(subscription_id="sub_123")
+    with pytest.raises(RuntimeError, match="resume failed"):
+        client.resume_subscription(subscription_id="sub_123")
+
+    monkeypatch.setattr(
+        "stripe.Subscription.search",
+        lambda **kwargs: (_ for _ in ()).throw(stripe.StripeError("search down")),
+    )
+    with pytest.raises(RuntimeError, match="lookup failed"):
+        client.find_active_subscription_for_organization(organization_id="org_123")
+
+
+def test_stripe_sdk_client_validates_stripe_response_shapes(monkeypatch) -> None:
+    client = StripeSdkCheckoutClient(
+        secret_key="sk_test_123",
+        webhook_secret="whsec_test_123",
+    )
+
+    monkeypatch.setattr("stripe.checkout.Session.create", lambda **kwargs: {"id": 123})
+    with pytest.raises(RuntimeError, match="missing id or url"):
+        client.create_checkout_session(
+            organization_id="org_123",
+            amount_usd=Decimal("10.00"),
+            success_url="https://app.test/success",
+            cancel_url="https://app.test/cancel",
+        )
+
+    monkeypatch.setattr(
+        "stripe.checkout.Session.create",
+        lambda **kwargs: {"id": "cs_123", "url": None},
+    )
+    with pytest.raises(RuntimeError, match="missing id or url"):
+        client.create_subscription_checkout_session(
+            organization_id="org_123",
+            price_id="price_123",
+            amount_usd=Decimal("200.00"),
+            success_url="https://app.test/success",
+            cancel_url="https://app.test/cancel",
+        )
+
+    monkeypatch.setattr("stripe.Subscription.search", lambda **kwargs: {"data": []})
+    assert (
+        client.find_active_subscription_for_organization(organization_id="org_123")
+        is None
+    )
+    monkeypatch.setattr(
+        "stripe.Subscription.search",
+        lambda **kwargs: {
+            "data": [
+                {
+                    "id": "sub_123",
+                    "status": "active",
+                    "cancel_at_period_end": True,
+                    "current_period_end": 1_800_000_000,
+                }
+            ]
+        },
+    )
+    found = client.find_active_subscription_for_organization(organization_id="org_123")
+    assert found == CanceledSubscription(
+        id="sub_123",
+        status="active",
+        cancel_at_period_end=True,
+        current_period_end=datetime.fromtimestamp(1_800_000_000, tz=UTC),
+    )
+
+
+def test_stripe_sdk_client_parses_webhook_object_variants(monkeypatch) -> None:
+    class RecursiveEvent:
+        def to_dict_recursive(self) -> dict:
+            return {"type": "invoice.paid"}
+
+    client = StripeSdkCheckoutClient(
+        secret_key="sk_test_123",
+        webhook_secret="whsec_test_123",
+    )
+    monkeypatch.setattr(
+        "stripe.Webhook.construct_event", lambda **kwargs: RecursiveEvent()
+    )
+    assert client.parse_webhook_event(payload=b"{}", signature="sig") == {
+        "type": "invoice.paid"
+    }
+
+    monkeypatch.setattr(
+        "stripe.Webhook.construct_event", lambda **kwargs: [("type", "x")]
+    )
+    assert client.parse_webhook_event(payload=b"{}", signature="sig") == {"type": "x"}
+
+    monkeypatch.setattr("stripe.Webhook.construct_event", lambda **kwargs: "bad")
+    with pytest.raises(ValueError, match="dictionary update sequence"):
+        client.parse_webhook_event(payload=b"{}", signature="sig")
+
+    class NonDictRecursiveEvent:
+        def to_dict_recursive(self) -> list:
+            return []
+
+    monkeypatch.setattr(
+        "stripe.Webhook.construct_event", lambda **kwargs: NonDictRecursiveEvent()
+    )
+    with pytest.raises(ValueError, match="JSON object"):
+        client.parse_webhook_event(payload=b"{}", signature="sig")
+
+    monkeypatch.setattr(
+        "stripe.Webhook.construct_event",
+        lambda **kwargs: (_ for _ in ()).throw(ValueError("bad signature")),
+    )
+    with pytest.raises(ValueError, match="bad signature"):
+        client.parse_webhook_event(payload=b"{}", signature="sig")
+
+
+def test_billing_service_config_errors_and_properties() -> None:
+    unconfigured = BillingService(stripe_client=None, web_app_url="https://app.test")
+    assert unconfigured.minimum_purchase_usd == MINIMUM_CREDIT_PURCHASE_USD
+    assert unconfigured.maximum_purchase_usd == MAXIMUM_CREDIT_PURCHASE_USD
+    assert (
+        unconfigured.monthly_subscription_credit_usd == MONTHLY_SUBSCRIPTION_CREDIT_USD
+    )
+
+    with pytest.raises(RuntimeError, match="Stripe billing is not configured"):
+        asyncio.run(
+            unconfigured.create_checkout_session(
+                organization_id="org_123",
+                amount_usd=Decimal("10.00"),
+            )
+        )
+    with pytest.raises(RuntimeError, match="Stripe billing is not configured"):
+        asyncio.run(
+            unconfigured.create_subscription_checkout_session(organization_id="org_123")
+        )
+    with pytest.raises(RuntimeError, match="Stripe billing is not configured"):
+        asyncio.run(
+            unconfigured.handle_stripe_webhook(object(), payload=b"{}", signature="sig")
+        )
+    with pytest.raises(RuntimeError, match="Stripe billing is not configured"):
+        asyncio.run(unconfigured.cancel_subscription(object(), organization_id="org_123"))
+    with pytest.raises(RuntimeError, match="Stripe billing is not configured"):
+        asyncio.run(unconfigured.resume_subscription(object(), organization_id="org_123"))
+
+    no_web_url = BillingService(stripe_client=FakeStripeClient(), web_app_url=None)
+    with pytest.raises(RuntimeError, match="DARI_WEB_APP_URL"):
+        asyncio.run(
+            no_web_url.create_checkout_session(
+                organization_id="org_123",
+                amount_usd=Decimal("10.00"),
+            )
+        )
+    with pytest.raises(RuntimeError, match="DARI_WEB_APP_URL"):
+        asyncio.run(
+            no_web_url.create_subscription_checkout_session(organization_id="org_123")
+        )
+
+    no_price = BillingService(
+        stripe_client=FakeStripeClient(),
+        web_app_url="https://app.test",
+    )
+    with pytest.raises(RuntimeError, match="STRIPE_MONTHLY_SUBSCRIPTION_PRICE_ID"):
+        asyncio.run(
+            no_price.create_subscription_checkout_session(organization_id="org_123")
+        )
+
+
+def test_billing_amount_and_metadata_helpers() -> None:
+    assert normalize_credit_purchase_amount(Decimal("5.00")) == Decimal("5.00")
+    assert normalize_credit_purchase_amount(Decimal("500.00")) == Decimal("500.00")
+    assert normalize_subscription_credit_amount(Decimal("200.00")) == Decimal("200.00")
+
+    with pytest.raises(ValueError, match="at least"):
+        normalize_credit_purchase_amount(Decimal("4.99"))
+    with pytest.raises(ValueError, match="at most"):
+        normalize_credit_purchase_amount(Decimal("500.01"))
+    with pytest.raises(ValueError, match="two decimals"):
+        normalize_credit_purchase_amount(Decimal("5.001"))
+    with pytest.raises(ValueError, match="positive"):
+        normalize_subscription_credit_amount(Decimal("0.00"))
+
+    invoice = {
+        "subscription_details": {"subscription": "sub_direct"},
+        "parent": {"subscription_details": {"subscription": "sub_parent"}},
+        "lines": {
+            "data": [
+                {"metadata": {"billing_kind": "other"}},
+                {
+                    "metadata": {
+                        "billing_kind": "monthly_subscription",
+                        "organization_id": "org_123",
+                    }
+                },
+            ]
+        },
+    }
+    assert _subscription_invoice_subscription_id(invoice) == "sub_direct"
+    assert (
+        _subscription_invoice_subscription_id(
+            {"parent": {"subscription_details": {"subscription": "sub_parent"}}}
+        )
+        == "sub_parent"
+    )
+    assert _subscription_invoice_subscription_id([]) is None
+    assert _subscription_invoice_metadata(invoice)["organization_id"] == "org_123"
+    assert _subscription_invoice_metadata([]) is None
+    assert _nested_dict({"a": {"b": 1}}, "a", "b") == 1
+    assert _nested_dict({"a": "not-dict"}, "a", "b") is None
+    assert _stripe_value({"id": "dict_id"}, "id") == "dict_id"
+    assert _stripe_value(type("Obj", (), {"id": "attr_id"})(), "id") == "attr_id"
+    assert _datetime_from_unix("not-a-timestamp") is None
+    with pytest.raises(RuntimeError, match="missing id"):
+        _decode_stripe_subscription({"status": "active"})
+
+    duplicate = IntegrityError(
+        statement="",
+        params={},
+        orig=Exception("source_type source_id unique"),
+    )
+    other = IntegrityError(statement="", params={}, orig=Exception("other"))
+    assert _is_duplicate_credit_source_error(duplicate) is True
+    assert _is_duplicate_credit_source_error(other) is False
 
 
 def test_create_credit_checkout_session_for_member() -> None:
@@ -659,6 +966,588 @@ def test_stripe_invoice_webhook_grants_subscription_credits_idempotently() -> No
     assert grants[0].source_id == "in_paid_123"
     assert organization is not None
     assert organization.outstanding_message_limit == PRO_ORGANIZATION_CONCURRENCY_LIMIT
+
+
+def test_subscription_changed_webhook_updates_subscription_state() -> None:
+    fake = FakeStripeClient()
+    with build_test_client(web_app_url="https://app.dari.test") as client:
+        client.app.state.billing_service = _billing(fake)
+        token = install_test_supabase_user(
+            client.app,
+            token="header.billing.subscription_updated",
+            subject="sup_billing_subscription_updated",
+            email="billing-subscription-updated@example.test",
+        )
+        bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        payload = {
+            "type": "customer.subscription.updated",
+            "data": {
+                "object": {
+                    "id": "sub_updated_123",
+                    "status": "past_due",
+                    "cancel_at_period_end": True,
+                    "current_period_end": 1_800_000_000,
+                    "metadata": {
+                        "billing_kind": "monthly_subscription",
+                        "organization_id": organization_id,
+                    },
+                }
+            },
+        }
+
+        response = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps(payload).encode("utf-8"),
+        )
+        subscriptions = asyncio.run(
+            _load_billing_subscriptions(client.app, organization_id)
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"received": True, "credited": True}
+    assert len(subscriptions) == 1
+    assert subscriptions[0].provider_subscription_id == "sub_updated_123"
+    assert subscriptions[0].status == "past_due"
+    assert subscriptions[0].cancel_at_period_end is True
+    assert subscriptions[0].current_period_end == datetime.fromtimestamp(
+        1_800_000_000, tz=UTC
+    ).replace(tzinfo=None)
+
+
+def test_subscription_deleted_webhook_marks_subscription_deleted() -> None:
+    fake = FakeStripeClient()
+    with build_test_client(web_app_url="https://app.dari.test") as client:
+        client.app.state.billing_service = _billing(fake)
+        token = install_test_supabase_user(
+            client.app,
+            token="header.billing.subscription_deleted",
+            subject="sup_billing_subscription_deleted",
+            email="billing-subscription-deleted@example.test",
+        )
+        bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        asyncio.run(
+            _seed_billing_subscription(
+                client.app,
+                organization_id=organization_id,
+                subscription_id="sub_deleted_123",
+                status="active",
+                cancel_at_period_end=False,
+            )
+        )
+        payload = {
+            "type": "customer.subscription.deleted",
+            "data": {
+                "object": {
+                    "id": "sub_deleted_123",
+                    "status": "canceled",
+                    "metadata": {
+                        "billing_kind": "monthly_subscription",
+                        "organization_id": organization_id,
+                    },
+                }
+            },
+        }
+
+        response = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps(payload).encode("utf-8"),
+        )
+        subscriptions = asyncio.run(
+            _load_billing_subscriptions(client.app, organization_id)
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"received": True, "credited": True}
+    assert len(subscriptions) == 1
+    assert subscriptions[0].status == "canceled"
+    assert subscriptions[0].deleted_at is not None
+
+
+def test_subscription_changed_webhook_ignores_invalid_or_unknown_events() -> None:
+    fake = FakeStripeClient()
+    with build_test_client(web_app_url="https://app.dari.test") as client:
+        client.app.state.billing_service = _billing(fake)
+
+        ignored = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps({"type": "some.future.event"}).encode("utf-8"),
+        )
+        invalid_object = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps(
+                {
+                    "type": "customer.subscription.updated",
+                    "data": {"object": "not-an-object"},
+                }
+            ).encode("utf-8"),
+        )
+        unknown_org = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps(
+                {
+                    "type": "customer.subscription.updated",
+                    "data": {
+                        "object": {
+                            "id": "sub_unknown",
+                            "status": "active",
+                            "metadata": {
+                                "billing_kind": "monthly_subscription",
+                                "organization_id": "org_missing",
+                            },
+                        }
+                    },
+                }
+            ).encode("utf-8"),
+        )
+
+    assert ignored.status_code == 200
+    assert ignored.json() == {"received": True, "credited": False}
+    assert invalid_object.status_code == 200
+    assert invalid_object.json() == {"received": True, "credited": False}
+    assert unknown_org.status_code == 200
+    assert unknown_org.json() == {"received": True, "credited": False}
+
+
+def test_credit_purchase_webhook_ignores_unknown_organization() -> None:
+    fake = FakeStripeClient()
+    with build_test_client(web_app_url="https://app.dari.test") as client:
+        client.app.state.billing_service = _billing(fake)
+        response = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps(
+                {
+                    "type": "checkout.session.completed",
+                    "data": {
+                        "object": {
+                            "id": "cs_unknown",
+                            "payment_status": "paid",
+                            "metadata": {
+                                "billing_kind": "credit_purchase",
+                                "organization_id": "org_missing",
+                                "credit_amount_usd": "25.00",
+                            },
+                        }
+                    },
+                }
+            ).encode("utf-8"),
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"received": True, "credited": False}
+
+
+def test_subscription_checkout_webhook_handles_missing_subscription_or_invoice() -> None:
+    fake = FakeStripeClient()
+    with build_test_client(web_app_url="https://app.dari.test") as client:
+        client.app.state.billing_service = _billing(fake)
+        token = install_test_supabase_user(
+            client.app,
+            token="header.billing.missing_invoice",
+            subject="sup_billing_missing_invoice",
+            email="billing-missing-invoice@example.test",
+            display_name="Billing Missing Invoice",
+        )
+        organization_id = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(token),
+        ).json()["organizations"][0]["id"]
+
+        missing_invoice = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps(
+                {
+                    "type": "checkout.session.completed",
+                    "data": {
+                        "object": {
+                            "id": "cs_missing_invoice",
+                            "payment_status": "paid",
+                            "metadata": {
+                                "billing_kind": "monthly_subscription",
+                                "organization_id": organization_id,
+                                "credit_amount_usd": "200.00",
+                            },
+                        }
+                    },
+                }
+            ).encode("utf-8"),
+        )
+        unknown_kind = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps(
+                {
+                    "type": "checkout.session.completed",
+                    "data": {
+                        "object": {
+                            "id": "cs_unknown_kind",
+                            "payment_status": "paid",
+                            "metadata": {
+                                "billing_kind": "other",
+                                "organization_id": organization_id,
+                                "credit_amount_usd": "200.00",
+                            },
+                        }
+                    },
+                }
+            ).encode("utf-8"),
+        )
+
+    assert missing_invoice.status_code == 200
+    assert missing_invoice.json() == {"received": True, "credited": False}
+    assert unknown_kind.status_code == 200
+    assert unknown_kind.json() == {"received": True, "credited": False}
+
+
+def test_invoice_webhook_ignores_invalid_non_subscription_or_unknown_org_events() -> None:
+    fake = FakeStripeClient()
+    with build_test_client(web_app_url="https://app.dari.test") as client:
+        client.app.state.billing_service = _billing(fake)
+        invalid_shape = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps({"type": "invoice.paid", "data": {"object": {}}}).encode(
+                "utf-8"
+            ),
+        )
+        non_subscription = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps(
+                {
+                    "type": "invoice.paid",
+                    "data": {
+                        "object": {
+                            "id": "in_other",
+                            "metadata": {"billing_kind": "credit_purchase"},
+                        }
+                    },
+                }
+            ).encode("utf-8"),
+        )
+        invalid_metadata = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps(
+                {
+                    "type": "invoice.paid",
+                    "data": {
+                        "object": {
+                            "id": "in_invalid",
+                            "metadata": {"billing_kind": "monthly_subscription"},
+                        }
+                    },
+                }
+            ).encode("utf-8"),
+        )
+        unknown_org = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps(
+                {
+                    "type": "invoice.paid",
+                    "data": {
+                        "object": {
+                            "id": "in_unknown",
+                            "metadata": {
+                                "billing_kind": "monthly_subscription",
+                                "organization_id": "org_missing",
+                                "credit_amount_usd": "200.00",
+                            },
+                        }
+                    },
+                }
+            ).encode("utf-8"),
+        )
+
+    assert invalid_shape.status_code == 200
+    assert invalid_shape.json() == {"received": True, "credited": False}
+    assert non_subscription.status_code == 200
+    assert non_subscription.json() == {"received": True, "credited": False}
+    assert invalid_metadata.status_code == 400
+    assert unknown_org.status_code == 200
+    assert unknown_org.json() == {"received": True, "credited": False}
+
+
+def test_subscription_changed_webhook_ignores_metadata_and_id_edge_cases() -> None:
+    fake = FakeStripeClient()
+    with build_test_client(web_app_url="https://app.dari.test") as client:
+        client.app.state.billing_service = _billing(fake)
+
+        metadata_not_dict = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps(
+                {
+                    "type": "customer.subscription.updated",
+                    "data": {"object": {"metadata": "not-dict"}},
+                }
+            ).encode("utf-8"),
+        )
+        non_subscription = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps(
+                {
+                    "type": "customer.subscription.updated",
+                    "data": {
+                        "object": {
+                            "id": "sub_other",
+                            "metadata": {"billing_kind": "other"},
+                        }
+                    },
+                }
+            ).encode("utf-8"),
+        )
+        missing_ids = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps(
+                {
+                    "type": "customer.subscription.updated",
+                    "data": {
+                        "object": {
+                            "metadata": {
+                                "billing_kind": "monthly_subscription",
+                                "organization_id": "org_123",
+                            }
+                        }
+                    },
+                }
+            ).encode("utf-8"),
+        )
+
+    assert metadata_not_dict.status_code == 200
+    assert metadata_not_dict.json() == {"received": True, "credited": False}
+    assert non_subscription.status_code == 200
+    assert non_subscription.json() == {"received": True, "credited": False}
+    assert missing_ids.status_code == 200
+    assert missing_ids.json() == {"received": True, "credited": False}
+
+
+def test_subscription_service_uses_stripe_fallbacks_for_cancel_and_resume() -> None:
+    class CancelFallbackStripeClient(FakeStripeClient):
+        def find_active_subscription_for_organization(self, **kwargs):  # noqa: ANN003, ANN201
+            self.created.append(kwargs)
+            return CanceledSubscription(
+                id="sub_cancel_fallback",
+                status="active",
+                cancel_at_period_end=False,
+                current_period_end=datetime(2026, 6, 1, tzinfo=UTC),
+            )
+
+    class ResumeFallbackStripeClient(FakeStripeClient):
+        def find_active_subscription_for_organization(self, **kwargs):  # noqa: ANN003, ANN201
+            self.created.append(kwargs)
+            return CanceledSubscription(
+                id="sub_resume_fallback",
+                status="active",
+                cancel_at_period_end=True,
+                current_period_end=datetime(2026, 6, 1, tzinfo=UTC),
+            )
+
+    cancel_fake = CancelFallbackStripeClient()
+    with build_test_client(web_app_url="https://app.dari.test") as client:
+        client.app.state.billing_service = _billing(cancel_fake)
+        token = install_test_supabase_user(
+            client.app,
+            token="header.billing.cancel_fallback",
+            subject="sup_billing_cancel_fallback",
+            email="billing-cancel-fallback@example.test",
+            display_name="Billing Cancel Fallback",
+        )
+        organization_id = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(token),
+        ).json()["organizations"][0]["id"]
+        cancel_response = client.post(
+            f"/v1/billing/organizations/{organization_id}/subscription/cancel",
+            headers=_auth_headers(token),
+        )
+
+    resume_fake = ResumeFallbackStripeClient()
+    with build_test_client(web_app_url="https://app.dari.test") as client:
+        client.app.state.billing_service = _billing(resume_fake)
+        token = install_test_supabase_user(
+            client.app,
+            token="header.billing.resume_fallback",
+            subject="sup_billing_resume_fallback",
+            email="billing-resume-fallback@example.test",
+            display_name="Billing Resume Fallback",
+        )
+        organization_id = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(token),
+        ).json()["organizations"][0]["id"]
+        resume_response = client.post(
+            f"/v1/billing/organizations/{organization_id}/subscription/resume",
+            headers=_auth_headers(token),
+        )
+
+    assert cancel_response.status_code == 200
+    assert cancel_response.json()["subscription_id"] == "sub_cancel_fallback"
+    assert resume_response.status_code == 200
+    assert resume_response.json()["subscription_id"] == "sub_resume_fallback"
+
+
+def test_billing_private_helpers_cover_deleted_and_integrity_edges() -> None:
+    async def run_deleted_subscription_case() -> None:
+        with build_test_client(web_app_url="https://app.dari.test") as client:
+            token = install_test_supabase_user(
+                client.app,
+                token="header.billing.deleted_subscription",
+                subject="sup_billing_deleted_subscription",
+                email="billing-deleted-subscription@example.test",
+                display_name="Billing Deleted Subscription",
+            )
+            organization_id = client.post(
+                "/v1/me/bootstrap",
+                headers=_auth_headers(token),
+            ).json()["organizations"][0]["id"]
+            async with client.app.state.db_session_factory() as session:
+                deleted_at = datetime(2026, 5, 17, tzinfo=UTC)
+                session.add(
+                    OrganizationBillingSubscription(
+                        id="obs_deleted_edge",
+                        organization_id=organization_id,
+                        provider="stripe",
+                        provider_subscription_id="sub_deleted_edge",
+                        status="canceled",
+                        cancel_at_period_end=False,
+                        deleted_at=deleted_at,
+                    )
+                )
+                await session.commit()
+                await _upsert_billing_subscription(
+                    session,
+                    organization_id=organization_id,
+                    subscription_id="sub_deleted_edge",
+                    status="active",
+                    cancel_at_period_end=False,
+                    current_period_end=None,
+                )
+                row = await session.scalar(
+                    select(OrganizationBillingSubscription).where(
+                        OrganizationBillingSubscription.provider_subscription_id
+                        == "sub_deleted_edge"
+                    )
+                )
+                assert row.status == "canceled"
+                assert row.deleted_at is not None
+                await _ensure_pro_organization_concurrency_limit(
+                    session,
+                    organization_id="org_missing",
+                    status="active",
+                )
+
+    class DuplicateGrantSession:
+        def __init__(self) -> None:
+            self.rolled_back = False
+
+        async def scalar(self, query):  # noqa: ANN001
+            del query
+            return None
+
+        def add(self, item: object) -> None:
+            del item
+
+        async def commit(self) -> None:
+            raise IntegrityError(
+                "",
+                params={},
+                orig=Exception("source_type source_id unique"),
+            )
+
+        async def rollback(self) -> None:
+            self.rolled_back = True
+
+    class UpsertIntegritySession:
+        def __init__(self) -> None:
+            self.existing = SimpleNamespace(
+                organization_id="org_123",
+                status="trialing",
+                cancel_at_period_end=False,
+                current_period_end=None,
+                deleted_at=None,
+                updated_at=None,
+            )
+            self.scalar_calls = 0
+            self.commit_calls = 0
+            self.rolled_back = False
+            self.organization = SimpleNamespace(
+                outstanding_message_limit=0,
+                deleted_at=None,
+            )
+
+        async def scalar(self, query):  # noqa: ANN001
+            del query
+            self.scalar_calls += 1
+            return None if self.scalar_calls == 1 else self.existing
+
+        def add(self, item: object) -> None:
+            del item
+
+        async def get(self, *args, **kwargs):  # noqa: ANN002, ANN003
+            return self.organization
+
+        async def commit(self) -> None:
+            self.commit_calls += 1
+            if self.commit_calls == 1:
+                raise IntegrityError("", params={}, orig=Exception("race"))
+
+        async def rollback(self) -> None:
+            self.rolled_back = True
+
+    asyncio.run(run_deleted_subscription_case())
+
+    duplicate = DuplicateGrantSession()
+    assert (
+        asyncio.run(
+            _grant_credit_once(
+                duplicate,
+                organization_id="org_123",
+                amount_usd=Decimal("5.00"),
+                grant_kind="purchase",
+                source_type="stripe_checkout_session",
+                source_id="cs_duplicate",
+                note="duplicate",
+            )
+        )
+        is False
+    )
+    assert duplicate.rolled_back is True
+
+    upsert = UpsertIntegritySession()
+    asyncio.run(
+        _upsert_billing_subscription(
+            upsert,
+            organization_id="org_123",
+            subscription_id="sub_race",
+            status="active",
+            cancel_at_period_end=True,
+            current_period_end=datetime(2026, 6, 1, tzinfo=UTC),
+        )
+    )
+    assert upsert.rolled_back is True
+    assert upsert.commit_calls == 2
+    assert upsert.existing.status == "active"
+    assert upsert.organization.outstanding_message_limit == (
+        PRO_ORGANIZATION_CONCURRENCY_LIMIT
+    )
 
 
 def _billing(fake: FakeStripeClient) -> BillingService:

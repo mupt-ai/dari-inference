@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from agent_host.contracts import (
+    PiToolExecutionContext,
     PiManagedCustomTool,
     PiToolExecutionRequest,
     PreparedSessionExecution,
@@ -1742,6 +1743,414 @@ def test_custom_tool_process_error_strips_typescript_shell_noise() -> None:
         "Error: TS_FAIL_SENTINEL\n"
         "    at main (file:///workspace/.dari/agent-resources/custom-tool-runners/typescript_runner.mjs:1:1)"
     )
+
+
+@pytest.mark.asyncio
+async def test_acquire_session_sandbox_uses_tool_context_path_when_no_prepared() -> None:
+    class ToolOnlyManager:
+        def __init__(self) -> None:
+            self.calls: list[tuple[PiToolExecutionContext, dict[str, str]]] = []
+
+        async def acquire_for_tool_execution(
+            self,
+            tool_context: PiToolExecutionContext,
+            *,
+            runtime_environment: dict[str, str],
+        ) -> SessionSandboxAcquireResult:
+            self.calls.append((tool_context, runtime_environment))
+            return SessionSandboxAcquireResult(
+                session_sandbox_id="ssbx_tool",
+                sandbox=SimpleNamespace(workspace_root="/workspace"),
+                provisioned=False,
+            )
+
+    manager = ToolOnlyManager()
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=manager,
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    tool_context = PiToolExecutionContext(
+        session_id="sess_tool",
+        message_id="msg_tool",
+        attempt=2,
+        version_id="ver_tool",
+        session_sandbox_id="ssbx_tool",
+    )
+
+    result = await executor.acquire_session_sandbox(tool_context=tool_context)
+
+    assert result.session_sandbox_id == "ssbx_tool"
+    assert manager.calls == [(tool_context, {"TEST_ENV": "1"})]
+
+
+@pytest.mark.asyncio
+async def test_acquire_session_sandbox_rejects_manager_without_tool_support() -> None:
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=object(),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+
+    with pytest.raises(RuntimeError, match="does not support tool execution"):
+        await executor.acquire_session_sandbox(
+            tool_context=PiToolExecutionContext(
+                session_id="sess_tool",
+                message_id="msg_tool",
+                attempt=1,
+                version_id="ver_tool",
+                session_sandbox_id=None,
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_run_tool_rejects_non_object_args_and_unknown_tool() -> None:
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=object(),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    sandbox = SimpleNamespace(workspace_root="/workspace")
+
+    with pytest.raises(RuntimeError, match="arguments must be an object"):
+        await executor._run_tool(
+            sandbox=sandbox,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_bad_args",
+                tool_name="read",
+                raw_arguments=[],
+                args=[],
+            ),
+            runtime_environment={},
+            prepared=None,
+        )
+
+    with pytest.raises(RuntimeError, match="Unsupported managed Pi tool"):
+        await executor._run_tool(
+            sandbox=sandbox,
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_unknown",
+                tool_name="unknown",
+                raw_arguments={},
+                args={},
+            ),
+            runtime_environment={},
+            prepared=None,
+        )
+
+
+@pytest.mark.asyncio
+async def test_shell_wrapped_tools_cover_defaults_successes_and_failures() -> None:
+    class RecordingSandbox:
+        workspace_root = "/workspace"
+
+        def __init__(self, results: list[SimpleNamespace]) -> None:
+            self.results = results
+            self.commands: list[tuple[str, ...]] = []
+
+        async def run_command(
+            self,
+            *,
+            command: tuple[str, ...],
+            envs: dict[str, str],
+            timeout_seconds: float,
+            stdin_text: str | None = None,
+        ) -> SimpleNamespace:
+            del envs, timeout_seconds, stdin_text
+            self.commands.append(command)
+            return self.results.pop(0)
+
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=object(),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    sandbox = RecordingSandbox(
+        [
+            _command_result(exit_code=1, stdout=""),
+            _command_result(exit_code=2, stderr="grep failed"),
+            _command_result(exit_code=0, stdout="found.txt\n"),
+            _command_result(exit_code=1, error="find failed"),
+            _command_result(exit_code=0, stdout=""),
+            _command_result(exit_code=1, stderr="ls failed"),
+        ]
+    )
+
+    grep_empty = await executor._run_grep_tool(
+        sandbox=sandbox,
+        args={"pattern": "needle"},
+        runtime_environment={},
+    )
+    with pytest.raises(RuntimeError, match="grep failed"):
+        await executor._run_grep_tool(
+            sandbox=sandbox,
+            args={"pattern": "needle"},
+            runtime_environment={},
+        )
+    find_result = await executor._run_find_tool(
+        sandbox=sandbox,
+        args={"pattern": "*.py", "path": "src"},
+        runtime_environment={},
+    )
+    with pytest.raises(RuntimeError, match="find failed"):
+        await executor._run_find_tool(
+            sandbox=sandbox,
+            args={"pattern": "*.py"},
+            runtime_environment={},
+        )
+    ls_empty = await executor._run_ls_tool(
+        sandbox=sandbox,
+        args={},
+        runtime_environment={},
+    )
+    with pytest.raises(RuntimeError, match="ls failed"):
+        await executor._run_ls_tool(
+            sandbox=sandbox,
+            args={"path": "missing"},
+            runtime_environment={},
+        )
+
+    assert grep_empty["content"][0]["text"] == "(no matches)"
+    assert find_result["content"][0]["text"] == "found.txt"
+    assert ls_empty["content"][0]["text"] == "(empty)"
+    assert sandbox.commands[0][0:2] == ("bash", "-lc")
+    assert sandbox.commands[2] == ("find", "src", "-name", "*.py")
+    assert sandbox.commands[4] == ("ls", "-la", ".")
+
+
+@pytest.mark.asyncio
+async def test_bash_success_records_large_stderr_path() -> None:
+    class LargeStderrSandbox:
+        workspace_root = "/workspace"
+
+        def __init__(self) -> None:
+            self.files: dict[str, str] = {}
+
+        async def run_command(
+            self,
+            *,
+            command: tuple[str, ...],
+            envs: dict[str, str],
+            timeout_seconds: float,
+            stdin_text: str | None = None,
+        ) -> SimpleNamespace:
+            del command, envs, timeout_seconds, stdin_text
+            return _command_result(
+                exit_code=0,
+                stdout="",
+                stderr="e" * (tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES + 10),
+            )
+
+        async def write_file(self, path: str, data: bytes | str) -> None:
+            self.files[path] = data.decode("utf-8") if isinstance(data, bytes) else data
+
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=object(),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+    sandbox = LargeStderrSandbox()
+
+    result = await executor._run_bash_tool(
+        sandbox=sandbox,
+        request=PiToolExecutionRequest(
+            tool_call_id="tool/id with spaces",
+            tool_name="bash",
+            raw_arguments={"command": "warn"},
+            args={"command": "warn"},
+        ),
+        args={"command": "warn"},
+        runtime_environment={},
+    )
+
+    details = result["details"]
+    assert details["stderrTruncated"] is True
+    assert details["stderrPath"] == (
+        ".dari/agent-resources/tool-outputs/tool_id_with_spaces-stderr.txt"
+    )
+    assert next(iter(sandbox.files)).endswith("tool_id_with_spaces-stderr.txt")
+
+
+def test_tool_sandbox_helper_error_branches() -> None:
+    module = tool_sandbox_executor_module
+
+    assert module._truncate_tool_text("abc", preserve_suffix="!") == "abc!"
+    assert module._truncate_tool_text("abc", preserve_suffix="x" * 60000).startswith("x")
+    assert module._tool_text_was_truncated("x" * 10) is False
+    assert module._saved_output_message({}) == ""
+    assert module._saved_output_message(
+        {"stdout": "stdout.txt", "stderr": "stderr.txt"}
+    ) == (
+        "Full output saved in the workspace (read it if needed): "
+        "stdout: stdout.txt, stderr: stderr.txt"
+    )
+    assert module._truncate_tool_detail({"a": ["x"]}) == {"a": ["x"]}
+    assert module._parse_custom_tool_handler("tools/run.py:main") == (
+        "tools/run.py",
+        "main",
+    )
+    with pytest.raises(RuntimeError, match="must be formatted"):
+        module._parse_custom_tool_handler("tools/run.py")
+    assert module._resolve_bundle_path(
+        bundle_root="/workspace/bundle",
+        candidate="tools/run.py",
+    ) == "/workspace/bundle/tools/run.py"
+    with pytest.raises(RuntimeError, match="must be relative"):
+        module._resolve_bundle_path(
+            bundle_root="/workspace/bundle",
+            candidate="/abs.py",
+        )
+    with pytest.raises(RuntimeError, match="must stay within"):
+        module._resolve_bundle_path(
+            bundle_root="/workspace/bundle",
+            candidate="tools/../run.py",
+        )
+    assert module._require_path_arg({"path": "a.txt"}) == "a.txt"
+    assert module._require_path_arg({"filePath": "b.txt"}) == "b.txt"
+    for payload in ({"path": ""}, {"path": 3}, {}):
+        with pytest.raises(RuntimeError, match="path"):
+            module._require_path_arg(payload)
+    assert module._coerce_edit_replacements({"oldText": "a", "newText": "b"}) == [
+        ("a", "b")
+    ]
+    for payload in ({"edits": []}, {"edits": "bad"}, {"edits": ["bad"]}):
+        with pytest.raises(RuntimeError):
+            module._coerce_edit_replacements(payload)
+    with pytest.raises(RuntimeError, match="Did not find"):
+        module._apply_exact_text_edits("abc", [("z", "x")], file_path="f.txt")
+    with pytest.raises(RuntimeError, match="exactly one"):
+        module._apply_exact_text_edits("abc abc", [("abc", "x")], file_path="f.txt")
+    with pytest.raises(RuntimeError, match="must not overlap"):
+        module._apply_exact_text_edits(
+            "abcdef",
+            [("abc", "x"), ("bcd", "y")],
+            file_path="f.txt",
+        )
+    assert module._coerce_timeout(None, default=30) == 30
+    assert module._coerce_timeout(100, default=30) == 30
+    with pytest.raises(RuntimeError, match="positive number"):
+        module._coerce_timeout(0, default=30)
+
+
+def test_tool_context_and_custom_tool_resolution_branches() -> None:
+    module = tool_sandbox_executor_module
+    prepared = replace(
+        _build_prepared(),
+        managed_custom_tools=(
+            _build_managed_custom_tool(
+                runtime="python",
+                handler="tools/repo_search/handler.py:main",
+            ),
+        ),
+    )
+    tool_context = PiToolExecutionContext(
+        session_id="sess_tool",
+        message_id="msg_tool",
+        attempt=1,
+        version_id="ver_tool",
+        session_sandbox_id=None,
+    )
+
+    assert module._resolve_tool_context(tool_context=tool_context, prepared=None) == (
+        tool_context,
+        None,
+    )
+    resolved_context, resolved_prepared = module._resolve_tool_context(
+        tool_context=None,
+        prepared=prepared,
+    )
+    assert resolved_context.session_id == prepared.session_id
+    assert resolved_prepared is prepared
+    with pytest.raises(RuntimeError, match="either tool_context or prepared"):
+        module._resolve_tool_context(tool_context=tool_context, prepared=prepared)
+    with pytest.raises(RuntimeError, match="requires tool_context or prepared"):
+        module._resolve_tool_context(tool_context=None, prepared=None)
+    assert module._resolve_main_custom_tool(prepared=None, tool_name="repo_search") is None
+    assert module._resolve_main_custom_tool(prepared=prepared, tool_name="missing") is None
+    assert (
+        module._resolve_main_custom_tool(prepared=prepared, tool_name="repo_search").name
+        == "repo_search"
+    )
+
+
+def test_custom_tool_error_classification_branches() -> None:
+    module = tool_sandbox_executor_module
+    python_tool = _build_managed_custom_tool(
+        runtime="python",
+        handler="tools/repo_search/handler.py:main",
+    )
+    typescript_tool = _build_managed_custom_tool(
+        runtime="typescript",
+        handler="tools/repo_search/handler.ts:main",
+    )
+
+    config_exc = module._custom_tool_process_error(
+        custom_tool=python_tool,
+        result=_command_result(
+            exit_code=1,
+            stderr="prefix DARI_CUSTOM_TOOL_CONFIG_ERROR: missing setting\nlater",
+        ),
+    )
+    python_missing_exc = module._custom_tool_process_error(
+        custom_tool=python_tool,
+        result=_command_result(exit_code=127, error="No such file or directory"),
+    )
+    node_flag_exc = module._custom_tool_process_error(
+        custom_tool=typescript_tool,
+        result=_command_result(exit_code=1, stderr="node: bad option --strip"),
+    )
+    fallback_exc = module._custom_tool_process_error(
+        custom_tool=python_tool,
+        result=_command_result(exit_code=1, error="process failed"),
+    )
+
+    assert str(config_exc) == "DARI_CUSTOM_TOOL_CONFIG_ERROR: missing setting"
+    assert "requires python3" in str(python_missing_exc)
+    assert "Node runtime" in str(node_flag_exc)
+    assert str(fallback_exc) == "process failed"
+    assert module._is_retryable_custom_tool_error(config_exc, result=_command_result(exit_code=1)) is False
+    assert module._is_retryable_custom_tool_error(python_missing_exc, result=_command_result(exit_code=1)) is False
+    assert module._is_retryable_custom_tool_error(
+        node_flag_exc,
+        result=_command_result(exit_code=1),
+    ) is True
+    assert module._is_retryable_custom_tool_error(
+        RuntimeError("requires a Node runtime that supports --flag"),
+        result=_command_result(exit_code=1),
+    ) is False
+    assert module._is_retryable_custom_tool_error(
+        RuntimeError("output envelope"),
+        result=_command_result(exit_code=0),
+    ) is True
+    assert module._is_retryable_custom_tool_error(
+        RuntimeError("other"),
+        result=_command_result(exit_code=0),
+    ) is False
+
+
+@pytest.mark.asyncio
+async def test_prepare_custom_tool_runner_rejects_unsupported_runtime() -> None:
+    class RunnerSandbox:
+        workspace_root = "/workspace"
+
+        async def write_file(self, path: str, data: bytes | str) -> None:
+            del path, data
+
+    executor = PiToolSandboxExecutor(
+        session_sandbox_manager=object(),
+        runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
+    )
+
+    with pytest.raises(RuntimeError, match="not supported"):
+        await executor._prepare_custom_tool_runner(
+            sandbox=RunnerSandbox(),
+            custom_tool=_build_managed_custom_tool(
+                runtime="ruby",
+                handler="tools/repo_search/handler.rb:main",
+            ),
+            request=PiToolExecutionRequest(
+                tool_call_id="tool_ruby",
+                tool_name="repo_search",
+                raw_arguments={},
+                args={},
+            ),
+        )
 
 
 @pytest.mark.asyncio

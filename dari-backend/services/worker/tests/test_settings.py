@@ -7,7 +7,7 @@ from agent_host.contracts import (
     DEFAULT_SANDBOX_TIMEOUT_SECONDS,
     DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
 )
-from app.settings import Settings
+from app.settings import Settings, get_settings
 
 
 def test_settings_require_temporal_address_and_namespace() -> None:
@@ -133,3 +133,52 @@ def test_settings_reject_non_positive_concurrency_caps() -> None:
             max_concurrent_workflow_tasks=-1,
             source_snapshot_store_backend="memory",
         )
+
+
+def test_settings_cover_validator_error_edges(monkeypatch) -> None:
+    base = {
+        "credentials_cipher_backend": "insecure",
+        "temporal_address": "localhost:7233",
+        "temporal_namespace": "default",
+        "source_snapshot_store_backend": "memory",
+    }
+
+    with pytest.raises(ValidationError):
+        Settings(**base, log_level=20)
+    with pytest.raises(ValidationError, match="Unsupported log level"):
+        Settings(**base, log_level="TRACE")
+    with pytest.raises(ValidationError, match="PI_RUNNER_TIMEOUT_SECONDS"):
+        Settings(**base, pi_runner_timeout_seconds=0)
+
+    settings = Settings(
+        credentials_cipher_backend="insecure",
+        temporal_address="localhost:7233",
+        temporal_namespace="default",
+        source_snapshot_bucket="snapshots",
+    )
+    assert settings.source_snapshot_store_backend == "gcs"
+
+    with pytest.raises(ValidationError, match="SOURCE_SNAPSHOT_BUCKET"):
+        Settings(
+            credentials_cipher_backend="insecure",
+            temporal_address="localhost:7233",
+            temporal_namespace="default",
+            source_snapshot_store_backend="filesystem",
+        )
+    with pytest.raises(ValidationError, match="CREDENTIALS_KMS_KEY_NAME"):
+        Settings(
+            credentials_cipher_backend="kms",
+            temporal_address="localhost:7233",
+            temporal_namespace="default",
+            source_snapshot_store_backend="memory",
+        )
+
+    get_settings.cache_clear()
+    monkeypatch.setenv("CREDENTIALS_CIPHER_BACKEND", "insecure")
+    monkeypatch.setenv("TEMPORAL_ADDRESS", "localhost:7233")
+    monkeypatch.setenv("TEMPORAL_NAMESPACE", "default")
+    monkeypatch.setenv("SOURCE_SNAPSHOT_STORE_BACKEND", "memory")
+    try:
+        assert isinstance(get_settings(), Settings)
+    finally:
+        get_settings.cache_clear()

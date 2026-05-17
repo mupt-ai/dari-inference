@@ -16,7 +16,9 @@ from agent_host.db import (
     Message,
     Session,
     SourceSnapshot,
+    StorageBinding,
     Version,
+    get_session,
     get_message,
     get_next_message_sequence_number,
     get_referencing_version_id_for_source_snapshot,
@@ -24,6 +26,8 @@ from agent_host.db import (
     lookup_agent_for_principal,
     lookup_session_for_principal,
     lookup_source_snapshot_for_principal,
+    lookup_storage_binding_by_name_for_principal,
+    lookup_storage_binding_for_principal,
     metadata,
 )
 from agent_host.domain import (
@@ -31,6 +35,7 @@ from agent_host.domain import (
     MessageStatus,
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
+    StorageBindingProvider,
     StorageProvider,
 )
 
@@ -359,6 +364,83 @@ async def test_message_query_helpers_scope_messages_and_sequence_numbers() -> No
     assert owned_message is not None
     assert owned_message.sequence_number == 2
     assert cross_session_message is None
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_session_and_storage_binding_lookup_edges() -> None:
+    session, engine = await build_session()
+    await seed_agent_graph(session)
+    storage_binding = StorageBinding(
+        id="sb_123",
+        organization_id="principal_123",
+        provider=StorageBindingProvider.GCS,
+        name="customer-data",
+        bucket="bucket",
+        base_prefix="snapshots",
+        service_account_key_credential_name="GCS_SERVICE_ACCOUNT",
+        created_by_user_id="usr_123",
+        updated_by_user_id="usr_123",
+    )
+    other_binding = StorageBinding(
+        id="sb_other",
+        organization_id="principal_other",
+        provider=StorageBindingProvider.GCS,
+        name="other-data",
+        bucket="bucket",
+        base_prefix="snapshots",
+        service_account_key_credential_name="GCS_SERVICE_ACCOUNT",
+        created_by_user_id="usr_other",
+        updated_by_user_id="usr_other",
+    )
+    session.add_all([storage_binding, other_binding])
+    await session.commit()
+
+    assert await get_session(session, session_id="sess_missing") is None
+
+    missing_by_name = await lookup_storage_binding_by_name_for_principal(
+        session,
+        organization_id="principal_123",
+        name="missing",
+        principal_id="principal_123",
+    )
+    inaccessible_by_name = await lookup_storage_binding_by_name_for_principal(
+        session,
+        organization_id="principal_other",
+        name="other-data",
+        principal_id="principal_123",
+    )
+    owned_by_name = await lookup_storage_binding_by_name_for_principal(
+        session,
+        organization_id="principal_123",
+        name="customer-data",
+        principal_id="principal_123",
+    )
+
+    missing_by_id = await lookup_storage_binding_for_principal(
+        session,
+        storage_binding_id="sb_missing",
+        principal_id="principal_123",
+    )
+    inaccessible_by_id = await lookup_storage_binding_for_principal(
+        session,
+        storage_binding_id="sb_other",
+        principal_id="principal_123",
+    )
+    owned_by_id = await lookup_storage_binding_for_principal(
+        session,
+        storage_binding_id="sb_123",
+        principal_id="principal_123",
+    )
+
+    assert missing_by_name.exists is False
+    assert inaccessible_by_name.exists is True and inaccessible_by_name.record is None
+    assert owned_by_name.record is storage_binding
+    assert missing_by_id.exists is False
+    assert inaccessible_by_id.exists is True and inaccessible_by_id.record is None
+    assert owned_by_id.record is storage_binding
 
     await session.close()
     await engine.dispose()

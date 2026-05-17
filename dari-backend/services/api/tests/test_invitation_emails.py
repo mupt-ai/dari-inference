@@ -11,7 +11,14 @@ from agent_host.application import (
     OrganizationInvitationEmailError,
 )
 from agent_host.domain import OrganizationRole
-from app.invitation_emails import ResendOrganizationInvitationEmailSender
+from app import invitation_emails
+from app.invitation_emails import (
+    ResendOrganizationInvitationEmailSender,
+    ResendSdkEmailsClient,
+    UnconfiguredOrganizationInvitationEmailSender,
+    build_organization_invitation_email_sender,
+)
+from tests.helpers import build_settings
 
 
 class _RecordingResendEmailsClient:
@@ -30,6 +37,33 @@ class _FailingResendEmailsClient:
             error_type="validation_error",
             code=422,
         )
+
+
+class _GenericFailingResendEmailsClient:
+    async def send_async(self, payload: dict[str, Any]) -> dict[str, str]:
+        raise RuntimeError("network is down")
+
+
+def test_resend_sdk_emails_client_delegates_to_resend_sdk(monkeypatch) -> None:
+    calls: list[dict[str, Any]] = []
+
+    async def send_async(payload: dict[str, Any]) -> dict[str, str]:
+        calls.append(payload)
+        return {"id": "email_123"}
+
+    monkeypatch.setattr(invitation_emails.resend.Emails, "send_async", send_async)
+
+    result = asyncio.run(ResendSdkEmailsClient().send_async({"to": ["a@example.test"]}))
+
+    assert result == {"id": "email_123"}
+    assert calls == [{"to": ["a@example.test"]}]
+
+
+def test_unconfigured_invitation_sender_raises_clear_error() -> None:
+    sender = UnconfiguredOrganizationInvitationEmailSender()
+
+    with pytest.raises(OrganizationInvitationEmailError, match="not configured"):
+        asyncio.run(sender.send_organization_invitation(_invitation()))
 
 
 def test_resend_invitation_sender_sends_org_invite_email() -> None:
@@ -105,6 +139,33 @@ def test_resend_invitation_sender_surfaces_resend_error_message() -> None:
         str(exc_info.value)
         == "Resend invitation email failed: from domain is not verified"
     )
+
+
+def test_resend_invitation_sender_wraps_unexpected_client_errors() -> None:
+    sender = ResendOrganizationInvitationEmailSender(
+        api_key="resend-secret",
+        from_email="Dari <noreply@dari.dev>",
+        app_url="https://app.example.com",
+        emails_client=_GenericFailingResendEmailsClient(),
+    )
+
+    with pytest.raises(
+        OrganizationInvitationEmailError,
+        match="Resend invitation email request failed",
+    ):
+        asyncio.run(sender.send_organization_invitation(_invitation()))
+
+
+def test_invitation_email_sender_factory_selects_configured_backend() -> None:
+    configured = build_organization_invitation_email_sender(
+        build_settings(resend_api_key="re_test", web_app_url="https://app.example.com")
+    )
+    unconfigured = build_organization_invitation_email_sender(
+        build_settings(resend_api_key=None, web_app_url=None)
+    )
+
+    assert isinstance(configured, ResendOrganizationInvitationEmailSender)
+    assert isinstance(unconfigured, UnconfiguredOrganizationInvitationEmailSender)
 
 
 def _invitation() -> OrganizationInvitationEmail:

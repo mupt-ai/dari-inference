@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 import agent_host.application.messages as messages_module
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
+    AgentAccessError,
     AgentDeletedError,
     AgentWebhookService,
     CostEventService,
@@ -26,6 +28,7 @@ from agent_host.application import (
     OrganizationOutstandingMessageLimitExceededError,
     SessionAccessError,
     SessionNotFoundError,
+    AgentNotFoundError,
     ToolResultConflictError,
     UrlLibWebhookHttpDispatcher,
 )
@@ -983,6 +986,185 @@ async def test_submit_tool_result_duplicate_for_previous_call_is_idempotent() ->
 
 
 @pytest.mark.asyncio
+async def test_submit_tool_result_after_message_not_waiting_conflict_paths() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
+    message_id = await seed_waiting_tool_call(session, service)
+    request = ToolResultEventRequest(
+        message_id=message_id,
+        tool_call_id="call_ext_1",
+        result={"matches": ["docs/tools/custom.mdx"]},
+        is_error=False,
+    )
+    created, should_signal = await service.submit_tool_result_event(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        event=request,
+    )
+    message = await session.get(Message, message_id)
+    assert message is not None
+    message.status = MessageStatus.COMPLETED.value
+    await session.commit()
+
+    duplicate, duplicate_should_signal = await service.submit_tool_result_event(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        event=request,
+    )
+    with pytest.raises(ToolResultConflictError, match="different result"):
+        await service.submit_tool_result_event(
+            session,
+            session_id="sess_123",
+            principal_id="org_123",
+            event=ToolResultEventRequest(
+                message_id=message_id,
+                tool_call_id="call_ext_1",
+                result={"matches": []},
+                is_error=False,
+            ),
+        )
+    with pytest.raises(ToolResultConflictError, match="not waiting"):
+        await service.submit_tool_result_event(
+            session,
+            session_id="sess_123",
+            principal_id="org_123",
+            event=ToolResultEventRequest(
+                message_id=message_id,
+                tool_call_id="call_other",
+                result={},
+                is_error=False,
+            ),
+        )
+
+    assert should_signal is True
+    assert duplicate_should_signal is False
+    assert [event.event_id for event in duplicate] == [created[0].event_id]
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_submit_tool_result_rejects_different_duplicate_results() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
+    message_id = await seed_waiting_tool_call(session, service)
+    await service.submit_tool_result_event(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        event=ToolResultEventRequest(
+            message_id=message_id,
+            tool_call_id="call_ext_1",
+            result={"matches": ["first"]},
+            is_error=False,
+        ),
+    )
+
+    with pytest.raises(ToolResultConflictError, match="different result"):
+        await service.submit_tool_result_event(
+            session,
+            session_id="sess_123",
+            principal_id="org_123",
+            event=ToolResultEventRequest(
+                message_id=message_id,
+                tool_call_id="call_ext_1",
+                result={"matches": ["second"]},
+                is_error=False,
+            ),
+        )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_submit_tool_result_rejects_previous_call_different_result() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
+    message_id = await seed_waiting_tool_call(session, service, tool_call_id="call_old")
+    await service.submit_tool_result_event(
+        session,
+        session_id="sess_123",
+        principal_id="org_123",
+        event=ToolResultEventRequest(
+            message_id=message_id,
+            tool_call_id="call_old",
+            result={"matches": ["first"]},
+            is_error=False,
+        ),
+    )
+    await service.append_processing_events(
+        session,
+        session_id="sess_123",
+        message_id=message_id,
+        events=(
+            MessageEventSpec(
+                event_type="tool.call_requested",
+                data={
+                    "tool_call_id": "call_current",
+                    "tool_name": "repo_search",
+                    "arguments": {"query": "current"},
+                    "output_schema": None,
+                    "expires_at": (datetime.now(timezone.utc) + timedelta(hours=1))
+                    .isoformat()
+                    .replace("+00:00", "Z"),
+                },
+            ),
+        ),
+    )
+
+    with pytest.raises(ToolResultConflictError, match="different result"):
+        await service.submit_tool_result_event(
+            session,
+            session_id="sess_123",
+            principal_id="org_123",
+            event=ToolResultEventRequest(
+                message_id=message_id,
+                tool_call_id="call_old",
+                result={"matches": ["second"]},
+                is_error=False,
+            ),
+        )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_submit_tool_result_validates_output_schema() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
+    message_id = await seed_waiting_tool_call(
+        session,
+        service,
+        output_schema={"type": "object", "required": ["matches"]},
+    )
+
+    with pytest.raises(ValueError, match="output schema validation"):
+        await service.submit_tool_result_event(
+            session,
+            session_id="sess_123",
+            principal_id="org_123",
+            event=ToolResultEventRequest(
+                message_id=message_id,
+                tool_call_id="call_ext_1",
+                result={"wrong": []},
+                is_error=False,
+            ),
+        )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_submit_tool_result_rejects_failed_call() -> None:
     session, engine = await build_session()
     await seed_session(session)
@@ -1094,6 +1276,108 @@ async def test_submit_tool_result_rejects_expired_call() -> None:
     await engine.dispose()
 
 
+@pytest.mark.asyncio
+async def test_append_processing_events_empty_and_missing_message_paths() -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
+
+    assert (
+        await service.append_processing_events(
+            session,
+            session_id="sess_123",
+            message_id="msg_missing",
+            events=(),
+        )
+        == []
+    )
+    with pytest.raises(messages_module.MessageNotFoundError):
+        await service.append_processing_events(
+            session,
+            session_id="sess_123",
+            message_id="msg_missing",
+            events=(
+                MessageEventSpec(
+                    event_type="tool.call_started",
+                    data={"tool_call_id": "call_1"},
+                ),
+            ),
+        )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_message_service_private_validation_helpers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, engine = await build_session()
+    await seed_session(session)
+    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
+
+    with pytest.raises(ValueError, match="file_id"):
+        await service._validate_message_parts(
+            session,
+            parts=[{"type": "file"}],
+            principal_id="org_123",
+        )
+
+    async def lookup_existing_file(
+        session_arg: object,
+        *,
+        file_id: str,
+        principal_id: str,
+    ) -> SimpleNamespace:
+        assert session_arg is session
+        assert (file_id, principal_id) == ("file_123", "org_123")
+        return SimpleNamespace(record=object(), exists=True)
+
+    monkeypatch.setattr(
+        messages_module,
+        "lookup_file_for_principal",
+        lookup_existing_file,
+    )
+    await service._validate_message_parts(
+        session,
+        parts=[{"type": "file", "file_id": "file_123"}],
+        principal_id="org_123",
+    )
+
+    with pytest.raises(messages_module.SessionNotFoundError):
+        await service._require_session_by_id(
+            session,
+            session_id="sess_missing",
+            lock_for_update=False,
+        )
+
+    event_without_expiry = SessionEvent(
+        id="evt_no_expiry",
+        session_id="sess_123",
+        sequence_number=1,
+        message_id="msg_123",
+        event_type="tool.call_requested",
+        source="platform",
+        actor_type="tool",
+        data={},
+    )
+    event_with_bad_expiry = SessionEvent(
+        id="evt_bad_expiry",
+        session_id="sess_123",
+        sequence_number=2,
+        message_id="msg_123",
+        event_type="tool.call_requested",
+        source="platform",
+        actor_type="tool",
+        data={"expires_at": "not-a-date"},
+    )
+    assert service._tool_call_request_is_expired(event_without_expiry) is False
+    assert service._tool_call_request_is_expired(event_with_bad_expiry) is True
+
+    await session.close()
+    await engine.dispose()
+
+
 class CapturingDispatcher:
     def __init__(self) -> None:
         self.posts: list[dict[str, object]] = []
@@ -1115,6 +1399,149 @@ class CapturingDispatcher:
                 "payload": payload,
                 "signing_secret": signing_secret,
             }
+        )
+
+
+def test_tool_call_webhook_payload_includes_optional_fields() -> None:
+    payload = webhooks_module.ToolCallWebhookPayload(
+        id="delivery_1",
+        type="tool.call_requested",
+        session_id="sess_123",
+        message_id="msg_123",
+        tool_call_id="call_1",
+        tool_name="search",
+        arguments={"query": "docs"},
+        input_schema={"type": "object"},
+        output_schema={"type": "object", "required": ["matches"]},
+        expires_at="2026-01-01T00:00:00Z",
+        submit_url="https://api.dari.dev/v1/sessions/sess_123/events",
+    )
+
+    assert payload.to_json_dict() == {
+        "id": "delivery_1",
+        "type": "tool.call_requested",
+        "session_id": "sess_123",
+        "message_id": "msg_123",
+        "tool_call_id": "call_1",
+        "tool_name": "search",
+        "arguments": {"query": "docs"},
+        "input_schema": {"type": "object"},
+        "output_schema": {"type": "object", "required": ["matches"]},
+        "expires_at": "2026-01-01T00:00:00Z",
+        "submit_url": "https://api.dari.dev/v1/sessions/sess_123/events",
+    }
+
+
+@pytest.mark.asyncio
+async def test_url_lib_webhook_dispatcher_validation_and_post_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dispatcher = UrlLibWebhookHttpDispatcher(
+        allow_private_networks=False,
+        require_https=True,
+    )
+    assert webhooks_module._NoRedirectHandler().redirect_request(object()) is None
+
+    with pytest.raises(ValueError, match="userinfo"):
+        dispatcher._validate_url("https://user:pass@example.com/webhook")
+    with pytest.raises(ValueError, match="invalid port"):
+        dispatcher._validate_url("https://example.com:bad/webhook")
+
+    monkeypatch.setattr(
+        webhooks_module.socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            webhooks_module.socket.gaierror("missing")
+        ),
+    )
+    with pytest.raises(ValueError, match="could not be resolved"):
+        dispatcher._validate_url("https://example.com/webhook")
+
+    monkeypatch.setattr(
+        webhooks_module.socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [],
+    )
+    with pytest.raises(ValueError, match="could not be resolved"):
+        dispatcher._validate_url("https://example.com/webhook")
+
+    post_calls: list[dict[str, object]] = []
+
+    async def fake_to_thread(func, *args, **kwargs):
+        post_calls.append({"func": func, "args": args, "kwargs": kwargs})
+
+    monkeypatch.setattr(webhooks_module.asyncio, "to_thread", fake_to_thread)
+    await dispatcher.post_json(
+        webhook_url="https://example.com/webhook",
+        payload={"id": "delivery_1"},
+        signing_secret="whsec_test",
+    )
+    assert post_calls[0]["kwargs"] == {
+        "webhook_url": "https://example.com/webhook",
+        "payload": {"id": "delivery_1"},
+        "signing_secret": "whsec_test",
+    }
+
+
+def test_url_lib_webhook_dispatcher_post_json_sync_signs_and_maps_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dispatcher = UrlLibWebhookHttpDispatcher(allow_private_networks=True)
+    open_calls: list[dict[str, object]] = []
+
+    class FakeResponse:
+        status = 204
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback) -> None:
+            return None
+
+    class FakeOpener:
+        def open(self, request, *, timeout: float):
+            open_calls.append(
+                {
+                    "request": request,
+                    "timeout": timeout,
+                    "body": request.data,
+                    "signature": request.headers["Dari-webhook-signature"],
+                }
+            )
+            return FakeResponse()
+
+    monkeypatch.setattr(webhooks_module, "build_opener", lambda handler: FakeOpener())
+    monkeypatch.setattr(webhooks_module.time, "time", lambda: 1_800_000_000)
+
+    dispatcher._post_json_sync(
+        webhook_url="https://example.com/webhook",
+        payload={"id": "delivery_1", "ok": True},
+        signing_secret="whsec_test",
+    )
+
+    assert open_calls[0]["timeout"] == dispatcher.timeout_seconds
+    assert open_calls[0]["body"] == b'{"id":"delivery_1","ok":true}'
+    assert str(open_calls[0]["signature"]).startswith("v1=")
+
+    class FailingOpener:
+        def open(self, request, *, timeout: float):
+            del request, timeout
+            raise webhooks_module.HTTPError(
+                "https://example.com/webhook",
+                500,
+                "boom",
+                hdrs=None,
+                fp=None,
+            )
+
+    monkeypatch.setattr(
+        webhooks_module, "build_opener", lambda handler: FailingOpener()
+    )
+    with pytest.raises(webhooks_module.URLError, match="HTTP 500"):
+        dispatcher._post_json_sync(
+            webhook_url="https://example.com/webhook",
+            payload={"id": "delivery_2"},
+            signing_secret="whsec_test",
         )
 
 
@@ -1150,6 +1577,56 @@ async def test_upsert_webhook_config_rejects_urls_dispatcher_would_refuse() -> N
                 webhook_url="https://127.0.0.1/webhook",
             )
         assert await session.get(AgentWebhook, "agt_123") is None
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_webhook_config_update_delete_and_rotate_paths() -> None:
+    session, engine = await build_session()
+    try:
+        await seed_session(session)
+        service = AgentWebhookService(
+            credential_cipher=InsecureTestCredentialCipher(),
+            dispatcher=CapturingDispatcher(),
+            session_factory=async_sessionmaker(engine, expire_on_commit=False),
+        )
+
+        created = await service.upsert_config(
+            session,
+            agent_id="agt_123",
+            principal_id="org_123",
+            webhook_url="https://example.com/one",
+        )
+        updated = await service.upsert_config(
+            session,
+            agent_id="agt_123",
+            principal_id="org_123",
+            webhook_url="https://example.com/two",
+        )
+        rotated = await service.rotate_secret(
+            session,
+            agent_id="agt_123",
+            principal_id="org_123",
+        )
+        deleted = await service.delete_config(
+            session,
+            agent_id="agt_123",
+            principal_id="org_123",
+        )
+        with pytest.raises(AgentNotFoundError, match="not configured"):
+            await service.rotate_secret(
+                session,
+                agent_id="agt_123",
+                principal_id="org_123",
+            )
+
+        assert created.signing_secret is not None
+        assert updated.webhook_url == "https://example.com/two"
+        assert updated.signing_secret is None
+        assert rotated.signing_secret is not None
+        assert deleted.signing_enabled is False
     finally:
         await session.close()
         await engine.dispose()
@@ -1262,6 +1739,120 @@ async def test_deliver_tool_call_requested_releases_db_before_posting() -> None:
         )
 
         assert dispatcher.in_transaction_during_post is False
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_webhook_delivery_noop_and_error_paths() -> None:
+    session, engine = await build_session()
+    try:
+        await seed_session(session)
+        message_service = _build_message_service(
+            async_sessionmaker(engine, expire_on_commit=False)
+        )
+        message_id = await seed_waiting_tool_call(session, message_service)
+        service = AgentWebhookService(
+            credential_cipher=InsecureTestCredentialCipher(),
+            dispatcher=CapturingDispatcher(),
+            session_factory=async_sessionmaker(engine, expire_on_commit=False),
+        )
+
+        assert (
+            await service.deliver_tool_call_requested(
+                session,
+                session_id="sess_123",
+                message_id=message_id,
+                tool_call_id="call_ext_1",
+            )
+            is None
+        )
+
+        agent = await session.get(Agent, "agt_123")
+        assert agent is not None
+        agent.deleted_at = datetime.now(timezone.utc)
+        await session.commit()
+        assert (
+            await service.deliver_tool_call_requested(
+                session,
+                session_id="sess_123",
+                message_id=message_id,
+                tool_call_id="call_ext_1",
+            )
+            is None
+        )
+
+        missing_session_event = SessionEvent(
+            id="sess_missing:evt_1",
+            session_id="sess_missing",
+            sequence_number=1,
+            message_id="msg_missing",
+            event_type="tool.call_requested",
+            source="platform",
+            actor_type="tool",
+            data={"tool_call_id": "call_missing", "tool_name": "search"},
+            created_at=datetime.now(timezone.utc),
+        )
+        session.add(missing_session_event)
+        await session.commit()
+        with pytest.raises(SessionNotFoundError):
+            await service.deliver_tool_call_requested(
+                session,
+                session_id="sess_missing",
+                message_id="msg_missing",
+                tool_call_id="call_missing",
+            )
+
+        with pytest.raises(RuntimeError, match="No tool.call_requested"):
+            await service._load_tool_call_requested_event(
+                session,
+                session_id="sess_123",
+                message_id=message_id,
+                tool_call_id="call_missing",
+            )
+        with pytest.raises(RuntimeError, match="tool_name"):
+            service._build_payload(
+                SessionEvent(
+                    id="evt_missing_tool_name",
+                    session_id="sess_123",
+                    sequence_number=99,
+                    message_id=message_id,
+                    event_type="tool.call_requested",
+                    source="platform",
+                    actor_type="tool",
+                    data={"tool_call_id": "call_1"},
+                    created_at=datetime.now(timezone.utc),
+                )
+            )
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_webhook_agent_lookup_errors() -> None:
+    session, engine = await build_session()
+    try:
+        await seed_session(session)
+        service = AgentWebhookService(
+            credential_cipher=InsecureTestCredentialCipher(),
+            dispatcher=CapturingDispatcher(),
+            session_factory=async_sessionmaker(engine, expire_on_commit=False),
+        )
+
+        with pytest.raises(AgentNotFoundError):
+            await service.get_config(
+                session,
+                agent_id="agt_missing",
+                principal_id="org_123",
+            )
+        with pytest.raises(AgentAccessError):
+            await service.get_config(
+                session,
+                agent_id="agt_123",
+                principal_id="org_other",
+            )
     finally:
         await session.close()
         await engine.dispose()
@@ -1485,3 +2076,107 @@ async def test_record_delivery_failed_persists_diagnostic_event() -> None:
     finally:
         await session.close()
         await engine.dispose()
+
+
+def test_message_event_canonicalization_helpers_cover_legacy_shapes() -> None:
+    assert MessageService._canonicalize_event(
+        "tool.call_timed_out",
+        {"tool_call_id": "call_1"},
+    ) == (
+        "tool.call_failed",
+        {"tool_call_id": "call_1", "is_error": True, "reason": "timeout"},
+        "platform",
+        "tool",
+    )
+    assert MessageService._canonicalize_event(
+        "webhook.delivery_failed",
+        {"error": "HTTP 500"},
+    ) == (
+        "webhook.delivery_failed",
+        {"error": "HTTP 500"},
+        "webhook",
+        "webhook",
+    )
+    assert MessageService._canonicalize_event(
+        "user.message",
+        {"content": []},
+    ) == ("user.message", {"content": []}, "user", "user")
+    assert MessageService._canonicalize_event(
+        "session.status_changed",
+        {"to": "idle"},
+    ) == (
+        "session.status_changed",
+        {"to": "idle"},
+        "platform",
+        "system",
+    )
+    assert MessageService._canonicalize_event("unknown", {}) is None
+
+    assert messages_module._canonicalize_pi_event(
+        "pi.message_end",
+        {"message": {"role": "assistant", "content": [{"type": "text"}]}},
+    ) == (
+        "assistant.message_completed",
+        {"content": [{"type": "text"}]},
+        "pi",
+        "assistant",
+    )
+    assert (
+        messages_module._canonicalize_pi_event(
+            "pi.message_end",
+            {
+                "message": {
+                    "role": "toolResult",
+                    "toolCallId": "call_1",
+                    "isError": True,
+                }
+            },
+        )[0]
+        == "tool.call_failed"
+    )
+    assert messages_module._canonicalize_pi_event(
+        "pi.tool_execution_end",
+        {"toolCallId": "call_1", "toolName": "read", "result": "ok"},
+    ) == (
+        "tool.call_completed",
+        {
+            "tool_call_id": "call_1",
+            "tool_name": "read",
+            "result": "ok",
+            "is_error": False,
+        },
+        "pi",
+        "tool",
+    )
+    assert messages_module._canonicalize_pi_event(
+        "pi.agent_end",
+        {
+            "messages": [
+                "ignore",
+                {"role": "tool", "content": []},
+                {"role": "assistant", "content": [{"type": "text", "text": "done"}]},
+            ]
+        },
+    ) == (
+        "assistant.message_completed",
+        {"content": [{"type": "text", "text": "done"}]},
+        "pi",
+        "assistant",
+    )
+
+    assistant_key = messages_module._default_dedup_key(
+        session_id="sess_123",
+        message_id="msg_123",
+        event_type="assistant.message_completed",
+        data={"content": [{"type": "text", "text": "done"}]},
+    )
+    result_key = messages_module._default_dedup_key(
+        session_id="sess_123",
+        message_id="msg_123",
+        event_type="tool.result_submitted",
+        data={"result": {"ok": True}},
+    )
+    assert assistant_key is not None
+    assert assistant_key.startswith("assistant.message_completed:sess_123:msg_123:")
+    assert result_key is not None
+    assert result_key.startswith("tool.result_submitted:sess_123:msg_123:")

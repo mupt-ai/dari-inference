@@ -6,6 +6,7 @@ import pytest
 from e2b.exceptions import NotFoundException
 from e2b.sandbox.commands.command_handle import CommandExitException
 
+import agent_host.execution.sandboxes.e2b as e2b_pkg
 from agent_host.execution import E2BRuntimeSandboxProvider
 from agent_host.execution.sandboxes.e2b import (
     E2BRuntimeSandbox,
@@ -237,3 +238,151 @@ async def test_e2b_runtime_sandbox_provider_creates_with_template(monkeypatch) -
         }
     ]
     assert make_dir_calls == [sandbox.workspace_root]
+
+
+@pytest.mark.asyncio
+async def test_e2b_runtime_sandbox_file_host_and_lifecycle_methods() -> None:
+    class FakeFiles:
+        def __init__(self) -> None:
+            self.writes: list[tuple[str, bytes | str]] = []
+
+        def exists(self, path: str) -> bool:
+            return path == "/workspace/ready.txt"
+
+        def make_dir(self, path: str) -> bool:
+            return path == "/workspace/inputs"
+
+        def read(self, path: str, mode: str) -> bytes:
+            assert (path, mode) == ("/workspace/ready.txt", "bytes")
+            return b"ready"
+
+        def write(self, path: str, data: bytes | str) -> None:
+            self.writes.append((path, data))
+
+    class FakeSdkSandbox:
+        sandbox_id = "sbx_files"
+
+        def __init__(self) -> None:
+            self.files = FakeFiles()
+            self.kill_calls = 0
+            self.pause_calls = 0
+
+        def get_host(self, port: int) -> str:
+            return f"sbx-files-{port}.example.test"
+
+        def kill(self) -> None:
+            self.kill_calls += 1
+            raise RuntimeError("already closed")
+
+        def pause(self) -> None:
+            self.pause_calls += 1
+
+    sdk_sandbox = FakeSdkSandbox()
+    sandbox = E2BRuntimeSandbox(sdk_sandbox)
+
+    assert await sandbox.path_exists("/workspace/ready.txt") is True
+    assert await sandbox.make_dir("/workspace/inputs") is True
+    assert await sandbox.read_file("/workspace/ready.txt") == b"ready"
+    await sandbox.write_file("/workspace/out.txt", b"contents")
+    assert sandbox.get_host(8080) == "sbx-files-8080.example.test"
+    await sandbox.close()
+    await sandbox.pause()
+
+    assert sdk_sandbox.files.writes == [("/workspace/out.txt", b"contents")]
+    assert sdk_sandbox.kill_calls == 1
+    assert sdk_sandbox.pause_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_e2b_runtime_sandbox_reraises_unexpected_stdin_errors() -> None:
+    handle = SimpleNamespace(pid=99)
+
+    class FakeCommands:
+        def run(self, command, **kwargs):  # noqa: ANN001, ANN002
+            return handle
+
+        def send_stdin(self, pid: int, text: str) -> None:
+            del pid, text
+            raise RuntimeError("stdin failed")
+
+    sandbox = E2BRuntimeSandbox(
+        SimpleNamespace(sandbox_id="sbx_stdin_error", commands=FakeCommands())
+    )
+
+    with pytest.raises(RuntimeError, match="stdin failed"):
+        await sandbox.run_command(
+            command=("bash", "-c", "cat"),
+            envs={},
+            timeout_seconds=2.0,
+            stdin_text="payload",
+        )
+
+
+def test_e2b_runtime_sandbox_close_stdin_variants() -> None:
+    direct_calls: list[int] = []
+    sandbox = E2BRuntimeSandbox(
+        SimpleNamespace(
+            sandbox_id="sbx_direct_close",
+            commands=SimpleNamespace(close_stdin=direct_calls.append),
+        )
+    )
+    sandbox._close_command_stdin(123)
+    assert direct_calls == [123]
+
+    no_rpc_sandbox = E2BRuntimeSandbox(
+        SimpleNamespace(sandbox_id="sbx_no_rpc", commands=SimpleNamespace())
+    )
+    no_rpc_sandbox._close_command_stdin(456)
+
+    failing_sandbox = E2BRuntimeSandbox(
+        SimpleNamespace(
+            sandbox_id="sbx_close_failure",
+            commands=SimpleNamespace(
+                close_stdin=lambda pid: (_ for _ in ()).throw(
+                    RuntimeError(f"close failed for {pid}")
+                )
+            ),
+        )
+    )
+    with pytest.raises(RuntimeError, match="close failed for 789"):
+        failing_sandbox._close_command_stdin(789)
+
+
+@pytest.mark.asyncio
+async def test_e2b_runtime_sandbox_provider_connects_existing_sandbox(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connect_calls: list[tuple[str, dict[str, object]]] = []
+
+    class FakeSandbox:
+        sandbox_id = "sbx_connected"
+
+        @classmethod
+        def connect(cls, sandbox_id: str, **kwargs: object):
+            connect_calls.append((sandbox_id, kwargs))
+            return cls()
+
+    monkeypatch.setattr(e2b_sandbox_module, "Sandbox", FakeSandbox)
+
+    provider = E2BRuntimeSandboxProvider(api_key="e2b_api_123")
+    sandbox = await provider.connect_sandbox(
+        sandbox_id="sbx_existing",
+        timeout_seconds=45,
+    )
+
+    assert isinstance(sandbox, E2BRuntimeSandbox)
+    assert sandbox.sandbox_id == "sbx_connected"
+    assert connect_calls == [
+        ("sbx_existing", {"api_key": "e2b_api_123", "timeout": 45})
+    ]
+
+
+def test_e2b_package_lazy_exports_and_unknown_attribute() -> None:
+    assert e2b_pkg.__getattr__("ResolvedE2BExecutionBackendConfig").__name__ == (
+        "ResolvedE2BExecutionBackendConfig"
+    )
+    assert e2b_pkg.__getattr__("E2BSessionSandboxBackend").__name__ == (
+        "E2BSessionSandboxBackend"
+    )
+    with pytest.raises(AttributeError, match="missing"):
+        e2b_pkg.__getattr__("missing")

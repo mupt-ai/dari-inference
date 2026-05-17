@@ -51,3 +51,8 @@ def test_missing_component_variables_raise_clear_error() -> None:
 
     with pytest.raises(ValueError, match="DATABASE_URL"):
         _ = settings.async_url
+
+
+def test_invalid_database_port_raises_clear_error() -> None:
+    with pytest.raises(ValueError, match="DATABASE_PORT"):
+        DbSettings.from_env({"DATABASE_PORT": "not-a-port"})

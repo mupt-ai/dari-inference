@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from agent_host.contracts import PiToolExecutionContext
+from agent_host.contracts.temporal import PreparedSessionExecution
 from agent_host.db import (
     Agent,
     Organization,
@@ -45,6 +46,7 @@ from agent_host.execution import (
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
 )
+import agent_host.execution.sandboxes.sessions as session_sandboxes
 import agent_host.execution.sandboxes.e2b.session_backend as e2b_session_backend_module
 from agent_host.execution.sandboxes.e2b.session_backend import (
     E2BSessionSandboxBackend,
@@ -111,6 +113,67 @@ class ArchivePathRecordingSandbox:
 
     async def close(self) -> None:
         return None
+
+
+class RecordingRuntimeSandbox(ArchivePathRecordingSandbox):
+    def __init__(
+        self,
+        *,
+        run_results: list[SandboxCommandResult | None] | None = None,
+    ) -> None:
+        super().__init__()
+        self.run_results = list(run_results or [])
+        self.closed = False
+        self.paused = False
+
+    async def run_command(self, *, command, envs, timeout_seconds, stdin_text=None):
+        del envs, timeout_seconds, stdin_text
+        self.commands.append(str(command[-1]))
+        if self.run_results:
+            return self.run_results.pop(0)
+        return SandboxCommandResult(exit_code=0, stdout="", stderr="")
+
+    async def pause(self) -> None:
+        self.paused = True
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+class RecordingSessionBackend:
+    def __init__(
+        self,
+        sandbox: RecordingRuntimeSandbox | None = None,
+        *,
+        connect_result: RecordingRuntimeSandbox | None = None,
+        connect_raises: bool = False,
+    ) -> None:
+        self.sandbox = sandbox or RecordingRuntimeSandbox()
+        self.connect_result = connect_result
+        self.connect_raises = connect_raises
+        self.provision_requests: list[SessionSandboxProvisionRequest] = []
+
+    async def provision_sandbox(self, request: SessionSandboxProvisionRequest):
+        self.provision_requests.append(request)
+        return self.sandbox
+
+    async def connect_sandbox(
+        self,
+        *,
+        credentials: ResolvedSandboxCredentials,
+        provider_handle_json: dict[str, object],
+        timeout_seconds: int,
+    ):
+        del credentials, provider_handle_json, timeout_seconds
+        if self.connect_raises:
+            raise RuntimeError("connect failed")
+        return self.connect_result
+
+    def build_provider_handle(self, sandbox) -> dict[str, object]:
+        return {
+            "sandbox_id": sandbox.sandbox_id,
+            "backend_name": sandbox.backend_name,
+        }
 
 
 class FakeOrganizationCredentialResolver:
@@ -200,6 +263,73 @@ def _build_stored_manifest_json(
         "built_in_tools": [],
         "custom_tools": [],
     }
+
+
+def _version_record(
+    *,
+    manifest_json: dict[str, object] | None = None,
+    runtime_metadata_json: dict[str, object] | None = None,
+) -> Version:
+    return Version(
+        id="ver_123",
+        agent_id="agt_123",
+        source_snapshot_id=None,
+        manifest_json=manifest_json
+        or _build_stored_manifest_json(sandbox={"provider": "e2b"}),
+        source_bundle_key="source-snapshots/src_123/source.tar.gz",
+        source_metadata=None,
+        runtime_metadata_json=runtime_metadata_json,
+        created_by_api_key_id=None,
+    )
+
+
+def _session_sandbox_record(
+    *,
+    session_id: str = "sess_123",
+    version_id: str = "ver_123",
+    provider_handle_json: dict[str, object] | None = None,
+    metadata_json: dict[str, object] | None = None,
+) -> SessionSandbox:
+    now = datetime.now(tz=UTC)
+    return SessionSandbox(
+        id="ssbx_123",
+        session_id=session_id,
+        version_id=version_id,
+        provider=ExecutionBackendProvider.E2B,
+        status=SessionSandboxStatus.ACTIVE,
+        provider_handle_json=provider_handle_json,
+        metadata_json=metadata_json or {},
+        created_at=now,
+        updated_at=now,
+        closed_at=None,
+    )
+
+
+def _loaded_context(
+    *,
+    session_sandbox: SessionSandbox | None = None,
+    version: Version | None = None,
+    provider_handle_json: dict[str, object] | None = None,
+    storage_binding: object | None = None,
+    credentials: ResolvedSandboxCredentials | None = None,
+) -> session_sandboxes._LoadedSessionSandboxContext:
+    return session_sandboxes._LoadedSessionSandboxContext(
+        organization_id="org_123",
+        storage_binding=storage_binding,  # type: ignore[arg-type]
+        session_sandbox=session_sandbox,
+        version=version or _version_record(),
+        internet_access=False,
+        credentials=credentials
+        or ResolvedSandboxCredentials(
+            provider=ExecutionBackendProvider.E2B,
+            api_key="sk-test",
+            managed=True,
+        ),
+        prepared_runtime=None,
+        provider_handle_json=provider_handle_json,
+        source_bundle_sha256="sha256-source",
+        source_bundle_bucket="source-bucket",
+    )
 
 
 @pytest.fixture
@@ -439,6 +569,60 @@ async def test_e2b_session_sandbox_backend_rejects_non_e2b_credentials() -> None
                 metadata={},
             )
         )
+
+
+@pytest.mark.asyncio
+async def test_e2b_session_sandbox_backend_connects_existing_handle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider_calls: list[dict[str, object]] = []
+
+    class FakeProvider:
+        def __init__(self, *, api_key: str) -> None:
+            provider_calls.append({"api_key": api_key})
+
+        async def connect_sandbox(
+            self,
+            *,
+            sandbox_id: str,
+            timeout_seconds: int,
+        ) -> SimpleNamespace:
+            provider_calls[-1]["request"] = {
+                "sandbox_id": sandbox_id,
+                "timeout_seconds": timeout_seconds,
+            }
+            return SimpleNamespace(sandbox_id="sbx_connected", backend_name="e2b")
+
+    monkeypatch.setattr(
+        e2b_session_backend_module,
+        "E2BRuntimeSandboxProvider",
+        FakeProvider,
+    )
+
+    backend = E2BSessionSandboxBackend()
+    sandbox = await backend.connect_sandbox(
+        credentials=ResolvedSandboxCredentials(
+            provider=ExecutionBackendProvider.E2B,
+            api_key="test-key",
+        ),
+        provider_handle_json={"sandbox_id": "sbx_existing"},
+        timeout_seconds=45,
+    )
+
+    assert sandbox.sandbox_id == "sbx_connected"
+    assert provider_calls == [
+        {
+            "api_key": "test-key",
+            "request": {
+                "sandbox_id": "sbx_existing",
+                "timeout_seconds": 45,
+            },
+        }
+    ]
+    assert backend.build_provider_handle(sandbox) == {
+        "sandbox_id": "sbx_connected",
+        "backend_name": "e2b",
+    }
 
 
 @pytest.mark.asyncio
@@ -980,3 +1164,1080 @@ async def test_storage_binding_loader_returns_record(
         result = await _load_storage_binding(session, "sb_1")
         assert result is not None
         assert result.bucket == "my-bucket"
+
+
+@pytest.mark.asyncio
+async def test_acquire_for_prepared_execution_materializes_file_attachment() -> None:
+    object_store = InMemoryObjectStore()
+    await object_store.write_object(
+        bucket="attachments",
+        object_key="msg_123/file.txt",
+        content_type="text/plain",
+        payload=b"hello",
+    )
+    sandbox = RecordingRuntimeSandbox()
+    manager = SessionSandboxManager(
+        session_factory=object(),
+        object_store=object_store,
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=object(),
+        backend_registry=SessionSandboxBackendRegistry({}),
+    )
+
+    async def acquire_for_tool_execution(
+        tool_context: PiToolExecutionContext,
+        *,
+        runtime_environment: dict[str, str],
+    ):
+        assert tool_context.session_id == "sess_123"
+        assert runtime_environment == {"OPENAI_API_KEY": "sk-test"}
+        return session_sandboxes.SessionSandboxAcquireResult(
+            session_sandbox_id="ssbx_123",
+            sandbox=sandbox,
+            provisioned=False,
+        )
+
+    manager.acquire_for_tool_execution = acquire_for_tool_execution  # type: ignore[method-assign]
+    prepared = PreparedSessionExecution(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        version_id="ver_123",
+        message_parts=[
+            {"type": "text", "text": "ignored"},
+            {
+                "type": "file",
+                "bucket": "attachments",
+                "storage_key": "msg_123/file.txt",
+                "workspace_path": "inputs/file.txt",
+            },
+        ],
+        version_runtime_metadata_json=None,
+    )
+
+    acquisition = await manager.acquire_for_prepared_execution(
+        prepared,
+        runtime_environment={"OPENAI_API_KEY": "sk-test"},
+    )
+
+    assert acquisition.session_sandbox_id == "ssbx_123"
+    assert sandbox.writes["/workspace/inputs/file.txt"] == b"hello"
+
+
+@pytest.mark.asyncio
+async def test_prepared_attachment_validation_errors() -> None:
+    manager = SessionSandboxManager(
+        session_factory=object(),
+        object_store=InMemoryObjectStore(),
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=object(),
+        backend_registry=SessionSandboxBackendRegistry({}),
+    )
+    sandbox = RecordingRuntimeSandbox()
+
+    with pytest.raises(RuntimeError, match="message parts must be objects"):
+        await manager._materialize_prepared_message_attachments(
+            sandbox=sandbox,
+            message_parts=["not-a-dict"],  # type: ignore[list-item]
+        )
+    with pytest.raises(RuntimeError, match="field 'bucket' is required"):
+        await manager._materialize_prepared_message_attachments(
+            sandbox=sandbox,
+            message_parts=[
+                {
+                    "type": "file",
+                    "storage_key": "key",
+                    "workspace_path": "inputs/file.txt",
+                }
+            ],
+        )
+    with pytest.raises(RuntimeError, match="workspace_path must stay"):
+        await manager._materialize_prepared_message_attachments(
+            sandbox=sandbox,
+            message_parts=[
+                {
+                    "type": "file",
+                    "bucket": "attachments",
+                    "storage_key": "key",
+                    "workspace_path": "../outside.txt",
+                }
+            ],
+        )
+
+
+@pytest.mark.asyncio
+async def test_reconnect_and_connect_existing_branches() -> None:
+    sandbox = RecordingRuntimeSandbox()
+    backend = RecordingSessionBackend(connect_result=sandbox)
+    manager = SessionSandboxManager(
+        session_factory=object(),
+        object_store=InMemoryObjectStore(),
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=object(),
+        backend_registry=SessionSandboxBackendRegistry(
+            {ExecutionBackendProvider.E2B: backend}
+        ),
+    )
+    session_sandbox = _session_sandbox_record(
+        provider_handle_json={"sandbox_id": "sandbox_123"}
+    )
+    context = _loaded_context(
+        session_sandbox=session_sandbox,
+        provider_handle_json={"sandbox_id": "sandbox_123"},
+    )
+
+    async def load_existing_context(session_sandbox_id: str):
+        assert session_sandbox_id == "ssbx_123"
+        return context
+
+    manager._load_existing_context = load_existing_context  # type: ignore[method-assign]
+    manager._persist_active_handle = (  # type: ignore[method-assign]
+        lambda **kwargs: _async_value("ssbx_123")
+    )
+    acquisition = await manager.connect_existing_session_sandbox(
+        session_sandbox_id="ssbx_123"
+    )
+    assert acquisition.provisioned is False
+    assert acquisition.sandbox is sandbox
+
+    manager._load_existing_context = (  # type: ignore[method-assign]
+        lambda session_sandbox_id: _async_value(_loaded_context(session_sandbox=None))
+    )
+    with pytest.raises(RuntimeError, match="Unknown session sandbox"):
+        await manager.connect_existing_session_sandbox(
+            session_sandbox_id="ssbx_missing"
+        )
+
+    manager._load_existing_context = load_existing_context  # type: ignore[method-assign]
+    manager._try_reconnect_existing_handle = (  # type: ignore[method-assign]
+        lambda **kwargs: _async_value(None)
+    )
+    with pytest.raises(RuntimeError, match="is not available"):
+        await manager.connect_existing_session_sandbox(session_sandbox_id="ssbx_123")
+
+
+async def _async_value(value):
+    return value
+
+
+@pytest.mark.asyncio
+async def test_acquire_existing_and_reconnect_or_provision_reuse_paths() -> None:
+    manager = SessionSandboxManager(
+        session_factory=object(),
+        object_store=InMemoryObjectStore(),
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=object(),
+        backend_registry=SessionSandboxBackendRegistry({}),
+    )
+    context = _loaded_context()
+    reconnected = session_sandboxes.SessionSandboxAcquireResult(
+        session_sandbox_id="ssbx_123",
+        sandbox=RecordingRuntimeSandbox(),
+        provisioned=False,
+    )
+
+    manager._load_existing_context = (  # type: ignore[method-assign]
+        lambda session_sandbox_id: _async_value(context)
+    )
+
+    async def reconnect_or_provision(**kwargs):
+        assert kwargs["session_id"] == "sess_123"
+        assert kwargs["message_id"] == "msg_123"
+        assert kwargs["attempt"] == 2
+        return reconnected
+
+    manager._reconnect_or_provision = reconnect_or_provision  # type: ignore[method-assign]
+    assert (
+        await manager.acquire_existing_session_sandbox(
+            session_sandbox_id="ssbx_123",
+            session_id="sess_123",
+            message_id="msg_123",
+            attempt=2,
+            runtime_environment={},
+        )
+    ) is reconnected
+
+    manager._try_reconnect_existing_handle = (  # type: ignore[method-assign]
+        lambda **kwargs: _async_value(reconnected)
+    )
+    manager._provision_and_persist_new_sandbox = (  # type: ignore[method-assign]
+        lambda **kwargs: pytest.fail("should not provision")
+    )
+    assert (
+        await session_sandboxes.SessionSandboxManager._reconnect_or_provision(
+            manager,
+            context=context,
+            session_id="sess_123",
+            message_id="msg_123",
+            attempt=1,
+            runtime_environment={},
+        )
+    ) is reconnected
+
+
+@pytest.mark.asyncio
+async def test_try_reconnect_existing_handle_failure_and_cleanup_paths() -> None:
+    manager = SessionSandboxManager(
+        session_factory=object(),
+        object_store=InMemoryObjectStore(),
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=object(),
+        backend_registry=SessionSandboxBackendRegistry({}),
+    )
+    assert (
+        await manager._try_reconnect_existing_handle(
+            context=_loaded_context(provider_handle_json=None),
+            session_id="sess_123",
+        )
+        is None
+    )
+
+    manager._try_connect_provider_handle = (  # type: ignore[method-assign]
+        lambda **kwargs: _async_value(None)
+    )
+    assert (
+        await manager._try_reconnect_existing_handle(
+            context=_loaded_context(provider_handle_json={"sandbox_id": "sandbox_123"}),
+            session_id="sess_123",
+        )
+        is None
+    )
+
+    sandbox = RecordingRuntimeSandbox()
+    manager._try_connect_provider_handle = (  # type: ignore[method-assign]
+        lambda **kwargs: _async_value(sandbox)
+    )
+
+    async def fail_mount(**kwargs) -> None:
+        raise RuntimeError("mount failed")
+
+    manager._mount_storage_binding = fail_mount  # type: ignore[method-assign]
+    assert (
+        await manager._try_reconnect_existing_handle(
+            context=_loaded_context(provider_handle_json={"sandbox_id": "sandbox_123"}),
+            session_id="sess_123",
+        )
+        is None
+    )
+    assert sandbox.closed is True
+
+
+@pytest.mark.asyncio
+async def test_provision_new_sandbox_managed_bundle_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    object_store = InMemoryObjectStore()
+    await object_store.write_object(
+        bucket="source-bucket",
+        object_key="source-snapshots/src_123/source.tar.gz",
+        content_type="application/gzip",
+        payload=_build_bundle_archive_bytes({"dari.yml": b"name: support-agent\n"}),
+    )
+    sandbox = RecordingRuntimeSandbox()
+    backend = RecordingSessionBackend(sandbox)
+    manager = SessionSandboxManager(
+        session_factory=object(),
+        object_store=object_store,
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=object(),
+        backend_registry=SessionSandboxBackendRegistry(
+            {ExecutionBackendProvider.E2B: backend}
+        ),
+    )
+    calls: list[tuple[str | None, str]] = []
+
+    async def materialize_source_bundle(**kwargs) -> None:
+        calls.append((kwargs.get("target_root"), kwargs["source_bundle_key"]))
+
+    async def materialize_extensions(**kwargs) -> None:
+        calls.append(("extensions", kwargs["version"].id))
+
+    manager._materialize_source_bundle = materialize_source_bundle  # type: ignore[method-assign]
+    manager._materialize_managed_extensions = materialize_extensions  # type: ignore[method-assign]
+    version = _version_record(
+        manifest_json={
+            **_build_stored_manifest_json(sandbox={"provider": "e2b"}),
+            "skills": [
+                {
+                    "name": "review",
+                    "source_path": "skills/review",
+                    "skill_file": "skills/review/SKILL.md",
+                    "description": "Review code changes.",
+                }
+            ],
+            "extensions": [
+                {"name": "guardrails", "source_path": "extensions/guardrails"}
+            ],
+        }
+    )
+
+    await manager._provision_new_sandbox(
+        session_id="sess_123",
+        message_id="msg_123",
+        attempt=1,
+        version=version,
+        source_bundle_bucket="source-bucket",
+        credentials=ResolvedSandboxCredentials(
+            provider=ExecutionBackendProvider.E2B,
+            api_key="sk-test",
+        ),
+        prepared_runtime=PreparedRuntimeDescriptor(
+            provider=ExecutionBackendProvider.E2B,
+            template_id="tpl_123",
+        ),
+        runtime_environment={},
+    )
+
+    assert calls == [
+        (
+            "/workspace/.dari/agent-resources/source-bundle",
+            "source-snapshots/src_123/source.tar.gz",
+        ),
+        ("extensions", "ver_123"),
+    ]
+    assert backend.provision_requests[0].prepared_runtime is not None
+
+    async def raise_materialize(**kwargs) -> None:
+        raise RuntimeError("materialize failed")
+
+    manager._materialize_source_bundle = raise_materialize  # type: ignore[method-assign]
+    monkeypatch.setattr(
+        session_sandboxes, "_needs_managed_source_bundle", lambda version: True
+    )
+    with pytest.raises(RuntimeError, match="materialize failed"):
+        await manager._provision_new_sandbox(
+            session_id="sess_123",
+            message_id="msg_123",
+            attempt=1,
+            version=version,
+            source_bundle_bucket="source-bucket",
+            credentials=ResolvedSandboxCredentials(
+                provider=ExecutionBackendProvider.E2B,
+                api_key="sk-test",
+            ),
+            prepared_runtime=PreparedRuntimeDescriptor(
+                provider=ExecutionBackendProvider.E2B,
+                template_id="tpl_123",
+            ),
+            runtime_environment={},
+        )
+    assert sandbox.closed is True
+
+
+@pytest.mark.asyncio
+async def test_materialize_managed_extensions_success_and_failure() -> None:
+    manager = SessionSandboxManager(
+        session_factory=object(),
+        object_store=InMemoryObjectStore(),
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=object(),
+        backend_registry=SessionSandboxBackendRegistry({}),
+    )
+    version_without_extensions = _version_record()
+    sandbox = RecordingRuntimeSandbox()
+    await manager._materialize_managed_extensions(
+        sandbox=sandbox,
+        version=version_without_extensions,
+    )
+    assert sandbox.commands == []
+
+    version = _version_record(
+        manifest_json={
+            **_build_stored_manifest_json(sandbox={"provider": "e2b"}),
+            "extensions": [
+                {"name": "guardrails", "source_path": "extensions/guardrails"}
+            ],
+        }
+    )
+    sandbox = RecordingRuntimeSandbox()
+    await manager._materialize_managed_extensions(sandbox=sandbox, version=version)
+    assert "guardrails" in sandbox.commands[0]
+    assert "npm install" in sandbox.commands[0]
+
+    failing = RecordingRuntimeSandbox(
+        run_results=[
+            SandboxCommandResult(
+                exit_code=1,
+                stdout="",
+                stderr="copy failed",
+            )
+        ]
+    )
+    with pytest.raises(RuntimeError, match="copy failed"):
+        await manager._materialize_managed_extensions(sandbox=failing, version=version)
+
+
+@pytest.mark.asyncio
+async def test_materialize_source_bundle_error_messages() -> None:
+    object_store = InMemoryObjectStore()
+    await object_store.write_object(
+        bucket="source-bucket",
+        object_key="source-snapshots/src_123/source.tar.gz",
+        content_type="application/gzip",
+        payload=b"archive",
+    )
+    manager = SessionSandboxManager(
+        session_factory=object(),
+        object_store=object_store,
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=object(),
+        backend_registry=SessionSandboxBackendRegistry({}),
+    )
+    scratch_failure = RecordingRuntimeSandbox(
+        run_results=[
+            SandboxCommandResult(
+                exit_code=1,
+                stdout="",
+                stderr="mkdir failed",
+                error="permission denied",
+            )
+        ]
+    )
+    with pytest.raises(RuntimeError, match="scratch space.*mkdir failed"):
+        await manager._materialize_source_bundle(
+            sandbox=scratch_failure,
+            source_bundle_bucket="source-bucket",
+            source_bundle_key="source-snapshots/src_123/source.tar.gz",
+        )
+
+    extraction_failure = RecordingRuntimeSandbox(
+        run_results=[
+            SandboxCommandResult(exit_code=0, stdout="", stderr=""),
+            SandboxCommandResult(
+                exit_code=1,
+                stdout="",
+                stderr="tar failed",
+                error="bad archive",
+            ),
+        ]
+    )
+    with pytest.raises(RuntimeError, match="tar failed.*bad archive"):
+        await manager._materialize_source_bundle(
+            sandbox=extraction_failure,
+            source_bundle_bucket="source-bucket",
+            source_bundle_key="source-snapshots/src_123/source.tar.gz",
+        )
+
+
+@pytest.mark.asyncio
+async def test_mount_storage_binding_validation_and_failure_paths() -> None:
+    binding = SimpleNamespace(
+        id="sb_123",
+        provider=StorageBindingProvider.GCS,
+        bucket="workspace-bucket",
+        base_prefix="root",
+        service_account_key_credential_name="GCS_SA_KEY",
+    )
+    manager = SessionSandboxManager(
+        session_factory=object(),
+        object_store=InMemoryObjectStore(),
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=FakeOrganizationCredentialResolver(
+            {"GCS_SA_KEY": "not-json"}
+        ),
+        backend_registry=SessionSandboxBackendRegistry({}),
+    )
+    with pytest.raises(RuntimeError, match="valid JSON"):
+        await manager._mount_storage_binding(
+            sandbox=RecordingRuntimeSandbox(),
+            organization_id="org_123",
+            session_id="sess_123",
+            storage_binding=binding,  # type: ignore[arg-type]
+            mount_path="/workspace",
+        )
+
+    manager._credential_resolver = FakeOrganizationCredentialResolver(
+        {"GCS_SA_KEY": "[]"}
+    )
+    with pytest.raises(RuntimeError, match="JSON object"):
+        await manager._mount_storage_binding(
+            sandbox=RecordingRuntimeSandbox(),
+            organization_id="org_123",
+            session_id="sess_123",
+            storage_binding=binding,  # type: ignore[arg-type]
+            mount_path="/workspace",
+        )
+
+    manager._credential_resolver = FakeOrganizationCredentialResolver(
+        {"GCS_SA_KEY": '{"client_email":"svc@example.test"}'}
+    )
+    unknown_failure = RecordingRuntimeSandbox(run_results=[None])
+    with pytest.raises(RuntimeError, match="unknown reason"):
+        await manager._mount_storage_binding(
+            sandbox=unknown_failure,
+            organization_id="org_123",
+            session_id="sess_123",
+            storage_binding=binding,  # type: ignore[arg-type]
+            mount_path="/workspace",
+        )
+
+    mount_failure = RecordingRuntimeSandbox(
+        run_results=[
+            SandboxCommandResult(
+                exit_code=1,
+                stdout="mount stdout",
+                stderr="mount stderr",
+                error="mount error",
+            )
+        ]
+    )
+    with pytest.raises(RuntimeError, match="mount stderr.*mount stdout.*mount error"):
+        await manager._mount_storage_binding(
+            sandbox=mount_failure,
+            organization_id="org_123",
+            session_id="sess_123",
+            storage_binding=binding,  # type: ignore[arg-type]
+            mount_path="/workspace",
+        )
+
+
+@pytest.mark.asyncio
+async def test_context_loaders_and_persistence_edge_cases(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    manager = SessionSandboxManager(
+        session_factory,
+        object_store=InMemoryObjectStore(),
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=FakeOrganizationCredentialResolver(
+            {"E2B_API_KEY": "manifest-e2b-key"},
+            managed_names={"E2B_API_KEY"},
+        ),
+        backend_registry=SessionSandboxBackendRegistry({}),
+    )
+    with pytest.raises(RuntimeError, match="Unknown version"):
+        await manager._load_prepare_context(
+            tool_context=PiToolExecutionContext(
+                session_id="sess_missing",
+                message_id="msg_123",
+                attempt=1,
+                version_id="ver_missing",
+            ),
+            session_sandbox_id=None,
+        )
+    with pytest.raises(RuntimeError, match="Unknown session sandbox"):
+        await manager._load_existing_context("ssbx_missing")
+
+    async with session_factory() as session:
+        session.add(
+            _session_sandbox_record(
+                session_id="sess_missing",
+                version_id="ver_missing",
+                provider_handle_json={"sandbox_id": "sandbox_123"},
+            )
+        )
+        await session.commit()
+
+    with pytest.raises(RuntimeError, match="pinned to a missing version"):
+        await manager._load_existing_context("ssbx_123")
+
+    async with session_factory() as session:
+        record = await session.get(SessionSandbox, "ssbx_123")
+        assert record is not None
+        await session.delete(record)
+        session.add(
+            _session_sandbox_record(
+                session_id="sess_other",
+                version_id="ver_123",
+                provider_handle_json={"sandbox_id": "sandbox_123"},
+            )
+        )
+        session.add(_version_record())
+        await session.commit()
+
+    with pytest.raises(RuntimeError, match="belongs to a missing session"):
+        await manager._load_existing_context("ssbx_123")
+
+    async with session_factory() as session:
+        with pytest.raises(RuntimeError, match="does not belong"):
+            await manager._load_session_sandbox_record(
+                session,
+                session_id="sess_123",
+                session_sandbox_id="ssbx_123",
+            )
+
+    with pytest.raises(RuntimeError, match="session_id is required"):
+        await manager._persist_active_handle(
+            session_sandbox_id=None,
+            session_id=None,
+            version_id="ver_123",
+            provider=ExecutionBackendProvider.E2B,
+            provider_handle_json={},
+            metadata_json={},
+            provisioned_now=True,
+            credentials=ResolvedSandboxCredentials(
+                provider=ExecutionBackendProvider.E2B,
+                api_key="sk-test",
+            ),
+            manifest_json=_build_stored_manifest_json(sandbox={"provider": "e2b"}),
+        )
+
+
+@pytest.mark.asyncio
+async def test_cost_and_credential_helper_edge_cases(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    manager_without_tracker = SessionSandboxManager(
+        session_factory,
+        object_store=InMemoryObjectStore(),
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=FakeOrganizationCredentialResolver({}),
+        backend_registry=SessionSandboxBackendRegistry({}),
+    )
+    await manager_without_tracker._record_sandbox_runtime_cost(
+        context=_loaded_context(session_sandbox=_session_sandbox_record()),
+        ended_at=datetime.now(tz=UTC),
+    )
+
+    manager = SessionSandboxManager(
+        session_factory,
+        object_store=InMemoryObjectStore(),
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=FakeOrganizationCredentialResolver({}),
+        backend_registry=SessionSandboxBackendRegistry({}),
+        cost_tracker=RecordingCostTracker(),
+    )
+    await manager._record_sandbox_runtime_cost(
+        context=_loaded_context(session_sandbox=None),
+        ended_at=datetime.now(tz=UTC),
+    )
+    await manager._record_sandbox_runtime_cost(
+        context=_loaded_context(
+            session_sandbox=_session_sandbox_record(
+                metadata_json={"cost_tracking": {"started_at": "not-a-date"}}
+            )
+        ),
+        ended_at=datetime.now(tz=UTC),
+    )
+
+    assert session_sandboxes._cost_tracking_metadata_from_existing(None) == {}
+    assert (
+        session_sandboxes._cost_tracking_metadata_from_existing(
+            {"cost_tracking": "not-a-dict"}
+        )
+        == {}
+    )
+    assert session_sandboxes._extract_sandbox_resources({"not": "a manifest"}) == (
+        None,
+        None,
+    )
+    assert session_sandboxes._extract_sandbox_resources(
+        _build_stored_manifest_json(sandbox={"provider": "e2b"})
+    ) == (None, None)
+    assert session_sandboxes._load_manifest_prepared_runtime_descriptor(None) is None
+    assert session_sandboxes._managed_key_for(object(), "E2B_API_KEY") is None
+    assert (
+        session_sandboxes._managed_key_for(
+            FakeOrganizationCredentialResolver(
+                {"E2B_API_KEY": " sk-test "},
+                managed_names={"E2B_API_KEY"},
+            ),
+            "E2B_API_KEY",
+        )
+        == "sk-test"
+    )
+
+    with pytest.raises(RuntimeError, match="Missing explicit sandbox credential"):
+        await session_sandboxes._resolve_explicit_one(
+            FakeOrganizationCredentialResolver(
+                {"E2B_API_KEY": "managed"},
+                managed_names={"E2B_API_KEY"},
+            ),
+            "org_123",
+            "E2B_API_KEY",
+            touch_last_used=True,
+        )
+
+
+@pytest.mark.asyncio
+async def test_provision_mount_failure_closes_sandbox_for_non_workspace_mount(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    object_store = InMemoryObjectStore()
+    await object_store.write_object(
+        bucket="source-bucket",
+        object_key="source-snapshots/src_123/source.tar.gz",
+        content_type="application/gzip",
+        payload=_build_bundle_archive_bytes({"dari.yml": b"name: support-agent\n"}),
+    )
+    sandbox = RecordingRuntimeSandbox()
+    backend = RecordingSessionBackend(sandbox)
+    manager = SessionSandboxManager(
+        session_factory=object(),
+        object_store=object_store,
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=object(),
+        backend_registry=SessionSandboxBackendRegistry(
+            {ExecutionBackendProvider.E2B: backend}
+        ),
+    )
+
+    async def fail_mount(**kwargs) -> None:
+        assert kwargs["mount_path"] == "/mnt/workspace"
+        raise RuntimeError("mount failed")
+
+    manager._mount_storage_binding = fail_mount  # type: ignore[method-assign]
+    monkeypatch.setattr(
+        session_sandboxes,
+        "_manifest_storage_mount_path",
+        lambda manifest_json: "/mnt/workspace",
+    )
+
+    with pytest.raises(RuntimeError, match="mount failed"):
+        await manager._provision_and_persist_new_sandbox(
+            context=_loaded_context(storage_binding=object()),
+            session_id="sess_123",
+            message_id="msg_123",
+            attempt=1,
+            runtime_environment={},
+        )
+
+    assert sandbox.closed is True
+
+
+@pytest.mark.asyncio
+async def test_suspend_session_sandbox_handles_missing_and_unreachable_handles(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    manager = SessionSandboxManager(
+        session_factory,
+        object_store=InMemoryObjectStore(),
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=FakeOrganizationCredentialResolver(
+            {"E2B_API_KEY": "manifest-e2b-key"},
+            managed_names={"E2B_API_KEY"},
+        ),
+        backend_registry=SessionSandboxBackendRegistry(
+            {ExecutionBackendProvider.E2B: RecordingSessionBackend(connect_raises=True)}
+        ),
+    )
+    async with session_factory() as session:
+        user = User(
+            id="usr_123",
+            supabase_user_id="sup_usr_123",
+            email="user@example.test",
+            display_name="User",
+        )
+        organization = Organization(
+            id="org_123",
+            name="Test Org",
+            slug="test-org",
+            created_by_user_id=user.id,
+            personal_owner_user_id=None,
+        )
+        agent = Agent(
+            id="agt_123",
+            name="support-agent",
+            organization_id=organization.id,
+            active_version_id="ver_123",
+        )
+        version = _version_record()
+        session_record = Session(
+            id="sess_123",
+            organization_id=organization.id,
+            agent_id=agent.id,
+            version_id=version.id,
+            storage_binding_id=None,
+            status=SessionStatus.IDLE.value,
+            last_message_id=None,
+            last_message_status=None,
+        )
+        second_session_record = Session(
+            id="sess_456",
+            organization_id=organization.id,
+            agent_id=agent.id,
+            version_id=version.id,
+            storage_binding_id=None,
+            status=SessionStatus.IDLE.value,
+            last_message_id=None,
+            last_message_status=None,
+        )
+        no_handle = _session_sandbox_record(
+            provider_handle_json=None,
+            metadata_json={
+                "cost_tracking": {"started_at": datetime.now(tz=UTC).isoformat()}
+            },
+        )
+        unreachable = _session_sandbox_record(
+            session_id="sess_456",
+            provider_handle_json={"sandbox_id": "missing"},
+        )
+        unreachable.id = "ssbx_456"
+        session.add_all(
+            [
+                user,
+                organization,
+                agent,
+                version,
+                session_record,
+                second_session_record,
+                no_handle,
+                unreachable,
+            ]
+        )
+        await session.commit()
+
+    await manager.suspend_session_sandbox("ssbx_123")
+    await manager.suspend_session_sandbox("ssbx_456")
+
+    async with session_factory() as session:
+        no_handle_record = await session.get(SessionSandbox, "ssbx_123")
+        unreachable_record = await session.get(SessionSandbox, "ssbx_456")
+
+    assert no_handle_record is not None
+    assert no_handle_record.status is SessionSandboxStatus.STOPPED
+    assert unreachable_record is not None
+    assert unreachable_record.status is SessionSandboxStatus.ERROR
+
+
+@pytest.mark.asyncio
+async def test_connection_and_mount_edge_branches() -> None:
+    manager = SessionSandboxManager(
+        session_factory=object(),
+        object_store=InMemoryObjectStore(),
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=FakeOrganizationCredentialResolver(
+            {"GCS_SA_KEY": '{"client_email":"svc@example.test"}'}
+        ),
+        backend_registry=SessionSandboxBackendRegistry(
+            {ExecutionBackendProvider.E2B: RecordingSessionBackend(connect_raises=True)}
+        ),
+    )
+
+    assert (
+        await manager._try_connect_existing(_loaded_context(provider_handle_json=None))
+        is None
+    )
+    assert (
+        await manager._try_connect_provider_handle(
+            credentials=ResolvedSandboxCredentials(
+                provider=ExecutionBackendProvider.E2B,
+                api_key="sk-test",
+            ),
+            provider_handle_json={"sandbox_id": "missing"},
+        )
+        is None
+    )
+    await manager._mount_storage_binding(
+        sandbox=RecordingRuntimeSandbox(),
+        organization_id="org_123",
+        session_id="sess_123",
+        storage_binding=None,
+        mount_path="/workspace",
+    )
+
+    unsupported_binding = SimpleNamespace(
+        provider=SimpleNamespace(value="s3"),
+    )
+    with pytest.raises(RuntimeError, match="not supported"):
+        await manager._mount_storage_binding(
+            sandbox=RecordingRuntimeSandbox(),
+            organization_id="org_123",
+            session_id="sess_123",
+            storage_binding=unsupported_binding,  # type: ignore[arg-type]
+            mount_path="/workspace",
+        )
+
+    binding = SimpleNamespace(
+        id="sb_123",
+        provider=StorageBindingProvider.GCS,
+        bucket="workspace-bucket",
+        base_prefix="root",
+        service_account_key_credential_name="GCS_SA_KEY",
+    )
+    success = RecordingRuntimeSandbox(
+        run_results=[SandboxCommandResult(exit_code=0, stdout="", stderr="")]
+    )
+    await manager._mount_storage_binding(
+        sandbox=success,
+        organization_id="org_123",
+        session_id="sess_123",
+        storage_binding=binding,  # type: ignore[arg-type]
+        mount_path="/workspace",
+    )
+    assert success.commands
+
+
+@pytest.mark.asyncio
+async def test_context_credential_and_metadata_edge_branches(
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manager = SessionSandboxManager(
+        session_factory,
+        object_store=InMemoryObjectStore(),
+        source_snapshot_bucket="fallback-bucket",
+        credential_resolver=FakeOrganizationCredentialResolver({}),
+        backend_registry=SessionSandboxBackendRegistry({}),
+        cost_tracker=RecordingCostTracker(),
+    )
+
+    async with session_factory() as session:
+        session.add(_version_record())
+        await session.commit()
+
+    with pytest.raises(RuntimeError, match="Unknown session"):
+        await manager._load_prepare_context(
+            tool_context=PiToolExecutionContext(
+                session_id="sess_missing",
+                message_id="msg_123",
+                attempt=1,
+                version_id="ver_123",
+            ),
+            session_sandbox_id=None,
+        )
+    async with session_factory() as session:
+        with pytest.raises(RuntimeError, match="Unknown session sandbox"):
+            await manager._load_session_sandbox_record(
+                session,
+                session_id="sess_123",
+                session_sandbox_id="ssbx_missing",
+            )
+
+    with pytest.raises(RuntimeError, match="managed E2B credentials"):
+        await manager._resolve_sandbox_credentials(
+            manifest_json=_build_stored_manifest_json(sandbox={"provider": "e2b"}),
+            organization_id="org_123",
+        )
+
+    monkeypatch.setattr(
+        session_sandboxes.AgentManifest,
+        "from_stored_object",
+        lambda manifest_json: SimpleNamespace(
+            sandbox=SimpleNamespace(provider=ExecutionBackendProvider.MODAL)
+        ),
+    )
+    with pytest.raises(RuntimeError, match="not supported yet"):
+        await manager._resolve_sandbox_credentials(
+            manifest_json={},
+            organization_id="org_123",
+        )
+
+
+@pytest.mark.asyncio
+async def test_cost_status_and_helper_edge_branches(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    cost_tracker = RecordingCostTracker()
+    manager = SessionSandboxManager(
+        session_factory,
+        object_store=InMemoryObjectStore(),
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=FakeOrganizationCredentialResolver({}),
+        backend_registry=SessionSandboxBackendRegistry({}),
+        cost_tracker=cost_tracker,
+    )
+    naive_started_at = (
+        datetime.now(tz=UTC).replace(tzinfo=None, microsecond=0).isoformat()
+    )
+    await manager._record_sandbox_runtime_cost(
+        context=_loaded_context(
+            session_sandbox=_session_sandbox_record(
+                metadata_json={
+                    "cost_tracking": {
+                        "started_at": naive_started_at,
+                        "managed": True,
+                        "sandbox_id": "sandbox_123",
+                    }
+                }
+            ),
+            version=_version_record(
+                manifest_json={
+                    **_build_stored_manifest_json(sandbox={"provider": "e2b"}),
+                    "sandbox": {
+                        "provider": "e2b",
+                        "resources": {"cpu": 2, "memory_mb": 4096},
+                    },
+                }
+            ),
+        ),
+        ended_at=datetime.now(tz=UTC),
+    )
+    assert cost_tracker.sandbox_calls[0]["cpu_count"] == 2
+    assert cost_tracker.sandbox_calls[0]["memory_mb"] == 4096
+
+    await manager._clear_cost_interval_start("ssbx_missing")
+    async with session_factory() as session:
+        no_started = _session_sandbox_record()
+        no_started.id = "ssbx_no_started"
+        session.add(no_started)
+        await session.commit()
+    await manager._clear_cost_interval_start("ssbx_no_started")
+    await manager._update_session_sandbox_status(
+        "ssbx_missing",
+        status=SessionSandboxStatus.CLOSED,
+        provider_handle_json=None,
+    )
+
+    async with session_factory() as session:
+        assert await session_sandboxes._load_source_snapshot(session, None) is None
+
+    assert session_sandboxes._extract_sandbox_resources(
+        {
+            **_build_stored_manifest_json(sandbox={"provider": "e2b"}),
+            "sandbox": {
+                "provider": "e2b",
+                "resources": {"cpu": 4, "memory_mb": 8192},
+            },
+        }
+    ) == (4, 8192)
+    with pytest.raises(RuntimeError, match="storage_mount_path"):
+        session_sandboxes._storage_mount_target(
+            workspace_root="/workspace",
+            mount_path="/mnt/workspace",
+        )
+    with pytest.raises(RuntimeError, match="workspace_path"):
+        await manager._materialize_prepared_message_attachments(
+            sandbox=RecordingRuntimeSandbox(),
+            message_parts=[
+                {"type": "file", "bucket": "attachments", "storage_key": "key"}
+            ],
+        )
+
+
+@pytest.mark.asyncio
+async def test_explicit_resolver_and_prepared_runtime_descriptor_helpers() -> None:
+    class ExplicitResolver:
+        async def resolve_explicit_one(
+            self,
+            organization_id: str,
+            name: str,
+            *,
+            touch_last_used: bool,
+        ):
+            return SimpleNamespace(
+                organization_id=organization_id,
+                name=name,
+                value="explicit-value",
+                managed=False,
+                touch_last_used=touch_last_used,
+            )
+
+    credential = await session_sandboxes._resolve_explicit_one(
+        ExplicitResolver(),
+        "org_123",
+        "E2B_API_KEY",
+        touch_last_used=False,
+    )
+    assert credential.value == "explicit-value"
+    assert credential.touch_last_used is False
+
+    descriptor = session_sandboxes._load_manifest_prepared_runtime_descriptor(
+        {
+            "agent_host": {
+                "manifest_sandbox_prepared_runtime": {
+                    "provider": "e2b",
+                    "template_id": "tpl_123",
+                }
+            }
+        }
+    )
+    assert descriptor == PreparedRuntimeDescriptor(
+        provider=ExecutionBackendProvider.E2B,
+        template_id="tpl_123",
+    )
+
+    command = session_sandboxes._build_extension_dependency_install_command(
+        "/workspace/.dari/agent-resources/extensions/review"
+    )
+    assert "package-lock.json" in command

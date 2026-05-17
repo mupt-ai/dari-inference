@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import io
 import tarfile
+from collections.abc import Sequence
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -16,6 +18,9 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
+    AgentAccessError,
+    AgentNotFoundError,
+    publishing as publishing_module,
     AgentNameAmbiguousError,
     AgentPublishingService,
     InlineAgentPublishingService,
@@ -24,6 +29,9 @@ from agent_host.application import (
     PreparedRuntimeBuildPlatformError as ApplicationPreparedRuntimeBuildPlatformError,
     SourceSnapshotInUseError,
     SourceSnapshotService,
+    SourceSnapshotAccessError,
+    SourceSnapshotNotFoundError,
+    SourceSnapshotNotReadyError,
 )
 from agent_host.application.publishing import (
     PUBLISH_LEASE_DURATION,
@@ -32,6 +40,7 @@ from agent_host.application.publishing import (
 )
 from agent_host.contracts import (
     AgentManifest,
+    BuiltInTool,
     CreateAgentRequest,
     CreateInlineAgentRequest,
     InlineSourceBundle,
@@ -1464,3 +1473,744 @@ async def test_create_agent_converts_fk_violation_into_source_snapshot_in_use(
     finally:
         await session.close()
         await engine.dispose()
+
+
+def _tar_bytes(files: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for name, payload in files.items():
+            info = tarfile.TarInfo(name=name)
+            info.size = len(payload)
+            archive.addfile(info, io.BytesIO(payload))
+    return buffer.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_publish_agent_version_converts_fk_violation_into_source_snapshot_in_use(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
+        first_snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+        service = _build_publishing_service(session, object_store)
+        created = await service.create_agent(
+            session,
+            CreateAgentRequest(source_snapshot_id=first_snapshot.id),
+            principal_id=DEFAULT_ORG_ID,
+        )
+        second_snapshot = await _ingest_snapshot(
+            session,
+            object_store=object_store,
+            archive_bytes=archive_bytes,
+            snapshot_id="src_publish_fk",
+        )
+        await session.commit()
+        original_flush = session.flush
+        raised = False
+
+        async def _flush_once_with_fk_violation(*args, **kwargs):  # noqa: ANN002, ANN003
+            nonlocal raised
+            if not raised:
+                raised = True
+                raise IntegrityError(
+                    "INSERT", params=None, orig=Exception("FK violation simulated")
+                )
+            return await original_flush(*args, **kwargs)
+
+        monkeypatch.setattr(session, "flush", _flush_once_with_fk_violation)
+
+        with pytest.raises(SourceSnapshotInUseError, match="deleted before publish"):
+            await service.publish_agent_version(
+                session,
+                PublishAgentVersionRequest(
+                    agent_id=created.agent_id,
+                    source_snapshot_id=second_snapshot.id,
+                ),
+                principal_id=DEFAULT_ORG_ID,
+            )
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_recheck_surfaces_ambiguous_name_after_lease_commit() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+        service = _build_publishing_service(session, object_store)
+        original_acquire_publish_lease = service._acquire_publish_lease
+        injected = False
+
+        async def injecting_acquire_publish_lease(
+            session: AsyncSession,
+            source_snapshot_id: str,
+        ) -> None:
+            nonlocal injected
+            await original_acquire_publish_lease(session, source_snapshot_id)
+            if injected:
+                return
+            injected = True
+            session.add_all(
+                [
+                    Agent(
+                        id="agt_concurrent_duplicate_1",
+                        name="support-agent",
+                        organization_id=DEFAULT_ORG_ID,
+                    ),
+                    Agent(
+                        id="agt_concurrent_duplicate_2",
+                        name="support-agent",
+                        organization_id=DEFAULT_ORG_ID,
+                    ),
+                ]
+            )
+            await session.commit()
+
+        service._acquire_publish_lease = injecting_acquire_publish_lease  # type: ignore[method-assign]
+
+        with pytest.raises(AgentNameAmbiguousError) as excinfo:
+            await service.create_agent(
+                session,
+                CreateAgentRequest(source_snapshot_id=snapshot.id),
+                principal_id=DEFAULT_ORG_ID,
+            )
+
+        assert [agent["id"] for agent in excinfo.value.agents] == [
+            "agt_concurrent_duplicate_1",
+            "agt_concurrent_duplicate_2",
+        ]
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_bundle_file_view_errors_for_missing_large_and_binary_files() -> None:
+    service = AgentPublishingService(
+        object_store=InMemorySourceSnapshotObjectStore(),
+        organization_credential_resolver=SimpleNamespace(),
+        prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
+    )
+    version = SimpleNamespace(id="ver_123")
+
+    async def _return_version(*args, **kwargs):  # noqa: ANN002, ANN003
+        return SimpleNamespace(id="agt_123"), version
+
+    service._require_accessible_agent_version = _return_version  # type: ignore[method-assign]
+
+    async def _missing_archive(*args, **kwargs):  # noqa: ANN002, ANN003
+        return _tar_bytes({"present.txt": b"ok"})
+
+    service._read_version_archive = _missing_archive  # type: ignore[method-assign]
+    with pytest.raises(FileNotFoundError, match="missing.txt"):
+        await service.get_agent_version_bundle_file(
+            SimpleNamespace(),
+            agent_id="agt_123",
+            version_id="ver_123",
+            path="missing.txt",
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+    async def _large_archive(*args, **kwargs):  # noqa: ANN002, ANN003
+        return _tar_bytes(
+            {"large.txt": b"x" * (publishing_module.MAX_BUNDLE_FILE_VIEW_BYTES + 1)}
+        )
+
+    service._read_version_archive = _large_archive  # type: ignore[method-assign]
+    with pytest.raises(ValueError, match="too large"):
+        await service.get_agent_version_bundle_file(
+            SimpleNamespace(),
+            agent_id="agt_123",
+            version_id="ver_123",
+            path="large.txt",
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+    async def _binary_archive(*args, **kwargs):  # noqa: ANN002, ANN003
+        return _tar_bytes({"binary.txt": b"\xff"})
+
+    service._read_version_archive = _binary_archive  # type: ignore[method-assign]
+    with pytest.raises(ValueError, match="UTF-8"):
+        await service.get_agent_version_bundle_file(
+            SimpleNamespace(),
+            agent_id="agt_123",
+            version_id="ver_123",
+            path="binary.txt",
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+
+def test_bundle_archive_helpers_cover_directories_and_invalid_members() -> None:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        directory = tarfile.TarInfo(name="docs")
+        directory.type = tarfile.DIRTYPE
+        archive.addfile(directory)
+        payload = b"hello"
+        info = tarfile.TarInfo(name="docs/readme.md")
+        info.size = len(payload)
+        archive.addfile(info, io.BytesIO(payload))
+
+    members = publishing_module._load_bundle_members(buffer.getvalue())
+    entries = publishing_module._build_bundle_tree_entries(members)
+
+    assert members["docs"].type == "directory"
+    assert members["docs/readme.md"].type == "file"
+    assert [entry.path for entry in entries] == ["docs", "docs/readme.md"]
+
+    for name in ("/absolute.txt", "../escape.txt", "."):
+        info = tarfile.TarInfo(name=name)
+        info.size = 0
+        with pytest.raises(ValueError):
+            publishing_module._normalize_archive_member_path(info)
+
+    link = tarfile.TarInfo(name="linked.txt")
+    link.type = tarfile.SYMTYPE
+    with pytest.raises(ValueError, match="cannot be a link"):
+        publishing_module._normalize_archive_member_path(link)
+
+    fifo = tarfile.TarInfo(name="fifo")
+    fifo.type = tarfile.FIFOTYPE
+    with pytest.raises(ValueError, match="regular file or directory"):
+        publishing_module._normalize_archive_member_path(fifo)
+
+    with pytest.raises(ValueError, match="relative file path"):
+        publishing_module._normalize_bundle_file_request_path("../escape.txt")
+
+
+class _FakeCredentialResolver:
+    def __init__(
+        self,
+        *,
+        value: object = E2B_CREDENTIAL_VALUE,
+        explicit_error: Exception | None = None,
+        managed_value: str | None = "managed-e2b",
+    ) -> None:
+        self.value = value
+        self.explicit_error = explicit_error
+        self.managed_value = managed_value
+        self.one_calls: list[tuple[str, str, bool]] = []
+        self.many_calls: list[tuple[str, tuple[str, ...], bool]] = []
+
+    async def resolve_explicit_one(
+        self,
+        organization_id: str,
+        name: str,
+        *,
+        touch_last_used: bool,
+    ) -> object:
+        self.one_calls.append((organization_id, name, touch_last_used))
+        if self.explicit_error is not None:
+            raise self.explicit_error
+        return SimpleNamespace(value=self.value)
+
+    async def resolve_explicit_many(
+        self,
+        organization_id: str,
+        names: Sequence[str],
+        *,
+        touch_last_used: bool,
+    ) -> dict[str, object]:
+        self.many_calls.append((organization_id, tuple(names), touch_last_used))
+        if self.explicit_error is not None:
+            raise self.explicit_error
+        return {name: SimpleNamespace(value="secret") for name in names}
+
+    def managed_key_for(self, name: str) -> str | None:
+        if name == E2B_CREDENTIAL_NAME:
+            return self.managed_value
+        return None
+
+
+@pytest.mark.asyncio
+async def test_manifest_sandbox_api_key_resolution_error_branches() -> None:
+    manifest = _build_manifest()
+
+    value_error_service = AgentPublishingService(
+        object_store=InMemorySourceSnapshotObjectStore(),
+        organization_credential_resolver=_FakeCredentialResolver(
+            explicit_error=ValueError("missing credential")
+        ),
+        prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
+    )
+    with pytest.raises(PreparedRuntimeBuildError, match="missing credential"):
+        await value_error_service._resolve_manifest_sandbox_api_key(
+            principal_id=DEFAULT_ORG_ID,
+            manifest=manifest,
+            touch_last_used=False,
+        )
+
+    platform_error_service = AgentPublishingService(
+        object_store=InMemorySourceSnapshotObjectStore(),
+        organization_credential_resolver=_FakeCredentialResolver(
+            explicit_error=RuntimeError("resolver down")
+        ),
+        prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
+    )
+    with pytest.raises(
+        ApplicationPreparedRuntimeBuildPlatformError,
+        match="Failed to resolve",
+    ):
+        await platform_error_service._resolve_manifest_sandbox_api_key(
+            principal_id=DEFAULT_ORG_ID,
+            manifest=manifest,
+            touch_last_used=False,
+        )
+
+    blank_service = AgentPublishingService(
+        object_store=InMemorySourceSnapshotObjectStore(),
+        organization_credential_resolver=_FakeCredentialResolver(value=" "),
+        prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
+    )
+    with pytest.raises(
+        ApplicationPreparedRuntimeBuildPlatformError,
+        match="usable value",
+    ):
+        await blank_service._resolve_manifest_sandbox_api_key(
+            principal_id=DEFAULT_ORG_ID,
+            manifest=manifest,
+            touch_last_used=False,
+        )
+
+
+@pytest.mark.asyncio
+async def test_prepared_runtime_cleanup_success_failure_and_none_paths(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class CleanupBuilder:
+        def __init__(self, *, fail: bool = False) -> None:
+            self.fail = fail
+            self.requests: list[object] = []
+
+        async def build_prepared_runtime(self, request):  # noqa: ANN001
+            raise AssertionError("not used")
+
+        async def delete_prepared_runtime(self, request) -> None:  # noqa: ANN001
+            self.requests.append(request)
+            if self.fail:
+                raise RuntimeError("cleanup failed")
+
+    manifest = _build_manifest()
+    prepared_runtime = PreparedRuntimeBuildResult(
+        provider=ExecutionBackendProvider.E2B,
+        prepared_ref="tpl_123",
+        metadata_json={"template_id": "tpl_123"},
+    )
+    builder = CleanupBuilder()
+    service = AgentPublishingService(
+        object_store=InMemorySourceSnapshotObjectStore(),
+        organization_credential_resolver=_FakeCredentialResolver(),
+        prepared_runtime_builder=builder,
+    )
+
+    await service._cleanup_failed_prepared_runtime(
+        principal_id=DEFAULT_ORG_ID,
+        version_id="ver_none",
+        manifest=manifest,
+        prepared_runtime=None,
+    )
+    await service._cleanup_failed_prepared_runtime(
+        principal_id=DEFAULT_ORG_ID,
+        version_id="ver_123",
+        manifest=manifest,
+        prepared_runtime=prepared_runtime,
+    )
+
+    assert len(builder.requests) == 1
+    assert builder.requests[0].prepared_ref == "tpl_123"
+
+    failing_service = AgentPublishingService(
+        object_store=InMemorySourceSnapshotObjectStore(),
+        organization_credential_resolver=_FakeCredentialResolver(),
+        prepared_runtime_builder=CleanupBuilder(fail=True),
+    )
+    await failing_service._cleanup_failed_prepared_runtime(
+        principal_id=DEFAULT_ORG_ID,
+        version_id="ver_fail",
+        manifest=manifest,
+        prepared_runtime=prepared_runtime,
+    )
+    assert "publish.prepared_runtime_cleanup_failed" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_publish_lease_helpers_cover_missing_and_rollback_paths() -> None:
+    class MissingLeaseSession:
+        async def execute(self, *args, **kwargs):  # noqa: ANN002, ANN003
+            return SimpleNamespace(rowcount=0)
+
+        async def commit(self) -> None:
+            raise AssertionError("commit should not run")
+
+    with pytest.raises(SourceSnapshotNotFoundError, match="disappeared"):
+        await AgentPublishingService._acquire_publish_lease(
+            MissingLeaseSession(),
+            "src_missing",
+        )
+
+    class FailingReleaseSession:
+        def __init__(self) -> None:
+            self.rolled_back = False
+
+        async def execute(self, *args, **kwargs):  # noqa: ANN002, ANN003
+            raise RuntimeError("database down")
+
+        async def commit(self) -> None:
+            raise AssertionError("commit should not run")
+
+        async def rollback(self) -> None:
+            self.rolled_back = True
+
+    failing = FailingReleaseSession()
+    await AgentPublishingService._release_publish_lease(failing, "src_123")
+    assert failing.rolled_back is True
+
+
+@pytest.mark.asyncio
+async def test_read_version_archive_and_active_version_missing_paths() -> None:
+    service = AgentPublishingService(
+        object_store=InMemorySourceSnapshotObjectStore(),
+        organization_credential_resolver=SimpleNamespace(),
+        prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
+    )
+
+    with pytest.raises(RuntimeError, match="missing a source snapshot"):
+        await service._read_version_archive(
+            SimpleNamespace(get=lambda *args, **kwargs: None),
+            SimpleNamespace(id="ver_123", source_snapshot_id=None),
+        )
+
+    class EmptySession:
+        async def get(self, *args, **kwargs):  # noqa: ANN002, ANN003
+            return None
+
+    with pytest.raises(RuntimeError, match="references missing source snapshot"):
+        await service._read_version_archive(
+            EmptySession(),
+            SimpleNamespace(
+                id="ver_123",
+                source_snapshot_id="src_missing",
+                source_bundle_key=None,
+            ),
+        )
+
+    with pytest.raises(RuntimeError, match="does not have an active version"):
+        await service._get_active_version_data(
+            EmptySession(),
+            SimpleNamespace(id="agt_123", active_version_id=None),
+        )
+
+    with pytest.raises(RuntimeError, match="was not found"):
+        await service._get_active_version_data(
+            EmptySession(),
+            SimpleNamespace(id="agt_123", active_version_id="ver_missing"),
+        )
+
+
+@pytest.mark.asyncio
+async def test_resolver_fallbacks_and_metadata_helpers() -> None:
+    class LegacyResolver:
+        def __init__(self) -> None:
+            self.one_calls: list[tuple[str, str, bool]] = []
+            self.many_calls: list[tuple[str, tuple[str, ...], bool]] = []
+
+        async def resolve_one(
+            self,
+            organization_id: str,
+            name: str,
+            *,
+            touch_last_used: bool = True,
+        ) -> object:
+            self.one_calls.append((organization_id, name, touch_last_used))
+            return SimpleNamespace(value="secret")
+
+        async def resolve_many(
+            self,
+            organization_id: str,
+            names: Sequence[str],
+            *,
+            touch_last_used: bool = True,
+        ) -> dict[str, object]:
+            self.many_calls.append((organization_id, tuple(names), touch_last_used))
+            return {name: SimpleNamespace(value="secret") for name in names}
+
+    resolver = LegacyResolver()
+
+    assert await publishing_module._resolve_explicit_one(
+        resolver,
+        DEFAULT_ORG_ID,
+        "SECRET",
+        touch_last_used=False,
+    ) == SimpleNamespace(value="secret")
+    assert await publishing_module._resolve_explicit_many(
+        resolver,
+        DEFAULT_ORG_ID,
+        ["A", "B"],
+        touch_last_used=True,
+    ) == {
+        "A": SimpleNamespace(value="secret"),
+        "B": SimpleNamespace(value="secret"),
+    }
+    assert resolver.one_calls == [(DEFAULT_ORG_ID, "SECRET", False)]
+    assert resolver.many_calls == [(DEFAULT_ORG_ID, ("A", "B"), True)]
+
+    manifest = _build_manifest()
+    properties = publishing_module._manifest_properties(
+        manifest=manifest,
+        is_new_agent=False,
+        agent_id="agt_123",
+    )
+    assert properties["agent_id"] == "agt_123"
+    assert properties["custom_tool_count"] == 0
+    assert publishing_module._sandbox_runtimes(None) is None
+    assert (
+        publishing_module._sandbox_runtimes(
+            SimpleNamespace(runtimes=SimpleNamespace(to_dict=lambda: {}))
+        )
+        is None
+    )
+    assert publishing_module._sandbox_runtimes(
+        SimpleNamespace(runtimes=SimpleNamespace(to_dict=lambda: {"python": "3.12"}))
+    ) == {"python": "3.12"}
+    assert publishing_module._merge_manifest_extensions(
+        None,
+        manifest=SimpleNamespace(extensions=[]),
+    ) == {}
+    assert publishing_module._merge_manifest_extensions(
+        None,
+        manifest=SimpleNamespace(extensions=[SimpleNamespace(name="review")]),
+    )["agent_host"]["managed_resources"]["extensions"] == ["review"]
+    with pytest.raises(RuntimeError, match="prepared runtime"):
+        publishing_module._finalize_runtime_metadata(
+            None,
+            manifest=manifest,
+            system_prompt="hi",
+            agents_md=None,
+            prepared_runtime=None,
+        )
+
+
+@pytest.mark.asyncio
+async def test_publish_lookup_and_manifest_validation_edge_branches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = AgentPublishingService(
+        object_store=InMemorySourceSnapshotObjectStore(),
+        organization_credential_resolver=_FakeCredentialResolver(),
+        prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
+    )
+
+    class PostgresSession:
+        def __init__(self) -> None:
+            self.calls: list[tuple[object, object]] = []
+
+        def get_bind(self) -> object:
+            return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+        async def execute(self, statement: object, params: object) -> None:
+            self.calls.append((statement, params))
+
+    lock_session = PostgresSession()
+    await service._lock_agent_name_lookup(
+        lock_session,  # type: ignore[arg-type]
+        organization_id=DEFAULT_ORG_ID,
+        name_normalized="support-agent",
+    )
+    assert lock_session.calls[0][1] == {
+        "lock_key": f"agent-name:{DEFAULT_ORG_ID}:support-agent"
+    }
+
+    async def missing_snapshot(*args: object, **kwargs: object) -> object:
+        return SimpleNamespace(record=None, exists=False)
+
+    monkeypatch.setattr(
+        publishing_module,
+        "lookup_source_snapshot_for_principal",
+        missing_snapshot,
+    )
+    with pytest.raises(SourceSnapshotNotFoundError):
+        await service._require_ready_snapshot(
+            SimpleNamespace(),
+            "src_missing",
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+    async def inaccessible_snapshot(*args: object, **kwargs: object) -> object:
+        return SimpleNamespace(record=None, exists=True)
+
+    monkeypatch.setattr(
+        publishing_module,
+        "lookup_source_snapshot_for_principal",
+        inaccessible_snapshot,
+    )
+    with pytest.raises(SourceSnapshotAccessError):
+        await service._require_ready_snapshot(
+            SimpleNamespace(),
+            "src_private",
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+    async def pending_snapshot(*args: object, **kwargs: object) -> object:
+        return SimpleNamespace(
+            record=SimpleNamespace(status=SourceSnapshotStatus.PENDING_UPLOAD),
+            exists=True,
+        )
+
+    monkeypatch.setattr(
+        publishing_module,
+        "lookup_source_snapshot_for_principal",
+        pending_snapshot,
+    )
+    with pytest.raises(SourceSnapshotNotReadyError):
+        await service._require_ready_snapshot(
+            SimpleNamespace(),
+            "src_pending",
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+    missing_llm_manifest = SimpleNamespace(llm=None, sandbox=None)
+    with pytest.raises(ManifestValidationError, match="manifest.llm"):
+        await service._validate_manifest_credentials(
+            principal_id=DEFAULT_ORG_ID,
+            manifest=missing_llm_manifest,  # type: ignore[arg-type]
+        )
+
+    no_explicit_names_manifest = SimpleNamespace(
+        llm=SimpleNamespace(
+            options={
+                "default": SimpleNamespace(
+                    api_key_secret=None,
+                    base_url="https://llm.example.test/v1",
+                    provider="openai",
+                    model="gpt-5.5",
+                )
+            }
+        ),
+        sandbox=None,
+    )
+    await service._validate_manifest_credentials(
+        principal_id=DEFAULT_ORG_ID,
+        manifest=no_explicit_names_manifest,  # type: ignore[arg-type]
+    )
+
+    no_managed_key_service = AgentPublishingService(
+        object_store=InMemorySourceSnapshotObjectStore(),
+        organization_credential_resolver=_FakeCredentialResolver(managed_value=None),
+        prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
+    )
+    with pytest.raises(ManifestValidationError, match="missing managed"):
+        no_managed_key_service._require_managed_key("E2B_API_KEY", "missing managed")
+    with pytest.raises(PreparedRuntimeBuildError, match="managed E2B"):
+        await no_managed_key_service._resolve_manifest_sandbox_api_key(
+            principal_id=DEFAULT_ORG_ID,
+            manifest=SimpleNamespace(sandbox=None),  # type: ignore[arg-type]
+            touch_last_used=False,
+        )
+    assert (
+        await service._resolve_manifest_sandbox_api_key(
+            principal_id=DEFAULT_ORG_ID,
+            manifest=SimpleNamespace(sandbox=None),  # type: ignore[arg-type]
+            touch_last_used=False,
+        )
+        == "managed-e2b"
+    )
+
+
+@pytest.mark.asyncio
+async def test_agent_access_version_and_metadata_edge_branches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def inaccessible_agent(*args: object, **kwargs: object) -> object:
+        return SimpleNamespace(record=None, exists=True)
+
+    monkeypatch.setattr(
+        publishing_module,
+        "lookup_agent_for_principal",
+        inaccessible_agent,
+    )
+    with pytest.raises(AgentAccessError):
+        await AgentPublishingService._require_publishable_agent(
+            SimpleNamespace(),
+            "agt_private",
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+    async def missing_agent(*args: object, **kwargs: object) -> object:
+        return SimpleNamespace(record=None, exists=False)
+
+    monkeypatch.setattr(publishing_module, "lookup_agent_for_principal", missing_agent)
+    with pytest.raises(AgentNotFoundError):
+        await AgentPublishingService._require_publishable_agent(
+            SimpleNamespace(),
+            "agt_missing",
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+    async def found_agent(*args: object, **kwargs: object) -> object:
+        return SimpleNamespace(record=SimpleNamespace(id="agt_123"), exists=True)
+
+    class MissingVersionSession:
+        async def get(self, *args: object, **kwargs: object) -> None:
+            return None
+
+    monkeypatch.setattr(publishing_module, "lookup_agent_for_principal", found_agent)
+    service = AgentPublishingService(
+        object_store=InMemorySourceSnapshotObjectStore(),
+        organization_credential_resolver=_FakeCredentialResolver(),
+        prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
+    )
+    with pytest.raises(AgentNotFoundError, match="Unknown version"):
+        await service._require_accessible_agent_version(
+            MissingVersionSession(),  # type: ignore[arg-type]
+            agent_id="agt_123",
+            version_id="ver_missing",
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+    with pytest.raises(ManifestValidationError, match="Agent name is required"):
+        publishing_module._resolve_agent_name(
+            None,
+            SimpleNamespace(name=" "),  # type: ignore[arg-type]
+        )
+
+
+def test_manifest_metadata_helpers_cover_duplicate_and_agents_md_paths() -> None:
+    manifest = AgentManifest(
+        name="support-agent",
+        harness="pi",
+        built_in_tools=(
+            BuiltInTool(name="read", execution_mode="main"),
+            BuiltInTool(name="read", execution_mode="main"),
+        ),
+    )
+    merged = _merge_manifest_tool_profile(None, manifest=manifest)
+    assert merged["agent_host"]["managed_resources"]["tool_profile"] == {
+        "builtin_tools": ["read"]
+    }
+
+    prepared_runtime = PreparedRuntimeBuildResult(
+        provider=ExecutionBackendProvider.E2B,
+        prepared_ref="tpl_123",
+        metadata_json={"template_id": "tpl_123"},
+    )
+    finalized = publishing_module._finalize_runtime_metadata(
+        None,
+        manifest=_build_manifest(),
+        system_prompt="System",
+        agents_md="# Agents\n",
+        prepared_runtime=prepared_runtime,
+    )
+    managed = finalized["agent_host"]["managed_resources"]
+    assert managed["agents_md"] == "# Agents\n"
+    assert managed["system_prompt"] == "System"

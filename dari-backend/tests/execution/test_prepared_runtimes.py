@@ -7,13 +7,28 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_host.domain import ExecutionBackendProvider
+from agent_host.domain import ExecutionBackendProvider, StorageBindingProvider
+import agent_host.execution.sandboxes.e2b.prepared_runtime as prepared_runtime_module
 from agent_host.execution.sandboxes.e2b import E2BPreparedRuntimeBuilder
 from agent_host.execution.sandboxes.e2b.prepared_runtime import (
     _build_base_image_template,
+    _build_managed_pi_runtime_block,
+    _build_with_resources,
+    _copy_pi_runtime_packages,
+    _extract_managed_runtime_error,
+    _extract_template_id,
+    _install_storage_fuse_command,
+    _managed_pi_install_shell,
+    _node_image_variant,
+    _setup_script_command,
+    _write_augmented_dockerfile,
     _write_managed_base_dockerfile,
 )
+from agent_host.execution.sandboxes.e2b.runtime_config import (
+    ResolvedE2BExecutionBackendConfig,
+)
 from agent_host.execution.runtime import (
+    InMemoryPreparedRuntimeBuilder,
     PreparedRuntimeBuildFailure,
     PreparedRuntimeBuildPlatformError,
     PreparedRuntimeBuildRequest,
@@ -34,6 +49,46 @@ def test_build_prepared_runtime_ref_is_deterministic_and_normalized() -> None:
         )
         == "dari-abc123-manifest-e2b"
     )
+
+
+@pytest.mark.asyncio
+async def test_in_memory_prepared_runtime_builder_tracks_results_and_deletes() -> None:
+    builder = InMemoryPreparedRuntimeBuilder()
+    request = PreparedRuntimeBuildRequest(
+        version_id="ver_ABC123",
+        source_archive_bytes=b"archive",
+        dockerfile_path=None,
+        provider=ExecutionBackendProvider.E2B,
+        provider_api_key="sk-test",
+    )
+
+    result = await builder.build_prepared_runtime(request)
+
+    assert result.prepared_ref == "dari-abc123-manifest-e2b"
+    assert result.metadata_json == {
+        "template_id": "tpl_ver_ABC123_manifest-e2b",
+    }
+    assert builder.get_result(
+        version_id="ver_ABC123",
+        provider=ExecutionBackendProvider.E2B,
+    ) == result
+    assert (
+        builder.get_result(
+            version_id="ver_missing",
+            provider=ExecutionBackendProvider.E2B,
+        )
+        is None
+    )
+
+    await builder.delete_prepared_runtime(
+        PreparedRuntimeCleanupRequest(
+            provider=ExecutionBackendProvider.E2B,
+            prepared_ref=result.prepared_ref,
+            provider_api_key="sk-test",
+        )
+    )
+    assert builder.was_deleted(prepared_ref=result.prepared_ref) is True
+    assert builder.was_deleted(prepared_ref="missing") is False
 
 
 def test_manifest_sandbox_prepared_runtime_metadata_round_trips() -> None:
@@ -62,6 +117,87 @@ def test_manifest_sandbox_prepared_runtime_metadata_round_trips() -> None:
     assert clear_manifest_sandbox_prepared_runtime_metadata(merged) == {
         "agent_host": {"managed_resources": {"system_prompt": "hi"}}
     }
+
+
+def test_manifest_sandbox_prepared_runtime_metadata_edge_cases() -> None:
+    merged = merge_manifest_sandbox_prepared_runtime_metadata(
+        None,
+        prepared_runtime=PreparedRuntimeBuildResult(
+            provider=ExecutionBackendProvider.E2B,
+            prepared_ref="ref",
+            metadata_json={"template_id": "tpl_123"},
+        ),
+    )
+    assert merged["agent_host"]["manifest_sandbox_prepared_runtime"] == {
+        "provider": "e2b",
+        "template_id": "tpl_123",
+    }
+    original = {"agent_host": "legacy"}
+    merged = merge_manifest_sandbox_prepared_runtime_metadata(
+        original,
+        prepared_runtime=PreparedRuntimeBuildResult(
+            provider=ExecutionBackendProvider.E2B,
+            prepared_ref="ref",
+            metadata_json={"template_id": "tpl_123"},
+        ),
+    )
+    assert original == {"agent_host": "legacy"}
+    assert isinstance(merged["agent_host"], dict)
+
+    with pytest.raises(RuntimeError, match="metadata.template_id"):
+        merge_manifest_sandbox_prepared_runtime_metadata(
+            {},
+            prepared_runtime=PreparedRuntimeBuildResult(
+                provider=ExecutionBackendProvider.E2B,
+                prepared_ref="ref",
+                metadata_json={},
+            ),
+        )
+
+    assert clear_manifest_sandbox_prepared_runtime_metadata(None) == {}
+    assert clear_manifest_sandbox_prepared_runtime_metadata({"agent_host": "bad"}) == {
+        "agent_host": "bad"
+    }
+    assert extract_manifest_sandbox_prepared_runtime_metadata(None) is None
+    assert extract_manifest_sandbox_prepared_runtime_metadata({"agent_host": "bad"}) is None
+    assert (
+        extract_manifest_sandbox_prepared_runtime_metadata({"agent_host": {}}) is None
+    )
+
+    invalid_values = [
+        {
+            "agent_host": {
+                "manifest_sandbox_prepared_runtime": "bad",
+            }
+        },
+        {
+            "agent_host": {
+                "manifest_sandbox_prepared_runtime": {
+                    "provider": "",
+                    "template_id": "tpl",
+                },
+            }
+        },
+        {
+            "agent_host": {
+                "manifest_sandbox_prepared_runtime": {
+                    "provider": "other",
+                    "template_id": "tpl",
+                },
+            }
+        },
+        {
+            "agent_host": {
+                "manifest_sandbox_prepared_runtime": {
+                    "provider": "e2b",
+                    "template_id": "",
+                },
+            }
+        },
+    ]
+    for value in invalid_values:
+        with pytest.raises(RuntimeError):
+            extract_manifest_sandbox_prepared_runtime_metadata(value)
 
 
 def _build_archive(files: dict[str, bytes]) -> bytes:
@@ -461,3 +597,426 @@ def test_archive_fixture_roundtrips(tmp_path: Path) -> None:
     with tarfile.open(destination) as archive:
         members = [member.name for member in archive.getmembers()]
     assert members == ["Dockerfile"]
+
+
+@pytest.mark.asyncio
+async def test_e2b_prepared_runtime_builder_rejects_unsupported_provider() -> None:
+    builder = E2BPreparedRuntimeBuilder()
+
+    with pytest.raises(PreparedRuntimeBuildFailure, match="not supported yet"):
+        await builder.build_prepared_runtime(
+            PreparedRuntimeBuildRequest(
+                version_id="ver_abc",
+                source_archive_bytes=b"",
+                dockerfile_path=None,
+                provider=ExecutionBackendProvider.MODAL,
+                provider_api_key="sk-test",
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_e2b_prepared_runtime_builder_requires_template_id() -> None:
+    async def build_template_from_archive(
+        api_key: str,
+        source_archive_bytes: bytes,
+        dockerfile_path: str | None,
+        prepared_ref: str,
+        cpu_count: int | None,
+        memory_mb: int | None,
+    ) -> SimpleNamespace:
+        del api_key, source_archive_bytes, dockerfile_path, prepared_ref
+        del cpu_count, memory_mb
+        return SimpleNamespace(template_id=" ")
+
+    builder = E2BPreparedRuntimeBuilder(
+        build_template_from_archive=build_template_from_archive,
+    )
+
+    with pytest.raises(PreparedRuntimeBuildPlatformError, match="template_id"):
+        await builder.build_prepared_runtime(
+            PreparedRuntimeBuildRequest(
+                version_id="ver_abc",
+                source_archive_bytes=_build_archive({"Dockerfile": b"FROM alpine\n"}),
+                dockerfile_path="Dockerfile",
+                provider=ExecutionBackendProvider.E2B,
+                provider_api_key="sk-test",
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_e2b_prepared_runtime_builder_managed_base_and_sdk_build_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    async def fake_build_with_resources(template, **kwargs):
+        calls.append({"template": template, **kwargs})
+        return SimpleNamespace(template_id="tpl_sdk")
+
+    monkeypatch.setattr(
+        prepared_runtime_module,
+        "_build_with_resources",
+        fake_build_with_resources,
+    )
+    builder = E2BPreparedRuntimeBuilder()
+
+    base_result = await builder.build_prepared_runtime(
+        PreparedRuntimeBuildRequest(
+            version_id="ver_abc",
+            source_archive_bytes=_build_archive({"setup.sh": b"#!/bin/sh\n"}),
+            dockerfile_path=None,
+            provider=ExecutionBackendProvider.E2B,
+            provider_api_key="sk-test",
+            sandbox_runtimes={"python": "3.13"},
+            apt_packages=("ripgrep",),
+            setup_script="setup.sh",
+            storage_fuse_provider=StorageBindingProvider.GCS,
+        )
+    )
+    plain_result = await builder.build_prepared_runtime(
+        PreparedRuntimeBuildRequest(
+            version_id="ver_def",
+            source_archive_bytes=_build_archive({"Dockerfile": b"FROM alpine\n"}),
+            dockerfile_path="Dockerfile",
+            provider=ExecutionBackendProvider.E2B,
+            provider_api_key="sk-test",
+        )
+    )
+
+    assert base_result.metadata_json == {"template_id": "tpl_sdk"}
+    assert plain_result.metadata_json == {"template_id": "tpl_sdk"}
+    assert calls[0]["cpu_count"] is None
+    assert calls[0]["memory_mb"] is None
+    assert calls[1]["alias"] == "dari-def-manifest-e2b"
+
+
+@pytest.mark.asyncio
+async def test_e2b_prepared_runtime_builder_copies_pi_runtime_for_managed_base(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    async def fake_build_with_resources(template, **kwargs):
+        del template, kwargs
+        return SimpleNamespace(template_id="tpl_pi")
+
+    monkeypatch.setattr(
+        prepared_runtime_module,
+        "_build_with_resources",
+        fake_build_with_resources,
+    )
+    monkeypatch.setattr(
+        prepared_runtime_module,
+        "_copy_pi_runtime_packages",
+        lambda bundle_root: calls.append(Path(bundle_root).name),
+    )
+
+    builder = E2BPreparedRuntimeBuilder()
+    result = await builder.build_prepared_runtime(
+        PreparedRuntimeBuildRequest(
+            version_id="ver_pi",
+            source_archive_bytes=_build_archive({"dari.yml": b"name: support-agent\n"}),
+            dockerfile_path=None,
+            provider=ExecutionBackendProvider.E2B,
+            provider_api_key="sk-test",
+            install_pi_runtime=True,
+        )
+    )
+
+    assert result.metadata_json == {"template_id": "tpl_pi"}
+    assert calls == ["bundle"]
+
+
+@pytest.mark.asyncio
+async def test_e2b_prepared_runtime_delete_noops_for_other_provider_and_missing_id() -> (
+    None
+):
+    lookup_calls: list[tuple[str, str]] = []
+    delete_calls: list[tuple[str, str]] = []
+
+    def lookup_template_id(api_key: str, prepared_ref: str) -> str | None:
+        lookup_calls.append((api_key, prepared_ref))
+        return None
+
+    def delete_template(api_key: str, template_id: str) -> None:
+        delete_calls.append((api_key, template_id))
+
+    builder = E2BPreparedRuntimeBuilder(
+        lookup_template_id=lookup_template_id,
+        delete_template=delete_template,
+    )
+
+    await builder.delete_prepared_runtime(
+        PreparedRuntimeCleanupRequest(
+            provider=ExecutionBackendProvider.MODAL,
+            prepared_ref="dari-abc-manifest-modal",
+            provider_api_key="sk-test",
+            metadata_json={"template_id": "tpl_modal"},
+        )
+    )
+    await builder.delete_prepared_runtime(
+        PreparedRuntimeCleanupRequest(
+            provider=ExecutionBackendProvider.E2B,
+            prepared_ref="dari-abc-manifest-e2b",
+            provider_api_key="sk-test",
+            metadata_json={},
+        )
+    )
+
+    assert lookup_calls == [("sk-test", "dari-abc-manifest-e2b")]
+    assert delete_calls == []
+
+
+def test_e2b_prepared_runtime_default_lookup_and_delete_api_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeAliasResponse:
+        def __init__(self, template_id: str) -> None:
+            self.template_id = template_id
+
+    class FakeApiClient:
+        def __init__(self, connection, *, require_api_key: bool) -> None:
+            self.connection = connection
+            self.require_api_key = require_api_key
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback) -> None:
+            return None
+
+    lookup_responses = [
+        SimpleNamespace(
+            status_code=prepared_runtime_module.HTTPStatus.NOT_FOUND,
+            parsed=None,
+        ),
+        SimpleNamespace(
+            status_code=prepared_runtime_module.HTTPStatus.OK,
+            parsed=FakeAliasResponse("tpl_123"),
+        ),
+        SimpleNamespace(
+            status_code=prepared_runtime_module.HTTPStatus.INTERNAL_SERVER_ERROR,
+            parsed=None,
+        ),
+    ]
+    delete_responses = [
+        SimpleNamespace(status_code=prepared_runtime_module.HTTPStatus.NO_CONTENT),
+        SimpleNamespace(status_code=prepared_runtime_module.HTTPStatus.NOT_FOUND),
+        SimpleNamespace(
+            status_code=prepared_runtime_module.HTTPStatus.INTERNAL_SERVER_ERROR
+        ),
+    ]
+
+    def fake_lookup(alias: str, *, client: FakeApiClient):
+        assert alias == "runtime-ref"
+        assert client.require_api_key is True
+        return lookup_responses.pop(0)
+
+    def fake_delete(template_id: str, *, client: FakeApiClient):
+        assert template_id == "tpl_123"
+        assert client.require_api_key is True
+        return delete_responses.pop(0)
+
+    monkeypatch.setattr(
+        prepared_runtime_module,
+        "TemplateAliasResponse",
+        FakeAliasResponse,
+    )
+    monkeypatch.setattr(prepared_runtime_module, "ApiClient", FakeApiClient)
+    monkeypatch.setattr(
+        prepared_runtime_module.get_templates_aliases_alias,
+        "sync_detailed",
+        fake_lookup,
+    )
+    monkeypatch.setattr(
+        prepared_runtime_module.delete_templates_template_id,
+        "sync_detailed",
+        fake_delete,
+    )
+    builder = E2BPreparedRuntimeBuilder()
+
+    assert builder._lookup_template_id("sk-test", "runtime-ref") is None
+    assert builder._lookup_template_id("sk-test", "runtime-ref") == "tpl_123"
+    with pytest.raises(PreparedRuntimeBuildPlatformError, match="alias lookup"):
+        builder._lookup_template_id("sk-test", "runtime-ref")
+
+    builder._delete_template("sk-test", "tpl_123")
+    builder._delete_template("sk-test", "tpl_123")
+    with pytest.raises(PreparedRuntimeBuildPlatformError, match="cleanup"):
+        builder._delete_template("sk-test", "tpl_123")
+
+
+def test_e2b_prepared_runtime_normalizes_build_exceptions() -> None:
+    builder = E2BPreparedRuntimeBuilder()
+
+    normalized = builder._normalize_build_exception(
+        RuntimeError("DARI_MANAGED_PI_RUNTIME_ERROR: failed to install vendored Pi packages.\nmore")
+    )
+    assert isinstance(normalized, PreparedRuntimeBuildFailure)
+    assert str(normalized) == (
+        "DARI_MANAGED_PI_RUNTIME_ERROR: failed to install vendored Pi packages."
+    )
+
+    platform = PreparedRuntimeBuildPlatformError("platform")
+    assert builder._normalize_build_exception(platform) is platform
+    failure = PreparedRuntimeBuildFailure("failure")
+    assert builder._normalize_build_exception(failure) is failure
+    generic = builder._normalize_build_exception(RuntimeError(""))
+    assert isinstance(generic, PreparedRuntimeBuildPlatformError)
+    assert str(generic) == "Prepared runtime build failed."
+
+
+def test_e2b_prepared_runtime_helper_commands_and_metadata(tmp_path: Path) -> None:
+    assert _node_image_variant(None) == "20-bookworm"
+    assert _node_image_variant("22") == "22-bookworm"
+    assert _node_image_variant("20-alpine") == "20-alpine"
+    assert _setup_script_command("scripts/setup.sh") == (
+        "set -eu; chmod +x /workspace/scripts/setup.sh; /workspace/scripts/setup.sh"
+    )
+    assert "Pi harness" in _managed_pi_install_shell("/tmp/packages")
+    assert "dari-pi-runtime-packages" in _build_managed_pi_runtime_block()
+    assert _extract_managed_runtime_error("no managed prefix") is None
+    assert _extract_template_id(None) is None
+    assert _extract_template_id({"template_id": " "}) is None
+    assert _extract_template_id({"template_id": "tpl_123"}) == "tpl_123"
+    assert "gcsfuse" in _install_storage_fuse_command(StorageBindingProvider.GCS)
+
+    with pytest.raises(PreparedRuntimeBuildFailure, match="not supported"):
+        _install_storage_fuse_command(SimpleNamespace(value="s3"))  # type: ignore[arg-type]
+
+    dockerfile = _write_managed_base_dockerfile(
+        bundle_root=tmp_path,
+        managed_tool_runtimes=("typescript",),
+        install_pi_runtime=True,
+        sandbox_runtimes={"python": "3.13"},
+        apt_packages=("ripgrep",),
+        setup_script="scripts/setup.sh",
+        storage_fuse_provider=StorageBindingProvider.GCS,
+    )
+    contents = dockerfile.read_text(encoding="utf-8")
+    assert "ripgrep" in contents
+    assert "uv python install 3.13" in contents
+    assert "gcsfuse" in contents
+    assert "npm install --ignore-scripts" in contents
+
+
+def test_e2b_augmented_dockerfile_adds_pi_and_fuse_blocks(tmp_path: Path) -> None:
+    (tmp_path / "Dockerfile").write_text("FROM node:20-bookworm", encoding="utf-8")
+
+    augmented = _write_augmented_dockerfile(
+        bundle_root=tmp_path,
+        dockerfile_path="Dockerfile",
+        managed_tool_runtimes=(),
+        install_pi_runtime=True,
+        storage_fuse_provider=StorageBindingProvider.GCS,
+    )
+
+    contents = (tmp_path / augmented).read_text(encoding="utf-8")
+    assert contents.startswith("FROM node:20-bookworm\n")
+    assert "COPY .dari/pi-runtime-packages" in contents
+    assert "gcsfuse" in contents
+
+
+def test_e2b_copy_pi_runtime_packages(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    package_source = tmp_path / "packages"
+    package_source.mkdir()
+    (package_source / "pi-agent-core.tgz").write_bytes(b"core")
+    monkeypatch.setattr(
+        prepared_runtime_module,
+        "_PI_RUNTIME_PACKAGES_SOURCE_DIR",
+        package_source,
+    )
+    bundle_root = tmp_path / "bundle"
+    bundle_root.mkdir()
+
+    _copy_pi_runtime_packages(bundle_root)
+
+    copied = bundle_root / ".dari" / "pi-runtime-packages" / "pi-agent-core.tgz"
+    assert copied.read_bytes() == b"core"
+
+    empty_source = tmp_path / "empty"
+    empty_source.mkdir()
+    monkeypatch.setattr(
+        prepared_runtime_module,
+        "_PI_RUNTIME_PACKAGES_SOURCE_DIR",
+        empty_source,
+    )
+    with pytest.raises(PreparedRuntimeBuildPlatformError, match="tarballs are missing"):
+        _copy_pi_runtime_packages(bundle_root)
+
+
+@pytest.mark.asyncio
+async def test_e2b_build_with_resources_forwards_only_set_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    async def build(template, **kwargs):
+        calls.append({"template": template, **kwargs})
+        return SimpleNamespace(template_id="tpl")
+
+    monkeypatch.setattr(prepared_runtime_module.AsyncTemplate, "build", build)
+    template = object()
+
+    await _build_with_resources(
+        template,
+        alias="alias-both",
+        api_key="sk",
+        cpu_count=2,
+        memory_mb=4096,
+    )
+    await _build_with_resources(
+        template,
+        alias="alias-cpu",
+        api_key="sk",
+        cpu_count=2,
+        memory_mb=None,
+    )
+    await _build_with_resources(
+        template,
+        alias="alias-memory",
+        api_key="sk",
+        cpu_count=None,
+        memory_mb=4096,
+    )
+    await _build_with_resources(
+        template,
+        alias="alias-none",
+        api_key="sk",
+        cpu_count=None,
+        memory_mb=None,
+    )
+
+    assert calls == [
+        {
+            "template": template,
+            "alias": "alias-both",
+            "api_key": "sk",
+            "cpu_count": 2,
+            "memory_mb": 4096,
+        },
+        {
+            "template": template,
+            "alias": "alias-cpu",
+            "api_key": "sk",
+            "cpu_count": 2,
+        },
+        {
+            "template": template,
+            "alias": "alias-memory",
+            "api_key": "sk",
+            "memory_mb": 4096,
+        },
+        {"template": template, "alias": "alias-none", "api_key": "sk"},
+    ]
+
+
+def test_resolved_e2b_runtime_config_requires_api_key() -> None:
+    assert ResolvedE2BExecutionBackendConfig(api_key="sk-test").api_key == "sk-test"
+    with pytest.raises(ValueError, match="api_key"):
+        ResolvedE2BExecutionBackendConfig(api_key="")

@@ -13,6 +13,7 @@ from agent_host.application.errors import (
 )
 from app.observability.temporal_interceptors import (
     SentryActivityInterceptor,
+    SentryWorkerInterceptor,
     UserErrorTranslationInterceptor,
     _should_report,
 )
@@ -114,3 +115,53 @@ async def test_sentry_does_not_capture_non_retryable_application_error() -> None
             await interceptor.execute_activity(input=cast(Any, object()))
 
     capture_exception.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_sentry_captures_reportable_activity_errors() -> None:
+    parent = _RaisingInterceptor(TypeError("programmer error"))
+    interceptor = SentryActivityInterceptor(parent)
+    activity_info = MagicMock()
+    activity_info.activity_type = "prepare_session_execution"
+    activity_info.workflow_id = "wf_1"
+    activity_info.activity_id = "act_1"
+    activity_info.attempt = 3
+
+    with (
+        patch(
+            "app.observability.temporal_interceptors.activity.info",
+            return_value=activity_info,
+        ),
+        patch(
+            "app.observability.temporal_interceptors.sentry_sdk.start_transaction"
+        ) as start_transaction,
+        patch(
+            "app.observability.temporal_interceptors.sentry_sdk.new_scope"
+        ) as new_scope,
+        patch(
+            "app.observability.temporal_interceptors.sentry_sdk.capture_exception"
+        ) as capture_exception,
+    ):
+        transaction = MagicMock()
+        scope = MagicMock()
+        start_transaction.return_value.__enter__.return_value = transaction
+        start_transaction.return_value.__exit__ = MagicMock(return_value=False)
+        new_scope.return_value.__enter__.return_value = scope
+        new_scope.return_value.__exit__ = MagicMock(return_value=False)
+
+        with pytest.raises(TypeError, match="programmer error"):
+            await interceptor.execute_activity(input=cast(Any, object()))
+
+    capture_exception.assert_called_once()
+    scope.set_tag.assert_any_call("temporal.activity_type", "prepare_session_execution")
+    scope.set_tag.assert_any_call("temporal.workflow_id", "wf_1")
+    scope.set_tag.assert_any_call("temporal.attempt", 3)
+
+
+def test_worker_interceptor_chains_translation_inside_sentry() -> None:
+    parent = _RaisingInterceptor(RuntimeError("unused"))
+    intercepted = SentryWorkerInterceptor().intercept_activity(parent)
+
+    assert isinstance(intercepted, SentryActivityInterceptor)
+    assert isinstance(intercepted.next, UserErrorTranslationInterceptor)
+    assert intercepted.next.next is parent
