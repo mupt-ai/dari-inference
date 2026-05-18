@@ -160,12 +160,20 @@ def test_agent_webhook_config_create_rotate_and_clear() -> None:
             headers={"Authorization": "Bearer test-api-key"},
         )
         assert missing.status_code == 200
-        assert missing.json() == {
-            "webhook_url": None,
-            "signing_enabled": False,
-            "event_types": [],
-            "signing_secret": None,
-        }
+        missing_body = missing.json()
+        assert missing_body["webhook_url"] is None
+        assert missing_body["signing_enabled"] is False
+        assert missing_body["event_types"] == []
+        assert missing_body["default_event_types"] == ["tool.call_requested"]
+        assert [option["value"] for option in missing_body["event_type_options"]] == [
+            "tool.call_requested",
+            "session.completed",
+            "session.failed",
+            "batch.completed",
+            "batch.failed",
+            "batch.partial_failed",
+        ]
+        assert missing_body["signing_secret"] is None
 
         configured = client.put(
             f"/v1/agents/{agent_id}/webhook",
@@ -177,6 +185,7 @@ def test_agent_webhook_config_create_rotate_and_clear() -> None:
         assert configured_body["webhook_url"] == "https://example.com/dari/webhook"
         assert configured_body["signing_enabled"] is True
         assert configured_body["event_types"] == ["tool.call_requested"]
+        assert configured_body["default_event_types"] == ["tool.call_requested"]
         assert configured_body["signing_secret"].startswith("whsec_")
 
         fetched = client.get(
@@ -220,12 +229,12 @@ def test_agent_webhook_config_create_rotate_and_clear() -> None:
             headers={"Authorization": "Bearer test-api-key"},
         )
         assert cleared.status_code == 200
-        assert cleared.json() == {
-            "webhook_url": None,
-            "signing_enabled": False,
-            "event_types": [],
-            "signing_secret": None,
-        }
+        cleared_body = cleared.json()
+        assert cleared_body["webhook_url"] is None
+        assert cleared_body["signing_enabled"] is False
+        assert cleared_body["event_types"] == []
+        assert cleared_body["default_event_types"] == ["tool.call_requested"]
+        assert cleared_body["signing_secret"] is None
 
         assert asyncio.run(_load_agent_webhook(app, agent_id)) is None
 

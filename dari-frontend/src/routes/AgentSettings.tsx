@@ -14,59 +14,22 @@ import { cn } from "@/lib/utils";
 import { AgentLayout } from "@/routes/AgentLayout";
 import type { AppContext } from "@/routes/AppLayout";
 
-type WebhookEventType =
-  | "tool.call_requested"
-  | "session.completed"
-  | "session.failed"
-  | "batch.completed"
-  | "batch.failed"
-  | "batch.partial_failed";
+type WebhookEventType = string;
+
+type WebhookEventOption = {
+  value: WebhookEventType;
+  label: string;
+  description: string;
+};
 
 type WebhookConfig = {
   webhook_url: string | null;
   signing_enabled: boolean;
   event_types: WebhookEventType[];
+  event_type_options: WebhookEventOption[];
+  default_event_types: WebhookEventType[];
   signing_secret: string | null;
 };
-
-const DEFAULT_WEBHOOK_EVENT_TYPES: WebhookEventType[] = ["tool.call_requested"];
-
-const WEBHOOK_EVENT_OPTIONS: Array<{
-  value: WebhookEventType;
-  label: string;
-  description: string;
-}> = [
-  {
-    value: "tool.call_requested",
-    label: "External tool requests",
-    description: "Receive tool calls that your server must answer.",
-  },
-  {
-    value: "session.completed",
-    label: "Session completed",
-    description: "Receive a notification when a session completes.",
-  },
-  {
-    value: "session.failed",
-    label: "Session failed",
-    description: "Receive a notification when a session fails.",
-  },
-  {
-    value: "batch.completed",
-    label: "Batch completed",
-    description: "Receive a notification when every session in a batch completes.",
-  },
-  {
-    value: "batch.failed",
-    label: "Batch failed",
-    description: "Receive a notification when every session in a batch fails.",
-  },
-  {
-    value: "batch.partial_failed",
-    label: "Batch partially failed",
-    description: "Receive a notification when a batch has mixed outcomes.",
-  },
-];
 
 export default function AgentSettings() {
   const ctx = useOutletContext<AppContext>();
@@ -79,9 +42,7 @@ export default function AgentSettings() {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draftUrl, setDraftUrl] = useState("");
-  const [draftEventTypes, setDraftEventTypes] = useState<WebhookEventType[]>(
-    DEFAULT_WEBHOOK_EVENT_TYPES
-  );
+  const [draftEventTypes, setDraftEventTypes] = useState<WebhookEventType[]>([]);
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const [confirmRotateOpen, setConfirmRotateOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -112,7 +73,7 @@ export default function AgentSettings() {
     setDraftEventTypes(
       config?.event_types.length
         ? config.event_types
-        : DEFAULT_WEBHOOK_EVENT_TYPES
+        : config?.default_event_types ?? []
     );
     setError(null);
     setInfo(null);
@@ -123,7 +84,7 @@ export default function AgentSettings() {
   function cancelEditing() {
     setEditing(false);
     setDraftUrl("");
-    setDraftEventTypes(DEFAULT_WEBHOOK_EVENT_TYPES);
+    setDraftEventTypes([]);
   }
 
   function toggleDraftEventType(eventType: WebhookEventType) {
@@ -155,7 +116,7 @@ export default function AgentSettings() {
       setSecret(resp.signing_secret);
       setEditing(false);
       setDraftUrl("");
-      setDraftEventTypes(DEFAULT_WEBHOOK_EVENT_TYPES);
+      setDraftEventTypes(resp.default_event_types);
       if (!resp.signing_secret) {
         setInfo("Webhook updated.");
       }
@@ -222,6 +183,7 @@ export default function AgentSettings() {
   }
 
   const isOn = Boolean(config?.webhook_url);
+  const webhookEventOptions = config?.event_type_options ?? [];
 
   return (
     <AgentLayout activeTab="settings">
@@ -341,7 +303,7 @@ export default function AgentSettings() {
                 Events
               </div>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                {WEBHOOK_EVENT_OPTIONS.map((option) => {
+                {webhookEventOptions.map((option) => {
                   const selected = draftEventTypes.includes(option.value);
                   return (
                     <label
@@ -397,16 +359,16 @@ export default function AgentSettings() {
                 Events
               </div>
               <div className="mt-1 flex flex-wrap gap-2">
-                {WEBHOOK_EVENT_OPTIONS.filter((option) =>
-                  config.event_types.includes(option.value)
-                ).map((option) => (
-                  <span
-                    key={option.value}
-                    className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground"
-                  >
-                    {option.label}
-                  </span>
-                ))}
+                {webhookEventOptions
+                  .filter((option) => config.event_types.includes(option.value))
+                  .map((option) => (
+                    <span
+                      key={option.value}
+                      className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground"
+                    >
+                      {option.label}
+                    </span>
+                  ))}
               </div>
             </div>
           </div>

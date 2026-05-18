@@ -21,7 +21,11 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from agent_host.contracts import AgentWebhookEventType, SessionEventRecord
+from agent_host.contracts import (
+    AGENT_WEBHOOK_DEFAULT_EVENT_TYPES,
+    AgentWebhookEventType,
+    SessionEventRecord,
+)
 from agent_host.domain import MessageStatus, SessionBatchStatus
 from agent_host.db import (
     Agent,
@@ -43,9 +47,7 @@ from .errors import AgentAccessError, AgentNotFoundError, SessionNotFoundError
 
 logger = logging.getLogger("dari.application.webhooks")
 
-DEFAULT_WEBHOOK_EVENT_TYPES: tuple[AgentWebhookEventType, ...] = (
-    "tool.call_requested",
-)
+DEFAULT_WEBHOOK_EVENT_TYPES = AGENT_WEBHOOK_DEFAULT_EVENT_TYPES
 SUPPORTED_WEBHOOK_EVENT_TYPES: frozenset[str] = frozenset(
     get_args(AgentWebhookEventType)
 )

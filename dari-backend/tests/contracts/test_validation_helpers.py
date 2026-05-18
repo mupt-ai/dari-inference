@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 import math
+from typing import get_args
 
 from pydantic import ValidationError
 import pytest
 
-from agent_host.contracts.agents_api import AgentWebhookConfigPayload
+from agent_host.contracts.agents_api import (
+    AGENT_WEBHOOK_DEFAULT_EVENT_TYPES,
+    AGENT_WEBHOOK_EVENT_TYPE_OPTIONS,
+    AgentWebhookConfigPayload,
+    AgentWebhookEventType,
+)
 from agent_host.contracts.environment_variables import (
     normalize_environment_variable_name,
 )
@@ -181,6 +187,15 @@ def test_create_session_payload_validators_normalize_and_reject_values() -> None
     for invalid in invalid_payloads:
         with pytest.raises(ValidationError):
             CreateSessionPayload(**invalid)
+
+
+def test_webhook_event_type_options_cover_supported_event_types() -> None:
+    supported_event_types = set(get_args(AgentWebhookEventType))
+
+    assert {option.value for option in AGENT_WEBHOOK_EVENT_TYPE_OPTIONS} == (
+        supported_event_types
+    )
+    assert set(AGENT_WEBHOOK_DEFAULT_EVENT_TYPES) <= supported_event_types
 
 
 def test_boundary_contract_validators_cover_edge_branches() -> None:

@@ -71,6 +71,51 @@ AgentWebhookEventType = Literal[
 ]
 
 
+class AgentWebhookEventTypeOption(BaseModel):
+    """Human-readable metadata for one supported webhook event type."""
+
+    value: AgentWebhookEventType
+    label: str
+    description: str
+
+
+AGENT_WEBHOOK_DEFAULT_EVENT_TYPES: tuple[AgentWebhookEventType, ...] = (
+    "tool.call_requested",
+)
+AGENT_WEBHOOK_EVENT_TYPE_OPTIONS: tuple[AgentWebhookEventTypeOption, ...] = (
+    AgentWebhookEventTypeOption(
+        value="tool.call_requested",
+        label="External tool requests",
+        description="Receive tool calls that your server must answer.",
+    ),
+    AgentWebhookEventTypeOption(
+        value="session.completed",
+        label="Session completed",
+        description="Receive a notification when a session completes.",
+    ),
+    AgentWebhookEventTypeOption(
+        value="session.failed",
+        label="Session failed",
+        description="Receive a notification when a session fails.",
+    ),
+    AgentWebhookEventTypeOption(
+        value="batch.completed",
+        label="Batch completed",
+        description="Receive a notification when every session in a batch completes.",
+    ),
+    AgentWebhookEventTypeOption(
+        value="batch.failed",
+        label="Batch failed",
+        description="Receive a notification when every session in a batch fails.",
+    ),
+    AgentWebhookEventTypeOption(
+        value="batch.partial_failed",
+        label="Batch partially failed",
+        description="Receive a notification when a batch has mixed outcomes.",
+    ),
+)
+
+
 class AgentWebhookConfigPayload(BaseModel):
     """Configure the agent webhook endpoint and subscribed event types."""
 
@@ -116,6 +161,14 @@ class AgentWebhookConfigResponseBody(BaseModel):
     webhook_url: str | None
     signing_enabled: bool
     event_types: list[AgentWebhookEventType]
+    event_type_options: list[AgentWebhookEventTypeOption] = Field(
+        default_factory=lambda: [
+            option.model_copy() for option in AGENT_WEBHOOK_EVENT_TYPE_OPTIONS
+        ]
+    )
+    default_event_types: list[AgentWebhookEventType] = Field(
+        default_factory=lambda: list(AGENT_WEBHOOK_DEFAULT_EVENT_TYPES)
+    )
     signing_secret: str | None = None
 
 
