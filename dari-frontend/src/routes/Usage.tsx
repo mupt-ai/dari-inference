@@ -177,7 +177,7 @@ export default function Usage() {
         <div className="flex flex-col gap-6">
           <Card className={exhausted ? "border-destructive/50" : ""}>
             <CardHeader>
-              <CardTitle>Credit balance</CardTitle>
+              <CardTitle>Credit Balance</CardTitle>
               <CardDescription>
                 {ctx.currentOrg.is_personal
                   ? `Personal organizations start with ${formatUsd(granted)} in trial credits.`
@@ -255,7 +255,7 @@ export default function Usage() {
                     <li>• Usage metering</li>
                   </ul>
                   <Button type="button" variant="outline" disabled={isPro}>
-                    {isPro ? "Available" : "Current plan"}
+                    {isPro ? "Available" : "Current Plan"}
                   </Button>
                 </div>
 
@@ -322,7 +322,7 @@ export default function Usage() {
                     <li>• Procurement</li>
                   </ul>
                   <Button type="button" variant="outline" asChild>
-                    <a href={ENTERPRISE_BOOK_CALL_URL}>Book A Call</a>
+                    <a href={ENTERPRISE_BOOK_CALL_URL}>Book a Call</a>
                   </Button>
                 </div>
               </div>
@@ -332,7 +332,7 @@ export default function Usage() {
           <ConfirmDialog
             open={buyOpen}
             onOpenChange={setBuyOpen}
-            title="Buy Dari credits"
+            title="Buy Dari Credits"
             confirmLabel="Checkout"
             confirming={checkingOut}
             onConfirm={startCheckout}

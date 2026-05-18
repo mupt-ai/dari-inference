@@ -137,7 +137,7 @@ export default function ApiKeys() {
 
       <Card className="mb-6">
         <CardHeader>
-          <CardTitle>Create API key</CardTitle>
+          <CardTitle>Create API Key</CardTitle>
           <CardDescription>
             Issue a new key for scripts, CI, or other programmatic clients.
           </CardDescription>
@@ -153,7 +153,7 @@ export default function ApiKeys() {
               className="max-w-sm"
             />
             <Button type="submit" disabled={creating || !label.trim()}>
-              {creating ? "Creating…" : "Create key"}
+              {creating ? "Creating…" : "Create Key"}
             </Button>
           </form>
           {createError && (
@@ -168,7 +168,7 @@ export default function ApiKeys() {
         <Card className="mb-6 border-brand/60">
           <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
             <div className="flex flex-col gap-1.5">
-              <CardTitle>Copy your key now</CardTitle>
+              <CardTitle>Copy Your Key Now</CardTitle>
               <CardDescription>
                 This is the only time the full key will be shown. Store it
                 somewhere safe — you won't be able to retrieve it again.
@@ -231,8 +231,8 @@ export default function ApiKeys() {
         onOpenChange={handleRevokeDialogOpenChange}
         title={
           pendingRevoke
-            ? `Revoke API key "${pendingRevoke.label}"?`
-            : "Revoke API key?"
+            ? `Revoke API Key "${pendingRevoke.label}"?`
+            : "Revoke API Key?"
         }
         description="Any client using this key will immediately fail to authenticate. This cannot be undone."
         confirmLabel="Revoke"

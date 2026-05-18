@@ -31,8 +31,8 @@ const SORT_OPTIONS = ["newest", "oldest", "name-asc", "name-desc"] as const;
 type SortOption = (typeof SORT_OPTIONS)[number];
 
 const SORT_LABELS: Record<SortOption, string> = {
-  newest: "Newest first",
-  oldest: "Oldest first",
+  newest: "Newest First",
+  oldest: "Oldest First",
   "name-asc": "Name A–Z",
   "name-desc": "Name Z–A",
 };
@@ -249,14 +249,14 @@ function NoSearchResults({ onClear }: { onClear: () => void }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>No agents found</CardTitle>
+        <CardTitle>No Agents Found</CardTitle>
         <CardDescription>
           Try another search term or clear the search to see all agents.
         </CardDescription>
       </CardHeader>
       <CardContent>
         <Button type="button" variant="outline" onClick={onClear}>
-          Clear search
+          Clear Search
         </Button>
       </CardContent>
     </Card>
@@ -341,7 +341,7 @@ function BuildYourOwnDialog({
           )}
         >
           <DialogPrimitive.Title className="text-base font-medium text-foreground">
-            Build with a coding agent
+            Build with a Coding Agent
           </DialogPrimitive.Title>
           <DialogPrimitive.Description className="mt-2 text-sm text-muted-foreground">
             Paste this into Claude Code, Codex, Pi, OpenCode, or any coding

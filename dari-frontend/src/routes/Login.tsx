@@ -96,7 +96,7 @@ export default function Login() {
 
         <div className="border border-border bg-card p-8">
           <div className="mb-6 space-y-1.5">
-            <h1 className="text-lg font-medium tracking-tight">Sign in</h1>
+            <h1 className="text-lg font-medium tracking-tight">Sign In</h1>
             <p className="text-sm text-muted-foreground">
               {cliLogin
                 ? "Complete your Dari CLI login."
@@ -142,7 +142,7 @@ export default function Login() {
               variant="outline"
               disabled={busy !== null}
             >
-              {busy === "email" ? "Sending…" : "Email me a magic link"}
+              {busy === "email" ? "Sending…" : "Email Me a Magic Link"}
             </Button>
           </form>
 

@@ -124,7 +124,7 @@ function TabbedSnippet({ snippets }: { snippets: Snippet[] }) {
           {copyState === "copied"
             ? "Copied"
             : copyState === "failed"
-              ? "Select text"
+              ? "Select Text"
               : "Copy"}
         </Button>
       </div>

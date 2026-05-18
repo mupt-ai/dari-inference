@@ -412,7 +412,7 @@ function OrganizationDetail({
                 ? "Current"
                 : isSwitching
                   ? "Switching…"
-                  : "Switch to org"}
+                  : "Switch to Org"}
             </Button>
             <Button
               type="button"
@@ -421,11 +421,11 @@ function OrganizationDetail({
               className="gap-2"
             >
               <Sliders className="h-4 w-4" />
-              Update limit
+              Update Limit
             </Button>
             <Button type="button" onClick={onGrant} className="gap-2">
               <Plus className="h-4 w-4" />
-              Grant credits
+              Grant Credits
             </Button>
           </div>
         </CardHeader>
@@ -779,7 +779,7 @@ function LimitSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="flex flex-col gap-6">
         <SheetHeader>
-          <SheetTitle>Update concurrency limit</SheetTitle>
+          <SheetTitle>Update Concurrency Limit</SheetTitle>
           <SheetDescription>
             Set how many queued or running messages {target.name} can have at once.
           </SheetDescription>
@@ -827,7 +827,7 @@ function LimitSheet({
               Cancel
             </Button>
             <Button type="submit" disabled={busy || !limit.trim()}>
-              {busy ? "Saving…" : "Save limit"}
+              {busy ? "Saving…" : "Save Limit"}
             </Button>
           </SheetFooter>
         </form>
@@ -882,7 +882,7 @@ function GrantSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="flex flex-col gap-6">
         <SheetHeader>
-          <SheetTitle>Grant credits</SheetTitle>
+          <SheetTitle>Grant Credits</SheetTitle>
           <SheetDescription>
             Add managed-runtime credits to {target.name}.
           </SheetDescription>
@@ -938,7 +938,7 @@ function GrantSheet({
               Cancel
             </Button>
             <Button type="submit" disabled={busy || !amountUsd.trim()}>
-              {busy ? "Granting…" : "Grant credits"}
+              {busy ? "Granting…" : "Grant Credits"}
             </Button>
           </SheetFooter>
         </form>

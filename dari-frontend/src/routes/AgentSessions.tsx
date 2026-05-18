@@ -122,7 +122,7 @@ export default function AgentSessions() {
             onClick={handleRetryDeploy}
             disabled={retryingDeploy}
           >
-            {retryingDeploy ? "Retrying…" : "Retry deploy"}
+            {retryingDeploy ? "Retrying…" : "Retry Deploy"}
           </Button>
         </div>
       ) : data && data.agent.active_version_id === null ? (

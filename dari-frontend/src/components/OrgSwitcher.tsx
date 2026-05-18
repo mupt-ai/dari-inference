@@ -172,7 +172,7 @@ export default function OrgSwitcher({
                 className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <span className="text-base leading-none">+</span>
-                New organization
+                New Organization
               </button>
             )}
           </div>

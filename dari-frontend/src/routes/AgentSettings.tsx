@@ -428,7 +428,7 @@ export default function AgentSettings() {
           onClick={() => setConfirmDeleteOpen(true)}
         >
           <Trash2 className="mr-2 h-3.5 w-3.5" />
-          Delete agent
+          Delete Agent
         </Button>
       </section>
 
@@ -437,7 +437,7 @@ export default function AgentSettings() {
         onOpenChange={(open) => {
           if (!busy) setConfirmRemoveOpen(open);
         }}
-        title="Remove webhook?"
+        title="Remove Webhook?"
         description="Dari will stop sending tool-call events to this URL. The signing secret will be cleared."
         confirmLabel="Remove"
         cancelLabel="Cancel"
@@ -451,7 +451,7 @@ export default function AgentSettings() {
         onOpenChange={(open) => {
           if (!busy) setConfirmRotateOpen(open);
         }}
-        title="Refresh signing secret?"
+        title="Refresh Signing Secret?"
         description="The current signing secret will stop working immediately. Your server must be updated with the new secret before it can verify incoming webhooks again."
         confirmLabel="Refresh"
         cancelLabel="Cancel"
@@ -472,7 +472,7 @@ export default function AgentSettings() {
             if (!open) setDeleteError(null);
           }
         }}
-        title="Delete this agent?"
+        title="Delete This Agent?"
         description="This hides the agent from your dashboard and stops its existing sessions from accepting new messages. Published versions are preserved, but no new sessions can be created."
         confirmLabel="Delete"
         cancelLabel="Cancel"
@@ -535,7 +535,7 @@ function SigningSecretDialog({
           )}
         >
           <DialogPrimitive.Title className="text-base font-medium text-foreground">
-            New signing secret
+            New Signing Secret
           </DialogPrimitive.Title>
           <DialogPrimitive.Description className="mt-2 text-sm text-muted-foreground">
             Copy this now. It will not be shown again.

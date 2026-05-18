@@ -179,7 +179,7 @@ export default function Settings() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Invite member</CardTitle>
+            <CardTitle>Invite Member</CardTitle>
             <CardDescription>
               Add a teammate to {ctx.currentOrg.name}. We’ll email them an
               invitation link; they’ll join after signing in with that address.
@@ -315,7 +315,7 @@ export default function Settings() {
         <Card className="border-destructive/40">
           <CardHeader>
             <CardTitle className="text-destructive-foreground">
-              Danger zone
+              Danger Zone
             </CardTitle>
             <CardDescription>
               Deleting the organization hides it from the dashboard and stops
@@ -344,7 +344,7 @@ export default function Settings() {
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={handleDialogOpenChange}
-        title={`Delete organization "${ctx.currentOrg.name}"?`}
+        title={`Delete Organization "${ctx.currentOrg.name}"?`}
         description="This soft-deletes the organization and all of its agents. Sessions on those agents will stop accepting new messages. This cannot be undone from the dashboard."
         confirmLabel="Delete"
         cancelLabel="Cancel"

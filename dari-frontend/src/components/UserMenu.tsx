@@ -83,7 +83,7 @@ export default function UserMenu({ email, displayName, onSignOut }: Props) {
                 strokeLinecap="square"
               />
             </svg>
-            Sign out
+            Sign Out
           </button>
         </div>
       )}

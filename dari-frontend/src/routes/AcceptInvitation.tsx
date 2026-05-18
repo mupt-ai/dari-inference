@@ -52,7 +52,7 @@ export default function AcceptInvitation() {
         ) : null}
         {status === "error" ? (
           <Button asChild variant="outline" className="mt-6">
-            <Link to="/settings">Back to settings</Link>
+            <Link to="/settings">Back to Settings</Link>
           </Button>
         ) : null}
       </div>
