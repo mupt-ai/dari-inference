@@ -14,7 +14,7 @@ This e2e suite runs deterministic public workflows through the real Dari CLI, AP
 - Workspace archive download and path boundary validation.
 - Built-in tools, Dari-executed custom tools, skills, extensions, and external tools.
 - Bundle validation failures for invalid manifests, built-ins, extensions, and external-tool schemas.
-- Webhook CRUD and signed webhook delivery, including payload shape, headers, HMAC verification, `submit_url`, result submission, retry idempotency, and session resume.
+- Webhook CRUD and signed webhook delivery, including event subscriptions, payload shape, headers, HMAC verification, `submit_url`, result submission, retry idempotency, session resume, and session/batch lifecycle events.
 - External tool flow without a webhook, including success and `is_error: true` result submission.
 
 The suite uses `ALLOW_TEST_API_KEYS=true`, an isolated CLI config directory, a unique Compose project name, and test-only fake provider fixtures mounted by `e2e/compose.e2e.yml`. Production/runtime code does not use the fake provider unless the e2e Compose override explicitly supplies it.

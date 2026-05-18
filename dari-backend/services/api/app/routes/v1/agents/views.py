@@ -326,7 +326,7 @@ async def get_agent_webhook(
     principal_id: str = Depends(get_principal_id),
     webhook_service: AgentWebhookService = Depends(get_agent_webhook_service),
 ) -> AgentWebhookConfigResponseBody:
-    """Return the function-call webhook config for one agent."""
+    """Return the webhook config for one agent."""
     try:
         config = await webhook_service.get_config(
             session,
@@ -348,13 +348,14 @@ async def put_agent_webhook(
     principal_id: str = Depends(get_principal_id),
     webhook_service: AgentWebhookService = Depends(get_agent_webhook_service),
 ) -> AgentWebhookConfigResponseBody:
-    """Create or update the function-call webhook config for one agent."""
+    """Create or update the webhook config for one agent."""
     try:
         config = await webhook_service.upsert_config(
             session,
             agent_id=agent_id,
             principal_id=principal_id,
             webhook_url=payload.webhook_url,
+            event_types=payload.event_types,
         )
     except AgentNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -372,7 +373,7 @@ async def delete_agent_webhook(
     principal_id: str = Depends(get_principal_id),
     webhook_service: AgentWebhookService = Depends(get_agent_webhook_service),
 ) -> AgentWebhookConfigResponseBody:
-    """Clear the function-call webhook config for one agent."""
+    """Clear the webhook config for one agent."""
     try:
         config = await webhook_service.delete_config(
             session,

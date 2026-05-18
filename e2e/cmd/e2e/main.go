@@ -19,6 +19,7 @@ var e2eTests = map[string]e2eTestFunc{
 	"workspace-archive-boundaries":         testWorkspaceArchiveBoundaries,
 	"webhooks-and-external-tools":          testWebhooksAndExternalTools,
 	"webhook-retry-and-idempotency":        testWebhookRetryAndIdempotency,
+	"webhook-event-subscriptions":          testWebhookEventSubscriptions,
 	"external-tool-error-result":           testExternalToolErrorResult,
 	"bundle-validation-failures":           testBundleValidationFailures,
 }

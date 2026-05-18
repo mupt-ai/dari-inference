@@ -71,9 +71,7 @@ def test_json_schema_helpers_validate_schema_shapes_and_values(monkeypatch) -> N
         {"type": "array", "items": {"type": "string"}},
         [1],
     )
-    assert "an array or a string" in (
-        _expected_type_label(["array", "string"]) or ""
-    )
+    assert "an array or a string" in (_expected_type_label(["array", "string"]) or "")
 
     class BrokenValidator:
         @staticmethod
@@ -85,6 +83,7 @@ def test_json_schema_helpers_validate_schema_shapes_and_values(monkeypatch) -> N
         BrokenValidator,
     )
     assert "RuntimeError" in check_json_schema({"type": "object"}, label="tool input")
+
     class CustomError(Exception):
         message = "custom"
 
@@ -193,8 +192,19 @@ def test_boundary_contract_validators_cover_edge_branches() -> None:
         AgentWebhookConfigPayload(webhook_url="https://user:pass@example.test/hook")
     with pytest.raises(ValidationError, match="invalid port"):
         AgentWebhookConfigPayload(webhook_url="https://example.test:bad/hook")
+    with pytest.raises(ValidationError, match="at least one"):
+        AgentWebhookConfigPayload(
+            webhook_url="https://example.test/hook",
+            event_types=[],
+        )
+    assert AgentWebhookConfigPayload(
+        webhook_url="https://example.test/hook",
+        event_types=["session.completed", "session.completed"],
+    ).event_types == ["session.completed"]
 
-    payload = CreateSessionPayload(name=None, secrets=None, llm_id=None, llm_api_key=None)
+    payload = CreateSessionPayload(
+        name=None, secrets=None, llm_id=None, llm_api_key=None
+    )
     assert payload.name is None
     assert payload.secrets is None
     assert payload.llm_id is None
@@ -239,9 +249,7 @@ def test_small_helper_edge_branches() -> None:
     assert coerce_environment_variable_name_field(" API_KEY ", "secret", issues) == (
         "API_KEY"
     )
-    assert (
-        coerce_environment_variable_name_field("1_BAD", "secret", issues) == ""
-    )
+    assert coerce_environment_variable_name_field("1_BAD", "secret", issues) == ""
     assert coerce_optional_string(123) is None
     assert coerce_optional_string(" value ", strip=True) == "value"
     assert coerce_optional_bool("true") is None

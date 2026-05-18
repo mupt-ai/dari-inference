@@ -4,7 +4,7 @@ api: "POST https://api.dari.dev/v1/session-batches"
 description: "Create many sessions and send each initial message in one request"
 ---
 
-Create a batch when you need to run the same agent across many inputs, model choices, or test cases. The request creates each session, sends its first `user.message`, and returns the session IDs in the same order as the input `items` array.
+Create a batch when you need to run one agent across many inputs, model choices, or test cases. All items in a batch must use the same `agent_id`. The request creates each session, sends its first `user.message`, and returns the session IDs in the same order as the input `items` array.
 
 ```bash
 curl -X POST https://api.dari.dev/v1/session-batches \
@@ -53,11 +53,11 @@ Batch creation uses partial-failure semantics. Dari attempts each item in order.
 </ParamField>
 
 <ParamField body="items" type="array" required>
-  Session requests to create. The response preserves this order with each item's `index`.
+  Session requests to create. Every item must use the same `agent_id`. The response preserves this order with each item's `index`.
 </ParamField>
 
 <ParamField body="items[].agent_id" type="string" required>
-  Agent ID for this session.
+  Agent ID for this session. This must match every other item in the batch.
 </ParamField>
 
 <ParamField body="items[].version_id" type="string">

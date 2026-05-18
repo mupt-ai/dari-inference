@@ -163,6 +163,7 @@ def test_agent_webhook_config_create_rotate_and_clear() -> None:
         assert missing.json() == {
             "webhook_url": None,
             "signing_enabled": False,
+            "event_types": [],
             "signing_secret": None,
         }
 
@@ -175,6 +176,7 @@ def test_agent_webhook_config_create_rotate_and_clear() -> None:
         configured_body = configured.json()
         assert configured_body["webhook_url"] == "https://example.com/dari/webhook"
         assert configured_body["signing_enabled"] is True
+        assert configured_body["event_types"] == ["tool.call_requested"]
         assert configured_body["signing_secret"].startswith("whsec_")
 
         fetched = client.get(
@@ -182,7 +184,27 @@ def test_agent_webhook_config_create_rotate_and_clear() -> None:
             headers={"Authorization": "Bearer test-api-key"},
         )
         assert fetched.status_code == 200
+        assert fetched.json()["event_types"] == ["tool.call_requested"]
         assert fetched.json()["signing_secret"] is None
+
+        updated_events = client.put(
+            f"/v1/agents/{agent_id}/webhook",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "webhook_url": "https://example.com/dari/webhook",
+                "event_types": [
+                    "tool.call_requested",
+                    "session.completed",
+                    "batch.completed",
+                ],
+            },
+        )
+        assert updated_events.status_code == 200
+        assert updated_events.json()["event_types"] == [
+            "tool.call_requested",
+            "session.completed",
+            "batch.completed",
+        ]
 
         rotated = client.post(
             f"/v1/agents/{agent_id}/webhook/rotate-secret",
@@ -201,6 +223,7 @@ def test_agent_webhook_config_create_rotate_and_clear() -> None:
         assert cleared.json() == {
             "webhook_url": None,
             "signing_enabled": False,
+            "event_types": [],
             "signing_secret": None,
         }
 

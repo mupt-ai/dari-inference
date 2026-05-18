@@ -454,6 +454,7 @@ async def put_organization_agent_webhook(
             agent_id=agent_id,
             principal_id=organization_id,
             webhook_url=payload.webhook_url,
+            event_types=payload.event_types,
         )
     except AgentNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

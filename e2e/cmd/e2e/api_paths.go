@@ -37,6 +37,10 @@ func sessionPath(sessionID string) string {
 	return apiPath("v1", "sessions", sessionID)
 }
 
+func sessionBatchesPath() string {
+	return apiPath("v1", "session-batches")
+}
+
 func sessionEventsPath(sessionID string) string {
 	return apiPath("v1", "sessions", sessionID, "events")
 }

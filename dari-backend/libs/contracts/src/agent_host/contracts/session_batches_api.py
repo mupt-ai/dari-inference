@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import Self
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from agent_host.domain import SessionBatchStatus
 
@@ -74,6 +76,13 @@ class CreateSessionBatchPayload(BaseModel):
                 f"{_BATCH_IDEMPOTENCY_KEY_MAX_LENGTH} characters."
             )
         return normalized
+
+    @model_validator(mode="after")
+    def validate_single_agent(self) -> Self:
+        agent_ids = {item.agent_id for item in self.items}
+        if len(agent_ids) > 1:
+            raise ValueError("Session batch items must all use the same agent_id.")
+        return self
 
 
 class SessionBatchSessionBody(BaseModel):

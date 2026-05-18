@@ -95,7 +95,8 @@ dari credentials remove <name>
 dari agent list                                      # list deployed agents
 dari agent delete <agent_id> [--yes]                 # soft-delete
 dari agent webhook get <agent_id>                    # show webhook config
-dari agent webhook set <agent_id> <webhook_url>      # configure external-tool webhooks
+dari agent webhook set <agent_id> <webhook_url>      # configure agent webhooks
+# add --event <type> one or more times to opt into lifecycle events
 dari agent webhook rotate-secret <agent_id>          # rotate webhook signing secret
 dari agent webhook clear <agent_id>                  # remove webhook config
 ```

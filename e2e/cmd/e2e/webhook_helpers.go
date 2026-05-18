@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 func (env *testEnv) webhookReceiverJSON(ctx context.Context, method string, path string, payload any, outputFile string) (map[string]any, error) {
@@ -66,6 +67,30 @@ func (env *testEnv) configureWebhook(ctx context.Context, artifactDir string, ag
 		return "", err
 	}
 	return signingSecret, nil
+}
+
+func (env *testEnv) waitForWebhookDelivery(ctx context.Context, eventType string, outputFile string, timeout time.Duration, predicate func(map[string]any) bool) (map[string]any, map[string]any, error) {
+	deadline := time.Now().Add(timeout)
+	var last map[string]any
+	for time.Now().Before(deadline) {
+		deliveries, err := env.webhookReceiverJSON(
+			ctx,
+			http.MethodGet,
+			webhookControlPath("deliveries"),
+			nil,
+			outputFile,
+		)
+		if err == nil {
+			last = deliveries
+			for _, delivery := range webhookDeliveriesWithType(deliveries, eventType) {
+				if predicate == nil || predicate(delivery) {
+					return delivery, deliveries, nil
+				}
+			}
+		}
+		time.Sleep(2 * time.Second)
+	}
+	return nil, last, fmt.Errorf("timed out waiting for webhook delivery %s; last response: %s", eventType, compactJSON(last))
 }
 
 func webhookDeliveriesWithType(root map[string]any, eventType string) []map[string]any {

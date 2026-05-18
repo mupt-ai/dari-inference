@@ -4,7 +4,7 @@ api: "DELETE https://api.dari.dev/v1/agents/{agent_id}/webhook"
 description: "Clear the webhook configuration for one agent"
 ---
 
-Remove the webhook URL and signing secret for one agent. After this succeeds, Dari stops pushing external-tool requests to your server. You can still watch the session event stream for `tool.call_requested` events and submit results yourself.
+Remove the webhook URL and signing secret for one agent. After this succeeds, Dari stops pushing external-tool requests and lifecycle events to your server. You can still watch the session event stream for `tool.call_requested` events and submit results yourself.
 
 This endpoint is idempotent. Calling it when no webhook is configured returns the same empty configuration.
 
@@ -30,6 +30,10 @@ This endpoint is idempotent. Calling it when no webhook is configured returns th
   Always `false` after the webhook is deleted.
 </ResponseField>
 
+<ResponseField name="event_types" type="array">
+  Always an empty array after the webhook is deleted.
+</ResponseField>
+
 <ResponseField name="signing_secret" type="null">
   Always `null` after the webhook is deleted.
 </ResponseField>
@@ -46,6 +50,7 @@ curl -X DELETE https://api.dari.dev/v1/agents/agt_123/webhook \
 {
   "webhook_url": null,
   "signing_enabled": false,
+  "event_types": [],
   "signing_secret": null
 }
 ```

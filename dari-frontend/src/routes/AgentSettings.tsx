@@ -4,6 +4,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Check, Copy, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -13,11 +14,59 @@ import { cn } from "@/lib/utils";
 import { AgentLayout } from "@/routes/AgentLayout";
 import type { AppContext } from "@/routes/AppLayout";
 
+type WebhookEventType =
+  | "tool.call_requested"
+  | "session.completed"
+  | "session.failed"
+  | "batch.completed"
+  | "batch.failed"
+  | "batch.partial_failed";
+
 type WebhookConfig = {
   webhook_url: string | null;
   signing_enabled: boolean;
+  event_types: WebhookEventType[];
   signing_secret: string | null;
 };
+
+const DEFAULT_WEBHOOK_EVENT_TYPES: WebhookEventType[] = ["tool.call_requested"];
+
+const WEBHOOK_EVENT_OPTIONS: Array<{
+  value: WebhookEventType;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: "tool.call_requested",
+    label: "External tool requests",
+    description: "Receive tool calls that your server must answer.",
+  },
+  {
+    value: "session.completed",
+    label: "Session completed",
+    description: "Receive a notification when a session completes.",
+  },
+  {
+    value: "session.failed",
+    label: "Session failed",
+    description: "Receive a notification when a session fails.",
+  },
+  {
+    value: "batch.completed",
+    label: "Batch completed",
+    description: "Receive a notification when every session in a batch completes.",
+  },
+  {
+    value: "batch.failed",
+    label: "Batch failed",
+    description: "Receive a notification when every session in a batch fails.",
+  },
+  {
+    value: "batch.partial_failed",
+    label: "Batch partially failed",
+    description: "Receive a notification when a batch has mixed outcomes.",
+  },
+];
 
 export default function AgentSettings() {
   const ctx = useOutletContext<AppContext>();
@@ -30,6 +79,9 @@ export default function AgentSettings() {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draftUrl, setDraftUrl] = useState("");
+  const [draftEventTypes, setDraftEventTypes] = useState<WebhookEventType[]>(
+    DEFAULT_WEBHOOK_EVENT_TYPES
+  );
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const [confirmRotateOpen, setConfirmRotateOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -57,6 +109,11 @@ export default function AgentSettings() {
 
   function startEditing() {
     setDraftUrl(config?.webhook_url ?? "");
+    setDraftEventTypes(
+      config?.event_types.length
+        ? config.event_types
+        : DEFAULT_WEBHOOK_EVENT_TYPES
+    );
     setError(null);
     setInfo(null);
     setSecret(null);
@@ -66,6 +123,15 @@ export default function AgentSettings() {
   function cancelEditing() {
     setEditing(false);
     setDraftUrl("");
+    setDraftEventTypes(DEFAULT_WEBHOOK_EVENT_TYPES);
+  }
+
+  function toggleDraftEventType(eventType: WebhookEventType) {
+    setDraftEventTypes((current) =>
+      current.includes(eventType)
+        ? current.filter((value) => value !== eventType)
+        : [...current, eventType]
+    );
   }
 
   async function handleSubmitUrl(e: FormEvent) {
@@ -80,12 +146,16 @@ export default function AgentSettings() {
     try {
       const resp = await apiFetch<WebhookConfig>(
         `/v1/organizations/${ctx.currentOrg.id}/agents/${agentId}/webhook`,
-        { method: "PUT", body: { webhook_url: trimmed } }
+        {
+          method: "PUT",
+          body: { webhook_url: trimmed, event_types: draftEventTypes },
+        }
       );
       setConfig(resp);
       setSecret(resp.signing_secret);
       setEditing(false);
       setDraftUrl("");
+      setDraftEventTypes(DEFAULT_WEBHOOK_EVENT_TYPES);
       if (!resp.signing_secret) {
         setInfo("Webhook updated.");
       }
@@ -189,7 +259,7 @@ export default function AgentSettings() {
                   type="submit"
                   form="webhook-edit-form"
                   size="sm"
-                  disabled={busy || !draftUrl.trim()}
+                  disabled={busy || !draftUrl.trim() || draftEventTypes.length === 0}
                 >
                   {busy ? "Saving…" : isOn ? "Save" : "Add"}
                 </Button>
@@ -231,8 +301,8 @@ export default function AgentSettings() {
           </div>
         </div>
         <p className="mb-4 text-xs text-muted-foreground">
-          Forwards external tool calls from this agent to your server, which
-          executes the tool and submits the result back.
+          Forwards external tool calls and lifecycle events from this agent to
+          your server.
         </p>
 
         {config && !isOn && !editing ? (
@@ -251,38 +321,93 @@ export default function AgentSettings() {
         {config === null && !error ? (
           <div className="text-sm text-muted-foreground">loading…</div>
         ) : editing ? (
-          <div>
-            <div className="text-xs uppercase tracking-widest text-muted-foreground">
-              Endpoint
+          <div className="space-y-4">
+            <div>
+              <div className="text-xs uppercase tracking-widest text-muted-foreground">
+                Endpoint
+              </div>
+              <Input
+                form="webhook-edit-form"
+                value={draftUrl}
+                onChange={(e) => setDraftUrl(e.target.value)}
+                placeholder="https://example.com/dari/webhook"
+                className="mt-1 h-8 px-2 font-mono text-sm"
+                autoFocus
+                disabled={busy}
+              />
             </div>
-            <Input
-              form="webhook-edit-form"
-              value={draftUrl}
-              onChange={(e) => setDraftUrl(e.target.value)}
-              placeholder="https://example.com/dari/webhook"
-              className="mt-1 h-8 px-2 font-mono text-sm"
-              autoFocus
-              disabled={busy}
-            />
+            <div>
+              <div className="text-xs uppercase tracking-widest text-muted-foreground">
+                Events
+              </div>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                {WEBHOOK_EVENT_OPTIONS.map((option) => {
+                  const selected = draftEventTypes.includes(option.value);
+                  return (
+                    <label
+                      key={option.value}
+                      className="flex cursor-pointer gap-2 rounded-md border border-border p-3 text-sm"
+                    >
+                      <Checkbox
+                        checked={selected}
+                        onChange={() => toggleDraftEventType(option.value)}
+                        className="mt-0.5"
+                        disabled={busy}
+                      />
+                      <span>
+                        <span className="block text-foreground">{option.label}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {option.description}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+              {draftEventTypes.length === 0 ? (
+                <p className="mt-2 text-xs text-destructive">
+                  Select at least one event type.
+                </p>
+              ) : null}
+            </div>
           </div>
         ) : isOn && config ? (
-          <div>
-            <div className="text-xs uppercase tracking-widest text-muted-foreground">
-              Endpoint
+          <div className="space-y-4">
+            <div>
+              <div className="text-xs uppercase tracking-widest text-muted-foreground">
+                Endpoint
+              </div>
+              <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <code className="min-w-0 break-all font-mono text-sm text-foreground">
+                  {config.webhook_url}
+                </code>
+                <button
+                  type="button"
+                  onClick={startEditing}
+                  disabled={busy}
+                  className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Pencil className="h-3 w-3" />
+                  Edit
+                </button>
+              </div>
             </div>
-            <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <code className="min-w-0 break-all font-mono text-sm text-foreground">
-                {config.webhook_url}
-              </code>
-              <button
-                type="button"
-                onClick={startEditing}
-                disabled={busy}
-                className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Pencil className="h-3 w-3" />
-                Edit
-              </button>
+            <div>
+              <div className="text-xs uppercase tracking-widest text-muted-foreground">
+                Events
+              </div>
+              <div className="mt-1 flex flex-wrap gap-2">
+                {WEBHOOK_EVENT_OPTIONS.filter((option) =>
+                  config.event_types.includes(option.value)
+                ).map((option) => (
+                  <span
+                    key={option.value}
+                    className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground"
+                  >
+                    {option.label}
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
         ) : null}

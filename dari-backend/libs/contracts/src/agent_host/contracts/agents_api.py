@@ -61,12 +61,23 @@ class PublishAgentVersionResponseBody(BaseModel):
     agent_url: str
 
 
+AgentWebhookEventType = Literal[
+    "tool.call_requested",
+    "session.completed",
+    "session.failed",
+    "batch.completed",
+    "batch.failed",
+    "batch.partial_failed",
+]
+
+
 class AgentWebhookConfigPayload(BaseModel):
-    """Configure the agent webhook endpoint for external tool requests."""
+    """Configure the agent webhook endpoint and subscribed event types."""
 
     model_config = ConfigDict(extra="forbid")
 
     webhook_url: str
+    event_types: list[AgentWebhookEventType] | None = None
 
     @field_validator("webhook_url")
     @classmethod
@@ -85,12 +96,26 @@ class AgentWebhookConfigPayload(BaseModel):
             raise ValueError("webhook_url contains an invalid port.") from exc
         return normalized
 
+    @field_validator("event_types")
+    @classmethod
+    def validate_event_types(
+        cls,
+        value: list[AgentWebhookEventType] | None,
+    ) -> list[AgentWebhookEventType] | None:
+        if value is None:
+            return None
+        if not value:
+            raise ValueError("event_types must include at least one event type.")
+        deduped = list(dict.fromkeys(value))
+        return deduped
+
 
 class AgentWebhookConfigResponseBody(BaseModel):
     """Current agent webhook configuration."""
 
     webhook_url: str | None
     signing_enabled: bool
+    event_types: list[AgentWebhookEventType]
     signing_secret: str | None = None
 
 

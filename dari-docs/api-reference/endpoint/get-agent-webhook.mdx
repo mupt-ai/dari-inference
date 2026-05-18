@@ -4,7 +4,7 @@ api: "GET https://api.dari.dev/v1/agents/{agent_id}/webhook"
 description: "Show the current webhook configuration for one agent"
 ---
 
-Return the webhook URL configured for one agent. This endpoint tells you whether webhook signing is enabled, but it never returns the existing signing secret. If you need a new secret, [rotate the webhook secret](/api-reference/endpoint/rotate-agent-webhook-secret).
+Return the webhook URL and subscribed event types configured for one agent. This endpoint tells you whether webhook signing is enabled, but it never returns the existing signing secret. If you need a new secret, [rotate the webhook secret](/api-reference/endpoint/rotate-agent-webhook-secret).
 
 ## Path Parameters
 
@@ -28,6 +28,10 @@ Return the webhook URL configured for one agent. This endpoint tells you whether
   Whether Dari signs webhook deliveries for this agent. This is `false` when no webhook is configured.
 </ResponseField>
 
+<ResponseField name="event_types" type="array">
+  Event types delivered to this webhook, or an empty array when no webhook is configured.
+</ResponseField>
+
 <ResponseField name="signing_secret" type="null">
   Always `null` for this endpoint. Secrets are only returned when created or rotated.
 </ResponseField>
@@ -44,6 +48,7 @@ curl https://api.dari.dev/v1/agents/agt_123/webhook \
 {
   "webhook_url": "https://example.com/dari/webhook",
   "signing_enabled": true,
+  "event_types": ["tool.call_requested"],
   "signing_secret": null
 }
 ```

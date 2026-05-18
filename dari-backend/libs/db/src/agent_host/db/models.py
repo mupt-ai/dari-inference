@@ -783,7 +783,7 @@ class Agent(Base):
 
 
 class AgentWebhook(Base):
-    """One agent-level webhook endpoint for caller-executed tool requests."""
+    """One agent-level webhook endpoint and event subscription config."""
 
     __tablename__ = "agent_webhooks"
 
@@ -797,6 +797,11 @@ class AgentWebhook(Base):
         primary_key=True,
     )
     webhook_url: Mapped[str] = mapped_column(Text, nullable=False)
+    event_types: Mapped[list[str]] = mapped_column(
+        JSON_TYPE,
+        nullable=False,
+        server_default=text("'[\"tool.call_requested\"]'"),
+    )
     signing_secret_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
     signing_secret_key_name: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(

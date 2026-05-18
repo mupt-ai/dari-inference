@@ -35,6 +35,10 @@ export async function complete(model, context, options = {}) {
   const lastUserText = collectUserTextAt(messages, lastUserIndex).toLowerCase();
   const toolResultText = collectLatestToolResultAfter(messages, lastUserIndex);
 
+  if (lastUserText.includes("force provider failure")) {
+    throw new Error("E2E_PROVIDER_FAILURE");
+  }
+
   if (toolResultText !== "") {
     return assistantText(
       model,

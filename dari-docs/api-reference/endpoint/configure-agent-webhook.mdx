@@ -4,7 +4,7 @@ api: "PUT https://api.dari.dev/v1/agents/{agent_id}/webhook"
 description: "Create or update the webhook URL for one agent"
 ---
 
-Create or update the HTTPS endpoint that receives `tool.call_requested` webhooks for one agent. Use this endpoint after deploying an agent with external tools. See [Webhooks](/webhooks) for the webhook payload, signature verification, and result submission flow.
+Create or update the HTTPS endpoint that receives selected webhook events for one agent. If `event_types` is omitted when creating a webhook, Dari subscribes the endpoint only to `tool.call_requested` for backwards compatibility. Use this endpoint after deploying an agent with external tools or when you want push notifications for session and batch completion. See [Webhooks](/webhooks) for payloads, signature verification, and result submission flow.
 
 When you set a webhook for the first time, the response includes a `signing_secret`. Store it immediately. Dari does not return that secret again unless you [rotate the webhook secret](/api-reference/endpoint/rotate-agent-webhook-secret).
 
@@ -30,6 +30,10 @@ When you set a webhook for the first time, the response includes a `signing_secr
   Absolute webhook URL. Production URLs must use HTTPS, must not include username/password information, and must resolve only to public IP addresses.
 </ParamField>
 
+<ParamField body="event_types" type="array">
+  Webhook event types to deliver. Supported values are `tool.call_requested`, `session.completed`, `session.failed`, `batch.completed`, `batch.failed`, and `batch.partial_failed`. If omitted when creating a webhook, the default is `tool.call_requested`. If omitted when updating an existing webhook, the existing subscriptions are preserved.
+</ParamField>
+
 ## Response Fields
 
 <ResponseField name="webhook_url" type="string | null">
@@ -38,6 +42,10 @@ When you set a webhook for the first time, the response includes a `signing_secr
 
 <ResponseField name="signing_enabled" type="boolean">
   Whether Dari signs webhook deliveries for this agent.
+</ResponseField>
+
+<ResponseField name="event_types" type="array">
+  Event types delivered to this webhook.
 </ResponseField>
 
 <ResponseField name="signing_secret" type="string | null">
@@ -49,7 +57,10 @@ When you set a webhook for the first time, the response includes a `signing_secr
 curl -X PUT https://api.dari.dev/v1/agents/agt_123/webhook \
   -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"webhook_url":"https://example.com/dari/webhook"}'
+  -d '{
+    "webhook_url": "https://example.com/dari/webhook",
+    "event_types": ["tool.call_requested", "session.completed", "session.failed"]
+  }'
 ```
 </RequestExample>
 
@@ -58,6 +69,7 @@ curl -X PUT https://api.dari.dev/v1/agents/agt_123/webhook \
 {
   "webhook_url": "https://example.com/dari/webhook",
   "signing_enabled": true,
+  "event_types": ["tool.call_requested", "session.completed", "session.failed"],
   "signing_secret": "whsec_..."
 }
 ```

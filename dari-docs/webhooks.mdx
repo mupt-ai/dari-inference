@@ -35,14 +35,17 @@ Use the CLI after deploying the agent:
 
 ```bash
 dari agent webhook set agt_123 https://example.com/dari/webhook
+# opt into lifecycle events by repeating --event
+# dari agent webhook set agt_123 https://example.com/dari/webhook --event tool.call_requested --event session.completed
 ```
 
-The first `set` response includes a `signing_secret`. Store it immediately; Dari does not return it again.
+The first `set` response includes a `signing_secret`. Store it immediately; Dari does not return it again. If you do not pass any event options, Dari subscribes the webhook only to `tool.call_requested`.
 
 ```json
 {
   "webhook_url": "https://example.com/dari/webhook",
   "signing_enabled": true,
+  "event_types": ["tool.call_requested"],
   "signing_secret": "whsec_..."
 }
 ```
@@ -61,7 +64,10 @@ You can also manage webhooks over the API. Start with [Set Agent Webhook](/api-r
 curl -X PUT https://api.dari.dev/v1/agents/agt_123/webhook \
   -H "Authorization: Bearer $DARI_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"webhook_url":"https://example.com/dari/webhook"}'
+  -d '{
+    "webhook_url": "https://example.com/dari/webhook",
+    "event_types": ["tool.call_requested", "session.completed", "session.failed"]
+  }'
 ```
 
 In production, webhook URLs must use HTTPS, must not contain username/password information, and must resolve to public IP addresses.
@@ -120,7 +126,7 @@ Dari also sends lifecycle events using a nested `data` object. Session lifecycle
 }
 ```
 
-Batch lifecycle events are `batch.completed`, `batch.failed`, and `batch.partial_failed`. Session lifecycle events are `session.completed` and `session.failed`.
+Subscribe to lifecycle events by including them in `event_types` when you configure the webhook. Supported event types are `tool.call_requested`, `session.completed`, `session.failed`, `batch.completed`, `batch.failed`, and `batch.partial_failed`. Because webhook configuration is agent-scoped, session batches are single-agent; batch lifecycle events are sent to that agent's configured webhook URL.
 
 Dari retries failed deliveries with the same webhook ID. Treat the `id` as an idempotency key on your side. Events may be delivered more than once and out of order. Store the `session_id` or `batch_id` from the payload and call the corresponding GET endpoint when you need the current source of truth.
 

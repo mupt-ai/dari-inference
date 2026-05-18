@@ -90,6 +90,7 @@ class FakeWebhookService:
         return SimpleNamespace(
             webhook_url="https://hooks.example/tool",
             signing_enabled=True,
+            event_types=("tool.call_requested",),
             signing_secret="secret",
         )
 

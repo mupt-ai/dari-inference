@@ -1402,6 +1402,23 @@ class CapturingDispatcher:
         )
 
 
+def test_webhook_subscribes_uses_stored_event_types_without_revalidation() -> None:
+    webhook = AgentWebhook(
+        agent_id="agt_test",
+        webhook_url="https://example.com/webhook",
+        event_types=["legacy.unsupported"],
+        signing_secret_ciphertext="ciphertext",
+        signing_secret_key_name="test",
+    )
+
+    assert not webhooks_module._webhook_subscribes(webhook, "tool.call_requested")
+    assert webhooks_module._webhook_subscribes(webhook, "legacy.unsupported")
+
+    webhook.event_types = ["session.completed"]
+    assert webhooks_module._webhook_subscribes(webhook, "session.completed")
+    assert not webhooks_module._webhook_subscribes(webhook, "tool.call_requested")
+
+
 def test_tool_call_webhook_payload_includes_optional_fields() -> None:
     payload = webhooks_module.ToolCallWebhookPayload(
         id="delivery_1",
@@ -1604,6 +1621,7 @@ async def test_webhook_config_update_delete_and_rotate_paths() -> None:
             agent_id="agt_123",
             principal_id="org_123",
             webhook_url="https://example.com/two",
+            event_types=("tool.call_requested", "session.completed"),
         )
         rotated = await service.rotate_secret(
             session,
@@ -1623,10 +1641,14 @@ async def test_webhook_config_update_delete_and_rotate_paths() -> None:
             )
 
         assert created.signing_secret is not None
+        assert created.event_types == ("tool.call_requested",)
         assert updated.webhook_url == "https://example.com/two"
+        assert updated.event_types == ("tool.call_requested", "session.completed")
         assert updated.signing_secret is None
+        assert rotated.event_types == ("tool.call_requested", "session.completed")
         assert rotated.signing_secret is not None
         assert deleted.signing_enabled is False
+        assert deleted.event_types == ()
     finally:
         await session.close()
         await engine.dispose()
@@ -1869,6 +1891,7 @@ async def test_store_message_result_delivers_session_lifecycle_webhook() -> None
             AgentWebhook(
                 agent_id="agt_123",
                 webhook_url="https://example.com/webhook",
+                event_types=["session.completed"],
                 signing_secret_ciphertext=await cipher.encrypt("whsec_test"),
                 signing_secret_key_name=cipher.key_name,
             )
@@ -1974,6 +1997,7 @@ async def test_session_lifecycle_webhook_failure_does_not_block_batch_terminal_p
             AgentWebhook(
                 agent_id="agt_123",
                 webhook_url="https://example.com/webhook",
+                event_types=["session.completed", "batch.completed"],
                 signing_secret_ciphertext=await cipher.encrypt("whsec_test"),
                 signing_secret_key_name=cipher.key_name,
             )

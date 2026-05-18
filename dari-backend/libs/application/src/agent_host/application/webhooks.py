@@ -13,7 +13,7 @@ import socket
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Protocol, Sequence, cast, get_args
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -21,7 +21,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from agent_host.contracts import SessionEventRecord
+from agent_host.contracts import AgentWebhookEventType, SessionEventRecord
 from agent_host.domain import MessageStatus, SessionBatchStatus
 from agent_host.db import (
     Agent,
@@ -43,6 +43,13 @@ from .errors import AgentAccessError, AgentNotFoundError, SessionNotFoundError
 
 logger = logging.getLogger("dari.application.webhooks")
 
+DEFAULT_WEBHOOK_EVENT_TYPES: tuple[AgentWebhookEventType, ...] = (
+    "tool.call_requested",
+)
+SUPPORTED_WEBHOOK_EVENT_TYPES: frozenset[str] = frozenset(
+    get_args(AgentWebhookEventType)
+)
+
 
 @dataclass(frozen=True, slots=True)
 class AgentWebhookConfig:
@@ -50,6 +57,7 @@ class AgentWebhookConfig:
 
     webhook_url: str | None
     signing_enabled: bool
+    event_types: tuple[AgentWebhookEventType, ...]
     signing_secret: str | None = None
 
 
@@ -232,8 +240,16 @@ class AgentWebhookService:
         )
         webhook = await session.get(AgentWebhook, agent.id)
         if webhook is None:
-            return AgentWebhookConfig(webhook_url=None, signing_enabled=False)
-        return AgentWebhookConfig(webhook_url=webhook.webhook_url, signing_enabled=True)
+            return AgentWebhookConfig(
+                webhook_url=None,
+                signing_enabled=False,
+                event_types=(),
+            )
+        return AgentWebhookConfig(
+            webhook_url=webhook.webhook_url,
+            signing_enabled=True,
+            event_types=_normalize_event_types(webhook.event_types),
+        )
 
     async def upsert_config(
         self,
@@ -242,6 +258,7 @@ class AgentWebhookService:
         agent_id: str,
         principal_id: str,
         webhook_url: str,
+        event_types: Sequence[str] | None = None,
     ) -> AgentWebhookConfig:
         agent = await self._require_agent_for_principal(
             session, agent_id=agent_id, principal_id=principal_id
@@ -253,11 +270,13 @@ class AgentWebhookService:
         webhook = await session.get(AgentWebhook, agent_record_id, with_for_update=True)
         now = datetime.now(tz=UTC)
         signing_secret: str | None = None
+        normalized_event_types = _normalize_event_types(event_types)
         if webhook is None:
             signing_secret = _generate_signing_secret()
             webhook = AgentWebhook(
                 agent_id=agent_record_id,
                 webhook_url=webhook_url,
+                event_types=list(normalized_event_types),
                 signing_secret_ciphertext=await self._credential_cipher.encrypt(
                     signing_secret
                 ),
@@ -268,11 +287,14 @@ class AgentWebhookService:
             session.add(webhook)
         else:
             webhook.webhook_url = webhook_url
+            if event_types is not None:
+                webhook.event_types = list(normalized_event_types)
             webhook.updated_at = now
         await session.commit()
         return AgentWebhookConfig(
             webhook_url=webhook.webhook_url,
             signing_enabled=True,
+            event_types=_normalize_event_types(webhook.event_types),
             signing_secret=signing_secret,
         )
 
@@ -290,7 +312,11 @@ class AgentWebhookService:
         if webhook is not None:
             await session.delete(webhook)
             await session.commit()
-        return AgentWebhookConfig(webhook_url=None, signing_enabled=False)
+        return AgentWebhookConfig(
+            webhook_url=None,
+            signing_enabled=False,
+            event_types=(),
+        )
 
     async def rotate_secret(
         self,
@@ -317,6 +343,7 @@ class AgentWebhookService:
         return AgentWebhookConfig(
             webhook_url=webhook.webhook_url,
             signing_enabled=True,
+            event_types=_normalize_event_types(webhook.event_types),
             signing_secret=signing_secret,
         )
 
@@ -429,7 +456,7 @@ class AgentWebhookService:
         if agent is None or agent.deleted_at is not None:
             return None
         webhook = await session.get(AgentWebhook, agent.id)
-        if webhook is None:
+        if webhook is None or not _webhook_subscribes(webhook, "tool.call_requested"):
             return None
         webhook_url = webhook.webhook_url
         signing_secret = await self._credential_cipher.decrypt(
@@ -549,7 +576,7 @@ class AgentWebhookService:
         if agent is None or agent.deleted_at is not None:
             return
         webhook = await session.get(AgentWebhook, agent.id)
-        if webhook is None:
+        if webhook is None or not _webhook_subscribes(webhook, event_type):
             return
         signing_secret = await self._credential_cipher.decrypt(
             webhook.signing_secret_ciphertext,
@@ -631,7 +658,7 @@ class AgentWebhookService:
             if agent is None or agent.deleted_at is not None:
                 continue
             webhook = await session.get(AgentWebhook, agent.id)
-            if webhook is None:
+            if webhook is None or not _webhook_subscribes(webhook, event_type):
                 continue
             try:
                 signing_secret = await self._credential_cipher.decrypt(
@@ -730,6 +757,29 @@ class AgentWebhookService:
                 else f"{self._public_api_base_url}/v1/sessions/{event.session_id}/events"
             ),
         )
+
+
+def _normalize_event_types(
+    event_types: Sequence[str] | None,
+) -> tuple[AgentWebhookEventType, ...]:
+    if event_types is None:
+        return DEFAULT_WEBHOOK_EVENT_TYPES
+    normalized: list[AgentWebhookEventType] = []
+    for event_type in event_types:
+        if event_type not in SUPPORTED_WEBHOOK_EVENT_TYPES:
+            raise ValueError(f"Unsupported webhook event type {event_type!r}.")
+        if event_type not in normalized:
+            normalized.append(cast(AgentWebhookEventType, event_type))
+    if not normalized:
+        raise ValueError("Webhook event_types must include at least one event type.")
+    return tuple(normalized)
+
+
+def _webhook_subscribes(webhook: AgentWebhook, event_type: str) -> bool:
+    subscribed = webhook.event_types
+    if subscribed is None:
+        subscribed = DEFAULT_WEBHOOK_EVENT_TYPES
+    return event_type in subscribed
 
 
 def _generate_signing_secret() -> str:

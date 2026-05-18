@@ -8,5 +8,6 @@ api-validation-errors
 workspace-archive-boundaries
 webhooks-and-external-tools
 webhook-retry-and-idempotency
+webhook-event-subscriptions
 external-tool-error-result
 bundle-validation-failures

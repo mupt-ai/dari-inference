@@ -118,6 +118,7 @@ class FakeWebhookService:
         return SimpleNamespace(
             webhook_url="https://hooks.example/tool",
             signing_enabled=True,
+            event_types=("tool.call_requested",),
             signing_secret="secret",
         )
 
@@ -313,14 +314,18 @@ async def test_ensure_starter_agent_translates_temporal_errors(
     starter_error: Exception | None,
     status_code: int,
 ) -> None:
-    async def fake_ensure_hello_pi_starter_agent(*args: object, **kwargs: object) -> object:
+    async def fake_ensure_hello_pi_starter_agent(
+        *args: object, **kwargs: object
+    ) -> object:
         return StarterAgentPublication(
             agent_id="agt_starter",
             version_id="ver_123",
             active_version_id=None,
         )
 
-    async def fake_start_starter_agent_workflow(*args: object, **kwargs: object) -> None:
+    async def fake_start_starter_agent_workflow(
+        *args: object, **kwargs: object
+    ) -> None:
         if starter_error is not None:
             raise starter_error
 
@@ -334,7 +339,9 @@ async def test_ensure_starter_agent_translates_temporal_errors(
         "ensure_hello_pi_starter_agent",
         fake_ensure_hello_pi_starter_agent,
     )
-    monkeypatch.setattr(user_views, "require_temporal_client", fake_require_temporal_client)
+    monkeypatch.setattr(
+        user_views, "require_temporal_client", fake_require_temporal_client
+    )
     monkeypatch.setattr(
         user_views,
         "start_starter_agent_workflow",
@@ -371,7 +378,11 @@ class _AsyncSessionFactory:
 @pytest.mark.parametrize(
     ("organization_service", "session_service", "status_code"),
     [
-        (FakeOrganizationService(PermissionError("no user")), FakeSessionService(), 403),
+        (
+            FakeOrganizationService(PermissionError("no user")),
+            FakeSessionService(),
+            403,
+        ),
         (
             FakeOrganizationService(),
             FakeSessionService(error=AgentNotFoundError("missing agent")),

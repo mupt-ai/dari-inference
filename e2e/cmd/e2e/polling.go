@@ -17,7 +17,7 @@ func (env *testEnv) waitForMessageStatus(ctx context.Context, messageID string, 
 			if status == desiredStatus {
 				return response, nil
 			}
-			if status == "failed" {
+			if status == "failed" && desiredStatus != "failed" {
 				return nil, fmt.Errorf("message %s failed: %s", messageID, compactJSON(response))
 			}
 		}

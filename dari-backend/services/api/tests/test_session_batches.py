@@ -155,6 +155,23 @@ def test_create_session_batch_creates_sessions_preserves_order_and_is_idempotent
     assert sum(batch_state.json()["counts"].values()) == 3
 
 
+def test_create_session_batch_rejects_multiple_agents() -> None:
+    with build_test_client() as client:
+        response = client.post(
+            "/v1/session-batches",
+            headers=_auth_headers("test-api-key"),
+            json={
+                "items": [
+                    _batch_item("agt_one", "ver_one"),
+                    _batch_item("agt_two", "ver_two", task_index="1"),
+                ]
+            },
+        )
+
+    assert response.status_code == 422
+    assert "same agent_id" in response.text
+
+
 def test_session_batch_get_uses_empty_session_metadata_over_item_metadata() -> None:
     archive_bytes = _build_batch_archive()
 
@@ -269,7 +286,7 @@ def test_session_batch_partial_failure_records_per_item_error() -> None:
             json={
                 "items": [
                     _batch_item(created.json()["id"], created.json()["version_id"]),
-                    _batch_item("agt_missing", "ver_missing"),
+                    _batch_item(created.json()["id"], "ver_missing", task_index="1"),
                 ]
             },
         )
@@ -303,7 +320,10 @@ def test_session_batch_all_failed_creation_emits_batch_failed_webhook() -> None:
         configured = client.put(
             f"/v1/agents/{agent_id}/webhook",
             headers=_auth_headers("test-api-key"),
-            json={"webhook_url": "https://example.com/dari/webhook"},
+            json={
+                "webhook_url": "https://example.com/dari/webhook",
+                "event_types": ["batch.failed"],
+            },
         )
         response = client.post(
             "/v1/session-batches",
