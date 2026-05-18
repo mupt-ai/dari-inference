@@ -104,9 +104,11 @@ class LocalRuntimeSandbox:
         sandbox_id: str,
         root_dir: Path,
         registry: dict[str, "LocalRuntimeSandbox"],
+        reconnect_root_dir: Path | None = None,
     ) -> None:
         self.sandbox_id = sandbox_id
         self._root_dir = root_dir
+        self._reconnect_root_dir = reconnect_root_dir
         self._workspace_dir = root_dir / "workspace"
         self._workspace_dir.mkdir(parents=True, exist_ok=True)
         self.workspace_root = str(self._workspace_dir)
@@ -198,6 +200,12 @@ class LocalRuntimeSandbox:
     async def pause(self) -> None:
         return None
 
+    @property
+    def reconnect_root_dir(self) -> str | None:
+        if self._reconnect_root_dir is None:
+            return None
+        return str(self._reconnect_root_dir)
+
     def _release_host_ports(self) -> None:
         with self._host_ports_lock:
             host_ports = tuple(self._host_ports.values())
@@ -210,8 +218,9 @@ class LocalRuntimeSandbox:
 class LocalRuntimeSandboxProvider:
     """Create local tempdir-backed sandboxes."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, root_dir: str | Path | None = None) -> None:
         self._sandboxes: dict[str, LocalRuntimeSandbox] = {}
+        self._root_dir = Path(root_dir) if root_dir is not None else None
 
     async def create_sandbox(
         self,
@@ -234,11 +243,18 @@ class LocalRuntimeSandboxProvider:
             internet_access,
         )
         sandbox_id = generate_prefixed_id("sandbox")
-        root_dir = Path(tempfile.mkdtemp(prefix=f"{sandbox_id}-"))
+        if self._root_dir is None:
+            root_dir = Path(tempfile.mkdtemp(prefix=f"{sandbox_id}-"))
+            reconnect_root_dir = None
+        else:
+            self._root_dir.mkdir(parents=True, exist_ok=True)
+            root_dir = Path(tempfile.mkdtemp(prefix=f"{sandbox_id}-", dir=self._root_dir))
+            reconnect_root_dir = root_dir
         sandbox = LocalRuntimeSandbox(
             sandbox_id=sandbox_id,
             root_dir=root_dir,
             registry=self._sandboxes,
+            reconnect_root_dir=reconnect_root_dir,
         )
         self._sandboxes[sandbox_id] = sandbox
         return sandbox
@@ -248,12 +264,58 @@ class LocalRuntimeSandboxProvider:
         *,
         sandbox_id: str,
         timeout_seconds: int,
+        root_dir: str | Path | None = None,
     ) -> RuntimeSandbox:
         del timeout_seconds
         sandbox = self._sandboxes.get(sandbox_id)
         if sandbox is None:
-            raise RuntimeError(f"Unknown local sandbox {sandbox_id!r}.")
+            reconnect_root_dir = self._resolve_reconnect_root_dir(
+                sandbox_id=sandbox_id,
+                root_dir=root_dir,
+            )
+            if reconnect_root_dir is None:
+                raise RuntimeError(f"Unknown local sandbox {sandbox_id!r}.")
+            sandbox = LocalRuntimeSandbox(
+                sandbox_id=sandbox_id,
+                root_dir=reconnect_root_dir,
+                registry=self._sandboxes,
+                reconnect_root_dir=reconnect_root_dir,
+            )
+            self._sandboxes[sandbox_id] = sandbox
         return sandbox
+
+    def _resolve_reconnect_root_dir(
+        self,
+        *,
+        sandbox_id: str,
+        root_dir: str | Path | None,
+    ) -> Path | None:
+        if self._root_dir is None:
+            return None
+
+        base_root = self._root_dir.resolve()
+        if root_dir is not None:
+            candidate = Path(root_dir).resolve()
+            try:
+                candidate.relative_to(base_root)
+            except ValueError as exc:
+                raise RuntimeError(
+                    f"Local sandbox {sandbox_id!r} is outside the configured root."
+                ) from exc
+            if candidate.is_dir():
+                return candidate
+            return None
+
+        matches = sorted(
+            path
+            for path in self._root_dir.glob(f"{sandbox_id}-*")
+            if path.is_dir()
+        )
+        if len(matches) > 1:
+            raise RuntimeError(f"Multiple local sandboxes matched {sandbox_id!r}.")
+        if matches:
+            return matches[0]
+        return None
 
 
 def _cleanup_local_root(root_dir: Path) -> None:

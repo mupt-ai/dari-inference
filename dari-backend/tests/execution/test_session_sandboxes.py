@@ -727,6 +727,54 @@ async def test_session_sandbox_manager_provisions_from_manifest_sandbox(
 
 
 @pytest.mark.asyncio
+async def test_local_session_backend_reconnects_sandbox_from_shared_root(
+    tmp_path: Path,
+) -> None:
+    backend = LocalSessionSandboxBackend(root_dir=tmp_path)
+    sandbox = await backend.provision_sandbox(
+        SessionSandboxProvisionRequest(
+            session_id="sess_123",
+            message_id="msg_123",
+            attempt=1,
+            runtime_environment={},
+            credentials=ResolvedSandboxCredentials(
+                provider=ExecutionBackendProvider.E2B,
+                api_key="test-e2b-key",
+            ),
+            prepared_runtime=None,
+            timeout_seconds=30,
+            metadata={},
+        )
+    )
+    reconnected = None
+    try:
+        await sandbox.make_dir(f"{sandbox.workspace_root}/reports")
+        await sandbox.write_file(f"{sandbox.workspace_root}/reports/summary.txt", b"ok")
+        provider_handle = backend.build_provider_handle(sandbox)
+
+        assert provider_handle["root_dir"].startswith(str(tmp_path))
+
+        other_backend = LocalSessionSandboxBackend(root_dir=tmp_path)
+        reconnected = await other_backend.connect_sandbox(
+            credentials=ResolvedSandboxCredentials(
+                provider=ExecutionBackendProvider.E2B,
+                api_key="test-e2b-key",
+            ),
+            provider_handle_json=provider_handle,
+            timeout_seconds=30,
+        )
+
+        assert (
+            await reconnected.read_file(
+                f"{reconnected.workspace_root}/reports/summary.txt"
+            )
+            == b"ok"
+        )
+    finally:
+        await (reconnected or sandbox).close()
+
+
+@pytest.mark.asyncio
 async def test_session_sandbox_manager_passes_session_internet_access_to_backend(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:

@@ -1,0 +1,9 @@
+{
+  "name": "@dari/e2e-fake-pi-ai",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "matches": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "echoed_query": {
+      "type": "string"
+    }
+  },
+  "required": ["matches", "echoed_query"]
+}

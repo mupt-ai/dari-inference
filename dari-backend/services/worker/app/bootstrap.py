@@ -123,7 +123,9 @@ def build_worker_dependencies(
         backend_registry=SessionSandboxBackendRegistry(
             {
                 ExecutionBackendProvider.E2B: (
-                    LocalSessionSandboxBackend()
+                    LocalSessionSandboxBackend(
+                        root_dir=settings.local_runtime_sandbox_root
+                    )
                     if settings.session_sandbox_backend == "local"
                     else E2BSessionSandboxBackend()
                 )

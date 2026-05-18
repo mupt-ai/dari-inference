@@ -170,7 +170,13 @@ def add_directory(zip_file, directory):
 
 selected = [resolve_requested_path(path) for path in requested_paths]
 archive_path.parent.mkdir(parents=True, exist_ok=True)
-with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zip_file:
+with zipfile.ZipFile(
+    archive_path,
+    "w",
+    compression=zipfile.ZIP_DEFLATED,
+    allowZip64=True,
+    strict_timestamps=False,
+) as zip_file:
     for directory in selected:
         add_directory(zip_file, directory)
 

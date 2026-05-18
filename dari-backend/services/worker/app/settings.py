@@ -61,6 +61,10 @@ class Settings(BaseSettings):
         default="e2b",
         validation_alias="SESSION_SANDBOX_BACKEND",
     )
+    local_runtime_sandbox_root: str | None = Field(
+        default=None,
+        validation_alias="LOCAL_RUNTIME_SANDBOX_ROOT",
+    )
     prepared_runtime_builder_backend: Literal["e2b", "memory"] = Field(
         default="e2b",
         validation_alias="PREPARED_RUNTIME_BUILDER_BACKEND",

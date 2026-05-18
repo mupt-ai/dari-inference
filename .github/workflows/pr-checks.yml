@@ -108,6 +108,31 @@ jobs:
       - name: build
         run: bun run build
 
+  e2e:
+    name: e2e
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: dari-cli/go.mod
+          cache: true
+          cache-dependency-path: dari-cli/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check Docker Compose
+        run: docker compose version
+
+      - name: Run deterministic e2e suite
+        run: bash e2e/scripts/run.sh
+
   detect-terraform-changes:
     name: detect-terraform-changes
     runs-on: blacksmith-4vcpu-ubuntu-2404

@@ -1,0 +1,12 @@
+# e2e test IDs executed by e2e/cmd/e2e.
+cli-deploy-and-agent-inspection
+cli-init-and-redeploy
+cli-session-references-and-stdin
+session-runtime-and-files
+api-idempotency-and-message-ordering
+api-validation-errors
+workspace-archive-boundaries
+webhooks-and-external-tools
+webhook-retry-and-idempotency
+external-tool-error-result
+bundle-validation-failures

@@ -196,6 +196,10 @@ class Settings(BaseSettings):
         default="e2b",
         validation_alias="SESSION_SANDBOX_BACKEND",
     )
+    local_runtime_sandbox_root: str | None = Field(
+        default=None,
+        validation_alias="LOCAL_RUNTIME_SANDBOX_ROOT",
+    )
     session_workflow_continue_as_new_after_messages: int = Field(
         default=100,
         validation_alias="SESSION_WORKFLOW_CONTINUE_AS_NEW_AFTER_MESSAGES",

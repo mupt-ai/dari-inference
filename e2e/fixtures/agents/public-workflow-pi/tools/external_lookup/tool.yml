@@ -1,0 +1,4 @@
+name: external_lookup
+description: Look up deterministic e2e data outside Dari.
+input_schema: input.schema.json
+output_schema: output.schema.json

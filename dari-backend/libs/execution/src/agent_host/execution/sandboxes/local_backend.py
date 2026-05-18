@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from .backends import (
@@ -16,8 +17,8 @@ from .runtime import LocalRuntimeSandboxProvider, RuntimeSandbox
 class LocalSessionSandboxBackend:
     """Local tempdir-backed backend used in tests."""
 
-    def __init__(self) -> None:
-        self._provider = LocalRuntimeSandboxProvider()
+    def __init__(self, *, root_dir: str | Path | None = None) -> None:
+        self._provider = LocalRuntimeSandboxProvider(root_dir=root_dir)
 
     async def provision_sandbox(
         self,
@@ -45,7 +46,12 @@ class LocalSessionSandboxBackend:
         return await self._provider.connect_sandbox(
             sandbox_id=sandbox_id,
             timeout_seconds=timeout_seconds,
+            root_dir=provider_handle_json.get("root_dir"),
         )
 
     def build_provider_handle(self, sandbox: RuntimeSandbox) -> dict[str, Any]:
-        return build_basic_provider_handle(sandbox)
+        handle = build_basic_provider_handle(sandbox)
+        root_dir = getattr(sandbox, "reconnect_root_dir", None)
+        if isinstance(root_dir, str) and root_dir:
+            handle["root_dir"] = root_dir
+        return handle
