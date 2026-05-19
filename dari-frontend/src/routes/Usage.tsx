@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
+import { Plus, X } from "lucide-react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 
 import {
   Card,
@@ -9,7 +11,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import {
   cancelSubscription,
@@ -20,7 +21,7 @@ import {
   type CreditPurchaseConfig,
 } from "@/lib/billing";
 import { getOrganizationUsage, type OrganizationUsage } from "@/lib/usage";
-import { formatUsd } from "@/lib/utils";
+import { cn, formatUsd } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 const ENTERPRISE_BOOK_CALL_URL = "https://calendly.com/avyay-dari/30min";
@@ -176,36 +177,31 @@ export default function Usage() {
       ) : usage ? (
         <div className="flex flex-col gap-6">
           <Card className={exhausted ? "border-destructive/50" : ""}>
-            <CardHeader>
+            <CardHeader className="flex flex-row items-center justify-between gap-4 space-y-0">
               <CardTitle>Credit Balance</CardTitle>
-              <CardDescription>
-                {ctx.currentOrg.is_personal
-                  ? `Personal organizations start with ${formatUsd(granted)} in trial credits.`
-                  : "Trial credits are only automatically granted to personal organizations."}
-              </CardDescription>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!purchaseConfig}
+                onClick={() => {
+                  setCheckoutError(null);
+                  setBuyOpen(true);
+                }}
+                className="shrink-0 bg-white text-black hover:bg-white/90"
+              >
+                <Plus className="mr-1 h-4 w-4" />
+                Buy Credits
+              </Button>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <div className="text-3xl font-medium tracking-tight">
-                    {formatUsd(remaining)}
-                  </div>
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    remaining of {formatUsd(granted)} granted
-                  </div>
+              <div>
+                <div className="text-3xl font-medium tracking-tight">
+                  {formatUsd(remaining)}
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={!purchaseConfig}
-                  onClick={() => {
-                    setCheckoutError(null);
-                    setBuyOpen(true);
-                  }}
-                >
-                  Buy Credits
-                </Button>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  remaining of {formatUsd(granted)} granted
+                </div>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
                 <div
@@ -329,45 +325,18 @@ export default function Usage() {
             </CardContent>
           </Card>
 
-          <ConfirmDialog
+          <BuyCreditsDialog
             open={buyOpen}
             onOpenChange={setBuyOpen}
-            title="Buy Dari Credits"
-            confirmLabel="Checkout"
-            confirming={checkingOut}
-            onConfirm={startCheckout}
-            error={checkoutError}
-            description={
-              <span className="flex flex-col gap-3">
-                <span>
-                  Credits are added to {ctx.currentOrg.name} after Stripe confirms
-                  payment.
-                </span>
-                {purchaseConfig ? (
-                  <span className="flex flex-col gap-2">
-                    <label className="text-xs uppercase tracking-widest text-muted-foreground">
-                      Credits to buy
-                    </label>
-                    <Input
-                      type="number"
-                      min={purchaseConfig.minimum_amount_usd}
-                      max={purchaseConfig.maximum_amount_usd}
-                      step="0.01"
-                      value={creditAmount}
-                      onChange={(event) => setCreditAmount(event.target.value)}
-                    />
-                    <span className="text-xs">
-                      Choose between {formatUsd(minimumAmount)} and {formatUsd(maximumAmount)}.
-                    </span>
-                    <span className="text-xs text-foreground">
-                      You will be redirected to Stripe for {formatUsd(requestedAmount)} in credits.
-                    </span>
-                  </span>
-                ) : (
-                  <span>Credit purchases are not currently configured.</span>
-                )}
-              </span>
-            }
+            organizationName={ctx.currentOrg.name}
+            purchaseConfig={purchaseConfig}
+            creditAmount={creditAmount}
+            onCreditAmountChange={setCreditAmount}
+            minimumAmount={minimumAmount}
+            maximumAmount={maximumAmount}
+            checkingOut={checkingOut}
+            checkoutError={checkoutError}
+            onCheckout={startCheckout}
           />
 
           <Card>
@@ -397,6 +366,135 @@ export default function Usage() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+function BuyCreditsDialog({
+  open,
+  onOpenChange,
+  organizationName,
+  purchaseConfig,
+  creditAmount,
+  onCreditAmountChange,
+  minimumAmount,
+  maximumAmount,
+  checkingOut,
+  checkoutError,
+  onCheckout,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  organizationName: string;
+  purchaseConfig: CreditPurchaseConfig | null;
+  creditAmount: string;
+  onCreditAmountChange: (value: string) => void;
+  minimumAmount: number;
+  maximumAmount: number;
+  checkingOut: boolean;
+  checkoutError: string | null;
+  onCheckout: () => void;
+}) {
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay
+          className={cn(
+            "fixed inset-0 z-50 bg-black/70 backdrop-blur-sm",
+            "data-[state=open]:animate-in data-[state=closed]:animate-out",
+            "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+          )}
+        />
+        <DialogPrimitive.Content
+          className={cn(
+            "fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2",
+            "border border-border bg-card p-6 shadow-lg focus:outline-none",
+            "data-[state=open]:animate-in data-[state=closed]:animate-out",
+            "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+            "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+          )}
+        >
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <DialogPrimitive.Title className="text-base font-medium text-foreground">
+                Buy Dari Credits
+              </DialogPrimitive.Title>
+              <DialogPrimitive.Description className="mt-2 text-sm leading-6 text-muted-foreground">
+                Credits are added to {organizationName} after Stripe confirms
+                payment.
+              </DialogPrimitive.Description>
+            </div>
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={() => onOpenChange(false)}
+              disabled={checkingOut}
+              className="-mr-2 -mt-2 inline-flex h-8 w-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mt-5 space-y-4">
+            {purchaseConfig ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <label htmlFor="credit-amount" className="text-sm font-medium">
+                    Credits to buy
+                  </label>
+                  <span className="text-xs text-muted-foreground">
+                    {formatUsd(minimumAmount)}–{formatUsd(maximumAmount)}
+                  </span>
+                </div>
+                <Input
+                  id="credit-amount"
+                  type="number"
+                  min={purchaseConfig.minimum_amount_usd}
+                  max={purchaseConfig.maximum_amount_usd}
+                  step="0.01"
+                  value={creditAmount}
+                  onChange={(event) => onCreditAmountChange(event.target.value)}
+                  disabled={checkingOut}
+                />
+                <p className="text-xs leading-5 text-muted-foreground">
+                  Choose an amount in USD. Checkout is handled securely by
+                  Stripe.
+                </p>
+              </div>
+            ) : (
+              <div className="border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+                Credit purchases are not currently configured.
+              </div>
+            )}
+
+            {checkoutError && (
+              <div className="border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive-foreground">
+                {checkoutError}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-6 flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={checkingOut}
+              onClick={() => onOpenChange(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={checkingOut || !purchaseConfig}
+              onClick={onCheckout}
+            >
+              {checkingOut ? "Checkout…" : "Checkout"}
+            </Button>
+          </div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 

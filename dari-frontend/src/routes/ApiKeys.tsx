@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useOutletContext } from "react-router-dom";
-import { Check, Copy, MoreVertical, X } from "lucide-react";
+import { Check, Copy, MoreVertical, Plus, X } from "lucide-react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +33,7 @@ export default function ApiKeys() {
   const [keys, setKeys] = useState<OrganizationApiKey[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [showCreateForm, setShowCreateForm] = useState(false);
   const [label, setLabel] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -73,11 +75,19 @@ export default function ApiKeys() {
       setIssued(result);
       setKeys((prev) => (prev ? [result, ...prev] : [result]));
       setLabel("");
+      setShowCreateForm(false);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : String(err));
     } finally {
       setCreating(false);
     }
+  };
+
+  const handleCancelCreate = () => {
+    if (creating) return;
+    setShowCreateForm(false);
+    setLabel("");
+    setCreateError(null);
   };
 
   const handleCopy = async () => {
@@ -122,11 +132,23 @@ export default function ApiKeys() {
 
   return (
     <div className="px-6 py-6">
-      <div className="mb-6">
-        <h1 className="text-xl font-medium">API Keys</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Programmatic access to {ctx.currentOrg.name}.
-        </p>
+      <div className="mb-6 flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-medium">API Keys</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Programmatic access to {ctx.currentOrg.name}.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setShowCreateForm(true)}
+          className="shrink-0 bg-white text-black hover:bg-white/90"
+        >
+          <Plus className="mr-1 h-4 w-4" />
+          Create Key
+        </Button>
       </div>
 
       {error && (
@@ -135,34 +157,21 @@ export default function ApiKeys() {
         </div>
       )}
 
-      <Card className="mb-6">
-        <CardHeader>
-          <CardTitle>Create API Key</CardTitle>
-          <CardDescription>
-            Issue a new key for scripts, CI, or other programmatic clients.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleCreate} className="flex items-start gap-2">
-            <Input
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="Label (e.g. production CI)"
-              disabled={creating}
-              maxLength={255}
-              className="max-w-sm"
-            />
-            <Button type="submit" disabled={creating || !label.trim()}>
-              {creating ? "Creating…" : "Create Key"}
-            </Button>
-          </form>
-          {createError && (
-            <p className="mt-2 text-xs text-destructive-foreground">
-              {createError}
-            </p>
-          )}
-        </CardContent>
-      </Card>
+      <CreateKeyDialog
+        open={showCreateForm}
+        onOpenChange={(open) => {
+          if (open) {
+            setShowCreateForm(true);
+          } else {
+            handleCancelCreate();
+          }
+        }}
+        label={label}
+        onLabelChange={setLabel}
+        creating={creating}
+        createError={createError}
+        onSubmit={handleCreate}
+      />
 
       {issued && (
         <Card className="mb-6 border-brand/60">
@@ -247,7 +256,7 @@ export default function ApiKeys() {
         <div className="text-sm text-muted-foreground">loading…</div>
       ) : visibleKeys && visibleKeys.length === 0 ? (
         <div className="text-sm text-muted-foreground">
-          No API keys yet. Create one above to get started.
+          No API keys yet. Use Create Key to get started.
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -295,6 +304,94 @@ export default function ApiKeys() {
       )}
 
     </div>
+  );
+}
+
+function CreateKeyDialog({
+  open,
+  onOpenChange,
+  label,
+  onLabelChange,
+  creating,
+  createError,
+  onSubmit,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  label: string;
+  onLabelChange: (value: string) => void;
+  creating: boolean;
+  createError: string | null;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/70" />
+        <DialogPrimitive.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 border border-border bg-card p-6 shadow-lg focus:outline-none">
+          <div className="mb-5 flex items-start justify-between gap-4">
+            <div>
+              <DialogPrimitive.Title className="text-base font-medium text-foreground">
+                Create API Key
+              </DialogPrimitive.Title>
+              <DialogPrimitive.Description className="mt-2 text-sm text-muted-foreground">
+                Issue a new key for scripts, CI, or other programmatic clients.
+              </DialogPrimitive.Description>
+            </div>
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={() => onOpenChange(false)}
+              disabled={creating}
+              className="-mr-2 -mt-2 inline-flex h-8 w-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <form onSubmit={onSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <label htmlFor="api-key-label" className="text-sm font-medium">
+                Label
+              </label>
+              <Input
+                id="api-key-label"
+                value={label}
+                onChange={(event) => onLabelChange(event.target.value)}
+                placeholder="e.g. production CI"
+                disabled={creating}
+                maxLength={255}
+                autoFocus
+              />
+            </div>
+
+            {createError && (
+              <p className="text-xs text-destructive-foreground">
+                {createError}
+              </p>
+            )}
+
+            <p className="text-xs leading-5 text-muted-foreground">
+              The full key will only be shown once after creation.
+            </p>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+                disabled={creating}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={creating || !label.trim()}>
+                {creating ? "Creating…" : "Create Key"}
+              </Button>
+            </div>
+          </form>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 
