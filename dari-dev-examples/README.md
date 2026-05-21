@@ -14,8 +14,6 @@ Full docs: https://docs.dari.dev
 curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash
 ```
 
-If you prefer Homebrew, run `brew install mupt-ai/tap/dari` instead.
-
 ### 2. Log in
 
 ```bash

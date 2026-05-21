@@ -19,7 +19,7 @@ dari auth login
 dari auth status
 ```
 
-Homebrew is also supported: `brew install mupt-ai/tap/dari`. Without either installer, download a release from https://github.com/mupt-ai/dari-cli/releases.
+Without the install script, download a native release from https://github.com/mupt-ai/dari-cli/releases.
 
 For scripts or CI, create an org API key from a logged-in shell and store it as `DARI_API_KEY`:
 
