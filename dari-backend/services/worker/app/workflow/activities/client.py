@@ -48,6 +48,7 @@ from app.workflow.activities.timeouts import (
     PERSIST_ACTIVITY_TIMEOUT,
     PERSIST_SCHEDULE_TIMEOUT,
     PI_ACTIVITY_TIMEOUT,
+    PI_HEARTBEAT_TIMEOUT,
     PI_SCHEDULE_TIMEOUT,
     PREPARE_ACTIVITY_TIMEOUT,
     PREPARE_SCHEDULE_TIMEOUT,
@@ -119,6 +120,7 @@ class SessionWorkflowActivityClient:
             result_type=PiSteppableAdvanceResult,
             start_to_close_timeout=PI_ACTIVITY_TIMEOUT,
             schedule_to_close_timeout=PI_SCHEDULE_TIMEOUT,
+            heartbeat_timeout=PI_HEARTBEAT_TIMEOUT,
             retry_policy=SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
         )
 

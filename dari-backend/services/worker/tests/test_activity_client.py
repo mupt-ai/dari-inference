@@ -1,12 +1,17 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from agent_host.contracts import PiProviderCost
+from agent_host.contracts import (
+    PiProviderCost,
+    PiSteppableAdvanceRequest,
+    PiSteppableState,
+)
 from app.activity_names import (
+    PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
     RECORD_PROVIDER_COST_ACTIVITY_NAME,
     RECORD_WEBHOOK_DELIVERY_FAILED_ACTIVITY_NAME,
 )
@@ -58,3 +63,28 @@ async def test_activity_client_records_webhook_failure_and_provider_cost() -> No
     ]
     assert calls[1][0] == RECORD_PROVIDER_COST_ACTIVITY_NAME
     assert calls[1][1]["args"] == ["sess_123", "msg_123", cost]
+
+
+@pytest.mark.asyncio
+async def test_activity_client_sets_pi_steppable_heartbeat_timeout() -> None:
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    async def execute_activity(name: str, *args: object, **kwargs: object) -> None:
+        calls.append((name, {"positional_args": args, **kwargs}))
+
+    request = PiSteppableAdvanceRequest(
+        state=PiSteppableState(session_id="sess_123", message_id="msg_123", attempt=1),
+        input_json={"type": "start"},
+    )
+
+    with patch(
+        "app.workflow.activities.client.workflow.execute_activity",
+        AsyncMock(side_effect=execute_activity),
+    ):
+        client = SessionWorkflowActivityClient()
+        await client.advance_pi_steppable(request)
+
+    assert calls[0][0] == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME
+    assert calls[0][1]["heartbeat_timeout"] == timedelta(seconds=30)
+    assert calls[0][1]["schedule_to_close_timeout"] == timedelta(minutes=15)
+    assert calls[0][1]["start_to_close_timeout"] == timedelta(minutes=3)

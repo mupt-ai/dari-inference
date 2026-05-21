@@ -219,14 +219,25 @@ class SessionWorkflowActivities:
         """Advance upstream Pi steppable RPC inside the session sandbox."""
         if self._pi_steppable_rpc_executor is None:
             raise RuntimeError("Pi steppable RPC executor is not configured.")
-        prepared = await self._execution_service.prepare_session_execution(
-            session_id=request.state.session_id,
-            message_id=request.state.message_id,
+        heartbeat_task = asyncio.create_task(
+            _heartbeat_pi_steppable_advance(
+                session_id=request.state.session_id,
+                message_id=request.state.message_id,
+            )
         )
-        return await self._pi_steppable_rpc_executor.advance(
-            prepared=prepared,
-            request=request,
-        )
+        try:
+            prepared = await self._execution_service.prepare_session_execution(
+                session_id=request.state.session_id,
+                message_id=request.state.message_id,
+            )
+            return await self._pi_steppable_rpc_executor.advance(
+                prepared=prepared,
+                request=request,
+            )
+        finally:
+            heartbeat_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await heartbeat_task
 
     @activity.defn(name=RUN_PROVIDER_CALL_ACTIVITY_NAME)
     async def run_provider_call(
@@ -539,6 +550,36 @@ class SessionWorkflowActivities:
         return response
 
 
+_PI_STEPPABLE_HEARTBEAT_INTERVAL_SECONDS = 10
+
+
+async def _heartbeat_pi_steppable_advance(
+    *,
+    session_id: str,
+    message_id: str,
+) -> None:
+    """Emit Temporal heartbeats while the sandbox-side Pi RPC is in progress."""
+    while True:
+        _heartbeat_activity(
+            {
+                "phase": "pi_steppable_advance",
+                "session_id": session_id,
+                "message_id": message_id,
+            }
+        )
+        await asyncio.sleep(_PI_STEPPABLE_HEARTBEAT_INTERVAL_SECONDS)
+
+
+def _heartbeat_activity(details: object) -> None:
+    try:
+        activity.heartbeat(details)
+    except RuntimeError:
+        # Unit tests call activity methods directly without a Temporal activity
+        # context. In production this indicates a programming error before the
+        # activity starts, not a recoverable runtime condition.
+        pass
+
+
 def _is_non_retryable_provider_error(message: str) -> bool:
     """Best-effort classification for permanent provider-call failures."""
     normalized = message.lower()
@@ -565,7 +606,9 @@ def _is_non_retryable_provider_error(message: str) -> bool:
         "permission denied",
         "invalid request",
         "context length",
+        "context window",
         "maximum context",
+        "input exceeds",
         "model not found",
     )
     return any(marker in normalized for marker in non_retryable_markers)

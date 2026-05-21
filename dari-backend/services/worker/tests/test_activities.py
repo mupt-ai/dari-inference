@@ -759,6 +759,48 @@ async def test_run_provider_call_sends_activity_heartbeats(
 
 
 @pytest.mark.asyncio
+async def test_pi_steppable_activity_heartbeats_while_advancing(
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class SlowPiSteppableRpcExecutor(FakePiSteppableRpcExecutor):
+        async def advance(self, *, prepared: PreparedSessionExecution, request):
+            await asyncio.sleep(0.03)
+            return await super().advance(prepared=prepared, request=request)
+
+    heartbeats: list[object] = []
+    monkeypatch.setattr(
+        session_activities_module,
+        "_PI_STEPPABLE_HEARTBEAT_INTERVAL_SECONDS",
+        0.01,
+    )
+    monkeypatch.setattr(
+        session_activities_module.activity,
+        "heartbeat",
+        lambda details: heartbeats.append(details),
+    )
+    request = PiSteppableAdvanceRequest(
+        state=PiSteppableState(session_id="sess_123", message_id="msg_1", attempt=1),
+        input_json={"type": "start"},
+    )
+    activities = _build_activities(
+        session_factory,
+        execution_service=FakeExecutionService(),
+        pi_steppable_rpc_executor=SlowPiSteppableRpcExecutor(),
+    )
+
+    result = await activities.pi_steppable_advance(request)
+
+    assert result.next_action_json == {"type": "done"}
+    assert len(heartbeats) >= 2
+    assert heartbeats[0] == {
+        "phase": "pi_steppable_advance",
+        "session_id": "sess_123",
+        "message_id": "msg_1",
+    }
+
+
+@pytest.mark.asyncio
 async def test_complete_run_tool_call_async_reports_success_and_failures(
     session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
