@@ -15,6 +15,7 @@ from temporalio.exceptions import (
 from app.workflow import session_workflow as workflow_module
 from app.workflow import starter_agent_workflow as starter_workflow_module
 from app.workflow.activities.timeouts import (
+    PROVIDER_ACTIVITY_HEARTBEAT_TIMEOUT,
     PROVIDER_ACTIVITY_TIMEOUT,
     TOOL_ACTIVITY_TIMEOUT,
     TOOL_SCHEDULE_TIMEOUT,
@@ -741,6 +742,7 @@ async def test_session_workflow_uses_manifest_retry_policy_for_provider_calls() 
                 (
                     kwargs["start_to_close_timeout"],
                     kwargs["schedule_to_close_timeout"],
+                    kwargs["heartbeat_timeout"],
                 )
             )
             return PiProviderCallResult(
@@ -787,6 +789,7 @@ async def test_session_workflow_uses_manifest_retry_policy_for_provider_calls() 
         (
             PROVIDER_ACTIVITY_TIMEOUT,
             PROVIDER_ACTIVITY_TIMEOUT * 5 + timedelta(seconds=34),
+            PROVIDER_ACTIVITY_HEARTBEAT_TIMEOUT,
         )
     ]
 

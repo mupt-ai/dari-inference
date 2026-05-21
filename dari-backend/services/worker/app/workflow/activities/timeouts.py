@@ -12,12 +12,15 @@ CLAIM_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PREPARE_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PI_ACTIVITY_TIMEOUT = timedelta(seconds=60)
 PROVIDER_ACTIVITY_TIMEOUT = timedelta(minutes=10)
+PROVIDER_ACTIVITY_HEARTBEAT_TIMEOUT = timedelta(seconds=30)
+PROVIDER_ACTIVITY_HEARTBEAT_INTERVAL = timedelta(seconds=10)
 TOOL_ACTIVITY_TIMEOUT = timedelta(minutes=10)
 PERSIST_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 
-# schedule_to_close bounds total wall-clock including queue time on a dead
-# worker. Retried activities can exceed one attempt window in total, but each
-# individual attempt remains bounded by the start_to_close values above.
+# schedule_to_close bounds total wall-clock including queue time and retries.
+# Retried activities can exceed one attempt window in total, but each individual
+# attempt remains bounded by the start_to_close values above. Provider calls also
+# heartbeat so Temporal notices a dead worker before start_to_close expires.
 CLAIM_SCHEDULE_TIMEOUT = timedelta(seconds=60)
 PREPARE_SCHEDULE_TIMEOUT = timedelta(seconds=60)
 PI_SCHEDULE_TIMEOUT = timedelta(seconds=60)

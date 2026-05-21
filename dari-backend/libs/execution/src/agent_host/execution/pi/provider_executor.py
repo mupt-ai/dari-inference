@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 from dataclasses import asdict
 import json
 import os
@@ -103,12 +104,14 @@ class PiAiProviderExecutor:
                 timeout=self._timeout_seconds,
             )
         except asyncio.TimeoutError:
-            process.kill()
-            stdout, stderr = await process.communicate()
+            stdout, stderr = await _kill_provider_process(process)
             raise RuntimeError(
                 f"pi-ai provider runner timed out after {self._timeout_seconds}s: "
                 f"{stderr.decode('utf-8', errors='replace')}"
             )
+        except asyncio.CancelledError:
+            await _kill_provider_process(process)
+            raise
         if process.returncode != 0:
             raise RuntimeError(
                 "pi-ai provider runner failed: "
@@ -136,6 +139,14 @@ class PiAiProviderExecutor:
             result_json=decoded.get("result_json"),
             cost_json=parse_provider_cost(decoded.get("cost_json")),
         )
+
+
+async def _kill_provider_process(
+    process: asyncio.subprocess.Process,
+) -> tuple[bytes, bytes]:
+    with suppress(ProcessLookupError):
+        process.kill()
+    return await process.communicate()
 
 
 def provider_failure_from_assistant_message(message: dict | None) -> str | None:

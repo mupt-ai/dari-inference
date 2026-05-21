@@ -186,7 +186,9 @@ async def test_provider_executor_sends_payload_and_parses_success(
         pi_ai_import="@mupt-ai/pi-ai",
     )
 
-    result = await executor.run_provider_call(_provider_request(), session_id="sess_123")
+    result = await executor.run_provider_call(
+        _provider_request(), session_id="sess_123"
+    )
 
     assert resolver.session_ids == ["sess_123"]
     assert result.kind == "assistant_message"
@@ -267,19 +269,54 @@ async def test_provider_executor_times_out_and_kills_process(
     assert process.killed is True
 
 
+@pytest.mark.asyncio
+async def test_provider_executor_cancellation_kills_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    process = _FakeProcess(returncode=0)
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        del args, kwargs
+        return process
+
+    async def fake_wait_for(coro, *, timeout: int):
+        del timeout
+        coro.close()
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(
+        module.asyncio,
+        "create_subprocess_exec",
+        fake_create_subprocess_exec,
+    )
+    monkeypatch.setattr(module.asyncio, "wait_for", fake_wait_for)
+    executor = PiAiProviderExecutor(runner_path="runner.cjs", timeout_seconds=4)
+
+    with pytest.raises(asyncio.CancelledError):
+        await executor.run_provider_call(_provider_request(), session_id="sess_123")
+    assert process.killed is True
+
+
 def test_provider_failure_and_cost_helpers_cover_edge_cases() -> None:
     assert provider_failure_from_assistant_message(None) == (
         "provider call returned no assistant message"
     )
-    assert provider_failure_from_assistant_message(
-        {"stopReason": "error", "content": [{"type": "text", "text": "ignored"}]}
-    ) == "assistant message had stopReason=error"
-    assert provider_failure_from_assistant_message(
-        {"content": [{"type": "toolCall"}]}
-    ) is None
-    assert provider_failure_from_assistant_message(
-        {"content": [{"type": "text", "text": " hello "}]}
-    ) is None
+    assert (
+        provider_failure_from_assistant_message(
+            {"stopReason": "error", "content": [{"type": "text", "text": "ignored"}]}
+        )
+        == "assistant message had stopReason=error"
+    )
+    assert (
+        provider_failure_from_assistant_message({"content": [{"type": "toolCall"}]})
+        is None
+    )
+    assert (
+        provider_failure_from_assistant_message(
+            {"content": [{"type": "text", "text": " hello "}]}
+        )
+        is None
+    )
     assert provider_failure_from_assistant_message({"content": ["bad"]}) == (
         "assistant message had empty content"
     )

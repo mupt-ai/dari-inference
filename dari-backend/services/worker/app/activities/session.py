@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 import logging
 import time
 
@@ -70,9 +71,26 @@ from app.activities.support import (
     load_cost_attribution,
     load_session_attribution,
 )
+from app.workflow.activities.timeouts import PROVIDER_ACTIVITY_HEARTBEAT_INTERVAL
 
 
 logger = logging.getLogger(__name__)
+
+
+async def _heartbeat_activity_until_cancelled(
+    *,
+    interval: float,
+    details: dict[str, str],
+) -> None:
+    while True:
+        await asyncio.sleep(interval)
+        activity.heartbeat(details)
+
+
+async def _cancel_background_task(task: asyncio.Task[None]) -> None:
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
 
 
 class SessionWorkflowActivities:
@@ -221,6 +239,16 @@ class SessionWorkflowActivities:
         del message_id
         if self._pi_provider_executor is None:
             raise RuntimeError("Pi provider executor is not configured.")
+        heartbeat_task: asyncio.Task[None] | None = None
+        if activity.in_activity():
+            heartbeat_details = {"activity": RUN_PROVIDER_CALL_ACTIVITY_NAME}
+            activity.heartbeat(heartbeat_details)
+            heartbeat_task = asyncio.create_task(
+                _heartbeat_activity_until_cancelled(
+                    interval=PROVIDER_ACTIVITY_HEARTBEAT_INTERVAL.total_seconds(),
+                    details=heartbeat_details,
+                )
+            )
         try:
             return await self._pi_provider_executor.run_provider_call(
                 request,
@@ -230,6 +258,9 @@ class SessionWorkflowActivities:
             if _is_non_retryable_provider_error(str(exc)):
                 raise ApplicationError(str(exc), non_retryable=True) from exc
             raise
+        finally:
+            if heartbeat_task is not None:
+                await _cancel_background_task(heartbeat_task)
 
     @activity.defn(name=PERSIST_PI_PROGRESS_ACTIVITY_NAME)
     async def persist_pi_progress(

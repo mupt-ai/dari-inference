@@ -51,6 +51,7 @@ from app.workflow.activities.timeouts import (
     PI_SCHEDULE_TIMEOUT,
     PREPARE_ACTIVITY_TIMEOUT,
     PREPARE_SCHEDULE_TIMEOUT,
+    PROVIDER_ACTIVITY_HEARTBEAT_TIMEOUT,
 )
 
 WEBHOOK_DELIVERY_RETRY_POLICY = RetryPolicy(
@@ -229,6 +230,7 @@ class SessionWorkflowActivityClient:
             result_type=PiProviderCallResult,
             start_to_close_timeout=start_to_close_timeout,
             schedule_to_close_timeout=schedule_to_close_timeout,
+            heartbeat_timeout=PROVIDER_ACTIVITY_HEARTBEAT_TIMEOUT,
             retry_policy=retry_policy,
         )
 

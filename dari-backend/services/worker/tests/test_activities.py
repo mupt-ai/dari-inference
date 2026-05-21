@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 import io
@@ -711,6 +712,50 @@ async def test_pi_steppable_and_provider_activities_handle_config_and_errors(
     )
     with pytest.raises(RuntimeError, match="socket reset"):
         await retryable.run_provider_call("sess_123", "msg_1", provider_request)
+
+
+@pytest.mark.asyncio
+async def test_run_provider_call_sends_activity_heartbeats(
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = PiProviderCallRequest(
+        kind="provider",
+        model_json={"id": "openai/gpt-5.5"},
+        context_json={"messages": []},
+        options_json={},
+    )
+    heartbeats: list[tuple[object, ...]] = []
+
+    class SlowPiProviderExecutor(FakePiProviderExecutor):
+        async def run_provider_call(
+            self, request: PiProviderCallRequest, *, session_id: str
+        ) -> PiProviderCallResult:
+            await asyncio.sleep(0.03)
+            return await super().run_provider_call(request, session_id=session_id)
+
+    monkeypatch.setattr(session_activities_module.activity, "in_activity", lambda: True)
+    monkeypatch.setattr(
+        session_activities_module.activity,
+        "heartbeat",
+        lambda *details: heartbeats.append(details),
+    )
+    monkeypatch.setattr(
+        session_activities_module,
+        "PROVIDER_ACTIVITY_HEARTBEAT_INTERVAL",
+        timedelta(milliseconds=5),
+    )
+
+    activities = _build_activities(
+        session_factory,
+        execution_service=FakeExecutionService(),
+        pi_provider_executor=SlowPiProviderExecutor(),
+    )
+    result = await activities.run_provider_call("sess_123", "msg_1", request)
+
+    assert result.kind == "assistant_message"
+    assert heartbeats
+    assert heartbeats[0] == ({"activity": "run_provider_call"},)
 
 
 @pytest.mark.asyncio
