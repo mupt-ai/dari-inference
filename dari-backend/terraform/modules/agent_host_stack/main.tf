@@ -933,9 +933,20 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
     containers {
       image = var.session_worker_pool_image
 
+      resources {
+        limits = {
+          memory = var.worker_memory_limit
+        }
+      }
+
       env {
         name  = "HEALTH_PORT"
         value = tostring(local.worker_health_port)
+      }
+
+      env {
+        name  = "MAX_CONCURRENT_ACTIVITIES"
+        value = tostring(var.worker_max_concurrent_activities)
       }
 
       env {

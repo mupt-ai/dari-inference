@@ -97,6 +97,31 @@ variable "worker_pool_manual_instance_count" {
   type        = number
 }
 
+variable "worker_max_concurrent_activities" {
+  description = "Maximum concurrent Temporal activities per session worker process."
+  type        = number
+  default     = 4
+
+  validation {
+    condition = (
+      var.worker_max_concurrent_activities > 0
+      && floor(var.worker_max_concurrent_activities) == var.worker_max_concurrent_activities
+    )
+    error_message = "worker_max_concurrent_activities must be a positive whole number."
+  }
+}
+
+variable "worker_memory_limit" {
+  description = "Memory limit for each Cloud Run session worker pool instance."
+  type        = string
+  default     = "1Gi"
+
+  validation {
+    condition     = can(regex("^[1-9][0-9]*(Mi|Gi)$", var.worker_memory_limit))
+    error_message = "worker_memory_limit must be a Cloud Run memory quantity such as 512Mi or 1Gi."
+  }
+}
+
 variable "temporal_address" {
   description = "Temporal gRPC endpoint for runtime clients."
   type        = string
