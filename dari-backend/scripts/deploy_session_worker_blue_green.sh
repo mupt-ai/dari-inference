@@ -12,6 +12,11 @@ fi
 : "${GCP_REGION:?}"
 : "${GCP_PROJECT_ID:?}"
 
+if ! command -v jq >/dev/null 2>&1; then
+  echo "jq is required to parse Cloud Run worker-pool state." >&2
+  exit 1
+fi
+
 describe_worker_pool() {
   gcloud beta run worker-pools describe "${CLOUD_RUN_SESSION_WORKER_POOL_NAME}" \
     --region "${GCP_REGION}" \
@@ -35,19 +40,29 @@ update_instance_split() {
     "$@"
 }
 
-current_instances="$(describe_worker_pool --format='value(scaling.manualInstanceCount)')"
+worker_pool_json="$(describe_worker_pool --format=json)"
+
+current_instances="$(jq -r '
+  .scaling.manualInstanceCount
+  // .spec.scaling.manualInstanceCount
+  // .metadata.annotations["run.googleapis.com/manualInstanceCount"]
+  // empty
+' <<<"${worker_pool_json}")"
 if ! [[ "${current_instances}" =~ ^[1-9][0-9]*$ ]]; then
   echo "Expected ${CLOUD_RUN_SESSION_WORKER_POOL_NAME} to have a positive manual instance count; got ${current_instances:-unset}." >&2
   exit 1
 fi
 
-current_revision="$(describe_worker_pool --format='value(instanceSplitStatuses[0].revision)')"
-if [ -z "${current_revision}" ]; then
-  current_revision="$(describe_worker_pool --format='value(latestReadyRevision)')"
-fi
-if [ -z "${current_revision}" ]; then
-  current_revision="$(describe_worker_pool --format='value(latestReadyRevisionName)')"
-fi
+current_revision="$(jq -r '
+  .status.instanceSplits[0].revisionName
+  // .status.instanceSplitStatuses[0].revision
+  // .instanceSplitStatuses[0].revision
+  // .status.latestReadyRevisionName
+  // .status.latestReadyRevision
+  // .latestReadyRevision
+  // .latestReadyRevisionName
+  // empty
+' <<<"${worker_pool_json}")"
 if [ -z "${current_revision}" ]; then
   echo "Could not determine current serving revision for ${CLOUD_RUN_SESSION_WORKER_POOL_NAME}." >&2
   exit 1

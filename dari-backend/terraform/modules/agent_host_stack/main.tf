@@ -914,6 +914,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
   lifecycle {
     ignore_changes = [
       template[0].containers[0].image,
+      template[0].containers[0].resources[0].limits["cpu"],
       scaling[0].scaling_mode,
     ]
   }
@@ -935,6 +936,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
 
       resources {
         limits = {
+          cpu    = "1000m"
           memory = var.worker_memory_limit
         }
       }
