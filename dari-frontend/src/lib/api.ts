@@ -1,6 +1,14 @@
 import { API_URL } from "@/lib/env";
 import { getSupabaseClient } from "@/lib/supabase";
 
+export const CREDIT_REQUIRED_EVENT = "dari:credit-required";
+
+export type CreditRequiredEventDetail = {
+  status: 402;
+  detail: string;
+  path: string;
+};
+
 export class ApiError extends Error {
   readonly status: number;
   readonly detail: string;
@@ -72,6 +80,13 @@ export async function apiFetch<T>(
       if (body && typeof body.detail === "string") detail = body.detail;
     } catch {
       // response wasn't JSON — keep statusText
+    }
+    if (resp.status === 402) {
+      window.dispatchEvent(
+        new CustomEvent<CreditRequiredEventDetail>(CREDIT_REQUIRED_EVENT, {
+          detail: { status: 402, detail, path },
+        })
+      );
     }
     throw new ApiError(resp.status, detail);
   }

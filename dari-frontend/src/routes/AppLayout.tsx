@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ComponentType } from "react";
-import { Link, NavLink, Outlet, useMatch } from "react-router-dom";
+import { Link, NavLink, Outlet, useMatch, useNavigate } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import {
   BookOpen,
@@ -12,6 +12,7 @@ import {
 
 import OrgSwitcher from "@/components/OrgSwitcher";
 import UserMenu from "@/components/UserMenu";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Sidebar,
   SidebarContent,
@@ -36,6 +37,7 @@ import {
   type BootstrappedUser,
   type Organization,
 } from "@/lib/auth";
+import { CREDIT_REQUIRED_EVENT, type CreditRequiredEventDetail } from "@/lib/api";
 import { identifyPostHogUser } from "@/lib/posthog";
 import { signOut } from "@/lib/supabase";
 
@@ -83,10 +85,23 @@ function upsertOrganization(
 }
 
 export default function AppLayout({ session }: { session: Session }) {
+  const navigate = useNavigate();
   const [user, setUser] = useState<BootstrappedUser | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [creditRequiredDetail, setCreditRequiredDetail] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleCreditRequired = (event: Event) => {
+      const detail = (event as CustomEvent<CreditRequiredEventDetail>).detail;
+      setCreditRequiredDetail(
+        detail?.detail || "Your organization needs more credits before sending messages."
+      );
+    };
+    window.addEventListener(CREDIT_REQUIRED_EVENT, handleCreditRequired);
+    return () => window.removeEventListener(CREDIT_REQUIRED_EVENT, handleCreditRequired);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -336,6 +351,20 @@ export default function AppLayout({ session }: { session: Session }) {
           <Outlet context={ctx} />
         </main>
       </SidebarInset>
+      <ConfirmDialog
+        open={creditRequiredDetail !== null}
+        onOpenChange={(open) => {
+          if (!open) setCreditRequiredDetail(null);
+        }}
+        title="You're out of credits"
+        description={creditRequiredDetail}
+        confirmLabel="Go to Usage"
+        cancelLabel="Not now"
+        onConfirm={() => {
+          setCreditRequiredDetail(null);
+          navigate("/usage");
+        }}
+      />
     </SidebarProvider>
   );
 }

@@ -34,6 +34,8 @@ export default function Usage() {
   const [purchaseConfig, setPurchaseConfig] = useState<CreditPurchaseConfig | null>(null);
   const [creditAmount, setCreditAmount] = useState("25.00");
   const [buyOpen, setBuyOpen] = useState(false);
+  const [creditWarningOpen, setCreditWarningOpen] = useState(false);
+  const [creditWarningDismissed, setCreditWarningDismissed] = useState(false);
   const [checkingOut, setCheckingOut] = useState(false);
   const [subscribing, setSubscribing] = useState(false);
   const [cancelingSubscription, setCancelingSubscription] = useState(false);
@@ -46,6 +48,8 @@ export default function Usage() {
     let cancelled = false;
     setUsage(null);
     setError(null);
+    setCreditWarningOpen(false);
+    setCreditWarningDismissed(false);
     Promise.all([getOrganizationUsage(ctx.currentOrg.id), getCreditPurchaseConfig()])
       .then(([u, config]) => {
         if (!cancelled) {
@@ -86,6 +90,23 @@ export default function Usage() {
     requestedAmount < minimumAmount ||
     requestedAmount > maximumAmount ||
     !/^\d+(\.\d{1,2})?$/.test(creditAmount.trim());
+
+  useEffect(() => {
+    if (!usage?.credit_exhausted || creditWarningDismissed) return;
+    setCreditWarningOpen(true);
+  }, [creditWarningDismissed, usage?.credit_exhausted]);
+
+  const openCreditPurchase = () => {
+    setCreditWarningOpen(false);
+    setCreditWarningDismissed(true);
+    setCheckoutError(null);
+    setBuyOpen(true);
+  };
+
+  const handleCreditWarningOpenChange = (open: boolean) => {
+    setCreditWarningOpen(open);
+    if (!open) setCreditWarningDismissed(true);
+  };
 
   const startSubscriptionCheckout = async () => {
     setSubscribing(true);
@@ -216,10 +237,18 @@ export default function Usage() {
                   : ""}
               </div>
               {exhausted && (
-                <div className="border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive-foreground">
-                  Your organization is out of credit. New messages will be
-                  rejected until more credit is added.
-                </div>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="self-start"
+                  onClick={() => {
+                    setCreditWarningDismissed(false);
+                    setCreditWarningOpen(true);
+                  }}
+                >
+                  Add credits to resume messages
+                </Button>
               )}
             </CardContent>
           </Card>
@@ -325,6 +354,17 @@ export default function Usage() {
             </CardContent>
           </Card>
 
+          <CreditExhaustedDialog
+            open={creditWarningOpen}
+            onOpenChange={handleCreditWarningOpenChange}
+            organizationName={ctx.currentOrg.name}
+            remaining={remaining}
+            onBuyCredits={openCreditPurchase}
+            onStartPro={startSubscriptionCheckout}
+            canStartPro={!isPro && Boolean(purchaseConfig)}
+            startingPro={subscribing}
+          />
+
           <BuyCreditsDialog
             open={buyOpen}
             onOpenChange={setBuyOpen}
@@ -366,6 +406,99 @@ export default function Usage() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+function CreditExhaustedDialog({
+  open,
+  onOpenChange,
+  organizationName,
+  remaining,
+  onBuyCredits,
+  onStartPro,
+  canStartPro,
+  startingPro,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  organizationName: string;
+  remaining: number;
+  onBuyCredits: () => void;
+  onStartPro: () => void;
+  canStartPro: boolean;
+  startingPro: boolean;
+}) {
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay
+          className={cn(
+            "fixed inset-0 z-50 bg-black/70 backdrop-blur-sm",
+            "data-[state=open]:animate-in data-[state=closed]:animate-out",
+            "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+          )}
+        />
+        <DialogPrimitive.Content
+          className={cn(
+            "fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2",
+            "border border-destructive/50 bg-card p-6 shadow-lg focus:outline-none",
+            "data-[state=open]:animate-in data-[state=closed]:animate-out",
+            "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+            "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+          )}
+        >
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <DialogPrimitive.Title className="text-base font-medium text-foreground">
+                You're out of credits
+              </DialogPrimitive.Title>
+              <DialogPrimitive.Description className="mt-2 text-sm leading-6 text-muted-foreground">
+                {organizationName} has {formatUsd(remaining)} remaining. Add credits
+                before sending another message.
+              </DialogPrimitive.Description>
+            </div>
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={() => onOpenChange(false)}
+              className="-mr-2 -mt-2 inline-flex h-8 w-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mt-5 border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive-foreground">
+            New agent messages will be rejected until this organization has an
+            active credit balance.
+          </div>
+
+          <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onOpenChange(false)}
+            >
+              Not now
+            </Button>
+            {canStartPro && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={startingPro}
+                onClick={onStartPro}
+              >
+                {startingPro ? "Starting Pro…" : "Start Pro"}
+              </Button>
+            )}
+            <Button type="button" size="sm" onClick={onBuyCredits}>
+              Buy Credits
+            </Button>
+          </div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 
