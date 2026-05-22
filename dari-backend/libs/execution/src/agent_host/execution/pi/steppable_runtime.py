@@ -28,6 +28,10 @@ _STARTER_RESOURCE = "steppable_start.sh"
 _DEFAULT_HTTP_PORT = 8765
 
 
+class PiSandboxRpcStartError(RuntimeError):
+    """The sandbox-local Pi RPC process could not be started."""
+
+
 class PiSandboxRpcRuntime:
     """Manage the sandbox-local Pi steppable RPC process and client protocol."""
 
@@ -96,7 +100,7 @@ class PiSandboxRpcRuntime:
             timeout_seconds=45,
         )
         if result.exit_code != 0:
-            raise RuntimeError(
+            raise PiSandboxRpcStartError(
                 f"Failed to start Pi steppable RPC: {result.stderr or result.stdout}"
             )
 

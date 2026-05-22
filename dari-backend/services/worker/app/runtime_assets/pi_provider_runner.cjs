@@ -39,8 +39,11 @@ async function runProviderCall(piAi, request, settings) {
   const message = await piAi.complete(model, context, options);
   const endedAt = new Date();
   const cost = buildProviderCost(message, model, startedAt, endedAt, settings);
-  if (request.kind === 'compaction') return { kind: 'raw_result', result_json: message, cost_json: cost };
-  return { kind: 'assistant_message', message_json: message, cost_json: cost };
+  const contextOverflow = typeof piAi.isContextOverflow === 'function'
+    ? piAi.isContextOverflow(message, model.contextWindow)
+    : false;
+  if (request.kind === 'compaction') return { kind: 'raw_result', result_json: message, cost_json: cost, context_overflow: contextOverflow };
+  return { kind: 'assistant_message', message_json: message, cost_json: cost, context_overflow: contextOverflow };
 }
 
 function buildModel(piAi, modelJson) {

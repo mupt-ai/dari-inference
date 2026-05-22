@@ -346,6 +346,7 @@ class PiProviderCallResult:
     message_json: dict | None = None
     result_json: dict | list | str | int | float | bool | None = None
     cost_json: PiProviderCost | None = None
+    context_overflow: bool = False
 
 
 @dataclass(frozen=True, slots=True)

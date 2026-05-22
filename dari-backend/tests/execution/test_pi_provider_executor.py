@@ -146,6 +146,52 @@ async def test_provider_executor_raises_for_unusable_assistant_message(
 
 
 @pytest.mark.asyncio
+async def test_provider_executor_returns_context_overflow_assistant_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    message_json = {
+        "role": "assistant",
+        "content": [],
+        "stopReason": "error",
+        "errorMessage": "Your input exceeds the context window of this model.",
+    }
+    process = _FakeProcess(
+        returncode=0,
+        stdout=json.dumps(
+            {
+                "kind": "assistant_message",
+                "message_json": message_json,
+                "context_overflow": True,
+            }
+        ).encode("utf-8"),
+    )
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        del args, kwargs
+        return process
+
+    monkeypatch.setattr(
+        "agent_host.execution.pi.provider_executor.asyncio.create_subprocess_exec",
+        fake_create_subprocess_exec,
+    )
+
+    executor = PiAiProviderExecutor(runner_path="runner.cjs", timeout_seconds=30)
+
+    result = await executor.run_provider_call(
+        PiProviderCallRequest(
+            kind="provider",
+            model_json={"id": "openai/gpt-5.5"},
+            context_json={"messages": []},
+            options_json={},
+        ),
+        session_id="sess_123",
+    )
+
+    assert result.message_json == message_json
+    assert result.context_overflow is True
+
+
+@pytest.mark.asyncio
 async def test_provider_executor_sends_payload_and_parses_success(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

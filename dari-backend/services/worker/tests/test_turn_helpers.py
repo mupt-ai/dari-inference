@@ -124,14 +124,11 @@ def test_retry_policy_helpers_cover_defaults_and_backoff_caps() -> None:
     )
     assert timeout == timedelta(seconds=37)
 
-    assert (
-        schedule_to_close_timeout_for_retry_policy(
-            retry_policy=RetryPolicy(maximum_attempts=1),
-            per_attempt_timeout=timedelta(seconds=10),
-            buffer=timedelta(0),
-        )
-        == timedelta(seconds=10)
-    )
+    assert schedule_to_close_timeout_for_retry_policy(
+        retry_policy=RetryPolicy(maximum_attempts=1),
+        per_attempt_timeout=timedelta(seconds=10),
+        buffer=timedelta(0),
+    ) == timedelta(seconds=10)
     assert llm_provider_retry_policy_from_json("bad").maximum_attempts == 3
 
 
@@ -487,17 +484,22 @@ class _FakeTurnActivities:
         *,
         prepare_error: BaseException | None = None,
         provider_result: object | None = None,
+        provider_results: list[object] | None = None,
         advance_action: dict[str, object] | None = None,
+        advance_actions: list[dict[str, object]] | None = None,
         suspend_error: BaseException | None = None,
     ) -> None:
         self.prepare_error = prepare_error
         self.provider_result = provider_result
+        self.provider_results = list(provider_results or [])
         self.advance_action = advance_action or {"type": "wait_for_user"}
+        self.advance_actions = list(advance_actions or [])
         self.suspend_error = suspend_error
         self.suspend_calls: list[str] = []
         self.provider_costs: list[dict[str, object]] = []
         self.progress_calls: list[dict[str, object]] = []
         self.provision_calls: list[tuple[str, str]] = []
+        self.advance_inputs: list[dict[str, object]] = []
 
     async def prepare_session_execution(self, *, session_id: str, message_id: str):
         del session_id, message_id
@@ -514,6 +516,10 @@ class _FakeTurnActivities:
         self.provision_calls.append((session_id, message_id))
 
     async def advance_pi_steppable(self, request):
+        self.advance_inputs.append(request.input_json)
+        next_action = (
+            self.advance_actions.pop(0) if self.advance_actions else self.advance_action
+        )
         return PiSteppableAdvanceResult(
             state=PiSteppableState(
                 session_id=request.state.session_id,
@@ -522,7 +528,7 @@ class _FakeTurnActivities:
                 snapshot_ref=request.state.snapshot_ref,
             ),
             events=(),
-            next_action_json=self.advance_action,
+            next_action_json=next_action,
         )
 
     async def persist_pi_progress(self, **kwargs: object) -> None:
@@ -530,6 +536,8 @@ class _FakeTurnActivities:
 
     async def run_provider_call(self, **kwargs: object):
         del kwargs
+        if self.provider_results:
+            return self.provider_results.pop(0)
         return self.provider_result
 
     async def record_provider_cost(self, **kwargs: object) -> None:
@@ -591,6 +599,7 @@ async def test_pi_turn_runner_provider_call_edges() -> None:
         provider_result=SimpleNamespace(
             message_json={"role": "assistant", "content": []},
             cost_json=cost,
+            context_overflow=False,
         )
     )
     runner = _runner(activities)
@@ -613,7 +622,11 @@ async def test_pi_turn_runner_provider_call_edges() -> None:
             start_to_close_timeout=timedelta(seconds=10),
         )
 
-    activities.provider_result = SimpleNamespace(message_json=None, cost_json=None)
+    activities.provider_result = SimpleNamespace(
+        message_json=None,
+        cost_json=None,
+        context_overflow=False,
+    )
     with pytest.raises(RuntimeError, match="no assistant message"):
         await runner._run_provider_call(
             session_id="sess_123",
@@ -628,6 +641,58 @@ async def test_pi_turn_runner_provider_call_edges() -> None:
     assert activities.provider_costs == [
         {"session_id": "sess_123", "message_id": "msg_123", "cost": cost}
     ]
+
+
+@pytest.mark.asyncio
+async def test_pi_turn_runner_compacts_once_after_provider_context_overflow() -> None:
+    activities = _FakeTurnActivities(
+        provider_results=[
+            SimpleNamespace(
+                message_json={
+                    "role": "assistant",
+                    "content": [],
+                    "stopReason": "error",
+                },
+                cost_json=None,
+                context_overflow=True,
+            ),
+            SimpleNamespace(
+                message_json={"role": "assistant", "content": []},
+                cost_json=None,
+                context_overflow=False,
+            ),
+        ],
+        advance_actions=[
+            {
+                "type": "call_llm",
+                "callId": "llm_1",
+                "request": {"model": {}, "context": {}, "options": {}},
+            },
+            {
+                "type": "call_llm",
+                "callId": "llm_2",
+                "request": {"model": {}, "context": {}, "options": {}},
+            },
+            {"type": "wait_for_user"},
+        ],
+    )
+
+    result = await _runner(activities)._run_prepared(
+        session_id="sess_123",
+        message_id="msg_123",
+        prepared=_prepared(),
+    )
+
+    assert result.status == "completed"
+    assert activities.advance_inputs[1] == {
+        "type": "manual_compact",
+        "instructions": runner_module.AUTOMATIC_CONTEXT_COMPACTION_INSTRUCTIONS,
+    }
+    assert activities.advance_inputs[2] == {
+        "type": "llm_result",
+        "callId": "llm_2",
+        "message": {"role": "assistant", "content": []},
+    }
 
 
 @pytest.mark.asyncio

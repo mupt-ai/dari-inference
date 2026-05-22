@@ -201,6 +201,62 @@ function toolAction(request) {
   };
 }
 
+function createDariSteppableSession(session) {
+  return {
+    dispose: () => session.dispose(),
+    restore: (snapshot) => session.restore(snapshot),
+    snapshot: () => session.snapshot(),
+    executeTool: (callId) => session.executeTool(callId),
+    advance: (input) => advanceWithDariCompaction(session, input),
+  };
+}
+
+async function advanceWithDariCompaction(session, input) {
+  // Agent Host owns the durable driver, so manual_compact is an adapter-only
+  // command that maps to the public AgentSession.compact() API.
+  if (!input || input.type !== 'manual_compact') return await session.advance(input);
+
+  const before = session.snapshot();
+  const retryPendingLlm = isPendingLlmSnapshot(before);
+  const compactionResult = await session.compact(input.instructions || undefined);
+  const after = session.snapshot();
+  const compactionEvent = { type: 'manual_compaction', result: compactionResult };
+
+  if (!retryPendingLlm) {
+    return {
+      state: after,
+      events: [compactionEvent],
+      nextAction: { type: 'wait_for_user' },
+    };
+  }
+
+  session.restore(providerRetrySnapshotAfterCompaction(after));
+  const retried = await session.advance({ type: 'resume' });
+  return { ...retried, events: [compactionEvent, ...(retried.events || [])] };
+}
+
+function isPendingLlmSnapshot(snapshot) {
+  return snapshot?.schemaVersion === 1
+    && snapshot.phase === 'awaiting_llm'
+    && snapshot.pendingAction?.type === 'call_llm';
+}
+
+function providerRetrySnapshotAfterCompaction(snapshot) {
+  // Compaction runs through AgentSession and leaves the agent waiting for a new
+  // user turn. Restore the steppable boundary so the durable driver can retry
+  // the provider request against the compacted transcript.
+  if (snapshot?.schemaVersion !== 1) throw new Error('Unsupported steppable snapshot after compaction.');
+  return {
+    ...snapshot,
+    phase: 'awaiting_llm',
+    pendingAction: undefined,
+    pendingTool: undefined,
+    pendingToolCalls: [],
+    completedToolResults: [],
+    currentAssistantMessage: undefined,
+  };
+}
+
 async function main() {
   const pi = await importModule(BAKED_PI_SDK_IMPORT);
   const piAi = await importModule(process.env.DARI_PI_AI_IMPORT || BAKED_PI_AI_IMPORT);
@@ -241,7 +297,7 @@ async function main() {
   session.agent.state.tools = session.agent.state.tools.map((t) => ({ ...t, executionOwner: 'host' }));
   if (typeof session.bindExtensions === 'function') await session.bindExtensions({});
 
-  await pi.runSteppableRpcMode(runtime);
+  await pi.runSteppableRpcMode({ ...runtime, session: createDariSteppableSession(session) });
 }
 
 main().catch((error) => { console.error(error?.stack || String(error)); process.exit(1); });

@@ -129,7 +129,10 @@ class PiAiProviderExecutor:
             decoded.get("message_json"), label="provider runner message_json"
         )
         provider_failure = provider_failure_from_assistant_message(message_json)
-        if provider_failure is not None:
+        context_overflow = optional_bool(
+            decoded, "context_overflow", default=False, label="provider runner field"
+        )
+        if provider_failure is not None and context_overflow is not True:
             raise RuntimeError(
                 f"pi-ai provider runner returned unusable assistant message: {provider_failure}"
             )
@@ -138,6 +141,7 @@ class PiAiProviderExecutor:
             message_json=message_json,
             result_json=decoded.get("result_json"),
             cost_json=parse_provider_cost(decoded.get("cost_json")),
+            context_overflow=context_overflow is True,
         )
 
 

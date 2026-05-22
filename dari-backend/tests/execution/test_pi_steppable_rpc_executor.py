@@ -17,6 +17,7 @@ from agent_host.execution.pi.steppable_rpc_executor import (
     PiSteppableRpcExecutor,
     _normalize_events,
 )
+from agent_host.execution.pi.steppable_runtime import PiSandboxRpcStartError
 
 
 class _FakeEnvironmentResolver:
@@ -31,7 +32,12 @@ class _FakeEnvironmentResolver:
 class _FakeSandboxManager:
     def __init__(self) -> None:
         self.calls: list[tuple[PreparedSessionExecution, dict[str, str]]] = []
-        self.sandbox = object()
+        self.terminated: list[str] = []
+        self.sandboxes = [object()]
+
+    @property
+    def sandbox(self) -> object:
+        return self.sandboxes[0]
 
     async def acquire_for_prepared_execution(
         self,
@@ -40,7 +46,15 @@ class _FakeSandboxManager:
         runtime_environment: dict[str, str],
     ):
         self.calls.append((prepared, runtime_environment))
-        return SimpleNamespace(sandbox=self.sandbox)
+        index = min(len(self.calls) - 1, len(self.sandboxes) - 1)
+        return SimpleNamespace(
+            sandbox=self.sandboxes[index],
+            provisioned=False,
+            session_sandbox_id=f"sandbox_{index}",
+        )
+
+    async def terminate_session_sandbox(self, session_sandbox_id: str) -> None:
+        self.terminated.append(session_sandbox_id)
 
 
 class _FakeSnapshotStore:
@@ -66,6 +80,7 @@ class _FakeRuntime:
         self.installs: list[object] = []
         self.starts: list[tuple[object, dict[str, str], PreparedSessionExecution]] = []
         self.requests: list[tuple[object, dict]] = []
+        self.start_errors: list[BaseException] = []
 
     async def install(self, sandbox: object) -> None:
         self.installs.append(sandbox)
@@ -78,6 +93,8 @@ class _FakeRuntime:
         prepared: PreparedSessionExecution,
     ) -> None:
         self.starts.append((sandbox, runtime_environment, prepared))
+        if self.start_errors:
+            raise self.start_errors.pop(0)
 
     async def request(self, sandbox: object, command: dict):
         self.requests.append((sandbox, command))
@@ -205,6 +222,93 @@ async def test_advance_restores_snapshot_and_stores_next_action_refs(
     assert result.events[0].event_type == "pi.agent_end"
     assert result.events[0].data == {"message": "done"}
     assert result.next_action_json["providerPayloadRef"] == "provider-ref"
+
+
+@pytest.mark.asyncio
+async def test_advance_translates_manual_compact_command() -> None:
+    executor, _, _, _, runtime = _executor()
+
+    await executor.advance(
+        prepared=_prepared(),
+        request=_advance_request(
+            input_json={
+                "type": "user_message",
+                "message": {
+                    "role": "user",
+                    "content": [{"type": "text", "text": "/compact keep paths"}],
+                },
+            }
+        ),
+    )
+
+    assert runtime.requests[0][1] == {
+        "type": "advance",
+        "input": {"type": "manual_compact", "instructions": "keep paths"},
+    }
+
+
+@pytest.mark.asyncio
+async def test_advance_compacts_oversized_provider_request_before_storing_refs() -> (
+    None
+):
+    runtime = _FakeRuntime()
+    runtime_responses = [
+        {
+            "state": {"before": True},
+            "nextAction": {
+                "type": "call_llm",
+                "callId": "llm_1",
+                "request": {
+                    "model": {"contextWindow": 1000, "maxTokens": 100},
+                    "context": {"messages": [{"content": "x" * 12000}]},
+                    "options": {},
+                },
+            },
+            "events": [{"type": "compaction_needed"}],
+        },
+        {
+            "state": {"after": True},
+            "nextAction": {
+                "type": "call_llm",
+                "callId": "llm_2",
+                "request": {"model": {}, "context": {}, "options": {}},
+            },
+            "events": [{"type": "manual_compaction"}],
+        },
+    ]
+
+    async def sequenced_request(sandbox: object, command: dict):
+        runtime.requests.append((sandbox, command))
+        return {"data": runtime_responses.pop(0)}
+
+    runtime.request = sequenced_request  # type: ignore[method-assign]
+    executor, _, _, store, _ = _executor(runtime=runtime)
+
+    result = await executor.advance(prepared=_prepared(), request=_advance_request())
+
+    assert runtime.requests[0][1]["input"] == {}
+    assert runtime.requests[1][1]["input"]["type"] == "manual_compact"
+    assert store.written == [("sess_123", {"after": True})]
+    assert [event.event_type for event in result.events] == [
+        "pi.compaction_needed",
+        "pi.manual_compaction",
+    ]
+    assert result.next_action_json["callId"] == "llm_2"
+
+
+@pytest.mark.asyncio
+async def test_reused_sandbox_start_failure_reacquires_once() -> None:
+    runtime = _FakeRuntime()
+    runtime.start_errors.append(PiSandboxRpcStartError("stale rpc"))
+    executor, _, manager, _, _ = _executor(runtime=runtime)
+    manager.sandboxes = [object(), object()]
+
+    await executor.advance(prepared=_prepared(), request=_advance_request())
+
+    assert manager.terminated == ["sandbox_0"]
+    assert len(manager.calls) == 2
+    assert runtime.installs == manager.sandboxes
+    assert [start[0] for start in runtime.starts] == manager.sandboxes
 
 
 @pytest.mark.asyncio

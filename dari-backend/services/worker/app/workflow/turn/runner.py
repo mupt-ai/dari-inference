@@ -20,12 +20,16 @@ from agent_host.contracts import (
     PiProviderCallResult,
     PiWorkflowSnapshotRef,
     PiSteppableAdvanceRequest,
+    PiSteppableAdvanceResult,
     PiSteppableState,
     PiTurnPrepared,
     SessionTurnEvent,
     SessionTurnResult,
 )
 from agent_host.contracts.helpers.payload_fields import require_dict, require_string
+from agent_host.contracts.helpers.pi_compaction import (
+    AUTOMATIC_CONTEXT_COMPACTION_INSTRUCTIONS,
+)
 from app.workflow.activities.client import SessionWorkflowActivityClient
 from app.workflow.activities.retry_policies import (
     llm_provider_retry_policy_from_json,
@@ -136,19 +140,17 @@ class PiTurnRunner:
             "message": build_user_message(prepared.message_parts),
         }
         all_events: list[SessionTurnEvent] = []
+        context_overflow_recovery_attempted = False
 
         while not self._shutdown_requested():
-            advanced = await self._activities.advance_pi_steppable(
-                PiSteppableAdvanceRequest(state=state, input_json=next_input)
-            )
-            state = advanced.state
-            all_events.extend(advanced.events)
-            await self._activities.persist_pi_progress(
+            advanced = await self._advance_pi(
+                state=state,
                 session_id=session_id,
                 message_id=message_id,
-                snapshot_ref=state.snapshot_ref,
-                events=advanced.events,
+                input_json=next_input,
+                all_events=all_events,
             )
+            state = advanced.state
 
             action = advanced.next_action_json
             action_type = action.get("type")
@@ -161,11 +163,21 @@ class PiTurnRunner:
                     schedule_to_close_timeout=llm_provider_schedule_timeout,
                     retry_policy=llm_provider_retry_policy,
                 )
-                next_input = {
-                    "type": "llm_result",
-                    "callId": require_string(action, "callId"),
-                    "message": provider_result.message_json,
-                }
+                if (
+                    provider_result.context_overflow
+                    and not context_overflow_recovery_attempted
+                ):
+                    context_overflow_recovery_attempted = True
+                    next_input = {
+                        "type": "manual_compact",
+                        "instructions": AUTOMATIC_CONTEXT_COMPACTION_INSTRUCTIONS,
+                    }
+                else:
+                    next_input = {
+                        "type": "llm_result",
+                        "callId": require_string(action, "callId"),
+                        "message": provider_result.message_json,
+                    }
                 continue
 
             if action_type == "call_tool":
@@ -214,6 +226,27 @@ class PiTurnRunner:
             raise RuntimeError(f"Unsupported Pi steppable action {action_type!r}.")
 
         raise CancelledError("Pi steppable loop cancelled after shutdown")
+
+    async def _advance_pi(
+        self,
+        *,
+        state: PiSteppableState,
+        session_id: str,
+        message_id: str,
+        input_json: dict[str, object],
+        all_events: list[SessionTurnEvent],
+    ) -> PiSteppableAdvanceResult:
+        advanced = await self._activities.advance_pi_steppable(
+            PiSteppableAdvanceRequest(state=state, input_json=input_json)
+        )
+        all_events.extend(advanced.events)
+        await self._activities.persist_pi_progress(
+            session_id=session_id,
+            message_id=message_id,
+            snapshot_ref=advanced.state.snapshot_ref,
+            events=advanced.events,
+        )
+        return advanced
 
     async def _run_provider_call(
         self,
