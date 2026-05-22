@@ -355,13 +355,8 @@ jobs:
             --quiet \
             >/dev/null
 
-      - name: Deploy session worker image
-        run: |
-          gcloud beta run worker-pools update "${CLOUD_RUN_SESSION_WORKER_POOL_NAME}" \
-            --image "${{ steps.session-worker-image.outputs.session_worker_image }}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --quiet
+      - name: Blue/green deploy session worker image
+        run: bash dari-backend/scripts/deploy_session_worker_blue_green.sh "${{ steps.session-worker-image.outputs.session_worker_image }}"
 
   deploy-web:
     name: deploy-web
