@@ -87,7 +87,13 @@ variable "api_hostname" {
 variable "web_hostname" {
   description = "Public hostname for the prod web frontend load balancer. Set to null to skip provisioning the load balancer + managed SSL cert."
   type        = string
-  default     = "app.dari.dev"
+  default     = "deploy.dari.dev"
+}
+
+variable "web_redirect_hostnames" {
+  description = "Legacy prod web hostnames that should redirect to web_hostname. Keep app.dari.dev here during the deploy.dari.dev cutover."
+  type        = list(string)
+  default     = ["app.dari.dev"]
 }
 
 variable "temporal_cloud_enabled" {

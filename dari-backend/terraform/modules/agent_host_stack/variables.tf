@@ -235,7 +235,7 @@ variable "api_hostname" {
 # ------------------------------------------------------------------------
 
 variable "web_hostname" {
-  description = "Optional public hostname for the static web frontend (e.g. app.dari.dev). When set, added as a host_rule on the shared LB's URL map pointing at var.web_backend_bucket_id."
+  description = "Optional public hostname for the static web frontend (e.g. deploy.dari.dev). When set, added as a host_rule on the shared LB's URL map pointing at var.web_backend_bucket_id."
   type        = string
   default     = null
 }
@@ -250,6 +250,12 @@ variable "web_ssl_certificate_id" {
   description = "Managed SSL certificate resource ID (from web_frontend_stack) for var.web_hostname. Attached alongside the API cert on the shared HTTPS proxy."
   type        = string
   default     = null
+}
+
+variable "web_redirect_hostnames" {
+  description = "Legacy web frontend hostnames that should redirect to var.web_hostname, preserving the path and query string."
+  type        = list(string)
+  default     = []
 }
 
 variable "additional_cors_allow_origins" {

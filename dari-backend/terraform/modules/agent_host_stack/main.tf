@@ -57,8 +57,17 @@ locals {
   api_lb_http_rule_name            = "${local.api_lb_prefix}-http-forwarding-rule"
   public_api_base_url              = var.api_hostname == null ? null : "https://${var.api_hostname}"
   web_origin                       = var.web_hostname == null ? null : "https://${var.web_hostname}"
+  web_redirect_hostname_map = {
+    for hostname in distinct(var.web_redirect_hostnames) : replace(hostname, ".", "-") => hostname
+    if hostname != var.web_hostname
+  }
+  web_redirect_origins = [
+    for hostname in values(local.web_redirect_hostname_map) : "https://${hostname}"
+  ]
+  effective_web_redirect_hostname_map = var.api_hostname == null || var.web_hostname == null ? {} : local.web_redirect_hostname_map
   effective_cors_allow_origins = distinct(concat(
     local.web_origin == null ? [] : [local.web_origin],
+    local.web_redirect_origins,
     var.additional_cors_allow_origins,
   ))
   supabase_configured                = var.supabase_url != null && var.supabase_publishable_key != null
@@ -1282,12 +1291,25 @@ resource "google_compute_managed_ssl_certificate" "api_lb" {
   }
 }
 
+resource "google_compute_managed_ssl_certificate" "web_redirect" {
+  for_each = local.effective_web_redirect_hostname_map
+
+  name    = "${local.api_lb_prefix}-web-redirect-${each.key}-cert"
+  project = var.project_id
+
+  managed {
+    domains = [each.value]
+  }
+}
+
 # Shared front-door URL map. The API is the default backend; when a web
 # frontend is wired in (var.web_backend_bucket_id), the web hostname gets
-# its own host_rule → path_matcher → backend bucket.
+# its own host_rule → path_matcher → backend bucket. Legacy web hostnames can
+# also get host_rules that redirect to var.web_hostname while preserving path
+# and query string.
 #
 # Despite the `api_lb_*` naming (kept to avoid resource-address churn), this
-# URL map may route traffic for both api and app hostnames.
+# URL map may route traffic for api, web, and legacy app hostnames.
 resource "google_compute_url_map" "api_lb" {
   count = var.api_hostname == null ? 0 : 1
 
@@ -1303,11 +1325,32 @@ resource "google_compute_url_map" "api_lb" {
     }
   }
 
+  dynamic "host_rule" {
+    for_each = local.effective_web_redirect_hostname_map
+    content {
+      hosts        = [host_rule.value]
+      path_matcher = "web-redirect-${host_rule.key}"
+    }
+  }
+
   dynamic "path_matcher" {
     for_each = var.web_backend_bucket_id == null ? [] : [1]
     content {
       name            = "web"
       default_service = var.web_backend_bucket_id
+    }
+  }
+
+  dynamic "path_matcher" {
+    for_each = local.effective_web_redirect_hostname_map
+    content {
+      name = "web-redirect-${path_matcher.key}"
+
+      default_url_redirect {
+        host_redirect          = var.web_hostname
+        redirect_response_code = "MOVED_PERMANENTLY_DEFAULT"
+        strip_query            = false
+      }
     }
   }
 }
@@ -1337,6 +1380,7 @@ resource "google_compute_target_https_proxy" "api_lb" {
   ssl_certificates = concat(
     [google_compute_managed_ssl_certificate.api_lb[0].id],
     var.web_ssl_certificate_id == null ? [] : [var.web_ssl_certificate_id],
+    [for key in sort(keys(local.effective_web_redirect_hostname_map)) : google_compute_managed_ssl_certificate.web_redirect[key].id],
   )
 }
 
