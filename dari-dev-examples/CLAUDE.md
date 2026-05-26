@@ -6,6 +6,9 @@ Runnable example bundles for [Dari](https://dari.dev). Each subdirectory is a
 minimal, self-contained agent project you can dry-run and publish with the
 public `dari` CLI. End-user docs: https://docs.dari.dev.
 
+The `docs-*` examples are mirrored from the Dari Docs agents at
+https://github.com/mupt-ai/dari-docs/tree/main/agents.
+
 **This directory is public.** It is force-pushed to
 `mupt-ai/dari-dev-examples` via a subtree split on every push to `main`. Keep
 everything here shippable to external users — no secrets, no internal URLs,
@@ -20,7 +23,8 @@ Every example must follow the same layout so the `dari` CLI can package it:
 ├── dari.yml                 # manifest (name, harness, instructions, sandbox, llm)
 ├── Dockerfile               # only needed when dari.yml sets `sandbox.dockerfile`
 ├── prompts/                 # files referenced by instructions.* in dari.yml
-└── tools/<name>/tool.ts     # code-first custom tools
+├── tools/<name>/tool.ts     # optional code-first custom tools
+└── skills/<name>/SKILL.md   # optional Pi skills referenced from dari.yml
 ```
 
 Canonical manifest schema: https://docs.dari.dev/manifest. Supported `harness`

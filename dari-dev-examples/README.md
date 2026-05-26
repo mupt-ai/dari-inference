@@ -6,6 +6,9 @@ dry-run and publish with the `dari` CLI.
 
 Full docs: https://docs.dari.dev
 
+The documentation-testing examples are copied from the
+[`mupt-ai/dari-docs` agents](https://github.com/mupt-ai/dari-docs/tree/main/agents).
+
 ## Setup
 
 ### 1. Install the CLI
@@ -42,6 +45,8 @@ dari credentials list
 
 - [`hello-pi/`](hello-pi) — minimal Pi-harness bundle with one custom tool
 - [`gcs-workspace-pi/`](gcs-workspace-pi) — minimal Pi-harness bundle that mounts a named GCS binding as `/workspace`
+- [`docs-user-tester-agent/`](docs-user-tester-agent) — simulates a developer using supplied docs to complete one concrete task
+- [`docs-editor-agent/`](docs-editor-agent) — applies documentation feedback to user-supplied docs
 
 ## Running an example
 
@@ -69,9 +74,8 @@ Every example follows the same layout:
 hello-pi/
 ├── dari.yml                 # manifest
 ├── prompts/system.md        # referenced from instructions.system
-└── tools/
-    └── repo_search/
-        └── tool.ts          # code-first custom tool
+├── tools/                   # optional code-first custom tools
+└── skills/                  # optional Pi skills referenced from dari.yml
 ```
 
 See https://docs.dari.dev/manifest for the full manifest schema.
