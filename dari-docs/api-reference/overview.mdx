@@ -20,6 +20,33 @@ Authorization: Bearer $DARI_API_KEY
 
 See [Authentication](/authentication) for how to create one.
 
+## First request
+
+List agents to verify that your key works:
+
+```bash
+curl https://api.dari.dev/v1/agents \
+  -H "Authorization: Bearer $DARI_API_KEY"
+```
+
+A successful response is `200 OK` and contains an `agents` array:
+
+```json
+{
+  "agents": [
+    {
+      "id": "agt_123",
+      "name": "support-agent",
+      "active_version_id": "ver_9",
+      "created_at": "2026-04-20T12:34:56Z",
+      "deleted_at": null,
+      "publish_status": "ready",
+      "publish_failure_reason": null
+    }
+  ]
+}
+```
+
 ## Resources
 
 <CardGroup cols={2}>
@@ -45,7 +72,9 @@ See [Authentication](/authentication) for how to create one.
 
 ## Sending work
 
-- `POST /v1/agents/{agent_id}/messages` creates a new session and sends its first `user.message` when you do not already have a `session_id`.
+Use the agent message endpoint when you want Dari to create a new session for the first message. Use the session events endpoint when you already have a `session_id` and want to continue that same conversation.
+
+- `POST /v1/agents/{agent_id}/messages` creates a new session and sends its first `user.message` when you do not already have a `session_id`. See [Send Agent Message](/api-reference/endpoint/send-agent-message) for the full request and response shape.
 - `POST /v1/session-batches` creates many sessions and sends one initial message for each item, which is useful for task × LLM matrices.
 - `POST /v1/sessions/{session_id}/events` accepts one `user.message` event and returns `202 Accepted` with the recorded ledger event and derived `message_id`. The same endpoint accepts `tool.result_submitted` to answer a pending external tool call.
 - [Set Agent Webhook](/api-reference/endpoint/configure-agent-webhook) configures where Dari sends selected external-tool and lifecycle events for an agent. See [Webhooks](/webhooks) for setup and signature verification.

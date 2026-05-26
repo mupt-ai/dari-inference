@@ -4,6 +4,8 @@ description: "Log in with the CLI; use org API keys for direct API calls."
 icon: "key"
 ---
 
+Dari resources belong to an organization, which is the workspace that owns agents, API keys, and credentials.
+
 Two credential types:
 
 - **CLI login** — for user and org management through `dari`
@@ -34,4 +36,10 @@ For direct API calls and CI:
 dari api-keys create --name github-actions
 ```
 
-The plaintext `api_key` is returned once — store it as `DARI_API_KEY`.
+The plaintext `api_key` is returned once — store it as `DARI_API_KEY`:
+
+```bash
+export DARI_API_KEY=dari_...
+```
+
+Use it as a bearer token for raw HTTP requests, or leave it in the environment when running supported non-interactive CLI commands such as `dari deploy`, `dari agent list`, and `dari session send`.

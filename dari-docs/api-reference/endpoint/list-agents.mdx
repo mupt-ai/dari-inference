@@ -34,6 +34,12 @@ key, ordered by creation time (oldest first).
     <ResponseField name="deleted_at" type="string | null">
       Always `null` for listed agents. Soft-deleted agents are excluded.
     </ResponseField>
+    <ResponseField name="publish_status" type="string">
+      Current publish status for the agent: `publishing`, `ready`, or `failed`.
+    </ResponseField>
+    <ResponseField name="publish_failure_reason" type="string | null">
+      Failure details when `publish_status` is `failed`, otherwise `null`.
+    </ResponseField>
   </Expandable>
 </ResponseField>
 
@@ -53,7 +59,9 @@ curl https://api.dari.dev/v1/agents \
       "name": "support-agent",
       "active_version_id": "ver_9",
       "created_at": "2026-04-20T12:34:56Z",
-      "deleted_at": null
+      "deleted_at": null,
+      "publish_status": "ready",
+      "publish_failure_reason": null
     }
   ]
 }

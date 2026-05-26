@@ -4,6 +4,8 @@ description: "Create, deploy, and message a Dari agent."
 icon: "rocket"
 ---
 
+Dari runs an agent project as a hosted API. An agent is described by `dari.yml`, published with the CLI, and then used through sessions that accept messages.
+
 ## 1. Install
 
 ```bash
@@ -16,7 +18,24 @@ curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | 
 dari auth login
 ```
 
-## 3. Create an agent
+This opens a browser and caches credentials for the CLI. In headless environments or CI, set `DARI_API_KEY` instead and skip browser login:
+
+```bash
+export DARI_API_KEY=dari_...
+```
+
+See [Authentication](/authentication) for creating and using API keys.
+
+## 3. Make a first API call
+
+Raw HTTP requests use an org API key as a bearer token. After setting `DARI_API_KEY`, list your agents with:
+
+```bash
+curl https://api.dari.dev/v1/agents \
+  -H "Authorization: Bearer $DARI_API_KEY"
+```
+
+## 4. Create an agent
 
 ```bash
 dari init my-agent
@@ -25,7 +44,7 @@ cd my-agent
 
 `dari init` writes the starter project: `dari.yml`, `prompts/system.md`, an example `repo_search` tool, an example skill, a `README.md`, and `.gitignore`.
 
-## 4. Deploy
+## 5. Deploy
 
 ```bash
 dari deploy .
@@ -33,7 +52,7 @@ dari deploy .
 
 Copy the `agent_id` from the output.
 
-## 5. Send a message
+## 6. Send a message
 
 ```bash
 dari session send --agent <agent_id> 'hello'
