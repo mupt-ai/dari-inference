@@ -252,12 +252,6 @@ variable "web_ssl_certificate_id" {
   default     = null
 }
 
-variable "web_redirect_hostnames" {
-  description = "Legacy web frontend hostnames that should redirect to var.web_hostname, preserving the path and query string."
-  type        = list(string)
-  default     = []
-}
-
 variable "additional_cors_allow_origins" {
   description = "Extra origins to add to the API's CORS allowlist beyond the web frontend. Use for local dev hosts like http://localhost:5173."
   type        = list(string)

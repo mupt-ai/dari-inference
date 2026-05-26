@@ -90,12 +90,6 @@ variable "web_hostname" {
   default     = "deploy.dari.dev"
 }
 
-variable "web_redirect_hostnames" {
-  description = "Legacy prod web hostnames that should redirect to web_hostname. Keep app.dari.dev here during the deploy.dari.dev cutover."
-  type        = list(string)
-  default     = ["app.dari.dev"]
-}
-
 variable "web_ssl_certificate_name" {
   description = "Managed SSL certificate resource name for the prod web frontend. This changed with the deploy.dari.dev cutover so the replacement cert can be created before the app.dari.dev cert is detached and deleted."
   type        = string
