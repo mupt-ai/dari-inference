@@ -18,7 +18,7 @@ locals {
   bucket_name         = "${var.project_id}-web-frontend"
   lb_prefix           = "agent-host-web-${var.environment}-lb"
   lb_backend_name     = "${local.lb_prefix}-backend"
-  lb_certificate_name = "${local.lb_prefix}-cert"
+  lb_certificate_name = coalesce(var.web_ssl_certificate_name, "${local.lb_prefix}-cert")
 }
 
 resource "google_project_service" "compute" {
@@ -125,5 +125,9 @@ resource "google_compute_managed_ssl_certificate" "web_lb" {
 
   managed {
     domains = [var.web_hostname]
+  }
+
+  lifecycle {
+    create_before_destroy = true
   }
 }

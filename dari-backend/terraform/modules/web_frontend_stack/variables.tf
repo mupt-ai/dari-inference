@@ -19,6 +19,12 @@ variable "web_hostname" {
   default     = null
 }
 
+variable "web_ssl_certificate_name" {
+  description = "Managed SSL certificate resource name for the web frontend. Change this when changing web_hostname so Terraform can create the replacement certificate before detaching and deleting the old certificate."
+  type        = string
+  default     = null
+}
+
 variable "bucket_location" {
   description = "GCS bucket location. Use a multi-region (US, EU, ASIA) for global delivery via Cloud CDN."
   type        = string

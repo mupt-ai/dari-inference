@@ -96,8 +96,9 @@ module "temporal_cloud_namespace" {
 module "web_frontend" {
   source = "../../modules/web_frontend_stack"
 
-  project_id   = var.project_id
-  region       = var.region
-  environment  = var.environment
-  web_hostname = var.web_hostname
+  project_id               = var.project_id
+  region                   = var.region
+  environment              = var.environment
+  web_hostname             = var.web_hostname
+  web_ssl_certificate_name = var.web_ssl_certificate_name
 }

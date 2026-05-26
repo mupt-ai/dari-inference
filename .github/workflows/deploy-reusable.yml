@@ -137,6 +137,7 @@ jobs:
       TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
       TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
+      CLOUD_RUN_SERVICE_NAME: agent-host-api
 
     steps:
       - name: Check out repository
@@ -170,6 +171,42 @@ jobs:
       - name: Terraform validate
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: terraform validate
+
+      - name: Recover API service from failed image revisions
+        run: |
+          set -euo pipefail
+          if ! latest_created="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format='value(status.latestCreatedRevisionName)' \
+            2>/dev/null)"; then
+            exit 0
+          fi
+          latest_ready="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format='value(status.latestReadyRevisionName)')"
+          if [ -z "${latest_created}" ] || [ -z "${latest_ready}" ] || [ "${latest_created}" = "${latest_ready}" ]; then
+            exit 0
+          fi
+
+          ready_image="$(gcloud run revisions describe "${latest_ready}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format='value(spec.containers[0].image)')"
+          gcloud run services update "${CLOUD_RUN_SERVICE_NAME}" \
+            --image "${ready_image}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet
+
+      - name: Refresh live Cloud Run image state
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          terraform apply -refresh-only -auto-approve \
+            -target=module.agent_host_stack.google_cloud_run_v2_service.api \
+            -target=module.agent_host_stack.google_cloud_run_v2_worker_pool.worker \
+            -target=module.agent_host_stack.google_cloud_run_v2_job.db_migrate
 
       - name: Terraform apply
         working-directory: ${{ env.TF_WORKING_DIR }}
