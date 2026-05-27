@@ -479,10 +479,6 @@ def _parse_sandbox(
                 "sandbox.provider: expected one of "
                 + ", ".join(repr(item.value) for item in ExecutionBackendProvider)
             )
-    if provider is not None and provider is not ExecutionBackendProvider.E2B:
-        issues.append(
-            f"sandbox.provider: provider {provider.value!r} is not supported yet"
-        )
     provider_api_key_secret = coerce_optional_environment_variable_name_field(
         value.get("provider_api_key_secret"),
         "sandbox.provider_api_key_secret",
@@ -524,7 +520,7 @@ def _parse_sandbox(
         issues.append(
             "sandbox.dockerfile: cannot be combined with sandbox.runtimes, sandbox.packages, or sandbox.setup"
         )
-    if provider is None or provider is not ExecutionBackendProvider.E2B:
+    if provider is None:
         return None
     return ManifestSandbox(
         provider=provider,

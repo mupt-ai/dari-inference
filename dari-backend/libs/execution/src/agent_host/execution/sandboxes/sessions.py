@@ -35,7 +35,11 @@ from agent_host.domain import (
 )
 
 from ..cost_tracking import CostAttribution, CostTracker
-from ..managed_keys import MANAGED_E2B_CREDENTIAL_NAME, ManagedCredentialResolver
+from ..managed_keys import (
+    ManagedCredentialResolver,
+    managed_sandbox_credential_name,
+    missing_managed_sandbox_credential_message,
+)
 from ..source_bundle_paths import (
     MANAGED_EXTENSIONS_ROOT,
     MANAGED_SOURCE_BUNDLE_ROOT,
@@ -176,6 +180,7 @@ class SessionSandboxManager:
         reconnected = await self._try_reconnect_existing_handle(
             context=context,
             session_id=session_id,
+            runtime_environment=runtime_environment,
         )
         if reconnected is not None:
             return reconnected
@@ -192,6 +197,7 @@ class SessionSandboxManager:
         *,
         context: _LoadedSessionSandboxContext,
         session_id: str,
+        runtime_environment: dict[str, str] | None = None,
     ) -> SessionSandboxAcquireResult | None:
         """Reconnect to a persisted provider handle, or return None if it's
         gone or if storage-binding mount fails after reconnecting."""
@@ -201,6 +207,7 @@ class SessionSandboxManager:
         connected = await self._try_connect_provider_handle(
             credentials=context.credentials,
             provider_handle_json=provider_handle_json,
+            runtime_environment=runtime_environment,
         )
         if connected is None:
             return None
@@ -217,6 +224,9 @@ class SessionSandboxManager:
                 await connected.close()
             return None
 
+        connected_handle = self._backend_registry.get_backend(
+            context.credentials.provider
+        ).build_provider_handle(connected)
         persisted_session_sandbox_id = await self._persist_active_handle(
             session_sandbox_id=(
                 None if context.session_sandbox is None else context.session_sandbox.id
@@ -224,7 +234,7 @@ class SessionSandboxManager:
             session_id=session_id,
             version_id=context.version.id,
             provider=context.credentials.provider,
-            provider_handle_json=provider_handle_json,
+            provider_handle_json=connected_handle,
             metadata_json=_build_session_sandbox_metadata(
                 source_bundle_bucket=context.source_bundle_bucket,
                 source_bundle_key=context.version.source_bundle_key,
@@ -374,6 +384,7 @@ class SessionSandboxManager:
         internet_access: bool = False,
     ) -> RuntimeSandbox:
         backend = self._backend_registry.get_backend(credentials.provider)
+        cpu_count, memory_mb = _extract_sandbox_resources(version.manifest_json)
         sandbox = await backend.provision_sandbox(
             SessionSandboxProvisionRequest(
                 session_id=session_id,
@@ -385,6 +396,8 @@ class SessionSandboxManager:
                 timeout_seconds=self._sandbox_timeout_seconds,
                 metadata={"version_id": version.id},
                 internet_access=internet_access,
+                cpu_count=cpu_count,
+                memory_mb=memory_mb,
             )
         )
         try:
@@ -570,12 +583,15 @@ class SessionSandboxManager:
     async def _try_connect_existing(
         self,
         context: "_LoadedSessionSandboxContext",
+        *,
+        runtime_environment: dict[str, str] | None = None,
     ) -> RuntimeSandbox | None:
         if context.provider_handle_json is None:
             return None
         return await self._try_connect_provider_handle(
             credentials=context.credentials,
             provider_handle_json=context.provider_handle_json,
+            runtime_environment=runtime_environment,
         )
 
     async def _try_connect_provider_handle(
@@ -583,6 +599,7 @@ class SessionSandboxManager:
         *,
         credentials: ResolvedSandboxCredentials,
         provider_handle_json: dict[str, Any],
+        runtime_environment: dict[str, str] | None = None,
     ) -> RuntimeSandbox | None:
         backend = self._backend_registry.get_backend(credentials.provider)
         try:
@@ -590,6 +607,7 @@ class SessionSandboxManager:
                 credentials=credentials,
                 provider_handle_json=provider_handle_json,
                 timeout_seconds=self._sandbox_timeout_seconds,
+                runtime_environment=runtime_environment,
             )
         except Exception:
             return None
@@ -791,10 +809,6 @@ class SessionSandboxManager:
             if manifest.sandbox is None
             else manifest.sandbox.provider
         )
-        if sandbox_provider is not ExecutionBackendProvider.E2B:
-            raise RuntimeError(
-                f"Manifest sandbox provider {sandbox_provider.value!r} is not supported yet."
-            )
         credential_name = (
             None
             if manifest.sandbox is None
@@ -802,11 +816,12 @@ class SessionSandboxManager:
         )
         if credential_name is None:
             api_key = _managed_key_for(
-                self._credential_resolver, MANAGED_E2B_CREDENTIAL_NAME
+                self._credential_resolver,
+                managed_sandbox_credential_name(sandbox_provider),
             )
             if api_key is None:
                 raise RuntimeError(
-                    "manifest.sandbox.provider_api_key_secret is omitted, but managed E2B credentials are not configured."
+                    missing_managed_sandbox_credential_message(sandbox_provider)
                 )
             return ResolvedSandboxCredentials(
                 provider=sandbox_provider,
@@ -951,8 +966,7 @@ class SessionSandboxManager:
 
         managed = bool(cost_metadata.get("managed", False))
         if not managed:
-            # Only Dari-paid sandboxes land in cost_events today; user-billed
-            # sandboxes can be recorded later if the dashboard needs them.
+            # User-billed sandboxes do not land in cost_events.
             await self._clear_cost_interval_start(context.session_sandbox.id)
             return
 
@@ -964,15 +978,27 @@ class SessionSandboxManager:
             version_id=context.version.id,
             session_id=context.session_sandbox.session_id,
         )
-        await self._cost_tracker.record_e2b_sandbox_runtime(
-            attribution=attribution,
-            sandbox_id=sandbox_id if isinstance(sandbox_id, str) else None,
-            cpu_count=cpu_count,
-            memory_mb=memory_mb,
-            started_at=started_at,
-            ended_at=ended_at,
-            managed=managed,
-        )
+        resolved_sandbox_id = sandbox_id if isinstance(sandbox_id, str) else None
+        if context.credentials.provider is ExecutionBackendProvider.E2B:
+            await self._cost_tracker.record_e2b_sandbox_runtime(
+                attribution=attribution,
+                sandbox_id=resolved_sandbox_id,
+                cpu_count=cpu_count,
+                memory_mb=memory_mb,
+                started_at=started_at,
+                ended_at=ended_at,
+                managed=managed,
+            )
+        elif context.credentials.provider is ExecutionBackendProvider.MODAL:
+            await self._cost_tracker.record_modal_sandbox_runtime(
+                attribution=attribution,
+                sandbox_id=resolved_sandbox_id,
+                cpu_count=cpu_count,
+                memory_mb=memory_mb,
+                started_at=started_at,
+                ended_at=ended_at,
+                managed=managed,
+            )
         await self._clear_cost_interval_start(context.session_sandbox.id)
 
     async def _clear_cost_interval_start(self, session_sandbox_id: str) -> None:

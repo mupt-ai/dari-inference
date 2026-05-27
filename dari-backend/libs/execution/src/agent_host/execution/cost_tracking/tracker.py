@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, Protocol
 
 from agent_host.contracts import PiProviderCost
@@ -11,6 +12,8 @@ from agent_host.contracts.helpers.decimals import as_decimal
 
 from ..sandboxes.e2b.constants import E2BPricing
 from ..sandboxes.e2b.costs import compute_e2b_sandbox_cost
+from ..sandboxes.modal.constants import ModalPricing
+from ..sandboxes.modal.costs import compute_modal_sandbox_cost
 from .events import (
     CostAttribution,
     CostEvent,
@@ -51,6 +54,21 @@ class CostTracker(Protocol):
         """Record one completed E2B sandbox run."""
         ...
 
+    async def record_modal_sandbox_runtime(
+        self,
+        *,
+        attribution: CostAttribution,
+        sandbox_id: str | None,
+        cpu_count: int | None,
+        memory_mb: int | None,
+        started_at: datetime,
+        ended_at: datetime,
+        managed: bool,
+        metadata_json: dict[str, Any] | None = None,
+    ) -> str | None:
+        """Record one completed Modal sandbox run."""
+        ...
+
 
 class DatabaseCostTracker:
     """CostTracker implementation backed by the shared repository."""
@@ -60,9 +78,11 @@ class DatabaseCostTracker:
         repository: CostEventRepository,
         *,
         e2b_pricing: E2BPricing,
+        modal_pricing: ModalPricing,
     ) -> None:
         self._repository = repository
         self._e2b_pricing = e2b_pricing
+        self._modal_pricing = modal_pricing
 
     async def record_llm_call(
         self,
@@ -138,18 +158,89 @@ class DatabaseCostTracker:
             memory_mb=memory_mb,
             pricing=self._e2b_pricing,
         )
-        event = CostEvent(
+        return await self._record_sandbox_runtime(
             attribution=attribution,
+            sandbox_id=sandbox_id,
+            managed=managed,
+            started_at=started_at,
+            ended_at=ended_at,
+            metadata_json=metadata_json,
             kind=CostEventKind.E2B_SANDBOX_RUNTIME,
             provider=CostEventProvider.E2B,
-            managed=managed,
-            provider_request_id=sandbox_id,
             cpu_count=breakdown.cpu_count,
             memory_mb=breakdown.memory_mb,
             duration_ms=breakdown.duration_ms,
             vcpu_cost_usd=breakdown.vcpu_cost_usd,
             memory_cost_usd=breakdown.memory_cost_usd,
             total_cost_usd=breakdown.total_cost_usd,
+        )
+
+    async def record_modal_sandbox_runtime(
+        self,
+        *,
+        attribution: CostAttribution,
+        sandbox_id: str | None,
+        cpu_count: int | None,
+        memory_mb: int | None,
+        started_at: datetime,
+        ended_at: datetime,
+        managed: bool,
+        metadata_json: dict[str, Any] | None = None,
+    ) -> str | None:
+        breakdown = compute_modal_sandbox_cost(
+            started_at=started_at,
+            ended_at=ended_at,
+            cpu_count=cpu_count,
+            memory_mb=memory_mb,
+            pricing=self._modal_pricing,
+        )
+        return await self._record_sandbox_runtime(
+            attribution=attribution,
+            sandbox_id=sandbox_id,
+            managed=managed,
+            started_at=started_at,
+            ended_at=ended_at,
+            metadata_json=metadata_json,
+            kind=CostEventKind.MODAL_SANDBOX_RUNTIME,
+            provider=CostEventProvider.MODAL,
+            cpu_count=breakdown.cpu_count,
+            memory_mb=breakdown.memory_mb,
+            duration_ms=breakdown.duration_ms,
+            vcpu_cost_usd=breakdown.vcpu_cost_usd,
+            memory_cost_usd=breakdown.memory_cost_usd,
+            total_cost_usd=breakdown.total_cost_usd,
+        )
+
+    async def _record_sandbox_runtime(
+        self,
+        *,
+        attribution: CostAttribution,
+        sandbox_id: str | None,
+        managed: bool,
+        started_at: datetime,
+        ended_at: datetime,
+        metadata_json: dict[str, Any] | None,
+        kind: CostEventKind,
+        provider: CostEventProvider,
+        cpu_count: int,
+        memory_mb: int,
+        duration_ms: int,
+        vcpu_cost_usd: Decimal,
+        memory_cost_usd: Decimal,
+        total_cost_usd: Decimal,
+    ) -> str | None:
+        event = CostEvent(
+            attribution=attribution,
+            kind=kind,
+            provider=provider,
+            managed=managed,
+            provider_request_id=sandbox_id,
+            cpu_count=cpu_count,
+            memory_mb=memory_mb,
+            duration_ms=duration_ms,
+            vcpu_cost_usd=vcpu_cost_usd,
+            memory_cost_usd=memory_cost_usd,
+            total_cost_usd=total_cost_usd,
             started_at=started_at,
             ended_at=ended_at,
             metadata_json=metadata_json or {},
@@ -158,10 +249,11 @@ class DatabaseCostTracker:
             return await self._repository.record(event)
         except Exception:
             logger.exception(
-                "cost_tracking.e2b_record_failed",
+                "cost_tracking.sandbox_record_failed",
                 extra={
                     "session_id": attribution.session_id,
                     "sandbox_id": sandbox_id,
+                    "provider": provider.value,
                 },
             )
             return None

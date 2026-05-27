@@ -24,6 +24,7 @@ from agent_host.execution import (
     CostEventRepository,
     DatabaseCostTracker,
     DEFAULT_E2B_PRICING,
+    DEFAULT_MODAL_PRICING,
     E2BPreparedRuntimeBuilder,
     E2BSessionSandboxBackend,
     FileSystemObjectStore,
@@ -35,11 +36,15 @@ from agent_host.execution import (
     LocalSessionSandboxBackend,
     ManagedCredentialResolver,
     ManagedKeyConfig,
+    ModalPreparedRuntimeBuilder,
+    ModalSessionSandboxBackend,
     OrganizationCredentialResolver,
     ObjectStorePiWorkflowSnapshotStore,
     PiAiProviderExecutor,
     PiSteppableRpcExecutor,
     PiToolSandboxExecutor,
+    PreparedRuntimeBuilder,
+    PreparedRuntimeBuilderRegistry,
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
     SessionRuntimeEnvironmentResolver,
@@ -72,6 +77,7 @@ def build_worker_dependencies(
         openai_api_key=settings.openai_api_key,
         anthropic_api_key=settings.anthropic_api_key,
         e2b_api_key=settings.e2b_api_key,
+        modal_token=settings.modal_token,
     )
     managed_credential_resolver = ManagedCredentialResolver(
         organization_credential_resolver,
@@ -104,6 +110,7 @@ def build_worker_dependencies(
     cost_tracker = DatabaseCostTracker(
         CostEventRepository(session_factory),
         e2b_pricing=DEFAULT_E2B_PRICING,
+        modal_pricing=DEFAULT_MODAL_PRICING,
     )
     prepared_runtime_builder = build_prepared_runtime_builder(settings)
     source_snapshot_service = SourceSnapshotService(
@@ -128,7 +135,14 @@ def build_worker_dependencies(
                     )
                     if settings.session_sandbox_backend == "local"
                     else E2BSessionSandboxBackend()
-                )
+                ),
+                ExecutionBackendProvider.MODAL: (
+                    LocalSessionSandboxBackend(
+                        root_dir=settings.local_runtime_sandbox_root
+                    )
+                    if settings.session_sandbox_backend == "local"
+                    else ModalSessionSandboxBackend()
+                ),
             }
         ),
         sandbox_timeout_seconds=settings.sandbox_timeout_seconds,
@@ -190,12 +204,19 @@ def build_credential_cipher(
     )
 
 
-def build_prepared_runtime_builder(
-    settings: Settings,
-) -> E2BPreparedRuntimeBuilder | InMemoryPreparedRuntimeBuilder:
+def build_prepared_runtime_builder(settings: Settings) -> PreparedRuntimeBuilder:
     if settings.prepared_runtime_builder_backend == "memory":
         return InMemoryPreparedRuntimeBuilder()
-    return E2BPreparedRuntimeBuilder()
+    if settings.prepared_runtime_builder_backend == "modal":
+        return ModalPreparedRuntimeBuilder()
+    if settings.prepared_runtime_builder_backend == "e2b":
+        return E2BPreparedRuntimeBuilder()
+    return PreparedRuntimeBuilderRegistry(
+        {
+            ExecutionBackendProvider.E2B: E2BPreparedRuntimeBuilder(),
+            ExecutionBackendProvider.MODAL: ModalPreparedRuntimeBuilder(),
+        }
+    )
 
 
 def build_object_store(

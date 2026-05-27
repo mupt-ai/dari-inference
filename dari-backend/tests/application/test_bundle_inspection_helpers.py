@@ -164,7 +164,6 @@ def test_sandbox_parser_error_branches(tmp_path: Path) -> None:
 
     assert bundle_inspection._parse_sandbox("sandbox", tmp_path, issues) is None
     assert bundle_inspection._parse_sandbox({"provider": "unknown"}, tmp_path, issues) is None
-    assert bundle_inspection._parse_sandbox({"provider": "modal"}, tmp_path, issues) is None
     assert (
         bundle_inspection._parse_sandbox(
             {

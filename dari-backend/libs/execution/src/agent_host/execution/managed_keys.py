@@ -23,11 +23,43 @@ from agent_host.contracts.managed_llm import (
     MANAGED_OPENAI_CREDENTIAL_NAME,
     MANAGED_OPENROUTER_CREDENTIAL_NAME,
 )
+from agent_host.domain import ExecutionBackendProvider
 
 from .organization_credentials import OrganizationCredentialResolver
 
 
 MANAGED_E2B_CREDENTIAL_NAME = "E2B_API_KEY"
+MANAGED_MODAL_CREDENTIAL_NAME = "MODAL_TOKEN"
+
+
+_MANAGED_SANDBOX_CREDENTIAL_NAMES = {
+    ExecutionBackendProvider.E2B: MANAGED_E2B_CREDENTIAL_NAME,
+    ExecutionBackendProvider.MODAL: MANAGED_MODAL_CREDENTIAL_NAME,
+}
+_MANAGED_SANDBOX_PROVIDER_LABELS = {
+    ExecutionBackendProvider.E2B: "E2B",
+    ExecutionBackendProvider.MODAL: "Modal",
+}
+
+
+def managed_sandbox_credential_name(provider: ExecutionBackendProvider) -> str:
+    try:
+        return _MANAGED_SANDBOX_CREDENTIAL_NAMES[provider]
+    except KeyError as exc:
+        raise ValueError(
+            f"Manifest sandbox provider {provider.value!r} is not supported yet."
+        ) from exc
+
+
+def missing_managed_sandbox_credential_message(
+    provider: ExecutionBackendProvider,
+) -> str:
+    managed_sandbox_credential_name(provider)
+    provider_label = _MANAGED_SANDBOX_PROVIDER_LABELS[provider]
+    return (
+        "manifest.sandbox.provider_api_key_secret is omitted, but managed "
+        f"{provider_label} credentials are not configured."
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +70,7 @@ class ManagedKeyConfig:
     openai_api_key: str | None = None
     anthropic_api_key: str | None = None
     e2b_api_key: str | None = None
+    modal_token: str | None = None
 
     def __post_init__(self) -> None:
         """Normalize empty settings values so they do not count as configured keys."""
@@ -49,6 +82,7 @@ class ManagedKeyConfig:
             self, "anthropic_api_key", _strip_or_none(self.anthropic_api_key)
         )
         object.__setattr__(self, "e2b_api_key", _strip_or_none(self.e2b_api_key))
+        object.__setattr__(self, "modal_token", _strip_or_none(self.modal_token))
 
     @classmethod
     def from_env(cls) -> ManagedKeyConfig:
@@ -58,6 +92,7 @@ class ManagedKeyConfig:
             openai_api_key=_strip_or_none(os.environ.get("OPENAI_API_KEY")),
             anthropic_api_key=_strip_or_none(os.environ.get("ANTHROPIC_API_KEY")),
             e2b_api_key=_strip_or_none(os.environ.get("E2B_API_KEY")),
+            modal_token=_strip_or_none(os.environ.get("MODAL_TOKEN")),
         )
 
     def managed_key_for(self, name: str) -> str | None:
@@ -71,6 +106,8 @@ class ManagedKeyConfig:
             return self.anthropic_api_key
         if normalized == MANAGED_E2B_CREDENTIAL_NAME:
             return self.e2b_api_key
+        if normalized == MANAGED_MODAL_CREDENTIAL_NAME:
+            return self.modal_token
         return None
 
 

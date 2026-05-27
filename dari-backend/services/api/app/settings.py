@@ -138,8 +138,8 @@ class Settings(BaseSettings):
             "DARI_SOURCE_SNAPSHOT_UPLOAD_URL_TTL_SECONDS",
         ),
     )
-    prepared_runtime_builder_backend: Literal["e2b", "memory"] = Field(
-        default="e2b",
+    prepared_runtime_builder_backend: Literal["auto", "e2b", "modal", "memory"] = Field(
+        default="auto",
         validation_alias="PREPARED_RUNTIME_BUILDER_BACKEND",
     )
     temporal_address: str | None = Field(
@@ -192,7 +192,7 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="CREDENTIALS_KMS_KEY_NAME",
     )
-    session_sandbox_backend: Literal["e2b", "local"] = Field(
+    session_sandbox_backend: Literal["e2b", "modal", "local"] = Field(
         default="e2b",
         validation_alias="SESSION_SANDBOX_BACKEND",
     )
@@ -231,6 +231,10 @@ class Settings(BaseSettings):
     e2b_api_key: str | None = Field(
         default=None,
         validation_alias="E2B_API_KEY",
+    )
+    modal_token: str | None = Field(
+        default=None,
+        validation_alias="MODAL_TOKEN",
     )
     web_app_url: str | None = Field(
         default=None,

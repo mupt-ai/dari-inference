@@ -35,6 +35,7 @@ from agent_host.execution.cost_tracking import (
     DatabaseCostTracker,
 )
 from agent_host.execution.sandboxes.e2b import E2BPricing
+from agent_host.execution.sandboxes.modal import ModalPricing
 
 
 @pytest.fixture
@@ -150,6 +151,7 @@ async def test_tracker_deduplicates_provider_request_id(
     tracker = DatabaseCostTracker(
         CostEventRepository(session_factory),
         e2b_pricing=E2BPricing(),
+        modal_pricing=ModalPricing(),
     )
     attribution = CostAttribution(
         organization_id=organization_id,
@@ -191,6 +193,7 @@ async def test_tracker_records_managed_native_llm_provider(
     tracker = DatabaseCostTracker(
         CostEventRepository(session_factory),
         e2b_pricing=E2BPricing(),
+        modal_pricing=ModalPricing(),
     )
 
     event_id = await tracker.record_llm_call(
@@ -239,6 +242,7 @@ async def test_tracker_records_e2b_sandbox_runtime(
     tracker = DatabaseCostTracker(
         CostEventRepository(session_factory),
         e2b_pricing=E2BPricing(),
+        modal_pricing=ModalPricing(),
     )
     started_at = datetime(2026, 4, 23, 12, 0, 0, tzinfo=UTC)
     ended_at = started_at + timedelta(seconds=90)
@@ -272,6 +276,49 @@ async def test_tracker_records_e2b_sandbox_runtime(
 
 
 @pytest.mark.anyio
+async def test_tracker_records_modal_sandbox_runtime(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    organization_id, _, version_id, session_id = await _seed_minimal_fixtures(
+        session_factory
+    )
+    tracker = DatabaseCostTracker(
+        CostEventRepository(session_factory),
+        e2b_pricing=E2BPricing(),
+        modal_pricing=ModalPricing(),
+    )
+    started_at = datetime(2026, 4, 23, 12, 0, 0, tzinfo=UTC)
+    ended_at = started_at + timedelta(seconds=90)
+
+    event_id = await tracker.record_modal_sandbox_runtime(
+        attribution=CostAttribution(
+            organization_id=organization_id,
+            version_id=version_id,
+            session_id=session_id,
+        ),
+        sandbox_id="sb-modal-42",
+        cpu_count=2,
+        memory_mb=1024,
+        started_at=started_at,
+        ended_at=ended_at,
+        managed=True,
+    )
+    assert event_id is not None
+    async with session_factory() as session:
+        result = await session.execute(select(CostEventRow))
+        row = result.scalars().one()
+    assert row.event_kind == "modal_sandbox_runtime"
+    assert row.provider == "modal"
+    assert row.provider_request_id == "sb-modal-42"
+    assert row.cpu_count == 2
+    assert row.memory_mb == 1024
+    assert row.duration_ms == 90_000
+    assert as_decimal(row.total_cost_usd) > Decimal("0")
+    assert row.started_at is not None
+    assert row.ended_at is not None
+
+
+@pytest.mark.anyio
 async def test_tracker_swallows_repository_failures() -> None:
     class FailingRepository:
         async def record_once_by_provider_request_id(self, event: object) -> str:
@@ -283,6 +330,7 @@ async def test_tracker_swallows_repository_failures() -> None:
     tracker = DatabaseCostTracker(
         FailingRepository(),  # type: ignore[arg-type]
         e2b_pricing=E2BPricing(),
+        modal_pricing=ModalPricing(),
     )
     attribution = CostAttribution(
         organization_id="org_1",

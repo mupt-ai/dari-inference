@@ -48,7 +48,9 @@ class E2BSessionSandboxBackend:
         credentials: ResolvedSandboxCredentials,
         provider_handle_json: dict[str, Any],
         timeout_seconds: int,
+        runtime_environment: dict[str, str] | None = None,
     ) -> RuntimeSandbox:
+        del runtime_environment
         _require_e2b_credentials(credentials)
         sandbox_id = require_provider_handle_sandbox_id(provider_handle_json)
         provider = E2BRuntimeSandboxProvider(api_key=credentials.api_key)

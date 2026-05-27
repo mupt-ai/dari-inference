@@ -146,6 +146,13 @@ variable "e2b_api_key" {
   sensitive   = true
 }
 
+variable "modal_token" {
+  description = "Modal token value (<token_id>:<token_secret>) for dev managed Modal sandbox fallback."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
 variable "openrouter_api_key" {
   description = "OpenRouter API key for dev managed OpenRouter fallback."
   type        = string

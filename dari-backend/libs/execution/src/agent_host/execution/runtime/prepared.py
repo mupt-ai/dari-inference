@@ -85,6 +85,39 @@ class PreparedRuntimeBuildPlatformError(RuntimeError):
     """Raised when the platform cannot complete provider runtime preparation."""
 
 
+class PreparedRuntimeBuilderRegistry:
+    """Dispatch prepared-runtime operations to provider-specific builders."""
+
+    def __init__(
+        self, builders: dict[ExecutionBackendProvider, PreparedRuntimeBuilder]
+    ):
+        self._builders = dict(builders)
+
+    async def build_prepared_runtime(
+        self,
+        request: PreparedRuntimeBuildRequest,
+    ) -> PreparedRuntimeBuildResult:
+        return await self._get_builder(request.provider).build_prepared_runtime(request)
+
+    async def delete_prepared_runtime(
+        self,
+        request: PreparedRuntimeCleanupRequest,
+    ) -> None:
+        return await self._get_builder(request.provider).delete_prepared_runtime(
+            request
+        )
+
+    def _get_builder(
+        self, provider: ExecutionBackendProvider
+    ) -> PreparedRuntimeBuilder:
+        builder = self._builders.get(provider)
+        if builder is None:
+            raise PreparedRuntimeBuildFailure(
+                f"Prepared runtime provider {provider.value!r} is not supported yet."
+            )
+        return builder
+
+
 class InMemoryPreparedRuntimeBuilder:
     """Deterministic test-only prepared runtime builder."""
 

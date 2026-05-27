@@ -9,5 +9,4 @@ class ExecutionBackendProvider(StrEnum):
     """Supported execution backend providers."""
 
     E2B = "e2b"
-    DAYTONA = "daytona"
     MODAL = "modal"

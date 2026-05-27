@@ -73,6 +73,7 @@ locals {
     && var.temporal_require_api_key
   )
   e2b_runtime_uses_api_key               = var.e2b_api_key != null && var.e2b_api_key != ""
+  modal_runtime_uses_token               = var.modal_token != null && var.modal_token != ""
   openrouter_runtime_uses_api_key        = var.openrouter_api_key != null && var.openrouter_api_key != ""
   openai_runtime_uses_api_key            = var.openai_api_key != null && var.openai_api_key != ""
   anthropic_runtime_uses_api_key         = var.anthropic_api_key != null && var.anthropic_api_key != ""
@@ -475,6 +476,13 @@ resource "google_secret_manager_secret_version" "e2b_api_key" {
   secret_data = var.e2b_api_key
 }
 
+resource "google_secret_manager_secret_version" "modal_token" {
+  count = var.manage_runtime_secret_versions && local.modal_runtime_uses_token ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["MODAL_TOKEN"].id
+  secret_data = var.modal_token
+}
+
 resource "google_secret_manager_secret_version" "openrouter_api_key" {
   count = var.manage_runtime_secret_versions && local.openrouter_runtime_uses_api_key ? 1 : 0
 
@@ -738,6 +746,21 @@ resource "google_cloud_run_v2_service" "api" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["E2B_API_KEY"].secret_id
+              version = env.value
+            }
+          }
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.modal_runtime_uses_token ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.modal_token[0].version : "latest"] : []
+
+        content {
+          name = "MODAL_TOKEN"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["MODAL_TOKEN"].secret_id
               version = env.value
             }
           }
@@ -1052,6 +1075,21 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["E2B_API_KEY"].secret_id
+              version = env.value
+            }
+          }
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.modal_runtime_uses_token ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.modal_token[0].version : "latest"] : []
+
+        content {
+          name = "MODAL_TOKEN"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["MODAL_TOKEN"].secret_id
               version = env.value
             }
           }

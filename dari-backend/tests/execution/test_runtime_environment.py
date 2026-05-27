@@ -7,7 +7,7 @@ import pytest
 
 from agent_host.application import RuntimeEnvironmentResolutionError
 from agent_host.contracts import AgentManifest, SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME
-from agent_host.db import Session, Version
+from agent_host.db import Session
 from agent_host.execution.managed_keys import ResolvedCredential
 from agent_host.execution.runtime.environment import (
     GoogleKmsCredentialCipher,

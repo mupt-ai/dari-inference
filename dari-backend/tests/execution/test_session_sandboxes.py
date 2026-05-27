@@ -152,6 +152,7 @@ class RecordingSessionBackend:
         self.connect_result = connect_result
         self.connect_raises = connect_raises
         self.provision_requests: list[SessionSandboxProvisionRequest] = []
+        self.connect_requests: list[dict[str, object]] = []
 
     async def provision_sandbox(self, request: SessionSandboxProvisionRequest):
         self.provision_requests.append(request)
@@ -163,8 +164,16 @@ class RecordingSessionBackend:
         credentials: ResolvedSandboxCredentials,
         provider_handle_json: dict[str, object],
         timeout_seconds: int,
+        runtime_environment: dict[str, str] | None = None,
     ):
-        del credentials, provider_handle_json, timeout_seconds
+        self.connect_requests.append(
+            {
+                "credentials": credentials,
+                "provider_handle_json": provider_handle_json,
+                "timeout_seconds": timeout_seconds,
+                "runtime_environment": runtime_environment,
+            }
+        )
         if self.connect_raises:
             raise RuntimeError("connect failed")
         return self.connect_result
@@ -878,12 +887,19 @@ class RecordingCostTracker:
     def __init__(self) -> None:
         self.llm_calls: list[dict[str, object]] = []
         self.sandbox_calls: list[dict[str, object]] = []
+        self.sandbox_call_providers: list[ExecutionBackendProvider] = []
 
     async def record_llm_call(self, **kwargs: object) -> str | None:
         self.llm_calls.append(dict(kwargs))
         return None
 
     async def record_e2b_sandbox_runtime(self, **kwargs: object) -> str | None:
+        self.sandbox_call_providers.append(ExecutionBackendProvider.E2B)
+        self.sandbox_calls.append(dict(kwargs))
+        return "cost_fake"
+
+    async def record_modal_sandbox_runtime(self, **kwargs: object) -> str | None:
+        self.sandbox_call_providers.append(ExecutionBackendProvider.MODAL)
         self.sandbox_calls.append(dict(kwargs))
         return "cost_fake"
 
@@ -933,6 +949,49 @@ async def test_session_sandbox_manager_records_cost_on_terminate(
     assert attribution.session_id == context["session_id"]
     assert call["managed"] is True
     assert call["sandbox_id"] == acquisition.sandbox.sandbox_id
+
+
+@pytest.mark.asyncio
+async def test_session_sandbox_manager_records_modal_cost_on_terminate(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    object_store = InMemoryObjectStore()
+    context = await _seed_context(
+        session_factory,
+        object_store=object_store,
+        manifest_sandbox={"provider": "modal"},
+    )
+
+    credential_resolver = FakeOrganizationCredentialResolver(
+        {"MODAL_TOKEN": "ak-token:as-secret"},
+        managed_names={"MODAL_TOKEN"},
+    )
+    cost_tracker = RecordingCostTracker()
+    manager = SessionSandboxManager(
+        session_factory,
+        object_store=object_store,
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=credential_resolver,
+        backend_registry=SessionSandboxBackendRegistry(
+            {ExecutionBackendProvider.MODAL: LocalSessionSandboxBackend()}
+        ),
+        cost_tracker=cost_tracker,
+    )
+    acquisition = await manager.acquire_for_tool_execution(
+        PiToolExecutionContext(
+            session_id=context["session_id"],
+            message_id=context["message_id"],
+            attempt=1,
+            version_id=context["version_id"],
+        ),
+        runtime_environment={},
+    )
+    await manager.terminate_session_sandbox(acquisition.session_sandbox_id)
+
+    assert cost_tracker.sandbox_call_providers == [ExecutionBackendProvider.MODAL]
+    assert len(cost_tracker.sandbox_calls) == 1
+    assert cost_tracker.sandbox_calls[0]["managed"] is True
+    assert cost_tracker.sandbox_calls[0]["sandbox_id"] == acquisition.sandbox.sandbox_id
 
 
 @pytest.mark.asyncio
@@ -1424,6 +1483,34 @@ async def test_acquire_existing_and_reconnect_or_provision_reuse_paths() -> None
 
 
 @pytest.mark.asyncio
+async def test_try_connect_provider_handle_passes_runtime_environment() -> None:
+    backend = RecordingSessionBackend(connect_result=RecordingRuntimeSandbox())
+    manager = SessionSandboxManager(
+        session_factory=object(),
+        object_store=InMemoryObjectStore(),
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=object(),
+        backend_registry=SessionSandboxBackendRegistry(
+            {ExecutionBackendProvider.E2B: backend}
+        ),
+    )
+
+    connected = await manager._try_connect_provider_handle(
+        credentials=ResolvedSandboxCredentials(
+            provider=ExecutionBackendProvider.E2B,
+            api_key="test-key",
+        ),
+        provider_handle_json={"sandbox_id": "sandbox_123"},
+        runtime_environment={"OPENAI_API_KEY": "sk-test"},
+    )
+
+    assert connected is backend.connect_result
+    assert backend.connect_requests[-1]["runtime_environment"] == {
+        "OPENAI_API_KEY": "sk-test"
+    }
+
+
+@pytest.mark.asyncio
 async def test_try_reconnect_existing_handle_failure_and_cleanup_paths() -> None:
     manager = SessionSandboxManager(
         session_factory=object(),
@@ -1452,6 +1539,50 @@ async def test_try_reconnect_existing_handle_failure_and_cleanup_paths() -> None
     )
 
     sandbox = RecordingRuntimeSandbox()
+    manager._try_connect_provider_handle = (  # type: ignore[method-assign]
+        lambda **kwargs: _async_value(sandbox)
+    )
+
+    persisted_kwargs = None
+
+    async def persist_active_handle(**kwargs) -> str:
+        nonlocal persisted_kwargs
+        persisted_kwargs = kwargs
+        return "ssbx_123"
+
+    manager = SessionSandboxManager(
+        session_factory=object(),
+        object_store=InMemoryObjectStore(),
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=object(),
+        backend_registry=SessionSandboxBackendRegistry(
+            {ExecutionBackendProvider.E2B: RecordingSessionBackend()}
+        ),
+    )
+    connected = RecordingRuntimeSandbox()
+    connected.sandbox_id = "sandbox_connected"
+    manager._try_connect_provider_handle = (  # type: ignore[method-assign]
+        lambda **kwargs: _async_value(connected)
+    )
+    manager._persist_active_handle = persist_active_handle  # type: ignore[method-assign]
+    result = await manager._try_reconnect_existing_handle(
+        context=_loaded_context(provider_handle_json={"sandbox_id": "sandbox_123"}),
+        session_id="sess_123",
+    )
+    assert result is not None
+    assert persisted_kwargs is not None
+    assert persisted_kwargs["provider_handle_json"] == {
+        "sandbox_id": "sandbox_connected",
+        "backend_name": "test",
+    }
+
+    manager = SessionSandboxManager(
+        session_factory=object(),
+        object_store=InMemoryObjectStore(),
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=object(),
+        backend_registry=SessionSandboxBackendRegistry({}),
+    )
     manager._try_connect_provider_handle = (  # type: ignore[method-assign]
         lambda **kwargs: _async_value(sandbox)
     )
@@ -2145,19 +2276,6 @@ async def test_context_credential_and_metadata_edge_branches(
     with pytest.raises(RuntimeError, match="managed E2B credentials"):
         await manager._resolve_sandbox_credentials(
             manifest_json=_build_stored_manifest_json(sandbox={"provider": "e2b"}),
-            organization_id="org_123",
-        )
-
-    monkeypatch.setattr(
-        session_sandboxes.AgentManifest,
-        "from_stored_object",
-        lambda manifest_json: SimpleNamespace(
-            sandbox=SimpleNamespace(provider=ExecutionBackendProvider.MODAL)
-        ),
-    )
-    with pytest.raises(RuntimeError, match="not supported yet"):
-        await manager._resolve_sandbox_credentials(
-            manifest_json={},
             organization_id="org_123",
         )
 

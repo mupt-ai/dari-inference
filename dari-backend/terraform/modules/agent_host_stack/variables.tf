@@ -160,6 +160,13 @@ variable "e2b_api_key" {
   sensitive   = true
 }
 
+variable "modal_token" {
+  description = "Modal token value (<token_id>:<token_secret>) exposed to the app as the Dari-managed Modal sandbox fallback credential."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
 variable "openrouter_api_key" {
   description = "OpenRouter API key exposed to the app as the Dari-managed OpenRouter fallback key."
   type        = string

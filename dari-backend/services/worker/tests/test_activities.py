@@ -87,6 +87,9 @@ class FakeCostTracker:
     async def record_e2b_sandbox_runtime(self, **kwargs: object) -> str | None:
         return "cost_e2b_123"
 
+    async def record_modal_sandbox_runtime(self, **kwargs: object) -> str | None:
+        return "cost_modal_123"
+
 
 class FakeWebhookDispatcher:
     async def validate_url(self, webhook_url: str) -> None:

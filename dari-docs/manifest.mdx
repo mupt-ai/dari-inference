@@ -92,8 +92,8 @@ llm:
 
 | Field | Required | Value |
 | --- | --- | --- |
-| `provider` | no | `e2b`. |
-| `provider_api_key_secret` | no | Stored org credential name. |
+| `provider` | no | `e2b` or `modal`. Defaults to `e2b`. |
+| `provider_api_key_secret` | no | Stored org credential name for the sandbox provider. Omit to use Dari-managed provider credentials. For Modal, the stored credential value should be `<token_id>:<token_secret>` or JSON with `token_id` and `token_secret`. |
 | `dockerfile` | no | Repo-relative `Dockerfile` path. Cannot be combined with `runtimes`, `packages`, or `setup`. |
 | `env` | no | Map of environment variable names to literal values. |
 | `secrets` | no | List of stored org credential names to expose as environment variables. |

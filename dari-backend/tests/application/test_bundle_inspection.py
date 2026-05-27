@@ -8,6 +8,7 @@ import yaml
 
 from agent_host.application.bundle_inspection import load_bundle_from_directory
 from agent_host.application.errors import ManifestValidationError
+from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution.runtime.managed import DEFAULT_MANAGED_BUILTIN_TOOLS
 
 
@@ -216,6 +217,19 @@ def test_load_bundle_from_directory_accepts_omitted_sandbox_dockerfile(
 
     assert loaded.sandbox is not None
     assert loaded.sandbox.dockerfile is None
+
+
+def test_load_bundle_from_directory_accepts_modal_sandbox_provider(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest["sandbox"]["provider"] = "modal"
+    _write_bundle(tmp_path, manifest=manifest)
+
+    loaded = load_bundle_from_directory(tmp_path)
+
+    assert loaded.sandbox is not None
+    assert loaded.sandbox.provider is ExecutionBackendProvider.MODAL
 
 
 def test_load_bundle_from_directory_accepts_sandbox_resources(

@@ -46,6 +46,10 @@ from agent_host.domain import (
     StorageBindingProvider,
     generate_prefixed_id,
 )
+from agent_host.execution.managed_keys import (
+    managed_sandbox_credential_name,
+    missing_managed_sandbox_credential_message,
+)
 from agent_host.execution.runtime.managed import SUPPORTED_MANAGED_BUILTIN_TOOLS
 from agent_host.execution.runtime.prepared import (
     PreparedRuntimeBuildFailure as ExecutionPreparedRuntimeBuildFailure,
@@ -79,8 +83,6 @@ from .errors import (
 )
 
 logger = logging.getLogger(__name__)
-
-MANAGED_E2B_CREDENTIAL_NAME = "E2B_API_KEY"
 
 # Leased window during which a snapshot is protected from concurrent deletes
 # while a publish is building its prepared runtime. Sized well above the
@@ -866,10 +868,11 @@ class AgentPublishingService:
             else:
                 names.append(llm_option.api_key_secret)
 
+        sandbox_provider = _manifest_sandbox_provider(manifest)
         if manifest.sandbox is None or manifest.sandbox.provider_api_key_secret is None:
             self._require_managed_key(
-                MANAGED_E2B_CREDENTIAL_NAME,
-                "manifest.sandbox.provider_api_key_secret is omitted, but managed E2B credentials are not configured.",
+                managed_sandbox_credential_name(sandbox_provider),
+                missing_managed_sandbox_credential_message(sandbox_provider),
             )
         else:
             names.append(manifest.sandbox.provider_api_key_secret)
@@ -1003,9 +1006,10 @@ class AgentPublishingService:
                 else manifest.sandbox.provider_api_key_secret
             )
             if credential_name is None:
+                sandbox_provider = _manifest_sandbox_provider(manifest)
                 return self._require_managed_key(
-                    MANAGED_E2B_CREDENTIAL_NAME,
-                    "manifest.sandbox.provider_api_key_secret is omitted, but managed E2B credentials are not configured.",
+                    managed_sandbox_credential_name(sandbox_provider),
+                    missing_managed_sandbox_credential_message(sandbox_provider),
                 )
             credential = await _resolve_explicit_one(
                 self._organization_credential_resolver,
@@ -1308,6 +1312,12 @@ def _manifest_properties(
     if agent_id is not None:
         properties["agent_id"] = agent_id
     return properties
+
+
+def _manifest_sandbox_provider(manifest: AgentManifest) -> ExecutionBackendProvider:
+    if manifest.sandbox is None:
+        return ExecutionBackendProvider.E2B
+    return manifest.sandbox.provider
 
 
 def _build_prepared_runtime_request(

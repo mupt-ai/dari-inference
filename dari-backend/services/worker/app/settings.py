@@ -57,7 +57,7 @@ class Settings(BaseSettings):
         default="/tmp/agent-host-object-store",
         validation_alias="SOURCE_SNAPSHOT_FILESYSTEM_ROOT",
     )
-    session_sandbox_backend: Literal["e2b", "local"] = Field(
+    session_sandbox_backend: Literal["e2b", "modal", "local"] = Field(
         default="e2b",
         validation_alias="SESSION_SANDBOX_BACKEND",
     )
@@ -65,8 +65,8 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="LOCAL_RUNTIME_SANDBOX_ROOT",
     )
-    prepared_runtime_builder_backend: Literal["e2b", "memory"] = Field(
-        default="e2b",
+    prepared_runtime_builder_backend: Literal["auto", "e2b", "modal", "memory"] = Field(
+        default="auto",
         validation_alias="PREPARED_RUNTIME_BUILDER_BACKEND",
     )
     credentials_cipher_backend: Literal["kms", "insecure"] = Field(
@@ -140,6 +140,10 @@ class Settings(BaseSettings):
     e2b_api_key: str | None = Field(
         default=None,
         validation_alias="E2B_API_KEY",
+    )
+    modal_token: str | None = Field(
+        default=None,
+        validation_alias="MODAL_TOKEN",
     )
 
     @field_validator("log_level", mode="before")

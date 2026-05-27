@@ -40,8 +40,9 @@ class LocalSessionSandboxBackend:
         credentials: ResolvedSandboxCredentials,
         provider_handle_json: dict[str, Any],
         timeout_seconds: int,
+        runtime_environment: dict[str, str] | None = None,
     ) -> RuntimeSandbox:
-        del credentials
+        del credentials, runtime_environment
         sandbox_id = require_provider_handle_sandbox_id(provider_handle_json)
         return await self._provider.connect_sandbox(
             sandbox_id=sandbox_id,

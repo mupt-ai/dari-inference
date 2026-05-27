@@ -28,15 +28,12 @@ sandbox:
   <Card title="E2B" icon="circle-check" href="/sandbox/e2b">
     Supported today. Backed by E2B's managed sandbox service.
   </Card>
-  <Card title="More providers" icon="hourglass-half">
-    In progress. We're actively adding more sandbox providers so you can pick
-    the one that fits your deployment.
+  <Card title="Modal" icon="circle-check" href="/sandbox/modal">
+    Supported today. Backed by Modal sandboxes.
   </Card>
 </CardGroup>
 
-Right now Dari only supports **E2B** as a sandbox provider. More providers
-are on the way — the `sandbox` block is designed so additional providers can
-slot in without changing the rest of your manifest.
+Dari supports **E2B** and **Modal** as sandbox providers. E2B is the default when `sandbox.provider` is omitted.
 
 Execution sandboxes do not get public internet access by default. Set
 `sandbox.internet_access: true` in `dari.yml`, or pass a session-level override

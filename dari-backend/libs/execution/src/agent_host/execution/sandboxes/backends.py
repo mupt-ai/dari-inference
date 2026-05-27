@@ -49,6 +49,8 @@ class SessionSandboxProvisionRequest:
     timeout_seconds: int
     metadata: dict[str, str]
     internet_access: bool = False
+    cpu_count: int | None = None
+    memory_mb: int | None = None
 
 
 class SessionSandboxBackend(Protocol):
@@ -67,6 +69,7 @@ class SessionSandboxBackend(Protocol):
         credentials: ResolvedSandboxCredentials,
         provider_handle_json: dict[str, Any],
         timeout_seconds: int,
+        runtime_environment: dict[str, str] | None = None,
     ) -> RuntimeSandbox:
         """Reconnect one existing provider sandbox handle."""
         ...

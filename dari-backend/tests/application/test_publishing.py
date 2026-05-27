@@ -78,6 +78,8 @@ E2B_CREDENTIAL_NAME = "E2B_API_KEY"
 E2B_CREDENTIAL_VALUE = "e2b-secret"
 OPENROUTER_CREDENTIAL_NAME = "OPENROUTER_API_KEY"
 OPENROUTER_CREDENTIAL_VALUE = "openrouter-secret"
+MODAL_CREDENTIAL_NAME = "MODAL_TOKEN"
+MODAL_CREDENTIAL_VALUE = "ak-token:as-secret"
 
 
 async def build_session() -> tuple[
@@ -102,6 +104,11 @@ async def build_session() -> tuple[
         session,
         name=OPENROUTER_CREDENTIAL_NAME,
         value=OPENROUTER_CREDENTIAL_VALUE,
+    )
+    await _seed_credential(
+        session,
+        name=MODAL_CREDENTIAL_NAME,
+        value=MODAL_CREDENTIAL_VALUE,
     )
     await session.commit()
     object_store = InMemorySourceSnapshotObjectStore()
@@ -380,6 +387,53 @@ async def test_create_agent_plumbs_sandbox_resources_into_build_request() -> Non
         assert request.memory_mb == 8192
         assert request.dockerfile_path == "Dockerfile"
         assert request.provider is ExecutionBackendProvider.E2B
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_plumbs_modal_sandbox_into_build_request() -> None:
+    manifest_yaml = _manifest_yaml(
+        sandbox={
+            "provider": "modal",
+            "provider_api_key_secret": MODAL_CREDENTIAL_NAME,
+            "dockerfile": "Dockerfile",
+        }
+    )
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(manifest_yaml, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+
+        resolver = OrganizationCredentialResolver(
+            _SessionFactoryShim(session),
+            cipher=InsecureTestCredentialCipher(),
+        )
+        builder = _CapturingPreparedRuntimeBuilder()
+        service = AgentPublishingService(
+            object_store=object_store,
+            organization_credential_resolver=resolver,
+            prepared_runtime_builder=builder,
+        )
+
+        await service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=snapshot.id,
+                runtime_metadata=None,
+            ),
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+        assert len(builder.requests) == 1
+        request = builder.requests[0]
+        assert request.provider is ExecutionBackendProvider.MODAL
+        assert request.provider_api_key == MODAL_CREDENTIAL_VALUE
     finally:
         await session.close()
         await engine.dispose()
@@ -1540,7 +1594,9 @@ async def test_publish_agent_version_converts_fk_violation_into_source_snapshot_
 
 
 @pytest.mark.asyncio
-async def test_create_agent_recheck_surfaces_ambiguous_name_after_lease_commit() -> None:
+async def test_create_agent_recheck_surfaces_ambiguous_name_after_lease_commit() -> (
+    None
+):
     session, engine, object_store = await build_session()
     try:
         archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
@@ -1983,10 +2039,13 @@ async def test_resolver_fallbacks_and_metadata_helpers() -> None:
     assert publishing_module._sandbox_runtimes(
         SimpleNamespace(runtimes=SimpleNamespace(to_dict=lambda: {"python": "3.12"}))
     ) == {"python": "3.12"}
-    assert publishing_module._merge_manifest_extensions(
-        None,
-        manifest=SimpleNamespace(extensions=[]),
-    ) == {}
+    assert (
+        publishing_module._merge_manifest_extensions(
+            None,
+            manifest=SimpleNamespace(extensions=[]),
+        )
+        == {}
+    )
     assert publishing_module._merge_manifest_extensions(
         None,
         manifest=SimpleNamespace(extensions=[SimpleNamespace(name="review")]),

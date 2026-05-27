@@ -27,6 +27,7 @@ dependencies = [
   "temporalio>=1.23,<2",
   "stripe>=13,<14",
   "resend>=2,<3",
+  "modal>=1.2,<2",
 ]
 
 [dependency-groups]
@@ -73,6 +74,7 @@ packages = [
   "agent_host.execution.runtime",
   "agent_host.execution.sandboxes",
   "agent_host.execution.sandboxes.e2b",
+  "agent_host.execution.sandboxes.modal",
   "agent_host.execution.storage",
   "agent_host.observability",
 ]
@@ -90,6 +92,7 @@ agent_host = "libs/db/src/agent_host"
 "agent_host.execution.runtime" = "libs/execution/src/agent_host/execution/runtime"
 "agent_host.execution.sandboxes" = "libs/execution/src/agent_host/execution/sandboxes"
 "agent_host.execution.sandboxes.e2b" = "libs/execution/src/agent_host/execution/sandboxes/e2b"
+"agent_host.execution.sandboxes.modal" = "libs/execution/src/agent_host/execution/sandboxes/modal"
 "agent_host.execution.storage" = "libs/execution/src/agent_host/execution/storage"
 "agent_host.observability" = "libs/observability/src/agent_host/observability"
 

@@ -722,8 +722,6 @@ def test_manifest_sandbox_component_validation_and_serialization() -> None:
         manifest_contracts.ManifestSandbox.from_object("sandbox")
     with pytest.raises(ValueError, match="provider must be one of"):
         manifest_contracts.ManifestSandbox.from_object({"provider": "unknown"})
-    with pytest.raises(ValueError, match="not supported yet"):
-        manifest_contracts.ManifestSandbox.from_object({"provider": "modal"})
     with pytest.raises(ValueError, match="cannot be combined"):
         manifest_contracts.ManifestSandbox.from_object(
             {

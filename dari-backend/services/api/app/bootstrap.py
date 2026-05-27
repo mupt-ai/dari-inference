@@ -43,8 +43,12 @@ from agent_host.execution import (
     LocalSessionSandboxBackend,
     ManagedCredentialResolver,
     ManagedKeyConfig,
+    ModalPreparedRuntimeBuilder,
+    ModalSessionSandboxBackend,
     OrganizationCredentialResolver,
     E2BSessionSandboxBackend,
+    PreparedRuntimeBuilder,
+    PreparedRuntimeBuilderRegistry,
     SessionRuntimeEnvironmentResolver,
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
@@ -62,7 +66,7 @@ class ApiDependencies:
     temporal_client: Any
     object_store: InMemoryObjectStore | FileSystemObjectStore | GcsObjectStore
     supabase_jwt_verifier: SupabaseJwtVerifier | None
-    prepared_runtime_builder: E2BPreparedRuntimeBuilder | InMemoryPreparedRuntimeBuilder
+    prepared_runtime_builder: PreparedRuntimeBuilder
     source_snapshot_service: SourceSnapshotService
     file_service: FileService
     agent_publishing_service: AgentPublishingService
@@ -95,6 +99,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             openai_api_key=settings.openai_api_key,
             anthropic_api_key=settings.anthropic_api_key,
             e2b_api_key=settings.e2b_api_key,
+            modal_token=settings.modal_token,
         ),
     )
     prepared_runtime_builder = build_prepared_runtime_builder(settings)
@@ -136,7 +141,14 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
                     )
                     if settings.session_sandbox_backend == "local"
                     else E2BSessionSandboxBackend()
-                )
+                ),
+                ExecutionBackendProvider.MODAL: (
+                    LocalSessionSandboxBackend(
+                        root_dir=settings.local_runtime_sandbox_root
+                    )
+                    if settings.session_sandbox_backend == "local"
+                    else ModalSessionSandboxBackend()
+                ),
             }
         ),
         sandbox_timeout_seconds=settings.sandbox_timeout_seconds,
@@ -302,9 +314,16 @@ def build_credential_cipher(
     )
 
 
-def build_prepared_runtime_builder(
-    settings: Settings,
-) -> E2BPreparedRuntimeBuilder | InMemoryPreparedRuntimeBuilder:
+def build_prepared_runtime_builder(settings: Settings) -> PreparedRuntimeBuilder:
     if settings.prepared_runtime_builder_backend == "memory":
         return InMemoryPreparedRuntimeBuilder()
-    return E2BPreparedRuntimeBuilder()
+    if settings.prepared_runtime_builder_backend == "modal":
+        return ModalPreparedRuntimeBuilder()
+    if settings.prepared_runtime_builder_backend == "e2b":
+        return E2BPreparedRuntimeBuilder()
+    return PreparedRuntimeBuilderRegistry(
+        {
+            ExecutionBackendProvider.E2B: E2BPreparedRuntimeBuilder(),
+            ExecutionBackendProvider.MODAL: ModalPreparedRuntimeBuilder(),
+        }
+    )

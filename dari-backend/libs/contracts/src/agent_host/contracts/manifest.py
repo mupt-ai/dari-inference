@@ -517,10 +517,6 @@ class ManifestSandbox:
                 + ", ".join(repr(item.value) for item in ExecutionBackendProvider)
                 + "."
             ) from exc
-        if provider is not ExecutionBackendProvider.E2B:
-            raise ValueError(
-                f"Manifest sandbox.provider {provider.value!r} is not supported yet."
-            )
         provider_api_key_secret = _optional_environment_variable_name(
             value.get("provider_api_key_secret"),
             label="sandbox.provider_api_key_secret",
