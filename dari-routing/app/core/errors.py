@@ -15,6 +15,14 @@ class UnsupportedRequestFieldError(ValueError):
 class RouteSelectionError(ValueError):
     """Raised when a request cannot produce a valid route decision."""
 
-    def __init__(self, message: str) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        param: str = "routing.candidate_models",
+        code: str = "invalid_routing_request",
+    ) -> None:
         super().__init__(message)
         self.message = message
+        self.param = param
+        self.code = code

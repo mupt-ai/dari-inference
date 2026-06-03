@@ -2,19 +2,83 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+import json
+
 from fastapi.testclient import TestClient
 
+from app.core.pi_executor import PiExecutionRequest
 from app.main import create_app
 from app.settings import Settings
 
 
-def _client() -> TestClient:
+class _FakeExecutor:
+    def __init__(self) -> None:
+        self.complete_requests: list[PiExecutionRequest] = []
+        self.stream_requests: list[PiExecutionRequest] = []
+
+    async def complete(self, request: PiExecutionRequest) -> dict[str, object]:
+        self.complete_requests.append(request)
+        return _assistant_message("hello from pi")
+
+    async def stream_events(
+        self,
+        request: PiExecutionRequest,
+    ) -> AsyncIterator[dict[str, object]]:
+        self.stream_requests.append(request)
+        message = _assistant_message("hello streamed")
+        yield {"type": "start", "partial": {**message, "content": []}}
+        yield {
+            "type": "text_delta",
+            "contentIndex": 0,
+            "delta": "hello ",
+            "partial": message,
+        }
+        yield {
+            "type": "text_delta",
+            "contentIndex": 0,
+            "delta": "streamed",
+            "partial": message,
+        }
+        yield {"type": "done", "reason": "stop", "message": message}
+
+
+def _assistant_message(text: str) -> dict[str, object]:
+    return {
+        "role": "assistant",
+        "content": [{"type": "text", "text": text}],
+        "api": "openai-responses",
+        "provider": "openai",
+        "model": "gpt-4.1-mini",
+        "usage": {
+            "input": 3,
+            "output": 4,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 7,
+            "cost": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "total": 0,
+            },
+        },
+        "stopReason": "stop",
+        "timestamp": 1780500000000,
+    }
+
+
+def _client(executor: _FakeExecutor | None = None) -> TestClient:
     settings = Settings(
         docs_enabled=False,
         openapi_enabled=False,
         log_level="ERROR",
     )
-    return TestClient(create_app(settings))
+    app = create_app(settings)
+    if executor is not None:
+        app.state.pi_chat_executor = executor
+    return TestClient(app)
 
 
 def test_health_returns_ok_and_request_id() -> None:
@@ -30,7 +94,7 @@ def test_health_returns_ok_and_request_id() -> None:
 def test_models_returns_openai_compatible_list() -> None:
     client = _client()
 
-    response = client.get("/v1/models")
+    response = client.get("/api/v1/models")
 
     assert response.status_code == 200
     payload = response.json()
@@ -41,11 +105,20 @@ def test_models_returns_openai_compatible_list() -> None:
     }
 
 
+def test_v1_routes_remain_available_as_alias() -> None:
+    client = _client()
+
+    response = client.get("/v1/models")
+
+    assert response.status_code == 200
+    assert response.json()["object"] == "list"
+
+
 def test_chat_completions_rejects_deferred_field() -> None:
     client = _client()
 
     response = client.post(
-        "/v1/chat/completions",
+        "/api/v1/chat/completions",
         json={
             "model": "openai/gpt-4.1-mini",
             "messages": [{"role": "user", "content": "hello"}],
@@ -59,27 +132,73 @@ def test_chat_completions_rejects_deferred_field() -> None:
     assert payload["error"]["param"] == "response_format"
 
 
-def test_chat_completions_fails_loudly_until_execution_is_wired() -> None:
+def test_chat_completions_rejects_unknown_model() -> None:
     client = _client()
 
     response = client.post(
-        "/v1/chat/completions",
+        "/api/v1/chat/completions",
         json={
-            "model": "openai/gpt-4.1-mini",
+            "model": "openai/not-real",
             "messages": [{"role": "user", "content": "hello"}],
         },
     )
 
-    assert response.status_code == 501
+    assert response.status_code == 400
     payload = response.json()
-    assert payload["error"]["code"] == "execution_not_configured"
+    assert payload["error"]["code"] == "unsupported_model"
+    assert payload["error"]["param"] == "model"
+
+
+def test_chat_completions_executes_non_streaming_completion() -> None:
+    executor = _FakeExecutor()
+    client = _client(executor)
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        headers={"X-Dari-Provider-Api-Key": "provider-key"},
+        json={
+            "model": "openai/gpt-4.1-mini",
+            "messages": [{"role": "user", "content": "hello"}],
+            "temperature": 0.2,
+            "max_tokens": 32,
+            "reasoning_effort": "low",
+            "metadata": {"trace": "abc"},
+            "user": "user_123",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["object"] == "chat.completion"
+    assert payload["model"] == "openai/gpt-4.1-mini"
+    assert payload["choices"] == [
+        {
+            "index": 0,
+            "message": {"role": "assistant", "content": "hello from pi"},
+            "finish_reason": "stop",
+        }
+    ]
+    assert payload["usage"] == {
+        "prompt_tokens": 3,
+        "completion_tokens": 4,
+        "total_tokens": 7,
+    }
+    assert len(executor.complete_requests) == 1
+    execution_request = executor.complete_requests[0]
+    assert execution_request.selected_model == "openai/gpt-4.1-mini"
+    assert execution_request.provider_api_key == "provider-key"
+    assert execution_request.request.temperature == 0.2
+    assert execution_request.request.max_tokens == 32
+    assert execution_request.request.reasoning_effort == "low"
+    assert execution_request.request.metadata == {"trace": "abc"}
+    assert execution_request.request.user == "user_123"
 
 
 def test_chat_completions_accepts_routing_extension_shape() -> None:
     client = _client()
 
     response = client.post(
-        "/v1/chat/completions",
+        "/api/v1/chat/completions",
         json={
             "model": "dari/router",
             "messages": [{"role": "user", "content": "hello"}],
@@ -96,14 +215,14 @@ def test_chat_completions_accepts_routing_extension_shape() -> None:
 
     assert response.status_code == 501
     payload = response.json()
-    assert payload["error"]["code"] == "execution_not_configured"
+    assert payload["error"]["code"] == "routing_model_not_configured"
 
 
 def test_chat_completions_rejects_router_without_candidates() -> None:
     client = _client()
 
     response = client.post(
-        "/v1/chat/completions",
+        "/api/v1/chat/completions",
         json={
             "model": "dari/router",
             "messages": [{"role": "user", "content": "hello"}],
@@ -117,11 +236,29 @@ def test_chat_completions_rejects_router_without_candidates() -> None:
     assert payload["error"]["param"] == "routing.candidate_models"
 
 
+def test_chat_completions_rejects_unknown_candidate_model() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "dari/router",
+            "messages": [{"role": "user", "content": "hello"}],
+            "routing": {"candidate_models": ["openai/not-real"]},
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "unsupported_model"
+    assert payload["error"]["param"] == "routing.candidate_models[0]"
+
+
 def test_chat_completions_validation_errors_use_openai_envelope() -> None:
     client = _client()
 
     response = client.post(
-        "/v1/chat/completions",
+        "/api/v1/chat/completions",
         json={
             "model": "openai/gpt-4.1-mini",
             "messages": [{"role": "user", "content": "hello"}],
@@ -134,3 +271,50 @@ def test_chat_completions_validation_errors_use_openai_envelope() -> None:
     assert payload["error"]["type"] == "invalid_request_error"
     assert payload["error"]["code"] == "invalid_request"
     assert payload["error"]["param"] == "routing.unexpected"
+
+
+def test_chat_completions_streams_openai_compatible_chunks() -> None:
+    executor = _FakeExecutor()
+    client = _client(executor)
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "anthropic/claude-sonnet-4-5",
+            "messages": [{"role": "user", "content": "hello"}],
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = _sse_payloads(response.text)
+    assert events[0]["object"] == "chat.completion.chunk"
+    assert events[0]["choices"][0]["delta"] == {"role": "assistant"}
+    assert events[1]["choices"][0]["delta"] == {"content": "hello "}
+    assert events[2]["choices"][0]["delta"] == {"content": "streamed"}
+    assert events[3]["choices"][0]["finish_reason"] == "stop"
+    assert events[4]["choices"] == []
+    assert events[4]["usage"] == {
+        "prompt_tokens": 3,
+        "completion_tokens": 4,
+        "total_tokens": 7,
+    }
+    assert response.text.rstrip().endswith("data: [DONE]")
+    assert len(executor.stream_requests) == 1
+    assert executor.stream_requests[0].selected_model == "anthropic/claude-sonnet-4-5"
+
+
+def _sse_payloads(text: str) -> list[dict[str, object]]:
+    payloads: list[dict[str, object]] = []
+    for frame in text.split("\n\n"):
+        if not frame.startswith("data: "):
+            continue
+        data = frame.removeprefix("data: ")
+        if data == "[DONE]":
+            continue
+        decoded = json.loads(data)
+        assert isinstance(decoded, dict)
+        payloads.append(decoded)
+    return payloads
