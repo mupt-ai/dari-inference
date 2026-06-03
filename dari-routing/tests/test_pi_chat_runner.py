@@ -51,7 +51,7 @@ def test_pi_chat_runner_streams_with_fake_pi_ai(tmp_path: Path) -> None:
         fake_pi_ai,
         {
             "mode": "stream",
-            "model": {"id": "openrouter/x-ai/grok-code-fast-1"},
+            "model": {"id": "openrouter/x-ai/grok-4.3"},
             "context": {"messages": [{"role": "user", "content": "hello"}]},
             "options": {"apiKey": "provider-key"},
             "settings": {"timeout_seconds": 30},
@@ -67,7 +67,7 @@ def test_pi_chat_runner_streams_with_fake_pi_ai(tmp_path: Path) -> None:
     ]
     done_message = lines[-1]["event"]["message"]
     assert done_message["provider"] == "openrouter"
-    assert done_message["model"] == "x-ai/grok-code-fast-1"
+    assert done_message["model"] == "x-ai/grok-4.3"
 
 
 def _run_runner(

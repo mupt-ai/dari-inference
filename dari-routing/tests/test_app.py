@@ -232,7 +232,7 @@ def test_chat_completions_rejects_image_for_text_only_model() -> None:
     response = client.post(
         "/api/v1/chat/completions",
         json={
-            "model": "openrouter/x-ai/grok-code-fast-1",
+            "model": "openrouter/openai/gpt-oss-20b",
             "messages": [
                 {
                     "role": "user",

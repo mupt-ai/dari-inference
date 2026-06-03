@@ -64,11 +64,18 @@ _PUBLIC_MODELS = (
         input=("text", "image"),
     ),
     ResolvedModel(
-        public_id="openrouter/x-ai/grok-code-fast-1",
+        public_id="openrouter/openai/gpt-oss-20b",
         provider="openrouter",
-        model_id="x-ai/grok-code-fast-1",
+        model_id="openai/gpt-oss-20b",
         api="openai-completions",
         input=("text",),
+    ),
+    ResolvedModel(
+        public_id="openrouter/x-ai/grok-4.3",
+        provider="openrouter",
+        model_id="x-ai/grok-4.3",
+        api="openai-completions",
+        input=("text", "image"),
     ),
 )
 _PUBLIC_MODELS_BY_ID = {model.public_id: model for model in _PUBLIC_MODELS}

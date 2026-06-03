@@ -85,7 +85,7 @@ def test_openai_messages_convert_to_pi_context_and_options() -> None:
 def test_openai_data_url_image_content_converts_to_pi_image_block() -> None:
     payload = ChatCompletionRequest.model_validate(
         {
-            "model": "openrouter/x-ai/grok-code-fast-1",
+            "model": "openrouter/x-ai/grok-4.3",
             "messages": [
                 {
                     "role": "user",
@@ -103,7 +103,7 @@ def test_openai_data_url_image_content_converts_to_pi_image_block() -> None:
         }
     )
     request = normalize_chat_completion_request(payload, request_id="req_123")
-    model = resolve_public_model("openrouter/x-ai/grok-code-fast-1")
+    model = resolve_public_model("openrouter/x-ai/grok-4.3")
 
     context = build_pi_context(request, model)
 
