@@ -46,6 +46,13 @@ Make the routing service use the synced `@mupt-ai/pi-ai` base or the package str
 
 The MVP should start from the same Pi-AI base that will later receive the four feature additions.
 
+Current package status:
+
+- `@mupt-ai/pi-ai@0.75.0-mupt.2` is prepared on the `sync-upstream-pi-ai-mupt.2` branch.
+- Publishing is blocked on npm org/package access for the new `@mupt-ai/pi-ai` package.
+- Continue local routing development against the local synced package until npm org access is available.
+- Once npm access is resolved, publish `@mupt-ai/pi-ai@0.75.0-mupt.2` with `--tag latest`, then switch routing dependencies from local/workspace resolution to the published package.
+
 ## 4. Create Routing Service Skeleton
 
 In `agent-host`, add the standalone routing service shape:

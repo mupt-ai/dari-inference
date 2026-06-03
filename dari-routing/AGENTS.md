@@ -17,3 +17,4 @@ Rules:
 - Unsupported fields that affect output guarantees should fail loudly in public APIs. Only harmless metadata may be accepted or ignored intentionally.
 - Treat fallback model lists and advanced routing as later features unless an implementation task explicitly includes them.
 - Keep MVP notes pragmatic: coarse auth/rate-limit/abuse controls are enough initially; avoid designing a full billing/control plane before the service exists.
+- Until npm org access is available, routing development may use the local synced `@mupt-ai/pi-ai` package. Keep the follow-up to publish `@mupt-ai/pi-ai@0.75.0-mupt.2` documented in `implementation-roadmap.md`, and update routing dependencies once the package is published.
