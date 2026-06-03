@@ -185,6 +185,17 @@ Initial infra scope:
 
 Do not manually change GCP resources outside Terraform.
 
+Initial deploy wiring status:
+
+- `dari-routing` is deployed as its own Cloud Run service from the top-level service folder.
+- The service uses its own runtime service account.
+- It connects to the existing agent-host Postgres database over the shared private network.
+- Routing-owned state should still live in separate routing tables.
+- Dev/prod Terraform variables default to `dev-routing.dari.dev` and `routing.dari.dev`.
+- The shared global HTTPS load balancer gets host-based routing for the routing service.
+- GitHub deploy builds and pushes a separate `dari-routing` image, deploys it with `gcloud run deploy`, and verifies `/healthz` through the Cloud Run service URL.
+- DNS still has to be pointed at the shared load balancer IP before the routing hostnames can serve valid managed certificates.
+
 ## 10. Public Docs And Dashboard Minimum
 
 Minimum launch surface:

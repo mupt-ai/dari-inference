@@ -106,6 +106,37 @@ services:
       - agent-host-object-store:/tmp/agent-host-object-store
     restart: unless-stopped
 
+  routing:
+    build:
+      context: .
+      dockerfile: dari-routing/Dockerfile.dev
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8080
+      RELOAD: "true"
+      DARI_ROUTING_DOCS_ENABLED: "true"
+      DARI_ROUTING_OPENAPI_ENABLED: "true"
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: agent_host
+      DATABASE_USER: agent_host_app
+      DATABASE_PASSWORD: agent_host_dev
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-}
+      SENTRY_DSN: ${SENTRY_DSN_ROUTING:-}
+      DARI_ENV: ${DARI_ENV:-local}
+      WATCHFILES_FORCE_POLLING: "true"
+    ports:
+      - "127.0.0.1:${ROUTING_HOST_PORT:-}:8080"
+    volumes:
+      - ./dari-routing:/app/dari-routing
+      - ./dari-backend/libs:/app/dari-backend/libs
+    restart: unless-stopped
+
   session-worker:
     build:
       context: ./dari-backend

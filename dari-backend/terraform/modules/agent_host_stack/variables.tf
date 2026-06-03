@@ -53,6 +53,11 @@ variable "cloud_run_image" {
   type        = string
 }
 
+variable "routing_cloud_run_image" {
+  description = "Container image for the Dari routing Cloud Run service."
+  type        = string
+}
+
 variable "session_worker_pool_image" {
   description = "Container image for the Cloud Run session worker pool."
   type        = string
@@ -70,6 +75,16 @@ variable "cloud_run_min_instances" {
 
 variable "cloud_run_max_instances" {
   description = "Maximum Cloud Run instances."
+  type        = number
+}
+
+variable "routing_cloud_run_min_instances" {
+  description = "Minimum Cloud Run instances for the Dari routing service."
+  type        = number
+}
+
+variable "routing_cloud_run_max_instances" {
+  description = "Maximum Cloud Run instances for the Dari routing service."
   type        = number
 }
 
@@ -233,6 +248,12 @@ variable "api_hostname" {
   default     = null
 }
 
+variable "routing_hostname" {
+  description = "Optional public hostname served through the shared global HTTPS load balancer for the Dari routing service."
+  type        = string
+  default     = null
+}
+
 # ------------------------------------------------------------------------
 # Shared front-door inputs: the API and static web frontend share one global
 # HTTPS load balancer with host-based routing. These inputs wire a backend
@@ -287,6 +308,12 @@ variable "secret_names" {
 
 variable "sentry_dsn_api" {
   description = "Sentry DSN for the API service. Null disables Sentry for the service. DSNs are not secrets and are injected as plain env vars."
+  type        = string
+  default     = null
+}
+
+variable "sentry_dsn_routing" {
+  description = "Sentry DSN for the Dari routing service. Null disables Sentry for the service. DSNs are not secrets and are injected as plain env vars."
   type        = string
   default     = null
 }

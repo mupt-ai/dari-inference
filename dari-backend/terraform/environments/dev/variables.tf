@@ -28,6 +28,12 @@ variable "cloud_run_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
 
+variable "routing_cloud_run_image" {
+  description = "Dari routing Cloud Run image for dev."
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/hello"
+}
+
 variable "session_worker_pool_image" {
   description = "Cloud Run session worker pool image for dev."
   type        = string
@@ -49,6 +55,18 @@ variable "cloud_run_min_instances" {
 
 variable "cloud_run_max_instances" {
   description = "Maximum Cloud Run instances in dev."
+  type        = number
+  default     = 2
+}
+
+variable "routing_cloud_run_min_instances" {
+  description = "Minimum Dari routing Cloud Run instances in dev."
+  type        = number
+  default     = 0
+}
+
+variable "routing_cloud_run_max_instances" {
+  description = "Maximum Dari routing Cloud Run instances in dev."
   type        = number
   default     = 2
 }
@@ -82,6 +100,12 @@ variable "api_hostname" {
   description = "Public hostname for the dev API load balancer."
   type        = string
   default     = "dev-api.dari.dev"
+}
+
+variable "routing_hostname" {
+  description = "Public hostname for the dev Dari routing load balancer."
+  type        = string
+  default     = "dev-routing.dari.dev"
 }
 
 variable "web_hostname" {
@@ -196,6 +220,12 @@ variable "stripe_monthly_subscription_price_id" {
 
 variable "sentry_dsn_api" {
   description = "Sentry DSN for the dev API service. Not secret; configure through GitHub environment/repository variables."
+  type        = string
+  default     = null
+}
+
+variable "sentry_dsn_routing" {
+  description = "Sentry DSN for the dev Dari routing service. Not secret; configure through GitHub environment/repository variables."
   type        = string
   default     = null
 }

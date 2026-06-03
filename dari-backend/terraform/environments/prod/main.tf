@@ -31,6 +31,10 @@ module "agent_host_stack" {
   cloud_run_image                    = var.cloud_run_image
   cloud_run_max_instances            = var.cloud_run_max_instances
   cloud_run_min_instances            = var.cloud_run_min_instances
+  routing_hostname                   = var.routing_hostname
+  routing_cloud_run_image            = var.routing_cloud_run_image
+  routing_cloud_run_max_instances    = var.routing_cloud_run_max_instances
+  routing_cloud_run_min_instances    = var.routing_cloud_run_min_instances
   session_worker_pool_image          = var.session_worker_pool_image
   worker_pool_manual_instance_count  = var.worker_pool_manual_instance_count
   db_availability_type               = "ZONAL"
@@ -57,6 +61,7 @@ module "agent_host_stack" {
     var.temporal_namespace_api_key_auth ? ["TEMPORAL_API_KEY"] : [],
   )
   sentry_dsn_api                       = var.sentry_dsn_api
+  sentry_dsn_routing                   = var.sentry_dsn_routing
   sentry_dsn_worker                    = var.sentry_dsn_worker
   manage_runtime_secret_versions       = var.manage_runtime_secret_versions
   e2b_api_key                          = var.e2b_api_key
