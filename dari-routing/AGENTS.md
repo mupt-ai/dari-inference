@@ -1,0 +1,19 @@
+# Dari Routing Notes Instructions
+
+This folder contains planning notes for the Dari routing service. Keep these documents current as implementation decisions are made.
+
+When changing router behavior, update the relevant notes in this folder in the same branch:
+
+- `README.md` for high-level architecture, service boundaries, and endpoint shape.
+- `payload-option-decisions.md` for request fields, supported/deferred payload options, provider support, unsupported-field policy, BYOK, routing maps, and public-readiness decisions.
+- `openrouter-api-options.md` for OpenRouter/OpenAI-compatible request options and migration compatibility notes.
+- `implementation-roadmap.md` for the current implementation sequence and deployment order.
+- `service-structure.md` for code layout, future Pi-native ingress, and routing-model selection design.
+
+Rules:
+
+- Prefer Pi-style model identity in docs: explicit provider plus model id. Do not make exact OpenRouter slug compatibility the primary namespace unless the implementation intentionally adds it as an alias.
+- Track provider/API support for added features as `yes`, `conditional`, `no`, or `unknown`; do not claim support before tests prove it.
+- Unsupported fields that affect output guarantees should fail loudly in public APIs. Only harmless metadata may be accepted or ignored intentionally.
+- Treat fallback model lists and advanced routing as later features unless an implementation task explicitly includes them.
+- Keep MVP notes pragmatic: coarse auth/rate-limit/abuse controls are enough initially; avoid designing a full billing/control plane before the service exists.
