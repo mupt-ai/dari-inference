@@ -1,0 +1,20 @@
+"""Routing core error types."""
+
+from __future__ import annotations
+
+
+class UnsupportedRequestFieldError(ValueError):
+    """Raised when a public request uses a field outside the current policy."""
+
+    def __init__(self, field: str, message: str) -> None:
+        super().__init__(message)
+        self.field = field
+        self.message = message
+
+
+class RouteSelectionError(ValueError):
+    """Raised when a request cannot produce a valid route decision."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message

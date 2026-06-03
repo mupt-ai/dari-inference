@@ -65,6 +65,13 @@ In `agent-host`, add the standalone routing service shape:
 - structured logging
 - local dev command
 
+Initial status:
+
+- `dari-backend/services/routing` now exists as a FastAPI service package.
+- Implemented `GET /health`, `GET /healthz`, `GET /v1/models`, and scaffolded `POST /v1/chat/completions`.
+- `POST /v1/chat/completions` currently validates OpenAI-compatible request shape, applies explicit unsupported-field policy, normalizes into a router-core request, and selects direct versus routing-model mode.
+- Pi-AI execution, auth, DB recording, and response adapters are still pending.
+
 ## 5. Add Routing DB And Auth Foundation
 
 Use the existing agent-host Postgres setup, but separate routing-owned tables.
