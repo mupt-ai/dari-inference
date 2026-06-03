@@ -15,10 +15,10 @@ Initial routes:
 
 - `GET /health`
 - `GET /healthz`
-- `GET /v1/models`
-- `POST /v1/chat/completions`
+- `GET /api/v1/models`
+- `POST /api/v1/chat/completions`
 
-`POST /v1/chat/completions` currently validates the OpenAI-compatible request subset and fails explicitly until Pi-AI execution is wired.
+`POST /api/v1/chat/completions` validates the OpenAI-compatible request subset, executes supported direct model requests through pi-ai, and returns OpenAI-compatible buffered or SSE streaming responses.
 
 ## Goal
 
@@ -29,6 +29,7 @@ These notes are not a final implementation spec. Treat the routing, cache, compa
 See also:
 
 - [Payload option decisions](./payload-option-decisions.md)
+- [Pi-AI MVP feature support](./pi-ai-mvp-feature-support.md)
 - [OpenRouter API options reference](./openrouter-api-options.md)
 - [Implementation roadmap](./implementation-roadmap.md)
 - [Service structure](./service-structure.md)
@@ -127,17 +128,17 @@ That matters for routing. A cheap model may be fine for summarization or simple 
 For public release, do not expose only Pi-native responses. Public customers often want to keep their existing SDKs and change only:
 
 ```txt
-baseURL = "https://router.dari.ai/v1"
+baseURL = "https://router.dari.ai/api/v1"
 apiKey = "..."
 ```
 
 Recommended MVP surfaces:
 
 ```txt
-POST /v1/chat/completions
+POST /api/v1/chat/completions
   OpenAI/OpenRouter-compatible ingress and egress
 
-GET /v1/models
+GET /api/v1/models
   public and virtual model list
 ```
 
@@ -673,6 +674,7 @@ OpenAI-compatible public egress may not have a clean place for Pi thinking block
 Pi user and tool-result content can include image blocks.
 
 OpenAI-compatible chat completions encode images as content parts with `image_url` data URLs.
+The MVP supports base64 `data:image/...;base64,...` image URLs and rejects remote `http://` or `https://` image URLs until a hardened server-side fetcher is added.
 
 OpenRouter image-generation models are separate from chat models and use `openrouter-images`, not `openai-completions`.
 
@@ -696,8 +698,8 @@ Build the standalone router with:
 - Supabase-backed dashboard auth
 - router API-key auth for inference calls
 - routing-owned account/key tables
-- `POST /v1/chat/completions`
-- `GET /v1/models`
+- `POST /api/v1/chat/completions`
+- `GET /api/v1/models`
 - direct model selection
 - pi-ai execution
 - streaming and non-streaming paths
@@ -814,4 +816,4 @@ Escalate to frontier model Z when failure signals appear.
 - Which traces can be stored for enterprise customers with stricter retention requirements?
 - Where should policy evaluation live: router service only, or later exposed to Pi agents as a model-selection tool?
 - Should OpenRouter `provider` routing fields be rejected entirely in MVP, or accepted only as documented no-op/deferred fields?
-- What exact model metadata should `GET /v1/models` return beyond id/capabilities/supported parameters?
+- What exact model metadata should `GET /api/v1/models` return beyond id/capabilities/supported parameters?

@@ -202,9 +202,17 @@ Failure policy:
 - if `no`, reject clearly
 - if `unknown`, reject for public requests until tested
 
+`provider.require_parameters` should be added near-term because this matrix is only useful if callers can ask for strict behavior. OpenRouter defaults this field to `false`; in that mode, providers that do not support every requested parameter can still receive the request and ignore unsupported parameters. When `provider.require_parameters` is `true`, OpenRouter restricts routing to providers that support all request parameters.
+
+For Dari Router, use the same concept but prefer clearer failures while the service is young:
+
+- `require_parameters: true`: every semantically important requested field must be supported by the selected API adapter/model, otherwise reject before the provider call or reroute if fallback/routing policy is enabled.
+- `require_parameters: false` or absent: unsupported fields may be ignored only when the field is documented as harmless compatibility metadata or documented degradation. Do not silently ignore fields that change output guarantees, such as strict structured output, tool behavior, logprobs, or sampling controls.
+- response errors should name the unsupported field, selected model, selected API adapter, and whether `require_parameters` caused the rejection.
+
 ## OpenAI/OpenRouter-Compatible Ingress MVP
 
-For `POST /v1/chat/completions`, support these request fields first.
+For `POST /api/v1/chat/completions`, support these request fields first.
 
 | Field | Internal handling |
 | --- | --- |
@@ -226,11 +234,35 @@ For `POST /v1/chat/completions`, support these request fields first.
 
 MVP endpoint decision:
 
-- implement `POST /v1/chat/completions` first
-- implement `GET /v1/models` first
+- implement `POST /api/v1/chat/completions` first
+- implement `GET /api/v1/models` first
 - hold Pi-native public endpoints until later unless agent-host integration needs them
 - use Pi-style public model slugs instead of forcing exact OpenRouter slug compatibility
 - keep request/response behavior OpenAI/OpenRouter-compatible enough for common SDK migration
+
+Current code-supported field subset:
+
+| Field | Status |
+| --- | --- |
+| `model` | Supported for direct Pi-style provider/model slugs in the public routing catalog. Unknown slugs fail with `unsupported_model`. |
+| `messages` | Supported for text messages, system prompt extraction, assistant tool-call history, tool-result history, and base64 `data:image/...;base64,...` image input. Malformed content parts, remote image URLs, audio, files, and other unsupported modalities fail loudly. |
+| `stream` | Supported with OpenAI-compatible SSE output. |
+| `temperature` | Supported through Pi options. |
+| `max_tokens`, `max_completion_tokens` | Supported through Pi `maxTokens`. |
+| `tools` | Pi supports `Context.tools`; OpenAI-compatible ingress still needs to convert request tool definitions into Pi tools. This should be MVP work. |
+| `tool_choice` | Pi provider adapters support tool choice in several API families; OpenAI-compatible ingress still needs adapter-aware conversion. This should be MVP work. |
+| `reasoning_effort` | Supported through Pi reasoning options where the selected model/provider honors it. |
+| `metadata`, `user` | Accepted into router/Pi metadata. |
+| `stream_options.include_usage` | Supported by emitting a final empty-choices usage chunk. |
+
+Still rejected until `pi-ai` feature work or router policy work lands:
+
+- `stop`
+- `top_p`
+- `frequency_penalty`
+- `response_format`
+- `parallel_tool_calls`
+- OpenRouter provider routing, plugins, server tools, multimodal output controls, logprobs, and debug echo fields
 
 Provider key header decision:
 
@@ -373,6 +405,14 @@ modalities               deferred/rejected for MVP
 
 Each rejected or provider-conditional field should have one developer-facing error message in the policy config so behavior stays consistent.
 
+Follow-up: revisit the deferred-field policy after the first `pi-ai` feature work lands. The current MVP policy can reject deferred fields globally, but that should become more specific over time:
+
+- fields supported by Pi and all selected API adapters should move to `supported`
+- fields supported only by some adapters should move to `provider_conditional`
+- fields that Pi supports but the OpenAI-compatible ingress has not wired yet should be tracked separately from fields Pi cannot support
+- rejected-field messages should explain whether the blocker is Pi support, adapter support, model capability, or router ingress wiring
+- optional compatibility ignore/warning behavior should be considered only for harmless fields or explicit non-strict mode; behavior-changing fields should still fail clearly by default
+
 ## First Extension Set
 
 Concrete first pass:
@@ -393,7 +433,7 @@ Minimum public-launch surface:
 
 | Area | Needed for adoption |
 | --- | --- |
-| API endpoint | OpenAI-compatible `POST /v1/chat/completions`. |
+| API endpoint | OpenAI-compatible `POST /api/v1/chat/completions`. |
 | Streaming | SSE with OpenAI-compatible `chat.completion.chunk` events and `[DONE]`. |
 | Non-streaming | OpenAI-compatible `chat.completion` response. |
 | Message conversion | Convert OpenAI/OpenRouter `messages` into Pi `Context`. |
@@ -401,7 +441,7 @@ Minimum public-launch surface:
 | Structured output | Support `response_format` for `json_object` and `json_schema` where provider/model support exists. |
 | Usage accounting | Return prompt/completion/total tokens and BYOK marker. |
 | Auth and BYOK | Customer router API keys plus upstream provider credential handling. |
-| Model discovery | `GET /v1/models` with public model aliases and supported parameter metadata. |
+| Model discovery | `GET /api/v1/models` with public model aliases and supported parameter metadata. |
 | Error policy | Clear errors for unsupported fields instead of silent partial compatibility. |
 | Request tracing | `requestId`, `providerCallId`, selected provider/model, route reason, and upstream error details. |
 
@@ -447,16 +487,24 @@ Existing `@mupt-ai/pi-agent-core` and `@mupt-ai/pi-coding-agent` can continue us
 The likely public endpoints remain:
 
 ```txt
-POST /v1/chat/completions
-GET /v1/models
+POST /api/v1/chat/completions
+GET /api/v1/models
 ```
+
+Endpoint priority:
+
+- Do not ship `GET /api/v1/credits` in the BYOK MVP. It is a billing/credit surface, and exposing it before Dari-side billing exists would add noise without improving visibility.
+- Add `GET /api/v1/generation?id=...` after request/provider-call/usage persistence exists. That endpoint is useful for visibility and debugging, but it needs stored generation records to be meaningful.
+- Store generation metadata for MVP visibility: selected model/provider, BYOK marker, status/error, latency, token usage, request id, provider call ids, and upstream ids where available.
+- Do not store prompt/completion content by default. If customers need full request/response body logging, add it as an explicit opt-in setting and expose it separately through `GET /api/v1/generation/content?id=...`.
+- Defer `GET /api/v1/providers`, `GET /api/v1/models/count`, and `GET /api/v1/models/{author}/{slug}/endpoints` until provider routing, richer model metadata, and provider endpoint policy are implemented.
 
 Pi-native endpoints remain useful, especially for Dari agents, but the exact public/internal boundary can be decided when endpoint implementation starts.
 
 When that stage starts, revisit:
 
 - whether Pi-native ingress is public or internal-only
-- whether the first public API ships only `/v1/chat/completions`
+- whether the first public API ships `/api/v1/chat/completions` only or keeps `/v1/chat/completions` as a compatibility alias
 - whether Anthropic-native `/messages` or OpenAI Responses `/responses` are deferred
 
 ### Model Slugs
@@ -477,7 +525,7 @@ The router should not use an empty provider internally. If a caller wants OpenRo
 
 OpenRouter raw slugs such as `anthropic/claude-sonnet-4.5` can be supported later as a compatibility alias, but they should not drive the primary model namespace.
 
-The `GET /v1/models` response should expose the model IDs the router accepts. Use OpenRouter's `/api/v1/models` response as a loose reference, especially:
+The `GET /api/v1/models` response should expose the model IDs the router accepts. Use OpenRouter's `/api/v1/models` response as a loose reference, especially:
 
 - `id`
 - `name`
@@ -678,7 +726,8 @@ Before public release, decide and document:
 - exact error response format
 - coarse rate limiting and abuse controls
 - request ID and provider call ID propagation
-- model metadata returned by `GET /v1/models`
+- `X-Generation-Id` response header and later `/api/v1/generation?id=...` lookup behavior
+- model metadata returned by `GET /api/v1/models`
 - accepted/rejected/ignored field policy table
 - usage chunk behavior for streaming
 - provider key redaction policy

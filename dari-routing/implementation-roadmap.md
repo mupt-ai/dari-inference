@@ -68,9 +68,9 @@ Add the standalone routing service shape:
 Initial status:
 
 - `dari-routing` now exists as a top-level FastAPI service package.
-- Implemented `GET /health`, `GET /healthz`, `GET /v1/models`, and scaffolded `POST /v1/chat/completions`.
-- `POST /v1/chat/completions` currently validates OpenAI-compatible request shape, applies explicit unsupported-field policy, normalizes into a router-core request, and selects direct versus routing-model mode.
-- Pi-AI execution, auth, DB recording, and response adapters are still pending.
+- Implemented `GET /health`, `GET /healthz`, `GET /api/v1/models`, and scaffolded `POST /api/v1/chat/completions`.
+- `POST /api/v1/chat/completions` validates OpenAI-compatible request shape, applies explicit unsupported-field policy, normalizes into a router-core request, selects direct versus routing-model mode, executes direct model calls through pi-ai, and adapts results back into OpenAI-compatible non-streaming or SSE streaming responses.
+- Auth, DB recording, usage persistence, and routing-model execution are still pending.
 
 ## 5. Add Routing DB And Auth Foundation
 
@@ -101,8 +101,8 @@ Do not store plaintext router API keys. Store hashes plus prefixes and show the 
 Implement:
 
 ```txt
-POST /v1/chat/completions
-GET /v1/models
+POST /api/v1/chat/completions
+GET /api/v1/models
 ```
 
 API behavior:
@@ -116,6 +116,14 @@ API behavior:
 - no public Pi-native endpoint yet unless agent-host integration requires it
 
 Fields not supported by current Pi-AI should be rejected or omitted until the later feature commits land.
+
+Current implementation status:
+
+- direct execution is wired through the Node pi-ai runner
+- BYOK provider key header is passed through as the pi-ai `apiKey` option
+- accepted execution fields are `model`, `messages`, `stream`, `temperature`, `max_tokens`, `max_completion_tokens`, `reasoning_effort`, `metadata`, `user`, and `stream_options.include_usage`
+- unsupported/deferred compatibility fields still fail loudly at the field-policy boundary
+- routing-model selection returns `routing_model_not_configured` until the selector path is implemented
 
 ## 7. Implement Response Adapters
 
@@ -139,7 +147,7 @@ Cover:
 - final finish reason
 - basic usage when available
 - normalized error shape
-- provider-call recording
+- provider-call recording, once DB persistence is added
 
 Add tool-call streaming after the text path is stable:
 
@@ -147,6 +155,13 @@ Add tool-call streaming after the text path is stable:
 - `toolcall_delta`
 - `toolcall_end`
 - final non-streaming `message.tool_calls`
+
+Current implementation status:
+
+- non-streaming Pi `AssistantMessage` responses map to `chat.completion`
+- streaming Pi `AssistantMessageEventStream` responses map to OpenAI-compatible `chat.completion.chunk` SSE frames plus `[DONE]`
+- `stream_options.include_usage` emits a final empty-choices usage chunk when final usage is available
+- Pi tool-call stream events and final tool-call blocks are mapped to OpenAI-compatible `tool_calls`
 
 ## 8. Local And Live Verification
 
@@ -166,6 +181,13 @@ Test:
 - usage recording where provider reports usage
 
 OpenRouter execution requires an OpenRouter API key. OpenAI and Anthropic keys only test direct provider paths.
+
+Current verification status:
+
+- local routing tests pass
+- live provider tests pass for OpenAI direct, Anthropic direct, and OpenRouter, covering non-streaming, SSE streaming, BYOK, and the currently supported request options
+- current Anthropic smoke model is `anthropic/claude-haiku-4-5-20251001`, matching the available model list for the test key
+- Docker image build passes with Node and the pinned pi-ai package installed
 
 ## 9. Deploy MVP
 
@@ -241,7 +263,7 @@ Run `npm run check` after code changes.
 For each new Pi-AI feature:
 
 - update in-code request field policy
-- update `GET /v1/models` supported parameters
+- update `GET /api/v1/models` supported parameters
 - update docs
 - add provider verification
 - redeploy
@@ -266,3 +288,47 @@ Defer these until the deployed service works:
 - advanced eval/routing policy loop
 
 Do not defer the architectural seam for routing-model selection. The first service structure should keep model selection in the shared router core so a Dari routing model can be added without rewriting ingress or response adapters.
+
+## MVP Checklist
+
+Core inference:
+
+- [x] OpenRouter-compatible canonical paths: `POST /api/v1/chat/completions`, `GET /api/v1/models`.
+- [x] `/v1` aliases kept for OpenAI-style compatibility.
+- [x] OpenAI/OpenRouter-style ingress for the supported chat-completions subset.
+- [x] Normalize supported fields into internal router request and Pi context/options.
+- [x] Execute direct Pi-style model slugs through pi-ai.
+- [x] Return OpenAI-compatible non-streaming `chat.completion` responses.
+- [x] Return OpenAI-compatible SSE `chat.completion.chunk` responses plus `[DONE]`.
+- [x] BYOK provider key accepted through `X-Dari-Provider-Api-Key`.
+- [x] Clear unsupported-field errors for deferred OpenRouter/OpenAI fields.
+- [x] Reject model slugs outside the public routing catalog before provider execution.
+- [x] Reject malformed or unsupported nested message content instead of silently dropping it.
+- [x] Live verification against OpenAI, Anthropic, and OpenRouter for supported fields.
+
+MVP still required:
+
+- [ ] Validate `Authorization: Bearer <dari_router_api_key>`.
+- [ ] Add routing-owned DB migrations/tables for API keys, requests, provider calls, and usage.
+- [ ] Implement router API key lifecycle: create, list, revoke, show issued key once.
+- [ ] Record request/provider-call visibility: `requestId`, `providerCallId`, selected model/provider, upstream status/error, latency, token usage.
+- [ ] Return an `X-Generation-Id` or equivalent response header for request/generation correlation.
+- [ ] Persist generation metadata and usage; add basic rollups/views for dashboard/API consumption.
+- [ ] Add `GET /api/v1/generation?id=...` after persistence exists.
+- [ ] Keep prompt/completion content storage off by default; add `GET /api/v1/generation/content?id=...` only behind explicit opt-in body logging.
+- [ ] Implement `dari/router` routing-model selection over effective candidate models and eval inputs.
+- [ ] Add dashboard/login surface for routing API keys and recent usage.
+- [ ] Finish production deployment verification behind `routing.dari.dev`.
+- [ ] Add DNS records for `dev-routing.dari.dev` and `routing.dari.dev`.
+- [ ] Publish/use `@mupt-ai/pi-ai` once npm access is sorted, or keep the package strategy explicit.
+- [ ] Publish public docs/examples for `/api/v1`, BYOK headers, Pi-style model slugs, supported fields, streaming, and errors.
+
+Deferred from MVP:
+
+- [ ] `GET /api/v1/credits`; defer until Dari-side billing/credits exists.
+- [ ] OpenRouter provider routing fields; defer until provider metadata/routing policy is implemented.
+- [ ] OpenRouter `models` fallback lists; defer until a customer need or fallback policy is concrete.
+- [ ] `GET /api/v1/providers`, `GET /api/v1/models/count`, and `GET /api/v1/models/{author}/{slug}/endpoints`; defer until richer provider/model metadata exists.
+- [ ] `response_format`, `stop`, `top_p`, and `frequency_penalty`; add through focused pi-ai feature commits.
+- [ ] `tools`, `tool_choice`, and `parallel_tool_calls`; add after the first generation-control features and provider stream behavior are hardened.
+- [ ] Pi-native public endpoint, Anthropic `/messages`, and OpenAI `/responses`.
