@@ -22,69 +22,67 @@ response adapter formats output for caller
 
 ## Rough Backend Layout
 
-Expected location in `agent-host`:
+Expected top-level location:
 
 ```txt
-dari-backend/
-  services/
-    routing/
-      Dockerfile
-      Dockerfile.dev
-      pyproject.toml
-      uv.lock
-      app/
-        __main__.py
-        main.py
-        settings.py
-        dependencies.py
-        logging.py
+dari-routing/
+  Dockerfile
+  Dockerfile.dev
+  pyproject.toml
+  uv.lock
+  app/
+    __main__.py
+    main.py
+    settings.py
+    dependencies.py
+    logging.py
+    auth.py
+    routes/
+      health.py
+      v1/
+        chat_completions.py
+        models.py
         auth.py
-        routes/
-          health.py
-          v1/
-            chat_completions.py
-            models.py
-            auth.py
-            api_keys.py
-            usage.py
-        middleware/
-          request_id.py
-          access_log.py
-        schemas/
-          openai_chat.py
-          openai_errors.py
-          routing.py
-          pi_native.py
-        adapters/
-          ingress_openai_chat.py
-          ingress_pi.py
-          egress_openai_chat.py
-          egress_pi.py
-          sse.py
-        core/
-          field_policy.py
-          model_registry.py
-          route_request.py
-          route_selector.py
-          routing_model.py
-          provider_selection.py
-          usage.py
-          errors.py
-        execution/
-          pi_ai_client.py
-          provider_call.py
-        storage/
-          repositories.py
-          models.py
-      tests/
-        test_chat_completions.py
-        test_models.py
-        test_field_policy.py
-        test_routing_model.py
-        test_openai_sse.py
+        api_keys.py
+        usage.py
+    middleware/
+      request_id.py
+      access_log.py
+    schemas/
+      openai_chat.py
+      openai_errors.py
+      routing.py
+      pi_native.py
+    adapters/
+      ingress_openai_chat.py
+      ingress_pi.py
+      egress_openai_chat.py
+      egress_pi.py
+      sse.py
+    core/
+      field_policy.py
+      model_registry.py
+      route_request.py
+      route_selector.py
+      routing_model.py
+      provider_selection.py
+      usage.py
+      errors.py
+    execution/
+      pi_ai_client.py
+      provider_call.py
+    storage/
+      repositories.py
+      models.py
+  tests/
+    test_chat_completions.py
+    test_models.py
+    test_field_policy.py
+    test_routing_model.py
+    test_openai_sse.py
 ```
 
-Shared DB/domain/application code can live under existing `libs/*` if the repo conventions make that cleaner. The key boundary is conceptual: route handlers and wire schemas stay in the service, while storage/repository logic can be shared.
+Shared DB/domain/application code can still live under `dari-backend/libs/*` where the concept belongs. The key boundary is conceptual: route handlers, wire schemas, dashboard/docs, and billing surface stay in `dari-routing`, while shared DB/auth primitives can be imported explicitly from `dari-backend`.
 
 ## Future Pi-Native Ingress
 
@@ -270,4 +268,3 @@ routing_model:
 ```
 
 Do not implement fallback lists as a substitute for routing-model selection. Fallback after provider failure remains later work and should be before-first-token-only for streaming.
-

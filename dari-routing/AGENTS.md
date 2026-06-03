@@ -1,8 +1,8 @@
-# Dari Routing Notes Instructions
+# Dari Routing Instructions
 
-This folder contains planning notes for the Dari routing service. Keep these documents current as implementation decisions are made.
+This folder contains the standalone Dari routing service and its planning notes. Keep the service implementation and documents current as implementation decisions are made.
 
-When changing router behavior, update the relevant notes in this folder in the same branch:
+When changing router behavior, update the relevant code and notes in this folder in the same branch:
 
 - `README.md` for high-level architecture, service boundaries, and endpoint shape.
 - `payload-option-decisions.md` for request fields, supported/deferred payload options, provider support, unsupported-field policy, BYOK, routing maps, and public-readiness decisions.
@@ -18,3 +18,4 @@ Rules:
 - Treat fallback model lists and advanced routing as later features unless an implementation task explicitly includes them.
 - Keep MVP notes pragmatic: coarse auth/rate-limit/abuse controls are enough initially; avoid designing a full billing/control plane before the service exists.
 - Until npm org access is available, routing development may use the local synced `@mupt-ai/pi-ai` package. Keep the follow-up to publish `@mupt-ai/pi-ai@0.75.0-mupt.2` documented in `implementation-roadmap.md`, and update routing dependencies once the package is published.
+- The routing service is conceptually separate from agent-host. It may import shared DB/auth primitives from `dari-backend`, but HTTP routes, request/response schemas, dashboard/docs, billing surface, and deployment ownership should stay in `dari-routing`.

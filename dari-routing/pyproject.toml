@@ -24,4 +24,4 @@ testpaths = ["tests"]
 target-version = "py312"
 
 [tool.uv.sources]
-agent-host = { path = "../..", editable = true }
+agent-host = { path = "../dari-backend", editable = true }
