@@ -262,7 +262,7 @@ def test_chat_completions_executes_non_streaming_completion() -> None:
     }
     assert len(executor.complete_requests) == 1
     execution_request = executor.complete_requests[0]
-    assert execution_request.selected_model == "openai/gpt-4.1-mini"
+    assert execution_request.selected_model.public_id == "openai/gpt-4.1-mini"
     assert execution_request.provider_api_key == "provider-key"
     assert execution_request.request.temperature == 0.2
     assert execution_request.request.max_tokens == 32
@@ -380,7 +380,10 @@ def test_chat_completions_streams_openai_compatible_chunks() -> None:
     }
     assert response.text.rstrip().endswith("data: [DONE]")
     assert len(executor.stream_requests) == 1
-    assert executor.stream_requests[0].selected_model == "anthropic/claude-sonnet-4-5"
+    assert (
+        executor.stream_requests[0].selected_model.public_id
+        == "anthropic/claude-sonnet-4-5"
+    )
 
 
 def _sse_payloads(text: str) -> list[dict[str, object]]:

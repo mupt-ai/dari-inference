@@ -73,7 +73,11 @@ async def create_chat_completion(
             ),
         )
 
-    if route_decision.kind != "direct" or route_decision.selected_model is None:
+    if (
+        route_decision.kind != "direct"
+        or route_decision.selected_model is None
+        or route_decision.resolved_model is None
+    ):
         return JSONResponse(
             status_code=status.HTTP_501_NOT_IMPLEMENTED,
             content=build_error_response(
@@ -87,7 +91,7 @@ async def create_chat_completion(
 
     execution_request = PiExecutionRequest(
         request=normalized_request,
-        selected_model=route_decision.selected_model,
+        selected_model=route_decision.resolved_model,
         provider_api_key=request.headers.get("X-Dari-Provider-Api-Key"),
     )
     executor = _executor(request)
