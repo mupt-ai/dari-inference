@@ -119,6 +119,19 @@ class ChatCompletionService:
                 code="routing_model_not_configured",
             )
 
+        image_param = _first_image_param(payload)
+        if (
+            image_param is not None
+            and "image" not in route_decision.resolved_model.input
+        ):
+            return ChatCompletionErrorResult(
+                status_code=400,
+                message=f"`{route_decision.selected_model}` does not support image input.",
+                error_type="invalid_request_error",
+                param=image_param,
+                code="unsupported_model_input",
+            )
+
         execution_request = PiExecutionRequest(
             request=normalized_request,
             selected_model=route_decision.resolved_model,
@@ -158,3 +171,13 @@ class ChatCompletionService:
             param=None,
             code=code,
         )
+
+
+def _first_image_param(payload: ChatCompletionRequest) -> str | None:
+    for message_index, message in enumerate(payload.messages):
+        if isinstance(message.content, str) or message.content is None:
+            continue
+        for part_index, part in enumerate(message.content):
+            if part.get("type") == "image_url":
+                return f"messages[{message_index}].content[{part_index}]"
+    return None

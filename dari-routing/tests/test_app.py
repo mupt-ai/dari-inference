@@ -226,6 +226,34 @@ def test_chat_completions_rejects_malformed_text_content_part() -> None:
     assert payload["error"]["param"] == "messages[0].content[0].text"
 
 
+def test_chat_completions_rejects_image_for_text_only_model() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "openrouter/x-ai/grok-code-fast-1",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "describe"},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": "data:image/png;base64,aGVsbG8="},
+                        },
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "unsupported_model_input"
+    assert payload["error"]["param"] == "messages[0].content[1]"
+
+
 def test_chat_completions_executes_non_streaming_completion() -> None:
     executor = _FakeExecutor()
     client = _client(executor)
