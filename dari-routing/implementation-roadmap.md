@@ -304,6 +304,7 @@ Core inference:
 - [x] Clear unsupported-field errors for deferred OpenRouter/OpenAI fields.
 - [x] Reject model slugs outside the public routing catalog before provider execution.
 - [x] Reject malformed or unsupported nested message content instead of silently dropping it.
+- [x] Reject image input when the selected model is text-only.
 - [x] Live verification against OpenAI, Anthropic, and OpenRouter for supported fields.
 
 MVP still required:

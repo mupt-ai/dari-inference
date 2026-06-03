@@ -675,6 +675,7 @@ Pi user and tool-result content can include image blocks.
 
 OpenAI-compatible chat completions encode images as content parts with `image_url` data URLs.
 The MVP supports base64 `data:image/...;base64,...` image URLs and rejects remote `http://` or `https://` image URLs until a hardened server-side fetcher is added.
+If a request includes image input for a text-only model, the router rejects the request before provider execution.
 
 OpenRouter image-generation models are separate from chat models and use `openrouter-images`, not `openai-completions`.
 

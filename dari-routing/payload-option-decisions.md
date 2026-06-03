@@ -245,7 +245,7 @@ Current code-supported field subset:
 | Field | Status |
 | --- | --- |
 | `model` | Supported for direct Pi-style provider/model slugs in the public routing catalog. Unknown slugs fail with `unsupported_model`. |
-| `messages` | Supported for text messages, system prompt extraction, assistant tool-call history, tool-result history, and base64 `data:image/...;base64,...` image input. Malformed content parts, remote image URLs, audio, files, and other unsupported modalities fail loudly. |
+| `messages` | Supported for text messages, system prompt extraction, assistant tool-call history, tool-result history, and base64 `data:image/...;base64,...` image input. Malformed content parts, remote image URLs, audio, files, other unsupported modalities, and image input for text-only models fail loudly. |
 | `stream` | Supported with OpenAI-compatible SSE output. |
 | `temperature` | Supported through Pi options. |
 | `max_tokens`, `max_completion_tokens` | Supported through Pi `maxTokens`. |
