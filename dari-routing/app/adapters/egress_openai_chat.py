@@ -127,12 +127,11 @@ async def chat_completion_sse_events(
                 if isinstance(error, dict):
                     final_message = error
                 yield _sse(
-                    _chunk(
+                    _error_chunk(
                         completion_id=completion_id,
                         created=created,
                         model=model,
-                        delta={},
-                        finish_reason="error",
+                        message=_error_message(error),
                     )
                 )
     except RuntimeError as exc:
@@ -270,6 +269,15 @@ def _error_chunk(
         "code": "provider_execution_failed",
     }
     return payload
+
+
+def _error_message(error: object) -> str:
+    if isinstance(error, dict):
+        for key in ("errorMessage", "message"):
+            value = error.get(key)
+            if isinstance(value, str) and value:
+                return value
+    return "Provider execution failed."
 
 
 def _sse(payload: dict[str, object]) -> str:

@@ -50,6 +50,10 @@ def test_sse_adapter_normalizes_runtime_errors() -> None:
     asyncio.run(_test_sse_adapter_normalizes_runtime_errors())
 
 
+def test_sse_adapter_normalizes_pi_error_events() -> None:
+    asyncio.run(_test_sse_adapter_normalizes_pi_error_events())
+
+
 async def _test_sse_adapter_converts_tool_call_stream_events() -> None:
     frames = [
         frame
@@ -119,6 +123,28 @@ async def _test_sse_adapter_normalizes_runtime_errors() -> None:
     assert text.rstrip().endswith("data: [DONE]")
 
 
+async def _test_sse_adapter_normalizes_pi_error_events() -> None:
+    frames = [
+        frame
+        async for frame in chat_completion_sse_events(
+            request_id="req_123",
+            model="openai/gpt-4.1-mini",
+            events=_pi_error_events(),
+            include_usage=False,
+        )
+    ]
+    text = "".join(frames)
+    payloads = _sse_payloads(text)
+
+    assert payloads[1]["choices"][0]["finish_reason"] == "error"
+    assert payloads[1]["error"] == {
+        "message": "provider rejected request",
+        "type": "server_error",
+        "code": "provider_execution_failed",
+    }
+    assert text.rstrip().endswith("data: [DONE]")
+
+
 async def _tool_events() -> AsyncIterator[dict[str, object]]:
     message = {
         "content": [
@@ -156,6 +182,16 @@ async def _tool_events() -> AsyncIterator[dict[str, object]]:
 async def _failing_events() -> AsyncIterator[dict[str, object]]:
     yield {"type": "text_delta", "contentIndex": 0, "delta": "partial"}
     raise RuntimeError("upstream failed")
+
+
+async def _pi_error_events() -> AsyncIterator[dict[str, object]]:
+    yield {
+        "type": "error",
+        "error": {
+            "errorMessage": "provider rejected request",
+            "usage": {"input": 0, "output": 0, "totalTokens": 0},
+        },
+    }
 
 
 def _sse_payloads(text: str) -> list[dict[str, object]]:
