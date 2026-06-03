@@ -64,9 +64,9 @@ _PUBLIC_MODELS = (
         input=("text", "image"),
     ),
     ResolvedModel(
-        public_id="openrouter/openai/gpt-oss-20b",
+        public_id="openrouter/qwen/qwen3-coder",
         provider="openrouter",
-        model_id="openai/gpt-oss-20b",
+        model_id="qwen/qwen3-coder",
         api="openai-completions",
         input=("text",),
     ),
