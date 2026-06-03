@@ -196,6 +196,10 @@ Initial deploy wiring status:
 - GitHub deploy builds and pushes a separate `dari-routing` image, deploys it with `gcloud run deploy`, and verifies `/healthz` through the Cloud Run service URL.
 - DNS still has to be pointed at the shared load balancer IP before the routing hostnames can serve valid managed certificates.
 
+Open deploy TODO:
+
+- Add DNS `A` records for `dev-routing.dari.dev` and `routing.dari.dev` to the shared load balancer IP from Terraform output `routing_load_balancer_ip_address`.
+
 ## 10. Public Docs And Dashboard Minimum
 
 Minimum launch surface:
