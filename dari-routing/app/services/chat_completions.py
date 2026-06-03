@@ -132,6 +132,15 @@ class ChatCompletionService:
                 code="unsupported_model_input",
             )
 
+        if not provider_api_key or not provider_api_key.strip():
+            return ChatCompletionErrorResult(
+                status_code=400,
+                message="`X-Dari-Provider-Api-Key` is required for BYOK provider execution.",
+                error_type="invalid_request_error",
+                param="X-Dari-Provider-Api-Key",
+                code="missing_provider_api_key",
+            )
+
         execution_request = PiExecutionRequest(
             request=normalized_request,
             selected_model=route_decision.resolved_model,

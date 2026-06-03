@@ -149,6 +149,23 @@ def test_chat_completions_rejects_unknown_model() -> None:
     assert payload["error"]["param"] == "model"
 
 
+def test_chat_completions_rejects_missing_provider_key() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "openai/gpt-4.1-mini",
+            "messages": [{"role": "user", "content": "hello"}],
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "missing_provider_api_key"
+    assert payload["error"]["param"] == "X-Dari-Provider-Api-Key"
+
+
 def test_chat_completions_rejects_remote_image_url() -> None:
     client = _client()
 
@@ -384,6 +401,7 @@ def test_chat_completions_streams_openai_compatible_chunks() -> None:
 
     response = client.post(
         "/api/v1/chat/completions",
+        headers={"X-Dari-Provider-Api-Key": "provider-key"},
         json={
             "model": "anthropic/claude-sonnet-4-5",
             "messages": [{"role": "user", "content": "hello"}],
