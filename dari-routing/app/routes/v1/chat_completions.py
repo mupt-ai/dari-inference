@@ -52,7 +52,7 @@ async def create_chat_completion(
                 message=exc.message,
                 error_type="invalid_request_error",
                 param=exc.field,
-                code="unsupported_field",
+                code=exc.code,
             ),
         )
 

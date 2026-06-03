@@ -149,6 +149,83 @@ def test_chat_completions_rejects_unknown_model() -> None:
     assert payload["error"]["param"] == "model"
 
 
+def test_chat_completions_rejects_remote_image_url() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "openai/gpt-4.1-mini",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "describe"},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": "https://example.com/image.png"},
+                        },
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "unsupported_remote_image_url"
+    assert payload["error"]["param"] == "messages[0].content[1].image_url.url"
+
+
+def test_chat_completions_rejects_audio_content_part() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "openai/gpt-4.1-mini",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "input_audio",
+                            "input_audio": {"data": "abc", "format": "wav"},
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "unsupported_content_type"
+    assert payload["error"]["param"] == "messages[0].content[0].type"
+
+
+def test_chat_completions_rejects_malformed_text_content_part() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "openai/gpt-4.1-mini",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [{"type": "text"}],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "invalid_message_content"
+    assert payload["error"]["param"] == "messages[0].content[0].text"
+
+
 def test_chat_completions_executes_non_streaming_completion() -> None:
     executor = _FakeExecutor()
     client = _client(executor)

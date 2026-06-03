@@ -6,10 +6,17 @@ from __future__ import annotations
 class UnsupportedRequestFieldError(ValueError):
     """Raised when a public request uses a field outside the current policy."""
 
-    def __init__(self, field: str, message: str) -> None:
+    def __init__(
+        self,
+        field: str,
+        message: str,
+        *,
+        code: str = "unsupported_field",
+    ) -> None:
         super().__init__(message)
         self.field = field
         self.message = message
+        self.code = code
 
 
 class RouteSelectionError(ValueError):
