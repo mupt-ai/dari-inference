@@ -1,0 +1,160 @@
+"""Chat completion orchestration for OpenAI-compatible ingress."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Literal, Protocol
+
+from app.adapters.ingress_openai_chat import normalize_chat_completion_request
+from app.core.errors import RouteSelectionError, UnsupportedRequestFieldError
+from app.core.field_policy import validate_chat_completion_fields
+from app.core.pi_executor import PiExecutionRequest
+from app.core.route_selector import select_route
+from app.schemas.openai_chat import ChatCompletionRequest
+
+
+class ChatExecutor(Protocol):
+    """Executor interface used by chat completion orchestration."""
+
+    async def complete(self, request: PiExecutionRequest) -> dict[str, object]:
+        """Return a final Pi assistant message."""
+
+    def stream_events(
+        self,
+        request: PiExecutionRequest,
+    ) -> AsyncIterator[dict[str, object]]:
+        """Return an async iterator of Pi assistant events."""
+
+
+@dataclass(frozen=True, slots=True)
+class ChatCompletionErrorResult:
+    """OpenAI-compatible request error returned by orchestration."""
+
+    status_code: int
+    message: str
+    error_type: str
+    param: str | None
+    code: str
+
+
+@dataclass(frozen=True, slots=True)
+class BufferedChatCompletionResult:
+    """Non-streaming provider response."""
+
+    request_id: str
+    model: str
+    message: dict[str, object]
+
+
+@dataclass(frozen=True, slots=True)
+class StreamingChatCompletionResult:
+    """Streaming provider response."""
+
+    request_id: str
+    model: str
+    events: AsyncIterator[dict[str, object]]
+    include_usage: bool
+
+
+ChatCompletionResult = (
+    ChatCompletionErrorResult
+    | BufferedChatCompletionResult
+    | StreamingChatCompletionResult
+)
+
+_ProviderErrorCode = Literal["provider_execution_failed"]
+
+
+class ChatCompletionService:
+    """Coordinate validation, routing, and provider execution."""
+
+    def __init__(self, executor: ChatExecutor) -> None:
+        self._executor = executor
+
+    async def create(
+        self,
+        payload: ChatCompletionRequest,
+        *,
+        request_id: str,
+        provider_api_key: str | None,
+    ) -> ChatCompletionResult:
+        """Create a chat completion result without binding to HTTP response types."""
+        try:
+            validate_chat_completion_fields(payload)
+        except UnsupportedRequestFieldError as exc:
+            return ChatCompletionErrorResult(
+                status_code=400,
+                message=exc.message,
+                error_type="invalid_request_error",
+                param=exc.field,
+                code=exc.code,
+            )
+
+        normalized_request = normalize_chat_completion_request(
+            payload,
+            request_id=request_id,
+        )
+        try:
+            route_decision = select_route(normalized_request)
+        except RouteSelectionError as exc:
+            return ChatCompletionErrorResult(
+                status_code=400,
+                message=exc.message,
+                error_type="invalid_request_error",
+                param=exc.param,
+                code=exc.code,
+            )
+
+        if (
+            route_decision.kind != "direct"
+            or route_decision.selected_model is None
+            or route_decision.resolved_model is None
+        ):
+            return ChatCompletionErrorResult(
+                status_code=501,
+                message="Routing-model selection is not wired yet.",
+                error_type="server_error",
+                param="routing",
+                code="routing_model_not_configured",
+            )
+
+        execution_request = PiExecutionRequest(
+            request=normalized_request,
+            selected_model=route_decision.resolved_model,
+            provider_api_key=provider_api_key,
+        )
+
+        if normalized_request.response_mode == "stream":
+            return StreamingChatCompletionResult(
+                request_id=normalized_request.request_id,
+                model=route_decision.selected_model,
+                events=self._executor.stream_events(execution_request),
+                include_usage=normalized_request.stream_include_usage,
+            )
+
+        try:
+            message = await self._executor.complete(execution_request)
+        except RuntimeError as exc:
+            return self._provider_error(str(exc))
+
+        if message.get("stopReason") == "error":
+            return self._provider_error(
+                str(message.get("errorMessage") or "Provider execution failed.")
+            )
+
+        return BufferedChatCompletionResult(
+            request_id=normalized_request.request_id,
+            model=route_decision.selected_model,
+            message=message,
+        )
+
+    def _provider_error(self, message: str) -> ChatCompletionErrorResult:
+        code: _ProviderErrorCode = "provider_execution_failed"
+        return ChatCompletionErrorResult(
+            status_code=502,
+            message=message,
+            error_type="server_error",
+            param=None,
+            code=code,
+        )
