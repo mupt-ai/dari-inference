@@ -285,6 +285,14 @@ OpenRouter also returns a generation ID in `X-Generation-Id` for chat completion
 
 `stream_options` currently has `include_usage`, but OpenRouter's OpenAPI marks it deprecated/no-op because full usage is included.
 
+Live comparison against OpenRouter on 2026-06-03:
+
+- OpenRouter returned `Content-Type: text/event-stream`, `X-Generation-Id`, optional keepalive comments, `chat.completion.chunk` objects, provider metadata fields such as `provider` and `system_fingerprint`, and `[DONE]`.
+- OpenRouter attached usage to a final completion chunk that still included a `choices` entry with `finish_reason: "stop"`.
+- The current Dari router returns `text/event-stream; charset=utf-8`, `chat.completion.chunk` objects, `[DONE]`, and a final usage chunk when `stream_options.include_usage` is true.
+- The current Dari router does not yet emit `X-Generation-Id`, OpenRouter-style provider metadata fields, or keepalive comments.
+- The current Dari router follows the OpenAI `stream_options.include_usage` shape more closely by emitting usage in a separate chunk with `choices: []`. This is SDK-friendly but not byte-for-byte OpenRouter behavior.
+
 ### Other ChatRequest Fields
 
 | Field | Type | Meaning | Router note |
@@ -423,6 +431,21 @@ Known fields from the OpenAPI schema include:
 | `pipeline` | Guardrail/plugin/server-tool/compression/healing stages that actually ran. |
 
 OpenRouter marks router metadata experimental. Our router should do the same until the shape is stable.
+
+## Generation Storage
+
+OpenRouter separates generation metadata from stored prompt/completion content:
+
+- `GET /api/v1/generation?id=...` returns request and usage metadata.
+- `GET /api/v1/generation/content?id=...` returns stored prompt and completion content when content logging is enabled.
+
+OpenRouter privacy docs say prompt/completion content is not logged by default; metadata is stored by default for reporting and logs.
+
+Mirror this for Dari:
+
+- Store generation metadata by default for MVP visibility.
+- Keep prompt/completion body storage off by default.
+- Add content storage only as an explicit org/key/request opt-in, with a separate `GET /api/v1/generation/content?id=...` endpoint and clear retention/redaction policy.
 
 ## Models API Options
 

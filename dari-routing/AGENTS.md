@@ -6,6 +6,7 @@ When changing router behavior, update the relevant code and notes in this folder
 
 - `README.md` for high-level architecture, service boundaries, and endpoint shape.
 - `payload-option-decisions.md` for request fields, supported/deferred payload options, provider support, unsupported-field policy, BYOK, routing maps, and public-readiness decisions.
+- `pi-ai-mvp-feature-support.md` for detailed support findings on MVP fields that span OpenRouter, upstream provider APIs, and `packages/ai` adapter behavior.
 - `openrouter-api-options.md` for OpenRouter/OpenAI-compatible request options and migration compatibility notes.
 - `implementation-roadmap.md` for the current implementation sequence and deployment order.
 - `service-structure.md` for code layout, future Pi-native ingress, and routing-model selection design.

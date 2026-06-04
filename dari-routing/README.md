@@ -26,7 +26,7 @@ Refresh the public model registry from the pi-ai chat catalog with:
 DARI_PI_AI_IMPORT=/path/to/pi/packages/ai/src/index.ts node scripts/generate_model_registry.mjs
 ```
 
-The checked-in `app/generated/models.json` file is loaded at service startup. It is generated from pi-ai metadata for currently exposed BYOK providers, not fetched from providers on every `/models` request and not stored in the DB.
+The checked-in `app/generated/models.json` file is loaded at service startup. It is generated from pi-ai metadata for currently exposed BYOK providers, not fetched from providers on every `/models` request and not stored in the DB. It is a compatibility catalog, not a live-certified availability list for every model/provider route. Representative OpenAI, Anthropic, and OpenRouter paths are smoke-tested; individual generated entries can still fail if an upstream provider route is stale, deprecated, or unavailable.
 
 ## Goal
 
