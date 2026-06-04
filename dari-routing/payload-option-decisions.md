@@ -195,6 +195,28 @@ Initial tracking target:
 
 Before public release, replace `unknown` with tested `yes`, `conditional`, or `no`.
 
+Current router implementation status:
+
+- `tools` is accepted for OpenAI-compatible function tools and mapped into Pi `Context.tools`.
+- `tool_choice`, `stop`, `top_p`, `frequency_penalty`, and `response_format` are accepted only when the selected Pi API adapter can honor the requested behavior.
+- `parallel_tool_calls` remains rejected until provider stream compatibility is hardened.
+- OpenRouter server/plugin tools are rejected because they are not Pi function tools.
+- Strict tool schemas are rejected for now; strict structured output through `response_format.json_schema.strict` is allowed when the selected adapter supports schema output.
+
+Default compatibility policy:
+
+- fail loudly for unsupported behavior-changing fields
+- do not silently accept fields that affect output guarantees, sampling, tool behavior, or structured-output correctness
+- include the rejected field, selected model, and selected Pi API adapter in the error
+- add warning/compatibility-mode behavior later only if the product explicitly needs OpenRouter-style permissiveness
+
+Future `dari/router` candidate policy:
+
+- Treat requested fields as route constraints before asking a routing model or executing a candidate.
+- If a request includes `response_format`, `tool_choice`, `top_p`, `frequency_penalty`, or `stop`, the effective candidate list should be filtered to models/API adapters that can satisfy those fields.
+- If no candidate can satisfy the requested fields, reject before provider execution instead of picking a model that would ignore the option.
+- Routing-model prompts should see the filtered candidate list plus the reason candidates were excluded, so the model cannot choose an incompatible route.
+
 Failure policy:
 
 - if a requested field is `yes`, map it
@@ -226,7 +248,7 @@ For `POST /api/v1/chat/completions`, support these request fields first.
 | `frequency_penalty` | New Pi `frequencyPenalty` where supported. |
 | `tools` | Convert user-defined function tools to Pi `Tool`. |
 | `tool_choice` | Convert to adapter-supported tool choice where possible. |
-| `parallel_tool_calls` | Conditional per API adapter. |
+| `parallel_tool_calls` | Rejected in MVP. Defer until provider stream behavior is hardened. |
 | `response_format` | New Pi `responseFormat`; route or reject if unsupported. |
 | `reasoning`, `reasoning_effort` | Map to Pi/provider reasoning controls where possible. |
 | `metadata`, `user` | Router metadata and abuse/accounting fields. |

@@ -4,34 +4,23 @@ from __future__ import annotations
 
 import json
 
+from app.core.chat_feature_policy import (
+    CHAT_COMPLETION_FIELD_POLICIES,
+    validate_chat_completion_feature_fields,
+)
 from app.core.errors import UnsupportedRequestFieldError
 from app.schemas.openai_chat import ChatCompletionRequest, ChatMessage
-
-DEFERRED_CHAT_COMPLETION_FIELDS = {
-    "frequency_penalty": "Deferred until pi-ai adds normalized frequency penalty support.",
-    "logit_bias": "Provider-specific token IDs are not normalized by the MVP.",
-    "logprobs": "Pi-AI does not normalize token logprobs today.",
-    "n": "The router currently returns exactly one assistant message.",
-    "parallel_tool_calls": "Deferred until provider stream compatibility is tested.",
-    "presence_penalty": "Provider-specific penalty behavior is not normalized by the MVP.",
-    "response_format": "Deferred until pi-ai adds structured-output support.",
-    "seed": "Provider-dependent determinism is not exposed in the MVP.",
-    "stop": "Deferred until pi-ai adds normalized stop-sequence support.",
-    "tool_choice": "Tool-choice policy is not wired yet.",
-    "tools": "Tool definitions are not wired through OpenAI-compatible ingress yet.",
-    "top_logprobs": "Pi-AI does not normalize token logprobs today.",
-    "top_p": "Deferred until pi-ai adds normalized top-p support.",
-}
 
 
 def validate_chat_completion_fields(payload: ChatCompletionRequest) -> None:
     """Reject unsupported fields explicitly instead of silently ignoring them."""
     extra_fields = sorted(payload.model_extra)
     for field in extra_fields:
-        reason = DEFERRED_CHAT_COMPLETION_FIELDS.get(field)
-        if reason is not None:
+        policy = CHAT_COMPLETION_FIELD_POLICIES.get(field)
+        if policy is not None and policy.treatment == "rejected":
             msg = (
-                f"`{field}` is not supported by the current Dari routing MVP. {reason}"
+                f"`{field}` is not supported by the current Dari routing MVP. "
+                f"{policy.reason}"
             )
             raise UnsupportedRequestFieldError(field, msg)
 
@@ -41,6 +30,8 @@ def validate_chat_completion_fields(payload: ChatCompletionRequest) -> None:
     for message_index, message in enumerate(payload.messages):
         _validate_message_content(message, message_index)
         _validate_message_tool_history(message, message_index)
+
+    validate_chat_completion_feature_fields(payload)
 
 
 def _validate_message_content(message: ChatMessage, message_index: int) -> None:

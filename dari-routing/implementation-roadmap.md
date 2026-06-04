@@ -317,6 +317,7 @@ MVP still required:
 - [ ] Record request/provider-call visibility: `requestId`, `providerCallId`, selected model/provider, upstream status/error, latency, token usage.
 - [ ] Return an `X-Generation-Id` or equivalent response header for request/generation correlation.
 - [ ] Persist generation metadata and usage; add basic rollups/views for dashboard/API consumption.
+- [ ] Store upstream provider ids internally when available, such as OpenRouter `gen-...`, upstream request ids, and upstream response ids. Default public responses should expose Dari-owned ids; upstream ids can be shown later in admin/support/debug views or an explicit opt-in provider-metadata mode.
 - [ ] Add `GET /api/v1/generation?id=...` after persistence exists.
 - [ ] Keep prompt/completion content storage off by default; add `GET /api/v1/generation/content?id=...` only behind explicit opt-in body logging.
 - [ ] Implement `dari/router` routing-model selection over effective candidate models and eval inputs.
@@ -332,6 +333,7 @@ Deferred from MVP:
 - [ ] OpenRouter provider routing fields; defer until provider metadata/routing policy is implemented.
 - [ ] OpenRouter `models` fallback lists; defer until a customer need or fallback policy is concrete.
 - [ ] `GET /api/v1/providers`, `GET /api/v1/models/count`, and `GET /api/v1/models/{author}/{slug}/endpoints`; defer until richer provider/model metadata exists.
-- [ ] `response_format`, `stop`, `top_p`, and `frequency_penalty`; add through focused pi-ai feature commits.
-- [ ] `tools`, `tool_choice`, and `parallel_tool_calls`; add after the first generation-control features and provider stream behavior are hardened.
+- [x] `response_format`, `stop`, `top_p`, and `frequency_penalty`; wired through router to `@mupt-ai/pi-ai@0.78.0-mupt.1` with selected-model fail-loud policy.
+- [x] `tools` and `tool_choice`; wired through router for OpenAI-compatible function tools with selected-model fail-loud policy.
+- [ ] `parallel_tool_calls`; defer until provider stream behavior is hardened.
 - [ ] Pi-native public endpoint, Anthropic `/messages`, and OpenAI `/responses`.

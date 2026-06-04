@@ -90,6 +90,128 @@ def test_live_provider_supported_options_non_streaming(
     assert "pong" in payload["choices"][0]["message"]["content"].lower()
 
 
+@pytest.mark.parametrize(
+    ("provider", "env_name", "model", "extra_fields"),
+    [
+        (
+            "openai",
+            "OPENAI_API_KEY",
+            "openai/gpt-4o-mini",
+            {"top_p": 0.9},
+        ),
+        (
+            "anthropic",
+            "ANTHROPIC_API_KEY",
+            "anthropic/claude-haiku-4-5-20251001",
+            {"stop": ["STOP_HERE"]},
+        ),
+        (
+            "openrouter",
+            "OPENROUTER_API_KEY",
+            "openrouter/openai/gpt-4o-mini",
+            {
+                "top_p": 0.9,
+                "frequency_penalty": 0,
+                "stop": ["STOP_HERE"],
+            },
+        ),
+    ],
+)
+def test_live_provider_structured_output_options(
+    provider: str,
+    env_name: str,
+    model: str,
+    extra_fields: dict[str, object],
+) -> None:
+    _require_live_provider(provider, env_name)
+    client = _live_client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        headers={"X-Dari-Provider-Api-Key": os.environ[env_name]},
+        json={
+            "model": model,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": "Return JSON with answer set to pong. Do not add prose.",
+                }
+            ],
+            "max_completion_tokens": _SMOKE_MAX_TOKENS,
+            "temperature": 0,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "live_smoke",
+                    "schema": {
+                        "type": "object",
+                        "properties": {"answer": {"type": "string"}},
+                        "required": ["answer"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            **extra_fields,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    content = payload["choices"][0]["message"]["content"]
+    decoded = json.loads(content)
+    assert decoded["answer"].lower() == "pong"
+
+
+@pytest.mark.parametrize(("provider", "env_name", "model"), _LIVE_CASES)
+def test_live_provider_forced_tool_choice(
+    provider: str,
+    env_name: str,
+    model: str,
+) -> None:
+    _require_live_provider(provider, env_name)
+    client = _live_client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        headers={"X-Dari-Provider-Api-Key": os.environ[env_name]},
+        json={
+            "model": model,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": "Use the lookup tool for the word pong.",
+                }
+            ],
+            "max_completion_tokens": _SMOKE_MAX_TOKENS,
+            "temperature": 0,
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "lookup",
+                        "description": "Look up a requested word.",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {"word": {"type": "string"}},
+                            "required": ["word"],
+                        },
+                    },
+                }
+            ],
+            "tool_choice": {"type": "function", "function": {"name": "lookup"}},
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    choice = payload["choices"][0]
+    assert choice["finish_reason"] == "tool_calls"
+    tool_calls = choice["message"]["tool_calls"]
+    assert tool_calls[0]["type"] == "function"
+    assert tool_calls[0]["function"]["name"] == "lookup"
+    assert isinstance(json.loads(tool_calls[0]["function"]["arguments"]), dict)
+
+
 @pytest.mark.parametrize(("provider", "env_name", "model"), _LIVE_CASES)
 def test_live_provider_streaming_completion(
     provider: str,

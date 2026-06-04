@@ -59,7 +59,7 @@ export interface Context {
 }
 ```
 
-Target implementation progress for the mupt `pi-ai` fork:
+Implementation progress for the mupt `pi-ai` fork:
 
 - `tool_choice`: implemented as `SimpleStreamOptions.toolChoice`.
 - `stop`: implemented as `StreamOptions.stop`.
@@ -67,7 +67,9 @@ Target implementation progress for the mupt `pi-ai` fork:
 - `frequency_penalty`: implemented as `StreamOptions.frequencyPenalty`.
 - `response_format`: implemented as `StreamOptions.responseFormat`.
 
-After those `pi-ai` additions are published and the routing service is pointed at that package, that means:
+These additions are published in `@mupt-ai/pi-ai@0.78.0-mupt.1`, and the routing Docker image installs that package directly. Agent-host API/worker images continue to use their existing shared pi-runtime package set.
+
+Because the routing service uses the newer Pi package:
 
 - `tools` can be wired in the router without changing `pi-ai`.
 - `tool_choice` can be wired in the router through `SimpleStreamOptions.toolChoice`, with provider-specific restrictions for exact Google/Vertex function forcing.
@@ -97,6 +99,8 @@ Status meanings:
 | `google-generative-ai` | yes | yes, limited | needs pi | needs pi | needs pi | needs pi |
 | `google-vertex` | yes | yes, limited | needs pi | needs pi | needs pi | needs pi |
 | `mistral-conversations` | yes | yes | needs pi | needs pi | needs pi | needs pi |
+
+Current router policy is fail-loud by default. The table above is still useful as provider/API support documentation, but the implementation now treats unsupported selected-model combinations as request errors instead of silently forwarding fields that may be ignored upstream.
 
 ## Feature-by-Feature Findings
 
@@ -351,6 +355,22 @@ For unsupported adapter/field combinations:
 - allow ignore/warning only in explicit non-strict compatibility mode
 - support `provider.require_parameters: true` as strict mode
 - include field, selected model, selected Pi API adapter, and reason in error messages
+
+Implemented MVP router behavior:
+
+- `tools`: accepted only for OpenAI-compatible function tools.
+- `tool_choice`: accepted, with selected-model restrictions. Specific forced tools are rejected for Google/Vertex if those adapters are exposed.
+- `stop`: accepted except for `openai-responses` and `azure-openai-responses`.
+- `top_p`: accepted except for `anthropic-messages`.
+- `frequency_penalty`: accepted except for `openai-responses`, `azure-openai-responses`, `anthropic-messages`, and `bedrock-converse-stream`.
+- `response_format`: accepts `text`, `json_object`, and `json_schema`; rejects `json_object` for Anthropic and Bedrock because those paths are schema-oriented.
+- `parallel_tool_calls`: rejected for now.
+
+Future routing-model behavior:
+
+- For a direct model request, unsupported behavior-changing fields should continue to fail before provider execution.
+- For `model: "dari/router"`, requested fields should filter the candidate model list. If all candidates are incompatible, fail clearly before asking the routing model.
+- This prevents a routing decision from switching a request to a model that ignores structured-output, sampling, or tool-choice requirements.
 
 ## Source Checklist
 

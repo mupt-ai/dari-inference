@@ -31,7 +31,13 @@ def normalize_chat_completion_request(
         ),
         response_mode=_response_mode(payload.stream),
         temperature=payload.temperature,
+        top_p=payload.top_p,
+        frequency_penalty=payload.frequency_penalty,
         max_tokens=payload.max_completion_tokens or payload.max_tokens,
+        stop=_parse_stop(payload.stop),
+        tools=tuple(_parse_tools(payload.tools)),
+        tool_choice=_parse_tool_choice(payload.tool_choice),
+        response_format=_parse_response_format(payload.response_format),
         reasoning_effort=payload.reasoning_effort,
         stream_include_usage=(
             False
@@ -57,3 +63,64 @@ def _parse_routing_options(value: RoutingRequestOptions | None) -> RoutingOption
         candidate_models=tuple(value.candidate_models),
         evals=tuple(value.evals),
     )
+
+
+def _parse_stop(value: str | list[str] | None) -> str | tuple[str, ...] | None:
+    if value is None or isinstance(value, str):
+        return value
+    return tuple(value)
+
+
+def _parse_tools(value: list[dict[str, object]] | None) -> list[dict[str, object]]:
+    if value is None:
+        return []
+
+    tools: list[dict[str, object]] = []
+    for tool in value:
+        function = tool.get("function")
+        if not isinstance(function, dict):
+            continue
+        name = function.get("name")
+        if not isinstance(name, str):
+            continue
+        description = function.get("description")
+        parameters = function.get("parameters")
+        tools.append(
+            {
+                "name": name,
+                "description": description if isinstance(description, str) else "",
+                "parameters": (
+                    parameters
+                    if isinstance(parameters, dict)
+                    else {"type": "object", "properties": {}}
+                ),
+            }
+        )
+    return tools
+
+
+def _parse_tool_choice(value: str | dict[str, object] | None) -> str | dict[str, object] | None:
+    return value
+
+
+def _parse_response_format(
+    value: dict[str, object] | None,
+) -> dict[str, object] | None:
+    if value is None:
+        return None
+
+    if value.get("type") != "json_schema":
+        return dict(value)
+
+    json_schema = value.get("json_schema")
+    if not isinstance(json_schema, dict):
+        return dict(value)
+
+    mapped_schema: dict[str, object] = {
+        "name": json_schema.get("name"),
+        "schema": json_schema.get("schema"),
+    }
+    for key in ("description", "strict"):
+        if key in json_schema:
+            mapped_schema[key] = json_schema[key]
+    return {"type": "json_schema", "jsonSchema": mapped_schema}

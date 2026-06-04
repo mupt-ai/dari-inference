@@ -113,3 +113,76 @@ def test_openai_data_url_image_content_converts_to_pi_image_block() -> None:
         {"type": "text", "text": "describe"},
         {"type": "image", "mimeType": "image/png", "data": "aGVsbG8="},
     ]
+
+
+def test_feature_fields_convert_to_pi_context_and_options() -> None:
+    payload = ChatCompletionRequest.model_validate(
+        {
+            "model": "openrouter/openai/gpt-4o-mini",
+            "messages": [{"role": "user", "content": "hello"}],
+            "top_p": 0.7,
+            "frequency_penalty": 0.3,
+            "stop": "END",
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "lookup",
+                        "description": "Lookup a value.",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {"query": {"type": "string"}},
+                        },
+                    },
+                }
+            ],
+            "tool_choice": {"type": "function", "function": {"name": "lookup"}},
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "answer",
+                    "description": "Answer payload.",
+                    "schema": {
+                        "type": "object",
+                        "properties": {"answer": {"type": "string"}},
+                    },
+                    "strict": True,
+                },
+            },
+        }
+    )
+    request = normalize_chat_completion_request(payload, request_id="req_123")
+    model = resolve_public_model("openrouter/openai/gpt-4o-mini")
+
+    context = build_pi_context(request, model)
+    options = build_pi_options(request, provider_api_key="provider-key")
+
+    assert context["tools"] == [
+        {
+            "name": "lookup",
+            "description": "Lookup a value.",
+            "parameters": {
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+            },
+        }
+    ]
+    assert options["topP"] == 0.7
+    assert options["frequencyPenalty"] == 0.3
+    assert options["stop"] == "END"
+    assert options["toolChoice"] == {
+        "type": "function",
+        "function": {"name": "lookup"},
+    }
+    assert options["responseFormat"] == {
+        "type": "json_schema",
+        "jsonSchema": {
+            "name": "answer",
+            "description": "Answer payload.",
+            "schema": {
+                "type": "object",
+                "properties": {"answer": {"type": "string"}},
+            },
+            "strict": True,
+        },
+    }

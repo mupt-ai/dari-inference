@@ -142,14 +142,14 @@ def test_chat_completions_rejects_deferred_field() -> None:
         json={
             "model": "openai/gpt-4.1-mini",
             "messages": [{"role": "user", "content": "hello"}],
-            "response_format": {"type": "json_object"},
+            "parallel_tool_calls": True,
         },
     )
 
     assert response.status_code == 400
     payload = response.json()
     assert payload["error"]["code"] == "unsupported_field"
-    assert payload["error"]["param"] == "response_format"
+    assert payload["error"]["param"] == "parallel_tool_calls"
 
 
 def test_chat_completions_rejects_unknown_model() -> None:
@@ -352,6 +352,69 @@ def test_chat_completions_rejects_tool_message_without_tool_call_id() -> None:
     assert payload["error"]["param"] == "messages[0].tool_call_id"
 
 
+def test_chat_completions_rejects_server_tool() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "openrouter/openai/gpt-4o-mini",
+            "messages": [{"role": "user", "content": "hello"}],
+            "tools": [{"type": "openrouter:web_search", "function": {}}],
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "unsupported_tool_type"
+    assert payload["error"]["param"] == "tools[0].type"
+
+
+def test_chat_completions_rejects_strict_tool_schema() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "openrouter/openai/gpt-4o-mini",
+            "messages": [{"role": "user", "content": "hello"}],
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "lookup",
+                        "parameters": {"type": "object", "properties": {}},
+                        "strict": True,
+                    },
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "unsupported_tool_strict"
+    assert payload["error"]["param"] == "tools[0].function.strict"
+
+
+def test_chat_completions_rejects_unsupported_response_format_type() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "openrouter/openai/gpt-4o-mini",
+            "messages": [{"role": "user", "content": "hello"}],
+            "response_format": {"type": "grammar", "grammar": "root ::= 'ok'"},
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "unsupported_response_format"
+    assert payload["error"]["param"] == "response_format.type"
+
+
 def test_chat_completions_rejects_image_for_text_only_model() -> None:
     client = _client()
 
@@ -422,6 +485,194 @@ def test_chat_completions_executes_non_streaming_completion() -> None:
     assert execution_request.request.reasoning_effort is None
     assert execution_request.request.metadata == {"trace": "abc"}
     assert execution_request.request.user == "user_123"
+
+
+def test_chat_completions_accepts_supported_openrouter_feature_fields() -> None:
+    executor = _FakeExecutor()
+    client = _client(executor)
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        headers={"X-Dari-Provider-Api-Key": "provider-key"},
+        json={
+            "model": "openrouter/openai/gpt-4o-mini",
+            "messages": [{"role": "user", "content": "hello"}],
+            "temperature": 0,
+            "top_p": 0.8,
+            "frequency_penalty": 0.2,
+            "stop": ["END"],
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "lookup",
+                        "description": "Lookup a value.",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {"query": {"type": "string"}},
+                            "required": ["query"],
+                        },
+                    },
+                }
+            ],
+            "tool_choice": {
+                "type": "function",
+                "function": {"name": "lookup"},
+            },
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "answer",
+                    "schema": {
+                        "type": "object",
+                        "properties": {"answer": {"type": "string"}},
+                        "required": ["answer"],
+                    },
+                    "strict": True,
+                },
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    assert len(executor.complete_requests) == 1
+    request = executor.complete_requests[0].request
+    assert request.top_p == 0.8
+    assert request.frequency_penalty == 0.2
+    assert request.stop == ("END",)
+    assert request.tools == (
+        {
+            "name": "lookup",
+            "description": "Lookup a value.",
+            "parameters": {
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+        },
+    )
+    assert request.tool_choice == {
+        "type": "function",
+        "function": {"name": "lookup"},
+    }
+    assert request.response_format == {
+        "type": "json_schema",
+        "jsonSchema": {
+            "name": "answer",
+            "schema": {
+                "type": "object",
+                "properties": {"answer": {"type": "string"}},
+                "required": ["answer"],
+            },
+            "strict": True,
+        },
+    }
+
+
+def test_chat_completions_accepts_openai_responses_json_schema() -> None:
+    executor = _FakeExecutor()
+    client = _client(executor)
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        headers={"X-Dari-Provider-Api-Key": "provider-key"},
+        json={
+            "model": "openai/gpt-4.1-mini",
+            "messages": [{"role": "user", "content": "hello"}],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "answer",
+                    "schema": {"type": "object", "properties": {}},
+                },
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    assert executor.complete_requests[0].request.response_format == {
+        "type": "json_schema",
+        "jsonSchema": {
+            "name": "answer",
+            "schema": {"type": "object", "properties": {}},
+        },
+    }
+
+
+def test_chat_completions_rejects_stop_for_openai_responses() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "openai/gpt-4.1-mini",
+            "messages": [{"role": "user", "content": "hello"}],
+            "stop": "END",
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "unsupported_field_for_model"
+    assert payload["error"]["param"] == "stop"
+    assert "openai-responses" in payload["error"]["message"]
+
+
+def test_chat_completions_rejects_frequency_penalty_for_openai_responses() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "openai/gpt-4.1-mini",
+            "messages": [{"role": "user", "content": "hello"}],
+            "frequency_penalty": 0.2,
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "unsupported_field_for_model"
+    assert payload["error"]["param"] == "frequency_penalty"
+    assert "openai-responses" in payload["error"]["message"]
+
+
+def test_chat_completions_rejects_top_p_for_anthropic() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "anthropic/claude-sonnet-4-5",
+            "messages": [{"role": "user", "content": "hello"}],
+            "top_p": 0.8,
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "unsupported_field_for_model"
+    assert payload["error"]["param"] == "top_p"
+    assert "anthropic-messages" in payload["error"]["message"]
+
+
+def test_chat_completions_rejects_json_object_for_anthropic() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "anthropic/claude-sonnet-4-5",
+            "messages": [{"role": "user", "content": "hello"}],
+            "response_format": {"type": "json_object"},
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "unsupported_field_for_model"
+    assert payload["error"]["param"] == "response_format"
+    assert "json_object" in payload["error"]["message"]
 
 
 def test_chat_completions_accepts_routing_extension_shape() -> None:

@@ -29,6 +29,8 @@ def build_pi_context(
     context: dict[str, object] = {"messages": messages}
     if system_parts:
         context["systemPrompt"] = "\n\n".join(system_parts)
+    if request.tools:
+        context["tools"] = list(request.tools)
     return context
 
 
@@ -47,8 +49,18 @@ def build_pi_options(
     }
     if request.temperature is not None:
         options["temperature"] = request.temperature
+    if request.top_p is not None:
+        options["topP"] = request.top_p
+    if request.frequency_penalty is not None:
+        options["frequencyPenalty"] = request.frequency_penalty
     if request.max_tokens is not None:
         options["maxTokens"] = request.max_tokens
+    if request.stop is not None:
+        options["stop"] = list(request.stop) if isinstance(request.stop, tuple) else request.stop
+    if request.tool_choice is not None:
+        options["toolChoice"] = request.tool_choice
+    if request.response_format is not None:
+        options["responseFormat"] = request.response_format
     if request.reasoning_effort is not None:
         options["reasoning"] = request.reasoning_effort
     if provider_api_key:

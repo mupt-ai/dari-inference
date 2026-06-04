@@ -20,6 +20,28 @@ Initial routes:
 
 `POST /api/v1/chat/completions` validates the OpenAI-compatible request subset, executes supported direct model requests through pi-ai, and returns OpenAI-compatible buffered or SSE streaming responses.
 
+Current supported request fields:
+
+- `model`
+- `messages`
+- `stream`
+- `temperature`
+- `max_tokens`
+- `max_completion_tokens`
+- `tools`
+- `tool_choice`
+- `stop`
+- `top_p`
+- `frequency_penalty`
+- `response_format`
+- `reasoning_effort`
+- `stream_options.include_usage`
+- `metadata`
+- `user`
+- `routing`
+
+Unsupported behavior-changing fields are rejected by default instead of silently ignored. Provider-conditional fields are validated after model resolution so the error can name the selected model and Pi API adapter. `parallel_tool_calls` remains deferred.
+
 Refresh the public model registry from the pi-ai chat catalog with:
 
 ```bash

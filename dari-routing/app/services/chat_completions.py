@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from app.adapters.ingress_openai_chat import normalize_chat_completion_request
+from app.core.chat_feature_policy import validate_model_feature_support
 from app.core.errors import RouteSelectionError, UnsupportedRequestFieldError
 from app.core.field_policy import validate_chat_completion_fields
 from app.core.pi_executor import PiExecutionRequest
@@ -139,6 +140,20 @@ class ChatCompletionService:
         )
         if reasoning_error is not None:
             return reasoning_error
+
+        try:
+            validate_model_feature_support(
+                normalized_request,
+                route_decision.resolved_model,
+            )
+        except UnsupportedRequestFieldError as exc:
+            return ChatCompletionErrorResult(
+                status_code=400,
+                message=exc.message,
+                error_type="invalid_request_error",
+                param=exc.field,
+                code=exc.code,
+            )
 
         if not provider_api_key or not provider_api_key.strip():
             return ChatCompletionErrorResult(
