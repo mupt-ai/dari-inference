@@ -31,6 +31,13 @@ def normalize_chat_completion_request(
         ),
         response_mode=_response_mode(payload.stream),
         temperature=payload.temperature,
+        max_tokens=payload.max_completion_tokens or payload.max_tokens,
+        reasoning_effort=payload.reasoning_effort,
+        stream_include_usage=(
+            False
+            if payload.stream_options is None
+            else payload.stream_options.include_usage
+        ),
         metadata=payload.metadata,
         routing=_parse_routing_options(payload.routing),
         user=payload.user,
