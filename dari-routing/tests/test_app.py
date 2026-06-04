@@ -300,6 +300,58 @@ def test_chat_completions_rejects_malformed_text_content_part() -> None:
     assert payload["error"]["param"] == "messages[0].content[0].text"
 
 
+def test_chat_completions_rejects_malformed_assistant_tool_call_arguments() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "openai/gpt-4.1-mini",
+            "messages": [
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {
+                                "name": "search",
+                                "arguments": "{not json",
+                            },
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "invalid_message_content"
+    assert (
+        payload["error"]["param"]
+        == "messages[0].tool_calls[0].function.arguments"
+    )
+
+
+def test_chat_completions_rejects_tool_message_without_tool_call_id() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "openai/gpt-4.1-mini",
+            "messages": [{"role": "tool", "content": "result"}],
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "invalid_message_content"
+    assert payload["error"]["param"] == "messages[0].tool_call_id"
+
+
 def test_chat_completions_rejects_image_for_text_only_model() -> None:
     client = _client()
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from app.core.errors import UnsupportedRequestFieldError
 from app.schemas.openai_chat import ChatCompletionRequest, ChatMessage
 
@@ -38,6 +40,7 @@ def validate_chat_completion_fields(payload: ChatCompletionRequest) -> None:
 
     for message_index, message in enumerate(payload.messages):
         _validate_message_content(message, message_index)
+        _validate_message_tool_history(message, message_index)
 
 
 def _validate_message_content(message: ChatMessage, message_index: int) -> None:
@@ -56,6 +59,111 @@ def _validate_message_content(message: ChatMessage, message_index: int) -> None:
 
     for part_index, part in enumerate(content):
         _validate_content_part(message, part, f"{content_param}[{part_index}]")
+
+
+def _validate_message_tool_history(
+    message: ChatMessage,
+    message_index: int,
+) -> None:
+    if message.role == "tool":
+        if not message.tool_call_id:
+            raise UnsupportedRequestFieldError(
+                f"messages[{message_index}].tool_call_id",
+                f"`messages[{message_index}].tool_call_id` is required for tool messages.",
+                code="invalid_message_content",
+            )
+        return
+
+    if message.tool_call_id is not None:
+        raise UnsupportedRequestFieldError(
+            f"messages[{message_index}].tool_call_id",
+            f"`messages[{message_index}].tool_call_id` is only valid for tool messages.",
+            code="invalid_message_content",
+        )
+
+    if not message.tool_calls:
+        return
+    if message.role != "assistant":
+        raise UnsupportedRequestFieldError(
+            f"messages[{message_index}].tool_calls",
+            f"`messages[{message_index}].tool_calls` is only valid for assistant messages.",
+            code="invalid_message_content",
+        )
+
+    for tool_call_index, tool_call in enumerate(message.tool_calls):
+        _validate_tool_call(
+            tool_call,
+            f"messages[{message_index}].tool_calls[{tool_call_index}]",
+        )
+
+
+def _validate_tool_call(tool_call: dict[str, object], param: str) -> None:
+    if not set(tool_call) <= {"id", "type", "function"}:
+        raise UnsupportedRequestFieldError(
+            param,
+            f"`{param}` may only contain `id`, `type`, and `function`.",
+            code="invalid_message_content",
+        )
+    tool_call_id = tool_call.get("id")
+    if tool_call_id is not None and not isinstance(tool_call_id, str):
+        raise UnsupportedRequestFieldError(
+            f"{param}.id",
+            f"`{param}.id` must be a string.",
+            code="invalid_message_content",
+        )
+    tool_call_type = tool_call.get("type")
+    if tool_call_type is not None and tool_call_type != "function":
+        raise UnsupportedRequestFieldError(
+            f"{param}.type",
+            f"`{param}.type` must be `function`.",
+            code="invalid_message_content",
+        )
+
+    function = tool_call.get("function")
+    if not isinstance(function, dict):
+        raise UnsupportedRequestFieldError(
+            f"{param}.function",
+            f"`{param}.function` must be an object.",
+            code="invalid_message_content",
+        )
+    if not set(function) <= {"name", "arguments"}:
+        raise UnsupportedRequestFieldError(
+            f"{param}.function",
+            f"`{param}.function` may only contain `name` and `arguments`.",
+            code="invalid_message_content",
+        )
+
+    name = function.get("name")
+    if not isinstance(name, str) or not name:
+        raise UnsupportedRequestFieldError(
+            f"{param}.function.name",
+            f"`{param}.function.name` must be a non-empty string.",
+            code="invalid_message_content",
+        )
+
+    arguments = function.get("arguments")
+    if isinstance(arguments, dict):
+        return
+    if not isinstance(arguments, str):
+        raise UnsupportedRequestFieldError(
+            f"{param}.function.arguments",
+            f"`{param}.function.arguments` must be a JSON object string.",
+            code="invalid_message_content",
+        )
+    try:
+        decoded = json.loads(arguments)
+    except json.JSONDecodeError as exc:
+        raise UnsupportedRequestFieldError(
+            f"{param}.function.arguments",
+            f"`{param}.function.arguments` must be valid JSON.",
+            code="invalid_message_content",
+        ) from exc
+    if not isinstance(decoded, dict):
+        raise UnsupportedRequestFieldError(
+            f"{param}.function.arguments",
+            f"`{param}.function.arguments` must decode to a JSON object.",
+            code="invalid_message_content",
+        )
 
 
 def _validate_content_part(
