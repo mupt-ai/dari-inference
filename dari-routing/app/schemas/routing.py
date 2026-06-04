@@ -7,6 +7,7 @@ from typing import Literal
 
 ResponseMode = Literal["stream", "buffered"]
 MessageRole = Literal["system", "user", "assistant", "tool"]
+ReasoningEffort = Literal["minimal", "low", "medium", "high", "xhigh"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +38,9 @@ class NormalizedRoutingRequest:
     messages: tuple[NormalizedMessage, ...]
     response_mode: ResponseMode
     temperature: float | None = None
+    max_tokens: int | None = None
+    reasoning_effort: ReasoningEffort | None = None
+    stream_include_usage: bool = False
     metadata: dict[str, object] | None = None
     routing: RoutingOptions = field(default_factory=RoutingOptions)
     user: str | None = None

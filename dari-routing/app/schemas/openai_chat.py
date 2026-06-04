@@ -29,6 +29,14 @@ class RoutingRequestOptions(BaseModel):
     evals: list[dict[str, object]] = Field(default_factory=list)
 
 
+class StreamOptions(BaseModel):
+    """OpenAI-compatible stream options accepted by chat ingress."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    include_usage: bool = False
+
+
 class ChatCompletionRequest(BaseModel):
     """OpenAI-compatible chat completion request subset."""
 
@@ -38,6 +46,10 @@ class ChatCompletionRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1)
     stream: bool = False
     temperature: float | None = Field(default=None, ge=0)
+    max_tokens: int | None = Field(default=None, gt=0)
+    max_completion_tokens: int | None = Field(default=None, gt=0)
+    reasoning_effort: Literal["minimal", "low", "medium", "high", "xhigh"] | None = None
+    stream_options: StreamOptions | None = None
     metadata: dict[str, object] | None = None
     routing: RoutingRequestOptions | None = None
     user: str | None = None

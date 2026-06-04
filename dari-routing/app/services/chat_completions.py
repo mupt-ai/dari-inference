@@ -132,6 +132,14 @@ class ChatCompletionService:
                 code="unsupported_model_input",
             )
 
+        reasoning_error = _reasoning_error(
+            route_decision.selected_model,
+            route_decision.resolved_model.reasoning_levels,
+            normalized_request.reasoning_effort,
+        )
+        if reasoning_error is not None:
+            return reasoning_error
+
         if not provider_api_key or not provider_api_key.strip():
             return ChatCompletionErrorResult(
                 status_code=400,
@@ -190,3 +198,45 @@ def _first_image_param(payload: ChatCompletionRequest) -> str | None:
             if part.get("type") == "image_url":
                 return f"messages[{message_index}].content[{part_index}]"
     return None
+
+
+def _reasoning_error(
+    model_id: str,
+    supported_levels: tuple[str, ...],
+    requested_effort: str | None,
+) -> ChatCompletionErrorResult | None:
+    public_supported_levels = tuple(
+        level for level in supported_levels if level != "off"
+    )
+    if requested_effort is not None and requested_effort not in supported_levels:
+        return ChatCompletionErrorResult(
+            status_code=400,
+            message=(
+                f"`{model_id}` does not support reasoning_effort "
+                f"`{requested_effort}`. Supported values: "
+                f"{_format_supported_reasoning(public_supported_levels)}."
+            ),
+            error_type="invalid_request_error",
+            param="reasoning_effort",
+            code="unsupported_reasoning_effort",
+        )
+
+    if requested_effort is None and "off" not in supported_levels:
+        return ChatCompletionErrorResult(
+            status_code=400,
+            message=(
+                f"`{model_id}` requires `reasoning_effort`. Supported values: "
+                f"{_format_supported_reasoning(public_supported_levels)}."
+            ),
+            error_type="invalid_request_error",
+            param="reasoning_effort",
+            code="missing_required_reasoning_effort",
+        )
+
+    return None
+
+
+def _format_supported_reasoning(levels: tuple[str, ...]) -> str:
+    if not levels:
+        return "none"
+    return ", ".join(levels)

@@ -20,6 +20,14 @@ Initial routes:
 
 `POST /api/v1/chat/completions` validates the OpenAI-compatible request subset, executes supported direct model requests through pi-ai, and returns OpenAI-compatible buffered or SSE streaming responses.
 
+Refresh the public model registry from the pi-ai chat catalog with:
+
+```bash
+DARI_PI_AI_IMPORT=/path/to/pi/packages/ai/src/index.ts node scripts/generate_model_registry.mjs
+```
+
+The checked-in `app/generated/models.json` file is loaded at service startup. It is generated from pi-ai metadata for currently exposed BYOK providers, not fetched from providers on every `/models` request and not stored in the DB.
+
 ## Goal
 
 Build a model execution and routing service that can serve both public API customers and Dari-managed agents.
@@ -172,6 +180,61 @@ openai/gpt-5.5 -> direct OpenAI or OpenRouter, depending policy
 anthropic/claude-sonnet-4.5 -> direct Anthropic or OpenRouter
 dari/code-fast -> virtual model resolved by router policy
 dari/agent-default -> default model for Dari agents
+```
+
+The current concrete model list is generated from pi-ai's chat model catalog into `app/generated/models.json`. Public slugs use the Pi-style `provider/model_id` shape, including `openrouter/<openrouter-model-id>` for OpenRouter-backed models. The `/models` endpoint returns OpenAI-compatible basics plus Dari/Pi capability metadata: name, provider, native model id, pi-ai API adapter, text/image input support, reasoning flag, supported reasoning levels, context window, max tokens, and pricing.
+
+Reasoning is model-conditional. Public requests may set `reasoning_effort` to `minimal`, `low`, `medium`, `high`, or `xhigh` only when the selected model lists that value in `reasoning_levels`. `off` is returned as capability metadata only; callers omit `reasoning_effort` to request no explicit reasoning. If a model's `reasoning_levels` does not include `off`, the router rejects requests that omit `reasoning_effort`.
+
+Callers should pass the `/models` entry's `id` field as the chat completion `model`.
+
+Example direct-provider model:
+
+```json
+{
+  "id": "anthropic/claude-sonnet-4-5",
+  "provider": "anthropic",
+  "model_id": "claude-sonnet-4-5",
+  "owned_by": "anthropic"
+}
+```
+
+Use it as:
+
+```json
+{
+  "model": "anthropic/claude-sonnet-4-5",
+  "messages": [{ "role": "user", "content": "hello" }]
+}
+```
+
+Example OpenRouter-backed model:
+
+```json
+{
+  "id": "openrouter/anthropic/claude-3-haiku",
+  "provider": "openrouter",
+  "model_id": "anthropic/claude-3-haiku",
+  "owned_by": "anthropic"
+}
+```
+
+Use it as:
+
+```json
+{
+  "model": "openrouter/anthropic/claude-3-haiku",
+  "messages": [{ "role": "user", "content": "hello" }]
+}
+```
+
+Field meanings:
+
+```txt
+id        public Dari router model slug; pass this in chat/completions
+provider  execution provider the router calls
+model_id  native model id sent to that provider
+owned_by  upstream model owner/vendor
 ```
 
 ### Request Normalization

@@ -140,13 +140,26 @@ class PiChatExecutor:
 
 
 def _model_payload(model: ResolvedModel) -> dict[str, object]:
-    return {
+    payload: dict[str, object] = {
         "id": model.model_id,
         "idOverride": model.model_id,
+        "name": model.name,
         "provider": model.provider,
         "api": model.api,
         "input": list(model.input),
+        "reasoning": model.reasoning,
+        "cost": {
+            "input": model.pricing.input,
+            "output": model.pricing.output,
+            "cacheRead": model.pricing.cache_read,
+            "cacheWrite": model.pricing.cache_write,
+        },
+        "contextWindow": model.context_window,
+        "maxTokens": model.max_tokens,
     }
+    if model.base_url is not None:
+        payload["baseUrl"] = model.base_url
+    return payload
 
 
 def default_pi_chat_runner_path() -> str:

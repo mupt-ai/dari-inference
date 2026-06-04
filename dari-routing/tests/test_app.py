@@ -99,9 +99,29 @@ def test_models_returns_openai_compatible_list() -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["object"] == "list"
-    assert {model["id"] for model in payload["data"]} >= {
+    models_by_id = {model["id"]: model for model in payload["data"]}
+    assert set(models_by_id) >= {
         "openai/gpt-4.1",
         "anthropic/claude-sonnet-4-5",
+        "openrouter/x-ai/grok-4.3",
+    }
+    model = models_by_id["openrouter/x-ai/grok-4.3"]
+    assert model["object"] == "model"
+    assert "created" not in model
+    assert model["owned_by"] == "x-ai"
+    assert model["provider"] == "openrouter"
+    assert model["model_id"] == "x-ai/grok-4.3"
+    assert model["api"] == "openai-completions"
+    assert model["input"] == ["text", "image"]
+    assert model["reasoning"] is True
+    assert model["reasoning_levels"] == ["off", "minimal", "low", "medium", "high"]
+    assert model["context_window"] > 0
+    assert model["max_tokens"] > 0
+    assert set(model["pricing"]) == {
+        "input",
+        "output",
+        "cache_read",
+        "cache_write",
     }
 
 
@@ -164,6 +184,43 @@ def test_chat_completions_rejects_missing_provider_key() -> None:
     payload = response.json()
     assert payload["error"]["code"] == "missing_provider_api_key"
     assert payload["error"]["param"] == "X-Dari-Provider-Api-Key"
+
+
+def test_chat_completions_rejects_unsupported_reasoning_effort() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        headers={"X-Dari-Provider-Api-Key": "provider-key"},
+        json={
+            "model": "openai/gpt-4.1-mini",
+            "messages": [{"role": "user", "content": "hello"}],
+            "reasoning_effort": "low",
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "unsupported_reasoning_effort"
+    assert payload["error"]["param"] == "reasoning_effort"
+
+
+def test_chat_completions_rejects_missing_required_reasoning_effort() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        headers={"X-Dari-Provider-Api-Key": "provider-key"},
+        json={
+            "model": "openai/gpt-5-mini",
+            "messages": [{"role": "user", "content": "hello"}],
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "missing_required_reasoning_effort"
+    assert payload["error"]["param"] == "reasoning_effort"
 
 
 def test_chat_completions_rejects_remote_image_url() -> None:
@@ -283,7 +340,6 @@ def test_chat_completions_executes_non_streaming_completion() -> None:
             "messages": [{"role": "user", "content": "hello"}],
             "temperature": 0.2,
             "max_tokens": 32,
-            "reasoning_effort": "low",
             "metadata": {"trace": "abc"},
             "user": "user_123",
         },
@@ -311,7 +367,7 @@ def test_chat_completions_executes_non_streaming_completion() -> None:
     assert execution_request.provider_api_key == "provider-key"
     assert execution_request.request.temperature == 0.2
     assert execution_request.request.max_tokens == 32
-    assert execution_request.request.reasoning_effort == "low"
+    assert execution_request.request.reasoning_effort is None
     assert execution_request.request.metadata == {"trace": "abc"}
     assert execution_request.request.user == "user_123"
 

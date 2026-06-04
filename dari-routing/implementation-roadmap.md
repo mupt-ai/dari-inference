@@ -121,6 +121,8 @@ Current implementation status:
 
 - direct execution is wired through the Node pi-ai runner
 - BYOK provider key header is passed through as the pi-ai `apiKey` option
+- model registry is generated from pi-ai chat metadata into `app/generated/models.json`; it currently exposes `openai`, `anthropic`, and `openrouter` models supported by the MVP BYOK key shape
+- `/models` exposes model-specific `reasoning_levels`, and chat completion requests reject unsupported or missing-required `reasoning_effort` before provider execution
 - accepted execution fields are `model`, `messages`, `stream`, `temperature`, `max_tokens`, `max_completion_tokens`, `reasoning_effort`, `metadata`, `user`, and `stream_options.include_usage`
 - unsupported/deferred compatibility fields still fail loudly at the field-policy boundary
 - routing-model selection returns `routing_model_not_configured` until the selector path is implemented
