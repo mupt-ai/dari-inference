@@ -18,5 +18,5 @@ Rules:
 - Unsupported fields that affect output guarantees should fail loudly in public APIs. Only harmless metadata may be accepted or ignored intentionally.
 - Treat fallback model lists and advanced routing as later features unless an implementation task explicitly includes them.
 - Keep MVP notes pragmatic: coarse auth/rate-limit/abuse controls are enough initially; avoid designing a full billing/control plane before the service exists.
-- Until npm org access is available, routing development may use the local synced `@mupt-ai/pi-ai` package. Keep the follow-up to publish `@mupt-ai/pi-ai@0.75.0-mupt.2` documented in `implementation-roadmap.md`, and update routing dependencies once the package is published.
+- Routing uses the published `@mupt-ai/pi-ai@0.78.0-mupt.1` package. Agent-host API/worker images intentionally continue to use the older package version configured in `dari-backend/pi-runtime-packages.env` until they explicitly opt into the routing package.
 - The routing service is conceptually separate from agent-host. It may import shared DB/auth primitives from `dari-backend`, but HTTP routes, request/response schemas, dashboard/docs, billing surface, and deployment ownership should stay in `dari-routing`.

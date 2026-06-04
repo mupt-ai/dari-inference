@@ -78,7 +78,7 @@ function splitEnv(name, fallback) {
 }
 
 async function importPiAi() {
-  const spec = process.env.DARI_PI_AI_IMPORT || "@earendil-works/pi-ai";
+  const spec = process.env.DARI_PI_AI_IMPORT || "@mupt-ai/pi-ai";
   if (!spec.startsWith("/") && !spec.startsWith(".")) {
     return await import(spec);
   }

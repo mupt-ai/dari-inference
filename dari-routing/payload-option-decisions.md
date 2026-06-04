@@ -470,7 +470,7 @@ These are follow-up decisions from the current planning discussion.
 
 ### Mupt `pi-ai` Packaging
 
-Do not publish `@mupt-ai/pi-ai` just for a mechanical upstream sync.
+Routing now uses the published `@mupt-ai/pi-ai@0.78.0-mupt.1` base package so the routing service can deploy independently from agent-host.
 
 Preferred sequence:
 
@@ -478,7 +478,7 @@ Preferred sequence:
 2. Add the router-relevant `pi-ai` feature work.
 3. Use one focused commit per feature.
 4. Test each feature against the providers it claims to support.
-5. Publish `@mupt-ai/pi-ai` only after those feature additions are working.
+5. Publish a follow-up `@mupt-ai/pi-ai` version after those feature additions are working.
 
 Existing `@mupt-ai/pi-agent-core` and `@mupt-ai/pi-coding-agent` can continue using their current upstream `@earendil-works/pi-ai` dependency until they need the forked `pi-ai` behavior.
 

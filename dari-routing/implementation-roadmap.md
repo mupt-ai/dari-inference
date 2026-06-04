@@ -48,10 +48,10 @@ The MVP should start from the same Pi-AI base that will later receive the four f
 
 Current package status:
 
-- `@mupt-ai/pi-ai@0.75.0-mupt.2` is prepared on the `sync-upstream-pi-ai-mupt.2` branch.
-- Publishing is blocked on npm org/package access for the new `@mupt-ai/pi-ai` package.
-- Continue local routing development against the local synced package until npm org access is available.
-- Once npm access is resolved, publish `@mupt-ai/pi-ai@0.75.0-mupt.2` with `--tag latest`, then switch routing dependencies from local/workspace resolution to the published package.
+- Routing uses the published `@mupt-ai/pi-ai@0.78.0-mupt.1` package.
+- Agent-host API and worker images intentionally continue to use the older package version configured in `dari-backend/pi-runtime-packages.env`.
+- Routing Docker images install Node 22.19+ because `@mupt-ai/pi-ai@0.78.0-mupt.1` requires `node >=22.19.0`.
+- The four feature additions are still separate follow-up work after the routing service is online.
 
 ## 4. Create Routing Service Skeleton
 
@@ -323,7 +323,7 @@ MVP still required:
 - [ ] Add dashboard/login surface for routing API keys and recent usage.
 - [ ] Finish production deployment verification behind `routing.dari.dev`.
 - [ ] Add DNS records for `dev-routing.dari.dev` and `routing.dari.dev`.
-- [ ] Publish/use `@mupt-ai/pi-ai` once npm access is sorted, or keep the package strategy explicit.
+- [x] Publish/use `@mupt-ai/pi-ai@0.78.0-mupt.1` for the routing image while keeping agent-host API/worker on the old shared package version.
 - [ ] Publish public docs/examples for `/api/v1`, BYOK headers, Pi-style model slugs, supported fields, streaming, and errors.
 
 Deferred from MVP:

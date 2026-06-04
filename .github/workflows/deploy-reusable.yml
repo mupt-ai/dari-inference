@@ -373,10 +373,10 @@ jobs:
       - name: Build and push routing image
         run: |
           set -eu
-          source dari-backend/pi-runtime-packages.env
           docker buildx build \
             --build-arg "GIT_SHA=${GITHUB_SHA}" \
-            --build-arg "PI_AI_NPM_VERSION=${PI_AI_NPM_VERSION}" \
+            --build-arg "PI_AI_PACKAGE=@mupt-ai/pi-ai" \
+            --build-arg "PI_AI_NPM_VERSION=0.78.0-mupt.1" \
             -f dari-routing/Dockerfile \
             -t "${{ steps.routing-image.outputs.routing_image }}" \
             --push \

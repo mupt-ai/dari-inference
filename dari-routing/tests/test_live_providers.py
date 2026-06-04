@@ -135,7 +135,7 @@ def _live_client() -> TestClient:
                 log_level="ERROR",
                 pi_ai_import=os.environ.get(
                     "DARI_PI_AI_IMPORT",
-                    "@earendil-works/pi-ai",
+                    "@mupt-ai/pi-ai",
                 ),
             )
         )
@@ -148,11 +148,11 @@ def _require_live_provider(provider: str, env_name: str) -> None:
     if shutil.which("node") is None:
         pytest.skip("node is required for live pi-ai provider tests")
     if not _node_can_import_pi_ai():
-        pytest.skip("DARI_PI_AI_IMPORT/@earendil-works/pi-ai is not importable by Node")
+        pytest.skip("DARI_PI_AI_IMPORT/@mupt-ai/pi-ai is not importable by Node")
 
 
 def _node_can_import_pi_ai() -> bool:
-    spec = os.environ.get("DARI_PI_AI_IMPORT", "@earendil-works/pi-ai")
+    spec = os.environ.get("DARI_PI_AI_IMPORT", "@mupt-ai/pi-ai")
     script = """
 const fs = require('node:fs');
 const path = require('node:path');

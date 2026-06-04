@@ -60,7 +60,7 @@ class Settings(BaseSettings):
         validation_alias="DARI_ENV",
     )
     pi_ai_import: str = Field(
-        default="@earendil-works/pi-ai",
+        default="@mupt-ai/pi-ai",
         validation_alias="DARI_PI_AI_IMPORT",
     )
     pi_runner_timeout_seconds: int = Field(
