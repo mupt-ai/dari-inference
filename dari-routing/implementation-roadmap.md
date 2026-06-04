@@ -330,7 +330,7 @@ MVP still required:
 - [ ] Store upstream provider ids internally when available, such as OpenRouter `gen-...`, upstream request ids, and upstream response ids. Default public responses should expose Dari-owned ids; upstream ids can be shown later in admin/support/debug views or an explicit opt-in provider-metadata mode.
 - [x] Add `GET /api/v1/generation?id=...` after persistence exists.
 - [ ] Keep prompt/completion content storage off by default; add `GET /api/v1/generation/content?id=...` only behind explicit opt-in body logging.
-- [ ] Implement `dari/router` routing-model selection over effective candidate models and eval inputs.
+- [ ] Implement `dari/routing` virtual routing-model selection over effective candidate models and optional routing instructions.
 - [x] Add dashboard/login surface for routing API keys, recent executions, and searchable model catalog.
 - [ ] Finish production deployment verification behind `routing.dari.dev`.
 - [ ] Add DNS records for `dev-routing.dari.dev` and `routing.dari.dev`.

@@ -143,44 +143,40 @@ The future Pi-native endpoint should enter after auth and field policy, but befo
 
 ## Routing Model Support
 
-The MVP should support a request mode where the caller asks a Dari-owned routing model to choose the execution model.
+The MVP should support a request mode where the caller selects a Dari-owned virtual routing model slug. The first slug should be `dari/routing`. Future slugs can map to different Dari-controlled selector models, for example `dari/routing2`.
 
-Conceptual request extension:
+MVP request extension:
 
 ```json
 {
-  "model": "dari/router",
+  "model": "dari/routing",
   "messages": [],
   "routing": {
-    "router_model": "openai/gpt-5-mini",
     "candidate_models": [
       "openai/gpt-5-mini",
       "anthropic/claude-sonnet-4.5",
       "openrouter/deepseek/deepseek-v4-pro"
     ],
-    "evals": [
-      {
-        "name": "task_family_accuracy",
-        "description": "Historical pass rates for this task family.",
-        "results": {
-          "openai/gpt-5-mini": { "pass_rate": 0.88, "cost_index": 1 },
-          "anthropic/claude-sonnet-4.5": { "pass_rate": 0.96, "cost_index": 5 }
-        }
-      }
-    ]
+    "instructions": "Prefer cheaper models unless the task appears to need deep reasoning."
   }
 }
 ```
 
-Field names are illustrative. The final public field should be namespaced enough to avoid conflicting with OpenAI/OpenRouter fields. Candidates:
+The public extension should stay under `routing` rather than adding custom top-level request fields. The routing selector itself is service-owned and chosen by the virtual `dari/*` routing model slug; callers do not supply an arbitrary `router_model` per request.
+
+The routing path is selected only by the top-level `model` value. If `model` is a concrete non-router model and the request includes `routing`, reject the request as invalid instead of silently ignoring the routing object.
+
+For the first `dari/routing` implementation, `routing.candidate_models` is required. Later, stronger virtual router definitions may package their own allowed candidate set so callers can omit candidates for a specific Dari routing product.
+
+The router should keep a small internal registry for virtual routing models:
 
 ```txt
-routing
-dari_routing
-dari
+dari/routing  -> openai/gpt-4.1-mini
 ```
 
-Prefer one namespaced object rather than many top-level custom fields.
+This is conceptually similar to the generated model catalog, but routing models are Dari product choices rather than upstream provider inventory.
+
+The `instructions` field is optional free text. It is appended to the routing selector prompt inside a bounded XML-style block and is used only to rank the caller-provided candidates.
 
 ## Effective Candidate List
 
@@ -210,26 +206,89 @@ If the effective list is empty, reject before calling the routing model.
 
 If the request specifies a concrete non-router model, skip the routing model and execute directly.
 
+For MVP candidate filtering, request capability requirements are strict route constraints. For example, if the request requires structured output or a specific tool-choice behavior, remove candidates whose Pi API adapter cannot satisfy that behavior before asking the routing model. If every candidate is removed, return a clear error without making the routing-model inference call.
+
 ## Routing Model Output Contract
 
-The routing model must produce structured output selecting exactly one model from the effective candidate list.
+The routing model must produce structured output ranking the effective candidate list.
 
 Example internal schema:
 
 ```json
 {
-  "selected_model": "anthropic/claude-sonnet-4.5",
-  "confidence": 0.82,
-  "reason": "Higher historical pass rate for long tool-heavy coding tasks."
+  "ranked_models": [
+    "anthropic/claude-sonnet-4.5",
+    "openai/gpt-5-mini"
+  ]
 }
 ```
 
 Validation rules:
 
-- `selected_model` must be exactly one of the effective candidates
+- each `ranked_models` entry must be exactly one of the effective candidates
+- the first ranked model is the model the MVP executes
+- the MVP does not implement fallback/escalation, but the ranked list preserves a clean future path
 - output must parse as valid structured JSON
 - invalid output is a router error or deterministic fallback, not an arbitrary model choice
 - do not expose private route reasoning by default
+
+The selector call should itself use `pi-ai` with structured-output options, not a provider-specific SDK. This keeps OpenAI, Anthropic, OpenRouter, and future hosted routing-model behavior behind the same adapter boundary as normal execution.
+
+The selector should request schema-constrained JSON output. The OpenAI-compatible public shape for the selector response format is:
+
+```json
+{
+  "type": "json_schema",
+  "json_schema": {
+    "name": "dari_routing_selection",
+    "strict": true,
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ranked_models": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["openai/gpt-5-mini", "anthropic/claude-sonnet-4.5"]
+          },
+          "minItems": 1
+        }
+      },
+      "required": ["ranked_models"]
+    }
+  }
+}
+```
+
+The internal pi-ai option uses the same schema with camel-case keys:
+
+```json
+{
+  "type": "json_schema",
+  "jsonSchema": {
+    "name": "dari_routing_selection",
+    "strict": true,
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ranked_models": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["openai/gpt-5-mini", "anthropic/claude-sonnet-4.5"]
+          },
+          "minItems": 1
+        }
+      },
+      "required": ["ranked_models"]
+    }
+  }
+}
+```
+
+Build the enum from the effective compatible candidate list for each request. The parser must still validate the returned list because provider structured-output support is provider-specific and because fallback selector models may be introduced later.
 
 The routing model call is its own provider call:
 
@@ -242,30 +301,51 @@ Both calls should be recorded under the same `requestId`.
 
 ## Routing Model Prompt Inputs
 
-The routing model should receive only the information needed to select a model.
+The MVP routing model prompt should stay simple and receive only:
 
-Candidate inputs:
+- the effective compatible candidate list
+- the deterministic recent conversation window
+- optional `routing.instructions`
 
-- effective candidate list
-- supported parameters/capabilities for each candidate
-- task metadata from the request
-- summarized request features
-- user-provided evals/routing evidence
-- optional policy constraints
+Do not send the full conversation by default. Long agent sessions can be large, expensive, and biased by stale context. The selector should see enough recent context to classify the current turn, not enough context to answer the task.
 
-Avoid sending full private prompts to the routing model unless required. For many routing decisions, summarized features are enough:
+Build `<recent_conversation>` with this exact rule:
+
+- if there is no previous conversation history, include only the current user message
+- if there is previous conversation history, include the previous user message, the assistant response to that previous user message, and the current user message
+
+Do not include a request-feature summary in the first implementation. Request features such as tools, images, structured output, reasoning, and estimated context length should still be enforced by deterministic candidate filtering before the selector runs. They can become selector prompt inputs later if real traffic shows that model ranking benefits from seeing them.
 
 ```txt
-message_count
-estimated_context_tokens
-has_tools
-has_images
-requires_json_schema
-task_type, if provided
-latency/cost preference, if provided
-```
+You are a model routing selector.
 
-This reduces cost, latency, and privacy risk.
+Rank the available models from most appropriate to least appropriate for the user's request.
+You must only use model IDs from the available models list.
+Return valid JSON only.
+
+The response must match this shape:
+{
+  "ranked_models": ["model-id-1", "model-id-2"]
+}
+
+Rules:
+- Include each available model at most once.
+- The first model is the model the router will execute.
+- Do not invent model IDs.
+- Do not include explanations.
+
+<routing_instructions>
+...
+</routing_instructions>
+
+<recent_conversation>
+...
+</recent_conversation>
+
+<available_models>
+...
+</available_models>
+```
 
 ## BYOK And Routing Model Cost
 
@@ -282,7 +362,9 @@ X-Dari-Provider-Api-Key: <upstream_provider_key>
 
 If the selected model and routing model require different provider credentials, define that explicitly before enabling those combinations. MVP can restrict routing-model execution to service-owned router credentials and selected-model execution to BYOK.
 
-Cross-provider BYOK routing should stay deferred until the credential contract is explicit. If a single `dari/router` request can choose across multiple upstream providers, the service will need stored provider credentials, credential references, or optional provider-specific headers so the selected provider can be called with the right key.
+Cross-provider BYOK routing should stay deferred until the credential contract is explicit. If a single `dari/routing` request can choose across multiple upstream providers, the service will need stored provider credentials, credential references, or optional provider-specific headers so the selected provider can be called with the right key.
+
+Future routing-model catalog entries may use different upstream providers or self-hosted endpoints. At that point, each virtual routing model entry needs an explicit credential association, for example a secret name or credential reference. The MVP can use one service-owned selector provider key because only `dari/routing` is enabled.
 
 ## Initial MVP Behavior
 
@@ -294,7 +376,7 @@ direct:
   router validates and executes it
 
 routing_model:
-  model is a Dari router slug, or routing options request model selection
+  model is a Dari virtual routing model slug
   router computes effective candidates
   routing model selects exactly one candidate
   router executes selected model

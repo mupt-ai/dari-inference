@@ -369,7 +369,7 @@ Implemented MVP router behavior:
 Future routing-model behavior:
 
 - For a direct model request, unsupported behavior-changing fields should continue to fail before provider execution.
-- For `model: "dari/router"`, requested fields should filter the candidate model list. If all candidates are incompatible, fail clearly before asking the routing model.
+- For `model: "dari/routing"` or another Dari-owned virtual routing model slug, requested fields should filter the candidate model list. If all candidates are incompatible, fail clearly before asking the routing model.
 - This prevents a routing decision from switching a request to a model that ignores structured-output, sampling, or tool-choice requirements.
 
 ## Source Checklist

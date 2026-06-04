@@ -222,12 +222,15 @@ Request size policy:
 - copy OpenAI/OpenRouter metadata limits: 16 pairs, 64-character keys, 512-character string values
 - keep caps environment-configurable so production can loosen them if real agent workloads need larger payloads
 
-Future `dari/router` candidate policy:
+Future `dari/routing` candidate policy:
 
+- The routing path is selected only when `model` is a known Dari-owned virtual routing model slug. If `routing` is present with a concrete model, reject the request.
 - Treat requested fields as route constraints before asking a routing model or executing a candidate.
 - If a request includes `response_format`, `tool_choice`, `top_p`, `frequency_penalty`, or `stop`, the effective candidate list should be filtered to models/API adapters that can satisfy those fields.
 - If no candidate can satisfy the requested fields, reject before provider execution instead of picking a model that would ignore the option.
-- Routing-model prompts should see the filtered candidate list plus the reason candidates were excluded, so the model cannot choose an incompatible route.
+- Routing-model prompts should see only the filtered compatible candidate list for the MVP. Keep the selector prompt simple: deterministic recent conversation window, optional `routing.instructions`, and available models.
+- The recent conversation window is only the current user message when no previous history exists. Otherwise, it is the previous user message, assistant response to that previous user message, and current user message.
+- Request-feature summaries, excluded-candidate reasons, eval evidence, and other richer routing signals are later routing-intelligence inputs, not MVP selector prompt fields.
 
 Failure policy:
 
