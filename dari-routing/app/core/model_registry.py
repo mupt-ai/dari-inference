@@ -181,7 +181,9 @@ def _bool_value(data: dict[str, object], key: str) -> bool:
 def _int_value(data: dict[str, object], key: str) -> int:
     value = data.get(key)
     if not isinstance(value, int):
-        raise RuntimeError(f"Generated model registry field `{key}` must be an integer.")
+        raise RuntimeError(
+            f"Generated model registry field `{key}` must be an integer."
+        )
     return value
 
 

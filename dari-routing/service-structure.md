@@ -84,6 +84,8 @@ dari-routing/
 
 Shared DB/domain/application code can still live under `dari-backend/libs/*` where the concept belongs. The key boundary is conceptual: route handlers, wire schemas, dashboard/docs, and billing surface stay in `dari-routing`, while shared DB/auth primitives can be imported explicitly from `dari-backend`.
 
+Routing uses the shared agent-host `users` table for Supabase identity registration, but it does not call agent-host `/v1/me/bootstrap` and does not create organizations, memberships, credits, or tutorial state. Routing-owned state starts at `routing_api_keys`, `routing_generations`, and `routing_provider_calls`.
+
 ## Future Pi-Native Ingress
 
 Do not make OpenAI chat completions the internal service truth.
@@ -249,7 +251,11 @@ Authorization: Bearer <dari_router_api_key>
 X-Dari-Provider-Api-Key: <upstream_provider_key>
 ```
 
+`X-Dari-Provider-Api-Key` is intentionally generic for the first version. It is passed to pi-ai as the selected provider's `apiKey`, and it is not stored.
+
 If the selected model and routing model require different provider credentials, define that explicitly before enabling those combinations. MVP can restrict routing-model execution to service-owned router credentials and selected-model execution to BYOK.
+
+Cross-provider BYOK routing should stay deferred until the credential contract is explicit. If a single `dari/router` request can choose across multiple upstream providers, the service will need stored provider credentials, credential references, or optional provider-specific headers so the selected provider can be called with the right key.
 
 ## Initial MVP Behavior
 

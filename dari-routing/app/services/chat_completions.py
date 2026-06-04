@@ -37,6 +37,7 @@ class ChatCompletionErrorResult:
     error_type: str
     param: str | None
     code: str
+    selected_model: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,11 +182,15 @@ class ChatCompletionService:
         try:
             message = await self._executor.complete(execution_request)
         except RuntimeError as exc:
-            return self._provider_error(str(exc))
+            return self._provider_error(
+                str(exc),
+                selected_model=route_decision.selected_model,
+            )
 
         if message.get("stopReason") == "error":
             return self._provider_error(
-                str(message.get("errorMessage") or "Provider execution failed.")
+                str(message.get("errorMessage") or "Provider execution failed."),
+                selected_model=route_decision.selected_model,
             )
 
         return BufferedChatCompletionResult(
@@ -194,7 +199,12 @@ class ChatCompletionService:
             message=message,
         )
 
-    def _provider_error(self, message: str) -> ChatCompletionErrorResult:
+    def _provider_error(
+        self,
+        message: str,
+        *,
+        selected_model: str,
+    ) -> ChatCompletionErrorResult:
         code: _ProviderErrorCode = "provider_execution_failed"
         return ChatCompletionErrorResult(
             status_code=502,
@@ -202,6 +212,7 @@ class ChatCompletionService:
             error_type="server_error",
             param=None,
             code=code,
+            selected_model=selected_model,
         )
 
 

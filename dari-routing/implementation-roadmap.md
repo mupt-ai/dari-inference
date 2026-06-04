@@ -311,12 +311,13 @@ Core inference:
 
 MVP still required:
 
-- [ ] Validate `Authorization: Bearer <dari_router_api_key>`.
-- [ ] Add routing-owned DB migrations/tables for API keys, requests, provider calls, and usage.
-- [ ] Implement router API key lifecycle: create, list, revoke, show issued key once.
-- [ ] Record request/provider-call visibility: `requestId`, `providerCallId`, selected model/provider, upstream status/error, latency, token usage.
-- [ ] Return an `X-Generation-Id` or equivalent response header for request/generation correlation.
-- [ ] Persist generation metadata and usage; add basic rollups/views for dashboard/API consumption.
+- [x] Validate `Authorization: Bearer <dari_router_api_key>`.
+- [x] Add routing-owned DB migrations/tables for API keys, generations, and provider calls. Routing reuses the shared agent-host `users` table for Supabase identity registration and does not run agent-host org bootstrap.
+- [x] Implement router API key lifecycle: create, list, revoke, show issued key once.
+- [x] Record request/provider-call visibility for direct calls: `requestId`, selected model/provider, upstream status/error, latency, and token usage where available.
+- [x] Return `X-Generation-Id` for request/generation correlation.
+- [x] Persist generation metadata and usage for direct non-streaming calls; streaming currently records status and selected model, with token rollup to improve later.
+- [ ] Add basic usage rollups/views for dashboard/API consumption if the first dashboard needs them.
 - [ ] Store upstream provider ids internally when available, such as OpenRouter `gen-...`, upstream request ids, and upstream response ids. Default public responses should expose Dari-owned ids; upstream ids can be shown later in admin/support/debug views or an explicit opt-in provider-metadata mode.
 - [ ] Add `GET /api/v1/generation?id=...` after persistence exists.
 - [ ] Keep prompt/completion content storage off by default; add `GET /api/v1/generation/content?id=...` only behind explicit opt-in body logging.

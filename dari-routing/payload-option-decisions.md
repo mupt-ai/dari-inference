@@ -310,7 +310,7 @@ agent-host frontend login
 
 routing frontend login
   -> verify Supabase JWT through lightweight userinfo
-  -> upsert routing-owned user/account state
+  -> upsert the shared agent-host users row by Supabase subject
   -> create/list/revoke routing API keys
   -> do not create agent-host org/tutorial state
 ```
@@ -330,14 +330,13 @@ Recommended split:
 ```txt
 Shared:
   Supabase project
-  user identity
+  agent-host users table for identity registration
 
 Routing-owned:
-  routing users/accounts, if needed
   routing API keys
-  routing requests
+  routing generations
   routing provider calls
-  routing usage views
+  routing usage views or rollups, if needed later
 ```
 
 Do not reuse agent-host `organization_api_keys` for routing unless the product intentionally wants one key to access both surfaces. For public launch, separate router keys are safer and easier to revoke independently.
@@ -584,6 +583,21 @@ Dari MVP can choose a simpler shape:
 - redact provider keys aggressively from logs/traces
 
 Per-request provider keys are simpler for programmatic invocations and avoid storing provider secrets initially, but they are not identical to OpenRouter's stored BYOK control plane.
+
+Current MVP contract:
+
+```http
+Authorization: Bearer <dari_router_api_key>
+X-Dari-Provider-Api-Key: <upstream_provider_key>
+```
+
+`Authorization` authenticates the caller to Dari. `X-Dari-Provider-Api-Key` is the generic BYOK key passed to the selected provider through pi-ai `apiKey`. The provider key is per-request, is not stored, and should be redacted from logs/traces.
+
+This generic provider-key shape assumes each request resolves to one concrete execution provider before calling pi-ai. It avoids a growing set of provider-specific headers such as `X-Dari-OpenAI-Api-Key`, `X-Dari-Anthropic-Api-Key`, or `X-Dari-Google-Api-Key` in the MVP.
+
+For the initial `dari/router` path, the routing-model selector itself is expected to use a Dari-owned/service-owned credential. The selected execution model still uses the caller's generic BYOK provider key. Early routing should therefore either restrict candidates to the provider represented by `X-Dari-Provider-Api-Key`, or route only among candidates that can use the same supplied upstream credential.
+
+Cross-provider BYOK routing is a later API design point. If one router request can choose between OpenAI, Anthropic, OpenRouter, Google, etc., the API will need stored provider credentials, credential references, or optional provider-specific headers so the selected provider has the correct upstream key.
 
 For the first service, the Dari API key can be authorization, tracking, and coarse limit enforcement. It does not need to imply customer billing on day one.
 

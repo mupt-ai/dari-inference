@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from agent_host.db import DbSettings
 
 
 class Settings(BaseSettings):
@@ -68,6 +69,85 @@ class Settings(BaseSettings):
         gt=0,
         validation_alias="DARI_PI_RUNNER_TIMEOUT_SECONDS",
     )
+    routing_auth_required: bool = Field(
+        default=True,
+        validation_alias="DARI_ROUTING_AUTH_REQUIRED",
+    )
+    supabase_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SUPABASE_URL", "DARI_SUPABASE_URL"),
+    )
+    database_url: str | None = Field(
+        default=None,
+        validation_alias="DATABASE_URL",
+    )
+    database_host: str | None = Field(
+        default=None,
+        validation_alias="DATABASE_HOST",
+    )
+    database_port: int = Field(
+        default=5432,
+        validation_alias="DATABASE_PORT",
+    )
+    database_name: str | None = Field(
+        default=None,
+        validation_alias="DATABASE_NAME",
+    )
+    database_user: str | None = Field(
+        default=None,
+        validation_alias="DATABASE_USER",
+    )
+    database_password: str | None = Field(
+        default=None,
+        validation_alias="DATABASE_PASSWORD",
+    )
+
+    @property
+    def supabase_configured(self) -> bool:
+        """Return whether Supabase user JWT verification can be enabled."""
+        return self.supabase_url is not None
+
+    @property
+    def supabase_openid_configuration_url(self) -> str:
+        """Return the Supabase OIDC discovery URL."""
+        if self.supabase_url is None:
+            raise RuntimeError("Supabase URL is not configured.")
+        return (
+            f"{self.supabase_url.rstrip('/')}/auth/v1/.well-known/openid-configuration"
+        )
+
+    @property
+    def supabase_jwks_url(self) -> str:
+        """Return the Supabase JWKS URL."""
+        if self.supabase_url is None:
+            raise RuntimeError("Supabase URL is not configured.")
+        return f"{self.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
+
+    @property
+    def database_configured(self) -> bool:
+        """Return whether database settings are present."""
+        if self.database_url is not None:
+            return True
+        return all(
+            value is not None
+            for value in (
+                self.database_host,
+                self.database_name,
+                self.database_user,
+                self.database_password,
+            )
+        )
+
+    def db_settings(self) -> DbSettings:
+        """Build shared DB settings from routing-service settings."""
+        return DbSettings(
+            database_url=self.database_url,
+            host=self.database_host,
+            port=self.database_port,
+            name=self.database_name,
+            user=self.database_user,
+            password=self.database_password,
+        )
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod
@@ -77,6 +157,23 @@ class Settings(BaseSettings):
             return []
         if isinstance(value, str):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
+        return value
+
+    @field_validator(
+        "supabase_url",
+        "database_url",
+        "database_host",
+        "database_name",
+        "database_user",
+        "database_password",
+        mode="before",
+    )
+    @classmethod
+    def parse_optional_string(cls, value: object) -> object:
+        """Treat empty environment strings as missing config."""
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
         return value
 
     @field_validator("log_level")

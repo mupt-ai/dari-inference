@@ -1,0 +1,373 @@
+"""Routing auth and persistence tests."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+import asyncio
+
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.pool import StaticPool
+
+from agent_host.db import (
+    Base,
+    RoutingApiKey,
+    RoutingGeneration,
+    RoutingProviderCall,
+    User,
+    build_async_session_factory,
+)
+from app.auth import VerifiedSupabaseUser
+from app.core.pi_executor import PiExecutionRequest
+from app.dependencies import get_verified_user
+from app.main import create_app
+from app.settings import Settings
+
+
+class _FakeExecutor:
+    async def complete(self, request: PiExecutionRequest) -> dict[str, object]:
+        return {
+            "role": "assistant",
+            "content": [{"type": "text", "text": "tracked"}],
+            "api": "openai-responses",
+            "provider": "openai",
+            "model": "provider-returned-alias",
+            "usage": {
+                "input": 2,
+                "output": 3,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "totalTokens": 5,
+            },
+            "stopReason": "stop",
+            "timestamp": 1780500000000,
+        }
+
+    async def stream_events(
+        self,
+        request: PiExecutionRequest,
+    ) -> AsyncIterator[dict[str, object]]:
+        message = await self.complete(request)
+        yield {"type": "done", "reason": "stop", "message": message}
+
+
+class _FailingExecutor:
+    async def complete(self, request: PiExecutionRequest) -> dict[str, object]:
+        raise RuntimeError("provider rejected the request")
+
+    async def stream_events(
+        self,
+        request: PiExecutionRequest,
+    ) -> AsyncIterator[dict[str, object]]:
+        raise RuntimeError("provider rejected the request")
+
+
+def test_routing_api_key_lifecycle_uses_shared_user_table() -> None:
+    client, engine = _client()
+    try:
+        response = client.post(
+            "/api/v1/api-keys",
+            json={"label": "CI"},
+        )
+        assert response.status_code == 201
+        issued = response.json()
+        assert issued["label"] == "CI"
+        assert issued["api_key"].startswith("dari_router_")
+        assert issued["key_prefix"] == issued["api_key"][:24]
+
+        listed = client.get("/api/v1/api-keys")
+        assert listed.status_code == 200
+        assert [item["id"] for item in listed.json()["api_keys"]] == [issued["id"]]
+
+        revoked = client.delete(f"/api/v1/api-keys/{issued['id']}")
+        assert revoked.status_code == 200
+        assert revoked.json()["revoked_at"] is not None
+
+        counts = asyncio.run(_table_counts(client))
+        assert counts == (1, 1)
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_listing_api_keys_registers_shared_user_without_bootstrap() -> None:
+    client, engine = _client()
+    try:
+        response = client.get("/api/v1/api-keys")
+
+        assert response.status_code == 200
+        assert response.json() == {"api_keys": []}
+        counts = asyncio.run(_table_counts(client))
+        assert counts == (1, 0)
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_routing_user_registration_rejects_email_linked_to_other_subject() -> None:
+    client, engine = _client()
+    try:
+        asyncio.run(
+            _insert_user(
+                client,
+                supabase_user_id="sup_other",
+                email="routing@example.test",
+            )
+        )
+
+        response = client.get("/api/v1/api-keys")
+
+        assert response.status_code == 409
+        assert (
+            response.json()["detail"] == "Email is already linked to another Dari user."
+        )
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_chat_completions_requires_routing_api_key() -> None:
+    client, engine = _client()
+    try:
+        response = client.post(
+            "/api/v1/chat/completions",
+            headers={"X-Dari-Provider-Api-Key": "provider-key"},
+            json={
+                "model": "openai/gpt-4.1-mini",
+                "messages": [{"role": "user", "content": "hello"}],
+            },
+        )
+        assert response.status_code == 401
+        payload = response.json()
+        assert payload["error"]["type"] == "authentication_error"
+        assert payload["error"]["code"] == "invalid_api_key"
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_chat_completions_records_generation_and_provider_call() -> None:
+    client, engine = _client()
+    try:
+        issued = client.post(
+            "/api/v1/api-keys",
+            json={"label": "Runtime"},
+        ).json()
+
+        response = client.post(
+            "/api/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {issued['api_key']}",
+                "X-Dari-Provider-Api-Key": "provider-key",
+                "X-Request-Id": "req_auth_db",
+            },
+            json={
+                "model": "openai/gpt-4.1-mini",
+                "messages": [{"role": "user", "content": "hello"}],
+                "metadata": {"trace": "abc"},
+            },
+        )
+
+        assert response.status_code == 200
+        generation_id = response.headers["X-Generation-Id"]
+        assert generation_id.startswith("rgen_")
+        assert response.json()["usage"] == {
+            "prompt_tokens": 2,
+            "completion_tokens": 3,
+            "total_tokens": 5,
+        }
+
+        generation, provider_call = asyncio.run(
+            _generation_records(client, generation_id)
+        )
+        assert generation.request_id == "req_auth_db"
+        assert generation.status == "completed"
+        assert generation.requested_model == "openai/gpt-4.1-mini"
+        assert generation.selected_model == "openai/gpt-4.1-mini"
+        assert generation.prompt_tokens == 2
+        assert generation.completion_tokens == 3
+        assert generation.total_tokens == 5
+        assert generation.metadata_json == {"request_metadata": {"trace": "abc"}}
+        assert provider_call.provider == "openai"
+        assert provider_call.api == "openai-responses"
+        assert provider_call.model == "gpt-4.1-mini"
+        assert provider_call.status == "completed"
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_chat_completions_records_failed_provider_call() -> None:
+    client, engine = _client()
+    client.app.state.pi_chat_executor = _FailingExecutor()
+    try:
+        issued = client.post(
+            "/api/v1/api-keys",
+            json={"label": "Runtime"},
+        ).json()
+
+        response = client.post(
+            "/api/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {issued['api_key']}",
+                "X-Dari-Provider-Api-Key": "provider-key",
+                "X-Request-Id": "req_failed_provider",
+            },
+            json={
+                "model": "openai/gpt-4.1-mini",
+                "messages": [{"role": "user", "content": "hello"}],
+            },
+        )
+
+        assert response.status_code == 502
+        generation = asyncio.run(
+            _generation_by_request_id(client, "req_failed_provider")
+        )
+        generation_record, provider_call = asyncio.run(
+            _generation_records(client, generation.id)
+        )
+        assert generation_record.status == "failed"
+        assert generation_record.selected_model == "openai/gpt-4.1-mini"
+        assert generation_record.error_code == "provider_execution_failed"
+        assert provider_call.provider == "openai"
+        assert provider_call.api == "openai-responses"
+        assert provider_call.model == "gpt-4.1-mini"
+        assert provider_call.status == "failed"
+        assert provider_call.error_code == "provider_execution_failed"
+        assert provider_call.error_message == "provider rejected the request"
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_chat_completions_allows_reused_request_id() -> None:
+    client, engine = _client()
+    try:
+        issued = client.post(
+            "/api/v1/api-keys",
+            json={"label": "Runtime"},
+        ).json()
+        headers = {
+            "Authorization": f"Bearer {issued['api_key']}",
+            "X-Dari-Provider-Api-Key": "provider-key",
+            "X-Request-Id": "req_retryable_correlation_id",
+        }
+        payload = {
+            "model": "openai/gpt-4.1-mini",
+            "messages": [{"role": "user", "content": "hello"}],
+        }
+
+        first = client.post("/api/v1/chat/completions", headers=headers, json=payload)
+        second = client.post("/api/v1/chat/completions", headers=headers, json=payload)
+
+        assert first.status_code == 200
+        assert second.status_code == 200
+        assert first.headers["X-Request-Id"] == "req_retryable_correlation_id"
+        assert second.headers["X-Request-Id"] == "req_retryable_correlation_id"
+        assert first.headers["X-Generation-Id"] != second.headers["X-Generation-Id"]
+        assert (
+            asyncio.run(
+                _generation_count_by_request_id(
+                    client,
+                    "req_retryable_correlation_id",
+                )
+            )
+            == 2
+        )
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def _client() -> tuple[TestClient, AsyncEngine]:
+    settings = Settings(
+        docs_enabled=False,
+        openapi_enabled=False,
+        log_level="ERROR",
+        routing_auth_required=True,
+        database_url="postgresql://routing:secret@localhost/routing",
+    )
+    app = create_app(settings)
+    app.state.pi_chat_executor = _FakeExecutor()
+
+    engine = create_async_engine(
+        "sqlite+aiosqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    asyncio.run(_create_schema(engine))
+    app.state.db_engine = engine
+    app.state.db_session_factory = build_async_session_factory(engine)
+    app.dependency_overrides[get_verified_user] = lambda: VerifiedSupabaseUser(
+        subject="sup_routing_test",
+        email="routing@example.test",
+        display_name="Routing User",
+    )
+    return TestClient(app), engine
+
+
+async def _create_schema(engine: AsyncEngine) -> None:
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+
+
+async def _table_counts(client: TestClient) -> tuple[int, int]:
+    async with client.app.state.db_session_factory() as session:
+        users = await session.scalar(select(func.count()).select_from(User))
+        keys = await session.scalar(select(func.count()).select_from(RoutingApiKey))
+        return int(users or 0), int(keys or 0)
+
+
+async def _insert_user(
+    client: TestClient,
+    *,
+    supabase_user_id: str,
+    email: str,
+) -> None:
+    async with client.app.state.db_session_factory() as session:
+        session.add(
+            User(
+                id=f"usr_{supabase_user_id}",
+                supabase_user_id=supabase_user_id,
+                email=email,
+            )
+        )
+        await session.commit()
+
+
+async def _generation_records(
+    client: TestClient,
+    generation_id: str,
+) -> tuple[RoutingGeneration, RoutingProviderCall]:
+    async with client.app.state.db_session_factory() as session:
+        generation = await session.get(RoutingGeneration, generation_id)
+        provider_call = await session.scalar(
+            select(RoutingProviderCall).where(
+                RoutingProviderCall.generation_id == generation_id
+            )
+        )
+        if generation is None:
+            raise RuntimeError("Generation was not recorded.")
+        if provider_call is None:
+            raise RuntimeError("Provider call was not recorded.")
+        return generation, provider_call
+
+
+async def _generation_by_request_id(
+    client: TestClient,
+    request_id: str,
+) -> RoutingGeneration:
+    async with client.app.state.db_session_factory() as session:
+        generation = await session.scalar(
+            select(RoutingGeneration).where(RoutingGeneration.request_id == request_id)
+        )
+        if generation is None:
+            raise RuntimeError("Generation was not recorded.")
+        return generation
+
+
+async def _generation_count_by_request_id(
+    client: TestClient,
+    request_id: str,
+) -> int:
+    async with client.app.state.db_session_factory() as session:
+        count = await session.scalar(
+            select(func.count())
+            .select_from(RoutingGeneration)
+            .where(RoutingGeneration.request_id == request_id)
+        )
+        return int(count or 0)

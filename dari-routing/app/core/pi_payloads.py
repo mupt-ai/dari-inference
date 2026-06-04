@@ -56,7 +56,9 @@ def build_pi_options(
     if request.max_tokens is not None:
         options["maxTokens"] = request.max_tokens
     if request.stop is not None:
-        options["stop"] = list(request.stop) if isinstance(request.stop, tuple) else request.stop
+        options["stop"] = (
+            list(request.stop) if isinstance(request.stop, tuple) else request.stop
+        )
     if request.tool_choice is not None:
         options["toolChoice"] = request.tool_choice
     if request.response_format is not None:

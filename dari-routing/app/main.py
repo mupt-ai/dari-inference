@@ -7,6 +7,8 @@ from typing import Optional
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from agent_host.db import build_async_engine, build_async_session_factory
+from app.auth import SupabaseJwtVerifier
 from app.core.pi_executor import PiChatExecutor, default_pi_chat_runner_path
 from app.errors import install_exception_handlers
 from app.logging import configure_logging
@@ -14,6 +16,8 @@ from app.middleware.access_log import AccessLogMiddleware
 from app.middleware.request_id import RequestIdMiddleware
 from app.routes.health import router as health_router
 from app.routes.v1 import router as v1_routes
+from app.services.generations import RoutingGenerationRecorder
+from app.services.routing_keys import RoutingApiKeyService
 from app.settings import Settings, get_settings
 
 
@@ -35,6 +39,20 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         pi_ai_import=resolved_settings.pi_ai_import,
         timeout_seconds=resolved_settings.pi_runner_timeout_seconds,
     )
+    app.state.routing_api_key_service = RoutingApiKeyService()
+    app.state.routing_generation_recorder = RoutingGenerationRecorder()
+
+    if resolved_settings.database_configured:
+        engine = build_async_engine(resolved_settings.db_settings())
+        app.state.db_engine = engine
+        app.state.db_session_factory = build_async_session_factory(engine)
+    elif resolved_settings.routing_auth_required:
+        raise RuntimeError(
+            "Database configuration is required when DARI_ROUTING_AUTH_REQUIRED=true."
+        )
+
+    if resolved_settings.supabase_configured:
+        app.state.supabase_jwt_verifier = SupabaseJwtVerifier(resolved_settings)
 
     if resolved_settings.cors_allow_origins:
         app.add_middleware(

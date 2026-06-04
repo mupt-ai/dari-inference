@@ -18,6 +18,7 @@ def main() -> None:
         host=settings.host,
         port=settings.port,
         reload=settings.reload,
+        reload_dirs=["app"] if settings.reload else None,
         access_log=False,
         log_config=None,
     )

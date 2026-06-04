@@ -99,7 +99,9 @@ def _parse_tools(value: list[dict[str, object]] | None) -> list[dict[str, object
     return tools
 
 
-def _parse_tool_choice(value: str | dict[str, object] | None) -> str | dict[str, object] | None:
+def _parse_tool_choice(
+    value: str | dict[str, object] | None,
+) -> str | dict[str, object] | None:
     return value
 
 

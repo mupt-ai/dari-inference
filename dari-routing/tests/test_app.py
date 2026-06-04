@@ -74,6 +74,7 @@ def _client(executor: _FakeExecutor | None = None) -> TestClient:
         docs_enabled=False,
         openapi_enabled=False,
         log_level="ERROR",
+        routing_auth_required=False,
     )
     app = create_app(settings)
     if executor is not None:
@@ -329,10 +330,7 @@ def test_chat_completions_rejects_malformed_assistant_tool_call_arguments() -> N
     assert response.status_code == 400
     payload = response.json()
     assert payload["error"]["code"] == "invalid_message_content"
-    assert (
-        payload["error"]["param"]
-        == "messages[0].tool_calls[0].function.arguments"
-    )
+    assert payload["error"]["param"] == "messages[0].tool_calls[0].function.arguments"
 
 
 def test_chat_completions_rejects_tool_message_without_tool_call_id() -> None:

@@ -16,9 +16,21 @@ Initial routes:
 - `GET /health`
 - `GET /healthz`
 - `GET /api/v1/models`
+- `GET /api/v1/api-keys`
+- `POST /api/v1/api-keys`
+- `DELETE /api/v1/api-keys/{api_key_id}`
 - `POST /api/v1/chat/completions`
 
 `POST /api/v1/chat/completions` validates the OpenAI-compatible request subset, executes supported direct model requests through pi-ai, and returns OpenAI-compatible buffered or SSE streaming responses.
+
+Inference requests require:
+
+```txt
+Authorization: Bearer <dari_router_api_key>
+X-Dari-Provider-Api-Key: <upstream_provider_key>
+```
+
+The router API key is a Dari-owned key for auth, tracking, and coarse limits. The provider key is BYOK and is used only for the upstream provider call.
 
 Current supported request fields:
 
@@ -783,7 +795,8 @@ Build the standalone router with:
 
 - Supabase-backed dashboard auth
 - router API-key auth for inference calls
-- routing-owned account/key tables
+- shared agent-host `users` rows for identity registration
+- routing-owned API key, generation, and provider-call tables
 - `POST /api/v1/chat/completions`
 - `GET /api/v1/models`
 - direct model selection

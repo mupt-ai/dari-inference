@@ -353,10 +353,10 @@ def _validate_model_tool_choice(
             model,
             "`tool_choice` requires at least one function tool.",
         )
-    if (
-        isinstance(request.tool_choice, dict)
-        and model.api in {"google-generative-ai", "google-vertex"}
-    ):
+    if isinstance(request.tool_choice, dict) and model.api in {
+        "google-generative-ai",
+        "google-vertex",
+    }:
         _raise_unsupported_for_model(
             "tool_choice",
             model,
