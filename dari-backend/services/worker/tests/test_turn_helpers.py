@@ -14,12 +14,12 @@ from temporalio.exceptions import (
 
 from agent_host.contracts import (
     ExternalToolResultSignal,
-    PiCompletedToolCall,
-    PiExternalCustomTool,
-    PiManagedCustomTool,
-    PiSteppableAdvanceResult,
-    PiTurnPrepared,
-    PiSteppableState,
+    RuntimeCompletedToolCall,
+    RuntimeExternalCustomTool,
+    RuntimeManagedCustomTool,
+    RuntimeAdvanceResult,
+    RuntimeTurnPrepared,
+    RuntimeAdvanceState,
     SessionTurnEvent,
 )
 from app.activity_names import RUN_TOOL_CALL_ACTIVITY_NAME
@@ -38,7 +38,7 @@ from app.workflow.turn.errors import (
     is_non_retryable_failure,
     tool_activity_failure_message,
 )
-from app.workflow.turn.runner import PiTurnRunner
+from app.workflow.turn.runner import RuntimeTurnRunner
 from app.workflow.turn.runner import _provider_call_request_from_action_request
 
 
@@ -98,7 +98,7 @@ def test_turn_error_helpers_handle_generic_errors_and_fallbacks() -> None:
 
 
 def test_retry_policy_helpers_cover_defaults_and_backoff_caps() -> None:
-    tool = PiManagedCustomTool(
+    tool = RuntimeManagedCustomTool(
         name="tool",
         description="Tool",
         input_schema_json={"type": "object"},
@@ -140,10 +140,10 @@ def test_provider_call_request_from_inline_and_ref_payloads() -> None:
 
     by_ref = _provider_call_request_from_action_request(
         {
-            "storedByRef": True,
+            "stored_by_ref": True,
             "bucket": "bucket",
-            "objectKey": "snapshots/request.json",
-            "schemaVersion": 2,
+            "object_key": "snapshots/request.json",
+            "schema_version": 2,
         }
     )
     assert by_ref.request_ref is not None
@@ -152,11 +152,11 @@ def test_provider_call_request_from_inline_and_ref_payloads() -> None:
 
     with pytest.raises(RuntimeError, match="bucket"):
         _provider_call_request_from_action_request(
-            {"storedByRef": True, "bucket": 1, "objectKey": "ok"}
+            {"stored_by_ref": True, "bucket": 1, "object_key": "ok"}
         )
-    with pytest.raises(RuntimeError, match="schemaVersion"):
+    with pytest.raises(RuntimeError, match="schema_version"):
         _provider_call_request_from_action_request(
-            {"storedByRef": True, "schemaVersion": "1", "objectKey": "ok"}
+            {"stored_by_ref": True, "schema_version": "1", "object_key": "ok"}
         )
     with pytest.raises(RuntimeError, match="model"):
         _provider_call_request_from_action_request({"context": {}, "options": {}})
@@ -166,7 +166,7 @@ class _FakeToolActivities:
     def __init__(
         self,
         *,
-        run_result: PiCompletedToolCall | None = None,
+        run_result: RuntimeCompletedToolCall | None = None,
         run_error: BaseException | None = None,
         deliver_error: BaseException | None = None,
     ) -> None:
@@ -178,7 +178,7 @@ class _FakeToolActivities:
         self.webhook_failures: list[dict[str, object]] = []
         self.run_tool_calls: list[dict[str, object]] = []
 
-    async def persist_pi_events(
+    async def persist_runtime_events(
         self,
         *,
         session_id: str,
@@ -205,7 +205,7 @@ class _FakeToolActivities:
     async def record_webhook_delivery_failed(self, **kwargs: object) -> None:
         self.webhook_failures.append(kwargs)
 
-    async def run_tool_call(self, **kwargs: object) -> PiCompletedToolCall:
+    async def run_tool_call(self, **kwargs: object) -> RuntimeCompletedToolCall:
         self.run_tool_calls.append(kwargs)
         if self.run_error is not None:
             raise self.run_error
@@ -215,13 +215,15 @@ class _FakeToolActivities:
 
 def _prepared(
     *,
-    external_tools: tuple[PiExternalCustomTool, ...] = (),
-    managed_tools: tuple[PiManagedCustomTool, ...] = (),
-) -> PiTurnPrepared:
-    return PiTurnPrepared(
+    external_tools: tuple[RuntimeExternalCustomTool, ...] = (),
+    managed_tools: tuple[RuntimeManagedCustomTool, ...] = (),
+) -> RuntimeTurnPrepared:
+    return RuntimeTurnPrepared(
         session_id="sess_123",
         message_id="msg_123",
         attempt=2,
+        harness_kind="pi",
+        harness_protocol="dari-runtime-v1",
         message_parts=[],
         version_runtime_metadata_json=None,
         external_custom_tools=external_tools,
@@ -240,7 +242,7 @@ async def test_external_tool_handler_validation_and_missing_tool_paths() -> None
     )
     prepared = _prepared(
         external_tools=(
-            PiExternalCustomTool(
+            RuntimeExternalCustomTool(
                 name="search",
                 description="Search",
                 input_schema_json={"type": "object", "required": ["query"]},
@@ -274,7 +276,7 @@ async def test_external_tool_handler_validation_and_missing_tool_paths() -> None
     )
 
     assert result is not None
-    assert result["isError"] is True
+    assert result["is_error"] is True
     assert events[-1].event_type == "tool.call_failed"
     assert activities.persisted[-1][0] == "tool.call_failed"
 
@@ -314,7 +316,7 @@ async def test_external_tool_handler_timeout_shutdown_and_empty_signal_paths(
     )
     prepared = _prepared(
         external_tools=(
-            PiExternalCustomTool(
+            RuntimeExternalCustomTool(
                 name="search",
                 description="Search",
                 input_schema_json={"type": "object"},
@@ -336,7 +338,7 @@ async def test_external_tool_handler_timeout_shutdown_and_empty_signal_paths(
     )
 
     assert timeout_result is not None
-    assert timeout_result["isError"] is True
+    assert timeout_result["is_error"] is True
     assert activities.webhook_failures[0]["tool_call_id"] == "call_timeout"
     assert events[-1].data["reason"] == "timeout"
 
@@ -393,7 +395,7 @@ async def test_external_tool_handler_timeout_shutdown_and_empty_signal_paths(
 async def test_managed_tool_handler_success_timeout_and_reraise_paths() -> None:
     prepared = _prepared()
     success_activities = _FakeToolActivities(
-        run_result=PiCompletedToolCall(
+        run_result=RuntimeCompletedToolCall(
             tool_call_id="call_1",
             result={"content": [{"type": "text", "text": "ok"}]},
             is_error=False,
@@ -413,7 +415,7 @@ async def test_managed_tool_handler_success_timeout_and_reraise_paths() -> None:
         all_events=events,
     )
 
-    assert success["isError"] is False
+    assert success["is_error"] is False
     assert success_activities.run_tool_calls[0]["request"].tool_name == "bash"
 
     timeout_activities = _FakeToolActivities(
@@ -431,7 +433,7 @@ async def test_managed_tool_handler_success_timeout_and_reraise_paths() -> None:
         args={},
         all_events=[],
     )
-    assert timeout_result["isError"] is True
+    assert timeout_result["is_error"] is True
     assert timeout_activities.persisted[-1][0] == "tool.call_failed"
 
     failing_activities = _FakeToolActivities(run_error=_activity_error())
@@ -449,7 +451,7 @@ async def test_managed_tool_handler_success_timeout_and_reraise_paths() -> None:
 
 
 def test_managed_custom_tool_helpers_cover_matches_and_fallback_defaults() -> None:
-    tool = PiManagedCustomTool(
+    tool = RuntimeManagedCustomTool(
         name="main_tool",
         description="Tool",
         input_schema_json={"type": "object"},
@@ -515,23 +517,23 @@ class _FakeTurnActivities:
     ) -> None:
         self.provision_calls.append((session_id, message_id))
 
-    async def advance_pi_steppable(self, request):
+    async def runtime_advance(self, request):
         self.advance_inputs.append(request.input_json)
         next_action = (
             self.advance_actions.pop(0) if self.advance_actions else self.advance_action
         )
-        return PiSteppableAdvanceResult(
-            state=PiSteppableState(
+        return RuntimeAdvanceResult(
+            state=RuntimeAdvanceState(
                 session_id=request.state.session_id,
                 message_id=request.state.message_id,
                 attempt=request.state.attempt,
-                snapshot_ref=request.state.snapshot_ref,
+                state_ref=request.state.state_ref,
             ),
             events=(),
             next_action_json=next_action,
         )
 
-    async def persist_pi_progress(self, **kwargs: object) -> None:
+    async def persist_runtime_progress(self, **kwargs: object) -> None:
         self.progress_calls.append(kwargs)
 
     async def run_provider_call(self, **kwargs: object):
@@ -553,8 +555,8 @@ def _runner(
     activities: _FakeTurnActivities,
     *,
     shutdown_requested=lambda: False,
-) -> PiTurnRunner:
-    return PiTurnRunner(
+) -> RuntimeTurnRunner:
+    return RuntimeTurnRunner(
         activities=activities,  # type: ignore[arg-type]
         shutdown_requested=shutdown_requested,
         get_external_tool_result=lambda: None,
@@ -563,7 +565,7 @@ def _runner(
 
 
 @pytest.mark.asyncio
-async def test_pi_turn_runner_maps_prepare_failure_and_logs_suspend_failure(
+async def test_runtime_turn_runner_maps_prepare_failure_and_logs_suspend_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     logs: list[str] = []
@@ -583,13 +585,13 @@ async def test_pi_turn_runner_maps_prepare_failure_and_logs_suspend_failure(
     )
 
     assert result.status == "failed"
-    assert result.rollback_snapshot_ref is None
+    assert result.rollback_state_ref is None
     assert activities.suspend_calls == ["sess_123"]
     assert logs == ["session_workflow_turn_failed", "session_sandbox_suspend_failed"]
 
 
 @pytest.mark.asyncio
-async def test_pi_turn_runner_provider_call_edges() -> None:
+async def test_runtime_turn_runner_provider_call_edges() -> None:
     cost = {
         "provider": "openrouter",
         "model": "openai/gpt-5.5",
@@ -644,7 +646,9 @@ async def test_pi_turn_runner_provider_call_edges() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pi_turn_runner_compacts_once_after_provider_context_overflow() -> None:
+async def test_runtime_turn_runner_compacts_once_after_provider_context_overflow() -> (
+    None
+):
     activities = _FakeTurnActivities(
         provider_results=[
             SimpleNamespace(
@@ -665,12 +669,12 @@ async def test_pi_turn_runner_compacts_once_after_provider_context_overflow() ->
         advance_actions=[
             {
                 "type": "call_llm",
-                "callId": "llm_1",
+                "call_id": "llm_1",
                 "request": {"model": {}, "context": {}, "options": {}},
             },
             {
                 "type": "call_llm",
-                "callId": "llm_2",
+                "call_id": "llm_2",
                 "request": {"model": {}, "context": {}, "options": {}},
             },
             {"type": "wait_for_user"},
@@ -684,22 +688,21 @@ async def test_pi_turn_runner_compacts_once_after_provider_context_overflow() ->
     )
 
     assert result.status == "completed"
-    assert activities.advance_inputs[1] == {
-        "type": "manual_compact",
-        "instructions": runner_module.AUTOMATIC_CONTEXT_COMPACTION_INSTRUCTIONS,
-    }
+    assert activities.advance_inputs[1] == {"type": "compact"}
     assert activities.advance_inputs[2] == {
         "type": "llm_result",
-        "callId": "llm_2",
+        "call_id": "llm_2",
         "message": {"role": "assistant", "content": []},
     }
 
 
 @pytest.mark.asyncio
-async def test_pi_turn_runner_prepared_error_unsupported_and_shutdown_paths() -> None:
+async def test_runtime_turn_runner_prepared_error_unsupported_and_shutdown_paths() -> (
+    None
+):
     error_result = await _runner(
         _FakeTurnActivities(
-            advance_action={"type": "error", "error": {"message": "pi failed"}}
+            advance_action={"type": "error", "error": {"message": "runtime failed"}}
         )
     )._run_prepared(
         session_id="sess_123",
@@ -707,9 +710,9 @@ async def test_pi_turn_runner_prepared_error_unsupported_and_shutdown_paths() ->
         prepared=_prepared(),
     )
     assert error_result.status == "failed"
-    assert error_result.output == {"error": {"message": "pi failed"}}
+    assert error_result.output == {"error": {"message": "runtime failed"}}
 
-    with pytest.raises(RuntimeError, match="Unsupported Pi"):
+    with pytest.raises(RuntimeError, match="Unsupported runtime"):
         await _runner(
             _FakeTurnActivities(advance_action={"type": "mystery"})
         )._run_prepared(

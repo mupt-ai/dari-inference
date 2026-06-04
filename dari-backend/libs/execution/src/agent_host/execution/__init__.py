@@ -68,13 +68,16 @@ from .managed_keys import (
     managed_sandbox_credential_name,
     missing_managed_sandbox_credential_message,
 )
-from .llm import OpenRouterCostBreakdown, extract_openrouter_cost
+from .llm import (
+    LlmProviderExecutor,
+    OpenRouterCostBreakdown,
+    extract_openrouter_cost,
+)
 from .pi import (
     ObjectStorePiWorkflowSnapshotStore,
-    PiAiProviderExecutor,
-    PiSteppableRpcExecutor,
-    PiToolSandboxExecutor,
+    PiRuntimeRpcExecutor,
 )
+from .tools import SandboxToolExecutor
 from .runtime import (
     DEFAULT_MANAGED_BUILTIN_TOOLS,
     GoogleKmsCredentialCipher,
@@ -89,10 +92,14 @@ from .runtime import (
     PreparedRuntimeBuilder,
     PreparedRuntimeBuilderRegistry,
     PreparedRuntimeCleanupRequest,
+    RuntimeInstallPlan,
+    RuntimeAdapter,
+    RuntimeAdapterRegistry,
     SUPPORTED_MANAGED_BUILTIN_TOOLS,
     SessionRuntimeEnvironmentResolver,
     build_managed_runtime_manifest,
     build_prepared_runtime_ref,
+    build_runtime_install_plan,
     clear_manifest_sandbox_prepared_runtime_metadata,
     extract_manifest_sandbox_prepared_runtime_metadata,
     merge_manifest_sandbox_prepared_runtime_metadata,
@@ -116,6 +123,8 @@ from .sandboxes import (
     SessionSandboxProvisionRequest,
 )
 from .sandboxes.sessions import SessionSandboxManager
+from .runtime.custom_runtime_server import CustomRuntimeServerAdapter
+from .runtime.pi_router import PiRuntimeAdapter
 from .workspace_archive import (
     WorkspaceArchive,
     WorkspaceArchiveError,
@@ -174,9 +183,9 @@ __all__ = [
     "ObjectStore",
     "ObjectStorePiWorkflowSnapshotStore",
     "OpenRouterCostBreakdown",
-    "PiAiProviderExecutor",
-    "PiSteppableRpcExecutor",
-    "PiToolSandboxExecutor",
+    "LlmProviderExecutor",
+    "PiRuntimeRpcExecutor",
+    "SandboxToolExecutor",
     "PreparedRuntimeDescriptor",
     "OrganizationCredentialResolver",
     "ResolvedCredential",
@@ -208,6 +217,11 @@ __all__ = [
     "PreparedRuntimeBuilder",
     "PreparedRuntimeBuilderRegistry",
     "PreparedRuntimeCleanupRequest",
+    "RuntimeInstallPlan",
+    "CustomRuntimeServerAdapter",
+    "PiRuntimeAdapter",
+    "RuntimeAdapter",
+    "RuntimeAdapterRegistry",
     "SUPPORTED_MANAGED_BUILTIN_TOOLS",
     "build_managed_skills",
     "build_managed_runtime_manifest",
@@ -216,6 +230,7 @@ __all__ = [
     "build_managed_extensions_root",
     "build_managed_source_bundle_root",
     "build_prepared_runtime_ref",
+    "build_runtime_install_plan",
     "build_workspace_zip_archive",
     "clear_manifest_sandbox_prepared_runtime_metadata",
     "build_source_snapshot_archive",

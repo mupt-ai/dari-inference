@@ -23,13 +23,13 @@ from app.workflow.activities.timeouts import (
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     ExternalToolResultSignal,
-    PiCompletedToolCall,
-    PiExternalCustomTool,
-    PiManagedCustomTool,
-    PiProviderCallResult,
-    PiSteppableAdvanceResult,
-    PiSteppableState,
-    PiWorkflowSnapshotRef,
+    RuntimeCompletedToolCall,
+    RuntimeExternalCustomTool,
+    RuntimeManagedCustomTool,
+    RuntimeLlmCallResult,
+    RuntimeAdvanceResult,
+    RuntimeAdvanceState,
+    RuntimeStateRef,
     PreparedSessionExecution,
     SessionTurnEvent,
     SessionTurnResult,
@@ -43,9 +43,9 @@ from app.activity_names import (
     DELIVER_TOOL_CALL_WEBHOOK_ACTIVITY_NAME,
     PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
     MARK_STARTER_AGENT_PUBLISH_FAILED_ACTIVITY_NAME,
-    PERSIST_PI_EVENTS_ACTIVITY_NAME,
-    PERSIST_PI_PROGRESS_ACTIVITY_NAME,
-    PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
+    PERSIST_RUNTIME_EVENTS_ACTIVITY_NAME,
+    PERSIST_RUNTIME_PROGRESS_ACTIVITY_NAME,
+    RUNTIME_ADVANCE_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
     PUBLISH_STARTER_AGENT_ACTIVITY_NAME,
@@ -86,27 +86,29 @@ def _build_prepared(
     message_id: str = "msg_1",
     *,
     llm_config_json: dict | None = None,
-    snapshot_ref: PiWorkflowSnapshotRef | None = None,
+    state_ref: RuntimeStateRef | None = None,
 ) -> PreparedSessionExecution:
     return PreparedSessionExecution(
         session_id="sess_123",
         message_id=message_id,
         attempt=2,
         version_id="ver_123",
+        harness_kind="pi",
+        harness_protocol="dari-runtime-v1",
         message_parts=[{"type": "text", "text": "Hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
         llm_config_json=llm_config_json,
-        snapshot_ref=snapshot_ref,
+        state_ref=state_ref,
     )
 
 
-def _steppable_completed() -> PiSteppableAdvanceResult:
-    return PiSteppableAdvanceResult(
-        state=PiSteppableState(
+def _steppable_completed() -> RuntimeAdvanceResult:
+    return RuntimeAdvanceResult(
+        state=RuntimeAdvanceState(
             session_id="sess_123",
             message_id="msg_1",
             attempt=2,
-            snapshot_ref=PiWorkflowSnapshotRef(object_key="snap.json"),
+            state_ref=RuntimeStateRef(object_key="snap.json"),
         ),
         events=(),
         next_action_json={"type": "wait_for_user"},
@@ -121,10 +123,12 @@ def _build_prepared_with_external_tool(
         message_id=message_id,
         attempt=2,
         version_id="ver_123",
+        harness_kind="pi",
+        harness_protocol="dari-runtime-v1",
         message_parts=[{"type": "text", "text": "Search docs"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
         external_custom_tools=(
-            PiExternalCustomTool(
+            RuntimeExternalCustomTool(
                 name="repo_search",
                 description="Search docs",
                 input_schema_json={
@@ -143,19 +147,19 @@ def _build_prepared_with_external_tool(
     )
 
 
-def _steppable_call_external_tool() -> PiSteppableAdvanceResult:
-    return PiSteppableAdvanceResult(
-        state=PiSteppableState(
+def _steppable_call_external_tool() -> RuntimeAdvanceResult:
+    return RuntimeAdvanceResult(
+        state=RuntimeAdvanceState(
             session_id="sess_123",
             message_id="msg_1",
             attempt=2,
-            snapshot_ref=PiWorkflowSnapshotRef(object_key="snap-tool.json"),
+            state_ref=RuntimeStateRef(object_key="snap-tool.json"),
         ),
         events=(),
         next_action_json={
             "type": "call_tool",
-            "callId": "call_ext_1",
-            "toolCallId": "call_ext_1",
+            "call_id": "call_ext_1",
+            "tool_call_id": "call_ext_1",
             "tool": "repo_search",
             "input": {"query": "external tools"},
         },
@@ -170,10 +174,12 @@ def _build_prepared_with_managed_custom_tool(
         message_id=message_id,
         attempt=2,
         version_id="ver_123",
+        harness_kind="pi",
+        harness_protocol="dari-runtime-v1",
         message_parts=[{"type": "text", "text": "Run tool"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
         managed_custom_tools=(
-            PiManagedCustomTool(
+            RuntimeManagedCustomTool(
                 name="flaky_tool",
                 description="Flaky managed tool",
                 input_schema_json={"type": "object"},
@@ -191,56 +197,56 @@ def _build_prepared_with_managed_custom_tool(
     )
 
 
-def _steppable_call_builtin_tool() -> PiSteppableAdvanceResult:
-    return PiSteppableAdvanceResult(
-        state=PiSteppableState(
+def _steppable_call_builtin_tool() -> RuntimeAdvanceResult:
+    return RuntimeAdvanceResult(
+        state=RuntimeAdvanceState(
             session_id="sess_123",
             message_id="msg_1",
             attempt=2,
-            snapshot_ref=PiWorkflowSnapshotRef(object_key="snap-tool.json"),
+            state_ref=RuntimeStateRef(object_key="snap-tool.json"),
         ),
         events=(),
         next_action_json={
             "type": "call_tool",
-            "callId": "call_read_1",
-            "toolCallId": "tool_read_1",
+            "call_id": "call_read_1",
+            "tool_call_id": "tool_read_1",
             "tool": "read",
             "input": {"path": "README.md"},
         },
     )
 
 
-def _steppable_call_managed_custom_tool() -> PiSteppableAdvanceResult:
-    return PiSteppableAdvanceResult(
-        state=PiSteppableState(
+def _steppable_call_managed_custom_tool() -> RuntimeAdvanceResult:
+    return RuntimeAdvanceResult(
+        state=RuntimeAdvanceState(
             session_id="sess_123",
             message_id="msg_1",
             attempt=2,
-            snapshot_ref=PiWorkflowSnapshotRef(object_key="snap-tool.json"),
+            state_ref=RuntimeStateRef(object_key="snap-tool.json"),
         ),
         events=(),
         next_action_json={
             "type": "call_tool",
-            "callId": "call_managed_1",
-            "toolCallId": "tool_managed_1",
+            "call_id": "call_managed_1",
+            "tool_call_id": "tool_managed_1",
             "tool": "flaky_tool",
             "input": {"value": 1},
         },
     )
 
 
-def _steppable_call_llm() -> PiSteppableAdvanceResult:
-    return PiSteppableAdvanceResult(
-        state=PiSteppableState(
+def _steppable_call_llm() -> RuntimeAdvanceResult:
+    return RuntimeAdvanceResult(
+        state=RuntimeAdvanceState(
             session_id="sess_123",
             message_id="msg_1",
             attempt=2,
-            snapshot_ref=PiWorkflowSnapshotRef(object_key="snap.json"),
+            state_ref=RuntimeStateRef(object_key="snap.json"),
         ),
         events=(),
         next_action_json={
             "type": "call_llm",
-            "callId": "call_123",
+            "call_id": "call_123",
             "request": {
                 "model": {"id": "openai/gpt-5.5"},
                 "context": {"messages": []},
@@ -265,7 +271,7 @@ def test_session_workflow_signals_update_queryable_state() -> None:
 
 
 @pytest.mark.asyncio
-async def test_session_workflow_advances_steppable_pi_and_completes_message() -> None:
+async def test_session_workflow_advances_runtime_and_completes_message() -> None:
     workflow_instance = workflow_module.SessionWorkflow()
     message = _build_message()
     claim_results: list[ClaimedQueuedMessage | None] = [message, None]
@@ -278,15 +284,15 @@ async def test_session_workflow_advances_steppable_pi_and_completes_message() ->
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared().as_pi_turn_prepared()
+            return _build_prepared().as_runtime_turn_prepared()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             assert kwargs["args"] == ["sess_123", "msg_1"]
             return None
-        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+        if name == RUNTIME_ADVANCE_ACTIVITY_NAME:
             assert kwargs["retry_policy"].maximum_attempts == 1
             advance_calls.append(args[0])
             return _steppable_completed()
-        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+        if name == PERSIST_RUNTIME_PROGRESS_ACTIVITY_NAME:
             return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             completed_results.append(kwargs["args"][2])
@@ -355,13 +361,13 @@ async def test_session_workflow_waits_for_external_tool_result_and_resumes() -> 
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared_with_external_tool().as_pi_turn_prepared()
+            return _build_prepared_with_external_tool().as_runtime_turn_prepared()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             return None
-        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+        if name == RUNTIME_ADVANCE_ACTIVITY_NAME:
             advance_inputs.append(args[0].input_json)
             return advance_results.pop(0)
-        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+        if name == PERSIST_RUNTIME_PROGRESS_ACTIVITY_NAME:
             return None
         if name == PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME:
             requested_events.extend(kwargs["args"][2])
@@ -424,7 +430,7 @@ async def test_session_workflow_waits_for_external_tool_result_and_resumes() -> 
     assert requested_events[0].data["tool_name"] == "repo_search"
     assert advance_inputs[1] == {
         "type": "tool_result",
-        "callId": "call_ext_1",
+        "call_id": "call_ext_1",
         "result": {
             "content": [
                 {
@@ -434,7 +440,7 @@ async def test_session_workflow_waits_for_external_tool_result_and_resumes() -> 
             ],
             "details": {"matches": ["docs/tools/custom.mdx"]},
         },
-        "isError": False,
+        "is_error": False,
     }
     assert completed_results == [
         SessionTurnResult(status="completed", output={"parts": []})
@@ -454,14 +460,14 @@ async def test_session_workflow_preserves_schedule_timeout_for_builtin_tools() -
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared().as_pi_turn_prepared()
+            return _build_prepared().as_runtime_turn_prepared()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             return None
-        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+        if name == RUNTIME_ADVANCE_ACTIVITY_NAME:
             return advance_results.pop(0)
-        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+        if name == PERSIST_RUNTIME_PROGRESS_ACTIVITY_NAME:
             return None
-        if name == PERSIST_PI_EVENTS_ACTIVITY_NAME:
+        if name == PERSIST_RUNTIME_EVENTS_ACTIVITY_NAME:
             tool_request_events.extend(kwargs["args"][2])
             return None
         if name == RUN_TOOL_CALL_ACTIVITY_NAME:
@@ -472,7 +478,7 @@ async def test_session_workflow_preserves_schedule_timeout_for_builtin_tools() -
                     kwargs["schedule_to_close_timeout"],
                 )
             )
-            return PiCompletedToolCall(
+            return RuntimeCompletedToolCall(
                 tool_call_id="tool_read_1",
                 result={"content": [{"type": "text", "text": "ok"}]},
                 is_error=False,
@@ -543,15 +549,15 @@ async def test_session_workflow_returns_tool_error_when_builtin_tool_times_out()
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared().as_pi_turn_prepared()
+            return _build_prepared().as_runtime_turn_prepared()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             return None
-        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+        if name == RUNTIME_ADVANCE_ACTIVITY_NAME:
             advance_inputs.append(args[0].input_json)
             return advance_results.pop(0)
-        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+        if name == PERSIST_RUNTIME_PROGRESS_ACTIVITY_NAME:
             return None
-        if name == PERSIST_PI_EVENTS_ACTIVITY_NAME:
+        if name == PERSIST_RUNTIME_EVENTS_ACTIVITY_NAME:
             persisted_events.extend(kwargs["args"][2])
             return None
         if name == RUN_TOOL_CALL_ACTIVITY_NAME:
@@ -592,7 +598,7 @@ async def test_session_workflow_returns_tool_error_when_builtin_tool_times_out()
     assert run_result == "idle_timeout"
     assert advance_inputs[1] == {
         "type": "tool_result",
-        "callId": "call_read_1",
+        "call_id": "call_read_1",
         "result": {
             "content": [
                 {
@@ -602,7 +608,7 @@ async def test_session_workflow_returns_tool_error_when_builtin_tool_times_out()
             ],
             "details": {"error": "Tool read failed: Tool Call Timed Out"},
         },
-        "isError": True,
+        "is_error": True,
     }
     assert [event.event_type for event in persisted_events] == [
         "tool.call_requested",
@@ -637,15 +643,15 @@ async def test_session_workflow_uses_manifest_retry_policy_for_managed_custom_to
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared_with_managed_custom_tool().as_pi_turn_prepared()
+            return _build_prepared_with_managed_custom_tool().as_runtime_turn_prepared()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             return None
-        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+        if name == RUNTIME_ADVANCE_ACTIVITY_NAME:
             advance_inputs.append(args[0].input_json)
             return advance_results.pop(0)
-        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+        if name == PERSIST_RUNTIME_PROGRESS_ACTIVITY_NAME:
             return None
-        if name == PERSIST_PI_EVENTS_ACTIVITY_NAME:
+        if name == PERSIST_RUNTIME_EVENTS_ACTIVITY_NAME:
             return None
         if name == RUN_TOOL_CALL_ACTIVITY_NAME:
             tool_retry_attempts.append(kwargs["retry_policy"].maximum_attempts)
@@ -655,7 +661,7 @@ async def test_session_workflow_uses_manifest_retry_policy_for_managed_custom_to
                     kwargs["schedule_to_close_timeout"],
                 )
             )
-            return PiCompletedToolCall(
+            return RuntimeCompletedToolCall(
                 tool_call_id="tool_managed_1",
                 result={"content": [{"type": "text", "text": "ok"}]},
                 is_error=False,
@@ -701,9 +707,9 @@ async def test_session_workflow_uses_manifest_retry_policy_for_managed_custom_to
     ]
     assert advance_inputs[1] == {
         "type": "tool_result",
-        "callId": "call_managed_1",
+        "call_id": "call_managed_1",
         "result": {"content": [{"type": "text", "text": "ok"}]},
-        "isError": False,
+        "is_error": False,
     }
 
 
@@ -729,12 +735,12 @@ async def test_session_workflow_uses_manifest_retry_policy_for_provider_calls() 
                         "maximum_interval_seconds": 10,
                     }
                 }
-            ).as_pi_turn_prepared()
+            ).as_runtime_turn_prepared()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             return None
-        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+        if name == RUNTIME_ADVANCE_ACTIVITY_NAME:
             return advance_results.pop(0)
-        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+        if name == PERSIST_RUNTIME_PROGRESS_ACTIVITY_NAME:
             return None
         if name == RUN_PROVIDER_CALL_ACTIVITY_NAME:
             provider_retry_attempts.append(kwargs["retry_policy"].maximum_attempts)
@@ -745,7 +751,7 @@ async def test_session_workflow_uses_manifest_retry_policy_for_provider_calls() 
                     kwargs["heartbeat_timeout"],
                 )
             )
-            return PiProviderCallResult(
+            return RuntimeLlmCallResult(
                 kind="assistant_message",
                 message_json={
                     "role": "assistant",
@@ -800,7 +806,7 @@ async def test_session_workflow_rolls_back_snapshot_when_llm_activity_times_out(
 ):
     workflow_instance = workflow_module.SessionWorkflow()
     message = _build_message()
-    previous_snapshot = PiWorkflowSnapshotRef(object_key="snap-before-turn.json")
+    previous_snapshot = RuntimeStateRef(object_key="snap-before-turn.json")
     claim_results: list[ClaimedQueuedMessage | None] = [message, None]
     completed_results: list[SessionTurnResult] = []
 
@@ -808,12 +814,14 @@ async def test_session_workflow_rolls_back_snapshot_when_llm_activity_times_out(
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared(snapshot_ref=previous_snapshot).as_pi_turn_prepared()
+            return _build_prepared(
+                state_ref=previous_snapshot
+            ).as_runtime_turn_prepared()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             return None
-        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+        if name == RUNTIME_ADVANCE_ACTIVITY_NAME:
             return _steppable_call_llm()
-        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+        if name == PERSIST_RUNTIME_PROGRESS_ACTIVITY_NAME:
             return None
         if name == RUN_PROVIDER_CALL_ACTIVITY_NAME:
             raise _activity_timeout_error(RUN_PROVIDER_CALL_ACTIVITY_NAME)
@@ -853,7 +861,7 @@ async def test_session_workflow_rolls_back_snapshot_when_llm_activity_times_out(
 
     assert run_result == "idle_timeout"
     assert completed_results[0].status == "failed"
-    assert completed_results[0].rollback_snapshot_ref == previous_snapshot
+    assert completed_results[0].rollback_state_ref == previous_snapshot
     assert completed_results[0].output is not None
     error = completed_results[0].output["error"]
     assert error["activity"] == RUN_PROVIDER_CALL_ACTIVITY_NAME
@@ -886,21 +894,21 @@ async def test_session_workflow_does_not_duplicate_persisted_progress_events_on_
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared().as_pi_turn_prepared()
+            return _build_prepared().as_runtime_turn_prepared()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             return None
-        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
-            return PiSteppableAdvanceResult(
-                state=PiSteppableState(
+        if name == RUNTIME_ADVANCE_ACTIVITY_NAME:
+            return RuntimeAdvanceResult(
+                state=RuntimeAdvanceState(
                     session_id="sess_123",
                     message_id="msg_1",
                     attempt=2,
-                    snapshot_ref=PiWorkflowSnapshotRef(object_key="snap.json"),
+                    state_ref=RuntimeStateRef(object_key="snap.json"),
                 ),
                 events=(turn_event,),
                 next_action_json={"type": "wait_for_user"},
             )
-        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+        if name == PERSIST_RUNTIME_PROGRESS_ACTIVITY_NAME:
             persisted_events.extend(kwargs["args"][3])
             return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
@@ -957,10 +965,10 @@ async def test_session_workflow_records_failed_message_when_steppable_pi_fails()
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared().as_pi_turn_prepared()
+            return _build_prepared().as_runtime_turn_prepared()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             return None
-        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+        if name == RUNTIME_ADVANCE_ACTIVITY_NAME:
             raise RuntimeError("steppable failed")
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             completed_results.append(kwargs["args"][2])
@@ -1083,12 +1091,12 @@ async def test_session_workflow_continues_as_new_preserves_task_queues() -> None
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared().as_pi_turn_prepared()
+            return _build_prepared().as_runtime_turn_prepared()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             return None
-        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+        if name == RUNTIME_ADVANCE_ACTIVITY_NAME:
             return _steppable_completed()
-        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+        if name == PERSIST_RUNTIME_PROGRESS_ACTIVITY_NAME:
             return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             return message
@@ -1151,12 +1159,12 @@ async def test_complete_processed_message_retryable_failure_propagates() -> None
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared().as_pi_turn_prepared()
+            return _build_prepared().as_runtime_turn_prepared()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             return None
-        if name == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME:
+        if name == RUNTIME_ADVANCE_ACTIVITY_NAME:
             return _steppable_completed()
-        if name == PERSIST_PI_PROGRESS_ACTIVITY_NAME:
+        if name == PERSIST_RUNTIME_PROGRESS_ACTIVITY_NAME:
             return None
         if name == COMPLETE_PROCESSED_MESSAGE_ACTIVITY_NAME:
             raise ApplicationError("db unreachable", non_retryable=False)

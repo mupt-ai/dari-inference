@@ -27,7 +27,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from app.workflow.activities.client import SessionWorkflowActivityClient
     from app.workflow.turn.errors import extract_failure_error, is_non_retryable_failure
-    from app.workflow.turn.runner import PiTurnRunner
+    from app.workflow.turn.runner import RuntimeTurnRunner
 
 
 @workflow.defn(name=SESSION_WORKFLOW_NAME)
@@ -43,7 +43,7 @@ class SessionWorkflow:
         self._processed_message_count = 0
         self._external_tool_result: ExternalToolResultSignal | None = None
         self._activities = SessionWorkflowActivityClient()
-        self._turn_runner = PiTurnRunner(
+        self._turn_runner = RuntimeTurnRunner(
             activities=self._activities,
             shutdown_requested=lambda: self._shutdown_requested,
             get_external_tool_result=lambda: self._external_tool_result,

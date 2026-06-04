@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 
 from .json_schema_validation import validate_json_schema_value
-from .temporal import PiExternalCustomTool, PiTurnPrepared
+from .runtime import RuntimeExternalCustomTool, RuntimeTurnPrepared
 
 
 def external_tool_by_name(
-    prepared: PiTurnPrepared,
+    prepared: RuntimeTurnPrepared,
     tool_name: str,
-) -> PiExternalCustomTool | None:
+) -> RuntimeExternalCustomTool | None:
     for tool in prepared.external_custom_tools:
         if tool.name == tool_name:
             return tool

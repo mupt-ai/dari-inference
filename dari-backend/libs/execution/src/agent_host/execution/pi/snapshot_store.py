@@ -12,7 +12,7 @@ import json
 from typing import Any
 from uuid import uuid4
 
-from agent_host.contracts import PiWorkflowSnapshotRef
+from agent_host.contracts import RuntimeStateRef
 from agent_host.contracts.helpers.paths import normalize_non_empty_path_part
 
 from ..storage.object_store import ObjectStore
@@ -34,7 +34,7 @@ def _require_snapshot_object_field(
 
 
 @dataclass(frozen=True, slots=True)
-class PiSteppableSnapshotBundle:
+class PiRuntimeSnapshotBundle:
     """Opaque upstream Pi steppable snapshot persisted between boundaries."""
 
     snapshot: dict[str, Any]
@@ -47,7 +47,7 @@ class PiSteppableSnapshotBundle:
         }
 
     @classmethod
-    def from_json_dict(cls, payload: object) -> "PiSteppableSnapshotBundle":
+    def from_json_dict(cls, payload: object) -> "PiRuntimeSnapshotBundle":
         if not isinstance(payload, dict):
             raise ValueError("Pi steppable snapshot bundle must be a JSON object.")
         snapshot = _require_snapshot_object_field(
@@ -124,7 +124,7 @@ class ObjectStorePiWorkflowSnapshotStore:
         self._object_store = object_store
         self._bucket = bucket
 
-    async def read_json(self, ref: PiWorkflowSnapshotRef) -> dict[str, Any]:
+    async def read_json(self, ref: RuntimeStateRef) -> dict[str, Any]:
         bucket = ref.bucket or self._bucket
         chunks = [
             chunk
@@ -146,7 +146,7 @@ class ObjectStorePiWorkflowSnapshotStore:
         payload: dict[str, Any],
         schema_version: int = SNAPSHOT_SCHEMA_VERSION,
         object_key: str | None = None,
-    ) -> PiWorkflowSnapshotRef:
+    ) -> RuntimeStateRef:
         object_key = (
             build_snapshot_object_key(session_id) if object_key is None else object_key
         )
@@ -156,35 +156,33 @@ class ObjectStorePiWorkflowSnapshotStore:
             content_type=SNAPSHOT_CONTENT_TYPE,
             payload=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
         )
-        return PiWorkflowSnapshotRef(
+        return RuntimeStateRef(
             bucket=self._bucket,
             object_key=object_key,
             schema_version=schema_version,
         )
 
     async def read_steppable_snapshot(
-        self, ref: PiWorkflowSnapshotRef
-    ) -> PiSteppableSnapshotBundle:
-        return PiSteppableSnapshotBundle.from_json_dict(await self.read_json(ref))
+        self, ref: RuntimeStateRef
+    ) -> PiRuntimeSnapshotBundle:
+        return PiRuntimeSnapshotBundle.from_json_dict(await self.read_json(ref))
 
     async def write_steppable_snapshot(
         self, *, session_id: str, snapshot: dict[str, Any]
-    ) -> PiWorkflowSnapshotRef:
-        bundle = PiSteppableSnapshotBundle(snapshot=snapshot)
+    ) -> RuntimeStateRef:
+        bundle = PiRuntimeSnapshotBundle(snapshot=snapshot)
         return await self.write_json(
             session_id=session_id,
             payload=bundle.to_json_dict(),
             schema_version=bundle.schema_version,
         )
 
-    async def read_snapshot(
-        self, ref: PiWorkflowSnapshotRef
-    ) -> PiWorkflowSnapshotBundle:
+    async def read_snapshot(self, ref: RuntimeStateRef) -> PiWorkflowSnapshotBundle:
         return PiWorkflowSnapshotBundle.from_json_dict(await self.read_json(ref))
 
     async def write_snapshot(
         self, *, session_id: str, bundle: PiWorkflowSnapshotBundle
-    ) -> PiWorkflowSnapshotRef:
+    ) -> RuntimeStateRef:
         return await self.write_json(
             session_id=session_id,
             payload=bundle.to_json_dict(),

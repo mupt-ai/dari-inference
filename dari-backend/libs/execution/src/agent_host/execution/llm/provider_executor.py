@@ -1,4 +1,4 @@
-"""Host-side Pi provider execution through the Node pi-ai SDK."""
+"""Host-side LLM provider execution through the Node provider runner."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Literal, cast
 
 from agent_host.contracts import (
-    PiProviderCallRequest,
-    PiProviderCallResult,
-    PiProviderCost,
+    RuntimeLlmCallRequest,
+    RuntimeLlmCallResult,
+    RuntimeLlmCost,
 )
 from agent_host.contracts.helpers.payload_fields import (
     optional_bool,
@@ -22,12 +22,12 @@ from agent_host.contracts.helpers.payload_fields import (
     require_int,
     require_string,
 )
-from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from .provider_request_refs import resolve_provider_call_request
-from .snapshot_store import ObjectStorePiWorkflowSnapshotStore
+from .provider_request_refs import ProviderRequestStore
+from ..runtime.environment import SessionRuntimeEnvironmentResolver
 
 
-class PiAiProviderExecutor:
+class LlmProviderExecutor:
     """Execute provider calls with pi-ai from the Python session worker."""
 
     def __init__(
@@ -39,7 +39,7 @@ class PiAiProviderExecutor:
         object_store_bucket: str | None = None,
         object_store_filesystem_root: str | None = None,
         pi_ai_import: str | None = None,
-        snapshot_store: ObjectStorePiWorkflowSnapshotStore | None = None,
+        snapshot_store: ProviderRequestStore | None = None,
     ) -> None:
         self._runner_path = runner_path
         self._timeout_seconds = timeout_seconds
@@ -51,10 +51,10 @@ class PiAiProviderExecutor:
 
     async def run_provider_call(
         self,
-        request: PiProviderCallRequest,
+        request: RuntimeLlmCallRequest,
         *,
         session_id: str,
-    ) -> PiProviderCallResult:
+    ) -> RuntimeLlmCallResult:
         llm_credential = None
         if self._runtime_environment_resolver is not None:
             llm_credential = (
@@ -136,7 +136,7 @@ class PiAiProviderExecutor:
             raise RuntimeError(
                 f"pi-ai provider runner returned unusable assistant message: {provider_failure}"
             )
-        return PiProviderCallResult(
+        return RuntimeLlmCallResult(
             kind=require_string(decoded, "kind", label="provider runner field"),
             message_json=message_json,
             result_json=decoded.get("result_json"),
@@ -188,7 +188,7 @@ def _is_empty_assistant_message(message: dict) -> bool:
     return True
 
 
-def parse_provider_cost(value: object) -> PiProviderCost | None:
+def parse_provider_cost(value: object) -> RuntimeLlmCost | None:
     if value is None:
         return None
     if not isinstance(value, dict):
@@ -196,7 +196,7 @@ def parse_provider_cost(value: object) -> PiProviderCost | None:
     provider = require_string(value, "provider", label="provider cost field")
     if provider not in {"openrouter", "openai", "anthropic"}:
         raise RuntimeError(f"Unsupported provider cost provider {provider!r}.")
-    return PiProviderCost(
+    return RuntimeLlmCost(
         provider=cast(Literal["openrouter", "openai", "anthropic"], provider),
         model=require_string(value, "model", label="provider cost field"),
         input_tokens=require_int(value, "input_tokens", label="provider cost field"),
@@ -243,5 +243,5 @@ def default_provider_runner_path() -> str:
         / "worker"
         / "app"
         / "runtime_assets"
-        / "pi_provider_runner.cjs"
+        / "llm_provider_runner.cjs"
     )

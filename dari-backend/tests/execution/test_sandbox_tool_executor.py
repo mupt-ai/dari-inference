@@ -9,27 +9,26 @@ from types import SimpleNamespace
 import pytest
 
 from agent_host.contracts import (
-    PiToolExecutionContext,
-    PiManagedCustomTool,
-    PiToolExecutionRequest,
+    RuntimeToolExecutionContext,
+    RuntimeManagedCustomTool,
+    RuntimeToolCallRequest,
     PreparedSessionExecution,
 )
 from agent_host.contracts.helpers.json_payloads import utf8_size
 from agent_host.execution import (
     LocalRuntimeSandboxProvider,
-    PiToolSandboxExecutor,
+    SandboxToolExecutor,
     SessionSandboxAcquireResult,
     build_managed_source_bundle_root,
 )
-from agent_host.execution.pi import (
-    tool_payload_refs as tool_payload_refs_module,
-    tool_sandbox_executor as tool_sandbox_executor_module,
-)
+from agent_host.execution.pi import tool_payload_refs as tool_payload_refs_module
 from agent_host.execution.pi.snapshot_store import ObjectStorePiWorkflowSnapshotStore
-from agent_host.execution.pi.tool_sandbox_executor import (
+from agent_host.execution.tools.sandbox_executor import (
     ManagedCustomToolExecutionError,
     _custom_tool_process_error,
 )
+from agent_host.execution.tools import sandbox_executor as sandbox_tool_executor_module
+from agent_host.execution.tools import telemetry as tool_telemetry_module
 from agent_host.execution.storage.object_store import InMemoryObjectStore
 
 
@@ -86,14 +85,18 @@ def _build_prepared() -> PreparedSessionExecution:
         message_id="msg_123",
         attempt=1,
         version_id="ver_123",
+        harness_kind="pi",
+        harness_protocol="dari-runtime-v1",
         message_parts=[{"type": "text", "text": "hello"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "sandbox"}},
         session_sandbox_id="ssbx_123",
     )
 
 
-def _build_managed_custom_tool(*, runtime: str, handler: str) -> PiManagedCustomTool:
-    return PiManagedCustomTool(
+def _build_managed_custom_tool(
+    *, runtime: str, handler: str
+) -> RuntimeManagedCustomTool:
+    return RuntimeManagedCustomTool(
         name="repo_search",
         description="Search the repository for matching content.",
         input_schema_json={"type": "object"},
@@ -228,7 +231,7 @@ class ScriptedCustomToolSandbox:
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_reads_and_writes_workspace_files() -> None:
+async def test_sandbox_tool_executor_reads_and_writes_workspace_files() -> None:
     provider = LocalRuntimeSandboxProvider()
     sandbox = await provider.create_sandbox(
         session_id="sess_123",
@@ -241,7 +244,7 @@ async def test_pi_tool_sandbox_executor_reads_and_writes_workspace_files() -> No
     prepared = _build_prepared()
     env_resolver = FakeRuntimeEnvironmentResolver(calls=[])
     sandbox_manager = FakeSessionSandboxManager(sandbox)
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=sandbox_manager,
         runtime_environment_resolver=env_resolver,
     )
@@ -249,7 +252,7 @@ async def test_pi_tool_sandbox_executor_reads_and_writes_workspace_files() -> No
     try:
         write_result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_write",
                 tool_name="write",
                 raw_arguments={"filePath": "notes.txt", "content": "hello"},
@@ -258,7 +261,7 @@ async def test_pi_tool_sandbox_executor_reads_and_writes_workspace_files() -> No
         )
         read_result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_read",
                 tool_name="read",
                 raw_arguments={"filePath": "notes.txt"},
@@ -286,7 +289,7 @@ async def test_pi_tool_sandbox_executor_reads_and_writes_workspace_files() -> No
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_accepts_absolute_path_args_for_read_and_write() -> (
+async def test_sandbox_tool_executor_accepts_absolute_path_args_for_read_and_write() -> (
     None
 ):
     provider = LocalRuntimeSandboxProvider()
@@ -299,7 +302,7 @@ async def test_pi_tool_sandbox_executor_accepts_absolute_path_args_for_read_and_
         timeout_seconds=60,
     )
     prepared = _build_prepared()
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -308,7 +311,7 @@ async def test_pi_tool_sandbox_executor_accepts_absolute_path_args_for_read_and_
     try:
         write_result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_write_path",
                 tool_name="write",
                 raw_arguments={"path": absolute_path, "content": "hello"},
@@ -317,7 +320,7 @@ async def test_pi_tool_sandbox_executor_accepts_absolute_path_args_for_read_and_
         )
         read_result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_read_path",
                 tool_name="read",
                 raw_arguments={"path": absolute_path},
@@ -340,7 +343,7 @@ async def test_pi_tool_sandbox_executor_accepts_absolute_path_args_for_read_and_
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_prefers_prepared_acquisition_when_available() -> (
+async def test_sandbox_tool_executor_prefers_prepared_acquisition_when_available() -> (
     None
 ):
     provider = LocalRuntimeSandboxProvider()
@@ -355,7 +358,7 @@ async def test_pi_tool_sandbox_executor_prefers_prepared_acquisition_when_availa
     prepared = _build_prepared()
     env_resolver = FakeRuntimeEnvironmentResolver(calls=[])
     sandbox_manager = FakeDualPathSessionSandboxManager(sandbox)
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=sandbox_manager,
         runtime_environment_resolver=env_resolver,
     )
@@ -370,7 +373,7 @@ async def test_pi_tool_sandbox_executor_prefers_prepared_acquisition_when_availa
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_edits_and_runs_bash() -> None:
+async def test_sandbox_tool_executor_edits_and_runs_bash() -> None:
     provider = LocalRuntimeSandboxProvider()
     sandbox = await provider.create_sandbox(
         session_id="sess_123",
@@ -381,7 +384,7 @@ async def test_pi_tool_sandbox_executor_edits_and_runs_bash() -> None:
         timeout_seconds=60,
     )
     prepared = _build_prepared()
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -395,7 +398,7 @@ async def test_pi_tool_sandbox_executor_edits_and_runs_bash() -> None:
         await sandbox.write_file(script_path, "alpha beta")
         edit_result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_edit",
                 tool_name="edit",
                 raw_arguments={
@@ -412,7 +415,7 @@ async def test_pi_tool_sandbox_executor_edits_and_runs_bash() -> None:
         )
         bash_result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_bash",
                 tool_name="bash",
                 raw_arguments={"command": bash_command},
@@ -444,7 +447,7 @@ async def test_pi_tool_sandbox_executor_edits_and_runs_bash() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_stores_large_bash_output_by_ref_for_temporal() -> (
+async def test_sandbox_tool_executor_stores_large_bash_output_by_ref_for_temporal() -> (
     None
 ):
     provider = LocalRuntimeSandboxProvider()
@@ -461,18 +464,18 @@ async def test_pi_tool_sandbox_executor_stores_large_bash_output_by_ref_for_temp
         object_store=InMemoryObjectStore(),
         bucket="pi-snapshots",
     )
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
         snapshot_store=snapshot_store,
     )
-    output_chars = tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES + 100
+    output_chars = sandbox_tool_executor_module._MAX_TOOL_TEXT_BYTES + 100
     command = f"python3 -c 'print(\"x\" * {output_chars})'"
 
     try:
         bash_result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_bash_large",
                 tool_name="bash",
                 raw_arguments={"command": command},
@@ -517,11 +520,11 @@ async def test_pi_tool_sandbox_executor_stores_large_bash_output_by_ref_for_temp
     assert "Full output saved in the workspace" in full_result["content"][0]["text"]
     assert (
         utf8_size(full_result["details"]["stdout"])
-        <= tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES
+        <= sandbox_tool_executor_module._MAX_TOOL_TEXT_BYTES
     )
     assert (
         utf8_size(full_result["content"][0]["text"])
-        <= tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES
+        <= sandbox_tool_executor_module._MAX_TOOL_TEXT_BYTES
     )
     assert saved_stdout.decode("utf-8").startswith("x" * output_chars)
     assert resolved_input["result"] == full_result
@@ -531,7 +534,7 @@ async def test_pi_tool_sandbox_executor_stores_large_bash_output_by_ref_for_temp
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_preserves_saved_output_path_for_large_bash_error() -> (
+async def test_sandbox_tool_executor_preserves_saved_output_path_for_large_bash_error() -> (
     None
 ):
     provider = LocalRuntimeSandboxProvider()
@@ -544,11 +547,11 @@ async def test_pi_tool_sandbox_executor_preserves_saved_output_path_for_large_ba
         timeout_seconds=60,
     )
     prepared = _build_prepared()
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
-    output_chars = tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES + 100
+    output_chars = sandbox_tool_executor_module._MAX_TOOL_TEXT_BYTES + 100
     command = (
         "python3 -c 'import sys; "
         f'sys.stderr.write("e" * {output_chars}); sys.exit(7)\''
@@ -557,7 +560,7 @@ async def test_pi_tool_sandbox_executor_preserves_saved_output_path_for_large_ba
     try:
         bash_result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_bash_large_error",
                 tool_name="bash",
                 raw_arguments={"command": command},
@@ -585,7 +588,7 @@ async def test_pi_tool_sandbox_executor_preserves_saved_output_path_for_large_ba
     assert "Output truncated by Dari" in text
     assert saved_message in text
     assert (
-        len(text.encode("utf-8")) <= tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES
+        len(text.encode("utf-8")) <= sandbox_tool_executor_module._MAX_TOOL_TEXT_BYTES
     )
     assert saved_stderr.decode("utf-8") == "e" * output_chars
 
@@ -626,7 +629,7 @@ async def test_tool_result_ref_store_resolves_many_small_values() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_accepts_pi_edit_shape() -> None:
+async def test_sandbox_tool_executor_accepts_runtime_edit_shape() -> None:
     provider = LocalRuntimeSandboxProvider()
     sandbox = await provider.create_sandbox(
         session_id="sess_123",
@@ -637,7 +640,7 @@ async def test_pi_tool_sandbox_executor_accepts_pi_edit_shape() -> None:
         timeout_seconds=60,
     )
     prepared = _build_prepared()
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -646,7 +649,7 @@ async def test_pi_tool_sandbox_executor_accepts_pi_edit_shape() -> None:
         await sandbox.write_file(f"{sandbox.workspace_root}/script.txt", "alpha beta")
         edit_result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_edit_path",
                 tool_name="edit",
                 raw_arguments={
@@ -675,7 +678,7 @@ async def test_pi_tool_sandbox_executor_accepts_pi_edit_shape() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_uses_bash_for_shell_wrapped_tools() -> None:
+async def test_sandbox_tool_executor_uses_bash_for_shell_wrapped_tools() -> None:
     class RecordingSandbox:
         workspace_root = "/workspace"
 
@@ -701,14 +704,14 @@ async def test_pi_tool_sandbox_executor_uses_bash_for_shell_wrapped_tools() -> N
 
     sandbox = RecordingSandbox()
     prepared = _build_prepared()
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
 
     bash_result = await executor.execute_tool_call(
         prepared=prepared,
-        request=PiToolExecutionRequest(
+        request=RuntimeToolCallRequest(
             tool_call_id="tool_bash_shell",
             tool_name="bash",
             raw_arguments={"command": "printf ok", "timeout": 7},
@@ -717,7 +720,7 @@ async def test_pi_tool_sandbox_executor_uses_bash_for_shell_wrapped_tools() -> N
     )
     grep_result = await executor.execute_tool_call(
         prepared=prepared,
-        request=PiToolExecutionRequest(
+        request=RuntimeToolCallRequest(
             tool_call_id="tool_grep_shell",
             tool_name="grep",
             raw_arguments={"pattern": "needle", "path": "src"},
@@ -739,9 +742,7 @@ async def test_pi_tool_sandbox_executor_uses_bash_for_shell_wrapped_tools() -> N
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_allows_absolute_paths_outside_workspace() -> (
-    None
-):
+async def test_sandbox_tool_executor_allows_absolute_paths_outside_workspace() -> None:
     provider = LocalRuntimeSandboxProvider()
     sandbox = await provider.create_sandbox(
         session_id="sess_123",
@@ -752,7 +753,7 @@ async def test_pi_tool_sandbox_executor_allows_absolute_paths_outside_workspace(
         timeout_seconds=60,
     )
     prepared = _build_prepared()
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -761,7 +762,7 @@ async def test_pi_tool_sandbox_executor_allows_absolute_paths_outside_workspace(
     try:
         write_result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_absolute_write",
                 tool_name="write",
                 raw_arguments={"filePath": absolute_path, "content": "alpha"},
@@ -770,7 +771,7 @@ async def test_pi_tool_sandbox_executor_allows_absolute_paths_outside_workspace(
         )
         edit_result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_absolute_edit",
                 tool_name="edit",
                 raw_arguments={
@@ -787,7 +788,7 @@ async def test_pi_tool_sandbox_executor_allows_absolute_paths_outside_workspace(
         )
         read_result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_absolute_read",
                 tool_name="read",
                 raw_arguments={"filePath": absolute_path},
@@ -812,7 +813,7 @@ async def test_pi_tool_sandbox_executor_allows_absolute_paths_outside_workspace(
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_allows_source_bundle_write_and_edit() -> None:
+async def test_sandbox_tool_executor_allows_source_bundle_write_and_edit() -> None:
     provider = LocalRuntimeSandboxProvider()
     sandbox = await provider.create_sandbox(
         session_id="sess_123",
@@ -823,7 +824,7 @@ async def test_pi_tool_sandbox_executor_allows_source_bundle_write_and_edit() ->
         timeout_seconds=60,
     )
     prepared = _build_prepared()
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -833,7 +834,7 @@ async def test_pi_tool_sandbox_executor_allows_source_bundle_write_and_edit() ->
     try:
         write_result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_source_bundle_write",
                 tool_name="write",
                 raw_arguments={"filePath": relative_path, "content": "mutate"},
@@ -842,7 +843,7 @@ async def test_pi_tool_sandbox_executor_allows_source_bundle_write_and_edit() ->
         )
         edit_result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_source_bundle_absolute_edit",
                 tool_name="edit",
                 raw_arguments={
@@ -881,7 +882,7 @@ async def test_pi_tool_sandbox_executor_allows_source_bundle_write_and_edit() ->
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_runs_python_custom_tools_in_sandbox() -> None:
+async def test_sandbox_tool_executor_runs_python_custom_tools_in_sandbox() -> None:
     provider = LocalRuntimeSandboxProvider()
     sandbox = await provider.create_sandbox(
         session_id="sess_123",
@@ -900,7 +901,7 @@ async def test_pi_tool_sandbox_executor_runs_python_custom_tools_in_sandbox() ->
             ),
         ),
     )
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -921,7 +922,7 @@ async def test_pi_tool_sandbox_executor_runs_python_custom_tools_in_sandbox() ->
     try:
         result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_custom_python",
                 tool_name="repo_search",
                 raw_arguments={"query": "needle"},
@@ -948,7 +949,7 @@ async def test_pi_tool_sandbox_executor_runs_python_custom_tools_in_sandbox() ->
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_runs_python_custom_tools_with_relative_imports() -> (
+async def test_sandbox_tool_executor_runs_python_custom_tools_with_relative_imports() -> (
     None
 ):
     provider = LocalRuntimeSandboxProvider()
@@ -969,7 +970,7 @@ async def test_pi_tool_sandbox_executor_runs_python_custom_tools_with_relative_i
             ),
         ),
     )
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -994,7 +995,7 @@ async def test_pi_tool_sandbox_executor_runs_python_custom_tools_with_relative_i
     try:
         result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_custom_python_relative_import",
                 tool_name="repo_search",
                 raw_arguments={"query": "needle"},
@@ -1019,9 +1020,7 @@ async def test_pi_tool_sandbox_executor_runs_python_custom_tools_with_relative_i
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_runs_typescript_custom_tools_in_sandbox() -> (
-    None
-):
+async def test_sandbox_tool_executor_runs_typescript_custom_tools_in_sandbox() -> None:
     if not _supports_local_typescript_runtime():
         pytest.skip(
             "Local sandbox TypeScript execution requires tsx or node "
@@ -1045,7 +1044,7 @@ async def test_pi_tool_sandbox_executor_runs_typescript_custom_tools_in_sandbox(
             ),
         ),
     )
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -1067,7 +1066,7 @@ async def test_pi_tool_sandbox_executor_runs_typescript_custom_tools_in_sandbox(
     try:
         result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_custom_typescript",
                 tool_name="repo_search",
                 raw_arguments={"query": "needle"},
@@ -1094,7 +1093,7 @@ async def test_pi_tool_sandbox_executor_runs_typescript_custom_tools_in_sandbox(
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_after_process_failure() -> (
+async def test_sandbox_tool_executor_cleans_up_custom_tool_result_file_after_process_failure() -> (
     None
 ):
     provider = LocalRuntimeSandboxProvider()
@@ -1135,7 +1134,7 @@ async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_after_
             ),
         ),
     )
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -1144,7 +1143,7 @@ async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_after_
     try:
         result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_custom_python_failure",
                 tool_name="repo_search",
                 raw_arguments={"query": "needle"},
@@ -1164,7 +1163,7 @@ async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_after_
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_when_output_is_missing() -> (
+async def test_sandbox_tool_executor_cleans_up_custom_tool_result_file_when_output_is_missing() -> (
     None
 ):
     provider = LocalRuntimeSandboxProvider()
@@ -1201,7 +1200,7 @@ async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_when_o
             ),
         ),
     )
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -1210,7 +1209,7 @@ async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_when_o
     try:
         result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_custom_python_missing_output",
                 tool_name="repo_search",
                 raw_arguments={"query": "needle"},
@@ -1243,7 +1242,7 @@ async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_when_o
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_when_output_is_invalid_json() -> (
+async def test_sandbox_tool_executor_cleans_up_custom_tool_result_file_when_output_is_invalid_json() -> (
     None
 ):
     provider = LocalRuntimeSandboxProvider()
@@ -1281,7 +1280,7 @@ async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_when_o
             ),
         ),
     )
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -1293,7 +1292,7 @@ async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_when_o
     try:
         result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_custom_python_invalid_json",
                 tool_name="repo_search",
                 raw_arguments={"query": "needle"},
@@ -1326,7 +1325,7 @@ async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_when_o
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_when_output_envelope_is_invalid() -> (
+async def test_sandbox_tool_executor_cleans_up_custom_tool_result_file_when_output_envelope_is_invalid() -> (
     None
 ):
     provider = LocalRuntimeSandboxProvider()
@@ -1367,7 +1366,7 @@ async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_when_o
             ),
         ),
     )
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -1379,7 +1378,7 @@ async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_when_o
     try:
         result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_custom_python_invalid_envelope",
                 tool_name="repo_search",
                 raw_arguments={"query": "needle"},
@@ -1411,7 +1410,7 @@ async def test_pi_tool_sandbox_executor_cleans_up_custom_tool_result_file_when_o
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_retries_invalid_custom_tool_output_after_cleanup() -> (
+async def test_sandbox_tool_executor_retries_invalid_custom_tool_output_after_cleanup() -> (
     None
 ):
     provider = LocalRuntimeSandboxProvider()
@@ -1461,7 +1460,7 @@ async def test_pi_tool_sandbox_executor_retries_invalid_custom_tool_output_after
             ),
         ),
     )
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -1470,7 +1469,7 @@ async def test_pi_tool_sandbox_executor_retries_invalid_custom_tool_output_after
     try:
         result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_custom_python_retry",
                 tool_name="repo_search",
                 raw_arguments={"query": "needle"},
@@ -1488,7 +1487,7 @@ async def test_pi_tool_sandbox_executor_retries_invalid_custom_tool_output_after
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_raise_mode_emits_event_and_raises_typed_error(
+async def test_sandbox_tool_executor_raise_mode_emits_event_and_raises_typed_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     provider = LocalRuntimeSandboxProvider()
@@ -1525,7 +1524,7 @@ async def test_pi_tool_sandbox_executor_raise_mode_emits_event_and_raises_typed_
             ),
         ),
     )
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -1538,7 +1537,7 @@ async def test_pi_tool_sandbox_executor_raise_mode_emits_event_and_raises_typed_
         )
 
     monkeypatch.setattr(
-        tool_sandbox_executor_module,
+        tool_telemetry_module,
         "capture_event",
         capture_event_stub,
     )
@@ -1546,7 +1545,7 @@ async def test_pi_tool_sandbox_executor_raise_mode_emits_event_and_raises_typed_
         with pytest.raises(ManagedCustomToolExecutionError) as exc_info:
             await executor.execute_tool_call(
                 prepared=prepared,
-                request=PiToolExecutionRequest(
+                request=RuntimeToolCallRequest(
                     tool_call_id="tool_custom_python_fail",
                     tool_name="repo_search",
                     raw_arguments={"query": "needle"},
@@ -1564,7 +1563,7 @@ async def test_pi_tool_sandbox_executor_raise_mode_emits_event_and_raises_typed_
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_preserves_success_when_post_attempt_cleanup_fails() -> (
+async def test_sandbox_tool_executor_preserves_success_when_post_attempt_cleanup_fails() -> (
     None
 ):
     provider = LocalRuntimeSandboxProvider()
@@ -1606,7 +1605,7 @@ async def test_pi_tool_sandbox_executor_preserves_success_when_post_attempt_clea
             ),
         ),
     )
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -1618,7 +1617,7 @@ async def test_pi_tool_sandbox_executor_preserves_success_when_post_attempt_clea
     try:
         result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_custom_python_cleanup_failure",
                 tool_name="repo_search",
                 raw_arguments={"query": "needle"},
@@ -1643,7 +1642,7 @@ async def test_pi_tool_sandbox_executor_preserves_success_when_post_attempt_clea
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_preserves_process_failure_when_post_attempt_cleanup_fails() -> (
+async def test_sandbox_tool_executor_preserves_process_failure_when_post_attempt_cleanup_fails() -> (
     None
 ):
     provider = LocalRuntimeSandboxProvider()
@@ -1685,7 +1684,7 @@ async def test_pi_tool_sandbox_executor_preserves_process_failure_when_post_atte
             ),
         ),
     )
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -1697,7 +1696,7 @@ async def test_pi_tool_sandbox_executor_preserves_process_failure_when_post_atte
     try:
         result = await executor.execute_tool_call(
             prepared=prepared,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_custom_python_failure_cleanup_failure",
                 tool_name="repo_search",
                 raw_arguments={"query": "needle"},
@@ -1717,7 +1716,7 @@ async def test_pi_tool_sandbox_executor_preserves_process_failure_when_post_atte
 
 
 def test_custom_tool_process_error_strips_typescript_shell_noise() -> None:
-    custom_tool = PiManagedCustomTool(
+    custom_tool = RuntimeManagedCustomTool(
         name="repo_search",
         description="Search the repository for matching content.",
         input_schema_json={"type": "object"},
@@ -1746,14 +1745,16 @@ def test_custom_tool_process_error_strips_typescript_shell_noise() -> None:
 
 
 @pytest.mark.asyncio
-async def test_acquire_session_sandbox_uses_tool_context_path_when_no_prepared() -> None:
+async def test_acquire_session_sandbox_uses_tool_context_path_when_no_prepared() -> (
+    None
+):
     class ToolOnlyManager:
         def __init__(self) -> None:
-            self.calls: list[tuple[PiToolExecutionContext, dict[str, str]]] = []
+            self.calls: list[tuple[RuntimeToolExecutionContext, dict[str, str]]] = []
 
         async def acquire_for_tool_execution(
             self,
-            tool_context: PiToolExecutionContext,
+            tool_context: RuntimeToolExecutionContext,
             *,
             runtime_environment: dict[str, str],
         ) -> SessionSandboxAcquireResult:
@@ -1765,11 +1766,11 @@ async def test_acquire_session_sandbox_uses_tool_context_path_when_no_prepared()
             )
 
     manager = ToolOnlyManager()
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=manager,
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
-    tool_context = PiToolExecutionContext(
+    tool_context = RuntimeToolExecutionContext(
         session_id="sess_tool",
         message_id="msg_tool",
         attempt=2,
@@ -1785,14 +1786,14 @@ async def test_acquire_session_sandbox_uses_tool_context_path_when_no_prepared()
 
 @pytest.mark.asyncio
 async def test_acquire_session_sandbox_rejects_manager_without_tool_support() -> None:
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=object(),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
 
     with pytest.raises(RuntimeError, match="does not support tool execution"):
         await executor.acquire_session_sandbox(
-            tool_context=PiToolExecutionContext(
+            tool_context=RuntimeToolExecutionContext(
                 session_id="sess_tool",
                 message_id="msg_tool",
                 attempt=1,
@@ -1804,7 +1805,7 @@ async def test_acquire_session_sandbox_rejects_manager_without_tool_support() ->
 
 @pytest.mark.asyncio
 async def test_run_tool_rejects_non_object_args_and_unknown_tool() -> None:
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=object(),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -1813,7 +1814,7 @@ async def test_run_tool_rejects_non_object_args_and_unknown_tool() -> None:
     with pytest.raises(RuntimeError, match="arguments must be an object"):
         await executor._run_tool(
             sandbox=sandbox,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_bad_args",
                 tool_name="read",
                 raw_arguments=[],
@@ -1823,10 +1824,10 @@ async def test_run_tool_rejects_non_object_args_and_unknown_tool() -> None:
             prepared=None,
         )
 
-    with pytest.raises(RuntimeError, match="Unsupported managed Pi tool"):
+    with pytest.raises(RuntimeError, match="Unsupported managed runtime tool"):
         await executor._run_tool(
             sandbox=sandbox,
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_unknown",
                 tool_name="unknown",
                 raw_arguments={},
@@ -1858,7 +1859,7 @@ async def test_shell_wrapped_tools_cover_defaults_successes_and_failures() -> No
             self.commands.append(command)
             return self.results.pop(0)
 
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=object(),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -1935,13 +1936,13 @@ async def test_bash_success_records_large_stderr_path() -> None:
             return _command_result(
                 exit_code=0,
                 stdout="",
-                stderr="e" * (tool_sandbox_executor_module._MAX_TOOL_TEXT_BYTES + 10),
+                stderr="e" * (sandbox_tool_executor_module._MAX_TOOL_TEXT_BYTES + 10),
             )
 
         async def write_file(self, path: str, data: bytes | str) -> None:
             self.files[path] = data.decode("utf-8") if isinstance(data, bytes) else data
 
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=object(),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -1949,7 +1950,7 @@ async def test_bash_success_records_large_stderr_path() -> None:
 
     result = await executor._run_bash_tool(
         sandbox=sandbox,
-        request=PiToolExecutionRequest(
+        request=RuntimeToolCallRequest(
             tool_call_id="tool/id with spaces",
             tool_name="bash",
             raw_arguments={"command": "warn"},
@@ -1968,10 +1969,12 @@ async def test_bash_success_records_large_stderr_path() -> None:
 
 
 def test_tool_sandbox_helper_error_branches() -> None:
-    module = tool_sandbox_executor_module
+    module = sandbox_tool_executor_module
 
     assert module._truncate_tool_text("abc", preserve_suffix="!") == "abc!"
-    assert module._truncate_tool_text("abc", preserve_suffix="x" * 60000).startswith("x")
+    assert module._truncate_tool_text("abc", preserve_suffix="x" * 60000).startswith(
+        "x"
+    )
     assert module._tool_text_was_truncated("x" * 10) is False
     assert module._saved_output_message({}) == ""
     assert module._saved_output_message(
@@ -1987,10 +1990,13 @@ def test_tool_sandbox_helper_error_branches() -> None:
     )
     with pytest.raises(RuntimeError, match="must be formatted"):
         module._parse_custom_tool_handler("tools/run.py")
-    assert module._resolve_bundle_path(
-        bundle_root="/workspace/bundle",
-        candidate="tools/run.py",
-    ) == "/workspace/bundle/tools/run.py"
+    assert (
+        module._resolve_bundle_path(
+            bundle_root="/workspace/bundle",
+            candidate="tools/run.py",
+        )
+        == "/workspace/bundle/tools/run.py"
+    )
     with pytest.raises(RuntimeError, match="must be relative"):
         module._resolve_bundle_path(
             bundle_root="/workspace/bundle",
@@ -2029,7 +2035,7 @@ def test_tool_sandbox_helper_error_branches() -> None:
 
 
 def test_tool_context_and_custom_tool_resolution_branches() -> None:
-    module = tool_sandbox_executor_module
+    module = sandbox_tool_executor_module
     prepared = replace(
         _build_prepared(),
         managed_custom_tools=(
@@ -2039,7 +2045,7 @@ def test_tool_context_and_custom_tool_resolution_branches() -> None:
             ),
         ),
     )
-    tool_context = PiToolExecutionContext(
+    tool_context = RuntimeToolExecutionContext(
         session_id="sess_tool",
         message_id="msg_tool",
         attempt=1,
@@ -2061,16 +2067,22 @@ def test_tool_context_and_custom_tool_resolution_branches() -> None:
         module._resolve_tool_context(tool_context=tool_context, prepared=prepared)
     with pytest.raises(RuntimeError, match="requires tool_context or prepared"):
         module._resolve_tool_context(tool_context=None, prepared=None)
-    assert module._resolve_main_custom_tool(prepared=None, tool_name="repo_search") is None
-    assert module._resolve_main_custom_tool(prepared=prepared, tool_name="missing") is None
     assert (
-        module._resolve_main_custom_tool(prepared=prepared, tool_name="repo_search").name
+        module._resolve_main_custom_tool(prepared=None, tool_name="repo_search") is None
+    )
+    assert (
+        module._resolve_main_custom_tool(prepared=prepared, tool_name="missing") is None
+    )
+    assert (
+        module._resolve_main_custom_tool(
+            prepared=prepared, tool_name="repo_search"
+        ).name
         == "repo_search"
     )
 
 
 def test_custom_tool_error_classification_branches() -> None:
-    module = tool_sandbox_executor_module
+    module = sandbox_tool_executor_module
     python_tool = _build_managed_custom_tool(
         runtime="python",
         handler="tools/repo_search/handler.py:main",
@@ -2104,24 +2116,46 @@ def test_custom_tool_error_classification_branches() -> None:
     assert "requires python3" in str(python_missing_exc)
     assert "Node runtime" in str(node_flag_exc)
     assert str(fallback_exc) == "process failed"
-    assert module._is_retryable_custom_tool_error(config_exc, result=_command_result(exit_code=1)) is False
-    assert module._is_retryable_custom_tool_error(python_missing_exc, result=_command_result(exit_code=1)) is False
-    assert module._is_retryable_custom_tool_error(
-        node_flag_exc,
-        result=_command_result(exit_code=1),
-    ) is True
-    assert module._is_retryable_custom_tool_error(
-        RuntimeError("requires a Node runtime that supports --flag"),
-        result=_command_result(exit_code=1),
-    ) is False
-    assert module._is_retryable_custom_tool_error(
-        RuntimeError("output envelope"),
-        result=_command_result(exit_code=0),
-    ) is True
-    assert module._is_retryable_custom_tool_error(
-        RuntimeError("other"),
-        result=_command_result(exit_code=0),
-    ) is False
+    assert (
+        module._is_retryable_custom_tool_error(
+            config_exc, result=_command_result(exit_code=1)
+        )
+        is False
+    )
+    assert (
+        module._is_retryable_custom_tool_error(
+            python_missing_exc, result=_command_result(exit_code=1)
+        )
+        is False
+    )
+    assert (
+        module._is_retryable_custom_tool_error(
+            node_flag_exc,
+            result=_command_result(exit_code=1),
+        )
+        is True
+    )
+    assert (
+        module._is_retryable_custom_tool_error(
+            RuntimeError("requires a Node runtime that supports --flag"),
+            result=_command_result(exit_code=1),
+        )
+        is False
+    )
+    assert (
+        module._is_retryable_custom_tool_error(
+            RuntimeError("output envelope"),
+            result=_command_result(exit_code=0),
+        )
+        is True
+    )
+    assert (
+        module._is_retryable_custom_tool_error(
+            RuntimeError("other"),
+            result=_command_result(exit_code=0),
+        )
+        is False
+    )
 
 
 @pytest.mark.asyncio
@@ -2132,7 +2166,7 @@ async def test_prepare_custom_tool_runner_rejects_unsupported_runtime() -> None:
         async def write_file(self, path: str, data: bytes | str) -> None:
             del path, data
 
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=object(),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
@@ -2144,7 +2178,7 @@ async def test_prepare_custom_tool_runner_rejects_unsupported_runtime() -> None:
                 runtime="ruby",
                 handler="tools/repo_search/handler.rb:main",
             ),
-            request=PiToolExecutionRequest(
+            request=RuntimeToolCallRequest(
                 tool_call_id="tool_ruby",
                 tool_name="repo_search",
                 raw_arguments={},
@@ -2154,9 +2188,7 @@ async def test_prepare_custom_tool_runner_rejects_unsupported_runtime() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pi_tool_sandbox_executor_surfaces_clean_typescript_failure_text() -> (
-    None
-):
+async def test_sandbox_tool_executor_surfaces_clean_typescript_failure_text() -> None:
     class FailingSandbox:
         workspace_root = "/workspace"
 
@@ -2199,14 +2231,14 @@ async def test_pi_tool_sandbox_executor_surfaces_clean_typescript_failure_text()
             ),
         ),
     )
-    executor = PiToolSandboxExecutor(
+    executor = SandboxToolExecutor(
         session_sandbox_manager=FakeSessionSandboxManager(sandbox),
         runtime_environment_resolver=FakeRuntimeEnvironmentResolver(calls=[]),
     )
 
     result = await executor.execute_tool_call(
         prepared=prepared,
-        request=PiToolExecutionRequest(
+        request=RuntimeToolCallRequest(
             tool_call_id="tool_custom_typescript_failure",
             tool_name="repo_search",
             raw_arguments={"query": "needle"},

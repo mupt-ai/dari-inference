@@ -1,6 +1,11 @@
 """Manifest validation constants shared by contract parsers."""
 
-SUPPORTED_HARNESSES = ("pi",)
+from .harnesses import SUPPORTED_HARNESS_KINDS as _SUPPORTED_HARNESS_KINDS
+
+SUPPORTED_HARNESS_KINDS = _SUPPORTED_HARNESS_KINDS
+SUPPORTED_HARNESS_PROTOCOLS = ("dari-runtime-v1",)
+HARNESS_FIELDS = {"kind", "protocol", "customRuntimeServer"}
+CUSTOM_RUNTIME_SERVER_FIELDS = {"command", "port", "health_path", "advance_path"}
 SUPPORTED_TOOL_RUNTIMES = ("typescript", "python")
 
 ROOT_FIELDS = {

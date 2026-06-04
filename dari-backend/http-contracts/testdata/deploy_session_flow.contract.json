@@ -48,7 +48,7 @@
           }
         ],
         "custom_tools": [],
-        "harness": "pi",
+        "harness": {"kind": "pi", "protocol": "dari-runtime-v1"},
         "instructions": {
           "system": "prompts/system.md"
         },

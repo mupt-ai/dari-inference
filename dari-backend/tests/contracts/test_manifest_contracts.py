@@ -871,11 +871,14 @@ def test_manifest_skill_extension_and_duplicate_branches() -> None:
         AgentManifest.from_object("manifest")
     with pytest.raises(ValueError, match="Manifest must be a mapping"):
         AgentManifest.from_stored_object("manifest")
-    with pytest.raises(ValueError, match="harness must be one of"):
+    with pytest.raises(ValueError, match="harness.kind must be one of"):
         AgentManifest.from_mapping(
             {
                 "name": "support-agent",
-                "harness": "other",
+                "harness": {
+                    "kind": "other",
+                    "protocol": "dari-runtime-v1",
+                },
                 "instructions": {"system": "prompts/system.md"},
                 "llm": {"model": "openai/gpt-5.5"},
                 "built_in_tools": [],
@@ -892,6 +895,25 @@ def test_manifest_skill_extension_and_duplicate_branches() -> None:
                 "custom_tools": [],
             }
         )
+    custom_runtime_manifest = AgentManifest.from_mapping(
+        {
+            "name": "support-agent",
+            "harness": {
+                "kind": "customRuntimeServer",
+                "protocol": "dari-runtime-v1",
+                "customRuntimeServer": {
+                    "command": "python3 custom_runtime_server.py",
+                    "port": 8787,
+                    "health_path": "/health",
+                    "advance_path": "/runtime/advance",
+                },
+            },
+            "instructions": {"system": "prompts/system.md"},
+            "built_in_tools": [],
+            "custom_tools": [],
+        }
+    )
+    assert custom_runtime_manifest.llm is None
     with pytest.raises(ValueError, match="built_in_tools is required"):
         manifest_contracts._parse_built_in_tools(None)
     with pytest.raises(ValueError, match="built_in_tools must be a list"):
@@ -958,13 +980,17 @@ def test_manifest_skill_extension_and_duplicate_branches() -> None:
             source_path="tools/repo_search",
             label="schema",
         )
-    with pytest.raises(ValueError, match="must be a '<module-or-path>:<export>' string"):
+    with pytest.raises(
+        ValueError, match="must be a '<module-or-path>:<export>' string"
+    ):
         manifest_contracts._normalize_handler_reference(
             None,
             label="handler",
             source_path="tools/repo_search",
         )
-    with pytest.raises(ValueError, match="must be a '<module-or-path>:<export>' reference"):
+    with pytest.raises(
+        ValueError, match="must be a '<module-or-path>:<export>' reference"
+    ):
         manifest_contracts._normalize_handler_reference(
             "handler.ts",
             label="handler",

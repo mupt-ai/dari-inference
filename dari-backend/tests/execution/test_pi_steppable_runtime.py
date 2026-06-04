@@ -358,6 +358,8 @@ def test_pi_rpc_host_and_config_helpers() -> None:
             message_id="msg_123",
             attempt=1,
             version_id="ver_123",
+            harness_kind="pi",
+            harness_protocol="dari-runtime-v1",
             message_parts=[],
             version_runtime_metadata_json={
                 "agent_host": {
@@ -500,6 +502,8 @@ def _build_prepared() -> PreparedSessionExecution:
         message_id="msg_123",
         attempt=1,
         version_id="ver_123",
+        harness_kind="pi",
+        harness_protocol="dari-runtime-v1",
         message_parts=[{"type": "text", "text": "hello"}],
         version_runtime_metadata_json=None,
     )

@@ -1,0 +1,22 @@
+name: custom-runtime-server-dummy
+harness:
+  kind: customRuntimeServer
+  protocol: dari-runtime-v1
+  customRuntimeServer:
+    command: python3 custom_runtime_server.py
+    port: 8787
+    health_path: /health
+    advance_path: /runtime/advance
+
+instructions:
+  system: prompts/system.md
+
+llm:
+  model: openai/gpt-5.5
+
+built_in_tools:
+  - read
+
+skills:
+  - name: runtime-server-fixture
+    path: skills/runtime-server-fixture

@@ -197,9 +197,11 @@ def test_session_runtime_state_model_tracks_object_store_refs() -> None:
 
     assert set(table.c.keys()) == {
         "session_id",
-        "runtime_kind",
-        "snapshot_bucket",
-        "snapshot_object_key",
+        "harness_kind",
+        "state_bucket",
+        "state_object_key",
+        "state_schema_version",
+        "state_json",
         "updated_at",
     }
     assert {index.name for index in table.indexes} == set()
@@ -211,8 +213,8 @@ def test_session_runtime_state_model_tracks_object_store_refs() -> None:
     }
 
     assert (
-        "runtime_kind <> ''"
-        in constraints["ck_session_runtime_states_runtime_kind_non_empty"]
+        "harness_kind <> ''"
+        in constraints["ck_session_runtime_states_harness_kind_non_empty"]
     )
 
 

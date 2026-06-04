@@ -1,4 +1,4 @@
-"""Pi tool action handling for the session workflow."""
+"""Runtime tool action handling for the session workflow."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ from temporalio.exceptions import ActivityError, ApplicationError, CancelledErro
 
 from agent_host.contracts import (
     ExternalToolResultSignal,
-    PiCompletedToolCall,
-    PiManagedCustomTool,
-    PiToolExecutionRequest,
-    PiTurnPrepared,
+    RuntimeCompletedToolCall,
+    RuntimeManagedCustomTool,
+    RuntimeToolCallRequest,
+    RuntimeTurnPrepared,
     SessionTurnEvent,
 )
 from agent_host.contracts.external_custom_tools import (
@@ -56,7 +56,7 @@ class ExternalToolHandler:
         self._set_external_tool_result = set_external_tool_result
 
     @staticmethod
-    def can_handle(prepared: PiTurnPrepared, tool_name: str) -> bool:
+    def can_handle(prepared: RuntimeTurnPrepared, tool_name: str) -> bool:
         """Return whether ``tool_name`` is a caller-executed external tool."""
         return any(tool.name == tool_name for tool in prepared.external_custom_tools)
 
@@ -65,7 +65,7 @@ class ExternalToolHandler:
         *,
         session_id: str,
         message_id: str,
-        prepared: PiTurnPrepared,
+        prepared: RuntimeTurnPrepared,
         tool_call_id: str,
         tool_call_id_for_result: str,
         tool_name: str,
@@ -99,16 +99,16 @@ class ExternalToolHandler:
                 },
             )
             all_events.append(failure_event)
-            await self._activities.persist_pi_events(
+            await self._activities.persist_runtime_events(
                 session_id=session_id,
                 message_id=message_id,
                 events=(failure_event,),
             )
             return {
                 "type": "tool_result",
-                "callId": tool_call_id_for_result,
+                "call_id": tool_call_id_for_result,
                 "result": external_tool_error_result(error_message),
-                "isError": True,
+                "is_error": True,
             }
 
         timeout_seconds = min(external_tool.timeout_seconds or 600, 3600)
@@ -173,27 +173,27 @@ class ExternalToolHandler:
                 },
             )
             all_events.append(timeout_event)
-            await self._activities.persist_pi_events(
+            await self._activities.persist_runtime_events(
                 session_id=session_id,
                 message_id=message_id,
                 events=(timeout_event,),
             )
             return {
                 "type": "tool_result",
-                "callId": tool_call_id_for_result,
+                "call_id": tool_call_id_for_result,
                 "result": external_tool_error_result(timeout_message),
-                "isError": True,
+                "is_error": True,
             }
         if self._shutdown_requested():
-            raise CancelledError("Pi steppable loop cancelled after shutdown")
+            raise CancelledError("Runtime loop cancelled after shutdown")
         submitted = self._get_external_tool_result()
         if submitted is None:
             return None
         return {
             "type": "tool_result",
-            "callId": tool_call_id_for_result,
+            "call_id": tool_call_id_for_result,
             "result": normalize_external_tool_result(submitted.result),
-            "isError": submitted.is_error,
+            "is_error": submitted.is_error,
         }
 
     def _has_matching_result(
@@ -213,7 +213,7 @@ class ExternalToolHandler:
 
 
 class ManagedToolHandler:
-    """Executes built-in and manifest-managed custom Pi tools."""
+    """Executes built-in and manifest-managed custom tools."""
 
     def __init__(self, activities: SessionWorkflowActivityClient) -> None:
         self._activities = activities
@@ -223,7 +223,7 @@ class ManagedToolHandler:
         *,
         session_id: str,
         message_id: str,
-        prepared: PiTurnPrepared,
+        prepared: RuntimeTurnPrepared,
         tool_call_id: str,
         tool_call_id_for_result: str,
         tool_name: str,
@@ -240,7 +240,7 @@ class ManagedToolHandler:
             },
         )
         all_events.append(request_event)
-        await self._activities.persist_pi_events(
+        await self._activities.persist_runtime_events(
             session_id=session_id,
             message_id=message_id,
             events=(request_event,),
@@ -264,7 +264,7 @@ class ManagedToolHandler:
             completed = await self._activities.run_tool_call(
                 session_id=session_id,
                 message_id=message_id,
-                request=PiToolExecutionRequest(
+                request=RuntimeToolCallRequest(
                     tool_call_id=tool_call_id,
                     tool_name=tool_name,
                     raw_arguments=args,
@@ -294,12 +294,12 @@ class ManagedToolHandler:
                     },
                 )
                 all_events.append(failure_event)
-                await self._activities.persist_pi_events(
+                await self._activities.persist_runtime_events(
                     session_id=session_id,
                     message_id=message_id,
                     events=(failure_event,),
                 )
-                completed = PiCompletedToolCall(
+                completed = RuntimeCompletedToolCall(
                     tool_call_id=tool_call_id,
                     result=build_tool_error_result(error_message),
                     is_error=True,
@@ -308,16 +308,16 @@ class ManagedToolHandler:
                 raise
         return {
             "type": "tool_result",
-            "callId": tool_call_id_for_result,
+            "call_id": tool_call_id_for_result,
             "result": completed.result,
-            "isError": completed.is_error,
+            "is_error": completed.is_error,
         }
 
 
 def managed_custom_tool_by_name(
-    prepared: PiTurnPrepared,
+    prepared: RuntimeTurnPrepared,
     tool_name: str,
-) -> PiManagedCustomTool | None:
+) -> RuntimeManagedCustomTool | None:
     """Return the prepared managed custom tool matching ``tool_name``."""
     for tool in prepared.managed_custom_tools:
         if tool.name == tool_name:
@@ -325,7 +325,7 @@ def managed_custom_tool_by_name(
     return None
 
 
-def managed_custom_tool_attempt_timeout(tool: PiManagedCustomTool) -> timedelta:
+def managed_custom_tool_attempt_timeout(tool: RuntimeManagedCustomTool) -> timedelta:
     """Return the per-attempt timeout for a managed custom tool activity."""
     requested = (
         timedelta(seconds=tool.timeout_seconds + 2)
@@ -338,7 +338,7 @@ def managed_custom_tool_attempt_timeout(tool: PiManagedCustomTool) -> timedelta:
 def _managed_custom_tool_fallback(
     exc: ActivityError,
     tool_call_id: str,
-) -> PiCompletedToolCall | None:
+) -> RuntimeCompletedToolCall | None:
     cause = exc.cause
     if not (
         isinstance(cause, ApplicationError)
@@ -349,7 +349,7 @@ def _managed_custom_tool_fallback(
         return None
 
     details = cause.details[0]
-    return PiCompletedToolCall(
+    return RuntimeCompletedToolCall(
         tool_call_id=details.get("tool_call_id", tool_call_id),
         result=details.get(
             "result",

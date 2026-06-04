@@ -6,12 +6,12 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from agent_host.contracts import (
-    PiProviderCost,
-    PiSteppableAdvanceRequest,
-    PiSteppableState,
+    RuntimeLlmCost,
+    RuntimeAdvanceRequest,
+    RuntimeAdvanceState,
 )
 from app.activity_names import (
-    PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
+    RUNTIME_ADVANCE_ACTIVITY_NAME,
     RECORD_PROVIDER_COST_ACTIVITY_NAME,
     RECORD_WEBHOOK_DELIVERY_FAILED_ACTIVITY_NAME,
 )
@@ -25,7 +25,7 @@ async def test_activity_client_records_webhook_failure_and_provider_cost() -> No
     async def execute_activity(name: str, **kwargs: object) -> None:
         calls.append((name, kwargs))
 
-    cost = PiProviderCost(
+    cost = RuntimeLlmCost(
         provider="openrouter",
         model="openai/gpt-5.5",
         input_tokens=10,
@@ -66,14 +66,16 @@ async def test_activity_client_records_webhook_failure_and_provider_cost() -> No
 
 
 @pytest.mark.asyncio
-async def test_activity_client_sets_pi_steppable_heartbeat_timeout() -> None:
+async def test_activity_client_sets_runtime_advance_heartbeat_timeout() -> None:
     calls: list[tuple[str, dict[str, object]]] = []
 
     async def execute_activity(name: str, *args: object, **kwargs: object) -> None:
         calls.append((name, {"positional_args": args, **kwargs}))
 
-    request = PiSteppableAdvanceRequest(
-        state=PiSteppableState(session_id="sess_123", message_id="msg_123", attempt=1),
+    request = RuntimeAdvanceRequest(
+        state=RuntimeAdvanceState(
+            session_id="sess_123", message_id="msg_123", attempt=1
+        ),
         input_json={"type": "start"},
     )
 
@@ -82,9 +84,9 @@ async def test_activity_client_sets_pi_steppable_heartbeat_timeout() -> None:
         AsyncMock(side_effect=execute_activity),
     ):
         client = SessionWorkflowActivityClient()
-        await client.advance_pi_steppable(request)
+        await client.runtime_advance(request)
 
-    assert calls[0][0] == PI_STEPPABLE_ADVANCE_ACTIVITY_NAME
+    assert calls[0][0] == RUNTIME_ADVANCE_ACTIVITY_NAME
     assert calls[0][1]["heartbeat_timeout"] == timedelta(seconds=30)
     assert calls[0][1]["schedule_to_close_timeout"] == timedelta(minutes=15)
     assert calls[0][1]["start_to_close_timeout"] == timedelta(minutes=3)

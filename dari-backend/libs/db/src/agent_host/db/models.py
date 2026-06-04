@@ -1521,8 +1521,8 @@ class SessionRuntimeState(Base):
     __tablename__ = "session_runtime_states"
     __table_args__ = (
         CheckConstraint(
-            "runtime_kind <> ''",
-            name="ck_session_runtime_states_runtime_kind_non_empty",
+            "harness_kind <> ''",
+            name="ck_session_runtime_states_harness_kind_non_empty",
         ),
     )
 
@@ -1535,9 +1535,18 @@ class SessionRuntimeState(Base):
         ),
         primary_key=True,
     )
-    runtime_kind: Mapped[str] = mapped_column(Text, nullable=False)
-    snapshot_bucket: Mapped[str | None] = mapped_column(Text, nullable=True)
-    snapshot_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    harness_kind: Mapped[str] = mapped_column(Text, nullable=False)
+    state_bucket: Mapped[str | None] = mapped_column(Text, nullable=True)
+    state_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    state_schema_version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default="1",
+    )
+    state_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

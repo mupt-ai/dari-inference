@@ -58,11 +58,13 @@ from agent_host.execution.runtime.prepared import (
     PreparedRuntimeBuildResult,
     PreparedRuntimeBuilder,
     PreparedRuntimeCleanupRequest,
+    build_runtime_install_plan,
     merge_manifest_sandbox_prepared_runtime_metadata,
 )
 from agent_host.execution.storage.object_store import (
     SourceSnapshotObjectStore,
 )
+from agent_host.contracts.harnesses import get_harness_definition
 from agent_host.contracts.managed_llm import managed_llm_credential_for
 from agent_host.observability import capture_async as capture_event
 
@@ -317,7 +319,7 @@ class AgentPublishingService:
         agent_id = generate_prefixed_id("agt")
         version_id = generate_prefixed_id("ver")
         snapshot_id = snapshot.id
-        snapshot_object_key = snapshot.object_key
+        state_object_key = snapshot.object_key
         source_metadata = self._build_source_metadata(snapshot)
         manifest_json = manifest.to_dict()
         prepared_runtime: PreparedRuntimeBuildResult | None = None
@@ -361,7 +363,7 @@ class AgentPublishingService:
                 agent=agent,
                 source_snapshot_id=snapshot_id,
                 manifest_json=manifest_json,
-                source_bundle_key=snapshot_object_key,
+                source_bundle_key=state_object_key,
                 source_metadata=source_metadata,
                 runtime_metadata_json=runtime_metadata,
                 created_by_api_key_id=api_key_id,
@@ -492,7 +494,7 @@ class AgentPublishingService:
         version_id = generate_prefixed_id("ver")
         agent_id = agent.id
         snapshot_id = snapshot.id
-        snapshot_object_key = snapshot.object_key
+        state_object_key = snapshot.object_key
         source_metadata = self._build_source_metadata(snapshot)
         manifest_json = manifest.to_dict()
         prepared_runtime: PreparedRuntimeBuildResult | None = None
@@ -541,7 +543,7 @@ class AgentPublishingService:
                 agent=persisted_agent,
                 source_snapshot_id=snapshot_id,
                 manifest_json=manifest_json,
-                source_bundle_key=snapshot_object_key,
+                source_bundle_key=state_object_key,
                 source_metadata=source_metadata,
                 runtime_metadata_json=runtime_metadata,
                 created_by_api_key_id=api_key_id,
@@ -850,23 +852,27 @@ class AgentPublishingService:
     ) -> None:
         """Verify explicit BYOK credentials and managed defaults before publish."""
         names: list[str] = []
+        harness = getattr(manifest, "harness", None)
+        definition = None if harness is None else get_harness_definition(harness.kind)
         if manifest.llm is None:
-            raise ManifestValidationError("manifest.llm is required.")
-        for option_id, llm_option in manifest.llm.options.items():
-            if llm_option.api_key_secret is None:
-                if llm_option.base_url is not None:
-                    continue
-                managed_credential = managed_llm_credential_for(
-                    llm_option.provider,
-                    llm_option.model,
-                )
-                self._require_managed_key(
-                    managed_credential.name,
-                    f"manifest llm option {option_id!r} omits api_key_secret, but managed "
-                    f"{managed_credential.provider_label} credentials are not configured.",
-                )
-            else:
-                names.append(llm_option.api_key_secret)
+            if definition is None or definition.requires_llm:
+                raise ManifestValidationError("manifest.llm is required.")
+        else:
+            for option_id, llm_option in manifest.llm.options.items():
+                if llm_option.api_key_secret is None:
+                    if llm_option.base_url is not None:
+                        continue
+                    managed_credential = managed_llm_credential_for(
+                        llm_option.provider,
+                        llm_option.model,
+                    )
+                    self._require_managed_key(
+                        managed_credential.name,
+                        f"manifest llm option {option_id!r} omits api_key_secret, but managed "
+                        f"{managed_credential.provider_label} credentials are not configured.",
+                    )
+                else:
+                    names.append(llm_option.api_key_secret)
 
         sandbox_provider = _manifest_sandbox_provider(manifest)
         if manifest.sandbox is None or manifest.sandbox.provider_api_key_secret is None:
@@ -1304,7 +1310,7 @@ def _manifest_properties(
 ) -> dict[str, Any]:
     properties: dict[str, Any] = {
         "is_new_agent": is_new_agent,
-        "harness": manifest.harness,
+        "harness": None if manifest.harness is None else manifest.harness.kind,
         "builtin_tool_count": len(manifest.built_in_tools),
         "custom_tool_count": len(manifest.custom_tools),
         "builtin_tools": sorted({tool.name for tool in manifest.built_in_tools}),
@@ -1329,6 +1335,17 @@ def _build_prepared_runtime_request(
 ) -> PreparedRuntimeBuildRequest:
     sandbox = manifest.sandbox
     resources = None if sandbox is None else sandbox.resources
+    if manifest.harness is None:
+        raise RuntimeError("Manifest harness is required.")
+    install_plan = build_runtime_install_plan(manifest.harness)
+    managed_tool_runtimes = tuple(
+        sorted(
+            {
+                *install_plan.managed_tool_runtimes,
+                *_collect_managed_tool_runtimes(manifest),
+            }
+        )
+    )
     return PreparedRuntimeBuildRequest(
         version_id=version_id,
         source_archive_bytes=source_archive_bytes,
@@ -1337,8 +1354,8 @@ def _build_prepared_runtime_request(
             ExecutionBackendProvider.E2B if sandbox is None else sandbox.provider
         ),
         provider_api_key=provider_api_key,
-        managed_tool_runtimes=_collect_managed_tool_runtimes(manifest),
-        install_pi_runtime=manifest.harness == "pi",
+        managed_tool_runtimes=managed_tool_runtimes,
+        install_pi_runtime=install_plan.install_pi_runtime,
         sandbox_runtimes=_sandbox_runtimes(sandbox),
         apt_packages=()
         if sandbox is None or sandbox.packages is None

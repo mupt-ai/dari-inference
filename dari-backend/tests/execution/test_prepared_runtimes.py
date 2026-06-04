@@ -68,10 +68,13 @@ async def test_in_memory_prepared_runtime_builder_tracks_results_and_deletes() -
     assert result.metadata_json == {
         "template_id": "tpl_ver_ABC123_manifest-e2b",
     }
-    assert builder.get_result(
-        version_id="ver_ABC123",
-        provider=ExecutionBackendProvider.E2B,
-    ) == result
+    assert (
+        builder.get_result(
+            version_id="ver_ABC123",
+            provider=ExecutionBackendProvider.E2B,
+        )
+        == result
+    )
     assert (
         builder.get_result(
             version_id="ver_missing",
@@ -159,7 +162,10 @@ def test_manifest_sandbox_prepared_runtime_metadata_edge_cases() -> None:
         "agent_host": "bad"
     }
     assert extract_manifest_sandbox_prepared_runtime_metadata(None) is None
-    assert extract_manifest_sandbox_prepared_runtime_metadata({"agent_host": "bad"}) is None
+    assert (
+        extract_manifest_sandbox_prepared_runtime_metadata({"agent_host": "bad"})
+        is None
+    )
     assert (
         extract_manifest_sandbox_prepared_runtime_metadata({"agent_host": {}}) is None
     )
@@ -337,7 +343,12 @@ async def test_e2b_prepared_runtime_builder_augments_archive_for_managed_typescr
 
     archive_bytes = _build_archive(
         {
-            "dari.yml": b"name: support-agent\nharness: pi\nruntime:\n  dockerfile: Dockerfile\n",
+            "dari.yml": (
+                b"name: support-agent\n"
+                b"harness: pi\n"
+                b"runtime:\n"
+                b"  dockerfile: Dockerfile\n"
+            ),
             "Dockerfile": b"FROM node:20-bookworm\n",
             "prompts/system.md": b"Hello.\n",
         }
@@ -399,7 +410,12 @@ async def test_e2b_prepared_runtime_builder_surfaces_managed_typescript_build_er
                 version_id="ver_abc",
                 source_archive_bytes=_build_archive(
                     {
-                        "dari.yml": b"name: support-agent\nharness: pi\nruntime:\n  dockerfile: Dockerfile\n",
+                        "dari.yml": (
+                            b"name: support-agent\n"
+                            b"harness: pi\n"
+                            b"runtime:\n"
+                            b"  dockerfile: Dockerfile\n"
+                        ),
                         "Dockerfile": b"FROM node:20-bookworm\n",
                     }
                 ),
@@ -852,7 +868,9 @@ def test_e2b_prepared_runtime_normalizes_build_exceptions() -> None:
     builder = E2BPreparedRuntimeBuilder()
 
     normalized = builder._normalize_build_exception(
-        RuntimeError("DARI_MANAGED_PI_RUNTIME_ERROR: failed to install vendored Pi packages.\nmore")
+        RuntimeError(
+            "DARI_MANAGED_PI_RUNTIME_ERROR: failed to install vendored Pi packages.\nmore"
+        )
     )
     assert isinstance(normalized, PreparedRuntimeBuildFailure)
     assert str(normalized) == (

@@ -14,14 +14,14 @@ SUPPORTED_MANAGED_BUILTIN_TOOLS = frozenset(SUPPORTED_BUILT_IN_TOOL_NAMES)
 
 @dataclass(frozen=True, slots=True)
 class ManagedToolProfile:
-    """Explicit built-in tool selection for the managed Pi runtime."""
+    """Explicit built-in tool selection for the managed runtime."""
 
     builtin_tools: tuple[str, ...] = DEFAULT_MANAGED_BUILTIN_TOOLS
 
 
 @dataclass(frozen=True, slots=True)
 class ManagedRuntimeConfig:
-    """Agent Host-owned runtime config consumed by the managed Pi harness."""
+    """Agent Host-owned runtime config consumed by managed harnesses."""
 
     execution_backend: Literal["sandbox", "worker"] = "sandbox"
     tool_profile: ManagedToolProfile = ManagedToolProfile()

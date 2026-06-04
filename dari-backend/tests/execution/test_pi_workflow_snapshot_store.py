@@ -1,7 +1,7 @@
 import pytest
 
-from agent_host.contracts import PiProviderCallRequest, PiWorkflowSnapshotRef
-from agent_host.execution.pi.provider_request_refs import (
+from agent_host.contracts import RuntimeLlmCallRequest, RuntimeStateRef
+from agent_host.execution.llm.provider_request_refs import (
     resolve_provider_call_request,
     store_provider_request_by_ref_in_next_action,
 )
@@ -13,7 +13,7 @@ from agent_host.execution.pi.tool_payload_refs import (
 )
 from agent_host.execution.pi.snapshot_store import (
     ObjectStorePiWorkflowSnapshotStore,
-    PiSteppableSnapshotBundle,
+    PiRuntimeSnapshotBundle,
     PiWorkflowSnapshotBundle,
     build_snapshot_object_key,
 )
@@ -66,7 +66,9 @@ async def test_object_store_pi_workflow_snapshot_store_reads_ref_bucket() -> Non
 
 
 @pytest.mark.asyncio
-async def test_object_store_pi_workflow_snapshot_store_round_trips_json_and_steppable() -> None:
+async def test_object_store_pi_workflow_snapshot_store_round_trips_json_and_steppable() -> (
+    None
+):
     object_store = InMemoryObjectStore()
     store = ObjectStorePiWorkflowSnapshotStore(
         object_store=object_store,
@@ -87,22 +89,20 @@ async def test_object_store_pi_workflow_snapshot_store_round_trips_json_and_step
     )
     steppable = await store.read_steppable_snapshot(steppable_ref)
 
-    assert steppable == PiSteppableSnapshotBundle(snapshot={"state": "paused"})
+    assert steppable == PiRuntimeSnapshotBundle(snapshot={"state": "paused"})
 
 
 def test_pi_snapshot_bundle_parsers_validate_shapes() -> None:
-    assert PiSteppableSnapshotBundle(snapshot={"ok": True}).to_json_dict() == {
+    assert PiRuntimeSnapshotBundle(snapshot={"ok": True}).to_json_dict() == {
         "schemaVersion": 1,
         "snapshot": {"ok": True},
     }
     with pytest.raises(ValueError, match="JSON object"):
-        PiSteppableSnapshotBundle.from_json_dict([])
+        PiRuntimeSnapshotBundle.from_json_dict([])
     with pytest.raises(ValueError, match="snapshot"):
-        PiSteppableSnapshotBundle.from_json_dict({"snapshot": []})
+        PiRuntimeSnapshotBundle.from_json_dict({"snapshot": []})
     with pytest.raises(ValueError, match="schemaVersion"):
-        PiSteppableSnapshotBundle.from_json_dict(
-            {"snapshot": {}, "schemaVersion": "1"}
-        )
+        PiRuntimeSnapshotBundle.from_json_dict({"snapshot": {}, "schemaVersion": "1"})
 
     with pytest.raises(ValueError, match="JSON object"):
         PiWorkflowSnapshotBundle.from_json_dict([])
@@ -216,14 +216,11 @@ async def test_tool_input_refs_leave_non_tool_and_small_inputs_inline() -> None:
         bucket="pi-snapshots",
     )
 
-    assert (
-        await store_tool_input_by_ref_in_next_action(
-            snapshot_store=store,
-            session_id="sess_123",
-            next_action={"type": "message", "input": {"x": "y"}},
-        )
-        == {"type": "message", "input": {"x": "y"}}
-    )
+    assert await store_tool_input_by_ref_in_next_action(
+        snapshot_store=store,
+        session_id="sess_123",
+        next_action={"type": "message", "input": {"x": "y"}},
+    ) == {"type": "message", "input": {"x": "y"}}
 
     small_action = {
         "type": "call_tool",
@@ -269,6 +266,12 @@ async def test_tool_result_refs_round_trip_nested_payloads() -> None:
         bucket="pi-snapshots",
     )
     result = {"content": [{"text": "x" * 40_000}]}
+    string_stored = await store_tool_result_by_ref_for_temporal(
+        snapshot_store=store,
+        session_id="sess_123",
+        tool_call_id=" ",
+        result="x" * 40_000,
+    )
 
     stored = await store_tool_result_by_ref_for_temporal(
         snapshot_store=store,
@@ -285,21 +288,24 @@ async def test_tool_result_refs_round_trip_nested_payloads() -> None:
     assert ref["objectKey"].startswith(
         "session-runtimes/pi/sess_123/tool-results/tool_123/"
     )
+    assert string_stored["_dariRef"]["objectKey"].startswith(
+        "session-runtimes/pi/sess_123/tool-results/tool-call/"
+    )
+    assert string_stored["_dariRef"]["preview"].startswith("x")
     assert "Preview truncated by Dari" in ref["preview"]
     assert resolved == {"nested": [result, "inline"]}
 
 
 @pytest.mark.asyncio
-async def test_tool_result_ref_without_store_keeps_small_result_and_rejects_large() -> None:
-    assert (
-        await store_tool_result_by_ref_for_temporal(
-            snapshot_store=None,
-            session_id="sess_123",
-            tool_call_id="tool_123",
-            result={"ok": True},
-        )
-        == {"ok": True}
-    )
+async def test_tool_result_ref_without_store_keeps_small_result_and_rejects_large() -> (
+    None
+):
+    assert await store_tool_result_by_ref_for_temporal(
+        snapshot_store=None,
+        session_id="sess_123",
+        tool_call_id="tool_123",
+        result={"ok": True},
+    ) == {"ok": True}
 
     with pytest.raises(RuntimeError, match="without an object store"):
         await store_tool_result_by_ref_for_temporal(
@@ -318,11 +324,12 @@ async def test_tool_ref_resolvers_validate_ref_payloads() -> None:
         bucket="pi-snapshots",
     )
 
-    assert await resolve_tool_input_ref(snapshot_store=store, payload="inline") == "inline"
     assert (
-        await resolve_tool_input_ref(snapshot_store=store, payload={"value": "inline"})
-        == {"value": "inline"}
+        await resolve_tool_input_ref(snapshot_store=store, payload="inline") == "inline"
     )
+    assert await resolve_tool_input_ref(
+        snapshot_store=store, payload={"value": "inline"}
+    ) == {"value": "inline"}
 
     for payload, message in (
         ({"_dariRef": {"bucket": 123, "objectKey": "ok"}}, "bucket"),
@@ -336,16 +343,19 @@ async def test_tool_ref_resolvers_validate_ref_payloads() -> None:
         session_id="sess_123",
         payload={"schemaVersion": 1},
     )
+    missing_ref_payload = {
+        "_dariRef": {
+            "bucket": missing_ref.bucket,
+            "objectKey": missing_ref.object_key,
+            "schemaVersion": missing_ref.schema_version,
+        }
+    }
+    with pytest.raises(RuntimeError, match="missing payload"):
+        await resolve_tool_input_ref(snapshot_store=store, payload=missing_ref_payload)
     with pytest.raises(RuntimeError, match="missing payload"):
         await resolve_tool_result_refs(
             snapshot_store=store,
-            payload={
-                "_dariRef": {
-                    "bucket": missing_ref.bucket,
-                    "objectKey": missing_ref.object_key,
-                    "schemaVersion": missing_ref.schema_version,
-                }
-            },
+            payload=missing_ref_payload,
         )
 
 
@@ -371,20 +381,20 @@ async def test_provider_request_refs_round_trip_large_next_action() -> None:
     stored_by_ref_request = stored_by_ref["request"]
     resolved = await resolve_provider_call_request(
         snapshot_store=store,
-        request=PiProviderCallRequest(
+        request=RuntimeLlmCallRequest(
             kind="provider",
-            request_ref=PiWorkflowSnapshotRef(
+            request_ref=RuntimeStateRef(
                 bucket=stored_by_ref_request["bucket"],
-                object_key=stored_by_ref_request["objectKey"],
-                schema_version=stored_by_ref_request["schemaVersion"],
+                object_key=stored_by_ref_request["object_key"],
+                schema_version=stored_by_ref_request["schema_version"],
             ),
         ),
     )
 
     assert stored_by_ref != next_action
     assert stored_by_ref["callId"] == "call_123"
-    assert stored_by_ref_request["storedByRef"] is True
-    assert stored_by_ref_request["objectKey"].startswith(
+    assert stored_by_ref_request["stored_by_ref"] is True
+    assert stored_by_ref_request["object_key"].startswith(
         "session-runtimes/pi/sess_123/snapshots/"
     )
     assert resolved.model_json == request["model"]
@@ -404,22 +414,16 @@ async def test_provider_request_refs_leave_small_or_unrelated_actions_inline() -
         "request": {"model": {}, "context": {}, "options": {}},
     }
 
-    assert (
-        await store_provider_request_by_ref_in_next_action(
-            snapshot_store=store,
-            session_id="sess_123",
-            next_action={"type": "message"},
-        )
-        == {"type": "message"}
-    )
-    assert (
-        await store_provider_request_by_ref_in_next_action(
-            snapshot_store=store,
-            session_id="sess_123",
-            next_action={"type": "call_llm", "request": "bad"},
-        )
-        == {"type": "call_llm", "request": "bad"}
-    )
+    assert await store_provider_request_by_ref_in_next_action(
+        snapshot_store=store,
+        session_id="sess_123",
+        next_action={"type": "message"},
+    ) == {"type": "message"}
+    assert await store_provider_request_by_ref_in_next_action(
+        snapshot_store=store,
+        session_id="sess_123",
+        next_action={"type": "call_llm", "request": "bad"},
+    ) == {"type": "call_llm", "request": "bad"}
     assert (
         await store_provider_request_by_ref_in_next_action(
             snapshot_store=store,
@@ -437,9 +441,9 @@ async def test_provider_request_refs_validate_resolution_requirements() -> None:
         object_store=object_store,
         bucket="pi-snapshots",
     )
-    request = PiProviderCallRequest(
+    request = RuntimeLlmCallRequest(
         kind="provider",
-        request_ref=PiWorkflowSnapshotRef(object_key="missing.json"),
+        request_ref=RuntimeStateRef(object_key="missing.json"),
     )
 
     with pytest.raises(RuntimeError, match="without a snapshot store"):
@@ -449,7 +453,7 @@ async def test_provider_request_refs_validate_resolution_requirements() -> None:
     with pytest.raises(RuntimeError, match="providerRequest"):
         await resolve_provider_call_request(
             snapshot_store=store,
-            request=PiProviderCallRequest(
+            request=RuntimeLlmCallRequest(
                 kind="provider",
                 request_ref=ref,
             ),
@@ -480,7 +484,7 @@ def test_build_snapshot_object_key_validates_inputs(
         import asyncio
 
         asyncio.run(
-            store.read_json(PiWorkflowSnapshotRef(object_key=" ", bucket="pi-snapshots"))
+            store.read_json(RuntimeStateRef(object_key=" ", bucket="pi-snapshots"))
         )
 
 
@@ -501,5 +505,5 @@ async def test_read_snapshot_rejects_invalid_object_key() -> None:
 
     with pytest.raises(ValueError, match="Invalid Pi workflow snapshot path"):
         await store.read_snapshot(
-            PiWorkflowSnapshotRef(object_key="../bad.json", bucket="pi-snapshots")
+            RuntimeStateRef(object_key="../bad.json", bucket="pi-snapshots")
         )

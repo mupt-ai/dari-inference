@@ -8,7 +8,7 @@ from typing import Any
 
 
 _RUNNER_PATH = (
-    Path(__file__).parents[1] / "app" / "runtime_assets" / "pi_provider_runner.cjs"
+    Path(__file__).parents[1] / "app" / "runtime_assets" / "llm_provider_runner.cjs"
 )
 
 

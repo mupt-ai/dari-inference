@@ -613,7 +613,7 @@ def test_create_agent_rejects_non_pi_manifest() -> None:
 
     assert response.status_code == 400
     assert "harness" in response.json()["detail"]
-    assert "'pi'" in response.json()["detail"]
+    assert "harness.kind" in response.json()["detail"]
 
 
 def test_publish_unknown_agent_does_not_create_version() -> None:

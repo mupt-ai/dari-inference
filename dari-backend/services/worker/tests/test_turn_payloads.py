@@ -100,6 +100,42 @@ def test_completed_turn_result_extracts_latest_agent_end_output_parts() -> None:
     }
 
 
+def test_completed_turn_result_extracts_latest_assistant_message_completed_parts() -> (
+    None
+):
+    result = completed_turn_result(
+        [
+            SessionTurnEvent(
+                event_type="pi.agent_end",
+                data={
+                    "messages": [
+                        {
+                            "role": "assistant",
+                            "content": [{"type": "text", "text": "pi fallback"}],
+                        }
+                    ]
+                },
+            ),
+            SessionTurnEvent(
+                event_type="assistant.message_completed",
+                data={"content": []},
+            ),
+            SessionTurnEvent(
+                event_type="assistant.message_completed",
+                data={
+                    "content": [
+                        {"type": "text", "text": "server reply"},
+                        {"type": "image", "text": "ignored"},
+                    ]
+                },
+            ),
+        ]
+    )
+
+    assert result.status == "completed"
+    assert result.output == {"parts": [{"type": "text", "text": "server reply"}]}
+
+
 def test_completed_turn_result_uses_empty_parts_without_agent_end_messages() -> None:
     assert completed_turn_result([]).output == {"parts": []}
     assert completed_turn_result(

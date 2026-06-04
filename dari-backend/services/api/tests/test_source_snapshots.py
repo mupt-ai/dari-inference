@@ -177,7 +177,10 @@ def test_get_source_snapshot_manifest_returns_parsed_manifest() -> None:
     payload = response.json()
     assert payload["source_snapshot_id"] == created_payload["source_snapshot_id"]
     assert payload["manifest"]["name"] == "support-agent"
-    assert payload["manifest"]["harness"] == "pi"
+    assert payload["manifest"]["harness"] == {
+        "kind": "pi",
+        "protocol": "dari-runtime-v1",
+    }
     assert payload["system_prompt"] == "You are a managed API test bundle.\n"
 
 

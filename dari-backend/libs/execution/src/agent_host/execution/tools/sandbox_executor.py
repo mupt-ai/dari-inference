@@ -1,4 +1,4 @@
-"""External sandbox-backed execution for managed Pi tool calls."""
+"""External sandbox-backed execution for managed tool calls."""
 
 from __future__ import annotations
 
@@ -10,30 +10,28 @@ import time
 from pathlib import PurePosixPath
 
 from agent_host.contracts import (
-    PiCompletedToolCall,
-    PiManagedCustomTool,
-    PiToolExecutionContext,
-    PiToolExecutionRequest,
+    RuntimeCompletedToolCall,
+    RuntimeManagedCustomTool,
+    RuntimeToolExecutionContext,
+    RuntimeToolCallRequest,
     PreparedSessionExecution,
 )
 from agent_host.contracts.helpers.json_payloads import truncate_utf8, utf8_size
 from agent_host.contracts.helpers.payload_fields import optional_string, require_string
-from agent_host.observability import capture as capture_event
 
+from .telemetry import emit_tool_call_event
 from ..source_bundle_paths import build_managed_source_bundle_root
-from .custom_tool_runners import (
+from ..pi.custom_tool_runners import (
     PYTHON_CUSTOM_TOOL_RUNNER,
     TYPESCRIPT_CUSTOM_TOOL_RUNNER,
 )
-from .snapshot_store import ObjectStorePiWorkflowSnapshotStore
-from .tool_payload_refs import (
+from ..pi.snapshot_store import ObjectStorePiWorkflowSnapshotStore
+from ..pi.tool_payload_refs import (
     resolve_tool_input_ref,
     store_tool_result_by_ref_for_temporal,
 )
 from ..runtime.environment import SessionRuntimeEnvironmentResolver
 from ..sandboxes.sessions import SessionSandboxAcquireResult, SessionSandboxManager
-
-_BUILTIN_TOOL_NAMES = frozenset({"read", "write", "edit", "bash", "grep", "find", "ls"})
 
 _CUSTOM_TOOL_RUNNERS_ROOT = (
     PurePosixPath(".dari") / "agent-resources" / "custom-tool-runners"
@@ -60,8 +58,8 @@ _TYPESCRIPT_STDERR_NOISE_PATTERNS = (
 _MAX_TOOL_TEXT_BYTES = 50 * 1024
 
 
-class PiToolSandboxExecutor:
-    """Execute built-in Pi tools against the session-owned sandbox workspace."""
+class SandboxToolExecutor:
+    """Execute built-in runtime tools against the session-owned sandbox workspace."""
 
     def __init__(
         self,
@@ -79,11 +77,11 @@ class PiToolSandboxExecutor:
     async def execute_tool_call(
         self,
         *,
-        request: PiToolExecutionRequest,
-        tool_context: PiToolExecutionContext | None = None,
+        request: RuntimeToolCallRequest,
+        tool_context: RuntimeToolExecutionContext | None = None,
         prepared: PreparedSessionExecution | None = None,
         raise_on_managed_custom_tool_error: bool = False,
-    ) -> PiCompletedToolCall:
+    ) -> RuntimeCompletedToolCall:
         """Execute one prepared tool call and normalize the result."""
         started_at = time.monotonic()
         session_id: str | None = None
@@ -119,7 +117,7 @@ class PiToolSandboxExecutor:
                     prepared=prepared_execution,
                 ),
             )
-            _emit_tool_call_event(
+            emit_tool_call_event(
                 request=request,
                 session_id=session_id,
                 organization_id=organization_id,
@@ -128,13 +126,13 @@ class PiToolSandboxExecutor:
                 status="success",
                 error_type=None,
             )
-            return PiCompletedToolCall(
+            return RuntimeCompletedToolCall(
                 tool_call_id=request.tool_call_id,
                 result=result,
                 is_error=False,
             )
         except Exception as exc:
-            _emit_tool_call_event(
+            emit_tool_call_event(
                 request=request,
                 session_id=session_id,
                 organization_id=organization_id,
@@ -147,7 +145,7 @@ class PiToolSandboxExecutor:
                 exc, ManagedCustomToolExecutionError
             ):
                 raise
-            return PiCompletedToolCall(
+            return RuntimeCompletedToolCall(
                 tool_call_id=request.tool_call_id,
                 result=_build_tool_error_result(str(exc)),
                 is_error=True,
@@ -156,7 +154,7 @@ class PiToolSandboxExecutor:
     async def acquire_session_sandbox(
         self,
         *,
-        tool_context: PiToolExecutionContext | None = None,
+        tool_context: RuntimeToolExecutionContext | None = None,
         prepared: PreparedSessionExecution | None = None,
     ) -> SessionSandboxAcquireResult:
         """Provision or reconnect the sandbox required for one tool-execution context."""
@@ -178,7 +176,7 @@ class PiToolSandboxExecutor:
     async def _acquire_session_sandbox(
         self,
         *,
-        tool_context: PiToolExecutionContext,
+        tool_context: RuntimeToolExecutionContext,
         prepared: PreparedSessionExecution | None,
         runtime_environment: dict[str, str],
     ):
@@ -200,7 +198,7 @@ class PiToolSandboxExecutor:
         self,
         *,
         sandbox,
-        request: PiToolExecutionRequest,
+        request: RuntimeToolCallRequest,
         runtime_environment: dict[str, str],
         prepared: PreparedSessionExecution | None,
     ):
@@ -211,7 +209,7 @@ class PiToolSandboxExecutor:
                 payload=args,
             )
         if not isinstance(args, dict):
-            raise RuntimeError("Managed Pi tool arguments must be an object.")
+            raise RuntimeError("Managed runtime tool arguments must be an object.")
 
         match request.tool_name:
             case "read":
@@ -252,7 +250,7 @@ class PiToolSandboxExecutor:
                 )
                 if custom_tool is None:
                     raise RuntimeError(
-                        f"Unsupported managed Pi tool {request.tool_name!r}."
+                        f"Unsupported managed runtime tool {request.tool_name!r}."
                     )
                 return await self._run_custom_tool(
                     sandbox=sandbox,
@@ -279,7 +277,7 @@ class PiToolSandboxExecutor:
 
     async def _run_write_tool(self, *, sandbox, args: dict[str, object]) -> dict:
         file_path = _require_path_arg(args)
-        content = require_string(args, "content", label="managed Pi tool argument")
+        content = require_string(args, "content", label="managed runtime tool argument")
         resolved_path = _file_tool_path(sandbox.workspace_root, file_path)
         await sandbox.write_file(resolved_path, content)
         return {
@@ -310,11 +308,11 @@ class PiToolSandboxExecutor:
         self,
         *,
         sandbox,
-        request: PiToolExecutionRequest,
+        request: RuntimeToolCallRequest,
         args: dict[str, object],
         runtime_environment: dict[str, str],
     ) -> dict:
-        command = require_string(args, "command", label="managed Pi tool argument")
+        command = require_string(args, "command", label="managed runtime tool argument")
         timeout_arg = args.get("timeoutSeconds")
         if timeout_arg is None:
             timeout_arg = args.get("timeout")
@@ -378,8 +376,10 @@ class PiToolSandboxExecutor:
         args: dict[str, object],
         runtime_environment: dict[str, str],
     ) -> dict:
-        pattern = require_string(args, "pattern", label="managed Pi tool argument")
-        path = optional_string(args, "path", label="managed Pi tool argument") or "."
+        pattern = require_string(args, "pattern", label="managed runtime tool argument")
+        path = (
+            optional_string(args, "path", label="managed runtime tool argument") or "."
+        )
         escaped_pattern = shlex.quote(pattern)
         escaped_path = shlex.quote(path)
         command = (
@@ -409,8 +409,10 @@ class PiToolSandboxExecutor:
         args: dict[str, object],
         runtime_environment: dict[str, str],
     ) -> dict:
-        pattern = require_string(args, "pattern", label="managed Pi tool argument")
-        path = optional_string(args, "path", label="managed Pi tool argument") or "."
+        pattern = require_string(args, "pattern", label="managed runtime tool argument")
+        path = (
+            optional_string(args, "path", label="managed runtime tool argument") or "."
+        )
         result = await sandbox.run_command(
             command=("find", path, "-name", pattern),
             envs=runtime_environment,
@@ -431,7 +433,9 @@ class PiToolSandboxExecutor:
         args: dict[str, object],
         runtime_environment: dict[str, str],
     ) -> dict:
-        path = optional_string(args, "path", label="managed Pi tool argument") or "."
+        path = (
+            optional_string(args, "path", label="managed runtime tool argument") or "."
+        )
         result = await sandbox.run_command(
             command=("ls", "-la", path),
             envs=runtime_environment,
@@ -453,9 +457,9 @@ class PiToolSandboxExecutor:
         self,
         *,
         sandbox,
-        request: PiToolExecutionRequest,
+        request: RuntimeToolCallRequest,
         runtime_environment: dict[str, str],
-        custom_tool: PiManagedCustomTool,
+        custom_tool: RuntimeManagedCustomTool,
     ) -> dict:
         runner_command, runner_environment = await self._prepare_custom_tool_runner(
             sandbox=sandbox,
@@ -499,8 +503,8 @@ class PiToolSandboxExecutor:
         self,
         *,
         sandbox,
-        custom_tool: PiManagedCustomTool,
-        request: PiToolExecutionRequest,
+        custom_tool: RuntimeManagedCustomTool,
+        request: RuntimeToolCallRequest,
     ) -> tuple[tuple[str, ...], dict[str, str]]:
         handler_relative_path, handler_export = _parse_custom_tool_handler(
             custom_tool.handler
@@ -621,7 +625,7 @@ async def _normalize_custom_tool_result(
     sandbox,
     result,
     output_path: str,
-    custom_tool: PiManagedCustomTool,
+    custom_tool: RuntimeManagedCustomTool,
 ) -> dict[str, object]:
     if result.exit_code != 0:
         raise _custom_tool_process_error(
@@ -661,7 +665,7 @@ async def _normalize_custom_tool_result(
 
 
 def _custom_tool_process_error(
-    *, custom_tool: PiManagedCustomTool, result
+    *, custom_tool: RuntimeManagedCustomTool, result
 ) -> RuntimeError:
     stderr = result.stderr.strip()
     error_text = result.error or ""
@@ -824,7 +828,7 @@ def _resolve_main_custom_tool(
     *,
     prepared: PreparedSessionExecution | None,
     tool_name: str,
-) -> PiManagedCustomTool | None:
+) -> RuntimeManagedCustomTool | None:
     if prepared is None:
         return None
     for tool in prepared.managed_custom_tools:
@@ -857,9 +861,9 @@ def _file_tool_path(workspace_root: str, candidate: str) -> str:
 
 def _resolve_tool_context(
     *,
-    tool_context: PiToolExecutionContext | None,
+    tool_context: RuntimeToolExecutionContext | None,
     prepared: PreparedSessionExecution | None,
-) -> tuple[PiToolExecutionContext, PreparedSessionExecution | None]:
+) -> tuple[RuntimeToolExecutionContext, PreparedSessionExecution | None]:
     if tool_context is not None and prepared is not None:
         raise RuntimeError(
             "Pass either tool_context or prepared to execute_tool_call, not both."
@@ -878,10 +882,12 @@ def _require_path_arg(payload: dict[str, object]) -> str:
             continue
         if not isinstance(value, str) or not value:
             raise RuntimeError(
-                f"Managed Pi tool argument {key!r} must be a non-empty string."
+                f"Managed runtime tool argument {key!r} must be a non-empty string."
             )
         return value
-    raise RuntimeError("Managed Pi tool argument 'path' must be a non-empty string.")
+    raise RuntimeError(
+        "Managed runtime tool argument 'path' must be a non-empty string."
+    )
 
 
 def _coerce_edit_replacements(
@@ -891,22 +897,30 @@ def _coerce_edit_replacements(
     if raw_edits is None:
         return [
             (
-                require_string(payload, "oldText", label="managed Pi tool argument"),
-                require_string(payload, "newText", label="managed Pi tool argument"),
+                require_string(
+                    payload, "oldText", label="managed runtime tool argument"
+                ),
+                require_string(
+                    payload, "newText", label="managed runtime tool argument"
+                ),
             )
         ]
     if not isinstance(raw_edits, list) or not raw_edits:
         raise RuntimeError(
-            "Managed Pi tool argument 'edits' must contain at least one replacement."
+            "Managed runtime tool argument 'edits' must contain at least one replacement."
         )
     edits: list[tuple[str, str]] = []
     for index, raw_edit in enumerate(raw_edits):
         if not isinstance(raw_edit, dict):
-            raise RuntimeError(f"Managed Pi tool edit {index} must be an object.")
+            raise RuntimeError(f"Managed runtime tool edit {index} must be an object.")
         edits.append(
             (
-                require_string(raw_edit, "oldText", label="managed Pi tool argument"),
-                require_string(raw_edit, "newText", label="managed Pi tool argument"),
+                require_string(
+                    raw_edit, "oldText", label="managed runtime tool argument"
+                ),
+                require_string(
+                    raw_edit, "newText", label="managed runtime tool argument"
+                ),
             )
         )
     return edits
@@ -933,7 +947,7 @@ def _apply_exact_text_edits(
     for (_, previous_end, _), (start, _, _) in zip(replacements, replacements[1:]):
         if start < previous_end:
             raise RuntimeError(
-                f"Managed Pi edit replacements must not overlap in {file_path}."
+                f"Managed runtime edit replacements must not overlap in {file_path}."
             )
 
     updated_parts: list[str] = []
@@ -951,7 +965,7 @@ def _coerce_timeout(value: object, *, default: int) -> int:
         return default
     if isinstance(value, (int, float)) and value > 0:
         return min(int(value), default)
-    raise RuntimeError("Managed Pi tool timeoutSeconds must be a positive number.")
+    raise RuntimeError("Managed runtime tool timeoutSeconds must be a positive number.")
 
 
 def _build_tool_error_result(message: str) -> dict[str, object]:
@@ -960,33 +974,3 @@ def _build_tool_error_result(message: str) -> dict[str, object]:
         "content": [{"type": "text", "text": truncated_message}],
         "details": {"error": truncated_message},
     }
-
-
-def _emit_tool_call_event(
-    *,
-    request: PiToolExecutionRequest,
-    session_id: str | None,
-    organization_id: str | None,
-    user_id: str | None,
-    started_at: float,
-    status: str,
-    error_type: str | None,
-) -> None:
-    if session_id is None:
-        return
-    duration_ms = int((time.monotonic() - started_at) * 1000)
-    properties: dict[str, object] = {
-        "tool_name": request.tool_name,
-        "is_builtin": request.tool_name in _BUILTIN_TOOL_NAMES,
-        "duration_ms": duration_ms,
-        "status": status,
-        "session_id": session_id,
-    }
-    if error_type is not None:
-        properties["error_type"] = error_type
-    capture_event(
-        "tool.call",
-        distinct_id=user_id or session_id,
-        organization_id=organization_id,
-        properties=properties,
-    )

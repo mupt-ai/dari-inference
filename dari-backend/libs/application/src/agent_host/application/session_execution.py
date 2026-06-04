@@ -17,11 +17,13 @@ from agent_host.contracts import (
     ManifestRetryPolicy,
     ClaimedQueuedMessage,
     MessageResponse,
-    PiWorkflowSnapshotRef,
+    RuntimeCustomServerConfig,
+    RuntimeStateRef,
     PreparedSessionExecution,
     SessionTurnEvent,
     SessionTurnResult,
 )
+from agent_host.contracts.harnesses import get_harness_definition
 from agent_host.contracts.managed_llm import is_managed_native_llm
 from agent_host.db import (
     File,
@@ -47,7 +49,6 @@ from .messages import MessageProcessingResult, MessageService
 
 logger = logging.getLogger(__name__)
 
-PI_RUNTIME_KIND = "pi"
 _SESSION_UPLOADS_ROOT = PurePosixPath(".dari") / "uploads"
 _SUPPORTED_IMAGE_CONTENT_TYPES = frozenset(
     {
@@ -121,23 +122,36 @@ class SessionExecutionService:
                 select(SessionSandbox).where(SessionSandbox.session_id == session_id)
             )
             session_sandbox = session_sandbox_result.scalar_one_or_none()
-            runtime_state = await session.get(SessionRuntimeState, session_id)
-
-            snapshot_ref: PiWorkflowSnapshotRef | None = None
-            if (
-                runtime_state is not None
-                and runtime_state.runtime_kind == PI_RUNTIME_KIND
-                and runtime_state.snapshot_object_key is not None
-            ):
-                snapshot_ref = PiWorkflowSnapshotRef(
-                    bucket=runtime_state.snapshot_bucket,
-                    object_key=runtime_state.snapshot_object_key,
-                )
-
             try:
                 manifest = AgentManifest.from_stored_object(version.manifest_json)
             except ValueError as exc:
                 raise ManifestValidationError(str(exc)) from exc
+            harness_kind, harness_protocol, custom_server = _manifest_harness_details(
+                manifest
+            )
+            built_in_tool_names = tuple(
+                dict.fromkeys(tool.name for tool in manifest.built_in_tools)
+            )
+            runtime_state = await session.get(SessionRuntimeState, session_id)
+
+            state_ref: RuntimeStateRef | None = None
+            if runtime_state is not None:
+                if runtime_state.harness_kind != harness_kind:
+                    raise RuntimeError(
+                        f"Session {session_id!r} uses runtime state for harness "
+                        f"{runtime_state.harness_kind!r}, but version {version.id!r} "
+                        f"uses harness {harness_kind!r}."
+                    )
+                if (
+                    runtime_state.state_object_key is not None
+                    or runtime_state.state_json is not None
+                ):
+                    state_ref = RuntimeStateRef(
+                        bucket=runtime_state.state_bucket,
+                        object_key=runtime_state.state_object_key,
+                        schema_version=runtime_state.state_schema_version,
+                        state_json=deepcopy(runtime_state.state_json),
+                    )
             source_archive_bytes = await self._read_source_bundle_bytes(
                 session=session,
                 version=version,
@@ -160,6 +174,10 @@ class SessionExecutionService:
                 message_id=message_id,
                 attempt=message.attempt,
                 version_id=version.id,
+                harness_kind=harness_kind,
+                harness_protocol=harness_protocol,
+                custom_server=custom_server,
+                built_in_tool_names=built_in_tool_names,
                 message_parts=prepared_message_parts,
                 version_runtime_metadata_json=deepcopy(version.runtime_metadata_json),
                 llm_config_json=_extract_llm_config_json(
@@ -169,7 +187,7 @@ class SessionExecutionService:
                 session_sandbox_id=(
                     None if session_sandbox is None else session_sandbox.id
                 ),
-                snapshot_ref=snapshot_ref,
+                state_ref=state_ref,
                 managed_skills=managed_skills,
                 managed_custom_tools=managed_custom_tools,
                 external_custom_tools=external_custom_tools,
@@ -304,7 +322,7 @@ class SessionExecutionService:
             )
             await session.commit()
 
-    async def persist_pi_events(
+    async def persist_runtime_events(
         self,
         *,
         session_id: str,
@@ -330,15 +348,15 @@ class SessionExecutionService:
             )
             await session.commit()
 
-    async def persist_pi_progress(
+    async def persist_runtime_progress(
         self,
         *,
         session_id: str,
         message_id: str,
-        snapshot_ref: PiWorkflowSnapshotRef,
+        state_ref: RuntimeStateRef | None,
         events: tuple[SessionTurnEvent, ...] = (),
     ) -> None:
-        """Persist the current Pi snapshot ref plus any emitted events."""
+        """Persist the current runtime state ref plus any emitted events."""
         async with self._session_factory() as session:
             session_record = await session.get(
                 Session,
@@ -347,6 +365,28 @@ class SessionExecutionService:
             )
             if session_record is None:
                 raise SessionNotFoundError(f"Unknown session {session_id!r}.")
+            harness_kind = await _load_session_harness_kind(
+                session,
+                session_record=session_record,
+            )
+
+            if state_ref is None:
+                if events:
+                    await self._message_service.append_processing_events(
+                        session,
+                        session_id=session_id,
+                        message_id=message_id,
+                        events=tuple(
+                            MessageEventSpec(
+                                event_type=event.event_type,
+                                data=deepcopy(event.data),
+                            )
+                            for event in events
+                        ),
+                        commit=False,
+                    )
+                    await session.commit()
+                return
 
             runtime_state = await session.get(
                 SessionRuntimeState,
@@ -356,25 +396,33 @@ class SessionExecutionService:
             if runtime_state is None:
                 runtime_state = SessionRuntimeState(
                     session_id=session_id,
-                    runtime_kind=PI_RUNTIME_KIND,
-                    snapshot_bucket=snapshot_ref.bucket,
-                    snapshot_object_key=snapshot_ref.object_key,
+                    harness_kind=harness_kind,
+                    state_bucket=state_ref.bucket,
+                    state_object_key=state_ref.object_key,
+                    state_schema_version=state_ref.schema_version,
+                    state_json=deepcopy(state_ref.state_json),
                     updated_at=datetime.now(tz=UTC),
                 )
                 session.add(runtime_state)
-            elif runtime_state.runtime_kind != PI_RUNTIME_KIND:
+            elif runtime_state.harness_kind != harness_kind:
                 raise RuntimeError(
-                    f"Session {session_id!r} uses unsupported runtime {runtime_state.runtime_kind!r}."
+                    f"Session {session_id!r} uses unsupported runtime {runtime_state.harness_kind!r}."
                 )
             else:
                 if (
-                    runtime_state.snapshot_bucket == snapshot_ref.bucket
-                    and runtime_state.snapshot_object_key == snapshot_ref.object_key
+                    runtime_state.state_bucket == state_ref.bucket
+                    and runtime_state.state_object_key == state_ref.object_key
+                    and runtime_state.state_schema_version == state_ref.schema_version
+                    and runtime_state.state_json == state_ref.state_json
                 ):
-                    return
-                runtime_state.snapshot_bucket = snapshot_ref.bucket
-                runtime_state.snapshot_object_key = snapshot_ref.object_key
-                runtime_state.updated_at = datetime.now(tz=UTC)
+                    if not events:
+                        return
+                else:
+                    runtime_state.state_bucket = state_ref.bucket
+                    runtime_state.state_object_key = state_ref.object_key
+                    runtime_state.state_schema_version = state_ref.schema_version
+                    runtime_state.state_json = deepcopy(state_ref.state_json)
+                    runtime_state.updated_at = datetime.now(tz=UTC)
 
             if events:
                 await self._message_service.append_processing_events(
@@ -420,29 +468,29 @@ class SessionExecutionService:
             )
         if result.status == "failed":
             try:
-                await self._rollback_pi_runtime_snapshot(
+                await self._rollback_runtime_state(
                     session_id=session_id,
-                    snapshot_ref=result.rollback_snapshot_ref,
+                    state_ref=result.rollback_state_ref,
                 )
             except Exception:
                 logger.exception(
-                    "pi_runtime_snapshot_rollback_failed",
+                    "runtime_state_rollback_failed",
                     extra={"session_id": session_id, "message_id": message_id},
                 )
         return response
 
-    async def _rollback_pi_runtime_snapshot(
+    async def _rollback_runtime_state(
         self,
         *,
         session_id: str,
-        snapshot_ref: PiWorkflowSnapshotRef | None,
+        state_ref: RuntimeStateRef | None,
     ) -> None:
-        """Restore Pi to the pre-turn snapshot after a failed turn.
+        """Restore the runtime to the pre-turn state after a failed turn.
 
-        Failed turns can leave the latest snapshot at an intermediate boundary
+        Failed turns can leave the latest state at an intermediate boundary
         (for example, waiting for an LLM result). Rolling back preserves the
         existing conversation while excluding the failed user turn. If the turn
-        had no pre-existing snapshot, clear the runtime ref.
+        had no pre-existing state, clear the runtime ref.
         """
         async with self._session_factory() as session:
             runtime_state = await session.get(
@@ -450,37 +498,48 @@ class SessionExecutionService:
                 session_id,
                 with_for_update=True,
             )
-            if snapshot_ref is None:
+            if state_ref is None:
+                if runtime_state is None:
+                    return
                 if (
-                    runtime_state is None
-                    or runtime_state.runtime_kind != PI_RUNTIME_KIND
+                    runtime_state.state_object_key is None
+                    and runtime_state.state_json is None
                 ):
                     return
-                if runtime_state.snapshot_object_key is None:
-                    return
-                runtime_state.snapshot_bucket = None
-                runtime_state.snapshot_object_key = None
+                runtime_state.state_bucket = None
+                runtime_state.state_object_key = None
+                runtime_state.state_schema_version = 1
+                runtime_state.state_json = None
                 runtime_state.updated_at = datetime.now(tz=UTC)
                 await session.commit()
                 return
 
             now = datetime.now(tz=UTC)
             if runtime_state is None:
+                session_record = await session.get(Session, session_id)
+                if session_record is None:
+                    raise SessionNotFoundError(f"Unknown session {session_id!r}.")
+                harness_kind = await _load_session_harness_kind(
+                    session,
+                    session_record=session_record,
+                )
                 session.add(
                     SessionRuntimeState(
                         session_id=session_id,
-                        runtime_kind=PI_RUNTIME_KIND,
-                        snapshot_bucket=snapshot_ref.bucket,
-                        snapshot_object_key=snapshot_ref.object_key,
+                        harness_kind=harness_kind,
+                        state_bucket=state_ref.bucket,
+                        state_object_key=state_ref.object_key,
+                        state_schema_version=state_ref.schema_version,
+                        state_json=deepcopy(state_ref.state_json),
                         updated_at=now,
                     )
                 )
                 await session.commit()
                 return
-            if runtime_state.runtime_kind != PI_RUNTIME_KIND:
-                return
-            runtime_state.snapshot_bucket = snapshot_ref.bucket
-            runtime_state.snapshot_object_key = snapshot_ref.object_key
+            runtime_state.state_bucket = state_ref.bucket
+            runtime_state.state_object_key = state_ref.object_key
+            runtime_state.state_schema_version = state_ref.schema_version
+            runtime_state.state_json = deepcopy(state_ref.state_json)
             runtime_state.updated_at = now
             await session.commit()
 
@@ -558,7 +617,7 @@ class SessionExecutionService:
             )
         if mime_type is None:
             raise RuntimeError(
-                "Managed Pi runtime image attachments require one of "
+                "Managed runtime image attachments require one of "
                 + ", ".join(sorted(_SUPPORTED_IMAGE_CONTENT_TYPES))
                 + f"; got {file_record.content_type!r} for file {file_record.id!r}."
             )
@@ -611,6 +670,41 @@ def _extract_llm_config_json(
     if "retry_policy" not in effective:
         effective["retry_policy"] = ManifestRetryPolicy.default().to_dict()
     return effective
+
+
+def _manifest_harness_details(
+    manifest: AgentManifest,
+) -> tuple[str, str, RuntimeCustomServerConfig | None]:
+    if manifest.harness is None:
+        raise ManifestValidationError("Manifest harness block is required.")
+    if get_harness_definition(manifest.harness.kind) is None:
+        raise ManifestValidationError(
+            f"Manifest harness.kind {manifest.harness.kind!r} is not supported."
+        )
+    custom_server = manifest.harness.custom_runtime_server
+    return (
+        manifest.harness.kind,
+        manifest.harness.protocol,
+        None if custom_server is None else custom_server.to_runtime_config(),
+    )
+
+
+async def _load_session_harness_kind(
+    session: AsyncSession,
+    *,
+    session_record: Session,
+) -> str:
+    version = await session.get(Version, session_record.version_id)
+    if version is None:
+        raise RuntimeError(
+            f"Session {session_record.id!r} is pinned to a missing version."
+        )
+    try:
+        manifest = AgentManifest.from_stored_object(version.manifest_json)
+    except ValueError as exc:
+        raise ManifestValidationError(str(exc)) from exc
+    harness_kind, _, _ = _manifest_harness_details(manifest)
+    return harness_kind
 
 
 def _build_attachment_workspace_path(file_record: File) -> PurePosixPath:

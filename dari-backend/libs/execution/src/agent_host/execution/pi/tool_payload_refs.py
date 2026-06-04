@@ -6,7 +6,7 @@ import re
 from typing import Any, Literal
 from uuid import uuid4
 
-from agent_host.contracts import PiWorkflowSnapshotRef
+from agent_host.contracts import RuntimeStateRef
 from agent_host.contracts.helpers.json_payloads import (
     minified_json_dumps,
     truncate_utf8,
@@ -161,7 +161,7 @@ async def _store_tool_payload_by_ref_for_temporal(
 def _tool_payload_ref_payload(
     *,
     value: object,
-    ref: PiWorkflowSnapshotRef,
+    ref: RuntimeStateRef,
     payload_kind: PayloadKind,
     original_bytes: int,
 ) -> dict[str, object]:
@@ -204,7 +204,7 @@ def _render_result_preview(value: object) -> str:
 
 
 def _ref_payload_from_ref(
-    ref: PiWorkflowSnapshotRef,
+    ref: RuntimeStateRef,
     *,
     original_bytes: int,
     preview: str,
@@ -220,7 +220,7 @@ def _ref_payload_from_ref(
 
 def _ref_from_payload(
     ref_payload: dict[str, object], *, label: PayloadKind
-) -> PiWorkflowSnapshotRef:
+) -> RuntimeStateRef:
     object_key = ref_payload.get("objectKey")
     if not isinstance(object_key, str) or not object_key:
         raise RuntimeError(f"Tool {label} ref is missing objectKey.")
@@ -230,7 +230,7 @@ def _ref_from_payload(
     schema_version = ref_payload.get("schemaVersion", 1)
     if not isinstance(schema_version, int):
         raise RuntimeError(f"Tool {label} ref schemaVersion must be an integer.")
-    return PiWorkflowSnapshotRef(
+    return RuntimeStateRef(
         object_key=object_key,
         bucket=bucket,
         schema_version=schema_version,
