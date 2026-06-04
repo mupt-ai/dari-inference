@@ -1,5 +1,7 @@
 FROM python:3.12-slim
 
+ARG PI_AI_NPM_VERSION=0.74.0
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DARI_PI_AI_IMPORT=/opt/dari-pi-sdk/node_modules/@earendil-works/pi-ai \
@@ -22,7 +24,7 @@ RUN uv sync --group dev --frozen
 
 RUN set -eu; \
     mkdir -p /opt/dari-pi-sdk; \
-    npm install --prefix /opt/dari-pi-sdk --omit=dev @earendil-works/pi-ai
+    npm install --prefix /opt/dari-pi-sdk --omit=dev "@earendil-works/pi-ai@${PI_AI_NPM_VERSION}"
 
 COPY dari-routing/app ./app
 
