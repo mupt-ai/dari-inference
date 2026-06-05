@@ -95,6 +95,8 @@ class RoutingSelector:
                 provider_api_key=self._selector_provider_api_key,
             )
         )
+        if message.get("stopReason") in {"error", "aborted"}:
+            raise RoutingSelectorError("Routing selector execution failed.")
         ranked_models = _normalized_ranking(
             message,
             [candidate.public_id for candidate in candidates],

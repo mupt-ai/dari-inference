@@ -17,6 +17,7 @@ class _FakeExecutor:
         self.complete_requests: list[PiExecutionRequest] = []
         self.routing_ranked_models: list[str] = ["openrouter/openai/gpt-4o-mini"]
         self.routing_response_text: str | None = None
+        self.routing_stop_reason = "stop"
 
     async def complete(self, request: PiExecutionRequest) -> dict[str, object]:
         self.complete_requests.append(request)
@@ -27,7 +28,7 @@ class _FakeExecutor:
             text = self.routing_response_text or json.dumps(
                 {"ranked_models": self.routing_ranked_models}
             )
-            return _assistant_message(text)
+            return _assistant_message(text, stop_reason=self.routing_stop_reason)
         return _assistant_message("hello from pi")
 
     async def stream_events(
@@ -37,7 +38,11 @@ class _FakeExecutor:
         raise AssertionError("Routing selection tests use non-streaming requests.")
 
 
-def _assistant_message(text: str) -> dict[str, object]:
+def _assistant_message(
+    text: str,
+    *,
+    stop_reason: str = "stop",
+) -> dict[str, object]:
     return {
         "role": "assistant",
         "content": [{"type": "text", "text": text}],
@@ -58,7 +63,7 @@ def _assistant_message(text: str) -> dict[str, object]:
                 "total": 0,
             },
         },
-        "stopReason": "stop",
+        "stopReason": stop_reason,
         "timestamp": 1780500000000,
     }
 
@@ -296,6 +301,29 @@ def test_chat_completions_rejects_invalid_selector_json() -> None:
     assert response.status_code == 502
     payload = response.json()
     assert payload["error"]["code"] == "routing_selector_invalid_output"
+
+
+def test_chat_completions_rejects_selector_error_stop() -> None:
+    executor = _FakeExecutor()
+    executor.routing_response_text = json.dumps(
+        {"ranked_models": ["openrouter/openai/gpt-4o-mini"]}
+    )
+    executor.routing_stop_reason = "error"
+    client = _client(executor)
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        headers={"X-Dari-Provider-Api-Key": "provider-key"},
+        json={
+            "model": "dari/routing",
+            "messages": [{"role": "user", "content": "hello"}],
+            "routing": {"candidate_models": ["openrouter/openai/gpt-4o-mini"]},
+        },
+    )
+
+    assert response.status_code == 502
+    payload = response.json()
+    assert payload["error"]["code"] == "routing_selector_failed"
 
 
 def test_chat_completions_rejects_selector_choice_outside_candidates() -> None:
