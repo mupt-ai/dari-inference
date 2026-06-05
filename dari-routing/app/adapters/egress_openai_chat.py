@@ -6,6 +6,8 @@ import json
 import time
 from collections.abc import AsyncIterator
 
+from app.core.pi_executor import ProviderExecutionError
+
 
 def chat_completion_response(
     *,
@@ -133,6 +135,18 @@ async def chat_completion_sse_events(
                         code=_error_code(error),
                     )
                 )
+    except ProviderExecutionError as exc:
+        yield _sse(
+            _error_chunk(
+                completion_id=completion_id,
+                created=created,
+                model=model,
+                message="Provider execution failed.",
+                code=exc.code,
+            )
+        )
+        yield "data: [DONE]\n\n"
+        return
     except RuntimeError:
         yield _sse(
             _error_chunk(

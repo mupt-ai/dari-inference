@@ -102,6 +102,7 @@ class PiChatExecutor:
             await process.stdin.drain()
             process.stdin.write_eof()
 
+            terminal_event_seen = False
             while True:
                 line = await asyncio.wait_for(
                     process.stdout.readline(),
@@ -113,6 +114,8 @@ class PiChatExecutor:
                 event = decoded.get("event")
                 if not isinstance(event, dict):
                     raise ProviderExecutionError(message="Provider request failed.")
+                if event.get("type") in {"done", "error"}:
+                    terminal_event_seen = True
                 yield event
         except asyncio.TimeoutError as exc:
             await _kill_process(process)
@@ -134,6 +137,11 @@ class PiChatExecutor:
         returncode = await process.wait()
         if returncode != 0:
             raise ProviderExecutionError(message="Provider request failed.")
+        if not terminal_event_seen:
+            raise ProviderExecutionError(
+                message="Provider stream ended before a final event.",
+                code="stream_interrupted",
+            )
 
     async def _start_process(self) -> asyncio.subprocess.Process:
         return await asyncio.create_subprocess_exec(

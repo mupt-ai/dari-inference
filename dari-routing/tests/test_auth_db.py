@@ -20,7 +20,7 @@ from agent_host.db import (
     build_async_session_factory,
 )
 from app.auth import VerifiedSupabaseUser
-from app.core.pi_executor import PiExecutionRequest
+from app.core.pi_executor import PiExecutionRequest, ProviderExecutionError
 from app.dependencies import get_verified_user
 from app.main import create_app
 from app.settings import Settings
@@ -94,6 +94,11 @@ class _FailingExecutor:
         raise RuntimeError("provider rejected the request")
 
 
+class _CrashingExecutor(_FakeExecutor):
+    async def complete(self, request: PiExecutionRequest) -> dict[str, object]:
+        raise ValueError("unexpected orchestration crash")
+
+
 class _IncompleteStreamExecutor(_FakeExecutor):
     async def stream_events(
         self,
@@ -101,6 +106,10 @@ class _IncompleteStreamExecutor(_FakeExecutor):
     ) -> AsyncIterator[dict[str, object]]:
         message = await self.complete(request)
         yield {"type": "start", "partial": {**message, "content": []}}
+        raise ProviderExecutionError(
+            message="Provider stream ended before a final event.",
+            code="stream_interrupted",
+        )
 
 
 class _ErroredDoneStreamExecutor(_FakeExecutor):
@@ -405,6 +414,9 @@ def test_streaming_chat_completions_marks_missing_done_as_failed() -> None:
         )
 
         assert response.status_code == 200
+        payloads = _sse_payloads(response.text)
+        assert payloads[-1]["error"]["code"] == "stream_interrupted"
+        assert response.text.rstrip().endswith("data: [DONE]")
         generation, provider_call = asyncio.run(
             _generation_records(client, response.headers["X-Generation-Id"])
         )
@@ -490,6 +502,39 @@ def test_chat_completions_records_failed_provider_call() -> None:
         assert provider_call.status == "failed"
         assert provider_call.error_code == "provider_execution_failed"
         assert provider_call.error_message == "Provider execution failed."
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_chat_completions_marks_generation_failed_when_orchestration_crashes() -> None:
+    client, engine = _client(raise_server_exceptions=False)
+    client.app.state.pi_chat_executor = _CrashingExecutor()
+    try:
+        issued = client.post(
+            "/api/v1/api-keys",
+            json={"label": "Runtime"},
+        ).json()
+
+        response = client.post(
+            "/api/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {issued['api_key']}",
+                "X-Dari-Provider-Api-Key": "provider-key",
+                "X-Request-Id": "req_orchestration_crash",
+            },
+            json={
+                "model": "openai/gpt-4.1-mini",
+                "messages": [{"role": "user", "content": "hello"}],
+            },
+        )
+
+        assert response.status_code == 500
+        generation = asyncio.run(
+            _generation_by_request_id(client, "req_orchestration_crash")
+        )
+        assert generation.status == "failed"
+        assert generation.error_code == "internal_error"
+        assert generation.error_message == "Routing request failed."
     finally:
         asyncio.run(engine.dispose())
 
@@ -680,7 +725,10 @@ def test_chat_completions_allows_reused_request_id() -> None:
         asyncio.run(engine.dispose())
 
 
-def _client() -> tuple[TestClient, AsyncEngine]:
+def _client(
+    *,
+    raise_server_exceptions: bool = True,
+) -> tuple[TestClient, AsyncEngine]:
     settings = Settings(
         docs_enabled=False,
         openapi_enabled=False,
@@ -707,7 +755,7 @@ def _client() -> tuple[TestClient, AsyncEngine]:
         email="routing@example.test",
         display_name="Routing User",
     )
-    return TestClient(app), engine
+    return TestClient(app, raise_server_exceptions=raise_server_exceptions), engine
 
 
 async def _create_schema(engine: AsyncEngine) -> None:
@@ -794,3 +842,12 @@ async def _generation_count_by_request_id(
             .where(RoutingGeneration.request_id == request_id)
         )
         return int(count or 0)
+
+
+def _sse_payloads(text: str) -> list[dict[str, object]]:
+    payloads: list[dict[str, object]] = []
+    for line in text.splitlines():
+        if not line.startswith("data: ") or line == "data: [DONE]":
+            continue
+        payloads.append(json.loads(line.removeprefix("data: ")))
+    return payloads

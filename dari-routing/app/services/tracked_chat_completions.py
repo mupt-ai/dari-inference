@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from dataclasses import dataclass
 from time import monotonic
 
@@ -87,16 +88,20 @@ class TrackedChatCompletionService:
             payload=payload,
         )
         started_at = monotonic()
-        result = await self._chat_service.create(
-            payload,
-            request_id=request_id,
-            provider_api_key=provider_api_key,
-        )
-        return await self._track_result(
-            result,
-            generation_id=generation_id,
-            started_at=started_at,
-        )
+        try:
+            result = await self._chat_service.create(
+                payload,
+                request_id=request_id,
+                provider_api_key=provider_api_key,
+            )
+            return await self._track_result(
+                result,
+                generation_id=generation_id,
+                started_at=started_at,
+            )
+        except Exception:
+            await self._mark_uncaught_error(generation_id, started_at=started_at)
+            raise
 
     async def _authenticate(
         self,
@@ -181,6 +186,24 @@ class TrackedChatCompletionService:
                 started_at=result.execution_started_at or started_at,
                 routing_selection=result.routing_selection,
             )
+
+    async def _mark_uncaught_error(
+        self,
+        generation_id: str | None,
+        *,
+        started_at: float,
+    ) -> None:
+        if generation_id is None:
+            return
+        with suppress(Exception):
+            async with self._required_session_factory()() as session:
+                await self._generation_recorder.mark_error(
+                    session,
+                    generation_id=generation_id,
+                    code="internal_error",
+                    message="Routing request failed.",
+                    started_at=started_at,
+                )
 
     async def _buffered_result(
         self,
@@ -271,10 +294,13 @@ class TrackedChatCompletionService:
                         error_message = None
                 yield event
         except ProviderExecutionError as exc:
-            del exc
             status = "failed"
-            error_code = "provider_execution_failed"
-            error_message = _stream_error_message()
+            error_code = exc.code
+            error_message = (
+                _stream_interrupted_message()
+                if exc.code == "stream_interrupted"
+                else _stream_error_message()
+            )
             raise
         except RuntimeError:
             status = "failed"

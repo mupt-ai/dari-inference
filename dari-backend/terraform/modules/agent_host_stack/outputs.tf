@@ -54,18 +54,18 @@ output "api_v1_base_url" {
 output "routing_base_url" {
   description = "Preferred public base URL for the Dari routing service."
   value = (
-    var.routing_hostname == null
-    ? google_cloud_run_v2_service.routing.uri
-    : "https://${var.routing_hostname}"
+    local.routing_lb_configured
+    ? "https://${var.routing_hostname}"
+    : google_cloud_run_v2_service.routing.uri
   )
 }
 
 output "routing_v1_base_url" {
   description = "Preferred public base URL for versioned Dari routing requests."
   value = (
-    var.routing_hostname == null
-    ? "${google_cloud_run_v2_service.routing.uri}/v1"
-    : "https://${var.routing_hostname}/v1"
+    local.routing_lb_configured
+    ? "https://${var.routing_hostname}/v1"
+    : "${google_cloud_run_v2_service.routing.uri}/v1"
   )
 }
 
@@ -86,7 +86,7 @@ output "api_load_balancer_ip_address" {
 
 output "routing_load_balancer_ip_address" {
   description = "Reserved global IPv4 address the routing hostname should point at. Same IP as the API LB. Null when var.routing_hostname is unset."
-  value       = var.routing_hostname == null ? null : try(google_compute_global_address.api_lb[0].address, null)
+  value       = local.routing_lb_configured ? try(google_compute_global_address.api_lb[0].address, null) : null
 }
 
 output "web_load_balancer_ip_address" {
