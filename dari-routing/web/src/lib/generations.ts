@@ -21,6 +21,15 @@ export type RoutingProviderCall = {
   public_model: string | null;
 };
 
+export type RoutingSelection = {
+  virtual_model: string;
+  selector_model: string;
+  requested_candidates: string[];
+  effective_candidates: string[];
+  ranked_models: string[];
+  selected_model: string;
+};
+
 export type RoutingGeneration = {
   id: string;
   request_id: string;
@@ -37,6 +46,7 @@ export type RoutingGeneration = {
   completed_at: string | null;
   request_metadata: Record<string, unknown> | null;
   routing: Record<string, unknown> | null;
+  routing_selection: RoutingSelection | null;
   stream_options: Record<string, unknown> | null;
   user: string | null;
   provider_calls: RoutingProviderCall[];

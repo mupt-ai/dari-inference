@@ -103,7 +103,7 @@ def test_chat_completions_executes_virtual_router_selection() -> None:
     assert len(executor.complete_requests) == 2
     selector_request = executor.complete_requests[0]
     final_request = executor.complete_requests[1]
-    assert selector_request.selected_model.public_id == "openai/gpt-4.1-mini"
+    assert selector_request.selected_model.public_id == "openai/gpt-5.4-nano"
     assert selector_request.provider_api_key == "selector-key"
     assert selector_request.request.response_format == {
         "type": "json_schema",

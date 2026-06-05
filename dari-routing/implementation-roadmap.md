@@ -125,7 +125,8 @@ Current implementation status:
 - `/models` exposes model-specific `reasoning_levels`, and chat completion requests reject unsupported or missing-required `reasoning_effort` before provider execution
 - accepted execution fields include `model`, `messages`, `stream`, `temperature`, `max_tokens`, `max_completion_tokens`, `reasoning_effort`, `metadata`, `user`, `stream_options.include_usage`, `tools`, `tool_choice`, `stop`, `top_p`, `frequency_penalty`, and `response_format`, with selected-model compatibility checks
 - unsupported/deferred compatibility fields still fail loudly at the field-policy boundary
-- `dari/routing` virtual routing-model selection is wired through pi-ai structured output, filters incompatible candidates, executes the selected concrete model, and records selector metadata/provider calls when generation tracking is enabled
+- `dari/routing` virtual routing-model selection uses `openai/gpt-5.4-nano` through pi-ai structured output, filters incompatible candidates, executes the selected concrete model, and records selector metadata/provider calls when generation tracking is enabled
+- deployed routing selector credentials are exposed as `DARI_ROUTING_SELECTOR_PROVIDER_API_KEY` from the existing OpenAI runtime secret managed by Terraform/Secret Manager
 
 ## 7. Implement Response Adapters
 

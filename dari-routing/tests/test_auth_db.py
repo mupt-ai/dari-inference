@@ -295,6 +295,7 @@ def test_generation_routes_return_owned_generation_metadata() -> None:
         assert listed_generations[0]["total_tokens"] == 5
         assert listed_generations[0]["request_metadata"] is None
         assert listed_generations[0]["routing"] is None
+        assert listed_generations[0]["routing_selection"] is None
         assert listed_generations[0]["stream_options"] == {"include_usage": True}
         assert "metadata_json" not in listed_generations[0]
         assert listed_generations[0]["provider_calls"][0]["provider"] == "openai"
@@ -445,7 +446,7 @@ def test_chat_completions_records_routed_generation_and_provider_calls() -> None
         assert "Prefer low latency." not in json.dumps(generation.metadata_json)
         assert generation.metadata_json["routing_selection"] == {
             "virtual_model": "dari/routing",
-            "selector_model": "openai/gpt-4.1-mini",
+            "selector_model": "openai/gpt-5.4-nano",
             "requested_candidates": [
                 "openrouter/openai/gpt-4o-mini",
                 "anthropic/claude-sonnet-4-5",
@@ -465,11 +466,31 @@ def test_chat_completions_records_routed_generation_and_provider_calls() -> None
         selector_call = calls_by_purpose["routing_selection"]
         execution_call = calls_by_purpose["model_execution"]
         assert selector_call.provider == "openai"
-        assert selector_call.model == "gpt-4.1-mini"
+        assert selector_call.model == "gpt-5.4-nano"
         assert selector_call.total_tokens == 2
         assert execution_call.provider == "openrouter"
         assert execution_call.model == "openai/gpt-4o-mini"
         assert execution_call.total_tokens == 5
+
+        detail = client.get(f"/api/v1/generation?id={generation_id}")
+        assert detail.status_code == 200
+        assert detail.json()["routing_selection"] == {
+            "virtual_model": "dari/routing",
+            "selector_model": "openai/gpt-5.4-nano",
+            "requested_candidates": [
+                "openrouter/openai/gpt-4o-mini",
+                "anthropic/claude-sonnet-4-5",
+            ],
+            "effective_candidates": [
+                "openrouter/openai/gpt-4o-mini",
+                "anthropic/claude-sonnet-4-5",
+            ],
+            "ranked_models": [
+                "openrouter/openai/gpt-4o-mini",
+                "anthropic/claude-sonnet-4-5",
+            ],
+            "selected_model": "openrouter/openai/gpt-4o-mini",
+        }
     finally:
         asyncio.run(engine.dispose())
 

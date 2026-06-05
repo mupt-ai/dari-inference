@@ -21,7 +21,7 @@ _VIRTUAL_ROUTING_MODELS: tuple[VirtualRoutingModel, ...] = (
     VirtualRoutingModel(
         public_id="dari/routing",
         name="Dari Routing",
-        selector_model="openai/gpt-4.1-mini",
+        selector_model="openai/gpt-5.4-nano",
         description="Default Dari model-routing selector.",
     ),
 )

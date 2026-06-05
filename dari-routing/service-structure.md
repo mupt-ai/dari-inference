@@ -171,7 +171,7 @@ For the first `dari/routing` implementation, `routing.candidate_models` is requi
 The router should keep a small internal registry for virtual routing models:
 
 ```txt
-dari/routing  -> openai/gpt-4.1-mini
+dari/routing  -> openai/gpt-5.4-nano
 ```
 
 This is conceptually similar to the generated model catalog, but routing models are Dari product choices rather than upstream provider inventory.

@@ -20,6 +20,15 @@ resource "google_secret_manager_secret_iam_member" "routing_database_password_ac
   member    = "serviceAccount:${google_service_account.routing.email}"
 }
 
+resource "google_secret_manager_secret_iam_member" "routing_openai_api_key_access" {
+  count = local.openai_runtime_uses_api_key ? 1 : 0
+
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.runtime["OPENAI_API_KEY"].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.routing.email}"
+}
+
 resource "google_cloud_run_v2_service" "routing" {
   name     = local.routing_service_name
   project  = var.project_id
@@ -130,6 +139,21 @@ resource "google_cloud_run_v2_service" "routing" {
           value = env.value
         }
       }
+
+      dynamic "env" {
+        for_each = local.openai_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.openai_api_key[0].version : "latest"] : []
+
+        content {
+          name = "DARI_ROUTING_SELECTOR_PROVIDER_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["OPENAI_API_KEY"].secret_id
+              version = env.value
+            }
+          }
+        }
+      }
     }
   }
 
@@ -138,6 +162,7 @@ resource "google_cloud_run_v2_service" "routing" {
     google_project_iam_member.routing_cloudsql_client,
 
     google_secret_manager_secret_iam_member.routing_database_password_access,
+    google_secret_manager_secret_iam_member.routing_openai_api_key_access,
     google_secret_manager_secret_version.database_password,
   ]
 }

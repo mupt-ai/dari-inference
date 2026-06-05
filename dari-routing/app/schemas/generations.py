@@ -29,6 +29,17 @@ class RoutingProviderCallResponseBody(BaseModel):
     public_model: str | None = None
 
 
+class RoutingSelectionResponseBody(BaseModel):
+    """Routing selector decision attached to a routed generation."""
+
+    virtual_model: str
+    selector_model: str
+    requested_candidates: list[str]
+    effective_candidates: list[str]
+    ranked_models: list[str]
+    selected_model: str
+
+
 class RoutingGenerationResponseBody(BaseModel):
     """One routing generation metadata row."""
 
@@ -47,6 +58,7 @@ class RoutingGenerationResponseBody(BaseModel):
     completed_at: datetime | None = None
     request_metadata: dict[str, object] | None = None
     routing: dict[str, object] | None = None
+    routing_selection: RoutingSelectionResponseBody | None = None
     stream_options: dict[str, object] | None = None
     user: str | None = None
     provider_calls: list[RoutingProviderCallResponseBody]

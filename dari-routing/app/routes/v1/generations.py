@@ -75,6 +75,7 @@ def _generation_response(
         completed_at=generation.completed_at,
         request_metadata=_dict_or_none(metadata.get("request_metadata")),
         routing=_dict_or_none(metadata.get("routing")),
+        routing_selection=_dict_or_none(metadata.get("routing_selection")),
         stream_options=_dict_or_none(metadata.get("stream_options")),
         user=metadata.get("user") if isinstance(metadata.get("user"), str) else None,
         provider_calls=[
