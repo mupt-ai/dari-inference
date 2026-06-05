@@ -103,6 +103,18 @@ class _IncompleteStreamExecutor(_FakeExecutor):
         yield {"type": "start", "partial": {**message, "content": []}}
 
 
+class _ErroredDoneStreamExecutor(_FakeExecutor):
+    async def stream_events(
+        self,
+        request: PiExecutionRequest,
+    ) -> AsyncIterator[dict[str, object]]:
+        message = {
+            **await self.complete(request),
+            "stopReason": "error",
+        }
+        yield {"type": "done", "reason": "error", "message": message}
+
+
 class _RoutedExecutionFailingExecutor(_FakeExecutor):
     async def complete(self, request: PiExecutionRequest) -> dict[str, object]:
         if (
@@ -400,6 +412,41 @@ def test_streaming_chat_completions_marks_missing_done_as_failed() -> None:
         assert generation.error_code == "stream_interrupted"
         assert provider_call.status == "failed"
         assert provider_call.error_code == "stream_interrupted"
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_streaming_chat_completions_marks_error_done_as_failed() -> None:
+    client, engine = _client()
+    client.app.state.pi_chat_executor = _ErroredDoneStreamExecutor()
+    try:
+        issued = client.post(
+            "/api/v1/api-keys",
+            json={"label": "Runtime"},
+        ).json()
+
+        response = client.post(
+            "/api/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {issued['api_key']}",
+                "X-Dari-Provider-Api-Key": "provider-key",
+                "X-Request-Id": "req_stream_error_done",
+            },
+            json={
+                "model": "openai/gpt-4.1-mini",
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream": True,
+            },
+        )
+
+        assert response.status_code == 200
+        generation, provider_call = asyncio.run(
+            _generation_records(client, response.headers["X-Generation-Id"])
+        )
+        assert generation.status == "failed"
+        assert generation.error_code == "provider_execution_failed"
+        assert provider_call.status == "failed"
+        assert provider_call.error_code == "provider_execution_failed"
     finally:
         asyncio.run(engine.dispose())
 

@@ -89,7 +89,6 @@ def _error_response(
             param=result.param,
             code=result.code,
             request_id=request_id,
-            metadata=result.metadata,
         ),
         headers=_error_headers(result),
     )

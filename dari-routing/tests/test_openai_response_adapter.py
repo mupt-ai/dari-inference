@@ -141,7 +141,6 @@ async def _test_sse_adapter_normalizes_pi_error_events() -> None:
         "message": "Provider execution failed.",
         "type": "server_error",
         "code": "provider_bad_request",
-        "metadata": {"provider_name": "OpenAI"},
     }
     assert text.rstrip().endswith("data: [DONE]")
 

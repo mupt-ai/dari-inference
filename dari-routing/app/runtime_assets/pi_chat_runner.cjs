@@ -194,7 +194,6 @@ function normalizeMessageError(message, model) {
     code: message && message.code,
     type: message && message.type,
     param: message && message.param,
-    metadata: providerMetadataFromMessage(rawMessage),
   }, model);
 }
 
@@ -221,7 +220,6 @@ function normalizeErrorLike(error, model) {
     provider: optionalString(model && model.provider),
     api: optionalString(model && model.api),
     model: optionalString(model && model.id),
-    ...(metadata ? { metadata } : {}),
   };
 }
 
@@ -240,25 +238,6 @@ function publicErrorMessage(code, metadata, rawMessage) {
   if (code === 'provider_rate_limited') return 'Provider rate limit exceeded.';
   if (code === 'provider_bad_request') return providerMessage(rawMessage) || 'Provider rejected the request.';
   return 'Provider request failed.';
-}
-
-function providerMetadataFromMessage(message) {
-  if (!message) return undefined;
-  const raw = extractJsonAfterLastNewline(message);
-  if (raw === undefined) return undefined;
-  return { raw };
-}
-
-function extractJsonAfterLastNewline(message) {
-  const index = message.lastIndexOf('\n');
-  if (index === -1) return undefined;
-  const candidate = message.slice(index + 1).trim();
-  if (!candidate.startsWith('{') && !candidate.startsWith('[')) return undefined;
-  try {
-    return JSON.stringify(JSON.parse(candidate), null, 2);
-  } catch {
-    return candidate;
-  }
 }
 
 function coerceProviderMetadata(metadata) {

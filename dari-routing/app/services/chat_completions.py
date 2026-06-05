@@ -51,7 +51,6 @@ class ChatCompletionErrorResult:
     param: str | None
     code: str
     selected_model: str | None = None
-    metadata: dict[str, object] | None = None
     routing_selection: RoutingSelectionMetadata | None = None
     execution_started_at: float | None = None
 
@@ -294,7 +293,6 @@ class ChatCompletionService:
                 code=exc.code,
                 status_code=exc.status_code,
                 error_type=exc.error_type,
-                metadata=exc.metadata,
                 routing_selection=routing_selection,
                 execution_started_at=execution_started_at,
             )
@@ -390,7 +388,6 @@ class ChatCompletionService:
         code: str = "provider_execution_failed",
         status_code: int = 502,
         error_type: str = "server_error",
-        metadata: dict[str, object] | None = None,
         routing_selection: RoutingSelectionMetadata | None,
         execution_started_at: float,
     ) -> ChatCompletionErrorResult:
@@ -402,7 +399,6 @@ class ChatCompletionService:
             param=None,
             code=code,
             selected_model=selected_model,
-            metadata=metadata,
             routing_selection=routing_selection,
             execution_started_at=execution_started_at,
         )

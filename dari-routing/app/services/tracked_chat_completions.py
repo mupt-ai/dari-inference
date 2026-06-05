@@ -254,12 +254,21 @@ class TrackedChatCompletionService:
                     error_code = "provider_execution_failed"
                     error_message = _stream_error_message()
                 elif event.get("type") == "done":
-                    status = "completed"
-                    error_code = None
-                    error_message = None
                     message = event.get("message")
                     if isinstance(message, dict):
                         final_message = message
+                        if message.get("stopReason") in {"error", "aborted"}:
+                            status = "failed"
+                            error_code = "provider_execution_failed"
+                            error_message = _stream_error_message()
+                        else:
+                            status = "completed"
+                            error_code = None
+                            error_message = None
+                    else:
+                        status = "completed"
+                        error_code = None
+                        error_message = None
                 yield event
         except ProviderExecutionError as exc:
             del exc

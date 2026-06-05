@@ -92,10 +92,7 @@ def test_pi_chat_runner_outputs_structured_provider_errors(tmp_path: Path) -> No
     payload = json.loads(result.stdout)
     assert payload["error"]["message"] == "Provider returned error"
     assert payload["error"]["code"] == "provider_bad_request"
-    assert payload["error"]["metadata"] == {
-        "provider_name": "OpenAI",
-        "raw": '{"error":{"message":"Invalid role","code":"invalid_value"}}',
-    }
+    assert "metadata" not in payload["error"]
     assert "pi-ai" not in result.stdout
     assert "@mupt-ai" not in result.stdout
 
@@ -132,9 +129,6 @@ def test_pi_chat_runner_streams_structured_provider_errors(tmp_path: Path) -> No
                     "provider": "openai",
                     "api": "openai-responses",
                     "model": "gpt-4.1-mini",
-                    "metadata": {
-                        "raw": '{\n  "error": {\n    "message": "Invalid stream role"\n  }\n}'
-                    },
                 },
             }
         }

@@ -533,7 +533,7 @@ def test_chat_completions_executes_non_streaming_completion() -> None:
     assert execution_request.request.user == "user_123"
 
 
-def test_chat_completions_returns_structured_provider_error_metadata() -> None:
+def test_chat_completions_does_not_return_provider_error_metadata() -> None:
     client = _client(_ProviderErrorExecutor())
 
     response = client.post(
@@ -553,10 +553,6 @@ def test_chat_completions_returns_structured_provider_error_metadata() -> None:
         "param": None,
         "code": "provider_bad_request",
         "request_id": response.headers["X-Request-Id"],
-        "metadata": {
-            "provider_name": "OpenAI",
-            "raw": '{"error":{"message":"Invalid role"}}',
-        },
     }
     assert "pi-ai" not in response.text
     assert "@mupt-ai" not in response.text
