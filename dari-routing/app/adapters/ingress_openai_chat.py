@@ -79,21 +79,21 @@ def _parse_tools(value: list[dict[str, object]] | None) -> list[dict[str, object
     for tool in value:
         function = tool.get("function")
         if not isinstance(function, dict):
-            continue
+            raise RuntimeError("Validated tool is missing a function object.")
         name = function.get("name")
         if not isinstance(name, str):
-            continue
+            raise RuntimeError("Validated tool is missing a function name.")
         description = function.get("description")
         parameters = function.get("parameters")
+        if parameters is not None and not isinstance(parameters, dict):
+            raise RuntimeError(
+                "Validated tool parameters must be a JSON schema object."
+            )
         tools.append(
             {
                 "name": name,
                 "description": description if isinstance(description, str) else "",
-                "parameters": (
-                    parameters
-                    if isinstance(parameters, dict)
-                    else {"type": "object", "properties": {}}
-                ),
+                "parameters": parameters or {"type": "object", "properties": {}},
             }
         )
     return tools

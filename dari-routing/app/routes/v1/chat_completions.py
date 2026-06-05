@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.adapters.egress_openai_chat import (
     chat_completion_response,
@@ -15,7 +15,6 @@ from app.schemas.openai_chat import ChatCompletionRequest
 from app.schemas.openai_errors import build_error_response
 from app.services.generations import RoutingGenerationRecorder
 from app.services.chat_completions import (
-    ChatExecutor,
     ChatCompletionErrorResult,
     ChatCompletionService,
 )
@@ -59,10 +58,6 @@ async def create_chat_completion(
     )
 
 
-def _executor(request: Request) -> ChatExecutor:
-    return request.app.state.pi_chat_executor
-
-
 def _streaming_response(
     result: TrackedStreamingChatCompletionResult,
 ) -> StreamingResponse:
@@ -102,17 +97,31 @@ def _error_response(
 
 def _tracked_service(request: Request) -> TrackedChatCompletionService:
     settings = get_app_settings(request)
+    key_service = getattr(request.app.state, "routing_api_key_service", None)
+    if not isinstance(key_service, RoutingApiKeyService):
+        raise RuntimeError("Routing API key service is not configured.")
+    generation_recorder = getattr(
+        request.app.state, "routing_generation_recorder", None
+    )
+    if not isinstance(generation_recorder, RoutingGenerationRecorder):
+        raise RuntimeError("Routing generation recorder is not configured.")
+
+    session_factory = None
+    if settings.routing_auth_required:
+        configured_factory = getattr(request.app.state, "db_session_factory", None)
+        if not isinstance(configured_factory, async_sessionmaker):
+            raise RuntimeError("Database session factory is not configured.")
+        session_factory = configured_factory
+
     return TrackedChatCompletionService(
         chat_service=ChatCompletionService(
-            _executor(request),
+            request.app.state.pi_chat_executor,
             request_limits=settings.request_limit_config(),
             selector_provider_api_key=settings.routing_selector_provider_api_key,
         ),
-        key_service=_routing_key_service(request),
-        generation_recorder=_generation_recorder(request),
-        session_factory=_db_session_factory(request)
-        if settings.routing_auth_required
-        else None,
+        key_service=key_service,
+        generation_recorder=generation_recorder,
+        session_factory=session_factory,
         auth_required=settings.routing_auth_required,
     )
 
@@ -125,24 +134,3 @@ def _error_headers(result: ChatCompletionErrorResult) -> dict[str, str]:
     if result.code == "invalid_api_key":
         return {"WWW-Authenticate": "Bearer"}
     return {}
-
-
-def _db_session_factory(request: Request) -> async_sessionmaker[AsyncSession]:
-    factory = getattr(request.app.state, "db_session_factory", None)
-    if not isinstance(factory, async_sessionmaker):
-        raise RuntimeError("Database session factory is not configured.")
-    return factory
-
-
-def _routing_key_service(request: Request) -> RoutingApiKeyService:
-    service = getattr(request.app.state, "routing_api_key_service", None)
-    if not isinstance(service, RoutingApiKeyService):
-        raise RuntimeError("Routing API key service is not configured.")
-    return service
-
-
-def _generation_recorder(request: Request) -> RoutingGenerationRecorder:
-    recorder = getattr(request.app.state, "routing_generation_recorder", None)
-    if not isinstance(recorder, RoutingGenerationRecorder):
-        raise RuntimeError("Routing generation recorder is not configured.")
-    return recorder

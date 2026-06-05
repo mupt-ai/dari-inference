@@ -22,6 +22,60 @@ class RequestFieldPolicy:
     unsupported_apis: frozenset[str] = frozenset()
 
 
+@dataclass(frozen=True, slots=True)
+class ApiFeatureSupport:
+    """Provider API behavior that affects request guarantees."""
+
+    tools: bool = False
+    force_specific_tool: bool = False
+    json_object_response_format: bool = False
+    unsupported_fields: frozenset[str] = frozenset()
+
+
+API_FEATURE_SUPPORT: dict[str, ApiFeatureSupport] = {
+    "openai-completions": ApiFeatureSupport(
+        tools=True,
+        force_specific_tool=True,
+        json_object_response_format=True,
+    ),
+    "openai-responses": ApiFeatureSupport(
+        tools=True,
+        force_specific_tool=True,
+        json_object_response_format=True,
+        unsupported_fields=frozenset({"stop", "frequency_penalty"}),
+    ),
+    "azure-openai-responses": ApiFeatureSupport(
+        tools=True,
+        force_specific_tool=True,
+        json_object_response_format=True,
+        unsupported_fields=frozenset({"stop", "frequency_penalty"}),
+    ),
+    "anthropic-messages": ApiFeatureSupport(
+        tools=True,
+        force_specific_tool=True,
+        unsupported_fields=frozenset({"top_p", "frequency_penalty"}),
+    ),
+    "bedrock-converse-stream": ApiFeatureSupport(
+        tools=True,
+        force_specific_tool=True,
+        unsupported_fields=frozenset({"frequency_penalty"}),
+    ),
+    "google-generative-ai": ApiFeatureSupport(
+        tools=True,
+        json_object_response_format=True,
+    ),
+    "google-vertex": ApiFeatureSupport(
+        tools=True,
+        json_object_response_format=True,
+    ),
+    "mistral-conversations": ApiFeatureSupport(
+        tools=True,
+        force_specific_tool=True,
+        json_object_response_format=True,
+    ),
+}
+
+
 CHAT_COMPLETION_FIELD_POLICIES: dict[str, RequestFieldPolicy] = {
     "model": RequestFieldPolicy("accepted"),
     "messages": RequestFieldPolicy("accepted"),
@@ -38,21 +92,26 @@ CHAT_COMPLETION_FIELD_POLICIES: dict[str, RequestFieldPolicy] = {
     "tool_choice": RequestFieldPolicy("provider_conditional"),
     "stop": RequestFieldPolicy(
         "provider_conditional",
-        unsupported_apis=frozenset({"openai-responses", "azure-openai-responses"}),
+        unsupported_apis=frozenset(
+            api
+            for api, support in API_FEATURE_SUPPORT.items()
+            if "stop" in support.unsupported_fields
+        ),
     ),
     "top_p": RequestFieldPolicy(
         "provider_conditional",
-        unsupported_apis=frozenset({"anthropic-messages"}),
+        unsupported_apis=frozenset(
+            api
+            for api, support in API_FEATURE_SUPPORT.items()
+            if "top_p" in support.unsupported_fields
+        ),
     ),
     "frequency_penalty": RequestFieldPolicy(
         "provider_conditional",
         unsupported_apis=frozenset(
-            {
-                "openai-responses",
-                "azure-openai-responses",
-                "anthropic-messages",
-                "bedrock-converse-stream",
-            }
+            api
+            for api, support in API_FEATURE_SUPPORT.items()
+            if "frequency_penalty" in support.unsupported_fields
         ),
     ),
     "response_format": RequestFieldPolicy("provider_conditional"),
@@ -97,6 +156,7 @@ def model_feature_support_error(
     model: ResolvedModel,
 ) -> UnsupportedRequestFieldError | None:
     """Return the first model capability error for a request, if any."""
+    support = _api_feature_support(model.api)
     if request.stop is not None:
         error = _api_unsupported_error("stop", model)
         if error is not None:
@@ -109,7 +169,7 @@ def model_feature_support_error(
         error = _api_unsupported_error("frequency_penalty", model)
         if error is not None:
             return error
-    if request.tools and not _api_supports_tools(model.api):
+    if request.tools and not support.tools:
         return _unsupported_for_model(
             "tools",
             model,
@@ -378,10 +438,8 @@ def _model_tool_choice_error(
             model,
             "`tool_choice` requires at least one function tool.",
         )
-    if isinstance(request.tool_choice, dict) and model.api in {
-        "google-generative-ai",
-        "google-vertex",
-    }:
+    support = _api_feature_support(model.api)
+    if isinstance(request.tool_choice, dict) and not support.force_specific_tool:
         return _unsupported_for_model(
             "tool_choice",
             model,
@@ -396,10 +454,8 @@ def _model_response_format_error(
 ) -> UnsupportedRequestFieldError | None:
     response_format = request.response_format or {}
     response_type = response_format.get("type")
-    if response_type == "json_object" and model.api in {
-        "anthropic-messages",
-        "bedrock-converse-stream",
-    }:
+    support = _api_feature_support(model.api)
+    if response_type == "json_object" and not support.json_object_response_format:
         return _unsupported_for_model(
             "response_format",
             model,
@@ -408,17 +464,8 @@ def _model_response_format_error(
     return None
 
 
-def _api_supports_tools(api: str) -> bool:
-    return api in {
-        "openai-completions",
-        "openai-responses",
-        "azure-openai-responses",
-        "anthropic-messages",
-        "bedrock-converse-stream",
-        "google-generative-ai",
-        "google-vertex",
-        "mistral-conversations",
-    }
+def _api_feature_support(api: str) -> ApiFeatureSupport:
+    return API_FEATURE_SUPPORT.get(api, ApiFeatureSupport())
 
 
 def _unsupported_for_model(

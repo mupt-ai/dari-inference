@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from time import monotonic
@@ -242,15 +243,20 @@ class TrackedChatCompletionService:
         generation_id: str,
         provider_call_id: str,
     ) -> AsyncIterator[dict[str, object]]:
-        status = "completed"
+        status = "failed"
+        error_code: str | None = "stream_interrupted"
         error_message: str | None = None
         final_message: dict[str, object] | None = None
         try:
             async for event in events:
                 if event.get("type") == "error":
                     status = "failed"
+                    error_code = "provider_execution_failed"
                     error_message = _stream_error_message()
                 elif event.get("type") == "done":
+                    status = "completed"
+                    error_code = None
+                    error_message = None
                     message = event.get("message")
                     if isinstance(message, dict):
                         final_message = message
@@ -258,13 +264,22 @@ class TrackedChatCompletionService:
         except ProviderExecutionError as exc:
             del exc
             status = "failed"
+            error_code = "provider_execution_failed"
             error_message = _stream_error_message()
             raise
         except RuntimeError:
             status = "failed"
+            error_code = "provider_execution_failed"
             error_message = _stream_error_message()
             raise
+        except asyncio.CancelledError:
+            status = "failed"
+            error_code = "stream_interrupted"
+            error_message = _stream_interrupted_message()
+            raise
         finally:
+            if error_message is None and status != "completed":
+                error_message = _stream_interrupted_message()
             async with self._required_session_factory()() as session:
                 await self._generation_recorder.record_stream_end(
                     session,
@@ -272,6 +287,7 @@ class TrackedChatCompletionService:
                     provider_call_id=provider_call_id,
                     status=status,
                     message=final_message,
+                    error_code=error_code,
                     error_message=error_message,
                 )
 
@@ -301,3 +317,7 @@ def _auth_error_result() -> ChatCompletionErrorResult:
 
 def _stream_error_message() -> str:
     return "Provider execution failed."
+
+
+def _stream_interrupted_message() -> str:
+    return "Stream ended before a final assistant message was received."

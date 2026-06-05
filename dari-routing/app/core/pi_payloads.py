@@ -120,9 +120,7 @@ def _user_content(
 
     content: list[dict[str, object]] = []
     for part in value:
-        converted = _content_part(part)
-        if converted is not None:
-            content.append(converted)
+        content.append(_content_part(part))
     return content
 
 
@@ -135,10 +133,10 @@ def _assistant_content(message: NormalizedMessage) -> list[dict[str, object]]:
     for tool_call in message.tool_calls:
         function = tool_call.get("function")
         if not isinstance(function, dict):
-            continue
+            raise RuntimeError("Validated tool call is missing a function object.")
         name = function.get("name")
         if not isinstance(name, str) or not name:
-            continue
+            raise RuntimeError("Validated tool call is missing a function name.")
         arguments = _tool_arguments(function.get("arguments"))
         tool_call_id = tool_call.get("id")
         content.append(
@@ -165,39 +163,39 @@ def _tool_result_content(
 
     content: list[dict[str, object]] = []
     for part in value:
-        converted = _content_part(part)
-        if converted is not None:
-            content.append(converted)
+        content.append(_content_part(part))
     return content
 
 
-def _content_part(part: dict[str, object]) -> dict[str, object] | None:
+def _content_part(part: dict[str, object]) -> dict[str, object]:
     part_type = part.get("type")
     if part_type == "text":
         text = part.get("text")
-        return {"type": "text", "text": text if isinstance(text, str) else ""}
+        if not isinstance(text, str):
+            raise RuntimeError("Validated text content part is missing text.")
+        return {"type": "text", "text": text}
     if part_type == "image_url":
         image_url = part.get("image_url")
         if not isinstance(image_url, dict):
-            return None
+            raise RuntimeError("Validated image content part is missing image_url.")
         url = image_url.get("url")
         if not isinstance(url, str) or not url.startswith("data:"):
-            return None
+            raise RuntimeError("Validated image content part is missing a data URL.")
         return _data_url_to_image_content(url)
-    return None
+    raise RuntimeError(f"Unsupported validated content part type `{part_type}`.")
 
 
-def _data_url_to_image_content(url: str) -> dict[str, object] | None:
+def _data_url_to_image_content(url: str) -> dict[str, object]:
     header, separator, data = url.partition(",")
     if separator != "," or not data:
-        return None
+        raise RuntimeError("Validated image data URL is malformed.")
     mime_prefix = "data:"
     base64_suffix = ";base64"
     if not header.startswith(mime_prefix) or not header.endswith(base64_suffix):
-        return None
+        raise RuntimeError("Validated image data URL is not base64 encoded.")
     mime_type = header[len(mime_prefix) : -len(base64_suffix)]
     if not mime_type:
-        return None
+        raise RuntimeError("Validated image data URL is missing a MIME type.")
     return {"type": "image", "mimeType": mime_type, "data": data}
 
 

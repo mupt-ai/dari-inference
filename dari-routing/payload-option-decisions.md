@@ -200,6 +200,7 @@ Current router implementation status:
 - `tools` is accepted for OpenAI-compatible function tools and mapped into Pi `Context.tools`.
 - `tool_choice`, `stop`, `top_p`, `frequency_penalty`, and `response_format` are accepted only when the selected Pi API adapter can honor the requested behavior.
 - `parallel_tool_calls` remains rejected until provider stream compatibility is hardened.
+- Provider/API capability checks are centralized in `app/core/chat_feature_policy.py` so direct execution and virtual-router candidate filtering use the same compatibility decisions.
 - OpenRouter server/plugin tools are rejected because they are not Pi function tools.
 - Strict tool schemas are rejected for now; strict structured output through `response_format.json_schema.strict` is allowed when the selected adapter supports schema output.
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from time import monotonic
-from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -164,6 +163,7 @@ class RoutingGenerationRecorder:
         provider_call_id: str,
         status: str,
         message: dict[str, object] | None = None,
+        error_code: str | None = None,
         error_message: str | None = None,
     ) -> None:
         """Finalize the generation and provider call for a streaming response."""
@@ -178,7 +178,7 @@ class RoutingGenerationRecorder:
                 generation.completion_tokens = usage["completion_tokens"]
                 generation.total_tokens = usage["total_tokens"]
             if error_message is not None:
-                generation.error_code = "provider_execution_failed"
+                generation.error_code = error_code or "provider_execution_failed"
                 generation.error_message = error_message
 
         provider_call = (
@@ -195,7 +195,7 @@ class RoutingGenerationRecorder:
                 provider_call.completion_tokens = usage["completion_tokens"]
                 provider_call.total_tokens = usage["total_tokens"]
             if error_message is not None:
-                provider_call.error_code = "provider_execution_failed"
+                provider_call.error_code = error_code or "provider_execution_failed"
                 provider_call.error_message = error_message
         await session.commit()
 
@@ -237,8 +237,8 @@ def _apply_routing_selection(
     )
 
 
-def _request_metadata(payload: ChatCompletionRequest) -> dict[str, Any]:
-    metadata: dict[str, Any] = {}
+def _request_metadata(payload: ChatCompletionRequest) -> dict[str, object]:
+    metadata: dict[str, object] = {}
     if payload.metadata is not None:
         metadata["request_metadata"] = payload.metadata
     if payload.user is not None:
@@ -263,7 +263,7 @@ def _provider_call(
     purpose: str = "model_execution",
     error_code: str | None = None,
     error_message: str | None = None,
-    metadata_json: dict[str, Any] | None = None,
+    metadata_json: dict[str, object] | None = None,
 ) -> RoutingProviderCall:
     resolved_model = resolve_public_model(selected_model)
     return RoutingProviderCall(

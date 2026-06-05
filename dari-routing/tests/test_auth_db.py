@@ -31,7 +31,10 @@ class _FakeExecutor:
         self.routing_ranked_models: list[str] = ["openrouter/openai/gpt-4o-mini"]
 
     async def complete(self, request: PiExecutionRequest) -> dict[str, object]:
-        if request.request.metadata and request.request.metadata.get("purpose") == "routing_selection":
+        if (
+            request.request.metadata
+            and request.request.metadata.get("purpose") == "routing_selection"
+        ):
             return {
                 "role": "assistant",
                 "content": [
@@ -89,6 +92,15 @@ class _FailingExecutor:
         request: PiExecutionRequest,
     ) -> AsyncIterator[dict[str, object]]:
         raise RuntimeError("provider rejected the request")
+
+
+class _IncompleteStreamExecutor(_FakeExecutor):
+    async def stream_events(
+        self,
+        request: PiExecutionRequest,
+    ) -> AsyncIterator[dict[str, object]]:
+        message = await self.complete(request)
+        yield {"type": "start", "partial": {**message, "content": []}}
 
 
 class _RoutedExecutionFailingExecutor(_FakeExecutor):
@@ -357,6 +369,41 @@ def test_streaming_chat_completions_records_usage() -> None:
         asyncio.run(engine.dispose())
 
 
+def test_streaming_chat_completions_marks_missing_done_as_failed() -> None:
+    client, engine = _client()
+    client.app.state.pi_chat_executor = _IncompleteStreamExecutor()
+    try:
+        issued = client.post(
+            "/api/v1/api-keys",
+            json={"label": "Runtime"},
+        ).json()
+
+        response = client.post(
+            "/api/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {issued['api_key']}",
+                "X-Dari-Provider-Api-Key": "provider-key",
+                "X-Request-Id": "req_stream_incomplete",
+            },
+            json={
+                "model": "openai/gpt-4.1-mini",
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream": True,
+            },
+        )
+
+        assert response.status_code == 200
+        generation, provider_call = asyncio.run(
+            _generation_records(client, response.headers["X-Generation-Id"])
+        )
+        assert generation.status == "failed"
+        assert generation.error_code == "stream_interrupted"
+        assert provider_call.status == "failed"
+        assert provider_call.error_code == "stream_interrupted"
+    finally:
+        asyncio.run(engine.dispose())
+
+
 def test_chat_completions_records_failed_provider_call() -> None:
     client, engine = _client()
     client.app.state.pi_chat_executor = _FailingExecutor()
@@ -430,7 +477,9 @@ def test_chat_completions_records_routed_generation_and_provider_calls() -> None
 
         assert response.status_code == 200
         generation_id = response.headers["X-Generation-Id"]
-        generation = asyncio.run(_generation_by_request_id(client, "req_routed_auth_db"))
+        generation = asyncio.run(
+            _generation_by_request_id(client, "req_routed_auth_db")
+        )
         provider_calls = asyncio.run(_provider_calls(client, generation_id))
         assert generation.id == generation_id
         assert generation.requested_model == "dari/routing"

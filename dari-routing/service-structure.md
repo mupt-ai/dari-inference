@@ -113,6 +113,13 @@ GET    /api/v1/generations
 GET    /api/v1/models
 ```
 
+Generation tracking records one inbound `routing_generations` row and one or
+more `routing_provider_calls` rows. For streaming requests, the generation is
+marked completed only after Pi emits a final `done` event with the final
+assistant message. If the stream ends before that final event, the service
+records a failed generation with `stream_interrupted` rather than reporting a
+successful provider call.
+
 ## Future Pi-Native Ingress
 
 Do not make OpenAI chat completions the internal service truth.
