@@ -102,7 +102,10 @@ def _error_response(
 def _tracked_service(request: Request) -> TrackedChatCompletionService:
     settings = get_app_settings(request)
     return TrackedChatCompletionService(
-        chat_service=ChatCompletionService(_executor(request)),
+        chat_service=ChatCompletionService(
+            _executor(request),
+            request_limits=settings.request_limit_config(),
+        ),
         key_service=_routing_key_service(request),
         generation_recorder=_generation_recorder(request),
         session_factory=_db_session_factory(request)

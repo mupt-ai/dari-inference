@@ -19,6 +19,22 @@ class UnsupportedRequestFieldError(ValueError):
         self.code = code
 
 
+class RequestLimitError(ValueError):
+    """Raised when a public request exceeds configured size limits."""
+
+    def __init__(
+        self,
+        field: str | None,
+        message: str,
+        *,
+        code: str = "request_too_large",
+    ) -> None:
+        super().__init__(message)
+        self.field = field
+        self.message = message
+        self.code = code
+
+
 class RouteSelectionError(ValueError):
     """Raised when a request cannot produce a valid route decision."""
 

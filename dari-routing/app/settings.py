@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from agent_host.db import DbSettings
+from app.core.request_limits import DEFAULT_REQUEST_LIMITS, RequestLimitConfig
 
 
 class Settings(BaseSettings):
@@ -68,6 +69,46 @@ class Settings(BaseSettings):
         default=1800,
         gt=0,
         validation_alias="DARI_PI_RUNNER_TIMEOUT_SECONDS",
+    )
+    max_request_body_bytes: int = Field(
+        default=DEFAULT_REQUEST_LIMITS.max_request_body_bytes,
+        gt=0,
+        validation_alias="DARI_ROUTING_MAX_REQUEST_BODY_BYTES",
+    )
+    max_total_text_bytes: int = Field(
+        default=DEFAULT_REQUEST_LIMITS.max_total_text_bytes,
+        gt=0,
+        validation_alias="DARI_ROUTING_MAX_TOTAL_TEXT_BYTES",
+    )
+    max_data_url_image_bytes: int = Field(
+        default=DEFAULT_REQUEST_LIMITS.max_data_url_image_bytes,
+        gt=0,
+        validation_alias="DARI_ROUTING_MAX_DATA_URL_IMAGE_BYTES",
+    )
+    max_tools_bytes: int = Field(
+        default=DEFAULT_REQUEST_LIMITS.max_tools_bytes,
+        gt=0,
+        validation_alias="DARI_ROUTING_MAX_TOOLS_BYTES",
+    )
+    max_routing_bytes: int = Field(
+        default=DEFAULT_REQUEST_LIMITS.max_routing_bytes,
+        gt=0,
+        validation_alias="DARI_ROUTING_MAX_ROUTING_BYTES",
+    )
+    max_metadata_pairs: int = Field(
+        default=DEFAULT_REQUEST_LIMITS.max_metadata_pairs,
+        gt=0,
+        validation_alias="DARI_ROUTING_MAX_METADATA_PAIRS",
+    )
+    max_metadata_key_chars: int = Field(
+        default=DEFAULT_REQUEST_LIMITS.max_metadata_key_chars,
+        gt=0,
+        validation_alias="DARI_ROUTING_MAX_METADATA_KEY_CHARS",
+    )
+    max_metadata_value_chars: int = Field(
+        default=DEFAULT_REQUEST_LIMITS.max_metadata_value_chars,
+        gt=0,
+        validation_alias="DARI_ROUTING_MAX_METADATA_VALUE_CHARS",
     )
     routing_auth_required: bool = Field(
         default=True,
@@ -147,6 +188,19 @@ class Settings(BaseSettings):
             name=self.database_name,
             user=self.database_user,
             password=self.database_password,
+        )
+
+    def request_limit_config(self) -> RequestLimitConfig:
+        """Build public ingress request limit settings."""
+        return RequestLimitConfig(
+            max_request_body_bytes=self.max_request_body_bytes,
+            max_total_text_bytes=self.max_total_text_bytes,
+            max_data_url_image_bytes=self.max_data_url_image_bytes,
+            max_tools_bytes=self.max_tools_bytes,
+            max_routing_bytes=self.max_routing_bytes,
+            max_metadata_pairs=self.max_metadata_pairs,
+            max_metadata_key_chars=self.max_metadata_key_chars,
+            max_metadata_value_chars=self.max_metadata_value_chars,
         )
 
     @field_validator("cors_allow_origins", mode="before")

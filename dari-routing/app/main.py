@@ -13,6 +13,7 @@ from app.core.pi_executor import PiChatExecutor, default_pi_chat_runner_path
 from app.errors import install_exception_handlers
 from app.logging import configure_logging
 from app.middleware.access_log import AccessLogMiddleware
+from app.middleware.request_body_limit import RequestBodyLimitMiddleware
 from app.middleware.request_id import RequestIdMiddleware
 from app.routes.health import router as health_router
 from app.routes.v1 import router as v1_routes
@@ -66,6 +67,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     install_exception_handlers(app)
 
+    app.add_middleware(
+        RequestBodyLimitMiddleware,
+        max_body_bytes=resolved_settings.max_request_body_bytes,
+    )
     app.add_middleware(
         RequestIdMiddleware,
         header_name=resolved_settings.request_id_header,

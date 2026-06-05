@@ -8,9 +8,18 @@ from typing import Literal, Protocol
 
 from app.adapters.ingress_openai_chat import normalize_chat_completion_request
 from app.core.chat_feature_policy import validate_model_feature_support
-from app.core.errors import RouteSelectionError, UnsupportedRequestFieldError
+from app.core.errors import (
+    RequestLimitError,
+    RouteSelectionError,
+    UnsupportedRequestFieldError,
+)
 from app.core.field_policy import validate_chat_completion_fields
 from app.core.pi_executor import PiExecutionRequest
+from app.core.request_limits import (
+    DEFAULT_REQUEST_LIMITS,
+    RequestLimitConfig,
+    validate_chat_completion_request_limits,
+)
 from app.core.route_selector import select_route
 from app.schemas.openai_chat import ChatCompletionRequest
 
@@ -71,8 +80,13 @@ _ProviderErrorCode = Literal["provider_execution_failed"]
 class ChatCompletionService:
     """Coordinate validation, routing, and provider execution."""
 
-    def __init__(self, executor: ChatExecutor) -> None:
+    def __init__(
+        self,
+        executor: ChatExecutor,
+        request_limits: RequestLimitConfig = DEFAULT_REQUEST_LIMITS,
+    ) -> None:
         self._executor = executor
+        self._request_limits = request_limits
 
     async def create(
         self,
@@ -83,7 +97,16 @@ class ChatCompletionService:
     ) -> ChatCompletionResult:
         """Create a chat completion result without binding to HTTP response types."""
         try:
+            validate_chat_completion_request_limits(payload, self._request_limits)
             validate_chat_completion_fields(payload)
+        except RequestLimitError as exc:
+            return ChatCompletionErrorResult(
+                status_code=413,
+                message=exc.message,
+                error_type="invalid_request_error",
+                param=exc.field,
+                code=exc.code,
+            )
         except UnsupportedRequestFieldError as exc:
             return ChatCompletionErrorResult(
                 status_code=400,

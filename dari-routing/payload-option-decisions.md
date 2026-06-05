@@ -210,6 +210,18 @@ Default compatibility policy:
 - include the rejected field, selected model, and selected Pi API adapter in the error
 - add warning/compatibility-mode behavior later only if the product explicitly needs OpenRouter-style permissiveness
 
+Request size policy:
+
+- enforce raw request body size before JSON validation
+- use `413 request_too_large` for body, text, image, tool, metadata, and routing size failures
+- default raw request body cap: 16 MiB
+- default aggregate message text cap: 1 MiB
+- default decoded data URL image cap: 5 MiB
+- default serialized `tools` cap: 512 KiB
+- default serialized `routing` options cap: 128 KiB
+- copy OpenAI/OpenRouter metadata limits: 16 pairs, 64-character keys, 512-character string values
+- keep caps environment-configurable so production can loosen them if real agent workloads need larger payloads
+
 Future `dari/router` candidate policy:
 
 - Treat requested fields as route constraints before asking a routing model or executing a candidate.
