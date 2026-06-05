@@ -19,6 +19,9 @@ class NormalizedMessage:
     content: str | list[dict[str, object]] | None
     tool_call_id: str | None = None
     tool_calls: tuple[dict[str, object], ...] = ()
+    api: str | None = None
+    provider: str | None = None
+    model_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

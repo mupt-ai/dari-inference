@@ -36,7 +36,6 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("key_hash", name="uq_routing_api_keys_key_hash"),
-        sa.UniqueConstraint("key_prefix", name="uq_routing_api_keys_key_prefix"),
     )
     op.create_index(
         op.f("ix_routing_api_keys_user_id"),

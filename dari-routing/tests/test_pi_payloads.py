@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from app.adapters.ingress_openai_chat import normalize_chat_completion_request
-from app.core.model_registry import resolve_public_model
 from app.core.pi_payloads import build_pi_context, build_pi_options
 from app.schemas.openai_chat import ChatCompletionRequest
 
@@ -43,9 +42,8 @@ def test_openai_messages_convert_to_pi_context_and_options() -> None:
         }
     )
     request = normalize_chat_completion_request(payload, request_id="req_123")
-    model = resolve_public_model("openai/gpt-4.1-mini")
 
-    context = build_pi_context(request, model)
+    context = build_pi_context(request)
     options = build_pi_options(request, provider_api_key="provider-key")
 
     assert context["systemPrompt"] == "Be concise."
@@ -54,9 +52,9 @@ def test_openai_messages_convert_to_pi_context_and_options() -> None:
     assert messages[0]["role"] == "user"
     assert messages[0]["content"] == "What is 2+2?"
     assert messages[1]["role"] == "assistant"
-    assert messages[1]["api"] == "openai-responses"
-    assert messages[1]["provider"] == "openai"
-    assert messages[1]["model"] == "gpt-4.1-mini"
+    assert messages[1]["api"] == "openai-compatible-history"
+    assert messages[1]["provider"] == "openai-compatible-history"
+    assert messages[1]["model"] == "unknown"
     assert messages[1]["content"] == [
         {
             "type": "toolCall",
@@ -67,7 +65,7 @@ def test_openai_messages_convert_to_pi_context_and_options() -> None:
     ]
     assert messages[2]["role"] == "toolResult"
     assert messages[2]["toolCallId"] == "call_1"
-    assert messages[2]["toolName"] == "tool"
+    assert messages[2]["toolName"] == "lookup"
     assert messages[2]["content"] == [{"type": "text", "text": "4"}]
     assert options == {
         "metadata": {
@@ -80,6 +78,32 @@ def test_openai_messages_convert_to_pi_context_and_options() -> None:
         "reasoning": "medium",
         "apiKey": "provider-key",
     }
+
+
+def test_assistant_history_preserves_explicit_source_model_metadata() -> None:
+    payload = ChatCompletionRequest.model_validate(
+        {
+            "model": "openai/gpt-4.1-mini",
+            "messages": [
+                {
+                    "role": "assistant",
+                    "content": "cached answer",
+                    "provider": "anthropic",
+                    "api": "anthropic-messages",
+                    "model": "claude-sonnet-4-5",
+                }
+            ],
+        }
+    )
+    request = normalize_chat_completion_request(payload, request_id="req_123")
+
+    context = build_pi_context(request)
+
+    messages = context["messages"]
+    assert isinstance(messages, list)
+    assert messages[0]["provider"] == "anthropic"
+    assert messages[0]["api"] == "anthropic-messages"
+    assert messages[0]["model"] == "claude-sonnet-4-5"
 
 
 def test_openai_data_url_image_content_converts_to_pi_image_block() -> None:
@@ -103,9 +127,8 @@ def test_openai_data_url_image_content_converts_to_pi_image_block() -> None:
         }
     )
     request = normalize_chat_completion_request(payload, request_id="req_123")
-    model = resolve_public_model("openrouter/x-ai/grok-4.3")
 
-    context = build_pi_context(request, model)
+    context = build_pi_context(request)
 
     messages = context["messages"]
     assert isinstance(messages, list)
@@ -152,9 +175,8 @@ def test_feature_fields_convert_to_pi_context_and_options() -> None:
         }
     )
     request = normalize_chat_completion_request(payload, request_id="req_123")
-    model = resolve_public_model("openrouter/openai/gpt-4o-mini")
 
-    context = build_pi_context(request, model)
+    context = build_pi_context(request)
     options = build_pi_options(request, provider_api_key="provider-key")
 
     assert context["tools"] == [

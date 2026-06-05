@@ -5,17 +5,18 @@ from __future__ import annotations
 import json
 import time
 
-from app.core.model_registry import ResolvedModel
 from app.schemas.routing import NormalizedMessage, NormalizedRoutingRequest
 
+_OPENAI_COMPATIBLE_HISTORY_API = "openai-compatible-history"
+_OPENAI_COMPATIBLE_HISTORY_PROVIDER = "openai-compatible-history"
+_UNKNOWN_HISTORY_MODEL = "unknown"
 
-def build_pi_context(
-    request: NormalizedRoutingRequest,
-    model: ResolvedModel,
-) -> dict[str, object]:
+
+def build_pi_context(request: NormalizedRoutingRequest) -> dict[str, object]:
     """Build a Pi Context from normalized chat messages."""
     system_parts: list[str] = []
     messages: list[dict[str, object]] = []
+    tool_names_by_id: dict[str, str] = {}
     timestamp = int(time.time() * 1000)
 
     for message in request.messages:
@@ -24,7 +25,8 @@ def build_pi_context(
             if system_text:
                 system_parts.append(system_text)
             continue
-        messages.extend(_message_to_pi_messages(message, model, timestamp))
+        messages.extend(_message_to_pi_messages(message, timestamp, tool_names_by_id))
+        _remember_tool_names(message, tool_names_by_id)
 
     context: dict[str, object] = {"messages": messages}
     if system_parts:
@@ -72,8 +74,8 @@ def build_pi_options(
 
 def _message_to_pi_messages(
     message: NormalizedMessage,
-    model: ResolvedModel,
     timestamp: int,
+    tool_names_by_id: dict[str, str],
 ) -> list[dict[str, object]]:
     if message.role == "user":
         return [
@@ -88,9 +90,9 @@ def _message_to_pi_messages(
             {
                 "role": "assistant",
                 "content": _assistant_content(message),
-                "api": model.api,
-                "provider": model.provider,
-                "model": model.model_id,
+                "api": message.api or _OPENAI_COMPATIBLE_HISTORY_API,
+                "provider": message.provider or _OPENAI_COMPATIBLE_HISTORY_PROVIDER,
+                "model": message.model_id or _UNKNOWN_HISTORY_MODEL,
                 "usage": _zero_usage(),
                 "stopReason": "stop",
                 "timestamp": timestamp,
@@ -101,7 +103,7 @@ def _message_to_pi_messages(
             {
                 "role": "toolResult",
                 "toolCallId": message.tool_call_id or "",
-                "toolName": _tool_name(message),
+                "toolName": _tool_name(message, tool_names_by_id),
                 "content": _tool_result_content(message.content),
                 "isError": False,
                 "timestamp": timestamp,
@@ -212,12 +214,30 @@ def _message_text(message: NormalizedMessage) -> str:
     return "\n".join(text_parts)
 
 
-def _tool_name(message: NormalizedMessage) -> str:
-    if message.tool_calls:
-        first = message.tool_calls[0]
-        function = first.get("function")
-        if isinstance(function, dict) and isinstance(function.get("name"), str):
-            return str(function["name"])
+def _remember_tool_names(
+    message: NormalizedMessage,
+    tool_names_by_id: dict[str, str],
+) -> None:
+    if message.role != "assistant":
+        return
+    for tool_call in message.tool_calls:
+        tool_call_id = tool_call.get("id")
+        function = tool_call.get("function")
+        if not isinstance(tool_call_id, str) or not isinstance(function, dict):
+            continue
+        name = function.get("name")
+        if isinstance(name, str) and name:
+            tool_names_by_id[tool_call_id] = name
+
+
+def _tool_name(
+    message: NormalizedMessage,
+    tool_names_by_id: dict[str, str],
+) -> str:
+    if message.tool_call_id is not None:
+        tool_name = tool_names_by_id.get(message.tool_call_id)
+        if tool_name is not None:
+            return tool_name
     return "tool"
 
 

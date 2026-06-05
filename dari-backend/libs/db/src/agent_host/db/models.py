@@ -395,7 +395,6 @@ class RoutingApiKey(Base):
     __tablename__ = "routing_api_keys"
     __table_args__ = (
         UniqueConstraint("key_hash", name="uq_routing_api_keys_key_hash"),
-        UniqueConstraint("key_prefix", name="uq_routing_api_keys_key_prefix"),
         Index(
             "ix_routing_api_keys_user_id_created_at",
             "user_id",

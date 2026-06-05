@@ -97,10 +97,11 @@ class PiChatExecutor:
         if process.stdin is None or process.stdout is None:
             raise ProviderExecutionError(message="Provider request failed.")
 
-        process.stdin.write(json.dumps(payload).encode("utf-8"))
-        process.stdin.write_eof()
-
         try:
+            process.stdin.write(json.dumps(payload).encode("utf-8"))
+            await process.stdin.drain()
+            process.stdin.write_eof()
+
             while True:
                 line = await asyncio.wait_for(
                     process.stdout.readline(),
@@ -123,6 +124,9 @@ class PiChatExecutor:
         except asyncio.CancelledError:
             await _kill_process(process)
             raise
+        except (BrokenPipeError, ConnectionResetError) as exc:
+            await _kill_process(process)
+            raise ProviderExecutionError(message="Provider request failed.") from exc
 
         _stderr = b""
         if process.stderr is not None:
@@ -153,7 +157,7 @@ class PiChatExecutor:
         return {
             "mode": mode,
             "model": _model_payload(request.selected_model),
-            "context": build_pi_context(request.request, request.selected_model),
+            "context": build_pi_context(request.request),
             "options": build_pi_options(
                 request.request,
                 provider_api_key=request.provider_api_key,

@@ -26,6 +26,9 @@ def normalize_chat_completion_request(
                 content=message.content,
                 tool_call_id=message.tool_call_id,
                 tool_calls=tuple(message.tool_calls or ()),
+                api=_extra_string(message, "api"),
+                provider=_extra_string(message, "provider"),
+                model_id=_extra_string(message, "model"),
             )
             for message in payload.messages
         ),
@@ -52,6 +55,14 @@ def normalize_chat_completion_request(
 
 def _response_mode(stream: bool) -> ResponseMode:
     return "stream" if stream else "buffered"
+
+
+def _extra_string(message: object, field: str) -> str | None:
+    model_extra = getattr(message, "model_extra", None)
+    if not isinstance(model_extra, dict):
+        return None
+    value = model_extra.get(field)
+    return value if isinstance(value, str) and value else None
 
 
 def _parse_routing_options(value: RoutingRequestOptions | None) -> RoutingOptions:
