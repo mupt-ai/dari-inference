@@ -13,6 +13,11 @@ output "cloud_run_service_name" {
   value       = google_cloud_run_v2_service.api.name
 }
 
+output "routing_service_name" {
+  description = "Cloud Run Dari routing service name."
+  value       = google_cloud_run_v2_service.routing.name
+}
+
 output "session_worker_pool_name" {
   description = "Cloud Run session worker pool name."
   value       = google_cloud_run_v2_worker_pool.worker.name
@@ -21,6 +26,11 @@ output "session_worker_pool_name" {
 output "cloud_run_service_url" {
   description = "Public URL for the Cloud Run API service."
   value       = google_cloud_run_v2_service.api.uri
+}
+
+output "routing_service_url" {
+  description = "Public URL for the Cloud Run Dari routing service."
+  value       = google_cloud_run_v2_service.routing.uri
 }
 
 output "api_base_url" {
@@ -41,14 +51,42 @@ output "api_v1_base_url" {
   )
 }
 
+output "routing_base_url" {
+  description = "Preferred public base URL for the Dari routing service."
+  value = (
+    local.routing_lb_configured
+    ? "https://${var.routing_hostname}"
+    : google_cloud_run_v2_service.routing.uri
+  )
+}
+
+output "routing_v1_base_url" {
+  description = "Preferred public base URL for versioned Dari routing requests."
+  value = (
+    local.routing_lb_configured
+    ? "https://${var.routing_hostname}/v1"
+    : "${google_cloud_run_v2_service.routing.uri}/v1"
+  )
+}
+
 output "api_hostname" {
   description = "Configured public hostname for the API load balancer."
   value       = var.api_hostname
 }
 
+output "routing_hostname" {
+  description = "Configured public hostname for the Dari routing load balancer."
+  value       = var.routing_hostname
+}
+
 output "api_load_balancer_ip_address" {
   description = "Reserved global IPv4 address for the shared front-door load balancer (API + web)."
   value       = try(google_compute_global_address.api_lb[0].address, null)
+}
+
+output "routing_load_balancer_ip_address" {
+  description = "Reserved global IPv4 address the routing hostname should point at. Same IP as the API LB. Null when var.routing_hostname is unset."
+  value       = local.routing_lb_configured ? try(google_compute_global_address.api_lb[0].address, null) : null
 }
 
 output "web_load_balancer_ip_address" {
@@ -109,6 +147,11 @@ output "runtime_service_account_email" {
 output "api_service_account_email" {
   description = "API runtime service account used by the Cloud Run API service."
   value       = google_service_account.api.email
+}
+
+output "routing_service_account_email" {
+  description = "Routing runtime service account used by the Cloud Run Dari routing service."
+  value       = google_service_account.routing.email
 }
 
 output "worker_service_account_email" {

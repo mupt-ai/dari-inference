@@ -24,11 +24,13 @@ data "google_project" "current" {
 
 locals {
   api_service_name                 = "agent-host-api"
+  routing_service_name             = "dari-routing"
   session_worker_pool_name         = "agent-host-session-worker"
   worker_health_port               = 8080
   db_migration_job_name            = "agent-host-db-migrate"
   artifact_registry_repo_id        = "agent-host"
   api_service_account_id           = "agent-host-api"
+  routing_service_account_id       = "dari-routing"
   worker_service_account_id        = "agent-host-worker"
   image_builder_service_account_id = "agent-host-image-builder"
   image_puller_service_account_id  = "agent-host-image-puller"
@@ -49,6 +51,10 @@ locals {
   api_lb_neg_name                  = "${local.api_lb_prefix}-neg"
   api_lb_backend_name              = "${local.api_lb_prefix}-backend"
   api_lb_certificate_name          = "${local.api_lb_prefix}-cert"
+  routing_lb_configured            = var.api_hostname != null && var.routing_hostname != null
+  routing_lb_neg_name              = "${local.api_lb_prefix}-routing-neg"
+  routing_lb_backend_name          = "${local.api_lb_prefix}-routing-backend"
+  routing_lb_certificate_name      = "${local.api_lb_prefix}-routing-cert"
   api_lb_url_map_name              = "${local.api_lb_prefix}-url-map"
   api_lb_http_redirect_name        = "${local.api_lb_prefix}-http-redirect"
   api_lb_https_proxy_name          = "${local.api_lb_prefix}-https-proxy"
@@ -56,6 +62,7 @@ locals {
   api_lb_https_rule_name           = "${local.api_lb_prefix}-https-forwarding-rule"
   api_lb_http_rule_name            = "${local.api_lb_prefix}-http-forwarding-rule"
   public_api_base_url              = var.api_hostname == null ? null : "https://${var.api_hostname}"
+  public_routing_base_url          = local.routing_lb_configured ? "https://${var.routing_hostname}" : null
   web_origin                       = var.web_hostname == null ? null : "https://${var.web_hostname}"
   effective_cors_allow_origins = distinct(concat(
     local.web_origin == null ? [] : [local.web_origin],
@@ -82,6 +89,7 @@ locals {
   stripe_webhook_configured              = var.stripe_webhook_secret != null && var.stripe_webhook_secret != ""
   stripe_monthly_subscription_configured = var.stripe_monthly_subscription_price_id != null && var.stripe_monthly_subscription_price_id != ""
   sentry_api_dsn_configured              = var.sentry_dsn_api != null
+  sentry_routing_dsn_configured          = var.sentry_dsn_routing != null
   sentry_worker_dsn_configured           = var.sentry_dsn_worker != null
 
   required_services = toset([
@@ -1351,6 +1359,22 @@ resource "google_compute_url_map" "api_lb" {
     }
   }
 
+  dynamic "host_rule" {
+    for_each = local.routing_lb_configured ? [1] : []
+    content {
+      hosts        = [var.routing_hostname]
+      path_matcher = "routing"
+    }
+  }
+
+  dynamic "path_matcher" {
+    for_each = local.routing_lb_configured ? [1] : []
+    content {
+      name            = "routing"
+      default_service = google_compute_backend_service.routing_lb[0].id
+    }
+  }
+
 }
 
 resource "google_compute_url_map" "api_lb_http_redirect" {
@@ -1378,6 +1402,7 @@ resource "google_compute_target_https_proxy" "api_lb" {
   ssl_certificates = concat(
     [google_compute_managed_ssl_certificate.api_lb[0].id],
     var.web_ssl_certificate_id == null ? [] : [var.web_ssl_certificate_id],
+    local.routing_lb_configured ? [google_compute_managed_ssl_certificate.routing_lb[0].id] : [],
   )
 }
 

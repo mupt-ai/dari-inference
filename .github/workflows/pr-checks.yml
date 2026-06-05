@@ -108,6 +108,35 @@ jobs:
       - name: build
         run: bun run build
 
+  routing:
+    name: dari-routing
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    defaults:
+      run:
+        working-directory: dari-routing
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --group dev --frozen
+
+      - name: ruff format
+        run: uv run ruff format --check .
+
+      - name: ruff check
+        run: uv run ruff check .
+
+      - name: pytest
+        run: uv run pytest -q
+
   e2e:
     name: e2e
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -197,6 +226,7 @@ jobs:
       TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
+      TF_VAR_sentry_dsn_routing: ${{ vars.SENTRY_DSN_ROUTING }}
       TF_VAR_manage_runtime_secret_versions: "false"
       TF_WORKING_DIR: dari-backend/terraform/environments/${{ matrix.environment }}
 

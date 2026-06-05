@@ -15,6 +15,7 @@ on:
       - "dari-backend/uv.lock"
       - "dari-backend/Dockerfile.db-migrate"
       - "dari-backend/.dockerignore"
+      - "dari-routing/**"
       - "dari-frontend/**"
       - ".github/workflows/**"
 

@@ -119,8 +119,9 @@ The main stack provisions:
 - Cloud KMS key material for encrypted runtime credentials
 - runtime service account
 - public Cloud Run API service
+- public Cloud Run Dari routing service
 - private Cloud Run worker pool for Temporal workers
-- optional global HTTPS load balancer in front of the API service
+- optional global HTTPS load balancer in front of the API and routing services
 - Temporal Cloud namespace management
 
 ## Temporal Cloud
@@ -158,6 +159,7 @@ GitHub Actions should be configured with:
   - `GCP_PROJECT_NUMBER`
   - `GCP_REGION`
   - `SENTRY_DSN_API`
+  - `SENTRY_DSN_ROUTING`
   - `SENTRY_DSN_WORKER`
 - environment secrets:
   - `TEMPORAL_CLOUD_API_KEY`
@@ -181,6 +183,15 @@ used for both environments if that key has the required permissions.
 - `dev` serves the API at `https://dev-api.dari.dev`
 - `prod` serves the API at `https://api.dari.dev`
 
+## Routing ingress
+
+- `dev` serves the routing API at `https://dev-routing.dari.dev`
+- `prod` serves the routing API at `https://routing.dari.dev`
+- The routing hostnames use the same shared global HTTPS load balancer IP as
+  the API/web front door. DNS must point those hostnames at the
+  `routing_load_balancer_ip_address` output before Google-managed certificates
+  can become active.
+
 ## Database migrations
 
 - Alembic migrations live in `libs/db/alembic`.
@@ -196,9 +207,9 @@ used for both environments if that key has the required permissions.
   published for a tag on a commit already on `main`, and runs the same full
   sequence against `prod`.
 - Terraform continues to own the API service, worker pools, and migration job
-  infrastructure, while runtime image rollouts for the API service and worker
-  pools use `gcloud` deploy/update commands because Terraform intentionally
-  ignores those image fields.
+  infrastructure, while runtime image rollouts for the API service, routing
+  service, and worker pools use `gcloud` deploy/update commands because
+  Terraform intentionally ignores those image fields.
 - Application rollouts must not assume a new schema is present until the
   matching Alembic migration has been applied in that environment.
 
@@ -215,4 +226,4 @@ The Terraform stack deploys default placeholder images so infra can be created b
 
 Those placeholder values remain in Terraform for bootstrap; ongoing API and
 worker image rollouts are handled by the deploy workflows rather than by
-Terraform.
+Terraform. The routing service uses the same placeholder-image pattern.

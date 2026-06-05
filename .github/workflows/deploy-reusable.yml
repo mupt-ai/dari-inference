@@ -69,6 +69,14 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash dari-backend/scripts/run_predeploy_checks.sh
 
+      - name: Run routing checks
+        working-directory: dari-routing
+        run: |
+          uv sync --group dev --frozen
+          uv run ruff format --check .
+          uv run ruff check .
+          uv run pytest -q
+
   check-backend:
     name: check-backend
     needs: run-tests
@@ -133,11 +141,12 @@ jobs:
       TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
+      TF_VAR_sentry_dsn_routing: ${{ vars.SENTRY_DSN_ROUTING }}
       TF_VAR_posthog_api_key: ${{ secrets.POSTHOG_API_KEY }}
       TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
       TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
-      CLOUD_RUN_SERVICE_NAME: agent-host-api
+      CLOUD_RUN_SERVICE_NAMES: agent-host-api,dari-routing
 
     steps:
       - name: Check out repository
@@ -172,39 +181,43 @@ jobs:
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: terraform validate
 
-      - name: Recover API service from failed image revisions
+      - name: Recover Cloud Run services from failed image revisions
         run: |
           set -euo pipefail
-          if ! latest_created="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --format='value(status.latestCreatedRevisionName)' \
-            2>/dev/null)"; then
-            exit 0
-          fi
-          latest_ready="$(gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --format='value(status.latestReadyRevisionName)')"
-          if [ -z "${latest_created}" ] || [ -z "${latest_ready}" ] || [ "${latest_created}" = "${latest_ready}" ]; then
-            exit 0
-          fi
+          IFS=',' read -ra services <<< "${CLOUD_RUN_SERVICE_NAMES}"
+          for service_name in "${services[@]}"; do
+            if ! latest_created="$(gcloud run services describe "${service_name}" \
+              --region "${GCP_REGION}" \
+              --project "${GCP_PROJECT_ID}" \
+              --format='value(status.latestCreatedRevisionName)' \
+              2>/dev/null)"; then
+              continue
+            fi
+            latest_ready="$(gcloud run services describe "${service_name}" \
+              --region "${GCP_REGION}" \
+              --project "${GCP_PROJECT_ID}" \
+              --format='value(status.latestReadyRevisionName)')"
+            if [ -z "${latest_created}" ] || [ -z "${latest_ready}" ] || [ "${latest_created}" = "${latest_ready}" ]; then
+              continue
+            fi
 
-          ready_image="$(gcloud run revisions describe "${latest_ready}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --format='value(spec.containers[0].image)')"
-          gcloud run services update "${CLOUD_RUN_SERVICE_NAME}" \
-            --image "${ready_image}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --quiet
+            ready_image="$(gcloud run revisions describe "${latest_ready}" \
+              --region "${GCP_REGION}" \
+              --project "${GCP_PROJECT_ID}" \
+              --format='value(spec.containers[0].image)')"
+            gcloud run services update "${service_name}" \
+              --image "${ready_image}" \
+              --region "${GCP_REGION}" \
+              --project "${GCP_PROJECT_ID}" \
+              --quiet
+          done
 
       - name: Refresh live Cloud Run image state
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: |
           terraform apply -refresh-only -auto-approve \
             -target=module.agent_host_stack.google_cloud_run_v2_service.api \
+            -target=module.agent_host_stack.google_cloud_run_v2_service.routing \
             -target=module.agent_host_stack.google_cloud_run_v2_worker_pool.worker \
             -target=module.agent_host_stack.google_cloud_run_v2_job.db_migrate
 
@@ -312,6 +325,7 @@ jobs:
     environment: ${{ inputs.target_environment }}
     outputs:
       api_image: ${{ steps.api-image.outputs.api_image }}
+      routing_image: ${{ steps.routing-image.outputs.routing_image }}
       session_worker_image: ${{ steps.session-worker-image.outputs.session_worker_image }}
 
     env:
@@ -319,6 +333,7 @@ jobs:
       GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
       GCP_REGION: ${{ vars.GCP_REGION }}
       CLOUD_RUN_SERVICE_NAME: agent-host-api
+      CLOUD_RUN_ROUTING_SERVICE_NAME: dari-routing
       CLOUD_RUN_SESSION_WORKER_POOL_NAME: agent-host-session-worker
 
     steps:
@@ -361,6 +376,23 @@ jobs:
             --push \
             dari-backend
 
+      - name: Set routing image name
+        id: routing-image
+        run: |
+          echo "routing_image=${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/dari-routing:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push routing image
+        run: |
+          set -eu
+          docker buildx build \
+            --build-arg "GIT_SHA=${GITHUB_SHA}" \
+            --build-arg "PI_AI_PACKAGE=@mupt-ai/pi-ai" \
+            --build-arg "PI_AI_NPM_VERSION=0.78.0-mupt.1" \
+            -f dari-routing/Dockerfile \
+            -t "${{ steps.routing-image.outputs.routing_image }}" \
+            --push \
+            .
+
       - name: Set session worker image name
         id: session-worker-image
         run: |
@@ -390,6 +422,21 @@ jobs:
         run: |
           gcloud run deploy "${CLOUD_RUN_SERVICE_NAME}" \
             --image "${{ steps.api-image.outputs.api_image }}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet
+
+      - name: Ensure routing service exists
+        run: |
+          gcloud run services describe "${CLOUD_RUN_ROUTING_SERVICE_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            >/dev/null
+
+      - name: Deploy routing image
+        run: |
+          gcloud run deploy "${CLOUD_RUN_ROUTING_SERVICE_NAME}" \
+            --image "${{ steps.routing-image.outputs.routing_image }}" \
             --region "${GCP_REGION}" \
             --project "${GCP_PROJECT_ID}" \
             --quiet
@@ -530,11 +577,13 @@ jobs:
       TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
+      TF_VAR_sentry_dsn_routing: ${{ vars.SENTRY_DSN_ROUTING }}
       TF_VAR_posthog_api_key: ${{ secrets.POSTHOG_API_KEY }}
       TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
       TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
       EXPECTED_API_IMAGE: ${{ needs.deploy.outputs.api_image }}
+      EXPECTED_ROUTING_IMAGE: ${{ needs.deploy.outputs.routing_image }}
       EXPECTED_SESSION_WORKER_IMAGE: ${{ needs.deploy.outputs.session_worker_image }}
 
     steps:
@@ -564,6 +613,7 @@ jobs:
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: |
           echo "API_BASE_URL=$(terraform output -raw api_base_url)" >> "$GITHUB_ENV"
+          echo "ROUTING_BASE_URL=$(terraform output -raw routing_base_url)" >> "$GITHUB_ENV"
 
       - name: Verify health endpoint
         run: |
@@ -579,6 +629,20 @@ jobs:
           echo "API health verification failed for ${API_BASE_URL}/healthz" >&2
           exit 1
 
+      - name: Verify routing health endpoint
+        run: |
+          set -euo pipefail
+
+          for attempt in $(seq 1 18); do
+            if curl --silent --show-error --fail "${ROUTING_BASE_URL}/healthz" >/dev/null; then
+              exit 0
+            fi
+            sleep 10
+          done
+
+          echo "Routing health verification failed for ${ROUTING_BASE_URL}/healthz" >&2
+          exit 1
+
       - name: Verify deployed revisions and images
         run: |
           set -euo pipefail
@@ -587,6 +651,11 @@ jobs:
             --region "${GCP_REGION}" \
             --project "${GCP_PROJECT_ID}" \
             --format=json > api-service.json
+
+          gcloud run services describe dari-routing \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format=json > routing-service.json
 
           gcloud beta run worker-pools describe agent-host-session-worker \
             --region "${GCP_REGION}" \
@@ -619,6 +688,8 @@ jobs:
 
           with open("api-service.json", encoding="utf-8") as handle:
               api_service = json.load(handle)
+          with open("routing-service.json", encoding="utf-8") as handle:
+              routing_service = json.load(handle)
           with open("session-worker-pool.json", encoding="utf-8") as handle:
               session_worker_pool = json.load(handle)
 
@@ -635,6 +706,23 @@ jobs:
           if api_image != os.environ["EXPECTED_API_IMAGE"]:
               print(
                   f"Cloud Run API service image mismatch: expected {os.environ['EXPECTED_API_IMAGE']}, got {api_image}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          routing_latest_created = find_first(routing_service, "latestCreatedRevisionName")
+          routing_latest_ready = find_first(routing_service, "latestReadyRevisionName")
+          if not routing_latest_created or routing_latest_created != routing_latest_ready:
+              print(
+                  f"Cloud Run routing service is not fully ready: latestCreatedRevisionName={routing_latest_created!r}, latestReadyRevisionName={routing_latest_ready!r}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          routing_image = find_image(routing_service)
+          if routing_image != os.environ["EXPECTED_ROUTING_IMAGE"]:
+              print(
+                  f"Cloud Run routing service image mismatch: expected {os.environ['EXPECTED_ROUTING_IMAGE']}, got {routing_image}",
                   file=sys.stderr,
               )
               sys.exit(1)

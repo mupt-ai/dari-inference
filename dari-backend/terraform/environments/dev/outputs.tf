@@ -6,6 +6,10 @@ output "cloud_run_service_url" {
   value = module.agent_host_stack.cloud_run_service_url
 }
 
+output "routing_service_url" {
+  value = module.agent_host_stack.routing_service_url
+}
+
 output "session_worker_pool_name" {
   value = module.agent_host_stack.session_worker_pool_name
 }
@@ -19,12 +23,28 @@ output "api_v1_base_url" {
   value = module.agent_host_stack.api_v1_base_url
 }
 
+output "routing_base_url" {
+  value = module.agent_host_stack.routing_base_url
+}
+
+output "routing_v1_base_url" {
+  value = module.agent_host_stack.routing_v1_base_url
+}
+
 output "api_hostname" {
   value = module.agent_host_stack.api_hostname
 }
 
+output "routing_hostname" {
+  value = module.agent_host_stack.routing_hostname
+}
+
 output "api_load_balancer_ip_address" {
   value = module.agent_host_stack.api_load_balancer_ip_address
+}
+
+output "routing_load_balancer_ip_address" {
+  value = module.agent_host_stack.routing_load_balancer_ip_address
 }
 
 output "db_migration_job_name" {
@@ -61,6 +81,10 @@ output "runtime_service_account_email" {
 
 output "api_service_account_email" {
   value = module.agent_host_stack.api_service_account_email
+}
+
+output "routing_service_account_email" {
+  value = module.agent_host_stack.routing_service_account_email
 }
 
 output "worker_service_account_email" {
