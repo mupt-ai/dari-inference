@@ -21,7 +21,10 @@ class _FakeExecutor:
 
     async def complete(self, request: PiExecutionRequest) -> dict[str, object]:
         self.complete_requests.append(request)
-        if request.request.metadata and request.request.metadata.get("purpose") == "routing_selection":
+        if (
+            request.request.metadata
+            and request.request.metadata.get("purpose") == "routing_selection"
+        ):
             text = self.routing_response_text or json.dumps(
                 {"ranked_models": self.routing_ranked_models}
             )

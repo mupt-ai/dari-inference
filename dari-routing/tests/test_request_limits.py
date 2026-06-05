@@ -65,9 +65,7 @@ def test_chat_completions_rejects_data_url_image_over_limit() -> None:
                     "content": [
                         {
                             "type": "image_url",
-                            "image_url": {
-                                "url": "data:image/png;base64,aGVsbG8="
-                            },
+                            "image_url": {"url": "data:image/png;base64,aGVsbG8="},
                         },
                     ],
                 }

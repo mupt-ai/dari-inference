@@ -154,7 +154,10 @@ class ChatCompletionService:
                 provider_api_key=provider_api_key,
             )
 
-        if route_decision.selected_model is None or route_decision.resolved_model is None:
+        if (
+            route_decision.selected_model is None
+            or route_decision.resolved_model is None
+        ):
             return ChatCompletionErrorResult(
                 status_code=500,
                 message="Route selection did not produce a concrete model.",

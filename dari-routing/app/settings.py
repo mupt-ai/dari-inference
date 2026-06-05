@@ -162,7 +162,9 @@ class Settings(BaseSettings):
     @property
     def supabase_login_configured(self) -> bool:
         """Return whether browser login config can be exposed."""
-        return self.supabase_url is not None and self.supabase_publishable_key is not None
+        return (
+            self.supabase_url is not None and self.supabase_publishable_key is not None
+        )
 
     @property
     def supabase_openid_configuration_url(self) -> str:
