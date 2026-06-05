@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from agent_host.contracts import (
     AgentManifest,
     DEFAULT_SANDBOX_TIMEOUT_SECONDS,
-    PiToolExecutionContext,
+    RuntimeToolExecutionContext,
     PreparedSessionExecution,
 )
 from agent_host.db import (
@@ -96,7 +96,7 @@ class SessionSandboxManager:
 
     async def acquire_for_tool_execution(
         self,
-        tool_context: PiToolExecutionContext,
+        tool_context: RuntimeToolExecutionContext,
         *,
         runtime_environment: dict[str, str],
     ) -> SessionSandboxAcquireResult:
@@ -704,7 +704,7 @@ class SessionSandboxManager:
     async def _load_prepare_context(
         self,
         *,
-        tool_context: PiToolExecutionContext,
+        tool_context: RuntimeToolExecutionContext,
         session_sandbox_id: str | None,
     ) -> "_LoadedSessionSandboxContext":
         async with self._session_factory() as session:

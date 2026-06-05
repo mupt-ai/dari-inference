@@ -1,84 +1,18 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 import agent_host.application.bundle_inspection as bundle_inspection
 from agent_host.application.errors import ManifestValidationError
 
-
-def _root_tool(
-    *,
-    name: str = "repo_search",
-    kind: str = "main",
-    path: str | None = "tools/repo_search",
-    runtime: str | None = "typescript",
-    handler: str | None = "tools/repo_search/tool.ts:handler",
-    description: str | None = "Search the repository.",
-    retries: int | None = None,
-    retry_policy: bundle_inspection.ManifestRetryPolicy | None = None,
-    timeout_seconds: int | None = None,
-) -> bundle_inspection.RootToolOverride:
-    return bundle_inspection.RootToolOverride(
-        name=name,
-        kind=kind,  # type: ignore[arg-type]
-        path=path,
-        runtime=runtime,  # type: ignore[arg-type]
-        handler=handler,
-        description=description,
-        retries=retries,
-        retry_policy=retry_policy,
-        timeout_seconds=timeout_seconds,
-    )
-
-
-def _discovered_tool(
-    source_path: str,
-    *,
-    source_name: str = "repo_search",
-) -> bundle_inspection.DiscoveredTool:
-    return bundle_inspection.DiscoveredTool(
-        source_name=source_name,
-        source_path=source_path,
-        description="Search the repository.",
-        input_schema="tools/repo_search/input.schema.json",
-        input_schema_json=None,
-        output_schema=None,
-        output_schema_json=None,
-        runtime="typescript",
-        handler="tools/repo_search/tool.ts:handler",
-    )
-
-
-def _write_code_first_metadata(root: Path, payload: Any) -> None:
-    metadata_dir = root / ".dari"
-    metadata_dir.mkdir(exist_ok=True)
-    text = payload if isinstance(payload, str) else json.dumps(payload)
-    (metadata_dir / "code-first-tools.json").write_text(text, encoding="utf-8")
-
-
-def _write_legacy_tool(
-    root: Path,
-    *,
-    content: str,
-    input_schema: str = '{"type":"object"}\n',
-    output_schema: str | None = None,
-    handler_name: str = "handler.ts",
-) -> Path:
-    tool_dir = root / "tools" / "repo_search"
-    tool_dir.mkdir(parents=True, exist_ok=True)
-    (tool_dir / "tool.yml").write_text(content, encoding="utf-8")
-    (tool_dir / "input.schema.json").write_text(input_schema, encoding="utf-8")
-    if output_schema is not None:
-        (tool_dir / "output.schema.json").write_text(output_schema, encoding="utf-8")
-    (tool_dir / handler_name).write_text(
-        "export function handler(input: unknown) { return input; }\n",
-        encoding="utf-8",
-    )
-    return tool_dir
+from _bundle_inspection_fakes import (
+    discovered_tool as _discovered_tool,
+    root_tool as _root_tool,
+    write_code_first_metadata as _write_code_first_metadata,
+    write_legacy_tool as _write_legacy_tool,
+)
 
 
 def test_bundle_loading_and_yaml_error_paths(tmp_path: Path) -> None:
@@ -106,11 +40,60 @@ def test_bundle_loading_and_yaml_error_paths(tmp_path: Path) -> None:
 def test_bundle_manifest_parser_error_branches(tmp_path: Path) -> None:
     issues: list[str] = []
 
-    assert bundle_inspection._require_harness({}, issues) == ""
-    assert bundle_inspection._require_harness({"harness": "other"}, issues) == ""
+    assert bundle_inspection._require_harness({}, issues) is None
+    assert bundle_inspection._require_harness({"harness": "other"}, issues) is None
+    shorthand_harness = bundle_inspection._require_harness({"harness": "pi"}, issues)
+    assert shorthand_harness is not None
+    assert shorthand_harness.kind == "pi"
+    assert shorthand_harness.protocol == "dari-runtime-v1"
+    harness = bundle_inspection._require_harness(
+        {"harness": "pi"},
+        issues,
+    )
+    assert harness is not None
+    assert harness.kind == "pi"
+    assert bundle_inspection._require_harness({"harness": 1}, issues) is None
+    assert (
+        bundle_inspection._require_harness(
+            {"harness": {"kind": "pi", "protocol": "bad"}}, issues
+        )
+        is None
+    )
+    assert (
+        bundle_inspection._require_harness(
+            {
+                "harness": {
+                    "kind": "customRuntimeServer",
+                    "protocol": "dari-runtime-v1",
+                }
+            },
+            issues,
+        )
+        is None
+    )
+    assert (
+        bundle_inspection._require_harness(
+            {
+                "harness": {
+                    "kind": "customRuntimeServer",
+                    "protocol": "dari-runtime-v1",
+                    "customRuntimeServer": {
+                        "command": "python server.py",
+                        "port": 8787,
+                        "health_path": "health",
+                        "advance_path": "/advance",
+                    },
+                }
+            },
+            issues,
+        )
+        is None
+    )
     assert bundle_inspection._parse_instructions(None, tmp_path, issues) is None
     assert bundle_inspection._parse_instructions("prompt.md", tmp_path, issues) is None
-    assert bundle_inspection._parse_instructions({"system": " "}, tmp_path, issues) is None
+    assert (
+        bundle_inspection._parse_instructions({"system": " "}, tmp_path, issues) is None
+    )
     assert (
         bundle_inspection._parse_instructions(
             {"system": "missing.md", "extra": True},
@@ -131,7 +114,9 @@ def test_bundle_manifest_parser_error_branches(tmp_path: Path) -> None:
     )
 
     assert (
-        bundle_inspection._load_instruction_text(None, repo_root=tmp_path, issues=issues)
+        bundle_inspection._load_instruction_text(
+            None, repo_root=tmp_path, issues=issues
+        )
         is None
     )
     assert (
@@ -163,7 +148,10 @@ def test_sandbox_parser_error_branches(tmp_path: Path) -> None:
     issues: list[str] = []
 
     assert bundle_inspection._parse_sandbox("sandbox", tmp_path, issues) is None
-    assert bundle_inspection._parse_sandbox({"provider": "unknown"}, tmp_path, issues) is None
+    assert (
+        bundle_inspection._parse_sandbox({"provider": "unknown"}, tmp_path, issues)
+        is None
+    )
     assert (
         bundle_inspection._parse_sandbox(
             {
@@ -191,7 +179,10 @@ def test_sandbox_parser_error_branches(tmp_path: Path) -> None:
         )
         is None
     )
-    assert bundle_inspection._parse_sandbox_setup({"script": " "}, tmp_path, issues) is None
+    assert (
+        bundle_inspection._parse_sandbox_setup({"script": " "}, tmp_path, issues)
+        is None
+    )
     assert bundle_inspection._parse_string_list(None, "items", issues) == []
     assert bundle_inspection._parse_string_list("not-a-list", "items", issues) == []
     assert bundle_inspection._parse_sandbox_env("env", issues) == {}
@@ -203,9 +194,9 @@ def test_sandbox_parser_error_branches(tmp_path: Path) -> None:
         == {}
     )
     assert bundle_inspection._parse_sandbox_secrets("secrets", issues) == []
-    assert bundle_inspection._parse_sandbox_secrets(["TOKEN", "TOKEN", "bad-name"], issues) == [
-        "TOKEN"
-    ]
+    assert bundle_inspection._parse_sandbox_secrets(
+        ["TOKEN", "TOKEN", "bad-name"], issues
+    ) == ["TOKEN"]
 
     assert any("sandbox.provider: expected one of" in issue for issue in issues)
     assert any("sandbox.secrets[1]: duplicate secret name" in issue for issue in issues)
@@ -295,24 +286,29 @@ def test_root_list_parsers_cover_invalid_entries() -> None:
     )
 
     assert bundle_inspection._parse_root_extensions("extensions", issues) == ()
-    assert (
-        bundle_inspection._parse_root_extensions(
-            [
-                "extension",
-                {"name": "guardrails", "path": "lib/guardrails"},
-                {"name": "", "path": "extensions/missing-name"},
-                {"name": "guardrails", "path": "extensions/not-guardrails"},
-                {"name": "guardrails", "path": "extensions/guardrails"},
-                {"name": "other", "path": "extensions/guardrails"},
-            ],
-            issues,
-        )
-        == (bundle_inspection.RootExtensionOverride("guardrails", "extensions/guardrails"),)
+    assert bundle_inspection._parse_root_extensions(
+        [
+            "extension",
+            {"name": "guardrails", "path": "lib/guardrails"},
+            {"name": "", "path": "extensions/missing-name"},
+            {"name": "guardrails", "path": "extensions/not-guardrails"},
+            {"name": "guardrails", "path": "extensions/guardrails"},
+            {"name": "other", "path": "extensions/guardrails"},
+        ],
+        issues,
+    ) == (
+        bundle_inspection.RootExtensionOverride("guardrails", "extensions/guardrails"),
     )
 
     assert any("built_in_tools: expected a list" in issue for issue in issues)
-    assert any("custom_tools[2].runtime: external tools must not set" in issue for issue in issues)
-    assert any("extensions[1].path: expected a path under extensions/" in issue for issue in issues)
+    assert any(
+        "custom_tools[2].runtime: external tools must not set" in issue
+        for issue in issues
+    )
+    assert any(
+        "extensions[1].path: expected a path under extensions/" in issue
+        for issue in issues
+    )
 
 
 def test_code_first_metadata_validation_branches(tmp_path: Path) -> None:
@@ -660,10 +656,28 @@ def test_effective_tool_and_reference_helpers_cover_edge_cases(tmp_path: Path) -
     assert [tool.name for tool in built_in_tools] == ["read"]
     assert [tool.name for tool in custom_tools] == ["repo_search", "repo_search"]
 
-    assert bundle_inspection._normalize_relative_path(" tools/a ", label="path", issues=issues) == "tools/a"
-    assert bundle_inspection._normalize_relative_path("", label="path", issues=issues) is None
-    assert bundle_inspection._normalize_relative_path("/tmp/a", label="path", issues=issues) is None
-    assert bundle_inspection._normalize_relative_path("tools/../a", label="path", issues=issues) is None
+    assert (
+        bundle_inspection._normalize_relative_path(
+            " tools/a ", label="path", issues=issues
+        )
+        == "tools/a"
+    )
+    assert (
+        bundle_inspection._normalize_relative_path("", label="path", issues=issues)
+        is None
+    )
+    assert (
+        bundle_inspection._normalize_relative_path(
+            "/tmp/a", label="path", issues=issues
+        )
+        is None
+    )
+    assert (
+        bundle_inspection._normalize_relative_path(
+            "tools/../a", label="path", issues=issues
+        )
+        is None
+    )
 
     assert (
         bundle_inspection._validate_repo_file_reference(
@@ -672,9 +686,7 @@ def test_effective_tool_and_reference_helpers_cover_edge_cases(tmp_path: Path) -
         is None
     )
     assert (
-        bundle_inspection._validate_repo_file_reference(
-            "file", " ", tmp_path, issues
-        )
+        bundle_inspection._validate_repo_file_reference("file", " ", tmp_path, issues)
         is None
     )
     tool_dir = tmp_path / "tools" / "repo_search"
@@ -843,7 +855,9 @@ def test_extension_and_skill_helper_error_branches(tmp_path: Path) -> None:
     assert not bundle_inspection._has_pi_discoverable_extension_entry(extension_dir)
     (extension_dir / "package.json").write_text("{\n", encoding="utf-8")
     assert not bundle_inspection._has_pi_discoverable_extension_entry(extension_dir)
-    (extension_dir / "package.json").write_text('{"pi":{"extensions":["guard"]}}\n', encoding="utf-8")
+    (extension_dir / "package.json").write_text(
+        '{"pi":{"extensions":["guard"]}}\n', encoding="utf-8"
+    )
     assert bundle_inspection._has_pi_discoverable_extension_entry(extension_dir)
 
     missing_extension = extensions_root / "missing"
@@ -960,8 +974,14 @@ def test_extension_and_skill_helper_error_branches(tmp_path: Path) -> None:
         )
         == {}
     )
-    assert bundle_inspection._parse_skill_name(None, "review", issues, "skills/review") == "review"
-    assert bundle_inspection._parse_skill_name("other", "review", issues, "skills/review") == "other"
+    assert (
+        bundle_inspection._parse_skill_name(None, "review", issues, "skills/review")
+        == "review"
+    )
+    assert (
+        bundle_inspection._parse_skill_name("other", "review", issues, "skills/review")
+        == "other"
+    )
     assert (
         bundle_inspection._parse_skill_name(
             "x" * 65,
@@ -972,5 +992,8 @@ def test_extension_and_skill_helper_error_branches(tmp_path: Path) -> None:
         == "x" * 65
     )
 
-    assert any("extensions: expected extensions/ to be a directory" in issue for issue in issues)
+    assert any(
+        "extensions: expected extensions/ to be a directory" in issue
+        for issue in issues
+    )
     assert any("SKILL.md: file must be valid UTF-8 text" in issue for issue in issues)

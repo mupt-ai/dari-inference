@@ -34,7 +34,16 @@
           {
             "group": "Harnesses",
             "pages": [
-              "harnesses"
+              "harnesses",
+              "harnesses-managed",
+              "harnesses-custom"
+            ]
+          },
+          {
+            "group": "Harness Examples",
+            "pages": [
+              "examples/pi-harness",
+              "examples/claude-agent-sdk"
             ]
           },
           {

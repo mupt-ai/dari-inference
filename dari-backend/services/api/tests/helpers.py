@@ -123,7 +123,7 @@ def install_recording_invitation_email_sender(
 def build_archive_bytes(
     *,
     name: str = "support-agent",
-    harness: str = "pi",
+    harness: str | dict[str, Any] = "pi",
     sandbox: dict[str, Any] | None = None,
     env: dict[str, str] | None = None,
     secrets: list[str] | None = None,
@@ -132,9 +132,14 @@ def build_archive_bytes(
 ) -> bytes:
     """Create a small deterministic managed-bundle tar.gz source snapshot."""
     buffer = io.BytesIO()
+    harness_block: dict[str, Any]
+    if isinstance(harness, str):
+        harness_block = {"kind": harness, "protocol": "dari-runtime-v1"}
+    else:
+        harness_block = harness
     manifest: dict[str, Any] = {
         "name": name,
-        "harness": harness,
+        "harness": harness_block,
         "instructions": {"system": "prompts/system.md"},
     }
     if sandbox:
@@ -225,7 +230,7 @@ def build_manifest_payload(**overrides: Any) -> dict[str, object]:
     """Build the normalized managed-bundle payload sent to publish routes."""
     payload: dict[str, object] = {
         "name": "support-agent",
-        "harness": "pi",
+        "harness": {"kind": "pi", "protocol": "dari-runtime-v1"},
         "instructions": {"system": "prompts/system.md"},
         "llm": {
             "model": "openai/gpt-5.5",

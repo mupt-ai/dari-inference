@@ -24,15 +24,15 @@ from agent_host.application import (
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     MessageResponse,
-    PiCompletedToolCall,
-    PiTurnPrepared,
-    PiProviderCallRequest,
-    PiProviderCallResult,
-    PiProviderCost,
-    PiSteppableAdvanceRequest,
-    PiSteppableAdvanceResult,
-    PiToolExecutionRequest,
-    PiWorkflowSnapshotRef,
+    RuntimeCompletedToolCall,
+    RuntimeTurnPrepared,
+    RuntimeLlmCallRequest,
+    RuntimeLlmCallResult,
+    RuntimeLlmCost,
+    RuntimeAdvanceRequest,
+    RuntimeAdvanceResult,
+    RuntimeToolCallRequest,
+    RuntimeStateRef,
     SessionTurnEvent,
     SessionTurnResult,
 )
@@ -40,12 +40,12 @@ from agent_host.contracts.helpers.datetimes import parse_datetime
 from agent_host.db import SessionSandbox
 from agent_host.execution import (
     CostTracker,
-    PiAiProviderExecutor,
-    PiSteppableRpcExecutor,
-    PiToolSandboxExecutor,
+    LlmProviderExecutor,
+    SandboxToolExecutor,
+    RuntimeAdapterRegistry,
     SessionSandboxManager,
 )
-from agent_host.execution.pi.tool_sandbox_executor import (
+from agent_host.execution.tools.sandbox_executor import (
     ManagedCustomToolExecutionError,
 )
 from agent_host.observability import capture_async as capture_event
@@ -55,9 +55,9 @@ from app.activity_names import (
     MARK_STARTER_AGENT_PUBLISH_FAILED_ACTIVITY_NAME,
     DELIVER_TOOL_CALL_WEBHOOK_ACTIVITY_NAME,
     PERSIST_EXTERNAL_TOOL_REQUEST_ACTIVITY_NAME,
-    PERSIST_PI_EVENTS_ACTIVITY_NAME,
-    PERSIST_PI_PROGRESS_ACTIVITY_NAME,
-    PI_STEPPABLE_ADVANCE_ACTIVITY_NAME,
+    PERSIST_RUNTIME_EVENTS_ACTIVITY_NAME,
+    PERSIST_RUNTIME_PROGRESS_ACTIVITY_NAME,
+    RUNTIME_ADVANCE_ACTIVITY_NAME,
     PREPARE_SESSION_EXECUTION_ACTIVITY_NAME,
     PUBLISH_STARTER_AGENT_ACTIVITY_NAME,
     PROVISION_SESSION_SANDBOX_ACTIVITY_NAME,
@@ -105,10 +105,10 @@ class SessionWorkflowActivities:
         source_snapshot_service: SourceSnapshotService,
         agent_publishing_service: AgentPublishingService,
         cost_tracker: CostTracker,
-        pi_tool_sandbox_executor: PiToolSandboxExecutor,
+        sandbox_tool_executor: SandboxToolExecutor,
+        runtime_adapter_registry: RuntimeAdapterRegistry,
         session_sandbox_manager: SessionSandboxManager,
-        pi_steppable_rpc_executor: PiSteppableRpcExecutor | None = None,
-        pi_provider_executor: PiAiProviderExecutor | None = None,
+        llm_provider_executor: LlmProviderExecutor | None = None,
         temporal_client: Client | None = None,
     ) -> None:
         self._session_factory = session_factory
@@ -117,9 +117,9 @@ class SessionWorkflowActivities:
         self._source_snapshot_service = source_snapshot_service
         self._agent_publishing_service = agent_publishing_service
         self._cost_tracker = cost_tracker
-        self._pi_tool_sandbox_executor = pi_tool_sandbox_executor
-        self._pi_steppable_rpc_executor = pi_steppable_rpc_executor
-        self._pi_provider_executor = pi_provider_executor
+        self._sandbox_tool_executor = sandbox_tool_executor
+        self._runtime_adapter_registry = runtime_adapter_registry
+        self._llm_provider_executor = llm_provider_executor
         self._session_sandbox_manager = session_sandbox_manager
         self._temporal_client = temporal_client
         self._background_tool_tasks: set[asyncio.Task[None]] = set()
@@ -176,13 +176,13 @@ class SessionWorkflowActivities:
         self,
         session_id: str,
         message_id: str,
-    ) -> PiTurnPrepared:
-        """Load the minimal Pi loop bootstrap payload for one claimed message."""
+    ) -> RuntimeTurnPrepared:
+        """Load the minimal runtime bootstrap payload for one claimed message."""
         prepared = await self._execution_service.prepare_session_execution(
             session_id=session_id,
             message_id=message_id,
         )
-        return prepared.as_pi_turn_prepared()
+        return prepared.as_runtime_turn_prepared()
 
     @activity.defn(name=PROVISION_SESSION_SANDBOX_ACTIVITY_NAME)
     async def provision_session_sandbox(
@@ -196,7 +196,7 @@ class SessionWorkflowActivities:
             message_id=message_id,
         )
         started_at = time.monotonic()
-        acquisition = await self._pi_tool_sandbox_executor.acquire_session_sandbox(
+        acquisition = await self._sandbox_tool_executor.acquire_session_sandbox(
             prepared=prepared
         )
         await capture_event(
@@ -211,16 +211,14 @@ class SessionWorkflowActivities:
             },
         )
 
-    @activity.defn(name=PI_STEPPABLE_ADVANCE_ACTIVITY_NAME)
-    async def pi_steppable_advance(
+    @activity.defn(name=RUNTIME_ADVANCE_ACTIVITY_NAME)
+    async def runtime_advance(
         self,
-        request: PiSteppableAdvanceRequest,
-    ) -> PiSteppableAdvanceResult:
-        """Advance upstream Pi steppable RPC inside the session sandbox."""
-        if self._pi_steppable_rpc_executor is None:
-            raise RuntimeError("Pi steppable RPC executor is not configured.")
+        request: RuntimeAdvanceRequest,
+    ) -> RuntimeAdvanceResult:
+        """Advance the session runtime inside the session sandbox."""
         heartbeat_task = asyncio.create_task(
-            _heartbeat_pi_steppable_advance(
+            _heartbeat_runtime_advance(
                 session_id=request.state.session_id,
                 message_id=request.state.message_id,
             )
@@ -230,7 +228,8 @@ class SessionWorkflowActivities:
                 session_id=request.state.session_id,
                 message_id=request.state.message_id,
             )
-            return await self._pi_steppable_rpc_executor.advance(
+            adapter = self._runtime_adapter_registry.get(prepared.harness_kind)
+            return await adapter.advance(
                 prepared=prepared,
                 request=request,
             )
@@ -244,12 +243,12 @@ class SessionWorkflowActivities:
         self,
         session_id: str,
         message_id: str,
-        request: PiProviderCallRequest,
-    ) -> PiProviderCallResult:
-        """Execute a Pi provider call through the Node pi-ai SDK."""
+        request: RuntimeLlmCallRequest,
+    ) -> RuntimeLlmCallResult:
+        """Execute a managed LLM provider call."""
         del message_id
-        if self._pi_provider_executor is None:
-            raise RuntimeError("Pi provider executor is not configured.")
+        if self._llm_provider_executor is None:
+            raise RuntimeError("LLM provider executor is not configured.")
         heartbeat_task: asyncio.Task[None] | None = None
         if activity.in_activity():
             heartbeat_details = {"activity": RUN_PROVIDER_CALL_ACTIVITY_NAME}
@@ -261,7 +260,7 @@ class SessionWorkflowActivities:
                 )
             )
         try:
-            return await self._pi_provider_executor.run_provider_call(
+            return await self._llm_provider_executor.run_provider_call(
                 request,
                 session_id=session_id,
             )
@@ -273,31 +272,31 @@ class SessionWorkflowActivities:
             if heartbeat_task is not None:
                 await _cancel_background_task(heartbeat_task)
 
-    @activity.defn(name=PERSIST_PI_PROGRESS_ACTIVITY_NAME)
-    async def persist_pi_progress(
+    @activity.defn(name=PERSIST_RUNTIME_PROGRESS_ACTIVITY_NAME)
+    async def persist_runtime_progress(
         self,
         session_id: str,
         message_id: str,
-        snapshot_ref: PiWorkflowSnapshotRef,
+        state_ref: RuntimeStateRef | None,
         events: tuple[SessionTurnEvent, ...] = (),
     ) -> None:
-        """Persist the snapshot ref and any emitted turn events."""
-        await self._execution_service.persist_pi_progress(
+        """Persist the runtime state ref and any emitted turn events."""
+        await self._execution_service.persist_runtime_progress(
             session_id=session_id,
             message_id=message_id,
-            snapshot_ref=snapshot_ref,
+            state_ref=state_ref,
             events=events,
         )
 
-    @activity.defn(name=PERSIST_PI_EVENTS_ACTIVITY_NAME)
-    async def persist_pi_events(
+    @activity.defn(name=PERSIST_RUNTIME_EVENTS_ACTIVITY_NAME)
+    async def persist_runtime_events(
         self,
         session_id: str,
         message_id: str,
         events: tuple[SessionTurnEvent, ...],
     ) -> None:
-        """Persist Pi events without changing the workflow snapshot."""
-        await self._execution_service.persist_pi_events(
+        """Persist runtime events without changing the stored state."""
+        await self._execution_service.persist_runtime_events(
             session_id=session_id,
             message_id=message_id,
             events=events,
@@ -356,9 +355,9 @@ class SessionWorkflowActivities:
         self,
         session_id: str,
         message_id: str,
-        cost: PiProviderCost,
+        cost: RuntimeLlmCost,
     ) -> None:
-        """Persist provider cost metadata returned by the TS Pi provider activity."""
+        """Persist provider cost metadata returned by the LLM provider activity."""
         async with self._session_factory() as session:
             attribution = await load_cost_attribution(
                 session,
@@ -381,9 +380,9 @@ class SessionWorkflowActivities:
         self,
         session_id: str,
         message_id: str,
-        request: PiToolExecutionRequest,
-    ) -> PiCompletedToolCall:
-        """Execute one prepared Pi tool call against the session sandbox."""
+        request: RuntimeToolCallRequest,
+    ) -> RuntimeCompletedToolCall:
+        """Execute one prepared runtime tool call against the session sandbox."""
         if self._temporal_client is not None:
             try:
                 task_token = activity.info().task_token
@@ -416,7 +415,7 @@ class SessionWorkflowActivities:
         task_token: bytes,
         session_id: str,
         message_id: str,
-        request: PiToolExecutionRequest,
+        request: RuntimeToolCallRequest,
     ) -> None:
         if self._temporal_client is None:
             raise RuntimeError("Temporal client is required for async tool completion.")
@@ -468,8 +467,8 @@ class SessionWorkflowActivities:
         *,
         session_id: str,
         message_id: str,
-        request: PiToolExecutionRequest,
-    ) -> PiCompletedToolCall:
+        request: RuntimeToolCallRequest,
+    ) -> RuntimeCompletedToolCall:
         prepared = await self._execution_service.prepare_session_execution(
             session_id=session_id,
             message_id=message_id,
@@ -478,7 +477,7 @@ class SessionWorkflowActivities:
             tool.name == request.tool_name for tool in prepared.managed_custom_tools
         )
         try:
-            return await self._pi_tool_sandbox_executor.execute_tool_call(
+            return await self._sandbox_tool_executor.execute_tool_call(
                 prepared=prepared,
                 request=request,
                 raise_on_managed_custom_tool_error=is_managed_custom,
@@ -550,24 +549,24 @@ class SessionWorkflowActivities:
         return response
 
 
-_PI_STEPPABLE_HEARTBEAT_INTERVAL_SECONDS = 10
+_RUNTIME_ADVANCE_HEARTBEAT_INTERVAL_SECONDS = 10
 
 
-async def _heartbeat_pi_steppable_advance(
+async def _heartbeat_runtime_advance(
     *,
     session_id: str,
     message_id: str,
 ) -> None:
-    """Emit Temporal heartbeats while the sandbox-side Pi RPC is in progress."""
+    """Emit Temporal heartbeats while sandbox-side runtime advancement is in progress."""
     while True:
         _heartbeat_activity(
             {
-                "phase": "pi_steppable_advance",
+                "phase": "runtime_advance",
                 "session_id": session_id,
                 "message_id": message_id,
             }
         )
-        await asyncio.sleep(_PI_STEPPABLE_HEARTBEAT_INTERVAL_SECONDS)
+        await asyncio.sleep(_RUNTIME_ADVANCE_HEARTBEAT_INTERVAL_SECONDS)
 
 
 def _heartbeat_activity(details: object) -> None:

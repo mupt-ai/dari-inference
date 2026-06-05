@@ -260,7 +260,9 @@ async def test_in_memory_handler_reraises_programming_errors() -> None:
 
 
 @pytest.mark.asyncio
-async def test_in_memory_signal_handler_ignores_other_signals_and_records_failures() -> None:
+async def test_in_memory_signal_handler_ignores_other_signals_and_records_failures() -> (
+    None
+):
     message = SimpleNamespace(id="msg_1", parts=[])
     message_service = SimpleNamespace(
         start_next_queued_message=AsyncMock(side_effect=[message, None]),
@@ -301,7 +303,9 @@ async def test_in_memory_signal_handler_ignores_other_signals_and_records_failur
 @pytest.mark.asyncio
 async def test_process_in_memory_pi_message_failure_and_manifest_helpers() -> None:
     class _FakeSession:
-        def __init__(self, *, session_record: object | None, version: object | None) -> None:
+        def __init__(
+            self, *, session_record: object | None, version: object | None
+        ) -> None:
             self._session_record = session_record
             self._version = version
 

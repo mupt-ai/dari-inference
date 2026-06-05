@@ -22,18 +22,18 @@ from agent_host.application import (
 from agent_host.contracts import (
     ClaimedQueuedMessage,
     MessageResponse,
-    PiCompletedToolCall,
-    PiManagedCustomTool,
-    PiManagedSkill,
-    PiProviderCallRequest,
-    PiProviderCallResult,
-    PiProviderCost,
-    PiSteppableAdvanceRequest,
-    PiSteppableAdvanceResult,
-    PiSteppableState,
-    PiToolExecutionContext,
-    PiToolExecutionRequest,
-    PiWorkflowSnapshotRef,
+    RuntimeCompletedToolCall,
+    RuntimeManagedCustomTool,
+    RuntimeManagedSkill,
+    RuntimeLlmCallRequest,
+    RuntimeLlmCallResult,
+    RuntimeLlmCost,
+    RuntimeAdvanceRequest,
+    RuntimeAdvanceResult,
+    RuntimeAdvanceState,
+    RuntimeToolExecutionContext,
+    RuntimeToolCallRequest,
+    RuntimeStateRef,
     PreparedSessionExecution,
     SessionTurnEvent,
     SessionTurnResult,
@@ -67,9 +67,10 @@ from agent_host.execution import (
     CostAttribution,
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
+    RuntimeAdapterRegistry,
     SessionSandboxAcquireResult,
 )
-from agent_host.execution.pi.tool_sandbox_executor import (
+from agent_host.execution.tools.sandbox_executor import (
     ManagedCustomToolExecutionError,
 )
 from app.activities.session import SessionWorkflowActivities
@@ -99,7 +100,7 @@ class FakeWebhookDispatcher:
         return None
 
 
-class FakePiToolSandboxExecutor:
+class FakeSandboxToolExecutor:
     def __init__(
         self,
         *,
@@ -107,8 +108,8 @@ class FakePiToolSandboxExecutor:
     ) -> None:
         self.calls: list[
             tuple[
-                PiToolExecutionContext | PreparedSessionExecution,
-                PiToolExecutionRequest,
+                RuntimeToolExecutionContext | PreparedSessionExecution,
+                RuntimeToolCallRequest,
             ]
         ] = []
         self.acquire_calls: list[PreparedSessionExecution] = []
@@ -129,15 +130,15 @@ class FakePiToolSandboxExecutor:
     async def execute_tool_call(
         self,
         *,
-        tool_context: PiToolExecutionContext | None = None,
+        tool_context: RuntimeToolExecutionContext | None = None,
         prepared: PreparedSessionExecution | None = None,
-        request: PiToolExecutionRequest,
+        request: RuntimeToolCallRequest,
         raise_on_managed_custom_tool_error: bool = False,
     ):
         self.calls.append(((prepared or tool_context), request))
         if self.execution_error is not None:
             raise self.execution_error
-        return PiCompletedToolCall(
+        return RuntimeCompletedToolCall(
             tool_call_id=request.tool_call_id,
             result={"content": [{"type": "text", "text": "hello"}]},
             is_error=False,
@@ -152,6 +153,8 @@ class FakeExecutionService:
             message_id="msg_1",
             attempt=1,
             version_id="ver_123",
+            harness_kind="pi",
+            harness_protocol="dari-runtime-v1",
             message_parts=[{"type": "text", "text": "hello"}],
             version_runtime_metadata_json=None,
         )
@@ -181,11 +184,11 @@ class FakeExecutionService:
         )
         return self.prepared
 
-    async def persist_pi_progress(self, **kwargs: object) -> None:
-        self.calls.append(("persist_pi_progress", dict(kwargs)))
+    async def persist_runtime_progress(self, **kwargs: object) -> None:
+        self.calls.append(("persist_runtime_progress", dict(kwargs)))
 
-    async def persist_pi_events(self, **kwargs: object) -> None:
-        self.calls.append(("persist_pi_events", dict(kwargs)))
+    async def persist_runtime_events(self, **kwargs: object) -> None:
+        self.calls.append(("persist_runtime_events", dict(kwargs)))
 
     async def persist_external_tool_request(self, **kwargs: object) -> None:
         self.calls.append(("persist_external_tool_request", dict(kwargs)))
@@ -208,31 +211,31 @@ class FakeAgentWebhookService:
         self.calls.append(("record_delivery_failed", {"session": session, **kwargs}))
 
 
-class FakePiSteppableRpcExecutor:
+class FakeRuntimeAdapter:
     def __init__(self) -> None:
         self.calls: list[dict[str, object]] = []
 
     async def advance(self, *, prepared: PreparedSessionExecution, request):
         self.calls.append({"prepared": prepared, "request": request})
-        return PiSteppableAdvanceResult(
+        return RuntimeAdvanceResult(
             state=request.state,
             events=(),
             next_action_json={"type": "done"},
         )
 
 
-class FakePiProviderExecutor:
+class FakeLlmProviderExecutor:
     def __init__(self, *, error: RuntimeError | None = None) -> None:
         self.error = error
-        self.calls: list[tuple[PiProviderCallRequest, str]] = []
+        self.calls: list[tuple[RuntimeLlmCallRequest, str]] = []
 
     async def run_provider_call(
-        self, request: PiProviderCallRequest, *, session_id: str
+        self, request: RuntimeLlmCallRequest, *, session_id: str
     ):
         self.calls.append((request, session_id))
         if self.error is not None:
             raise self.error
-        return PiProviderCallResult(
+        return RuntimeLlmCallResult(
             kind="assistant_message",
             message_json={"content": [{"type": "text", "text": "hi"}]},
         )
@@ -400,9 +403,9 @@ def _build_activities(
     cost_tracker: FakeCostTracker | None = None,
     execution_service: object | None = None,
     agent_webhook_service: object | None = None,
-    pi_steppable_rpc_executor: object | None = None,
-    pi_provider_executor: object | None = None,
-    pi_tool_sandbox_executor: FakePiToolSandboxExecutor | None = None,
+    runtime_adapter: object | None = None,
+    llm_provider_executor: object | None = None,
+    sandbox_tool_executor: FakeSandboxToolExecutor | None = None,
     session_sandbox_manager: FakeSessionSandboxManager | None = None,
     object_store: InMemoryObjectStore | None = None,
     temporal_client: object | None = None,
@@ -427,11 +430,11 @@ def _build_activities(
         source_snapshot_service=object(),
         agent_publishing_service=object(),
         cost_tracker=cost_tracker or FakeCostTracker(),
-        pi_tool_sandbox_executor=(
-            pi_tool_sandbox_executor or FakePiToolSandboxExecutor()
+        sandbox_tool_executor=sandbox_tool_executor or FakeSandboxToolExecutor(),
+        runtime_adapter_registry=RuntimeAdapterRegistry(
+            {"pi": runtime_adapter} if runtime_adapter is not None else {}
         ),
-        pi_steppable_rpc_executor=pi_steppable_rpc_executor,
-        pi_provider_executor=pi_provider_executor,
+        llm_provider_executor=llm_provider_executor,
         session_sandbox_manager=(
             session_sandbox_manager or FakeSessionSandboxManager(suspend_calls=[])
         ),
@@ -616,12 +619,12 @@ async def test_execution_and_webhook_activity_wrappers_forward_arguments(
         execution_service=execution_service,
         agent_webhook_service=webhook_service,
     )
-    event = SessionTurnEvent(event_type="pi.progress", data={"step": 1})
-    snapshot = PiWorkflowSnapshotRef(bucket="snapshots", object_key="snap.tar.gz")
+    event = SessionTurnEvent(event_type="runtime.progress", data={"step": 1})
+    snapshot = RuntimeStateRef(bucket="snapshots", object_key="snap.tar.gz")
 
     claimed = await activities.claim_next_queued_message("sess_123")
-    await activities.persist_pi_progress("sess_123", "msg_1", snapshot, (event,))
-    await activities.persist_pi_events("sess_123", "msg_1", (event,))
+    await activities.persist_runtime_progress("sess_123", "msg_1", snapshot, (event,))
+    await activities.persist_runtime_events("sess_123", "msg_1", (event,))
     await activities.persist_external_tool_request("sess_123", "msg_1", (event,))
     await activities.deliver_tool_call_webhook("sess_123", "msg_1", "tool_123")
     await activities.record_webhook_delivery_failed(
@@ -634,14 +637,14 @@ async def test_execution_and_webhook_activity_wrappers_forward_arguments(
     assert claimed == ClaimedQueuedMessage(session_id="sess_123", message_id="msg_1")
     assert [name for name, _ in execution_service.calls] == [
         "claim_next_queued_message",
-        "persist_pi_progress",
-        "persist_pi_events",
+        "persist_runtime_progress",
+        "persist_runtime_events",
         "persist_external_tool_request",
     ]
     assert execution_service.calls[1][1] == {
         "session_id": "sess_123",
         "message_id": "msg_1",
-        "snapshot_ref": snapshot,
+        "state_ref": snapshot,
         "events": (event,),
     }
     assert [name for name, _ in webhook_service.calls] == [
@@ -653,14 +656,14 @@ async def test_execution_and_webhook_activity_wrappers_forward_arguments(
 
 
 @pytest.mark.asyncio
-async def test_pi_steppable_and_provider_activities_handle_config_and_errors(
+async def test_runtime_advance_and_provider_activities_handle_config_and_errors(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    request = PiSteppableAdvanceRequest(
-        state=PiSteppableState(session_id="sess_123", message_id="msg_1", attempt=1),
+    request = RuntimeAdvanceRequest(
+        state=RuntimeAdvanceState(session_id="sess_123", message_id="msg_1", attempt=1),
         input_json={"type": "start"},
     )
-    provider_request = PiProviderCallRequest(
+    provider_request = RuntimeLlmCallRequest(
         kind="provider",
         model_json={"id": "openai/gpt-5.5"},
         context_json={"messages": []},
@@ -671,21 +674,21 @@ async def test_pi_steppable_and_provider_activities_handle_config_and_errors(
         session_factory,
         execution_service=FakeExecutionService(),
     )
-    with pytest.raises(RuntimeError, match="steppable RPC executor is not configured"):
-        await missing.pi_steppable_advance(request)
-    with pytest.raises(RuntimeError, match="provider executor is not configured"):
+    with pytest.raises(RuntimeError, match="Runtime harness 'pi' is not configured"):
+        await missing.runtime_advance(request)
+    with pytest.raises(RuntimeError, match="LLM provider executor is not configured"):
         await missing.run_provider_call("sess_123", "msg_1", provider_request)
 
     execution_service = FakeExecutionService()
-    steppable = FakePiSteppableRpcExecutor()
-    provider = FakePiProviderExecutor()
+    steppable = FakeRuntimeAdapter()
+    provider = FakeLlmProviderExecutor()
     configured = _build_activities(
         session_factory,
         execution_service=execution_service,
-        pi_steppable_rpc_executor=steppable,
-        pi_provider_executor=provider,
+        runtime_adapter=steppable,
+        llm_provider_executor=provider,
     )
-    advance_result = await configured.pi_steppable_advance(request)
+    advance_result = await configured.runtime_advance(request)
     provider_result = await configured.run_provider_call(
         "sess_123",
         "msg_1",
@@ -700,7 +703,7 @@ async def test_pi_steppable_and_provider_activities_handle_config_and_errors(
     non_retryable = _build_activities(
         session_factory,
         execution_service=FakeExecutionService(),
-        pi_provider_executor=FakePiProviderExecutor(
+        llm_provider_executor=FakeLlmProviderExecutor(
             error=RuntimeError("status 404 model not found")
         ),
     )
@@ -711,7 +714,9 @@ async def test_pi_steppable_and_provider_activities_handle_config_and_errors(
     retryable = _build_activities(
         session_factory,
         execution_service=FakeExecutionService(),
-        pi_provider_executor=FakePiProviderExecutor(error=RuntimeError("socket reset")),
+        llm_provider_executor=FakeLlmProviderExecutor(
+            error=RuntimeError("socket reset")
+        ),
     )
     with pytest.raises(RuntimeError, match="socket reset"):
         await retryable.run_provider_call("sess_123", "msg_1", provider_request)
@@ -722,7 +727,7 @@ async def test_run_provider_call_sends_activity_heartbeats(
     session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    request = PiProviderCallRequest(
+    request = RuntimeLlmCallRequest(
         kind="provider",
         model_json={"id": "openai/gpt-5.5"},
         context_json={"messages": []},
@@ -730,10 +735,10 @@ async def test_run_provider_call_sends_activity_heartbeats(
     )
     heartbeats: list[tuple[object, ...]] = []
 
-    class SlowPiProviderExecutor(FakePiProviderExecutor):
+    class SlowLlmProviderExecutor(FakeLlmProviderExecutor):
         async def run_provider_call(
-            self, request: PiProviderCallRequest, *, session_id: str
-        ) -> PiProviderCallResult:
+            self, request: RuntimeLlmCallRequest, *, session_id: str
+        ) -> RuntimeLlmCallResult:
             await asyncio.sleep(0.03)
             return await super().run_provider_call(request, session_id=session_id)
 
@@ -752,7 +757,7 @@ async def test_run_provider_call_sends_activity_heartbeats(
     activities = _build_activities(
         session_factory,
         execution_service=FakeExecutionService(),
-        pi_provider_executor=SlowPiProviderExecutor(),
+        llm_provider_executor=SlowLlmProviderExecutor(),
     )
     result = await activities.run_provider_call("sess_123", "msg_1", request)
 
@@ -762,11 +767,11 @@ async def test_run_provider_call_sends_activity_heartbeats(
 
 
 @pytest.mark.asyncio
-async def test_pi_steppable_activity_heartbeats_while_advancing(
+async def test_runtime_advance_activity_heartbeats_while_advancing(
     session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class SlowPiSteppableRpcExecutor(FakePiSteppableRpcExecutor):
+    class SlowRuntimeAdapter(FakeRuntimeAdapter):
         async def advance(self, *, prepared: PreparedSessionExecution, request):
             await asyncio.sleep(0.03)
             return await super().advance(prepared=prepared, request=request)
@@ -774,7 +779,7 @@ async def test_pi_steppable_activity_heartbeats_while_advancing(
     heartbeats: list[object] = []
     monkeypatch.setattr(
         session_activities_module,
-        "_PI_STEPPABLE_HEARTBEAT_INTERVAL_SECONDS",
+        "_RUNTIME_ADVANCE_HEARTBEAT_INTERVAL_SECONDS",
         0.01,
     )
     monkeypatch.setattr(
@@ -782,22 +787,22 @@ async def test_pi_steppable_activity_heartbeats_while_advancing(
         "heartbeat",
         lambda details: heartbeats.append(details),
     )
-    request = PiSteppableAdvanceRequest(
-        state=PiSteppableState(session_id="sess_123", message_id="msg_1", attempt=1),
+    request = RuntimeAdvanceRequest(
+        state=RuntimeAdvanceState(session_id="sess_123", message_id="msg_1", attempt=1),
         input_json={"type": "start"},
     )
     activities = _build_activities(
         session_factory,
         execution_service=FakeExecutionService(),
-        pi_steppable_rpc_executor=SlowPiSteppableRpcExecutor(),
+        runtime_adapter=SlowRuntimeAdapter(),
     )
 
-    result = await activities.pi_steppable_advance(request)
+    result = await activities.runtime_advance(request)
 
     assert result.next_action_json == {"type": "done"}
     assert len(heartbeats) >= 2
     assert heartbeats[0] == {
-        "phase": "pi_steppable_advance",
+        "phase": "runtime_advance",
         "session_id": "sess_123",
         "message_id": "msg_1",
     }
@@ -808,13 +813,13 @@ async def test_complete_run_tool_call_async_reports_success_and_failures(
     session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    request = PiToolExecutionRequest(
+    request = RuntimeToolCallRequest(
         tool_call_id="tool_1",
         tool_name="read",
         raw_arguments={},
         args={},
     )
-    result = PiCompletedToolCall(
+    result = RuntimeCompletedToolCall(
         tool_call_id="tool_1",
         result={"ok": True},
         is_error=False,
@@ -927,7 +932,7 @@ async def test_run_tool_call_temporal_async_path_schedules_background_completion
         session_factory,
         temporal_client=FakeTemporalClient(handle),  # type: ignore[arg-type]
     )
-    request = PiToolExecutionRequest(
+    request = RuntimeToolCallRequest(
         tool_call_id="tool_1",
         tool_name="read",
         raw_arguments={},
@@ -951,9 +956,9 @@ async def test_prepare_session_execution_includes_snapshot_ref(
         session.add(
             SessionRuntimeState(
                 session_id=seeded["session_id"],
-                runtime_kind="pi",
-                snapshot_bucket="runtime-state-test",
-                snapshot_object_key="session-runtimes/pi/sess_123/workflow-snapshot.json",
+                harness_kind="pi",
+                state_bucket="runtime-state-test",
+                state_object_key="session-runtimes/pi/sess_123/workflow-snapshot.json",
             )
         )
         await session.commit()
@@ -962,7 +967,7 @@ async def test_prepare_session_execution_includes_snapshot_ref(
 
     prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
 
-    assert prepared.snapshot_ref == PiWorkflowSnapshotRef(
+    assert prepared.state_ref == RuntimeStateRef(
         bucket="runtime-state-test",
         object_key="session-runtimes/pi/sess_123/workflow-snapshot.json",
     )
@@ -1120,7 +1125,7 @@ async def test_prepare_session_execution_builds_managed_skills_payload(
     prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
 
     assert prepared.managed_skills == (
-        PiManagedSkill(
+        RuntimeManagedSkill(
             name="review",
             description="Review code changes.",
             location=".dari/agent-resources/source-bundle/skills/review/SKILL.md",
@@ -1217,7 +1222,7 @@ async def test_prepare_session_execution_builds_managed_custom_tool_payload(
     prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
 
     assert prepared.managed_custom_tools == (
-        PiManagedCustomTool(
+        RuntimeManagedCustomTool(
             name="repo_search",
             description="Search the repository for matching content.",
             input_schema_json={
@@ -1429,10 +1434,10 @@ async def test_provision_session_sandbox_loads_context_from_ids(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     seeded = await _seed_session_context(session_factory)
-    fake_executor = FakePiToolSandboxExecutor()
+    fake_executor = FakeSandboxToolExecutor()
     activities = _build_activities(
         session_factory,
-        pi_tool_sandbox_executor=fake_executor,
+        sandbox_tool_executor=fake_executor,
     )
 
     result = await activities.provision_session_sandbox(seeded["session_id"], "msg_1")
@@ -1446,20 +1451,20 @@ async def test_provision_session_sandbox_loads_context_from_ids(
 
 
 @pytest.mark.asyncio
-async def test_persist_pi_progress_activity_updates_runtime_state(
+async def test_persist_runtime_progress_activity_updates_runtime_state(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     seeded = await _seed_session_context(session_factory)
     activities = _build_activities(session_factory)
-    snapshot_ref = PiWorkflowSnapshotRef(
+    state_ref = RuntimeStateRef(
         bucket="workflow-snapshots",
         object_key="sessions/sess_123/snapshots/1.json",
     )
 
-    await activities.persist_pi_progress(
+    await activities.persist_runtime_progress(
         seeded["session_id"],
         "msg_1",
-        snapshot_ref,
+        state_ref,
         (
             SessionTurnEvent(
                 event_type="assistant.message_completed",
@@ -1477,20 +1482,20 @@ async def test_persist_pi_progress_activity_updates_runtime_state(
         ).all()
 
     assert runtime_state is not None
-    assert runtime_state.snapshot_bucket == snapshot_ref.bucket
-    assert runtime_state.snapshot_object_key == snapshot_ref.object_key
+    assert runtime_state.state_bucket == state_ref.bucket
+    assert runtime_state.state_object_key == state_ref.object_key
     assert [(event.event_type, event.data) for event in events] == [
         ("assistant.message_completed", {"content": [{"type": "text", "text": "hi"}]})
     ]
 
 
 @pytest.mark.asyncio
-async def test_persist_pi_progress_activity_is_idempotent_for_same_snapshot(
+async def test_persist_runtime_progress_activity_is_idempotent_for_same_state(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     seeded = await _seed_session_context(session_factory)
     activities = _build_activities(session_factory)
-    snapshot_ref = PiWorkflowSnapshotRef(
+    state_ref = RuntimeStateRef(
         bucket="workflow-snapshots",
         object_key="sessions/sess_123/snapshots/1.json",
     )
@@ -1499,16 +1504,16 @@ async def test_persist_pi_progress_activity_is_idempotent_for_same_snapshot(
         data={"content": [{"type": "text", "text": "hi"}]},
     )
 
-    await activities.persist_pi_progress(
+    await activities.persist_runtime_progress(
         seeded["session_id"],
         "msg_1",
-        snapshot_ref,
+        state_ref,
         (event,),
     )
-    await activities.persist_pi_progress(
+    await activities.persist_runtime_progress(
         seeded["session_id"],
         "msg_1",
-        snapshot_ref,
+        state_ref,
         (event,),
     )
 
@@ -1525,7 +1530,7 @@ async def test_persist_pi_progress_activity_is_idempotent_for_same_snapshot(
 
 
 @pytest.mark.asyncio
-async def test_complete_processed_message_rolls_back_runtime_snapshot_after_failed_turn(
+async def test_complete_processed_message_rolls_back_runtime_state_after_failed_turn(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     seeded = await _seed_session_context(
@@ -1537,9 +1542,9 @@ async def test_complete_processed_message_rolls_back_runtime_snapshot_after_fail
         session.add(
             SessionRuntimeState(
                 session_id=seeded["session_id"],
-                runtime_kind="pi",
-                snapshot_bucket="workflow-snapshots",
-                snapshot_object_key="sessions/sess_123/snapshots/tool-call.json",
+                harness_kind="pi",
+                state_bucket="workflow-snapshots",
+                state_object_key="sessions/sess_123/snapshots/tool-call.json",
                 updated_at=datetime.now(tz=UTC),
             )
         )
@@ -1553,7 +1558,7 @@ async def test_complete_processed_message_rolls_back_runtime_snapshot_after_fail
         SessionTurnResult(
             status="failed",
             output={"error": {"message": "activity StartToClose timeout"}},
-            rollback_snapshot_ref=PiWorkflowSnapshotRef(
+            rollback_state_ref=RuntimeStateRef(
                 bucket="workflow-snapshots",
                 object_key="sessions/sess_123/snapshots/before-turn.json",
             ),
@@ -1565,17 +1570,16 @@ async def test_complete_processed_message_rolls_back_runtime_snapshot_after_fail
         message = await session.get(Message, "msg_1")
 
     assert runtime_state is not None
-    assert runtime_state.snapshot_bucket == "workflow-snapshots"
+    assert runtime_state.state_bucket == "workflow-snapshots"
     assert (
-        runtime_state.snapshot_object_key
-        == "sessions/sess_123/snapshots/before-turn.json"
+        runtime_state.state_object_key == "sessions/sess_123/snapshots/before-turn.json"
     )
     assert message is not None
     assert message.status == MessageStatus.FAILED.value
 
 
 @pytest.mark.asyncio
-async def test_complete_processed_message_clears_runtime_snapshot_without_rollback_ref(
+async def test_complete_processed_message_clears_runtime_state_without_rollback_ref(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     seeded = await _seed_session_context(
@@ -1587,9 +1591,9 @@ async def test_complete_processed_message_clears_runtime_snapshot_without_rollba
         session.add(
             SessionRuntimeState(
                 session_id=seeded["session_id"],
-                runtime_kind="pi",
-                snapshot_bucket="workflow-snapshots",
-                snapshot_object_key="sessions/sess_123/snapshots/tool-call.json",
+                harness_kind="pi",
+                state_bucket="workflow-snapshots",
+                state_object_key="sessions/sess_123/snapshots/tool-call.json",
                 updated_at=datetime.now(tz=UTC),
             )
         )
@@ -1610,12 +1614,12 @@ async def test_complete_processed_message_clears_runtime_snapshot_without_rollba
         runtime_state = await session.get(SessionRuntimeState, seeded["session_id"])
 
     assert runtime_state is not None
-    assert runtime_state.snapshot_bucket is None
-    assert runtime_state.snapshot_object_key is None
+    assert runtime_state.state_bucket is None
+    assert runtime_state.state_object_key is None
 
 
 @pytest.mark.asyncio
-async def test_complete_processed_message_ignores_snapshot_rollback_failure(
+async def test_complete_processed_message_ignores_runtime_state_rollback_failure(
     session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1629,14 +1633,14 @@ async def test_complete_processed_message_ignores_snapshot_rollback_failure(
     async def fail_rollback(
         *,
         session_id: str,
-        snapshot_ref: PiWorkflowSnapshotRef | None,
+        state_ref: RuntimeStateRef | None,
     ) -> None:
-        del session_id, snapshot_ref
+        del session_id, state_ref
         raise RuntimeError("snapshot rollback unavailable")
 
     monkeypatch.setattr(
         activities._execution_service,
-        "_rollback_pi_runtime_snapshot",
+        "_rollback_runtime_state",
         fail_rollback,
     )
 
@@ -1666,12 +1670,12 @@ async def test_run_tool_call_loads_context_from_session_and_message_id(
         message_statuses=(MessageStatus.RUNNING, MessageStatus.QUEUED),
         session_created_by_user_id="user_123",
     )
-    fake_executor = FakePiToolSandboxExecutor()
+    fake_executor = FakeSandboxToolExecutor()
     activities = _build_activities(
         session_factory,
-        pi_tool_sandbox_executor=fake_executor,
+        sandbox_tool_executor=fake_executor,
     )
-    request = PiToolExecutionRequest(
+    request = RuntimeToolCallRequest(
         tool_call_id="tool_1",
         tool_name="read",
         raw_arguments={"filePath": "README.md"},
@@ -1762,13 +1766,13 @@ async def test_run_tool_call_wraps_managed_custom_tool_errors(
         result=error_result,
         retryable=True,
     )
-    fake_executor = FakePiToolSandboxExecutor(execution_error=execution_error)
+    fake_executor = FakeSandboxToolExecutor(execution_error=execution_error)
     activities = _build_activities(
         session_factory,
         object_store=object_store,
-        pi_tool_sandbox_executor=fake_executor,
+        sandbox_tool_executor=fake_executor,
     )
-    request = PiToolExecutionRequest(
+    request = RuntimeToolCallRequest(
         tool_call_id="tool_custom_fail",
         tool_name="repo_search",
         raw_arguments={"query": "needle"},
@@ -1847,7 +1851,7 @@ async def test_record_provider_cost_delegates_to_cost_tracker(
     await activities.record_provider_cost(
         str(seeded["session_id"]),
         "msg_1",
-        PiProviderCost(
+        RuntimeLlmCost(
             provider="openrouter",
             provider_request_id="or_req_123",
             model="anthropic/claude-sonnet-4.6",
@@ -1885,7 +1889,7 @@ async def test_record_provider_cost_noops_when_message_attribution_is_missing(
     await activities.record_provider_cost(
         "sess_missing",
         "msg_1",
-        PiProviderCost(
+        RuntimeLlmCost(
             provider="openrouter",
             model="anthropic/claude-sonnet-4.6",
             input_tokens=10,
@@ -1912,7 +1916,7 @@ async def test_record_provider_cost_preserves_byok_cost_provenance(
     await activities.record_provider_cost(
         str(seeded["session_id"]),
         "msg_1",
-        PiProviderCost(
+        RuntimeLlmCost(
             provider="openrouter",
             model="anthropic/claude-sonnet-4.6",
             input_tokens=10,
@@ -1940,7 +1944,7 @@ async def test_record_provider_cost_rejects_invalid_timestamps(
         await activities.record_provider_cost(
             str(seeded["session_id"]),
             "msg_1",
-            PiProviderCost(
+            RuntimeLlmCost(
                 provider="openrouter",
                 model="anthropic/claude-sonnet-4.6",
                 input_tokens=10,

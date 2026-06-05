@@ -8,7 +8,7 @@ from datetime import timedelta
 # at or below 60s. Provider calls and sandbox tool calls get longer per-attempt
 # windows because large contexts and long-running commands can legitimately take
 # minutes. Pi steppable advancement can spend meaningful time starting/loading
-# the sandbox-side Pi runtime and large snapshots, so give it more headroom than
+# the sandbox-side runtime and large checkpoints, so give it more headroom than
 # the DB-only activities.
 CLAIM_ACTIVITY_TIMEOUT = timedelta(seconds=30)
 PREPARE_ACTIVITY_TIMEOUT = timedelta(seconds=30)

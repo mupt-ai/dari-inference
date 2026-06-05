@@ -12,6 +12,7 @@ from agent_host.contracts.external_custom_tools import (
     validate_external_tool_arguments,
 )
 from agent_host.contracts.helpers.decimals import as_decimal, optional_decimal
+from agent_host.contracts.helpers.event_payloads import _truncate_event_value
 from agent_host.contracts.helpers.payload_fields import (
     optional_bool,
     optional_dict,
@@ -20,7 +21,11 @@ from agent_host.contracts.helpers.payload_fields import (
     require_int,
     require_string,
 )
-from agent_host.contracts.temporal import PiExternalCustomTool, PiTurnPrepared
+from agent_host.contracts.temporal import RuntimeExternalCustomTool, RuntimeTurnPrepared
+
+
+def test_event_payload_truncation_leaves_scalar_values_unchanged() -> None:
+    assert _truncate_event_value(42) == 42
 
 
 def test_payload_field_helpers_accept_valid_values() -> None:
@@ -83,15 +88,17 @@ def test_decimal_helpers_coerce_and_default_values() -> None:
 
 
 def test_external_custom_tool_helpers_render_results() -> None:
-    tool = PiExternalCustomTool(
+    tool = RuntimeExternalCustomTool(
         name="search",
         description="Search",
         input_schema_json={"type": "object"},
     )
-    prepared = PiTurnPrepared(
+    prepared = RuntimeTurnPrepared(
         session_id="sess_123",
         message_id="msg_123",
         attempt=1,
+        harness_kind="pi",
+        harness_protocol="dari-runtime-v1",
         message_parts=[],
         version_runtime_metadata_json=None,
         external_custom_tools=(tool,),

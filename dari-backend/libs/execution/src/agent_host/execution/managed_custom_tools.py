@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from agent_host.contracts import AgentManifest, PiManagedCustomTool
+from agent_host.contracts import AgentManifest, RuntimeManagedCustomTool
 
 from .storage.source_snapshots import extract_source_snapshot_archive
 
@@ -15,7 +15,7 @@ def build_managed_custom_tools(
     *,
     source_archive_bytes: bytes,
     manifest: AgentManifest,
-) -> tuple[PiManagedCustomTool, ...]:
+) -> tuple[RuntimeManagedCustomTool, ...]:
     """Return the Pi registration payload for manifest-declared main tools."""
     main_tools = tuple(
         tool for tool in manifest.custom_tools if tool.execution_mode == "main"
@@ -30,7 +30,7 @@ def build_managed_custom_tools(
         extracted_root = temp_root / "source-bundle"
         extract_source_snapshot_archive(source_archive_path, extracted_root)
 
-        registrations: list[PiManagedCustomTool] = []
+        registrations: list[RuntimeManagedCustomTool] = []
         for tool in main_tools:
             if tool.input_schema_json is not None:
                 input_schema_json = tool.input_schema_json
@@ -63,7 +63,7 @@ def build_managed_custom_tools(
                         "must contain a JSON object."
                     )
             registrations.append(
-                PiManagedCustomTool(
+                RuntimeManagedCustomTool(
                     name=tool.name,
                     description=tool.description,
                     input_schema_json=input_schema_json,

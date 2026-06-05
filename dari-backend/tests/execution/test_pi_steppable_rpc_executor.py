@@ -5,16 +5,17 @@ from types import SimpleNamespace
 import pytest
 
 from agent_host.contracts import (
-    PiExternalCustomTool,
-    PiSteppableAdvanceRequest,
-    PiSteppableState,
-    PiWorkflowSnapshotRef,
+    RuntimeExternalCustomTool,
+    RuntimeAdvanceRequest,
+    RuntimeAdvanceState,
+    RuntimeStateRef,
     PreparedSessionExecution,
 )
 from agent_host.contracts.helpers.json_payloads import minified_json_dumps, utf8_size
+from agent_host.contracts.helpers import event_payloads as event_payloads_module
 from agent_host.execution.pi import steppable_rpc_executor as module
 from agent_host.execution.pi.steppable_rpc_executor import (
-    PiSteppableRpcExecutor,
+    PiRuntimeRpcExecutor,
     _normalize_events,
 )
 from agent_host.execution.pi.steppable_runtime import PiSandboxRpcStartError
@@ -59,20 +60,20 @@ class _FakeSandboxManager:
 
 class _FakeSnapshotStore:
     def __init__(self) -> None:
-        self.read_refs: list[PiWorkflowSnapshotRef] = []
+        self.read_refs: list[RuntimeStateRef] = []
         self.written: list[tuple[str, dict]] = []
-        self.snapshot_ref = PiWorkflowSnapshotRef(
+        self.state_ref = RuntimeStateRef(
             bucket="snapshots",
             object_key="after.tar.gz",
         )
 
-    async def read_steppable_snapshot(self, snapshot_ref: PiWorkflowSnapshotRef):
-        self.read_refs.append(snapshot_ref)
+    async def read_steppable_snapshot(self, state_ref: RuntimeStateRef):
+        self.read_refs.append(state_ref)
         return SimpleNamespace(snapshot={"restored": True})
 
     async def write_steppable_snapshot(self, *, session_id: str, snapshot: dict):
         self.written.append((session_id, snapshot))
-        return self.snapshot_ref
+        return self.state_ref
 
 
 class _FakeRuntime:
@@ -118,10 +119,12 @@ def _prepared() -> PreparedSessionExecution:
         message_id="msg_123",
         attempt=2,
         version_id="ver_123",
+        harness_kind="pi",
+        harness_protocol="dari-runtime-v1",
         message_parts=[],
         version_runtime_metadata_json=None,
         external_custom_tools=(
-            PiExternalCustomTool(
+            RuntimeExternalCustomTool(
                 name="lookup",
                 description="Lookup",
                 input_schema_json={"type": "object"},
@@ -132,15 +135,15 @@ def _prepared() -> PreparedSessionExecution:
 
 def _advance_request(
     *,
-    snapshot_ref: PiWorkflowSnapshotRef | None = None,
+    state_ref: RuntimeStateRef | None = None,
     input_json: dict | None = None,
-) -> PiSteppableAdvanceRequest:
-    return PiSteppableAdvanceRequest(
-        state=PiSteppableState(
+) -> RuntimeAdvanceRequest:
+    return RuntimeAdvanceRequest(
+        state=RuntimeAdvanceState(
             session_id="sess_123",
             message_id="msg_123",
             attempt=2,
-            snapshot_ref=snapshot_ref,
+            state_ref=state_ref,
         ),
         input_json={} if input_json is None else input_json,
     )
@@ -154,7 +157,7 @@ def _executor(
     env = _FakeEnvironmentResolver()
     manager = _FakeSandboxManager()
     store = _FakeSnapshotStore() if snapshot_store is None else snapshot_store
-    executor = PiSteppableRpcExecutor(
+    executor = PiRuntimeRpcExecutor(
         session_sandbox_manager=manager,  # type: ignore[arg-type]
         runtime_environment_resolver=env,  # type: ignore[arg-type]
         snapshot_store=store,  # type: ignore[arg-type]
@@ -191,12 +194,12 @@ async def test_advance_restores_snapshot_and_stores_next_action_refs(
         "store_provider_request_by_ref_in_next_action",
         store_provider_request,
     )
-    snapshot = PiWorkflowSnapshotRef(bucket="snapshots", object_key="before.tar.gz")
+    snapshot = RuntimeStateRef(bucket="snapshots", object_key="before.tar.gz")
     executor, env, manager, store, runtime = _executor()
 
     result = await executor.advance(
         prepared=_prepared(),
-        request=_advance_request(snapshot_ref=snapshot, input_json={"answer": 42}),
+        request=_advance_request(state_ref=snapshot, input_json={"answer": 42}),
     )
 
     assert env.session_ids == ["sess_123"]
@@ -218,7 +221,7 @@ async def test_advance_restores_snapshot_and_stores_next_action_refs(
             "toolPayloadRef": "tool-ref",
         }
     ]
-    assert result.state.snapshot_ref == store.snapshot_ref
+    assert result.state.state_ref == store.state_ref
     assert result.events[0].event_type == "pi.agent_end"
     assert result.events[0].data == {"message": "done"}
     assert result.next_action_json["providerPayloadRef"] == "provider-ref"
@@ -334,7 +337,7 @@ def test_normalize_events_truncates_large_pi_event_payloads() -> None:
                 "messages": [
                     {
                         "role": "toolResult",
-                        "content": "x" * (module._MAX_EVENT_PAYLOAD_BYTES + 10),
+                        "content": "x" * (event_payloads_module._MAX_EVENT_PAYLOAD_BYTES + 10),
                     }
                 ],
             }
@@ -345,11 +348,11 @@ def test_normalize_events_truncates_large_pi_event_payloads() -> None:
     event = events[0]
     assert event.event_type == "pi.agent_end"
     assert event.data["_dariTruncated"] is True
-    assert event.data["originalBytes"] > module._MAX_EVENT_PAYLOAD_BYTES
+    assert event.data["originalBytes"] > event_payloads_module._MAX_EVENT_PAYLOAD_BYTES
     content = event.data["messages"][0]["content"]
     assert content.startswith("x" * 100)
     assert "Event field truncated by Dari" in content
-    assert utf8_size(minified_json_dumps(event.data)) < module._MAX_EVENT_PAYLOAD_BYTES
+    assert utf8_size(minified_json_dumps(event.data)) < event_payloads_module._MAX_EVENT_PAYLOAD_BYTES
 
 
 def test_normalize_events_ignores_invalid_events_and_preserves_small_payloads() -> None:
@@ -373,7 +376,7 @@ def test_normalize_events_marks_omitted_list_items() -> None:
         [
             {
                 "type": "agent_end",
-                "items": ["x" * 1280 for _ in range(module._MAX_EVENT_LIST_ITEMS + 3)],
+                "items": ["x" * 1280 for _ in range(event_payloads_module._MAX_EVENT_LIST_ITEMS + 3)],
             }
         ]
     )
@@ -398,9 +401,9 @@ def test_normalize_events_replaces_still_oversized_event_with_preview() -> None:
     event = events[0]
     assert event.event_type == "pi.agent_end"
     assert event.data["_dariTruncated"] is True
-    assert event.data["originalBytes"] > module._MAX_EVENT_PAYLOAD_BYTES
+    assert event.data["originalBytes"] > event_payloads_module._MAX_EVENT_PAYLOAD_BYTES
     assert "preview" in event.data
-    assert utf8_size(minified_json_dumps(event.data)) < module._MAX_EVENT_PAYLOAD_BYTES
+    assert utf8_size(minified_json_dumps(event.data)) < event_payloads_module._MAX_EVENT_PAYLOAD_BYTES
 
 
 def test_normalize_events_includes_metadata_in_size_check() -> None:
@@ -409,7 +412,7 @@ def test_normalize_events_includes_metadata_in_size_check() -> None:
             {
                 "type": "agent_end",
                 "metadata": {
-                    f"key_{index}": "x" * module._MAX_EVENT_FIELD_BYTES
+                    f"key_{index}": "x" * event_payloads_module._MAX_EVENT_FIELD_BYTES
                     for index in range(8)
                 },
             }
@@ -420,4 +423,4 @@ def test_normalize_events_includes_metadata_in_size_check() -> None:
     assert event.event_type == "pi.agent_end"
     assert event.data["_dariTruncated"] is True
     assert "preview" in event.data
-    assert utf8_size(minified_json_dumps(event.data)) < module._MAX_EVENT_PAYLOAD_BYTES
+    assert utf8_size(minified_json_dumps(event.data)) < event_payloads_module._MAX_EVENT_PAYLOAD_BYTES

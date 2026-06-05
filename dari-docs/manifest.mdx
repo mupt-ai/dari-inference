@@ -28,16 +28,35 @@ Set `llm.api_key_secret` when you want to bring your own provider key, and set
 | Field | Required | Details |
 | --- | --- | --- |
 | `name` | yes | Agent display name. |
-| `harness` | yes | Only `pi` today. See [Harnesses](/harnesses). |
+| `harness` | yes | Harness object with `kind` and `protocol`. See [Harnesses](/harnesses), [Managed harnesses](/harnesses-managed), and [Custom harnesses](/harnesses-custom). |
 | `instructions` | yes | System prompt file path. |
 | `sandbox` | no | Runtime environment config. See [Sandbox Introduction](/sandbox/introduction) and [E2B](/sandbox/e2b). |
-| `llm` | yes | Model and provider credentials. |
+| `llm` | Required for `harness: pi`; optional for `kind: customRuntimeServer` | Model and provider credentials for harnesses that ask Dari to perform model calls. |
 | `built_in_tools` | no | Built-in tool selection. See [Built-in Tools](/tools/built-in). |
 | `custom_tools` | no | Custom tool declarations. See [Dari-Executed Tools](/tools/dari-executed) and [External Tools](/tools/external). |
 | `skills` | no | Bundled skills. See [Skills](/skills/overview). |
 | `extensions` | no | Pi extensions. See [Extensions](/extensions). |
 
 Unknown top-level keys are rejected.
+
+## `harness`
+
+Use `harness: pi` for the managed Pi harness. Use the object form when you configure a custom runtime server:
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `kind` | yes | `pi` or `customRuntimeServer`. |
+| `protocol` | Required for object form | `dari-runtime-v1`. |
+| `customRuntimeServer` | Required when `kind: customRuntimeServer` | Custom runtime server config. See [Custom harnesses](/harnesses-custom). |
+
+### `harness.customRuntimeServer`
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `command` | yes | Command that starts your HTTP runtime server inside the session sandbox. Keep this fast; put dependency installation in `sandbox.setup`. |
+| `port` | yes | Port your server listens on inside the sandbox. |
+| `health_path` | no | Health endpoint path. Defaults to `/health`. |
+| `advance_path` | no | Runtime advance endpoint path. Defaults to `/runtime/advance`. |
 
 ## `instructions`
 
@@ -46,6 +65,8 @@ Unknown top-level keys are rejected.
 | `system` | yes | Repo-relative Markdown file path. |
 
 ## `llm`
+
+Use `llm` when the harness asks Dari to perform model calls. For example, the Pi harness requires `llm`. A `customRuntimeServer` harness may omit `llm` if the runtime server calls its own model provider.
 
 You can declare one default model:
 

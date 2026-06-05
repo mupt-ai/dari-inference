@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import StaticPool
 
-from agent_host.contracts import PiToolExecutionContext
+from agent_host.contracts import RuntimeToolExecutionContext
 from agent_host.contracts.temporal import PreparedSessionExecution
 from agent_host.db import (
     Agent,
@@ -672,7 +672,7 @@ async def test_session_sandbox_manager_requires_manifest_sandbox(
 
     with pytest.raises((RuntimeError, ValueError)):
         await manager.acquire_for_tool_execution(
-            PiToolExecutionContext(
+            RuntimeToolExecutionContext(
                 session_id=context["session_id"],
                 message_id=context["message_id"],
                 attempt=1,
@@ -706,7 +706,7 @@ async def test_session_sandbox_manager_provisions_from_manifest_sandbox(
     )
 
     acquisition = await manager.acquire_for_tool_execution(
-        PiToolExecutionContext(
+        RuntimeToolExecutionContext(
             session_id=context["session_id"],
             message_id=context["message_id"],
             attempt=1,
@@ -822,7 +822,7 @@ async def test_session_sandbox_manager_passes_session_internet_access_to_backend
     )
 
     acquisition = await manager.acquire_for_tool_execution(
-        PiToolExecutionContext(
+        RuntimeToolExecutionContext(
             session_id=context["session_id"],
             message_id=context["message_id"],
             attempt=1,
@@ -866,7 +866,7 @@ async def test_local_session_sandbox_materializes_bundle_even_with_prepared_runt
     )
 
     acquisition = await manager.acquire_for_tool_execution(
-        PiToolExecutionContext(
+        RuntimeToolExecutionContext(
             session_id=context["session_id"],
             message_id=context["message_id"],
             attempt=1,
@@ -931,7 +931,7 @@ async def test_session_sandbox_manager_records_cost_on_terminate(
         cost_tracker=cost_tracker,
     )
     acquisition = await manager.acquire_for_tool_execution(
-        PiToolExecutionContext(
+        RuntimeToolExecutionContext(
             session_id=context["session_id"],
             message_id=context["message_id"],
             attempt=1,
@@ -978,7 +978,7 @@ async def test_session_sandbox_manager_records_modal_cost_on_terminate(
         cost_tracker=cost_tracker,
     )
     acquisition = await manager.acquire_for_tool_execution(
-        PiToolExecutionContext(
+        RuntimeToolExecutionContext(
             session_id=context["session_id"],
             message_id=context["message_id"],
             attempt=1,
@@ -1023,7 +1023,7 @@ async def test_session_sandbox_manager_records_one_event_per_suspend_resume_cycl
         ),
         cost_tracker=cost_tracker,
     )
-    tool_context = PiToolExecutionContext(
+    tool_context = RuntimeToolExecutionContext(
         session_id=context["session_id"],
         message_id=context["message_id"],
         attempt=1,
@@ -1081,7 +1081,7 @@ async def test_session_sandbox_manager_does_not_record_cost_for_user_key(
         cost_tracker=cost_tracker,
     )
     acquisition = await manager.acquire_for_tool_execution(
-        PiToolExecutionContext(
+        RuntimeToolExecutionContext(
             session_id=context["session_id"],
             message_id=context["message_id"],
             attempt=1,
@@ -1116,7 +1116,7 @@ async def test_session_sandbox_manager_terminate_marks_closed(
     )
 
     acquisition = await manager.acquire_for_tool_execution(
-        PiToolExecutionContext(
+        RuntimeToolExecutionContext(
             session_id=context["session_id"],
             message_id=context["message_id"],
             attempt=1,
@@ -1292,7 +1292,7 @@ async def test_acquire_for_prepared_execution_materializes_file_attachment() -> 
     )
 
     async def acquire_for_tool_execution(
-        tool_context: PiToolExecutionContext,
+        tool_context: RuntimeToolExecutionContext,
         *,
         runtime_environment: dict[str, str],
     ):
@@ -1310,6 +1310,8 @@ async def test_acquire_for_prepared_execution_materializes_file_attachment() -> 
         message_id="msg_123",
         attempt=1,
         version_id="ver_123",
+        harness_kind="pi",
+        harness_protocol="dari-runtime-v1",
         message_parts=[
             {"type": "text", "text": "ignored"},
             {
@@ -1886,7 +1888,7 @@ async def test_context_loaders_and_persistence_edge_cases(
     )
     with pytest.raises(RuntimeError, match="Unknown version"):
         await manager._load_prepare_context(
-            tool_context=PiToolExecutionContext(
+            tool_context=RuntimeToolExecutionContext(
                 session_id="sess_missing",
                 message_id="msg_123",
                 attempt=1,
@@ -2257,7 +2259,7 @@ async def test_context_credential_and_metadata_edge_branches(
 
     with pytest.raises(RuntimeError, match="Unknown session"):
         await manager._load_prepare_context(
-            tool_context=PiToolExecutionContext(
+            tool_context=RuntimeToolExecutionContext(
                 session_id="sess_missing",
                 message_id="msg_123",
                 attempt=1,

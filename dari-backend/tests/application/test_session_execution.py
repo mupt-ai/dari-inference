@@ -1,13 +1,10 @@
-from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 
 import agent_host.application.session_execution as session_execution
 from agent_host.application.errors import ManifestValidationError, SessionNotFoundError
-from agent_host.application.messages import MessageEventSpec
 from agent_host.application.session_execution import (
-    PI_RUNTIME_KIND,
     SessionExecutionService,
     _build_attachment_workspace_path,
     _extract_llm_config_json,
@@ -17,13 +14,22 @@ from agent_host.application.session_execution import (
 from agent_host.contracts import (
     DEFAULT_LLM_BASE_URL,
     AgentManifest,
-    PiWorkflowSnapshotRef,
+    RuntimeStateRef,
     SessionTurnEvent,
     SessionTurnResult,
 )
-from agent_host.db import File, Message, Session, SessionRuntimeState, Version
+from agent_host.db import Message, Session, SessionRuntimeState, Version
 from agent_host.domain import MessageStatus
 from agent_host.execution import InMemoryObjectStore
+
+from _session_execution_fakes import (
+    FakeDbSession as _FakeDbSession,
+    FakeMessageService as _FakeMessageService,
+    FakeSessionFactory as _FakeSessionFactory,
+    file_record as _file_record,
+    manifest_with_custom_tools as _manifest_with_custom_tools,
+    plain_manifest_json as _plain_manifest_json,
+)
 
 
 def test_extract_llm_config_keeps_prefixed_openai_model_native() -> None:
@@ -52,179 +58,6 @@ def test_extract_llm_config_adds_openrouter_base_url_for_other_providers() -> No
 
     assert config is not None
     assert config["base_url"] == DEFAULT_LLM_BASE_URL
-
-
-def _manifest_with_custom_tools() -> AgentManifest:
-    return AgentManifest.from_mapping(
-        {
-            "name": "support-agent",
-            "harness": "pi",
-            "instructions": {"system": "prompts/system.md"},
-            "llm": {"model": "openai/gpt-5.5"},
-            "built_in_tools": [],
-            "custom_tools": [
-                {
-                    "name": "main_tool",
-                    "source_name": "main_tool",
-                    "source_path": "tools/main_tool",
-                    "description": "Run in the sandbox.",
-                    "input_schema_json": {"type": "object"},
-                    "runtime": "typescript",
-                    "handler": "tools/main_tool/tool.ts:handler",
-                    "execution_mode": "main",
-                },
-                {
-                    "name": "external_tool",
-                    "source_name": "external_tool",
-                    "source_path": "tools/external_tool",
-                    "description": "Run outside the sandbox.",
-                    "input_schema_json": {"type": "object"},
-                    "execution_mode": "external",
-                },
-            ],
-            "skills": [
-                {
-                    "name": "review",
-                    "source_path": "skills/review",
-                    "skill_file": "skills/review/SKILL.md",
-                    "description": "Review code changes.",
-                }
-            ],
-        }
-    )
-
-
-class _FakeSessionContext:
-    def __init__(self, session: object) -> None:
-        self.session = session
-
-    async def __aenter__(self):
-        return self.session
-
-    async def __aexit__(self, exc_type, exc, traceback) -> None:
-        return None
-
-
-class _FakeSessionFactory:
-    def __init__(self, session: object) -> None:
-        self.session = session
-
-    def __call__(self) -> _FakeSessionContext:
-        return _FakeSessionContext(self.session)
-
-
-class _FakeMessageService:
-    def __init__(self) -> None:
-        self.next_message = None
-        self.append_calls: list[dict[str, object]] = []
-        self.complete_calls: list[dict[str, object]] = []
-        self.complete_response = SimpleNamespace(id="msg_123")
-
-    async def start_next_queued_message(self, session, *, session_id: str):
-        del session, session_id
-        return self.next_message
-
-    async def append_processing_events(
-        self,
-        session,
-        *,
-        session_id: str,
-        message_id: str,
-        events: tuple[MessageEventSpec, ...],
-        commit: bool,
-    ) -> None:
-        del session
-        self.append_calls.append(
-            {
-                "session_id": session_id,
-                "message_id": message_id,
-                "events": events,
-                "commit": commit,
-            }
-        )
-
-    async def complete_processed_message(
-        self,
-        session,
-        *,
-        session_id: str,
-        message_id: str,
-        result,
-    ):
-        del session
-        self.complete_calls.append(
-            {
-                "session_id": session_id,
-                "message_id": message_id,
-                "result": result,
-            }
-        )
-        return self.complete_response
-
-
-class _ScalarResult:
-    def __init__(self, value: object) -> None:
-        self.value = value
-
-    def scalar_one_or_none(self) -> object:
-        return self.value
-
-
-class _FakeDbSession:
-    def __init__(self, records: dict[tuple[object, str], object | None]) -> None:
-        self.records = records
-        self.added: list[object] = []
-        self.commits = 0
-        self.flushes = 0
-        self.execute_result: object | None = None
-
-    async def get(self, model, key: str, **kwargs):
-        del kwargs
-        return self.records.get((model, key))
-
-    async def execute(self, statement):
-        del statement
-        return _ScalarResult(self.execute_result)
-
-    def add(self, record: object) -> None:
-        self.added.append(record)
-
-    async def flush(self) -> None:
-        self.flushes += 1
-
-    async def commit(self) -> None:
-        self.commits += 1
-
-
-def _file_record(
-    *,
-    file_id: str = "file_123",
-    filename: str = "Screen Shot 2026.png",
-    content_type: str | None = "image/png",
-    bucket: str | None = "uploads",
-    storage_key: str = "files/file_123",
-) -> File:
-    return File(
-        id=file_id,
-        filename=filename,
-        size_bytes=123,
-        content_type=content_type,
-        bucket=bucket,
-        storage_key=storage_key,
-        created_by_principal_id="org_123",
-        created_at=datetime.now(tz=UTC),
-    )
-
-
-def _plain_manifest_json() -> dict[str, object]:
-    return {
-        "name": "support-agent",
-        "harness": "pi",
-        "instructions": {"system": "prompts/system.md"},
-        "llm": {"model": "openai/gpt-5.5"},
-        "built_in_tools": [],
-        "custom_tools": [],
-    }
 
 
 @pytest.mark.asyncio
@@ -285,9 +118,11 @@ async def test_prepare_session_execution_builds_prepared_payload() -> None:
                 SessionRuntimeState,
                 "sess_123",
             ): SimpleNamespace(
-                runtime_kind=PI_RUNTIME_KIND,
-                snapshot_bucket="snapshots",
-                snapshot_object_key="sessions/sess_123.tar.gz",
+                harness_kind="pi",
+                state_bucket="snapshots",
+                state_object_key="sessions/sess_123.tar.gz",
+                state_schema_version=1,
+                state_json=None,
             ),
         }
     )
@@ -306,7 +141,7 @@ async def test_prepare_session_execution_builds_prepared_payload() -> None:
     assert prepared.version_id == "ver_123"
     assert prepared.message_parts == [{"type": "text", "text": "hello"}]
     assert prepared.session_sandbox_id == "sandbox_123"
-    assert prepared.snapshot_ref == PiWorkflowSnapshotRef(
+    assert prepared.state_ref == RuntimeStateRef(
         bucket="snapshots",
         object_key="sessions/sess_123.tar.gz",
     )
@@ -412,7 +247,7 @@ async def test_prepare_session_execution_rejects_missing_state(
 
 
 @pytest.mark.asyncio
-async def test_persist_pi_events_noops_for_empty_and_persists_copies() -> None:
+async def test_persist_runtime_events_noops_for_empty_and_persists_copies() -> None:
     message_service = _FakeMessageService()
     fake_session = SimpleNamespace(commits=0)
 
@@ -426,7 +261,7 @@ async def test_persist_pi_events_noops_for_empty_and_persists_copies() -> None:
         object_store=InMemoryObjectStore(),
     )
 
-    await service.persist_pi_events(
+    await service.persist_runtime_events(
         session_id="sess_123",
         message_id="msg_123",
         events=(),
@@ -434,7 +269,7 @@ async def test_persist_pi_events_noops_for_empty_and_persists_copies() -> None:
     assert message_service.append_calls == []
 
     event = SessionTurnEvent(event_type="pi.progress", data={"step": {"n": 1}})
-    await service.persist_pi_events(
+    await service.persist_runtime_events(
         session_id="sess_123",
         message_id="msg_123",
         events=(event,),
@@ -446,6 +281,35 @@ async def test_persist_pi_events_noops_for_empty_and_persists_copies() -> None:
     assert call["commit"] is False
     events = call["events"]
     assert events[0].data == {"step": {"n": 1}}
+
+
+@pytest.mark.asyncio
+async def test_persist_runtime_progress_with_events_and_no_state_ref() -> None:
+    session_record = SimpleNamespace(id="sess_123", version_id="ver_123")
+    fake_session = _FakeDbSession(
+        {
+            (Session, "sess_123"): session_record,
+            (Version, "ver_123"): SimpleNamespace(manifest_json=_plain_manifest_json()),
+        }
+    )
+    message_service = _FakeMessageService()
+    service = SessionExecutionService(
+        _FakeSessionFactory(fake_session),  # type: ignore[arg-type]
+        message_service=message_service,  # type: ignore[arg-type]
+        object_store=InMemoryObjectStore(),
+    )
+    event = SessionTurnEvent(event_type="runtime.progress", data={"step": {"n": 1}})
+
+    await service.persist_runtime_progress(
+        session_id="sess_123",
+        message_id="msg_123",
+        state_ref=None,
+        events=(event,),
+    )
+    event.data["step"]["n"] = 2
+
+    assert fake_session.commits == 1
+    assert message_service.append_calls[0]["events"][0].data == {"step": {"n": 1}}
 
 
 @pytest.mark.asyncio
@@ -526,62 +390,100 @@ async def test_persist_external_tool_request_rejects_missing_records() -> None:
 
 
 @pytest.mark.asyncio
-async def test_persist_pi_progress_creates_updates_and_rejects_invalid_state() -> None:
-    snapshot = PiWorkflowSnapshotRef(bucket="snapshots", object_key="next.tar.gz")
+async def test_persist_runtime_progress_creates_updates_and_rejects_invalid_state() -> (
+    None
+):
+    snapshot = RuntimeStateRef(bucket="snapshots", object_key="next.tar.gz")
     event = SessionTurnEvent(event_type="pi.snapshot", data={"version": 1})
     message_service = _FakeMessageService()
-    fake_session = _FakeDbSession({(Session, "sess_123"): SimpleNamespace(id="sess_123")})
+    fake_session = _FakeDbSession(
+        {
+            (Session, "sess_123"): SimpleNamespace(id="sess_123", version_id="ver_123"),
+            (Version, "ver_123"): SimpleNamespace(
+                id="ver_123",
+                manifest_json=_plain_manifest_json(),
+            ),
+        }
+    )
     service = SessionExecutionService(
         _FakeSessionFactory(fake_session),  # type: ignore[arg-type]
         message_service=message_service,  # type: ignore[arg-type]
         object_store=InMemoryObjectStore(),
     )
 
-    await service.persist_pi_progress(
+    await service.persist_runtime_progress(
         session_id="sess_123",
         message_id="msg_123",
-        snapshot_ref=snapshot,
+        state_ref=snapshot,
         events=(event,),
     )
     event.data["version"] = 2
 
     assert len(fake_session.added) == 1
-    assert fake_session.added[0].snapshot_bucket == "snapshots"
-    assert fake_session.added[0].snapshot_object_key == "next.tar.gz"
+    assert fake_session.added[0].state_bucket == "snapshots"
+    assert fake_session.added[0].state_object_key == "next.tar.gz"
     assert fake_session.commits == 1
     assert message_service.append_calls[0]["events"][0].data == {"version": 1}
 
     runtime_state = SimpleNamespace(
-        runtime_kind=PI_RUNTIME_KIND,
-        snapshot_bucket="snapshots",
-        snapshot_object_key="next.tar.gz",
+        harness_kind="pi",
+        state_bucket="snapshots",
+        state_object_key="next.tar.gz",
+        state_schema_version=1,
+        state_json=None,
     )
     same_session = _FakeDbSession(
         {
-            (Session, "sess_123"): SimpleNamespace(id="sess_123"),
+            (Session, "sess_123"): SimpleNamespace(id="sess_123", version_id="ver_123"),
+            (Version, "ver_123"): SimpleNamespace(
+                id="ver_123",
+                manifest_json=_plain_manifest_json(),
+            ),
             (SessionRuntimeState, "sess_123"): runtime_state,
         }
     )
+    same_message_service = _FakeMessageService()
     service = SessionExecutionService(
         _FakeSessionFactory(same_session),  # type: ignore[arg-type]
-        message_service=_FakeMessageService(),  # type: ignore[arg-type]
+        message_service=same_message_service,  # type: ignore[arg-type]
         object_store=InMemoryObjectStore(),
     )
-    await service.persist_pi_progress(
+    await service.persist_runtime_progress(
         session_id="sess_123",
         message_id="msg_123",
-        snapshot_ref=snapshot,
+        state_ref=snapshot,
     )
     assert same_session.commits == 0
 
-    runtime_state.snapshot_object_key = "old.tar.gz"
-    await service.persist_pi_progress(
+    unchanged_event = SessionTurnEvent(event_type="runtime.progress", data={"step": 1})
+    await service.persist_runtime_progress(
         session_id="sess_123",
         message_id="msg_123",
-        snapshot_ref=snapshot,
+        state_ref=snapshot,
+        events=(unchanged_event,),
     )
-    assert runtime_state.snapshot_object_key == "next.tar.gz"
     assert same_session.commits == 1
+    assert same_message_service.append_calls[0]["events"][0].data == {"step": 1}
+
+    runtime_state.state_object_key = "old.tar.gz"
+    await service.persist_runtime_progress(
+        session_id="sess_123",
+        message_id="msg_123",
+        state_ref=snapshot,
+    )
+    assert runtime_state.state_object_key == "next.tar.gz"
+    assert same_session.commits == 2
+
+    await service.persist_runtime_progress(
+        session_id="sess_123",
+        message_id="msg_123",
+        state_ref=RuntimeStateRef(),
+    )
+    assert runtime_state.state_bucket is None
+    assert runtime_state.state_object_key is None
+    assert runtime_state.state_schema_version == 1
+    assert runtime_state.state_json is None
+    assert same_session.commits == 3
 
     missing_session_service = SessionExecutionService(
         _FakeSessionFactory(_FakeDbSession({})),  # type: ignore[arg-type]
@@ -589,21 +491,28 @@ async def test_persist_pi_progress_creates_updates_and_rejects_invalid_state() -
         object_store=InMemoryObjectStore(),
     )
     with pytest.raises(SessionNotFoundError, match="Unknown session"):
-        await missing_session_service.persist_pi_progress(
+        await missing_session_service.persist_runtime_progress(
             session_id="sess_123",
             message_id="msg_123",
-            snapshot_ref=snapshot,
+            state_ref=snapshot,
         )
 
     invalid_runtime_service = SessionExecutionService(
         _FakeSessionFactory(
             _FakeDbSession(
                 {
-                    (Session, "sess_123"): SimpleNamespace(id="sess_123"),
+                    (Session, "sess_123"): SimpleNamespace(
+                        id="sess_123",
+                        version_id="ver_123",
+                    ),
+                    (Version, "ver_123"): SimpleNamespace(
+                        id="ver_123",
+                        manifest_json=_plain_manifest_json(),
+                    ),
                     (
                         SessionRuntimeState,
                         "sess_123",
-                    ): SimpleNamespace(runtime_kind="other"),
+                    ): SimpleNamespace(harness_kind="other"),
                 }
             )
         ),  # type: ignore[arg-type]
@@ -611,10 +520,10 @@ async def test_persist_pi_progress_creates_updates_and_rejects_invalid_state() -
         object_store=InMemoryObjectStore(),
     )
     with pytest.raises(RuntimeError, match="unsupported runtime"):
-        await invalid_runtime_service.persist_pi_progress(
+        await invalid_runtime_service.persist_runtime_progress(
             session_id="sess_123",
             message_id="msg_123",
-            snapshot_ref=snapshot,
+            state_ref=snapshot,
         )
 
 
@@ -629,13 +538,13 @@ async def test_complete_processed_message_persists_and_rolls_back_failures(
         message_service=message_service,  # type: ignore[arg-type]
         object_store=InMemoryObjectStore(),
     )
-    rollback_calls: list[PiWorkflowSnapshotRef | None] = []
+    rollback_calls: list[RuntimeStateRef | None] = []
 
-    async def rollback_snapshot(*, session_id: str, snapshot_ref):
+    async def rollback_snapshot(*, session_id: str, state_ref):
         assert session_id == "sess_123"
-        rollback_calls.append(snapshot_ref)
+        rollback_calls.append(state_ref)
 
-    monkeypatch.setattr(service, "_rollback_pi_runtime_snapshot", rollback_snapshot)
+    monkeypatch.setattr(service, "_rollback_runtime_state", rollback_snapshot)
     event = SessionTurnEvent(event_type="pi.done", data={"nested": {"n": 1}})
     result = SessionTurnResult(
         status="completed",
@@ -652,75 +561,80 @@ async def test_complete_processed_message_persists_and_rolls_back_failures(
     assert processing_result.events[0].data == {"nested": {"n": 1}}
     assert rollback_calls == []
 
-    snapshot = PiWorkflowSnapshotRef(bucket="snapshots", object_key="before.tar.gz")
+    snapshot = RuntimeStateRef(bucket="snapshots", object_key="before.tar.gz")
     await service.complete_processed_message(
         "sess_123",
         "msg_123",
-        SessionTurnResult(status="failed", rollback_snapshot_ref=snapshot),
+        SessionTurnResult(status="failed", rollback_state_ref=snapshot),
     )
     assert rollback_calls == [snapshot]
 
 
 @pytest.mark.asyncio
-async def test_rollback_pi_runtime_snapshot_branches() -> None:
-    snapshot = PiWorkflowSnapshotRef(bucket="snapshots", object_key="before.tar.gz")
+async def test_rollback_runtime_state_branches() -> None:
+    snapshot = RuntimeStateRef(bucket="snapshots", object_key="before.tar.gz")
     empty_session = _FakeDbSession({})
     service = SessionExecutionService(
         _FakeSessionFactory(empty_session),  # type: ignore[arg-type]
         message_service=_FakeMessageService(),  # type: ignore[arg-type]
         object_store=InMemoryObjectStore(),
     )
-    await service._rollback_pi_runtime_snapshot(
+    await service._rollback_runtime_state(
         session_id="sess_123",
-        snapshot_ref=None,
+        state_ref=None,
     )
     assert empty_session.commits == 0
-    await service._rollback_pi_runtime_snapshot(
+    empty_session.records[(Session, "sess_123")] = SimpleNamespace(
+        id="sess_123",
+        version_id="ver_123",
+    )
+    empty_session.records[(Version, "ver_123")] = SimpleNamespace(
+        id="ver_123",
+        manifest_json=_plain_manifest_json(),
+    )
+    await service._rollback_runtime_state(
         session_id="sess_123",
-        snapshot_ref=snapshot,
+        state_ref=snapshot,
     )
     assert len(empty_session.added) == 1
     assert empty_session.commits == 1
 
     runtime_state = SimpleNamespace(
-        runtime_kind=PI_RUNTIME_KIND,
-        snapshot_bucket="snapshots",
-        snapshot_object_key="current.tar.gz",
+        harness_kind="pi",
+        state_bucket="snapshots",
+        state_object_key="current.tar.gz",
+        state_schema_version=1,
+        state_json=None,
     )
-    state_session = _FakeDbSession(
-        {(SessionRuntimeState, "sess_123"): runtime_state}
-    )
+    state_session = _FakeDbSession({(SessionRuntimeState, "sess_123"): runtime_state})
     service = SessionExecutionService(
         _FakeSessionFactory(state_session),  # type: ignore[arg-type]
         message_service=_FakeMessageService(),  # type: ignore[arg-type]
         object_store=InMemoryObjectStore(),
     )
-    await service._rollback_pi_runtime_snapshot(
+    await service._rollback_runtime_state(
         session_id="sess_123",
-        snapshot_ref=None,
+        state_ref=None,
     )
-    assert runtime_state.snapshot_bucket is None
-    assert runtime_state.snapshot_object_key is None
+    assert runtime_state.state_bucket is None
+    assert runtime_state.state_object_key is None
     assert state_session.commits == 1
 
-    await service._rollback_pi_runtime_snapshot(
+    await service._rollback_runtime_state(
         session_id="sess_123",
-        snapshot_ref=snapshot,
+        state_ref=snapshot,
     )
-    assert runtime_state.snapshot_bucket == "snapshots"
-    assert runtime_state.snapshot_object_key == "before.tar.gz"
+    assert runtime_state.state_bucket == "snapshots"
+    assert runtime_state.state_object_key == "before.tar.gz"
     assert state_session.commits == 2
 
-    runtime_state.runtime_kind = "other"
-    await service._rollback_pi_runtime_snapshot(
-        session_id="sess_123",
-        snapshot_ref=snapshot,
-    )
-    assert state_session.commits == 2
+    assert runtime_state.state_schema_version == 1
 
 
 @pytest.mark.asyncio
-async def test_read_source_bundle_and_payload_builders(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_read_source_bundle_and_payload_builders(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     object_store = InMemoryObjectStore()
     await object_store.write_object(
         bucket="source-bucket",
@@ -834,18 +748,27 @@ async def test_read_source_bundle_and_payload_builders(monkeypatch: pytest.Monke
             manifest=manifest,
             source_archive_bytes=None,
         )
-    assert service._build_managed_skills_payload(
-        manifest=plain_manifest,
-        source_archive_bytes=None,
-    ) == ()
-    assert service._build_managed_custom_tools_payload(
-        manifest=plain_manifest,
-        source_archive_bytes=None,
-    ) == ()
-    assert service._build_external_custom_tools_payload(
-        manifest=plain_manifest,
-        source_archive_bytes=None,
-    ) == ()
+    assert (
+        service._build_managed_skills_payload(
+            manifest=plain_manifest,
+            source_archive_bytes=None,
+        )
+        == ()
+    )
+    assert (
+        service._build_managed_custom_tools_payload(
+            manifest=plain_manifest,
+            source_archive_bytes=None,
+        )
+        == ()
+    )
+    assert (
+        service._build_external_custom_tools_payload(
+            manifest=plain_manifest,
+            source_archive_bytes=None,
+        )
+        == ()
+    )
 
 
 @pytest.mark.asyncio
@@ -888,7 +811,9 @@ async def test_prepare_message_parts_and_attachment_errors(
     )
     assert prepared[0] == {"type": "text", "text": "hello"}
     assert prepared[1]["bucket"] == "uploads"
-    assert prepared[1]["workspace_path"] == ".dari/uploads/file_123/Screen Shot 2026.png"
+    assert (
+        prepared[1]["workspace_path"] == ".dari/uploads/file_123/Screen Shot 2026.png"
+    )
     assert prepared[1]["content_type"] == "image/png"
     assert prepared[1]["mimeType"] == "image/png"
 
@@ -957,22 +882,25 @@ def test_attachment_and_image_content_type_helpers() -> None:
 def test_extract_llm_config_handles_invalid_and_selectable_configs() -> None:
     assert _extract_llm_config_json("not-a-manifest") is None
     assert _extract_llm_config_json({"llm": {"model": ""}}) is None
-    assert _extract_llm_config_json(
-        {
-            "name": "support-agent",
-            "harness": "pi",
-            "instructions": {"system": "prompts/system.md"},
-            "built_in_tools": [],
-            "custom_tools": [],
-            "llm": {
-                "default": "fast",
-                "options": {
-                    "fast": {
-                        "model": "openai/gpt-5.5",
-                        "retry_policy": {"maximum_attempts": 4},
-                    }
+    assert (
+        _extract_llm_config_json(
+            {
+                "name": "support-agent",
+                "harness": "pi",
+                "instructions": {"system": "prompts/system.md"},
+                "built_in_tools": [],
+                "custom_tools": [],
+                "llm": {
+                    "default": "fast",
+                    "options": {
+                        "fast": {
+                            "model": "openai/gpt-5.5",
+                            "retry_policy": {"maximum_attempts": 4},
+                        }
+                    },
                 },
             },
-        },
-        "fast",
-    )["retry_policy"]["maximum_attempts"] == 4
+            "fast",
+        )["retry_policy"]["maximum_attempts"]
+        == 4
+    )

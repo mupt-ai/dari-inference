@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import StaticPool
 
-from agent_host.contracts import PiProviderCost
+from agent_host.contracts import RuntimeLlmCost
 from agent_host.db import (
     Agent,
     CostEvent as CostEventRow,
@@ -159,7 +159,7 @@ async def test_tracker_deduplicates_provider_request_id(
         version_id=version_id,
         session_id=session_id,
     )
-    cost = PiProviderCost(
+    cost = RuntimeLlmCost(
         provider="openrouter",
         provider_request_id="gen-duplicate",
         model="anthropic/claude-sonnet-4.6",
@@ -203,7 +203,7 @@ async def test_tracker_records_managed_native_llm_provider(
             version_id=version_id,
             session_id=session_id,
         ),
-        cost=PiProviderCost(
+        cost=RuntimeLlmCost(
             provider="openai",
             provider_request_id="resp_openai_1",
             model="openai/gpt-5.5",
@@ -342,7 +342,7 @@ async def test_tracker_swallows_repository_failures() -> None:
     assert (
         await tracker.record_llm_call(
             attribution=attribution,
-            cost=PiProviderCost(
+            cost=RuntimeLlmCost(
                 provider="openrouter",
                 provider_request_id="gen-fail",
                 model="openai/gpt-5.5",

@@ -1,4 +1,4 @@
-"""Pi turn orchestration for the durable session workflow."""
+"""Runtime turn orchestration for the durable session workflow."""
 
 from __future__ import annotations
 
@@ -16,20 +16,17 @@ from temporalio.exceptions import (
 
 from agent_host.contracts import (
     ExternalToolResultSignal,
-    PiProviderCallRequest,
-    PiProviderCallResult,
-    PiWorkflowSnapshotRef,
-    PiSteppableAdvanceRequest,
-    PiSteppableAdvanceResult,
-    PiSteppableState,
-    PiTurnPrepared,
+    RuntimeLlmCallRequest,
+    RuntimeLlmCallResult,
+    RuntimeStateRef,
+    RuntimeAdvanceRequest,
+    RuntimeAdvanceResult,
+    RuntimeAdvanceState,
+    RuntimeTurnPrepared,
     SessionTurnEvent,
     SessionTurnResult,
 )
 from agent_host.contracts.helpers.payload_fields import require_dict, require_string
-from agent_host.contracts.helpers.pi_compaction import (
-    AUTOMATIC_CONTEXT_COMPACTION_INSTRUCTIONS,
-)
 from app.workflow.activities.client import SessionWorkflowActivityClient
 from app.workflow.activities.retry_policies import (
     llm_provider_retry_policy_from_json,
@@ -41,8 +38,8 @@ from app.workflow.turn.handlers.tools import ExternalToolHandler, ManagedToolHan
 from app.workflow.turn.payloads import build_user_message, completed_turn_result
 
 
-class PiTurnRunner:
-    """Runs one claimed message through the Pi steppable loop."""
+class RuntimeTurnRunner:
+    """Runs one claimed message through the Dari runtime protocol loop."""
 
     def __init__(
         self,
@@ -68,7 +65,7 @@ class PiTurnRunner:
         session_id: str,
         message_id: str,
     ) -> SessionTurnResult:
-        """Run one Pi turn and convert boundary failures into turn results."""
+        """Run one runtime turn and convert boundary failures into turn results."""
         try:
             prepared = await self._activities.prepare_session_execution(
                 session_id=session_id,
@@ -86,7 +83,7 @@ class PiTurnRunner:
                 exc=exc,
                 session_id=session_id,
                 message_id=message_id,
-                rollback_snapshot_ref=None,
+                rollback_state_ref=None,
             )
 
         try:
@@ -107,7 +104,7 @@ class PiTurnRunner:
                 exc=exc,
                 session_id=session_id,
                 message_id=message_id,
-                rollback_snapshot_ref=prepared.snapshot_ref,
+                rollback_state_ref=prepared.state_ref,
             )
 
     async def _run_prepared(
@@ -115,7 +112,7 @@ class PiTurnRunner:
         *,
         session_id: str,
         message_id: str,
-        prepared: PiTurnPrepared,
+        prepared: RuntimeTurnPrepared,
     ) -> SessionTurnResult:
         await self._activities.provision_session_sandbox(
             session_id=session_id,
@@ -129,11 +126,11 @@ class PiTurnRunner:
             retry_policy=llm_provider_retry_policy,
             per_attempt_timeout=llm_provider_activity_timeout,
         )
-        state = PiSteppableState(
+        state = RuntimeAdvanceState(
             session_id=session_id,
             message_id=message_id,
             attempt=prepared.attempt,
-            snapshot_ref=prepared.snapshot_ref,
+            state_ref=prepared.state_ref,
         )
         next_input: dict[str, object] = {
             "type": "user_message",
@@ -143,7 +140,7 @@ class PiTurnRunner:
         context_overflow_recovery_attempted = False
 
         while not self._shutdown_requested():
-            advanced = await self._advance_pi(
+            advanced = await self._advance_runtime(
                 state=state,
                 session_id=session_id,
                 message_id=message_id,
@@ -168,21 +165,21 @@ class PiTurnRunner:
                     and not context_overflow_recovery_attempted
                 ):
                     context_overflow_recovery_attempted = True
-                    next_input = {
-                        "type": "manual_compact",
-                        "instructions": AUTOMATIC_CONTEXT_COMPACTION_INSTRUCTIONS,
-                    }
+                    next_input = {"type": "compact"}
                 else:
                     next_input = {
                         "type": "llm_result",
-                        "callId": require_string(action, "callId"),
+                        "call_id": require_string(action, "call_id"),
                         "message": provider_result.message_json,
                     }
                 continue
 
             if action_type == "call_tool":
-                call_id = require_string(action, "callId")
-                tool_call_id = require_string(action, "toolCallId")
+                call_id = require_string(action, "call_id")
+                raw_tool_call_id = action.get("tool_call_id")
+                tool_call_id = (
+                    raw_tool_call_id if isinstance(raw_tool_call_id, str) else call_id
+                )
                 tool_name = require_string(action, "tool")
                 args = action.get("input")
 
@@ -219,31 +216,33 @@ class PiTurnRunner:
             if action_type == "error":
                 return SessionTurnResult(
                     status="failed",
-                    output={"error": action.get("error") or {"message": "Pi failed."}},
-                    rollback_snapshot_ref=prepared.snapshot_ref,
+                    output={
+                        "error": action.get("error") or {"message": "Runtime failed."}
+                    },
+                    rollback_state_ref=prepared.state_ref,
                 )
 
-            raise RuntimeError(f"Unsupported Pi steppable action {action_type!r}.")
+            raise RuntimeError(f"Unsupported runtime action {action_type!r}.")
 
-        raise CancelledError("Pi steppable loop cancelled after shutdown")
+        raise CancelledError("Runtime loop cancelled after shutdown")
 
-    async def _advance_pi(
+    async def _advance_runtime(
         self,
         *,
-        state: PiSteppableState,
+        state: RuntimeAdvanceState,
         session_id: str,
         message_id: str,
         input_json: dict[str, object],
         all_events: list[SessionTurnEvent],
-    ) -> PiSteppableAdvanceResult:
-        advanced = await self._activities.advance_pi_steppable(
-            PiSteppableAdvanceRequest(state=state, input_json=input_json)
+    ) -> RuntimeAdvanceResult:
+        advanced = await self._activities.runtime_advance(
+            RuntimeAdvanceRequest(state=state, input_json=input_json)
         )
         all_events.extend(advanced.events)
-        await self._activities.persist_pi_progress(
+        await self._activities.persist_runtime_progress(
             session_id=session_id,
             message_id=message_id,
-            snapshot_ref=advanced.state.snapshot_ref,
+            state_ref=advanced.state.state_ref,
             events=advanced.events,
         )
         return advanced
@@ -257,10 +256,10 @@ class PiTurnRunner:
         schedule_to_close_timeout: timedelta,
         retry_policy: RetryPolicy,
         start_to_close_timeout: timedelta,
-    ) -> PiProviderCallResult:
+    ) -> RuntimeLlmCallResult:
         request = action.get("request")
         if not isinstance(request, dict):
-            raise RuntimeError("Pi call_llm action is missing request.")
+            raise RuntimeError("Runtime call_llm action is missing request.")
         provider_result = await self._activities.run_provider_call(
             session_id=session_id,
             message_id=message_id,
@@ -276,7 +275,7 @@ class PiTurnRunner:
                 cost=provider_result.cost_json,
             )
         if provider_result.message_json is None:
-            raise RuntimeError("Pi provider call returned no assistant message.")
+            raise RuntimeError("LLM provider call returned no assistant message.")
         return provider_result
 
     async def _failed_turn_result(
@@ -285,7 +284,7 @@ class PiTurnRunner:
         exc: BaseException,
         session_id: str,
         message_id: str,
-        rollback_snapshot_ref: PiWorkflowSnapshotRef | None,
+        rollback_state_ref: RuntimeStateRef | None,
     ) -> SessionTurnResult:
         error_payload = extract_failure_error(exc)
         workflow.logger.exception(
@@ -301,7 +300,7 @@ class PiTurnRunner:
         return SessionTurnResult(
             status="failed",
             output={"error": error_payload},
-            rollback_snapshot_ref=rollback_snapshot_ref,
+            rollback_state_ref=rollback_state_ref,
         )
 
     async def _suspend_session_sandbox_if_present(self, session_id: str) -> None:
@@ -318,23 +317,25 @@ class PiTurnRunner:
 
 def _provider_call_request_from_action_request(
     request: dict[str, object],
-) -> PiProviderCallRequest:
-    if request.get("storedByRef") is True:
+) -> RuntimeLlmCallRequest:
+    if request.get("stored_by_ref") is True:
         bucket = request.get("bucket")
         if bucket is not None and not isinstance(bucket, str):
             raise RuntimeError("Provider request ref bucket must be a string.")
-        schema_version = request.get("schemaVersion", 1)
+        schema_version = request.get("schema_version", 1)
         if not isinstance(schema_version, int):
-            raise RuntimeError("Provider request ref schemaVersion must be an integer.")
-        return PiProviderCallRequest(
+            raise RuntimeError(
+                "Provider request ref schema_version must be an integer."
+            )
+        return RuntimeLlmCallRequest(
             kind="provider",
-            request_ref=PiWorkflowSnapshotRef(
-                object_key=require_string(request, "objectKey"),
+            request_ref=RuntimeStateRef(
+                object_key=require_string(request, "object_key"),
                 bucket=bucket,
                 schema_version=schema_version,
             ),
         )
-    return PiProviderCallRequest(
+    return RuntimeLlmCallRequest(
         kind="provider",
         model_json=require_dict(request, "model"),
         context_json=require_dict(request, "context"),

@@ -1,54 +1,87 @@
 ---
 title: "Harnesses"
-description: "The agent loop Dari runs on your behalf."
+description: "Choose whether Dari or your code owns the agent loop."
 icon: "gears"
 ---
 
-A harness is the agent runtime that turns session messages into model calls, tool calls, events, and final output. Choose the harness in `dari.yml`:
+A harness is the runtime contract for a Dari agent. It answers one important question: **who owns the agent loop?**
 
-```yaml
-harness: pi
-```
+If Dari owns the loop, use a managed harness. If your code owns the loop, use a custom harness. This is the main design choice for every agent bundle.
 
-## Current architecture
-
-Dari splits each session between a durable coordinator and a session sandbox. The coordinator owns the session state: queued messages, message status, event persistence, retries, model calls, external-tool waits, and harness checkpoints. A checkpoint is the saved Pi state that lets Dari resume the harness later. The session sandbox owns the runtime workspace: the agent bundle, files, built-in tools, and any Dari-executed tools.
-
-```text
-Client message
-   ↓
-Dari session coordinator
-   ├─ persists messages, events, and checkpoints
-   ├─ calls the configured model provider
-   ├─ waits for external tool results when needed
-   └─ advances Pi in the session sandbox
-          └─ workspace files, built-in tools, Dari-executed tools
-```
-
-When you append a message, Dari starts or resumes the session and asks the sandbox-local Pi runtime to advance until it reaches the next boundary. A boundary can be a model call, a tool call, an external-tool request, a wait for more user input, or a terminal result. Dari records the emitted events and stores a checkpoint after each advance, performs the requested side effect, then sends the result back to Pi so it can continue from that checkpoint.
-
-A running session uses a session sandbox while work is active; Dari does not fan a single conversation out across many independent sandboxes. When the session is idle or waiting, the sandbox can be suspended while the `session_id`, event log, and harness checkpoint stay durable in Dari. A later message can resume the same session and continue from the last checkpoint.
-
-## What runs where
-
-| Component | Where it runs |
-| --- | --- |
-| Session records, message status, event log, and checkpoints | Dari |
-| Model provider calls | Dari, using the credentials configured for the agent |
-| Pi runtime advancement | The session sandbox, one checkpointed advance at a time |
-| Built-in tools and Dari-executed tools | The session sandbox |
-| External tools | Your infrastructure; Dari emits a tool request and waits for the result |
-| Workspace files | The session sandbox |
-
-This split keeps the agent loop durable without making the sandbox the only place where the session exists. If an active run stops, Dari can restore the latest harness checkpoint, replay the durable session state, and continue the turn instead of losing the conversation.
-
-## Available harnesses
+## Choose a harness
 
 <CardGroup cols={2}>
-  <Card title="Pi" icon="circle-check">
-    Supported today. The Pi harness runs as a steppable runtime so Dari can pause at model, tool, and wait boundaries, persist progress, and resume sessions later.
+  <Card title="Managed harnesses" icon="circle-check" href="/harnesses-managed">
+    Use this when you want Dari to call the model, run tools, save checkpoints, and manage the standard coding-agent loop. Today this is `harness: pi`.
   </Card>
-  <Card title="More harnesses" icon="hourglass-half">
-    In progress. Dari is designed so additional harnesses can plug in behind the same public session API.
+  <Card title="Custom harnesses" icon="server" href="/harnesses-custom">
+    Use this when your runtime code calls the model or SDK and decides what happens on each turn. Today this is `kind: customRuntimeServer`.
   </Card>
 </CardGroup>
+
+## The difference
+
+| Question | Managed harness | Custom harness |
+| --- | --- | --- |
+| Who calls the model? | Dari | Your runtime code |
+| Is `llm` required? | Yes | No, unless your runtime wants to use it as configuration |
+| Who decides when to use tools? | Dari's managed runtime | Your runtime code or SDK |
+| Who emits assistant output? | Dari's managed runtime | Your runtime response |
+| Best for | Standard coding agents | Existing SDKs, custom planners, provider-specific loops |
+| Current manifest kind | `pi` | `customRuntimeServer` |
+
+A managed harness is configuration-first. You provide prompts, a model, tools, skills, extensions, and sandbox setup. Dari advances the runtime for each session message.
+
+A custom harness is code-first. Dari provides the session input and previous state. Your runtime runs whatever loop it needs and returns text, state, or explicit events.
+
+## Managed harness example
+
+```yaml title="dari.yml"
+name: my-agent
+harness: pi
+instructions:
+  system: prompts/system.md
+llm:
+  model: openai/gpt-5.5
+built_in_tools:
+  - read
+  - bash
+  - edit
+  - write
+```
+
+Use this path when you want a Dari coding agent and do not need to write your own runtime process. See [Managed harnesses](/harnesses-managed) or the [Pi Harness example](/examples/pi-harness).
+
+## Custom harness example
+
+```yaml title="dari.yml"
+name: claude-sdk-runtime
+harness:
+  kind: customRuntimeServer
+  protocol: dari-runtime-v1
+  customRuntimeServer:
+    command: sh -c 'uvicorn custom_runtime_server:app --host 0.0.0.0 --port "${PORT:-8787}"'
+    port: 8787
+instructions:
+  system: prompts/system.md
+sandbox:
+  provider: e2b
+  internet_access: true
+  secrets:
+    - ANTHROPIC_API_KEY
+```
+
+Use this path when your agent needs to bring its own SDK or loop. For the common case, the runtime returns assistant text and state. Omit `state` to keep the previous state unchanged; return `"state": null` to clear it.
+
+```json
+{
+  "text": "Done — I inspected the project.",
+  "state": {"thread_id": "abc123"}
+}
+```
+
+See [Custom harnesses](/harnesses-custom) or the [Claude Agent SDK example](/examples/claude-agent-sdk).
+
+## Rule of thumb
+
+Start with a managed harness. Move to a custom harness only when the managed loop is the wrong abstraction: for example, when you need Claude Agent SDK, a provider-specific memory model, a custom planner, or an existing agent framework.

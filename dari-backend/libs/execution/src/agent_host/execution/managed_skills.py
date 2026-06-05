@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 
-from agent_host.contracts import AgentManifest, PiManagedSkill
+from agent_host.contracts import AgentManifest, RuntimeManagedSkill
 
 from .source_bundle_paths import MANAGED_SOURCE_BUNDLE_ROOT
 from .storage.source_snapshots import extract_source_snapshot_archive
@@ -15,7 +15,7 @@ def build_managed_skills(
     *,
     source_archive_bytes: bytes,
     manifest: AgentManifest,
-) -> tuple[PiManagedSkill, ...]:
+) -> tuple[RuntimeManagedSkill, ...]:
     """Return the Pi bootstrap payload for manifest-declared managed skills."""
     if not manifest.skills:
         return ()
@@ -27,7 +27,7 @@ def build_managed_skills(
         extracted_root = temp_root / "source-bundle"
         extract_source_snapshot_archive(source_archive_path, extracted_root)
 
-        registrations: list[PiManagedSkill] = []
+        registrations: list[RuntimeManagedSkill] = []
         for skill in manifest.skills:
             skill_file_path = extracted_root / skill.skill_file
             if not skill_file_path.is_file():
@@ -48,7 +48,7 @@ def build_managed_skills(
             source_path = PurePosixPath(skill.source_path)
             skill_file = PurePosixPath(skill.skill_file)
             registrations.append(
-                PiManagedSkill(
+                RuntimeManagedSkill(
                     name=skill.name,
                     description=skill.description,
                     location=str(MANAGED_SOURCE_BUNDLE_ROOT / skill_file),

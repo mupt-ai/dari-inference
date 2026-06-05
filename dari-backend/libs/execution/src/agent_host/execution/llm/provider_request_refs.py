@@ -1,22 +1,30 @@
-"""Store large Pi provider requests by ref across Temporal boundaries."""
+"""Store large LLM provider requests by ref across Temporal boundaries."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Protocol
 
-from agent_host.contracts import PiProviderCallRequest, PiWorkflowSnapshotRef
+from agent_host.contracts import RuntimeLlmCallRequest, RuntimeStateRef
 from agent_host.contracts.helpers.json_payloads import minified_json_dumps, utf8_size
 from agent_host.contracts.helpers.payload_fields import require_dict
 
-from .snapshot_store import ObjectStorePiWorkflowSnapshotStore
-
-_PROVIDER_REQUEST_STORED_BY_REF_KEY = "storedByRef"
+_PROVIDER_REQUEST_STORED_BY_REF_KEY = "stored_by_ref"
 _MAX_INLINE_PROVIDER_REQUEST_BYTES = 256 * 1024
+
+
+class ProviderRequestStore(Protocol):
+    async def write_json(self, *, session_id: str, payload: dict) -> RuntimeStateRef:
+        """Persist one JSON payload and return a runtime state reference."""
+        ...
+
+    async def read_json(self, ref: RuntimeStateRef) -> dict:
+        """Load one JSON payload from a runtime state reference."""
+        ...
 
 
 async def store_provider_request_by_ref_in_next_action(
     *,
-    snapshot_store: ObjectStorePiWorkflowSnapshotStore,
+    snapshot_store: ProviderRequestStore,
     session_id: str,
     next_action: dict[str, Any],
 ) -> dict[str, Any]:
@@ -41,10 +49,10 @@ async def store_provider_request_by_ref_in_next_action(
 
 async def resolve_provider_call_request(
     *,
-    snapshot_store: ObjectStorePiWorkflowSnapshotStore | None,
-    request: PiProviderCallRequest,
-) -> PiProviderCallRequest:
-    """Resolve a by-ref provider request before invoking pi-ai."""
+    snapshot_store: ProviderRequestStore | None,
+    request: RuntimeLlmCallRequest,
+) -> RuntimeLlmCallRequest:
+    """Resolve a by-ref provider request before invoking the provider runner."""
     if request.request_ref is None:
         return request
     if snapshot_store is None:
@@ -55,7 +63,7 @@ async def resolve_provider_call_request(
     full_request = bundle.get("providerRequest")
     if not isinstance(full_request, dict):
         raise RuntimeError("Provider request ref payload is missing providerRequest.")
-    return PiProviderCallRequest(
+    return RuntimeLlmCallRequest(
         kind=request.kind,
         model_json=require_dict(full_request, "model", label="provider request ref"),
         context_json=require_dict(
@@ -68,12 +76,12 @@ async def resolve_provider_call_request(
 
 
 def _provider_request_ref_payload(
-    ref: PiWorkflowSnapshotRef, original_bytes: int
+    ref: RuntimeStateRef, original_bytes: int
 ) -> dict[str, object]:
     return {
         _PROVIDER_REQUEST_STORED_BY_REF_KEY: True,
         "bucket": ref.bucket,
-        "objectKey": ref.object_key,
-        "schemaVersion": ref.schema_version,
-        "originalBytes": original_bytes,
+        "object_key": ref.object_key,
+        "schema_version": ref.schema_version,
+        "original_bytes": original_bytes,
     }

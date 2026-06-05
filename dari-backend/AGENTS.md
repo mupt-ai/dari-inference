@@ -32,7 +32,7 @@ Agent Host is the private control plane and runtime backend for Dari.
 3. Runtime metadata stores the merged system prompt, built-in/custom tool profile, credentials references, and prepared-runtime handle.
 4. The Python session worker drives the durable session workflow through Temporal.
 5. The session worker advances upstream Pi via per-session sandbox steppable RPC and receives provider requests, tool-execution requests, or wait/terminal actions.
-6. Python worker activities execute provider calls and sandbox tools. Pi's TypeScript tool definitions provide schemas/descriptions; actual read/bash/edit/write/grep/find/ls behavior in Agent Host lives in `libs/execution/src/agent_host/execution/pi/tool_sandbox_executor.py`.
+6. Python worker activities execute provider calls and sandbox tools. Pi's TypeScript tool definitions provide schemas/descriptions; actual read/bash/edit/write/grep/find/ls behavior in Agent Host lives in `libs/execution/src/agent_host/execution/tools/sandbox_executor.py`.
 
 Keep behavior aligned with upstream Pi's steppable RPC snapshot/advance API.
 

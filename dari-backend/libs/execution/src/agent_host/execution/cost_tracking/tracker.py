@@ -7,7 +7,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Protocol
 
-from agent_host.contracts import PiProviderCost
+from agent_host.contracts import RuntimeLlmCost
 from agent_host.contracts.helpers.decimals import as_decimal
 
 from ..sandboxes.e2b.constants import E2BPricing
@@ -32,7 +32,7 @@ class CostTracker(Protocol):
         self,
         *,
         attribution: CostAttribution,
-        cost: PiProviderCost,
+        cost: RuntimeLlmCost,
         started_at: datetime | None = None,
         ended_at: datetime | None = None,
     ) -> str | None:
@@ -88,7 +88,7 @@ class DatabaseCostTracker:
         self,
         *,
         attribution: CostAttribution,
-        cost: PiProviderCost,
+        cost: RuntimeLlmCost,
         started_at: datetime | None = None,
         ended_at: datetime | None = None,
     ) -> str | None:

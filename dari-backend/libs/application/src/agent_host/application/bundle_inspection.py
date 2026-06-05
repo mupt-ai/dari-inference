@@ -18,6 +18,7 @@ from agent_host.contracts import (
     BundleInstructions,
     BuiltInTool,
     CustomTool,
+    ManifestHarness,
     ManifestLlm,
     ManifestRetryPolicy,
     ManifestSandbox,
@@ -26,6 +27,7 @@ from agent_host.contracts import (
     ManifestSandboxRuntimes,
     ManifestSandboxSetup,
 )
+from agent_host.contracts.harnesses import get_harness_definition
 from agent_host.contracts.json_schema_validation import check_json_schema
 from agent_host.contracts.helpers.diagnostic_fields import (
     coerce_non_empty_string,
@@ -44,7 +46,6 @@ from agent_host.execution.runtime.managed import (
 
 from .errors import ManifestValidationError
 
-SUPPORTED_HARNESSES = ("pi",)
 TOP_LEVEL_FIELDS = {
     "name",
     "harness",
@@ -225,7 +226,11 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
     harness = _require_harness(data, issues)
     instructions = _parse_instructions(data.get("instructions"), repo_root, issues)
     sandbox = _parse_sandbox(data.get("sandbox"), repo_root, issues)
-    llm = _parse_llm(data.get("llm"), issues)
+    llm = _parse_llm(
+        data.get("llm"),
+        issues,
+        required=_harness_requires_llm(harness),
+    )
     root_built_in_tools = _parse_root_built_in_tools(
         data.get("built_in_tools"),
         declared="built_in_tools" in data,
@@ -321,17 +326,23 @@ def _report_unknown_keys(
 def _require_harness(
     data: Mapping[str, Any],
     issues: list[str],
-) -> str:
-    raw_harness = require_non_empty_string_field(data, "harness", issues)
-    if not raw_harness:
-        return ""
-    if raw_harness not in SUPPORTED_HARNESSES:
-        issues.append(
-            "harness: expected one of "
-            + ", ".join(repr(value) for value in SUPPORTED_HARNESSES)
-        )
-        return ""
-    return raw_harness
+) -> ManifestHarness | None:
+    raw_harness = data.get("harness")
+    if raw_harness is None:
+        issues.append("harness: field is required")
+        return None
+    try:
+        return ManifestHarness.from_object(raw_harness)
+    except ValueError as exc:
+        issues.append(str(exc).replace("Manifest ", "", 1))
+        return None
+
+
+def _harness_requires_llm(harness: ManifestHarness | None) -> bool:
+    if harness is None:
+        return True
+    definition = get_harness_definition(harness.kind)
+    return True if definition is None else definition.requires_llm
 
 
 def _parse_instructions(
@@ -364,9 +375,12 @@ def _parse_instructions(
     return BundleInstructions(system=system_path)
 
 
-def _parse_llm(value: Any, issues: list[str]) -> ManifestLlm | None:
+def _parse_llm(
+    value: Any, issues: list[str], *, required: bool = True
+) -> ManifestLlm | None:
     if value is None:
-        issues.append("llm: field is required")
+        if required:
+            issues.append("llm: field is required")
         return None
     try:
         return ManifestLlm.from_object(value)
@@ -885,7 +899,6 @@ def _parse_root_extensions(
 
     parsed: list[RootExtensionOverride] = []
     seen_names: set[str] = set()
-    seen_paths: set[str] = set()
     for index, item in enumerate(value):
         label = f"extensions[{index}]"
         if not isinstance(item, Mapping):
@@ -910,11 +923,7 @@ def _parse_root_extensions(
         if name in seen_names:
             issues.append(f"{label}.name: duplicate declared extension name {name!r}")
             continue
-        if path in seen_paths:
-            issues.append(f"{label}.path: duplicate declared extension path {path!r}")
-            continue
         seen_names.add(name)
-        seen_paths.add(path)
         parsed.append(RootExtensionOverride(name=name, path=path))
     return tuple(parsed)
 

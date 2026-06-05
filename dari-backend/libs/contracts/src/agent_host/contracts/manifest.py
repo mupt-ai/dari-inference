@@ -10,6 +10,8 @@ from typing import Any, Literal
 
 from agent_host.domain import ExecutionBackendProvider, normalize_storage_binding_name
 
+from .runtime import RuntimeCustomServerConfig
+from .harnesses import require_harness_definition
 from .json_schema_validation import check_json_schema
 from .manifest_constants import (
     BUILT_IN_EXECUTION_MODES,
@@ -21,6 +23,8 @@ from .manifest_constants import (
     DEFAULT_LLM_RETRY_POLICY_MAXIMUM_INTERVAL_SECONDS,
     EXECUTION_MODES,
     EXTENSION_FIELDS,
+    HARNESS_FIELDS,
+    CUSTOM_RUNTIME_SERVER_FIELDS,
     INSTRUCTIONS_FIELDS,
     LLM_FIELDS,
     LLM_OPTION_FIELDS,
@@ -36,7 +40,7 @@ from .manifest_constants import (
     SANDBOX_SETUP_FIELDS,
     SKILL_FIELDS,
     SUPPORTED_BUILT_IN_TOOL_NAMES,
-    SUPPORTED_HARNESSES,
+    SUPPORTED_HARNESS_PROTOCOLS,
     SUPPORTED_LLM_PROVIDERS,
     SUPPORTED_TOOL_RUNTIMES,
 )
@@ -945,11 +949,122 @@ class BundleExtension:
 
 
 @dataclass(frozen=True, slots=True)
+class ManifestHarnessCustomRuntimeServer:
+    """Sandbox-local custom runtime HTTP server entrypoint."""
+
+    command: str
+    port: int
+    health_path: str
+    advance_path: str
+
+    @classmethod
+    def from_object(
+        cls, value: Any, *, label: str
+    ) -> ManifestHarnessCustomRuntimeServer:
+        if not isinstance(value, Mapping):
+            raise ValueError(f"Manifest {label} must be an object.")
+        _reject_unknown_keys(value, CUSTOM_RUNTIME_SERVER_FIELDS, context=label)
+        command = _require_non_empty_string(
+            value.get("command"),
+            label=f"{label}.command",
+        )
+        port = _optional_positive_int(value.get("port"), label=f"{label}.port")
+        if port is None:
+            raise ValueError(f"Manifest {label}.port is required.")
+        return cls(
+            command=command,
+            port=port,
+            health_path=_require_absolute_route_path(
+                value.get("health_path"),
+                label=f"{label}.health_path",
+            ),
+            advance_path=_require_absolute_route_path(
+                value.get("advance_path"),
+                label=f"{label}.advance_path",
+            ),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "command": self.command,
+            "port": self.port,
+            "health_path": self.health_path,
+            "advance_path": self.advance_path,
+        }
+
+    def to_runtime_config(self) -> RuntimeCustomServerConfig:
+        return RuntimeCustomServerConfig(
+            command=self.command,
+            port=self.port,
+            health_path=self.health_path,
+            advance_path=self.advance_path,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestHarness:
+    """Runtime harness configuration for the sandbox-local Dari runtime protocol."""
+
+    kind: str
+    protocol: str
+    custom_runtime_server: ManifestHarnessCustomRuntimeServer | None = None
+
+    @classmethod
+    def from_object(cls, value: Any) -> ManifestHarness:
+        if value == "pi":
+            return cls(kind="pi", protocol=SUPPORTED_HARNESS_PROTOCOLS[0])
+        if isinstance(value, str):
+            raise ValueError("Manifest harness string shorthand only supports 'pi'.")
+        if not isinstance(value, Mapping):
+            raise ValueError("Manifest harness must be an object.")
+        _reject_unknown_keys(value, HARNESS_FIELDS, context="harness")
+        kind = _require_non_empty_string(value.get("kind"), label="harness.kind")
+        try:
+            definition = require_harness_definition(kind)
+        except ValueError as exc:
+            raise ValueError("Manifest " + str(exc)) from exc
+        protocol = _require_non_empty_string(
+            value.get("protocol"),
+            label="harness.protocol",
+        )
+        if protocol not in SUPPORTED_HARNESS_PROTOCOLS:
+            raise ValueError(
+                "Manifest harness.protocol must be one of "
+                + ", ".join(repr(item) for item in SUPPORTED_HARNESS_PROTOCOLS)
+                + "."
+            )
+        custom_runtime_server = None
+        if definition.requires_custom_runtime_server:
+            custom_runtime_server = ManifestHarnessCustomRuntimeServer.from_object(
+                value.get("customRuntimeServer"),
+                label="harness.customRuntimeServer",
+            )
+        elif value.get("customRuntimeServer") is not None:
+            raise ValueError(
+                f"Manifest harness.customRuntimeServer is not supported for {kind}."
+            )
+        return cls(
+            kind=kind,
+            protocol=protocol,
+            custom_runtime_server=custom_runtime_server,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "kind": self.kind,
+            "protocol": self.protocol,
+        }
+        if self.custom_runtime_server is not None:
+            payload["customRuntimeServer"] = self.custom_runtime_server.to_dict()
+        return payload
+
+
+@dataclass(frozen=True, slots=True)
 class AgentManifest:
     """Typed manifest shape used after transport parsing."""
 
     name: str | None = None
-    harness: str | None = None
+    harness: ManifestHarness | None = None
     instructions: BundleInstructions | None = None
     sandbox: ManifestSandbox | None = None
     llm: ManifestLlm | None = None
@@ -968,17 +1083,12 @@ class AgentManifest:
     def from_mapping(cls, value: Mapping[str, Any]) -> AgentManifest:
         _reject_unknown_keys(value, ROOT_FIELDS, context="manifest")
         name = _require_non_empty_string(value.get("name"), label="name")
-        harness = _require_non_empty_string(value.get("harness"), label="harness")
-        if harness not in SUPPORTED_HARNESSES:
-            raise ValueError(
-                "Manifest harness must be one of "
-                + ", ".join(repr(item) for item in SUPPORTED_HARNESSES)
-                + "."
-            )
+        harness = ManifestHarness.from_object(value.get("harness"))
         instructions = BundleInstructions.from_object(value.get("instructions"))
         sandbox = ManifestSandbox.from_object(value.get("sandbox"))
         llm = ManifestLlm.from_object(value.get("llm"))
-        if llm is None:
+        harness_definition = require_harness_definition(harness.kind)
+        if llm is None and harness_definition.requires_llm:
             raise ValueError("Manifest llm block is required.")
 
         built_in_tools = _parse_built_in_tools(value.get("built_in_tools"))
@@ -1016,7 +1126,7 @@ class AgentManifest:
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "name": self.name,
-            "harness": self.harness,
+            "harness": None if self.harness is None else self.harness.to_dict(),
             "instructions": (
                 None if self.instructions is None else self.instructions.to_dict()
             ),
@@ -1033,6 +1143,15 @@ class AgentManifest:
         if self.llm is not None:
             payload["llm"] = self.llm.to_dict()
         return payload
+
+
+def _require_absolute_route_path(value: Any, *, label: str) -> str:
+    path = _require_non_empty_string(value, label=label)
+    if not path.startswith("/"):
+        raise ValueError(f"Manifest {label} must start with '/'.")
+    if any(character.isspace() for character in path):
+        raise ValueError(f"Manifest {label} must not contain whitespace.")
+    return path
 
 
 def _parse_built_in_tools(value: Any) -> tuple[BuiltInTool, ...]:

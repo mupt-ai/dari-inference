@@ -87,7 +87,9 @@ class _FakeResolver:
         if self.raise_on_explicit is not None:
             raise self.raise_on_explicit
         return {
-            name: ResolvedCredential(name=name, value=self.explicit[name], managed=False)
+            name: ResolvedCredential(
+                name=name, value=self.explicit[name], managed=False
+            )
             for name in names
         }
 
@@ -188,23 +190,26 @@ async def test_google_kms_cipher_encrypts_and_decrypts_with_base64_payloads() ->
     assert await cipher.encrypt("secret") == base64.b64encode(b"ciphertext").decode(
         "ascii"
     )
-    assert await cipher.decrypt(
-        base64.b64encode(b"ciphertext").decode("ascii"),
-        key_name="kms-key",
-    ) == "plaintext"
+    assert (
+        await cipher.decrypt(
+            base64.b64encode(b"ciphertext").decode("ascii"),
+            key_name="kms-key",
+        )
+        == "plaintext"
+    )
     assert client.encrypt_requests == [
         {
             "name": "projects/p/locations/l/keyRings/r/cryptoKeys/k",
             "plaintext": b"secret",
         }
     ]
-    assert client.decrypt_requests == [
-        {"name": "kms-key", "ciphertext": b"ciphertext"}
-    ]
+    assert client.decrypt_requests == [{"name": "kms-key", "ciphertext": b"ciphertext"}]
 
 
 @pytest.mark.asyncio
-async def test_build_sandbox_environment_filters_llm_secrets_and_resolves_missing() -> None:
+async def test_build_sandbox_environment_filters_llm_secrets_and_resolves_missing() -> (
+    None
+):
     manifest = _manifest(
         sandbox={
             "provider": "e2b",
@@ -265,7 +270,9 @@ async def test_build_sandbox_environment_wraps_secret_resolution_errors() -> Non
 
 
 @pytest.mark.asyncio
-async def test_resolve_llm_credential_handles_override_managed_and_error_paths() -> None:
+async def test_resolve_llm_credential_handles_override_managed_and_error_paths() -> (
+    None
+):
     override_service = _resolver_service(
         _FakeResolver(),
         context=(
@@ -401,8 +408,12 @@ async def test_session_context_and_resolution_helper_fallbacks() -> None:
         "A": ResolvedCredential(name="org_123:A:False", value="value-A", managed=False),
         "B": ResolvedCredential(name="org_123:B:False", value="value-B", managed=False),
     }
-    assert _managed_key_for(SimpleNamespace(managed_key_for=lambda name: " value "), "X")
-    assert _managed_key_for(SimpleNamespace(managed_key_for=lambda name: " "), "X") is None
+    assert _managed_key_for(
+        SimpleNamespace(managed_key_for=lambda name: " value "), "X"
+    )
+    assert (
+        _managed_key_for(SimpleNamespace(managed_key_for=lambda name: " "), "X") is None
+    )
     assert _managed_key_for(object(), "X") is None
 
     with pytest.raises(RuntimeEnvironmentResolutionError, match="Manifest name"):

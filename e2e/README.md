@@ -13,6 +13,9 @@ This e2e suite runs deterministic public workflows through the real Dari CLI, AP
 - File upload and message file references.
 - Workspace archive download and path boundary validation.
 - Built-in tools, Dari-executed custom tools, skills, extensions, and external tools.
+- Custom runtime server harness deploy/run, sandbox-local server startup, local port mapping,
+  server-visible built-in tools and skills, assistant output, and runtime state
+  across multiple turns.
 - Bundle validation failures for invalid manifests, built-ins, extensions, and external-tool schemas.
 - Webhook CRUD and signed webhook delivery, including event subscriptions, payload shape, headers, HMAC verification, `submit_url`, result submission, retry idempotency, session resume, and session/batch lifecycle events.
 - External tool flow without a webhook, including success and `is_error: true` result submission.
@@ -54,4 +57,16 @@ The temp directory path is printed when `E2E_KEEP_TMP=1`.
 
 ## Test List
 
-`e2e/tests.txt` is the canonical list of deterministic e2e tests. Each entry maps to a Go test case in `e2e/cmd/e2e` and covers one public workflow surface. Add a new test ID there when a new executable public workflow needs e2e coverage.
+`e2e/tests.txt` is the canonical list of deterministic e2e tests. Each entry maps to a Go test case in `e2e/cmd/e2e` and covers one public workflow surface. Add a new test ID there when a new executable public workflow needs deterministic e2e coverage.
+
+External examples that require live third-party credentials live in `e2e/tests.external.txt`. To run the Claude Agent SDK custom runtime server example against E2B and Anthropic:
+
+```bash
+E2E_TEST_LIST="$PWD/e2e/tests.external.txt" \
+E2E_RUN_CLAUDE_AGENT_SDK_E2B=1 \
+E2E_SESSION_SANDBOX_BACKEND=e2b \
+E2E_PREPARED_RUNTIME_BUILDER_BACKEND=e2b \
+E2B_API_KEY=... \
+ANTHROPIC_API_KEY=... \
+bash e2e/scripts/run.sh
+```

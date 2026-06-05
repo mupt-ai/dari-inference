@@ -40,11 +40,14 @@ from agent_host.execution import (
     ModalSessionSandboxBackend,
     OrganizationCredentialResolver,
     ObjectStorePiWorkflowSnapshotStore,
-    PiAiProviderExecutor,
-    PiSteppableRpcExecutor,
-    PiToolSandboxExecutor,
+    LlmProviderExecutor,
+    PiRuntimeAdapter,
+    PiRuntimeRpcExecutor,
+    SandboxToolExecutor,
     PreparedRuntimeBuilder,
     PreparedRuntimeBuilderRegistry,
+    CustomRuntimeServerAdapter,
+    RuntimeAdapterRegistry,
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
     SessionRuntimeEnvironmentResolver,
@@ -152,26 +155,36 @@ def build_worker_dependencies(
         object_store=object_store,
         bucket=settings.source_snapshot_bucket or "pi-workflow-snapshots",
     )
-    pi_tool_sandbox_executor = PiToolSandboxExecutor(
+    sandbox_tool_executor = SandboxToolExecutor(
         session_sandbox_manager=session_sandbox_manager,
         runtime_environment_resolver=runtime_environment_resolver,
         command_timeout_seconds=int(TOOL_ACTIVITY_TIMEOUT.total_seconds()),
         snapshot_store=pi_snapshot_store,
     )
-    pi_steppable_rpc_executor = PiSteppableRpcExecutor(
+    pi_runtime_rpc_executor = PiRuntimeRpcExecutor(
         session_sandbox_manager=session_sandbox_manager,
         runtime_environment_resolver=runtime_environment_resolver,
         snapshot_store=pi_snapshot_store,
         timeout_seconds=settings.pi_runner_timeout_seconds,
     )
-    pi_provider_executor = PiAiProviderExecutor(
-        runner_path=settings.pi_provider_runner_path,
+    llm_provider_executor = LlmProviderExecutor(
+        runner_path=settings.llm_provider_runner_path,
         timeout_seconds=settings.pi_runner_timeout_seconds,
         runtime_environment_resolver=runtime_environment_resolver,
         object_store_bucket=settings.source_snapshot_bucket,
         object_store_filesystem_root=settings.source_snapshot_filesystem_root,
         pi_ai_import=settings.pi_ai_import,
         snapshot_store=pi_snapshot_store,
+    )
+    runtime_adapter_registry = RuntimeAdapterRegistry(
+        {
+            "pi": PiRuntimeAdapter(pi_runtime_rpc_executor),
+            "customRuntimeServer": CustomRuntimeServerAdapter(
+                session_sandbox_manager=session_sandbox_manager,
+                runtime_environment_resolver=runtime_environment_resolver,
+                timeout_seconds=settings.pi_runner_timeout_seconds,
+            ),
+        }
     )
     return WorkerDependencies(
         engine=engine,
@@ -182,9 +195,9 @@ def build_worker_dependencies(
             source_snapshot_service=source_snapshot_service,
             agent_publishing_service=agent_publishing_service,
             cost_tracker=cost_tracker,
-            pi_tool_sandbox_executor=pi_tool_sandbox_executor,
-            pi_steppable_rpc_executor=pi_steppable_rpc_executor,
-            pi_provider_executor=pi_provider_executor,
+            sandbox_tool_executor=sandbox_tool_executor,
+            runtime_adapter_registry=runtime_adapter_registry,
+            llm_provider_executor=llm_provider_executor,
             session_sandbox_manager=session_sandbox_manager,
             temporal_client=temporal_client,
         ),

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 import re
 from typing import Any, Protocol
 
+from agent_host.contracts import ManifestHarness
+from agent_host.contracts.harnesses import get_harness_definition
 from agent_host.domain import ExecutionBackendProvider, StorageBindingProvider
 
 _PREPARED_REF_SANITIZER = re.compile(r"[^a-z0-9-]+")
@@ -39,6 +41,19 @@ class PreparedRuntimeBuildResult:
     provider: ExecutionBackendProvider
     prepared_ref: str
     metadata_json: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeInstallPlan:
+    """Runtime preparation decisions derived from a manifest harness."""
+
+    install_pi_runtime: bool = False
+    managed_tool_runtimes: tuple[str, ...] = ()
+
+
+_MANAGED_RUNTIME_INSTALL_PLANS: dict[str, RuntimeInstallPlan] = {
+    "pi": RuntimeInstallPlan(install_pi_runtime=True),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +131,27 @@ class PreparedRuntimeBuilderRegistry:
                 f"Prepared runtime provider {provider.value!r} is not supported yet."
             )
         return builder
+
+
+def build_runtime_install_plan(harness: ManifestHarness) -> RuntimeInstallPlan:
+    """Return provider-runtime install requirements for one harness."""
+    definition = get_harness_definition(harness.kind)
+    if definition is None:
+        raise PreparedRuntimeBuildFailure(
+            f"Runtime harness {harness.kind!r} is not supported."
+        )
+    if definition.requires_custom_runtime_server:
+        if harness.custom_runtime_server is None:
+            raise PreparedRuntimeBuildFailure(
+                f"{harness.kind} harness requires harness.customRuntimeServer."
+            )
+        return RuntimeInstallPlan()
+    install_plan = _MANAGED_RUNTIME_INSTALL_PLANS.get(harness.kind)
+    if install_plan is None:
+        raise PreparedRuntimeBuildFailure(
+            f"Runtime harness {harness.kind!r} has no install plan."
+        )
+    return install_plan
 
 
 class InMemoryPreparedRuntimeBuilder:

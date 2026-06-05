@@ -44,6 +44,7 @@ from agent_host.contracts import (
     CreateAgentRequest,
     CreateInlineAgentRequest,
     InlineSourceBundle,
+    ManifestHarness,
     PublishAgentVersionRequest,
     PublishInlineAgentVersionRequest,
 )
@@ -2247,7 +2248,7 @@ async def test_agent_access_version_and_metadata_edge_branches(
 def test_manifest_metadata_helpers_cover_duplicate_and_agents_md_paths() -> None:
     manifest = AgentManifest(
         name="support-agent",
-        harness="pi",
+        harness=ManifestHarness(kind="pi", protocol="dari-runtime-v1"),
         built_in_tools=(
             BuiltInTool(name="read", execution_mode="main"),
             BuiltInTool(name="read", execution_mode="main"),

@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from temporalio.common import RetryPolicy
 
-from agent_host.contracts import ManifestRetryPolicy, PiManagedCustomTool
+from agent_host.contracts import ManifestRetryPolicy, RuntimeManagedCustomTool
 
 DB_ACTIVITY_RETRY_POLICY = RetryPolicy(
     initial_interval=timedelta(seconds=1),
@@ -34,7 +34,9 @@ MANAGED_CUSTOM_TOOL_BACKOFF_RETRY_POLICY = RetryPolicy(
 )
 
 
-def managed_custom_tool_retry_policy(tool: PiManagedCustomTool | None) -> RetryPolicy:
+def managed_custom_tool_retry_policy(
+    tool: RuntimeManagedCustomTool | None,
+) -> RetryPolicy:
     if tool is not None and tool.retry_policy_json is not None:
         return _retry_policy_from_json(tool.retry_policy_json)
     retries = tool.retries if tool is not None else None

@@ -5,15 +5,15 @@ services:
       DARI_ENV: local
       SOURCE_SNAPSHOT_STORE_BACKEND: filesystem
       CREDENTIALS_CIPHER_BACKEND: insecure
-      SESSION_SANDBOX_BACKEND: local
+      SESSION_SANDBOX_BACKEND: ${E2E_SESSION_SANDBOX_BACKEND:-local}
       LOCAL_RUNTIME_SANDBOX_ROOT: /tmp/dari-local-sandboxes
-      PREPARED_RUNTIME_BUILDER_BACKEND: memory
+      PREPARED_RUNTIME_BUILDER_BACKEND: ${E2E_PREPARED_RUNTIME_BUILDER_BACKEND:-memory}
       DARI_WEB_APP_URL: http://web:5173
       RESEND_API_KEY: ""
-      E2B_API_KEY: e2e-e2b-key
-      OPENROUTER_API_KEY: e2e-openrouter-key
-      OPENAI_API_KEY: e2e-openai-key
-      ANTHROPIC_API_KEY: e2e-anthropic-key
+      E2B_API_KEY: ${E2B_API_KEY:-e2e-e2b-key}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-e2e-openrouter-key}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-e2e-openai-key}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-e2e-anthropic-key}
     volumes:
       - e2e-local-sandboxes:/tmp/dari-local-sandboxes
 
@@ -22,16 +22,16 @@ services:
       ALLOW_TEST_API_KEYS: "true"
       DARI_ENV: local
       PUBLIC_API_BASE_URL: http://api:8080
-      SESSION_SANDBOX_BACKEND: local
+      SESSION_SANDBOX_BACKEND: ${E2E_SESSION_SANDBOX_BACKEND:-local}
       LOCAL_RUNTIME_SANDBOX_ROOT: /tmp/dari-local-sandboxes
-      PREPARED_RUNTIME_BUILDER_BACKEND: memory
+      PREPARED_RUNTIME_BUILDER_BACKEND: ${E2E_PREPARED_RUNTIME_BUILDER_BACKEND:-memory}
       SOURCE_SNAPSHOT_STORE_BACKEND: filesystem
       CREDENTIALS_CIPHER_BACKEND: insecure
       PI_AI_IMPORT: /opt/e2e/fixtures/fake-pi-ai
-      E2B_API_KEY: e2e-e2b-key
-      OPENROUTER_API_KEY: e2e-openrouter-key
-      OPENAI_API_KEY: e2e-openai-key
-      ANTHROPIC_API_KEY: e2e-anthropic-key
+      E2B_API_KEY: ${E2B_API_KEY:-e2e-e2b-key}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-e2e-openrouter-key}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-e2e-openai-key}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-e2e-anthropic-key}
     volumes:
       - ./e2e/fixtures/fake-pi-ai:/opt/e2e/fixtures/fake-pi-ai:ro
       - e2e-local-sandboxes:/tmp/dari-local-sandboxes

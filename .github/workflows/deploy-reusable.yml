@@ -220,6 +220,16 @@ jobs:
             -target=module.agent_host_stack.google_cloud_run_v2_worker_pool.worker \
             -target=module.agent_host_stack.google_cloud_run_v2_job.db_migrate
 
+      - name: Detach stale HTTPS proxy certificates
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          # Google Compute SSL certificates cannot be deleted while still attached
+          # to a target HTTPS proxy. Apply this small dependency boundary first so
+          # the full apply can safely remove certificates that were dropped from
+          # Terraform configuration.
+          terraform apply -refresh=false -auto-approve \
+            -target=module.agent_host_stack.google_compute_target_https_proxy.api_lb
+
       - name: Terraform apply
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: terraform apply -refresh=false -auto-approve

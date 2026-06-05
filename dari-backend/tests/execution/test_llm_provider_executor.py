@@ -6,10 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_host.contracts import PiProviderCallRequest
-from agent_host.execution.pi import provider_executor as module
-from agent_host.execution.pi.provider_executor import (
-    PiAiProviderExecutor,
+from agent_host.contracts import RuntimeLlmCallRequest
+from agent_host.execution.llm import provider_executor as module
+from agent_host.execution.llm.provider_executor import (
+    LlmProviderExecutor,
     default_provider_runner_path,
     parse_provider_cost,
     provider_failure_from_assistant_message,
@@ -49,8 +49,8 @@ class _FakeRuntimeEnvironmentResolver:
         return self.credential
 
 
-def _provider_request() -> PiProviderCallRequest:
-    return PiProviderCallRequest(
+def _provider_request() -> RuntimeLlmCallRequest:
+    return RuntimeLlmCallRequest(
         kind="provider",
         model_json={"id": "openai/gpt-5.5"},
         context_json={"messages": []},
@@ -123,15 +123,15 @@ async def test_provider_executor_raises_for_unusable_assistant_message(
         return FakeProcess()
 
     monkeypatch.setattr(
-        "agent_host.execution.pi.provider_executor.asyncio.create_subprocess_exec",
+        "agent_host.execution.llm.provider_executor.asyncio.create_subprocess_exec",
         fake_create_subprocess_exec,
     )
 
-    executor = PiAiProviderExecutor(runner_path="runner.cjs", timeout_seconds=30)
+    executor = LlmProviderExecutor(runner_path="runner.cjs", timeout_seconds=30)
 
     with pytest.raises(RuntimeError) as exc_info:
         await executor.run_provider_call(
-            PiProviderCallRequest(
+            RuntimeLlmCallRequest(
                 kind="provider",
                 model_json={"id": "openai/gpt-5.5"},
                 context_json={"messages": []},
@@ -171,14 +171,14 @@ async def test_provider_executor_returns_context_overflow_assistant_message(
         return process
 
     monkeypatch.setattr(
-        "agent_host.execution.pi.provider_executor.asyncio.create_subprocess_exec",
+        "agent_host.execution.llm.provider_executor.asyncio.create_subprocess_exec",
         fake_create_subprocess_exec,
     )
 
-    executor = PiAiProviderExecutor(runner_path="runner.cjs", timeout_seconds=30)
+    executor = LlmProviderExecutor(runner_path="runner.cjs", timeout_seconds=30)
 
     result = await executor.run_provider_call(
-        PiProviderCallRequest(
+        RuntimeLlmCallRequest(
             kind="provider",
             model_json={"id": "openai/gpt-5.5"},
             context_json={"messages": []},
@@ -223,7 +223,7 @@ async def test_provider_executor_sends_payload_and_parses_success(
     resolver = _FakeRuntimeEnvironmentResolver(
         SimpleNamespace(name="OPENAI_API_KEY", value="sk-test", managed=False)
     )
-    executor = PiAiProviderExecutor(
+    executor = LlmProviderExecutor(
         runner_path="runner.cjs",
         timeout_seconds=30,
         runtime_environment_resolver=resolver,  # type: ignore[arg-type]
@@ -274,7 +274,7 @@ async def test_provider_executor_maps_runner_failures(
             "create_subprocess_exec",
             fake_create_subprocess_exec,
         )
-        executor = PiAiProviderExecutor(runner_path="runner.cjs", timeout_seconds=30)
+        executor = LlmProviderExecutor(runner_path="runner.cjs", timeout_seconds=30)
         await executor.run_provider_call(_provider_request(), session_id="sess_123")
 
     with pytest.raises(RuntimeError, match="runner failed: boom"):
@@ -308,7 +308,7 @@ async def test_provider_executor_times_out_and_kills_process(
         fake_create_subprocess_exec,
     )
     monkeypatch.setattr(module.asyncio, "wait_for", fake_wait_for)
-    executor = PiAiProviderExecutor(runner_path="runner.cjs", timeout_seconds=4)
+    executor = LlmProviderExecutor(runner_path="runner.cjs", timeout_seconds=4)
 
     with pytest.raises(RuntimeError, match="timed out after 4s: still running"):
         await executor.run_provider_call(_provider_request(), session_id="sess_123")
@@ -336,7 +336,7 @@ async def test_provider_executor_cancellation_kills_process(
         fake_create_subprocess_exec,
     )
     monkeypatch.setattr(module.asyncio, "wait_for", fake_wait_for)
-    executor = PiAiProviderExecutor(runner_path="runner.cjs", timeout_seconds=4)
+    executor = LlmProviderExecutor(runner_path="runner.cjs", timeout_seconds=4)
 
     with pytest.raises(asyncio.CancelledError):
         await executor.run_provider_call(_provider_request(), session_id="sess_123")
@@ -377,5 +377,5 @@ def test_provider_failure_and_cost_helpers_cover_edge_cases() -> None:
     assert parsed.provider_request_id == "req_123"
     assert parsed.metadata_json == {"cache": "hit"}
     assert default_provider_runner_path().endswith(
-        "services/worker/app/runtime_assets/pi_provider_runner.cjs"
+        "services/worker/app/runtime_assets/llm_provider_runner.cjs"
     )

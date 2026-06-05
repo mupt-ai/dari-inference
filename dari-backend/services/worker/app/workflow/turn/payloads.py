@@ -38,9 +38,11 @@ def build_user_message(message_parts: list[dict]) -> dict[str, object]:
 
 
 def completed_turn_result(events: list[SessionTurnEvent]) -> SessionTurnResult:
-    """Build a completed turn result from the final Pi transcript events."""
-    messages = _extract_agent_end_messages(events)
-    parts = _extract_turn_output_parts(messages)
+    """Build a completed turn result from the latest assistant output event."""
+    parts = _extract_assistant_completed_parts(events)
+    if not parts:
+        messages = _extract_agent_end_messages(events)
+        parts = _extract_turn_output_parts(messages)
     return SessionTurnResult(
         status="completed",
         output={"parts": parts},
@@ -71,6 +73,33 @@ def _extract_agent_end_messages(events: list[SessionTurnEvent]) -> list[object]:
             messages = event.data.get("messages")
             return messages if isinstance(messages, list) else []
     return []
+
+
+def _extract_assistant_completed_parts(
+    events: list[SessionTurnEvent],
+) -> list[dict[str, object]]:
+    for event in reversed(events):
+        if event.event_type != "assistant.message_completed":
+            continue
+        content = event.data.get("content")
+        if not isinstance(content, list):
+            continue
+        parts = _extract_content_output_parts(content)
+        if parts:
+            return parts
+    return []
+
+
+def _extract_content_output_parts(content: list[object]) -> list[dict[str, object]]:
+    parts: list[dict[str, object]] = []
+    for item in content:
+        if (
+            isinstance(item, dict)
+            and item.get("type") == "text"
+            and isinstance(item.get("text"), str)
+        ):
+            parts.append({"type": "text", "text": item["text"]})
+    return parts
 
 
 def _extract_turn_output_parts(messages: list[object]) -> list[dict[str, object]]:
