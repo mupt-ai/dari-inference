@@ -106,6 +106,7 @@ def _tracked_service(request: Request) -> TrackedChatCompletionService:
         chat_service=ChatCompletionService(
             _executor(request),
             request_limits=settings.request_limit_config(),
+            selector_provider_api_key=settings.routing_selector_provider_api_key,
         ),
         key_service=_routing_key_service(request),
         generation_recorder=_generation_recorder(request),

@@ -114,6 +114,10 @@ class Settings(BaseSettings):
         default=True,
         validation_alias="DARI_ROUTING_AUTH_REQUIRED",
     )
+    routing_selector_provider_api_key: str | None = Field(
+        default=None,
+        validation_alias="DARI_ROUTING_SELECTOR_PROVIDER_API_KEY",
+    )
     supabase_url: str | None = Field(
         default=None,
         validation_alias=AliasChoices("SUPABASE_URL", "DARI_SUPABASE_URL"),
@@ -233,6 +237,7 @@ class Settings(BaseSettings):
         "database_name",
         "database_user",
         "database_password",
+        "routing_selector_provider_api_key",
         mode="before",
     )
     @classmethod

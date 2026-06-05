@@ -123,9 +123,9 @@ Current implementation status:
 - BYOK provider key header is passed through as the pi-ai `apiKey` option
 - model registry is generated from pi-ai chat metadata into `app/generated/models.json`; it currently exposes `openai`, `anthropic`, and `openrouter` models supported by the MVP BYOK key shape
 - `/models` exposes model-specific `reasoning_levels`, and chat completion requests reject unsupported or missing-required `reasoning_effort` before provider execution
-- accepted execution fields are `model`, `messages`, `stream`, `temperature`, `max_tokens`, `max_completion_tokens`, `reasoning_effort`, `metadata`, `user`, and `stream_options.include_usage`
+- accepted execution fields include `model`, `messages`, `stream`, `temperature`, `max_tokens`, `max_completion_tokens`, `reasoning_effort`, `metadata`, `user`, `stream_options.include_usage`, `tools`, `tool_choice`, `stop`, `top_p`, `frequency_penalty`, and `response_format`, with selected-model compatibility checks
 - unsupported/deferred compatibility fields still fail loudly at the field-policy boundary
-- routing-model selection returns `routing_model_not_configured` until the selector path is implemented
+- `dari/routing` virtual routing-model selection is wired through pi-ai structured output, filters incompatible candidates, executes the selected concrete model, and records selector metadata/provider calls when generation tracking is enabled
 
 ## 7. Implement Response Adapters
 
@@ -330,7 +330,9 @@ MVP still required:
 - [ ] Store upstream provider ids internally when available, such as OpenRouter `gen-...`, upstream request ids, and upstream response ids. Default public responses should expose Dari-owned ids; upstream ids can be shown later in admin/support/debug views or an explicit opt-in provider-metadata mode.
 - [x] Add `GET /api/v1/generation?id=...` after persistence exists.
 - [ ] Keep prompt/completion content storage off by default; add `GET /api/v1/generation/content?id=...` only behind explicit opt-in body logging.
-- [ ] Implement `dari/routing` virtual routing-model selection over effective candidate models and optional routing instructions.
+- [x] Implement `dari/routing` virtual routing-model selection over effective candidate models and optional routing instructions.
+- [x] Persist routing metadata for routed generations: virtual router slug, selector model, requested/effective candidates, normalized ranking, and selected execution model.
+- [x] Persist two provider-call records for routed generations where possible: `routing_selection` for the selector call and `model_execution` for the selected model call.
 - [x] Add dashboard/login surface for routing API keys, recent executions, and searchable model catalog.
 - [ ] Finish production deployment verification behind `routing.dari.dev`.
 - [ ] Add DNS records for `dev-routing.dari.dev` and `routing.dari.dev`.
@@ -347,3 +349,17 @@ Deferred from MVP:
 - [x] `tools` and `tool_choice`; wired through router for OpenAI-compatible function tools with selected-model fail-loud policy.
 - [ ] `parallel_tool_calls`; defer until provider stream behavior is hardened.
 - [ ] Pi-native public endpoint, Anthropic `/messages`, and OpenAI `/responses`.
+
+Routing E2E checklist:
+
+- [ ] Concrete direct model request still works with auth and `X-Dari-Provider-Api-Key`.
+- [ ] `model: "dari/routing"` requires `routing.candidate_models`.
+- [ ] `routing` with a concrete model is rejected.
+- [ ] Candidate filtering rejects or removes models that cannot satisfy requested strict fields.
+- [ ] Selector call uses schema-constrained `ranked_models` output through pi-ai.
+- [ ] Selector ranking is deduplicated and missing valid candidates are appended.
+- [ ] Selected first-ranked model is executed through pi-ai.
+- [ ] Non-streaming routed response is OpenAI-compatible.
+- [ ] Streaming routed response emits OpenAI-compatible SSE chunks and `[DONE]`.
+- [ ] Generation tracking records the inbound generation, selector provider call, and final execution provider call.
+- [ ] Smoke OpenAI, Anthropic, and OpenRouter direct paths, plus at least one routed request.

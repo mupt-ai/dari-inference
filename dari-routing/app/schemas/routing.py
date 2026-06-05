@@ -25,9 +25,23 @@ class NormalizedMessage:
 class RoutingOptions:
     """Dari-owned model-selection options."""
 
-    router_model: str | None = None
+    present: bool = False
     candidate_models: tuple[str, ...] = ()
-    evals: tuple[dict[str, object], ...] = ()
+    instructions: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingSelectionMetadata:
+    """Routing selector decision metadata safe to record with a generation."""
+
+    virtual_model: str
+    selector_model: str
+    requested_candidates: tuple[str, ...]
+    effective_candidates: tuple[str, ...]
+    ranked_models: tuple[str, ...]
+    selected_model: str
+    selector_message: dict[str, object]
+    selector_started_at: float
 
 
 @dataclass(frozen=True, slots=True)

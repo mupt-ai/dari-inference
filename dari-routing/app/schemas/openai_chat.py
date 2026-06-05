@@ -24,9 +24,8 @@ class RoutingRequestOptions(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    router_model: str | None = Field(default=None, min_length=1)
     candidate_models: list[str] = Field(default_factory=list)
-    evals: list[dict[str, object]] = Field(default_factory=list)
+    instructions: str | None = Field(default=None, max_length=4000)
 
 
 class StreamOptions(BaseModel):

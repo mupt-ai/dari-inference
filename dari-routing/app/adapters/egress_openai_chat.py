@@ -142,7 +142,7 @@ async def chat_completion_sse_events(
                 completion_id=completion_id,
                 created=created,
                 model=model,
-                message="Provider request failed.",
+                message="Provider execution failed.",
                 code="provider_execution_failed",
                 metadata=None,
             )
@@ -280,11 +280,7 @@ def _error_chunk(
 
 
 def _error_message(error: object) -> str:
-    if isinstance(error, dict):
-        for key in ("errorMessage", "message"):
-            value = error.get(key)
-            if isinstance(value, str) and value:
-                return value
+    del error
     return "Provider execution failed."
 
 

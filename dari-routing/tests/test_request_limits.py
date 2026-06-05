@@ -132,12 +132,11 @@ def test_chat_completions_rejects_routing_options_over_limit() -> None:
     response = client.post(
         "/api/v1/chat/completions",
         json={
-            "model": "dari/router",
+            "model": "dari/routing",
             "messages": [{"role": "user", "content": "hello"}],
             "routing": {
-                "router_model": "openai/gpt-4.1-mini",
                 "candidate_models": ["openai/gpt-4.1-mini"],
-                "evals": [{"rubric": "x" * 256}],
+                "instructions": "x" * 256,
             },
         },
     )

@@ -87,22 +87,43 @@ def validate_model_feature_support(
     model: ResolvedModel,
 ) -> None:
     """Reject requested behavior that the selected Pi API adapter cannot honor."""
+    error = model_feature_support_error(request, model)
+    if error is not None:
+        raise error
+
+
+def model_feature_support_error(
+    request: NormalizedRoutingRequest,
+    model: ResolvedModel,
+) -> UnsupportedRequestFieldError | None:
+    """Return the first model capability error for a request, if any."""
     if request.stop is not None:
-        _reject_if_api_unsupported("stop", model)
+        error = _api_unsupported_error("stop", model)
+        if error is not None:
+            return error
     if request.top_p is not None:
-        _reject_if_api_unsupported("top_p", model)
+        error = _api_unsupported_error("top_p", model)
+        if error is not None:
+            return error
     if request.frequency_penalty is not None:
-        _reject_if_api_unsupported("frequency_penalty", model)
+        error = _api_unsupported_error("frequency_penalty", model)
+        if error is not None:
+            return error
     if request.tools and not _api_supports_tools(model.api):
-        _raise_unsupported_for_model(
+        return _unsupported_for_model(
             "tools",
             model,
             f"`{model.public_id}` uses `{model.api}`, which does not support tools.",
         )
     if request.tool_choice is not None:
-        _validate_model_tool_choice(request, model)
+        error = _model_tool_choice_error(request, model)
+        if error is not None:
+            return error
     if request.response_format is not None:
-        _validate_model_response_format(request, model)
+        error = _model_response_format_error(request, model)
+        if error is not None:
+            return error
+    return None
 
 
 def _validate_stop(payload: ChatCompletionRequest) -> None:
@@ -333,22 +354,26 @@ def _validate_response_json_schema(json_schema: dict[str, object]) -> None:
         )
 
 
-def _reject_if_api_unsupported(field: str, model: ResolvedModel) -> None:
+def _api_unsupported_error(
+    field: str,
+    model: ResolvedModel,
+) -> UnsupportedRequestFieldError | None:
     policy = CHAT_COMPLETION_FIELD_POLICIES[field]
     if model.api in policy.unsupported_apis:
-        _raise_unsupported_for_model(
+        return _unsupported_for_model(
             field,
             model,
             f"`{field}` is not supported by `{model.public_id}` because it uses `{model.api}`.",
         )
+    return None
 
 
-def _validate_model_tool_choice(
+def _model_tool_choice_error(
     request: NormalizedRoutingRequest,
     model: ResolvedModel,
-) -> None:
+) -> UnsupportedRequestFieldError | None:
     if request.tool_choice is not None and not request.tools:
-        _raise_unsupported_for_model(
+        return _unsupported_for_model(
             "tool_choice",
             model,
             "`tool_choice` requires at least one function tool.",
@@ -357,28 +382,30 @@ def _validate_model_tool_choice(
         "google-generative-ai",
         "google-vertex",
     }:
-        _raise_unsupported_for_model(
+        return _unsupported_for_model(
             "tool_choice",
             model,
             f"`{model.public_id}` uses `{model.api}`, which does not support forcing a specific tool.",
         )
+    return None
 
 
-def _validate_model_response_format(
+def _model_response_format_error(
     request: NormalizedRoutingRequest,
     model: ResolvedModel,
-) -> None:
+) -> UnsupportedRequestFieldError | None:
     response_format = request.response_format or {}
     response_type = response_format.get("type")
     if response_type == "json_object" and model.api in {
         "anthropic-messages",
         "bedrock-converse-stream",
     }:
-        _raise_unsupported_for_model(
+        return _unsupported_for_model(
             "response_format",
             model,
             f"`{model.public_id}` uses `{model.api}`, which supports schema-based JSON output but not `json_object` mode.",
         )
+    return None
 
 
 def _api_supports_tools(api: str) -> bool:
@@ -394,12 +421,12 @@ def _api_supports_tools(api: str) -> bool:
     }
 
 
-def _raise_unsupported_for_model(
+def _unsupported_for_model(
     field: str,
     model: ResolvedModel,
     message: str,
-) -> None:
-    raise UnsupportedRequestFieldError(
+) -> UnsupportedRequestFieldError:
+    return UnsupportedRequestFieldError(
         field,
         (
             f"{message} Selected model `{model.public_id}` "

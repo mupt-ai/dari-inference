@@ -610,7 +610,7 @@ X-Dari-Provider-Api-Key: <upstream_provider_key>
 
 This generic provider-key shape assumes each request resolves to one concrete execution provider before calling pi-ai. It avoids a growing set of provider-specific headers such as `X-Dari-OpenAI-Api-Key`, `X-Dari-Anthropic-Api-Key`, or `X-Dari-Google-Api-Key` in the MVP.
 
-For the initial `dari/router` path, the routing-model selector itself is expected to use a Dari-owned/service-owned credential. The selected execution model still uses the caller's generic BYOK provider key. Early routing should therefore either restrict candidates to the provider represented by `X-Dari-Provider-Api-Key`, or route only among candidates that can use the same supplied upstream credential.
+For the initial `dari/routing` path, the routing-model selector itself uses a Dari-owned/service-owned credential. The selected execution model still uses the caller's generic BYOK provider key. Early routing should therefore either restrict candidates to the provider represented by `X-Dari-Provider-Api-Key`, or route only among candidates that can use the same supplied upstream credential.
 
 Cross-provider BYOK routing is a later API design point. If one router request can choose between OpenAI, Anthropic, OpenRouter, Google, etc., the API will need stored provider credentials, credential references, or optional provider-specific headers so the selected provider has the correct upstream key.
 

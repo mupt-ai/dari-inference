@@ -116,7 +116,7 @@ async def _test_sse_adapter_normalizes_runtime_errors() -> None:
     assert payloads[1]["choices"][0]["delta"] == {"content": "partial"}
     assert payloads[2]["choices"][0]["finish_reason"] == "error"
     assert payloads[2]["error"] == {
-        "message": "Provider request failed.",
+        "message": "Provider execution failed.",
         "type": "server_error",
         "code": "provider_execution_failed",
     }
@@ -138,7 +138,7 @@ async def _test_sse_adapter_normalizes_pi_error_events() -> None:
 
     assert payloads[1]["choices"][0]["finish_reason"] == "error"
     assert payloads[1]["error"] == {
-        "message": "Provider returned error",
+        "message": "Provider execution failed.",
         "type": "server_error",
         "code": "provider_bad_request",
         "metadata": {"provider_name": "OpenAI"},

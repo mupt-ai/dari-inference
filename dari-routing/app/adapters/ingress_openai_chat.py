@@ -59,9 +59,9 @@ def _parse_routing_options(value: RoutingRequestOptions | None) -> RoutingOption
         return RoutingOptions()
 
     return RoutingOptions(
-        router_model=value.router_model,
+        present=True,
         candidate_models=tuple(value.candidate_models),
-        evals=tuple(value.evals),
+        instructions=value.instructions,
     )
 
 

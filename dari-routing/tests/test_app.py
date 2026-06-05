@@ -16,9 +16,16 @@ class _FakeExecutor:
     def __init__(self) -> None:
         self.complete_requests: list[PiExecutionRequest] = []
         self.stream_requests: list[PiExecutionRequest] = []
+        self.routing_ranked_models: list[str] = ["openrouter/openai/gpt-4o-mini"]
+        self.routing_response_text: str | None = None
 
     async def complete(self, request: PiExecutionRequest) -> dict[str, object]:
         self.complete_requests.append(request)
+        if request.request.metadata and request.request.metadata.get("purpose") == "routing_selection":
+            text = self.routing_response_text or json.dumps(
+                {"ranked_models": self.routing_ranked_models}
+            )
+            return _assistant_message(text)
         return _assistant_message("hello from pi")
 
     async def stream_events(
@@ -108,6 +115,7 @@ def _client(
         openapi_enabled=False,
         log_level="ERROR",
         routing_auth_required=False,
+        routing_selector_provider_api_key="selector-key",
         **settings_overrides,
     )
     app = create_app(settings)
@@ -136,10 +144,13 @@ def test_models_returns_openai_compatible_list() -> None:
     assert payload["object"] == "list"
     models_by_id = {model["id"]: model for model in payload["data"]}
     assert set(models_by_id) >= {
+        "dari/routing",
         "openai/gpt-4.1",
         "anthropic/claude-sonnet-4-5",
         "openrouter/x-ai/grok-4.3",
     }
+    assert models_by_id["dari/routing"]["provider"] == "dari"
+    assert models_by_id["dari/routing"]["api"] == "dari-routing"
     model = models_by_id["openrouter/x-ai/grok-4.3"]
     assert model["object"] == "model"
     assert "created" not in model
@@ -534,7 +545,7 @@ def test_chat_completions_returns_structured_provider_error_metadata() -> None:
     assert response.status_code == 400
     payload = response.json()
     assert payload["error"] == {
-        "message": "Provider returned error",
+        "message": "Provider execution failed.",
         "type": "invalid_request_error",
         "param": None,
         "code": "provider_bad_request",
@@ -734,66 +745,6 @@ def test_chat_completions_rejects_json_object_for_anthropic() -> None:
     assert payload["error"]["code"] == "unsupported_field_for_model"
     assert payload["error"]["param"] == "response_format"
     assert "json_object" in payload["error"]["message"]
-
-
-def test_chat_completions_accepts_routing_extension_shape() -> None:
-    client = _client()
-
-    response = client.post(
-        "/api/v1/chat/completions",
-        json={
-            "model": "dari/router",
-            "messages": [{"role": "user", "content": "hello"}],
-            "routing": {
-                "router_model": "openai/gpt-4.1-mini",
-                "candidate_models": [
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-5",
-                ],
-                "evals": [{"name": "task_family_accuracy"}],
-            },
-        },
-    )
-
-    assert response.status_code == 501
-    payload = response.json()
-    assert payload["error"]["code"] == "routing_model_not_configured"
-
-
-def test_chat_completions_rejects_router_without_candidates() -> None:
-    client = _client()
-
-    response = client.post(
-        "/api/v1/chat/completions",
-        json={
-            "model": "dari/router",
-            "messages": [{"role": "user", "content": "hello"}],
-            "routing": {"router_model": "openai/gpt-4.1-mini"},
-        },
-    )
-
-    assert response.status_code == 400
-    payload = response.json()
-    assert payload["error"]["code"] == "invalid_routing_request"
-    assert payload["error"]["param"] == "routing.candidate_models"
-
-
-def test_chat_completions_rejects_unknown_candidate_model() -> None:
-    client = _client()
-
-    response = client.post(
-        "/api/v1/chat/completions",
-        json={
-            "model": "dari/router",
-            "messages": [{"role": "user", "content": "hello"}],
-            "routing": {"candidate_models": ["openai/not-real"]},
-        },
-    )
-
-    assert response.status_code == 400
-    payload = response.json()
-    assert payload["error"]["code"] == "unsupported_model"
-    assert payload["error"]["param"] == "routing.candidate_models[0]"
 
 
 def test_chat_completions_validation_errors_use_openai_envelope() -> None:

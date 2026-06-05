@@ -231,6 +231,10 @@ Validation rules:
 - output must parse as valid structured JSON
 - invalid output is a router error or deterministic fallback, not an arbitrary model choice
 - do not expose private route reasoning by default
+- duplicate ranked entries should be deduplicated in first-seen order
+- if valid effective candidates are omitted from `ranked_models`, append the missing candidates at the end in their original effective-candidate order
+
+The selector should ideally return every effective candidate, but the append step keeps the ranking total and predictable if a provider omits entries despite the schema/prompt. If any returned entry is not one of the effective candidates, reject the selector output.
 
 The selector call should itself use `pi-ai` with structured-output options, not a provider-specific SDK. This keeps OpenAI, Anthropic, OpenRouter, and future hosted routing-model behavior behind the same adapter boundary as normal execution.
 
@@ -298,6 +302,17 @@ providerCallId #2 -> selected model execution
 ```
 
 Both calls should be recorded under the same `requestId`.
+
+Generation metadata should record the virtual routing request and final route decision without storing prompt/completion content by default:
+
+- requested virtual router slug, for example `dari/routing`
+- concrete selector model used internally
+- requested candidate model slugs
+- effective compatible candidate model slugs
+- normalized ranked model slugs
+- selected execution model slug
+
+Provider-call records should distinguish `purpose: "routing_selection"` from `purpose: "model_execution"` so later analysis can separate selector cost/latency/failure from final model execution.
 
 ## Routing Model Prompt Inputs
 
@@ -378,8 +393,8 @@ direct:
 routing_model:
   model is a Dari virtual routing model slug
   router computes effective candidates
-  routing model selects exactly one candidate
-  router executes selected model
+  routing model ranks compatible candidates
+  router executes first-ranked model
 ```
 
 Do not implement fallback lists as a substitute for routing-model selection. Fallback after provider failure remains later work and should be before-first-token-only for streaming.

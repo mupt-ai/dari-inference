@@ -177,7 +177,8 @@ class TrackedChatCompletionService:
                 code=result.code,
                 message=result.message,
                 selected_model=result.selected_model,
-                started_at=started_at,
+                started_at=result.execution_started_at or started_at,
+                routing_selection=result.routing_selection,
             )
 
     async def _buffered_result(
@@ -194,7 +195,8 @@ class TrackedChatCompletionService:
                     generation_id=generation_id,
                     selected_model=result.model,
                     message=result.message,
-                    started_at=started_at,
+                    started_at=result.execution_started_at or started_at,
+                    routing_selection=result.routing_selection,
                 )
         return TrackedBufferedChatCompletionResult(
             request_id=result.request_id,
@@ -217,7 +219,8 @@ class TrackedChatCompletionService:
                     session,
                     generation_id=generation_id,
                     selected_model=result.model,
-                    started_at=started_at,
+                    started_at=result.execution_started_at or started_at,
+                    routing_selection=result.routing_selection,
                 )
             events = self._track_stream_events(
                 events,
@@ -246,19 +249,20 @@ class TrackedChatCompletionService:
             async for event in events:
                 if event.get("type") == "error":
                     status = "failed"
-                    error_message = _stream_error_message(event.get("error"))
+                    error_message = _stream_error_message()
                 elif event.get("type") == "done":
                     message = event.get("message")
                     if isinstance(message, dict):
                         final_message = message
                 yield event
         except ProviderExecutionError as exc:
+            del exc
             status = "failed"
-            error_message = exc.message
+            error_message = _stream_error_message()
             raise
         except RuntimeError:
             status = "failed"
-            error_message = "Provider request failed."
+            error_message = _stream_error_message()
             raise
         finally:
             async with self._required_session_factory()() as session:
@@ -295,10 +299,5 @@ def _auth_error_result() -> ChatCompletionErrorResult:
     )
 
 
-def _stream_error_message(value: object) -> str:
-    if isinstance(value, dict):
-        for key in ("errorMessage", "message"):
-            message = value.get(key)
-            if isinstance(message, str) and message:
-                return message
+def _stream_error_message() -> str:
     return "Provider execution failed."

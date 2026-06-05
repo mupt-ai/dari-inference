@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 import asyncio
+import json
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -26,7 +27,34 @@ from app.settings import Settings
 
 
 class _FakeExecutor:
+    def __init__(self) -> None:
+        self.routing_ranked_models: list[str] = ["openrouter/openai/gpt-4o-mini"]
+
     async def complete(self, request: PiExecutionRequest) -> dict[str, object]:
+        if request.request.metadata and request.request.metadata.get("purpose") == "routing_selection":
+            return {
+                "role": "assistant",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": json.dumps(
+                            {"ranked_models": self.routing_ranked_models}
+                        ),
+                    }
+                ],
+                "api": "openai-responses",
+                "provider": "openai",
+                "model": "gpt-4.1-mini",
+                "usage": {
+                    "input": 1,
+                    "output": 1,
+                    "cacheRead": 0,
+                    "cacheWrite": 0,
+                    "totalTokens": 2,
+                },
+                "stopReason": "stop",
+                "timestamp": 1780500000000,
+            }
         return {
             "role": "assistant",
             "content": [{"type": "text", "text": "tracked"}],
@@ -61,6 +89,16 @@ class _FailingExecutor:
         request: PiExecutionRequest,
     ) -> AsyncIterator[dict[str, object]]:
         raise RuntimeError("provider rejected the request")
+
+
+class _RoutedExecutionFailingExecutor(_FakeExecutor):
+    async def complete(self, request: PiExecutionRequest) -> dict[str, object]:
+        if (
+            request.request.metadata
+            and request.request.metadata.get("purpose") == "routing_selection"
+        ):
+            return await super().complete(request)
+        raise RuntimeError("selected model rejected the request")
 
 
 def test_routing_api_key_lifecycle_uses_shared_user_table() -> None:
@@ -341,7 +379,7 @@ def test_chat_completions_records_failed_provider_call() -> None:
         )
 
         assert response.status_code == 502
-        assert response.json()["error"]["message"] == "Provider request failed."
+        assert response.json()["error"]["message"] == "Provider execution failed."
         generation = asyncio.run(
             _generation_by_request_id(client, "req_failed_provider")
         )
@@ -356,7 +394,133 @@ def test_chat_completions_records_failed_provider_call() -> None:
         assert provider_call.model == "gpt-4.1-mini"
         assert provider_call.status == "failed"
         assert provider_call.error_code == "provider_execution_failed"
-        assert provider_call.error_message == "Provider request failed."
+        assert provider_call.error_message == "Provider execution failed."
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_chat_completions_records_routed_generation_and_provider_calls() -> None:
+    client, engine = _client()
+    try:
+        issued = client.post(
+            "/api/v1/api-keys",
+            json={"label": "Runtime"},
+        ).json()
+
+        response = client.post(
+            "/api/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {issued['api_key']}",
+                "X-Dari-Provider-Api-Key": "provider-key",
+                "X-Request-Id": "req_routed_auth_db",
+            },
+            json={
+                "model": "dari/routing",
+                "messages": [{"role": "user", "content": "hello"}],
+                "routing": {
+                    "candidate_models": [
+                        "openrouter/openai/gpt-4o-mini",
+                        "anthropic/claude-sonnet-4-5",
+                    ],
+                    "instructions": "Prefer low latency.",
+                },
+            },
+        )
+
+        assert response.status_code == 200
+        generation_id = response.headers["X-Generation-Id"]
+        generation = asyncio.run(_generation_by_request_id(client, "req_routed_auth_db"))
+        provider_calls = asyncio.run(_provider_calls(client, generation_id))
+        assert generation.id == generation_id
+        assert generation.requested_model == "dari/routing"
+        assert generation.selected_model == "openrouter/openai/gpt-4o-mini"
+        assert generation.metadata_json is not None
+        assert generation.metadata_json["routing"] == {
+            "candidate_models": [
+                "openrouter/openai/gpt-4o-mini",
+                "anthropic/claude-sonnet-4-5",
+            ],
+            "has_instructions": True,
+        }
+        assert "Prefer low latency." not in json.dumps(generation.metadata_json)
+        assert generation.metadata_json["routing_selection"] == {
+            "virtual_model": "dari/routing",
+            "selector_model": "openai/gpt-4.1-mini",
+            "requested_candidates": [
+                "openrouter/openai/gpt-4o-mini",
+                "anthropic/claude-sonnet-4-5",
+            ],
+            "effective_candidates": [
+                "openrouter/openai/gpt-4o-mini",
+                "anthropic/claude-sonnet-4-5",
+            ],
+            "ranked_models": [
+                "openrouter/openai/gpt-4o-mini",
+                "anthropic/claude-sonnet-4-5",
+            ],
+            "selected_model": "openrouter/openai/gpt-4o-mini",
+        }
+        calls_by_purpose = {call.purpose: call for call in provider_calls}
+        assert set(calls_by_purpose) == {"routing_selection", "model_execution"}
+        selector_call = calls_by_purpose["routing_selection"]
+        execution_call = calls_by_purpose["model_execution"]
+        assert selector_call.provider == "openai"
+        assert selector_call.model == "gpt-4.1-mini"
+        assert selector_call.total_tokens == 2
+        assert execution_call.provider == "openrouter"
+        assert execution_call.model == "openai/gpt-4o-mini"
+        assert execution_call.total_tokens == 5
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_chat_completions_records_routed_provider_failure() -> None:
+    client, engine = _client()
+    client.app.state.pi_chat_executor = _RoutedExecutionFailingExecutor()
+    try:
+        issued = client.post(
+            "/api/v1/api-keys",
+            json={"label": "Runtime"},
+        ).json()
+
+        response = client.post(
+            "/api/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {issued['api_key']}",
+                "X-Dari-Provider-Api-Key": "provider-key",
+                "X-Request-Id": "req_routed_failed_provider",
+            },
+            json={
+                "model": "dari/routing",
+                "messages": [{"role": "user", "content": "hello"}],
+                "routing": {
+                    "candidate_models": [
+                        "openrouter/openai/gpt-4o-mini",
+                        "anthropic/claude-sonnet-4-5",
+                    ]
+                },
+            },
+        )
+
+        assert response.status_code == 502
+        generation = asyncio.run(
+            _generation_by_request_id(client, "req_routed_failed_provider")
+        )
+        provider_calls = asyncio.run(_provider_calls(client, generation.id))
+        assert generation.status == "failed"
+        assert generation.selected_model == "openrouter/openai/gpt-4o-mini"
+        assert generation.error_code == "provider_execution_failed"
+        assert generation.metadata_json is not None
+        assert generation.metadata_json["routing_selection"]["selected_model"] == (
+            "openrouter/openai/gpt-4o-mini"
+        )
+        calls_by_purpose = {call.purpose: call for call in provider_calls}
+        assert set(calls_by_purpose) == {"routing_selection", "model_execution"}
+        assert calls_by_purpose["routing_selection"].status == "completed"
+        assert calls_by_purpose["model_execution"].status == "failed"
+        assert calls_by_purpose["model_execution"].error_message == (
+            "Provider execution failed."
+        )
     finally:
         asyncio.run(engine.dispose())
 
@@ -408,6 +572,7 @@ def _client() -> tuple[TestClient, AsyncEngine]:
         supabase_url="https://supabase.example.test",
         supabase_publishable_key="sb_publishable_test",
         database_url="postgresql://routing:secret@localhost/routing",
+        routing_selector_provider_api_key="selector-key",
     )
     app = create_app(settings)
     app.state.pi_chat_executor = _FakeExecutor()
@@ -473,6 +638,19 @@ async def _generation_records(
         if provider_call is None:
             raise RuntimeError("Provider call was not recorded.")
         return generation, provider_call
+
+
+async def _provider_calls(
+    client: TestClient,
+    generation_id: str,
+) -> list[RoutingProviderCall]:
+    async with client.app.state.db_session_factory() as session:
+        result = await session.scalars(
+            select(RoutingProviderCall)
+            .where(RoutingProviderCall.generation_id == generation_id)
+            .order_by(RoutingProviderCall.created_at, RoutingProviderCall.id)
+        )
+        return list(result)
 
 
 async def _generation_by_request_id(

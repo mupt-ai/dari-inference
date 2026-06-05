@@ -13,6 +13,7 @@ from agent_host.domain import generate_prefixed_id
 from app.adapters.egress_openai_chat import usage_payload
 from app.core.model_registry import resolve_public_model
 from app.schemas.openai_chat import ChatCompletionRequest
+from app.schemas.routing import RoutingSelectionMetadata
 from app.services.routing_keys import RoutingAuthContext
 
 
@@ -52,11 +53,19 @@ class RoutingGenerationRecorder:
         message: str,
         selected_model: str | None = None,
         started_at: float | None = None,
+        routing_selection: RoutingSelectionMetadata | None = None,
     ) -> None:
         """Mark a generation as failed."""
         generation = await session.get(RoutingGeneration, generation_id)
         if generation is None:
             return
+        if routing_selection is not None:
+            _apply_routing_selection(
+                session,
+                generation=generation,
+                generation_id=generation_id,
+                selection=routing_selection,
+            )
         generation.status = "failed"
         generation.selected_model = selected_model
         generation.error_code = code
@@ -84,11 +93,19 @@ class RoutingGenerationRecorder:
         selected_model: str,
         message: dict[str, object],
         started_at: float,
+        routing_selection: RoutingSelectionMetadata | None = None,
     ) -> None:
         """Record a completed non-streaming provider call."""
         generation = await session.get(RoutingGeneration, generation_id)
         if generation is None:
             return
+        if routing_selection is not None:
+            _apply_routing_selection(
+                session,
+                generation=generation,
+                generation_id=generation_id,
+                selection=routing_selection,
+            )
         usage = usage_payload(message)
         generation.status = "completed"
         generation.selected_model = selected_model
@@ -114,11 +131,19 @@ class RoutingGenerationRecorder:
         generation_id: str,
         selected_model: str,
         started_at: float,
+        routing_selection: RoutingSelectionMetadata | None = None,
     ) -> str:
         """Record the running provider call for a streaming response."""
         generation = await session.get(RoutingGeneration, generation_id)
         if generation is None:
             return ""
+        if routing_selection is not None:
+            _apply_routing_selection(
+                session,
+                generation=generation,
+                generation_id=generation_id,
+                selection=routing_selection,
+            )
         generation.selected_model = selected_model
         provider_call = _provider_call(
             generation_id=generation_id,
@@ -175,6 +200,43 @@ class RoutingGenerationRecorder:
         await session.commit()
 
 
+def _apply_routing_selection(
+    session: AsyncSession,
+    *,
+    generation: RoutingGeneration,
+    generation_id: str,
+    selection: RoutingSelectionMetadata,
+) -> None:
+    metadata = dict(generation.metadata_json or {})
+    metadata["routing_selection"] = {
+        "virtual_model": selection.virtual_model,
+        "selector_model": selection.selector_model,
+        "requested_candidates": list(selection.requested_candidates),
+        "effective_candidates": list(selection.effective_candidates),
+        "ranked_models": list(selection.ranked_models),
+        "selected_model": selection.selected_model,
+    }
+    generation.metadata_json = metadata
+    generation.selected_model = selection.selected_model
+    session.add(
+        _provider_call(
+            generation_id=generation_id,
+            selected_model=selection.selector_model,
+            status="completed",
+            usage=usage_payload(selection.selector_message),
+            started_at=selection.selector_started_at,
+            purpose="routing_selection",
+            metadata_json={
+                "public_model": selection.selector_model,
+                "virtual_model": selection.virtual_model,
+                "effective_candidates": list(selection.effective_candidates),
+                "ranked_models": list(selection.ranked_models),
+                "selected_model": selection.selected_model,
+            },
+        )
+    )
+
+
 def _request_metadata(payload: ChatCompletionRequest) -> dict[str, Any]:
     metadata: dict[str, Any] = {}
     if payload.metadata is not None:
@@ -184,7 +246,10 @@ def _request_metadata(payload: ChatCompletionRequest) -> dict[str, Any]:
     if payload.stream_options is not None:
         metadata["stream_options"] = payload.stream_options.model_dump()
     if payload.routing is not None:
-        metadata["routing"] = payload.routing.model_dump()
+        metadata["routing"] = {
+            "candidate_models": list(payload.routing.candidate_models or ()),
+            "has_instructions": bool(payload.routing.instructions),
+        }
     return metadata
 
 
@@ -195,14 +260,16 @@ def _provider_call(
     status: str,
     usage: dict[str, int] | None,
     started_at: float | None,
+    purpose: str = "model_execution",
     error_code: str | None = None,
     error_message: str | None = None,
+    metadata_json: dict[str, Any] | None = None,
 ) -> RoutingProviderCall:
     resolved_model = resolve_public_model(selected_model)
     return RoutingProviderCall(
         id=generate_prefixed_id("rpcall"),
         generation_id=generation_id,
-        purpose="model_execution",
+        purpose=purpose,
         provider=resolved_model.provider,
         api=resolved_model.api,
         model=resolved_model.model_id,
@@ -215,7 +282,7 @@ def _provider_call(
         ),
         error_code=error_code,
         error_message=error_message,
-        metadata_json={"public_model": selected_model},
+        metadata_json=metadata_json or {"public_model": selected_model},
     )
 
 

@@ -4,24 +4,28 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from time import monotonic
 from typing import Protocol
 
 from app.adapters.ingress_openai_chat import normalize_chat_completion_request
-from app.core.chat_feature_policy import validate_model_feature_support
+from app.core.chat_feature_policy import model_feature_support_error
 from app.core.errors import (
     RequestLimitError,
     RouteSelectionError,
     UnsupportedRequestFieldError,
 )
 from app.core.field_policy import validate_chat_completion_fields
+from app.core.model_registry import ResolvedModel
 from app.core.pi_executor import PiExecutionRequest, ProviderExecutionError
 from app.core.request_limits import (
     DEFAULT_REQUEST_LIMITS,
     RequestLimitConfig,
     validate_chat_completion_request_limits,
 )
-from app.core.route_selector import select_route
+from app.core.route_selector import RouteDecision, select_route
 from app.schemas.openai_chat import ChatCompletionRequest
+from app.schemas.routing import NormalizedRoutingRequest, RoutingSelectionMetadata
+from app.services.routing_selector import RoutingSelector, RoutingSelectorError
 
 
 class ChatExecutor(Protocol):
@@ -48,6 +52,8 @@ class ChatCompletionErrorResult:
     code: str
     selected_model: str | None = None
     metadata: dict[str, object] | None = None
+    routing_selection: RoutingSelectionMetadata | None = None
+    execution_started_at: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +63,8 @@ class BufferedChatCompletionResult:
     request_id: str
     model: str
     message: dict[str, object]
+    routing_selection: RoutingSelectionMetadata | None = None
+    execution_started_at: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +75,8 @@ class StreamingChatCompletionResult:
     model: str
     events: AsyncIterator[dict[str, object]]
     include_usage: bool
+    routing_selection: RoutingSelectionMetadata | None = None
+    execution_started_at: float | None = None
 
 
 ChatCompletionResult = (
@@ -75,6 +85,7 @@ ChatCompletionResult = (
     | StreamingChatCompletionResult
 )
 
+
 class ChatCompletionService:
     """Coordinate validation, routing, and provider execution."""
 
@@ -82,9 +93,15 @@ class ChatCompletionService:
         self,
         executor: ChatExecutor,
         request_limits: RequestLimitConfig = DEFAULT_REQUEST_LIMITS,
+        *,
+        selector_provider_api_key: str | None = None,
     ) -> None:
         self._executor = executor
         self._request_limits = request_limits
+        self._routing_selector = RoutingSelector(
+            executor=executor,
+            selector_provider_api_key=selector_provider_api_key,
+        )
 
     async def create(
         self,
@@ -129,105 +146,238 @@ class ChatCompletionService:
                 code=exc.code,
             )
 
-        if (
-            route_decision.kind != "direct"
-            or route_decision.selected_model is None
-            or route_decision.resolved_model is None
-        ):
-            return ChatCompletionErrorResult(
-                status_code=501,
-                message="Routing-model selection is not wired yet.",
-                error_type="server_error",
-                param="routing",
-                code="routing_model_not_configured",
+        if route_decision.kind == "routing_model":
+            return await self._create_routed_completion(
+                normalized_request,
+                payload=payload,
+                route_decision=route_decision,
+                provider_api_key=provider_api_key,
             )
 
-        image_param = _first_image_param(payload)
-        if (
-            image_param is not None
-            and "image" not in route_decision.resolved_model.input
-        ):
+        if route_decision.selected_model is None or route_decision.resolved_model is None:
+            return ChatCompletionErrorResult(
+                status_code=500,
+                message="Route selection did not produce a concrete model.",
+                error_type="server_error",
+                param="model",
+                code="route_selection_failed",
+            )
+
+        return await self._execute_model(
+            normalized_request,
+            payload=payload,
+            selected_model=route_decision.resolved_model,
+            provider_api_key=provider_api_key,
+            routing_selection=None,
+        )
+
+    async def _create_routed_completion(
+        self,
+        normalized_request: NormalizedRoutingRequest,
+        *,
+        payload: ChatCompletionRequest,
+        route_decision: RouteDecision,
+        provider_api_key: str | None,
+    ) -> ChatCompletionResult:
+        if route_decision.virtual_routing_model is None:
+            return ChatCompletionErrorResult(
+                status_code=500,
+                message="Routing route did not include a virtual routing model.",
+                error_type="server_error",
+                param="model",
+                code="route_selection_failed",
+            )
+
+        compatible_candidates = self._compatible_candidates(
+            normalized_request,
+            payload=payload,
+            candidates=route_decision.candidate_models,
+        )
+        if not compatible_candidates:
             return ChatCompletionErrorResult(
                 status_code=400,
-                message=f"`{route_decision.selected_model}` does not support image input.",
+                message="No candidate model can satisfy the requested fields.",
                 error_type="invalid_request_error",
-                param=image_param,
-                code="unsupported_model_input",
+                param="routing.candidate_models",
+                code="no_compatible_candidate_models",
             )
 
-        reasoning_error = _reasoning_error(
-            route_decision.selected_model,
-            route_decision.resolved_model.reasoning_levels,
-            normalized_request.reasoning_effort,
-        )
-        if reasoning_error is not None:
-            return reasoning_error
+        if not provider_api_key or not provider_api_key.strip():
+            return _missing_provider_key_error()
 
         try:
-            validate_model_feature_support(
+            selection = await self._routing_selector.select(
                 normalized_request,
-                route_decision.resolved_model,
+                virtual_model=route_decision.virtual_routing_model,
+                candidates=compatible_candidates,
             )
-        except UnsupportedRequestFieldError as exc:
+        except RoutingSelectorError as exc:
+            return ChatCompletionErrorResult(
+                status_code=exc.status_code,
+                message=exc.message,
+                error_type=(
+                    "invalid_request_error" if exc.status_code < 500 else "server_error"
+                ),
+                param=exc.param,
+                code=exc.code,
+            )
+        except RouteSelectionError as exc:
             return ChatCompletionErrorResult(
                 status_code=400,
                 message=exc.message,
                 error_type="invalid_request_error",
-                param=exc.field,
+                param=exc.param,
                 code=exc.code,
             )
-
-        if not provider_api_key or not provider_api_key.strip():
+        except RuntimeError:
             return ChatCompletionErrorResult(
-                status_code=400,
-                message="`X-Dari-Provider-Api-Key` is required for BYOK provider execution.",
-                error_type="invalid_request_error",
-                param="X-Dari-Provider-Api-Key",
-                code="missing_provider_api_key",
+                status_code=502,
+                message="Routing selector execution failed.",
+                error_type="server_error",
+                param="routing",
+                code="routing_selector_failed",
             )
+
+        return await self._execute_model(
+            normalized_request,
+            payload=payload,
+            selected_model=selection.selected_model,
+            provider_api_key=provider_api_key,
+            routing_selection=selection.metadata,
+        )
+
+    async def _execute_model(
+        self,
+        normalized_request: NormalizedRoutingRequest,
+        *,
+        payload: ChatCompletionRequest,
+        selected_model: ResolvedModel,
+        provider_api_key: str | None,
+        routing_selection: RoutingSelectionMetadata | None,
+    ) -> ChatCompletionResult:
+        compatibility_error = self._model_compatibility_error(
+            normalized_request,
+            payload=payload,
+            model=selected_model,
+        )
+        if compatibility_error is not None:
+            return compatibility_error
+        if not provider_api_key or not provider_api_key.strip():
+            return _missing_provider_key_error()
 
         execution_request = PiExecutionRequest(
             request=normalized_request,
-            selected_model=route_decision.resolved_model,
+            selected_model=selected_model,
             provider_api_key=provider_api_key,
         )
+        execution_started_at = monotonic()
 
         if normalized_request.response_mode == "stream":
             return StreamingChatCompletionResult(
                 request_id=normalized_request.request_id,
-                model=route_decision.selected_model,
+                model=selected_model.public_id,
                 events=self._executor.stream_events(execution_request),
                 include_usage=normalized_request.stream_include_usage,
+                routing_selection=routing_selection,
+                execution_started_at=execution_started_at,
             )
 
         try:
             message = await self._executor.complete(execution_request)
         except ProviderExecutionError as exc:
             return self._provider_error(
-                exc.message,
-                selected_model=route_decision.selected_model,
+                "Provider execution failed.",
+                selected_model=selected_model.public_id,
                 code=exc.code,
                 status_code=exc.status_code,
                 error_type=exc.error_type,
                 metadata=exc.metadata,
+                routing_selection=routing_selection,
+                execution_started_at=execution_started_at,
             )
         except RuntimeError:
             return self._provider_error(
-                "Provider request failed.",
-                selected_model=route_decision.selected_model,
+                "Provider execution failed.",
+                selected_model=selected_model.public_id,
+                routing_selection=routing_selection,
+                execution_started_at=execution_started_at,
             )
 
         if message.get("stopReason") == "error":
             return self._provider_error(
-                "Provider request failed.",
-                selected_model=route_decision.selected_model,
+                "Provider execution failed.",
+                selected_model=selected_model.public_id,
+                routing_selection=routing_selection,
+                execution_started_at=execution_started_at,
             )
 
         return BufferedChatCompletionResult(
             request_id=normalized_request.request_id,
-            model=route_decision.selected_model,
+            model=selected_model.public_id,
             message=message,
+            routing_selection=routing_selection,
+            execution_started_at=execution_started_at,
         )
+
+    def _compatible_candidates(
+        self,
+        normalized_request: NormalizedRoutingRequest,
+        *,
+        payload: ChatCompletionRequest,
+        candidates: tuple[ResolvedModel, ...],
+    ) -> tuple[ResolvedModel, ...]:
+        compatible: list[ResolvedModel] = []
+        seen: set[str] = set()
+        for candidate in candidates:
+            if candidate.public_id in seen:
+                continue
+            seen.add(candidate.public_id)
+            if (
+                self._model_compatibility_error(
+                    normalized_request,
+                    payload=payload,
+                    model=candidate,
+                )
+                is None
+            ):
+                compatible.append(candidate)
+        return tuple(compatible)
+
+    def _model_compatibility_error(
+        self,
+        normalized_request: NormalizedRoutingRequest,
+        *,
+        payload: ChatCompletionRequest,
+        model: ResolvedModel,
+    ) -> ChatCompletionErrorResult | None:
+        image_param = _first_image_param(payload)
+        if image_param is not None and "image" not in model.input:
+            return ChatCompletionErrorResult(
+                status_code=400,
+                message=f"`{model.public_id}` does not support image input.",
+                error_type="invalid_request_error",
+                param=image_param,
+                code="unsupported_model_input",
+            )
+
+        reasoning_error = _reasoning_error(
+            model.public_id,
+            model.reasoning_levels,
+            normalized_request.reasoning_effort,
+        )
+        if reasoning_error is not None:
+            return reasoning_error
+
+        feature_error = model_feature_support_error(normalized_request, model)
+        if feature_error is not None:
+            return ChatCompletionErrorResult(
+                status_code=400,
+                message=feature_error.message,
+                error_type="invalid_request_error",
+                param=feature_error.field,
+                code=feature_error.code,
+            )
+        return None
 
     def _provider_error(
         self,
@@ -238,15 +388,20 @@ class ChatCompletionService:
         status_code: int = 502,
         error_type: str = "server_error",
         metadata: dict[str, object] | None = None,
+        routing_selection: RoutingSelectionMetadata | None,
+        execution_started_at: float,
     ) -> ChatCompletionErrorResult:
+        del message
         return ChatCompletionErrorResult(
             status_code=status_code,
-            message=message,
+            message="Provider execution failed.",
             error_type=error_type,
             param=None,
             code=code,
             selected_model=selected_model,
             metadata=metadata,
+            routing_selection=routing_selection,
+            execution_started_at=execution_started_at,
         )
 
 
@@ -258,6 +413,16 @@ def _first_image_param(payload: ChatCompletionRequest) -> str | None:
             if part.get("type") == "image_url":
                 return f"messages[{message_index}].content[{part_index}]"
     return None
+
+
+def _missing_provider_key_error() -> ChatCompletionErrorResult:
+    return ChatCompletionErrorResult(
+        status_code=400,
+        message="`X-Dari-Provider-Api-Key` is required for BYOK provider execution.",
+        error_type="invalid_request_error",
+        param="X-Dari-Provider-Api-Key",
+        code="missing_provider_api_key",
+    )
 
 
 def _reasoning_error(
