@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable
+
 from fastapi.testclient import TestClient
+from starlette.types import Message, Scope, Send
 
 from app.main import create_app
+from app.middleware.request_body_limit import RequestBodyLimitMiddleware
 from app.settings import Settings
 
 
@@ -33,6 +38,47 @@ def test_chat_completions_rejects_request_body_over_limit() -> None:
     payload = response.json()
     assert payload["error"]["code"] == "request_too_large"
     assert payload["error"]["param"] is None
+
+
+def test_body_limit_middleware_replays_buffer_before_disconnect() -> None:
+    receive_app: Callable[[], Awaitable[Message]]
+
+    async def app(
+        scope: Scope, receive: Callable[[], Awaitable[Message]], send: Send
+    ) -> None:
+        del scope, send
+        nonlocal receive_app
+        receive_app = receive
+        observed.append(await receive())
+        observed.append(await receive())
+
+    receive_app = _missing_receive
+    observed: list[Message] = []
+    received: list[Message] = [
+        {"type": "http.request", "body": b'{"model"', "more_body": True},
+        {"type": "http.disconnect"},
+    ]
+
+    async def receive() -> Message:
+        return received.pop(0)
+
+    async def send(message: Message) -> None:
+        del message
+
+    middleware = RequestBodyLimitMiddleware(app, max_body_bytes=128)
+    scope: Scope = {"type": "http", "headers": []}
+
+    asyncio.run(middleware(scope, receive, send))
+
+    assert observed == [
+        {"type": "http.request", "body": b'{"model"', "more_body": True},
+        {"type": "http.disconnect"},
+    ]
+    assert receive_app is not _missing_receive
+
+
+async def _missing_receive() -> Message:
+    raise AssertionError("receive was not assigned")
 
 
 def test_chat_completions_rejects_total_text_over_limit() -> None:

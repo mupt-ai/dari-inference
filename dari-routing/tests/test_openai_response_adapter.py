@@ -70,9 +70,9 @@ async def _test_sse_adapter_converts_tool_call_stream_events() -> None:
         "tool_calls": [
             {
                 "index": 0,
-                "id": "",
+                "id": "call_123",
                 "type": "function",
-                "function": {"name": "", "arguments": ""},
+                "function": {"name": "lookup", "arguments": ""},
             }
         ]
     }

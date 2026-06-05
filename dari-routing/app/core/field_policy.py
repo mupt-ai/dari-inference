@@ -28,6 +28,12 @@ def validate_chat_completion_fields(payload: ChatCompletionRequest) -> None:
         raise UnsupportedRequestFieldError(field, msg)
 
     for message_index, message in enumerate(payload.messages):
+        if message.name is not None:
+            param = f"messages[{message_index}].name"
+            raise UnsupportedRequestFieldError(
+                param,
+                f"`{param}` is not supported by the current Dari routing MVP.",
+            )
         _validate_message_content(message, message_index)
         _validate_message_tool_history(message, message_index)
 

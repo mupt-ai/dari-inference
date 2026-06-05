@@ -201,6 +201,23 @@ def test_chat_completions_rejects_deferred_field() -> None:
     assert payload["error"]["param"] == "parallel_tool_calls"
 
 
+def test_chat_completions_rejects_message_name_field() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        json={
+            "model": "openai/gpt-4.1-mini",
+            "messages": [{"role": "user", "name": "alice", "content": "hello"}],
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "unsupported_field"
+    assert payload["error"]["param"] == "messages[0].name"
+
+
 def test_chat_completions_rejects_unknown_model() -> None:
     client = _client()
 

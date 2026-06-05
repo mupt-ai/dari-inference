@@ -31,7 +31,9 @@ class RequestBodyLimitMiddleware:
         while True:
             message = await receive()
             if message["type"] != "http.request":
-                await self.app(scope, _BufferedReceive(message), send)
+                await self.app(
+                    scope, _BufferedReceive(_buffered_messages(body, message)), send
+                )
                 return
 
             chunk = message.get("body", b"")
@@ -47,14 +49,29 @@ class RequestBodyLimitMiddleware:
         await self.app(
             scope,
             _BufferedReceive(
-                {
-                    "type": "http.request",
-                    "body": bytes(body),
-                    "more_body": False,
-                }
+                [
+                    {
+                        "type": "http.request",
+                        "body": bytes(body),
+                        "more_body": False,
+                    }
+                ]
             ),
             send,
         )
+
+
+def _buffered_messages(body: bytearray, message: Message) -> list[Message]:
+    if not body:
+        return [message]
+    return [
+        {
+            "type": "http.request",
+            "body": bytes(body),
+            "more_body": True,
+        },
+        message,
+    ]
 
 
 def _content_length(scope: Scope) -> int | None:
@@ -69,7 +86,7 @@ def _content_length(scope: Scope) -> int | None:
 
 
 class _BufferedReceive:
-    """Replay one ASGI message, then keep the receive channel open.
+    """Replay buffered ASGI messages, then keep the receive channel open.
 
     Starlette's StreamingResponse listens for client disconnects after the
     request body has been consumed. Returning `http.disconnect` immediately
@@ -78,16 +95,17 @@ class _BufferedReceive:
     cancelled.
     """
 
-    def __init__(self, message: Message) -> None:
-        self._message = message
-        self._sent = False
+    def __init__(self, messages: list[Message]) -> None:
+        self._messages = messages
+        self._index = 0
 
     async def __call__(self) -> Message:
-        if self._sent:
-            await asyncio.Event().wait()
-            return {"type": "http.disconnect"}
-        self._sent = True
-        return self._message
+        if self._index < len(self._messages):
+            message = self._messages[self._index]
+            self._index += 1
+            return message
+        await asyncio.Event().wait()
+        return {"type": "http.disconnect"}
 
 
 async def _send_too_large(

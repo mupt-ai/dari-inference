@@ -77,7 +77,7 @@ async def chat_completion_sse_events(
                         completion_id=completion_id,
                         created=created,
                         model=model,
-                        delta={"tool_calls": [_tool_call_start_delta(index)]},
+                        delta={"tool_calls": [_tool_call_start_delta(index, event)]},
                         finish_reason=None,
                     )
                 )
@@ -318,12 +318,19 @@ def _tool_call_message(item: dict[str, object], index: int) -> dict[str, object]
     }
 
 
-def _tool_call_start_delta(index: int) -> dict[str, object]:
+def _tool_call_start_delta(
+    index: int,
+    event: dict[str, object],
+) -> dict[str, object]:
+    tool_call = _event_tool_call(event, index)
     return {
         "index": index,
-        "id": "",
+        "id": _string_or_default(tool_call.get("id"), ""),
         "type": "function",
-        "function": {"name": "", "arguments": ""},
+        "function": {
+            "name": _string_or_default(tool_call.get("name"), ""),
+            "arguments": "",
+        },
     }
 
 
@@ -357,6 +364,23 @@ def _tool_call_end_delta(
 def _event_content_index(event: dict[str, object]) -> int:
     value = event.get("contentIndex")
     return value if isinstance(value, int) else 0
+
+
+def _event_tool_call(event: dict[str, object], index: int) -> dict[str, object]:
+    tool_call = event.get("toolCall")
+    if isinstance(tool_call, dict):
+        return tool_call
+
+    partial = event.get("partial")
+    if not isinstance(partial, dict):
+        return {}
+    content = partial.get("content")
+    if not isinstance(content, list) or index >= len(content):
+        return {}
+    item = content[index]
+    if isinstance(item, dict) and item.get("type") == "toolCall":
+        return item
+    return {}
 
 
 def _int_usage(value: object) -> int:
