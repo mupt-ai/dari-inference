@@ -15,10 +15,13 @@ Initial routes:
 
 - `GET /health`
 - `GET /healthz`
+- `GET /api/v1/auth/config`
 - `GET /api/v1/models`
 - `GET /api/v1/api-keys`
 - `POST /api/v1/api-keys`
 - `DELETE /api/v1/api-keys/{api_key_id}`
+- `GET /api/v1/generations`
+- `GET /api/v1/generation?id=...`
 - `POST /api/v1/chat/completions`
 
 `POST /api/v1/chat/completions` validates the OpenAI-compatible request subset, executes supported direct model requests through pi-ai, and returns OpenAI-compatible buffered or SSE streaming responses.
@@ -31,6 +34,25 @@ X-Dari-Provider-Api-Key: <upstream_provider_key>
 ```
 
 The router API key is a Dari-owned key for auth, tracking, and coarse limits. The provider key is BYOK and is used only for the upstream provider call.
+
+The initial routing dashboard lives in `web/` and is intended to become the
+`routing.dari.dev` frontend. It uses the shared Supabase project for login, but
+does not call agent-host bootstrap or create agent-host organizations.
+
+Local dashboard development:
+
+```bash
+cd web
+npm install
+VITE_ROUTING_API_PROXY_TARGET=http://localhost:8080 npm run dev
+```
+
+Dashboard pages:
+
+- login
+- routing API key create/list/revoke
+- recent generation/provider-call metadata
+- searchable model catalog
 
 Current supported request fields:
 

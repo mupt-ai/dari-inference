@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Protocol
 
 from app.adapters.ingress_openai_chat import normalize_chat_completion_request
 from app.core.chat_feature_policy import validate_model_feature_support
@@ -14,7 +14,7 @@ from app.core.errors import (
     UnsupportedRequestFieldError,
 )
 from app.core.field_policy import validate_chat_completion_fields
-from app.core.pi_executor import PiExecutionRequest
+from app.core.pi_executor import PiExecutionRequest, ProviderExecutionError
 from app.core.request_limits import (
     DEFAULT_REQUEST_LIMITS,
     RequestLimitConfig,
@@ -47,6 +47,7 @@ class ChatCompletionErrorResult:
     param: str | None
     code: str
     selected_model: str | None = None
+    metadata: dict[str, object] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,9 +74,6 @@ ChatCompletionResult = (
     | BufferedChatCompletionResult
     | StreamingChatCompletionResult
 )
-
-_ProviderErrorCode = Literal["provider_execution_failed"]
-
 
 class ChatCompletionService:
     """Coordinate validation, routing, and provider execution."""
@@ -204,15 +202,24 @@ class ChatCompletionService:
 
         try:
             message = await self._executor.complete(execution_request)
-        except RuntimeError as exc:
+        except ProviderExecutionError as exc:
             return self._provider_error(
-                str(exc),
+                exc.message,
+                selected_model=route_decision.selected_model,
+                code=exc.code,
+                status_code=exc.status_code,
+                error_type=exc.error_type,
+                metadata=exc.metadata,
+            )
+        except RuntimeError:
+            return self._provider_error(
+                "Provider request failed.",
                 selected_model=route_decision.selected_model,
             )
 
         if message.get("stopReason") == "error":
             return self._provider_error(
-                str(message.get("errorMessage") or "Provider execution failed."),
+                "Provider request failed.",
                 selected_model=route_decision.selected_model,
             )
 
@@ -227,15 +234,19 @@ class ChatCompletionService:
         message: str,
         *,
         selected_model: str,
+        code: str = "provider_execution_failed",
+        status_code: int = 502,
+        error_type: str = "server_error",
+        metadata: dict[str, object] | None = None,
     ) -> ChatCompletionErrorResult:
-        code: _ProviderErrorCode = "provider_execution_failed"
         return ChatCompletionErrorResult(
-            status_code=502,
+            status_code=status_code,
             message=message,
-            error_type="server_error",
+            error_type=error_type,
             param=None,
             code=code,
             selected_model=selected_model,
+            metadata=metadata,
         )
 
 

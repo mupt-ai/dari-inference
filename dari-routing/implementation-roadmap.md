@@ -232,6 +232,7 @@ Minimum launch surface:
 - create/list/revoke router API keys
 - show issued key once
 - basic usage/recent request view
+- searchable model catalog
 - docs for:
   - `Authorization: Bearer <dari_router_api_key>`
   - `X-Dari-Provider-Api-Key: <upstream_provider_key>`
@@ -240,6 +241,14 @@ Minimum launch surface:
   - streaming behavior
 
 A separate Mintlify docs service for the routing product can follow later.
+
+Current dashboard status:
+
+- `dari-routing/web` contains the initial standalone routing frontend.
+- Login uses the routing service's `GET /api/v1/auth/config` endpoint and the shared Supabase project.
+- The app does not call agent-host bootstrap or create organizations.
+- Implemented pages are API keys, executions, and models.
+- Deployment wiring for serving the web app at `routing.dari.dev` is still separate follow-up work.
 
 ## 11. Add Four Pi-AI Feature Commits
 
@@ -319,10 +328,10 @@ MVP still required:
 - [x] Persist generation metadata and usage for direct non-streaming calls; streaming currently records status and selected model, with token rollup to improve later.
 - [ ] Add basic usage rollups/views for dashboard/API consumption if the first dashboard needs them.
 - [ ] Store upstream provider ids internally when available, such as OpenRouter `gen-...`, upstream request ids, and upstream response ids. Default public responses should expose Dari-owned ids; upstream ids can be shown later in admin/support/debug views or an explicit opt-in provider-metadata mode.
-- [ ] Add `GET /api/v1/generation?id=...` after persistence exists.
+- [x] Add `GET /api/v1/generation?id=...` after persistence exists.
 - [ ] Keep prompt/completion content storage off by default; add `GET /api/v1/generation/content?id=...` only behind explicit opt-in body logging.
 - [ ] Implement `dari/router` routing-model selection over effective candidate models and eval inputs.
-- [ ] Add dashboard/login surface for routing API keys and recent usage.
+- [x] Add dashboard/login surface for routing API keys, recent executions, and searchable model catalog.
 - [ ] Finish production deployment verification behind `routing.dari.dev`.
 - [ ] Add DNS records for `dev-routing.dari.dev` and `routing.dari.dev`.
 - [x] Publish/use `@mupt-ai/pi-ai@0.78.0-mupt.1` for the routing image while keeping agent-host API/worker on the old shared package version.

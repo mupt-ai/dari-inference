@@ -7,6 +7,9 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 
+ROUTING_API_KEY_LABEL_MAX_LENGTH = 255
+
+
 class RoutingApiKeyResponseBody(BaseModel):
     """Non-secret routing API key metadata."""
 
@@ -31,7 +34,7 @@ class CreateRoutingApiKeyPayload(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    label: str = Field(min_length=1)
+    label: str = Field(min_length=1, max_length=ROUTING_API_KEY_LABEL_MAX_LENGTH)
 
 
 class IssuedRoutingApiKeyResponseBody(RoutingApiKeyResponseBody):

@@ -769,9 +769,15 @@ Once the client has seen partial text or tool-call deltas, switching providers c
 
 ### Public Readiness Work
 
+Current provider-error policy:
+
+- expose upstream provider error metadata when the execution layer can recover it in a structured provider-facing shape
+- do not expose implementation/runtime details such as the pi-ai runner name, Node stack traces, local file paths, package names, or subprocess stderr
+- store generation/provider-call failure rows with the public-safe error message and code
+- keep richer raw diagnostics out of the dashboard by default unless a later explicit debug mode is added
+
 Before public release, decide and document:
 
-- exact error response format
 - coarse rate limiting and abuse controls
 - request ID and provider call ID propagation
 - `X-Generation-Id` response header and later `/api/v1/generation?id=...` lookup behavior

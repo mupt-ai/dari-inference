@@ -7,7 +7,7 @@ import json
 
 from fastapi.testclient import TestClient
 
-from app.core.pi_executor import PiExecutionRequest
+from app.core.pi_executor import PiExecutionRequest, ProviderExecutionError
 from app.main import create_app
 from app.settings import Settings
 
@@ -43,6 +43,36 @@ class _FakeExecutor:
         yield {"type": "done", "reason": "stop", "message": message}
 
 
+class _ProviderErrorExecutor:
+    async def complete(self, request: PiExecutionRequest) -> dict[str, object]:
+        raise ProviderExecutionError(
+            message="Provider returned error",
+            code="provider_bad_request",
+            status_code=400,
+            error_type="invalid_request_error",
+            metadata={
+                "provider_name": "OpenAI",
+                "raw": '{"error":{"message":"Invalid role"}}',
+            },
+        )
+
+    async def stream_events(
+        self,
+        request: PiExecutionRequest,
+    ) -> AsyncIterator[dict[str, object]]:
+        yield {
+            "type": "error",
+            "error": {
+                "message": "Provider returned error",
+                "code": "provider_bad_request",
+                "metadata": {
+                    "provider_name": "OpenAI",
+                    "raw": '{"error":{"message":"Invalid role"}}',
+                },
+            },
+        }
+
+
 def _assistant_message(text: str) -> dict[str, object]:
     return {
         "role": "assistant",
@@ -69,12 +99,16 @@ def _assistant_message(text: str) -> dict[str, object]:
     }
 
 
-def _client(executor: _FakeExecutor | None = None) -> TestClient:
+def _client(
+    executor: _FakeExecutor | None = None,
+    **settings_overrides: object,
+) -> TestClient:
     settings = Settings(
         docs_enabled=False,
         openapi_enabled=False,
         log_level="ERROR",
         routing_auth_required=False,
+        **settings_overrides,
     )
     app = create_app(settings)
     if executor is not None:
@@ -483,6 +517,35 @@ def test_chat_completions_executes_non_streaming_completion() -> None:
     assert execution_request.request.reasoning_effort is None
     assert execution_request.request.metadata == {"trace": "abc"}
     assert execution_request.request.user == "user_123"
+
+
+def test_chat_completions_returns_structured_provider_error_metadata() -> None:
+    client = _client(_ProviderErrorExecutor())
+
+    response = client.post(
+        "/api/v1/chat/completions",
+        headers={"X-Dari-Provider-Api-Key": "provider-key"},
+        json={
+            "model": "openai/gpt-4.1-mini",
+            "messages": [{"role": "user", "content": "hello"}],
+        },
+    )
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"] == {
+        "message": "Provider returned error",
+        "type": "invalid_request_error",
+        "param": None,
+        "code": "provider_bad_request",
+        "request_id": response.headers["X-Request-Id"],
+        "metadata": {
+            "provider_name": "OpenAI",
+            "raw": '{"error":{"message":"Invalid role"}}',
+        },
+    }
+    assert "pi-ai" not in response.text
+    assert "@mupt-ai" not in response.text
 
 
 def test_chat_completions_accepts_supported_openrouter_feature_fields() -> None:

@@ -132,15 +132,19 @@ async def chat_completion_sse_events(
                         created=created,
                         model=model,
                         message=_error_message(error),
+                        code=_error_code(error),
+                        metadata=_error_metadata(error),
                     )
                 )
-    except RuntimeError as exc:
+    except RuntimeError:
         yield _sse(
             _error_chunk(
                 completion_id=completion_id,
                 created=created,
                 model=model,
-                message=str(exc),
+                message="Provider request failed.",
+                code="provider_execution_failed",
+                metadata=None,
             )
         )
         yield "data: [DONE]\n\n"
@@ -255,6 +259,8 @@ def _error_chunk(
     created: int,
     model: str,
     message: str,
+    code: str,
+    metadata: dict[str, object] | None,
 ) -> dict[str, object]:
     payload = _chunk(
         completion_id=completion_id,
@@ -266,8 +272,10 @@ def _error_chunk(
     payload["error"] = {
         "message": message or "Provider execution failed.",
         "type": "server_error",
-        "code": "provider_execution_failed",
+        "code": code,
     }
+    if metadata is not None:
+        payload["error"]["metadata"] = metadata
     return payload
 
 
@@ -278,6 +286,22 @@ def _error_message(error: object) -> str:
             if isinstance(value, str) and value:
                 return value
     return "Provider execution failed."
+
+
+def _error_code(error: object) -> str:
+    if isinstance(error, dict):
+        value = error.get("code")
+        if isinstance(value, str) and value:
+            return value
+    return "provider_execution_failed"
+
+
+def _error_metadata(error: object) -> dict[str, object] | None:
+    if isinstance(error, dict):
+        value = error.get("metadata")
+        if isinstance(value, dict):
+            return value
+    return None
 
 
 def _sse(payload: dict[str, object]) -> str:

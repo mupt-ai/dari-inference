@@ -24,6 +24,20 @@ class PiExecutionRequest:
     provider_api_key: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class ProviderExecutionError(RuntimeError):
+    """Provider-facing execution error returned by the Node runner."""
+
+    message: str
+    code: str = "provider_execution_failed"
+    status_code: int = 502
+    error_type: str = "server_error"
+    metadata: dict[str, object] | None = None
+
+    def __str__(self) -> str:
+        return self.message
+
+
 class PiChatExecutor:
     """Execute normalized chat requests through pi-ai."""
 
@@ -43,25 +57,34 @@ class PiChatExecutor:
         process = await self._start_process()
         payload = self._runner_payload(request, mode="complete")
         try:
-            stdout, stderr = await asyncio.wait_for(
+            stdout, _stderr = await asyncio.wait_for(
                 process.communicate(json.dumps(payload).encode("utf-8")),
                 timeout=self._timeout_seconds,
             )
         except asyncio.TimeoutError as exc:
             await _kill_process(process)
-            raise RuntimeError("pi-ai chat runner timed out") from exc
+            raise ProviderExecutionError(
+                message="Provider request timed out.",
+                code="provider_timeout",
+                status_code=504,
+            ) from exc
         except asyncio.CancelledError:
             await _kill_process(process)
             raise
 
         if process.returncode != 0:
-            raise RuntimeError(
-                "pi-ai chat runner failed: " + stderr.decode("utf-8", errors="replace")
-            )
+            decoded = _decode_runner_json(stdout)
+            error = decoded.get("error")
+            if isinstance(error, dict):
+                raise _provider_execution_error(error)
+            raise ProviderExecutionError(message="Provider request failed.")
         decoded = _decode_runner_json(stdout)
+        error = decoded.get("error")
+        if isinstance(error, dict):
+            raise _provider_execution_error(error)
         message = decoded.get("message")
         if not isinstance(message, dict):
-            raise RuntimeError("pi-ai chat runner response missing message object.")
+            raise ProviderExecutionError(message="Provider request failed.")
         return message
 
     async def stream_events(
@@ -72,7 +95,7 @@ class PiChatExecutor:
         process = await self._start_process()
         payload = self._runner_payload(request, mode="stream")
         if process.stdin is None or process.stdout is None:
-            raise RuntimeError("pi-ai chat runner pipes were not created.")
+            raise ProviderExecutionError(message="Provider request failed.")
 
         process.stdin.write(json.dumps(payload).encode("utf-8"))
         process.stdin.write_eof()
@@ -88,23 +111,25 @@ class PiChatExecutor:
                 decoded = _decode_runner_json_line(line)
                 event = decoded.get("event")
                 if not isinstance(event, dict):
-                    raise RuntimeError("pi-ai chat runner stream item missing event.")
+                    raise ProviderExecutionError(message="Provider request failed.")
                 yield event
         except asyncio.TimeoutError as exc:
             await _kill_process(process)
-            raise RuntimeError("pi-ai chat runner timed out") from exc
+            raise ProviderExecutionError(
+                message="Provider request timed out.",
+                code="provider_timeout",
+                status_code=504,
+            ) from exc
         except asyncio.CancelledError:
             await _kill_process(process)
             raise
 
-        stderr = b""
+        _stderr = b""
         if process.stderr is not None:
-            stderr = await process.stderr.read()
+            _stderr = await process.stderr.read()
         returncode = await process.wait()
         if returncode != 0:
-            raise RuntimeError(
-                "pi-ai chat runner failed: " + stderr.decode("utf-8", errors="replace")
-            )
+            raise ProviderExecutionError(message="Provider request failed.")
 
     async def _start_process(self) -> asyncio.subprocess.Process:
         return await asyncio.create_subprocess_exec(
@@ -177,11 +202,9 @@ def _decode_runner_json(stdout: bytes) -> dict[str, object]:
     try:
         decoded = json.loads(stdout.decode("utf-8"))
     except json.JSONDecodeError as exc:
-        raise RuntimeError(
-            f"pi-ai chat runner returned invalid JSON: {stdout!r}"
-        ) from exc
+        raise ProviderExecutionError(message="Provider request failed.") from exc
     if not isinstance(decoded, dict):
-        raise RuntimeError("pi-ai chat runner response must be an object.")
+        raise ProviderExecutionError(message="Provider request failed.")
     return decoded
 
 
@@ -189,9 +212,32 @@ def _decode_runner_json_line(line: bytes) -> dict[str, object]:
     try:
         decoded = json.loads(line.decode("utf-8"))
     except json.JSONDecodeError as exc:
-        raise RuntimeError(
-            f"pi-ai chat runner returned invalid JSON line: {line!r}"
-        ) from exc
+        raise ProviderExecutionError(message="Provider request failed.") from exc
     if not isinstance(decoded, dict):
-        raise RuntimeError("pi-ai chat runner stream item must be an object.")
+        raise ProviderExecutionError(message="Provider request failed.")
     return decoded
+
+
+def _provider_execution_error(error: dict[str, object]) -> ProviderExecutionError:
+    message = _string_field(error, "message") or "Provider request failed."
+    code = _string_field(error, "code") or "provider_execution_failed"
+    error_type = _string_field(error, "type") or "server_error"
+    metadata = error.get("metadata")
+    return ProviderExecutionError(
+        message=message,
+        code=code,
+        status_code=_status_code(error.get("status")),
+        error_type=error_type,
+        metadata=metadata if isinstance(metadata, dict) else None,
+    )
+
+
+def _string_field(value: dict[str, object], key: str) -> str | None:
+    item = value.get(key)
+    return item if isinstance(item, str) and item else None
+
+
+def _status_code(value: object) -> int:
+    if isinstance(value, int) and 400 <= value <= 599:
+        return value
+    return 502

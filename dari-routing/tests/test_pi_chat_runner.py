@@ -70,6 +70,77 @@ def test_pi_chat_runner_streams_with_fake_pi_ai(tmp_path: Path) -> None:
     assert done_message["model"] == "x-ai/grok-4.3"
 
 
+def test_pi_chat_runner_outputs_structured_provider_errors(tmp_path: Path) -> None:
+    fake_pi_ai = _write_fake_pi_ai(tmp_path / "fake-pi-ai")
+
+    result = _run_runner(
+        fake_pi_ai,
+        {
+            "mode": "complete",
+            "model": {"id": "openai/gpt-4.1-mini"},
+            "context": {"messages": [{"role": "user", "content": "fail"}]},
+            "options": {
+                "apiKey": "provider-key",
+                "metadata": {"fakeFailure": "upstream"},
+            },
+            "settings": {"timeout_seconds": 30},
+        },
+    )
+
+    assert result.returncode == 1
+    assert result.stderr == ""
+    payload = json.loads(result.stdout)
+    assert payload["error"]["message"] == "Provider returned error"
+    assert payload["error"]["code"] == "provider_bad_request"
+    assert payload["error"]["metadata"] == {
+        "provider_name": "OpenAI",
+        "raw": '{"error":{"message":"Invalid role","code":"invalid_value"}}',
+    }
+    assert "pi-ai" not in result.stdout
+    assert "@mupt-ai" not in result.stdout
+
+
+def test_pi_chat_runner_streams_structured_provider_errors(tmp_path: Path) -> None:
+    fake_pi_ai = _write_fake_pi_ai(tmp_path / "fake-pi-ai")
+
+    result = _run_runner(
+        fake_pi_ai,
+        {
+            "mode": "stream",
+            "model": {"id": "openai/gpt-4.1-mini"},
+            "context": {"messages": [{"role": "user", "content": "fail"}]},
+            "options": {
+                "apiKey": "provider-key",
+                "metadata": {"fakeFailure": "stream"},
+            },
+            "settings": {"timeout_seconds": 30},
+        },
+    )
+
+    assert result.returncode == 0
+    assert result.stderr == ""
+    lines = [json.loads(line) for line in result.stdout.splitlines()]
+    assert lines == [
+        {
+            "event": {
+                "type": "error",
+                "error": {
+                    "message": "Provider returned error",
+                    "type": "invalid_request_error",
+                    "code": "provider_bad_request",
+                    "status": 400,
+                    "provider": "openai",
+                    "api": "openai-responses",
+                    "model": "gpt-4.1-mini",
+                    "metadata": {
+                        "raw": '{\n  "error": {\n    "message": "Invalid stream role"\n  }\n}'
+                    },
+                },
+            }
+        }
+    ]
+
+
 def _run_runner(
     fake_pi_ai: Path,
     payload: dict[str, object],
@@ -111,6 +182,17 @@ export function getModel(provider, id) {
 }
 
 export async function completeSimple(model, context, options) {
+  if (options.metadata && options.metadata.fakeFailure === 'upstream') {
+    const error = new Error('Provider returned error');
+    error.status = 400;
+    error.error = {
+      metadata: {
+        provider_name: 'OpenAI',
+        raw: '{"error":{"message":"Invalid role","code":"invalid_value"}}',
+      },
+    };
+    throw error;
+  }
   return message(model, JSON.stringify({
     method: 'completeSimple',
     provider: model.provider,
@@ -122,6 +204,25 @@ export async function completeSimple(model, context, options) {
 }
 
 export function streamSimple(model, _context, _options) {
+  if (_options.metadata && _options.metadata.fakeFailure === 'stream') {
+    const events = [
+      {
+        type: 'error',
+        error: {
+          errorMessage: 'Provider returned error\\n{"error":{"message":"Invalid stream role"}}',
+          status: 400,
+        },
+      },
+    ];
+    return {
+      async *[Symbol.asyncIterator]() {
+        for (const event of events) {
+          await delay(1);
+          yield event;
+        }
+      }
+    };
+  }
   const events = [
     { type: 'start', partial: message(model, '') },
     { type: 'text_delta', contentIndex: 0, delta: 'hello', partial: message(model, 'hello') },

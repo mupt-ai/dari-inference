@@ -138,14 +138,20 @@ class RoutingGenerationRecorder:
         generation_id: str,
         provider_call_id: str,
         status: str,
+        message: dict[str, object] | None = None,
         error_message: str | None = None,
     ) -> None:
         """Finalize the generation and provider call for a streaming response."""
         now = datetime.now(tz=UTC)
+        usage = usage_payload(message) if message is not None else None
         generation = await session.get(RoutingGeneration, generation_id)
         if generation is not None:
             generation.status = status
             generation.completed_at = now
+            if usage is not None:
+                generation.prompt_tokens = usage["prompt_tokens"]
+                generation.completion_tokens = usage["completion_tokens"]
+                generation.total_tokens = usage["total_tokens"]
             if error_message is not None:
                 generation.error_code = "provider_execution_failed"
                 generation.error_message = error_message
@@ -159,6 +165,10 @@ class RoutingGenerationRecorder:
             provider_call.status = status
             provider_call.completed_at = now
             provider_call.latency_ms = _elapsed_ms(provider_call.created_at)
+            if usage is not None:
+                provider_call.prompt_tokens = usage["prompt_tokens"]
+                provider_call.completion_tokens = usage["completion_tokens"]
+                provider_call.total_tokens = usage["total_tokens"]
             if error_message is not None:
                 provider_call.error_code = "provider_execution_failed"
                 provider_call.error_message = error_message
@@ -216,4 +226,5 @@ def _elapsed_ms_from_monotonic(started_at: float) -> int:
 def _elapsed_ms(created_at: datetime | None) -> int | None:
     if created_at is None:
         return None
-    return max(0, int((datetime.now(tz=UTC) - created_at).total_seconds() * 1000))
+    now = datetime.now() if created_at.tzinfo is None else datetime.now(tz=UTC)
+    return max(0, int((now - created_at).total_seconds() * 1000))

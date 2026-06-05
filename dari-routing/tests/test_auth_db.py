@@ -90,6 +90,37 @@ def test_routing_api_key_lifecycle_uses_shared_user_table() -> None:
         asyncio.run(engine.dispose())
 
 
+def test_routing_api_key_creation_rejects_long_label() -> None:
+    client, engine = _client()
+    try:
+        response = client.post(
+            "/api/v1/api-keys",
+            json={"label": "x" * 256},
+        )
+
+        assert response.status_code == 400
+        payload = response.json()
+        assert payload["error"]["code"] == "invalid_request"
+        assert payload["error"]["param"] == "label"
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_auth_config_exposes_browser_login_config() -> None:
+    client, engine = _client()
+    try:
+        response = client.get("/api/v1/auth/config")
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "supabase_url": "https://supabase.example.test",
+            "supabase_publishable_key": "sb_publishable_test",
+            "providers": ["google", "email"],
+        }
+    finally:
+        asyncio.run(engine.dispose())
+
+
 def test_listing_api_keys_registers_shared_user_without_bootstrap() -> None:
     client, engine = _client()
     try:
@@ -193,6 +224,100 @@ def test_chat_completions_records_generation_and_provider_call() -> None:
         asyncio.run(engine.dispose())
 
 
+def test_generation_routes_return_owned_generation_metadata() -> None:
+    client, engine = _client()
+    try:
+        issued = client.post(
+            "/api/v1/api-keys",
+            json={"label": "Runtime"},
+        ).json()
+        response = client.post(
+            "/api/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {issued['api_key']}",
+                "X-Dari-Provider-Api-Key": "provider-key",
+                "X-Request-Id": "req_generation_list",
+            },
+            json={
+                "model": "openai/gpt-4.1-mini",
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream_options": {"include_usage": True},
+            },
+        )
+        generation_id = response.headers["X-Generation-Id"]
+
+        listed = client.get("/api/v1/generations")
+        assert listed.status_code == 200
+        listed_generations = listed.json()["generations"]
+        assert [item["id"] for item in listed_generations] == [generation_id]
+        assert listed_generations[0]["request_id"] == "req_generation_list"
+        assert listed_generations[0]["requested_model"] == "openai/gpt-4.1-mini"
+        assert listed_generations[0]["selected_model"] == "openai/gpt-4.1-mini"
+        assert listed_generations[0]["status"] == "completed"
+        assert listed_generations[0]["total_tokens"] == 5
+        assert listed_generations[0]["request_metadata"] is None
+        assert listed_generations[0]["routing"] is None
+        assert listed_generations[0]["stream_options"] == {"include_usage": True}
+        assert "metadata_json" not in listed_generations[0]
+        assert listed_generations[0]["provider_calls"][0]["provider"] == "openai"
+        assert listed_generations[0]["provider_calls"][0]["public_model"] == (
+            "openai/gpt-4.1-mini"
+        )
+        assert "metadata_json" not in listed_generations[0]["provider_calls"][0]
+
+        detail = client.get(f"/api/v1/generation?id={generation_id}")
+        assert detail.status_code == 200
+        assert detail.json()["id"] == generation_id
+
+        missing = client.get("/api/v1/generation?id=rgen_missing")
+        assert missing.status_code == 404
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_streaming_chat_completions_records_usage() -> None:
+    client, engine = _client()
+    try:
+        issued = client.post(
+            "/api/v1/api-keys",
+            json={"label": "Runtime"},
+        ).json()
+
+        response = client.post(
+            "/api/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {issued['api_key']}",
+                "X-Dari-Provider-Api-Key": "provider-key",
+                "X-Request-Id": "req_stream_usage",
+            },
+            json={
+                "model": "openai/gpt-4.1-mini",
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream": True,
+            },
+        )
+
+        assert response.status_code == 200
+        generation_id = response.headers["X-Generation-Id"]
+        assert response.text.rstrip().endswith("data: [DONE]")
+
+        generation, provider_call = asyncio.run(
+            _generation_records(client, generation_id)
+        )
+        assert generation.request_id == "req_stream_usage"
+        assert generation.status == "completed"
+        assert generation.stream is True
+        assert generation.prompt_tokens == 2
+        assert generation.completion_tokens == 3
+        assert generation.total_tokens == 5
+        assert provider_call.status == "completed"
+        assert provider_call.prompt_tokens == 2
+        assert provider_call.completion_tokens == 3
+        assert provider_call.total_tokens == 5
+    finally:
+        asyncio.run(engine.dispose())
+
+
 def test_chat_completions_records_failed_provider_call() -> None:
     client, engine = _client()
     client.app.state.pi_chat_executor = _FailingExecutor()
@@ -216,6 +341,7 @@ def test_chat_completions_records_failed_provider_call() -> None:
         )
 
         assert response.status_code == 502
+        assert response.json()["error"]["message"] == "Provider request failed."
         generation = asyncio.run(
             _generation_by_request_id(client, "req_failed_provider")
         )
@@ -230,7 +356,7 @@ def test_chat_completions_records_failed_provider_call() -> None:
         assert provider_call.model == "gpt-4.1-mini"
         assert provider_call.status == "failed"
         assert provider_call.error_code == "provider_execution_failed"
-        assert provider_call.error_message == "provider rejected the request"
+        assert provider_call.error_message == "Provider request failed."
     finally:
         asyncio.run(engine.dispose())
 
@@ -279,6 +405,8 @@ def _client() -> tuple[TestClient, AsyncEngine]:
         openapi_enabled=False,
         log_level="ERROR",
         routing_auth_required=True,
+        supabase_url="https://supabase.example.test",
+        supabase_publishable_key="sb_publishable_test",
         database_url="postgresql://routing:secret@localhost/routing",
     )
     app = create_app(settings)

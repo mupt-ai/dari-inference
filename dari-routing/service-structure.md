@@ -80,11 +80,38 @@ dari-routing/
     test_field_policy.py
     test_routing_model.py
     test_openai_sse.py
+  web/
+    package.json
+    src/
+      routes/
+        Login.tsx
+        Home.tsx
+        Generations.tsx
+        Models.tsx
+      lib/
+        api.ts
+        auth.ts
+        models.ts
+        generations.ts
 ```
 
 Shared DB/domain/application code can still live under `dari-backend/libs/*` where the concept belongs. The key boundary is conceptual: route handlers, wire schemas, dashboard/docs, and billing surface stay in `dari-routing`, while shared DB/auth primitives can be imported explicitly from `dari-backend`.
 
 Routing uses the shared agent-host `users` table for Supabase identity registration, but it does not call agent-host `/v1/me/bootstrap` and does not create organizations, memberships, credits, or tutorial state. Routing-owned state starts at `routing_api_keys`, `routing_generations`, and `routing_provider_calls`.
+
+The initial dashboard is colocated under `dari-routing/web` so it can be split
+into a separate `routing.dari.dev` deployment later without moving agent-host
+frontend routes. It reuses the agent-host visual system and Supabase login
+shape, but talks only to routing-owned endpoints:
+
+```txt
+GET    /api/v1/auth/config
+GET    /api/v1/api-keys
+POST   /api/v1/api-keys
+DELETE /api/v1/api-keys/{api_key_id}
+GET    /api/v1/generations
+GET    /api/v1/models
+```
 
 ## Future Pi-Native Ingress
 

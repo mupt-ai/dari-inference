@@ -8,6 +8,7 @@ from time import monotonic
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.pi_executor import ProviderExecutionError
 from app.schemas.openai_chat import ChatCompletionRequest
 from app.services.chat_completions import (
     BufferedChatCompletionResult,
@@ -240,15 +241,24 @@ class TrackedChatCompletionService:
     ) -> AsyncIterator[dict[str, object]]:
         status = "completed"
         error_message: str | None = None
+        final_message: dict[str, object] | None = None
         try:
             async for event in events:
                 if event.get("type") == "error":
                     status = "failed"
                     error_message = _stream_error_message(event.get("error"))
+                elif event.get("type") == "done":
+                    message = event.get("message")
+                    if isinstance(message, dict):
+                        final_message = message
                 yield event
-        except RuntimeError as exc:
+        except ProviderExecutionError as exc:
             status = "failed"
-            error_message = str(exc)
+            error_message = exc.message
+            raise
+        except RuntimeError:
+            status = "failed"
+            error_message = "Provider request failed."
             raise
         finally:
             async with self._required_session_factory()() as session:
@@ -257,6 +267,7 @@ class TrackedChatCompletionService:
                     generation_id=generation_id,
                     provider_call_id=provider_call_id,
                     status=status,
+                    message=final_message,
                     error_message=error_message,
                 )
 

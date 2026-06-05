@@ -116,7 +116,7 @@ async def _test_sse_adapter_normalizes_runtime_errors() -> None:
     assert payloads[1]["choices"][0]["delta"] == {"content": "partial"}
     assert payloads[2]["choices"][0]["finish_reason"] == "error"
     assert payloads[2]["error"] == {
-        "message": "upstream failed",
+        "message": "Provider request failed.",
         "type": "server_error",
         "code": "provider_execution_failed",
     }
@@ -138,9 +138,10 @@ async def _test_sse_adapter_normalizes_pi_error_events() -> None:
 
     assert payloads[1]["choices"][0]["finish_reason"] == "error"
     assert payloads[1]["error"] == {
-        "message": "provider rejected request",
+        "message": "Provider returned error",
         "type": "server_error",
-        "code": "provider_execution_failed",
+        "code": "provider_bad_request",
+        "metadata": {"provider_name": "OpenAI"},
     }
     assert text.rstrip().endswith("data: [DONE]")
 
@@ -188,7 +189,9 @@ async def _pi_error_events() -> AsyncIterator[dict[str, object]]:
     yield {
         "type": "error",
         "error": {
-            "errorMessage": "provider rejected request",
+            "message": "Provider returned error",
+            "code": "provider_bad_request",
+            "metadata": {"provider_name": "OpenAI"},
             "usage": {"input": 0, "output": 0, "totalTokens": 0},
         },
     }

@@ -118,6 +118,13 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("SUPABASE_URL", "DARI_SUPABASE_URL"),
     )
+    supabase_publishable_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "SUPABASE_PUBLISHABLE_KEY",
+            "DARI_SUPABASE_PUBLISHABLE_KEY",
+        ),
+    )
     database_url: str | None = Field(
         default=None,
         validation_alias="DATABASE_URL",
@@ -147,6 +154,11 @@ class Settings(BaseSettings):
     def supabase_configured(self) -> bool:
         """Return whether Supabase user JWT verification can be enabled."""
         return self.supabase_url is not None
+
+    @property
+    def supabase_login_configured(self) -> bool:
+        """Return whether browser login config can be exposed."""
+        return self.supabase_url is not None and self.supabase_publishable_key is not None
 
     @property
     def supabase_openid_configuration_url(self) -> str:
@@ -215,6 +227,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "supabase_url",
+        "supabase_publishable_key",
         "database_url",
         "database_host",
         "database_name",

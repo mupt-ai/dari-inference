@@ -21,15 +21,29 @@ async function main() {
   };
 
   if (input.mode === 'stream') {
-    const stream = piAi.streamSimple(model, context, options);
-    for await (const event of stream) {
-      process.stdout.write(`${JSON.stringify({ event })}\n`);
+    try {
+      const stream = piAi.streamSimple(model, context, options);
+      for await (const event of stream) {
+        process.stdout.write(`${JSON.stringify({ event: normalizeStreamEvent(event, model) })}\n`);
+      }
+    } catch (error) {
+      process.stdout.write(`${JSON.stringify({ event: { type: 'error', error: normalizeError(error, model) } })}\n`);
     }
     return;
   }
 
-  const message = await piAi.completeSimple(model, context, options);
-  process.stdout.write(JSON.stringify({ message }));
+  try {
+    const message = await piAi.completeSimple(model, context, options);
+    if (message && message.stopReason === 'error') {
+      process.stdout.write(JSON.stringify({ error: normalizeMessageError(message, model) }));
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(JSON.stringify({ message }));
+  } catch (error) {
+    process.stdout.write(JSON.stringify({ error: normalizeError(error, model) }));
+    process.exitCode = 1;
+  }
 }
 
 async function readStdin() {
@@ -164,7 +178,106 @@ function coerceStringRecord(value) {
   return Object.keys(out).length ? out : undefined;
 }
 
+function normalizeStreamEvent(event, model) {
+  if (!event || event.type !== 'error') return event;
+  return {
+    ...event,
+    error: normalizeMessageError(event.error, model),
+  };
+}
+
+function normalizeMessageError(message, model) {
+  const rawMessage = optionalString(message && message.errorMessage) || optionalString(message && message.message);
+  return normalizeErrorLike({
+    rawMessage,
+    status: message && message.status,
+    code: message && message.code,
+    type: message && message.type,
+    param: message && message.param,
+    metadata: providerMetadataFromMessage(rawMessage),
+  }, model);
+}
+
+function normalizeError(error, model) {
+  return normalizeErrorLike({
+    rawMessage: optionalString(error && error.message) || String(error || ''),
+    status: error && error.status,
+    code: error && (error.code || (error.error && error.error.code)),
+    type: error && (error.type || (error.error && error.error.type)),
+    param: error && (error.param || (error.error && error.error.param)),
+    metadata: error && error.error && error.error.metadata,
+  }, model);
+}
+
+function normalizeErrorLike(error, model) {
+  const metadata = coerceProviderMetadata(error.metadata);
+  const status = optionalStatus(error.status) || optionalStatus(metadata && metadata.status);
+  const code = publicErrorCode(status);
+  return {
+    message: publicErrorMessage(code, metadata, error.rawMessage),
+    type: code === 'provider_bad_request' ? 'invalid_request_error' : 'server_error',
+    code,
+    status: status || 502,
+    provider: optionalString(model && model.provider),
+    api: optionalString(model && model.api),
+    model: optionalString(model && model.id),
+    ...(metadata ? { metadata } : {}),
+  };
+}
+
+function publicErrorCode(status) {
+  if (status === 400) return 'provider_bad_request';
+  if (status === 401 || status === 403) return 'provider_auth_failed';
+  if (status === 408 || status === 504) return 'provider_timeout';
+  if (status === 429) return 'provider_rate_limited';
+  return 'provider_execution_failed';
+}
+
+function publicErrorMessage(code, metadata, rawMessage) {
+  if (metadata) return 'Provider returned error';
+  if (code === 'provider_auth_failed') return 'Provider authentication failed. Check the provider API key for this request.';
+  if (code === 'provider_timeout') return 'Provider request timed out.';
+  if (code === 'provider_rate_limited') return 'Provider rate limit exceeded.';
+  if (code === 'provider_bad_request') return providerMessage(rawMessage) || 'Provider rejected the request.';
+  return 'Provider request failed.';
+}
+
+function providerMetadataFromMessage(message) {
+  if (!message) return undefined;
+  const raw = extractJsonAfterLastNewline(message);
+  if (raw === undefined) return undefined;
+  return { raw };
+}
+
+function extractJsonAfterLastNewline(message) {
+  const index = message.lastIndexOf('\n');
+  if (index === -1) return undefined;
+  const candidate = message.slice(index + 1).trim();
+  if (!candidate.startsWith('{') && !candidate.startsWith('[')) return undefined;
+  try {
+    return JSON.stringify(JSON.parse(candidate), null, 2);
+  } catch {
+    return candidate;
+  }
+}
+
+function coerceProviderMetadata(metadata) {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return undefined;
+  return metadata;
+}
+
+function providerMessage(message) {
+  if (!message) return undefined;
+  const firstLine = message.split('\n', 1)[0].trim();
+  if (!firstLine || firstLine.includes('pi-ai') || firstLine.includes('@mupt-ai')) return undefined;
+  return firstLine;
+}
+
+function optionalStatus(value) {
+  return typeof value === 'number' && value >= 400 && value <= 599 ? value : undefined;
+}
+
 main().catch((error) => {
-  console.error(error && error.stack ? error.stack : String(error));
+  process.stdout.write(JSON.stringify({ error: normalizeError(error, undefined) }));
   process.exit(1);
 });

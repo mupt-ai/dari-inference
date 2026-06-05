@@ -62,7 +62,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             allow_credentials=False,
             allow_methods=["*"],
             allow_headers=["*"],
-            expose_headers=[resolved_settings.request_id_header],
+            expose_headers=[resolved_settings.request_id_header, "X-Generation-Id"],
         )
 
     install_exception_handlers(app)
