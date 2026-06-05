@@ -61,6 +61,20 @@ class Settings(BaseSettings):
         default="local",
         validation_alias="DARI_ENV",
     )
+    sentry_dsn: str | None = Field(
+        default=None,
+        validation_alias="SENTRY_DSN",
+    )
+    sentry_release: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SENTRY_RELEASE", "GIT_SHA"),
+    )
+    sentry_traces_sample_rate: float = Field(
+        default=0.1,
+        ge=0,
+        le=1,
+        validation_alias="SENTRY_TRACES_SAMPLE_RATE",
+    )
     pi_ai_import: str = Field(
         default="@mupt-ai/pi-ai",
         validation_alias="DARI_PI_AI_IMPORT",
@@ -239,6 +253,8 @@ class Settings(BaseSettings):
         "database_name",
         "database_user",
         "database_password",
+        "sentry_dsn",
+        "sentry_release",
         "routing_selector_provider_api_key",
         mode="before",
     )

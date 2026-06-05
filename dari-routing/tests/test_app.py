@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 import json
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -135,6 +136,24 @@ def test_health_returns_ok_and_request_id() -> None:
     assert response.status_code == 200
     assert response.headers["X-Request-Id"] == "req_test"
     assert response.json() == {"status": "ok"}
+
+
+def test_app_initializes_sentry_when_configured() -> None:
+    with patch("app.main.init_sentry") as init_sentry:
+        _client(
+            sentry_dsn="https://public@example.sentry.io/1",
+            sentry_release="sha123",
+            sentry_traces_sample_rate=0.25,
+            dari_env="dev",
+        )
+
+    init_sentry.assert_called_once_with(
+        dsn="https://public@example.sentry.io/1",
+        environment="dev",
+        release="sha123",
+        service="routing",
+        traces_sample_rate=0.25,
+    )
 
 
 def test_models_returns_openai_compatible_list() -> None:

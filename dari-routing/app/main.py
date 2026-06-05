@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from agent_host.db import build_async_engine, build_async_session_factory
+from agent_host.observability import init_sentry
 from app.auth import SupabaseJwtVerifier
 from app.core.pi_executor import PiChatExecutor, default_pi_chat_runner_path
 from app.errors import install_exception_handlers
@@ -25,6 +26,13 @@ from app.settings import Settings, get_settings
 def create_app(settings: Optional[Settings] = None) -> FastAPI:
     """Create and configure the routing application instance."""
     resolved_settings = settings or get_settings()
+    init_sentry(
+        dsn=resolved_settings.sentry_dsn,
+        environment=resolved_settings.dari_env,
+        release=resolved_settings.sentry_release,
+        service="routing",
+        traces_sample_rate=resolved_settings.sentry_traces_sample_rate,
+    )
     configure_logging(resolved_settings)
 
     app = FastAPI(
