@@ -130,7 +130,7 @@ async def _test_sse_adapter_normalizes_pi_error_events() -> None:
             request_id="req_123",
             model="openai/gpt-4.1-mini",
             events=_pi_error_events(),
-            include_usage=False,
+            include_usage=True,
         )
     ]
     text = "".join(frames)
@@ -142,6 +142,7 @@ async def _test_sse_adapter_normalizes_pi_error_events() -> None:
         "type": "server_error",
         "code": "provider_bad_request",
     }
+    assert len(payloads) == 2
     assert text.rstrip().endswith("data: [DONE]")
 
 

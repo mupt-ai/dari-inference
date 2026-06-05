@@ -124,8 +124,6 @@ async def chat_completion_sse_events(
                 )
             elif event_type == "error":
                 error = event.get("error")
-                if isinstance(error, dict):
-                    final_message = error
                 yield _sse(
                     _error_chunk(
                         completion_id=completion_id,
