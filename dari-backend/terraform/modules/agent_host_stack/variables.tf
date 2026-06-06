@@ -312,12 +312,6 @@ variable "sentry_dsn_api" {
   default     = null
 }
 
-variable "sentry_dsn_routing" {
-  description = "Sentry DSN for the Dari routing service. Null disables Sentry for the service. DSNs are not secrets and are injected as plain env vars."
-  type        = string
-  default     = null
-}
-
 variable "sentry_dsn_worker" {
   description = "Sentry DSN for the session worker. Null disables Sentry for the service. DSNs are not secrets and are injected as plain env vars."
   type        = string

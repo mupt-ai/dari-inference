@@ -95,14 +95,6 @@ class User(Base):
         back_populates="created_by_user",
         foreign_keys="OrganizationApiKey.created_by_user_id",
     )
-    routing_api_keys: Mapped[list["RoutingApiKey"]] = relationship(
-        back_populates="user",
-        foreign_keys="RoutingApiKey.user_id",
-    )
-    routing_generations: Mapped[list["RoutingGeneration"]] = relationship(
-        back_populates="user",
-        foreign_keys="RoutingGeneration.user_id",
-    )
 
 
 class Organization(Base):
@@ -168,6 +160,10 @@ class Organization(Base):
     api_keys: Mapped[list["OrganizationApiKey"]] = relationship(
         back_populates="organization",
         foreign_keys="OrganizationApiKey.organization_id",
+    )
+    model_routers: Mapped[list["ModelRouter"]] = relationship(
+        back_populates="organization",
+        foreign_keys="ModelRouter.organization_id",
     )
     credit_grants: Mapped[list["OrganizationCreditGrant"]] = relationship(
         back_populates="organization",
@@ -369,6 +365,7 @@ class OrganizationApiKey(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    scopes: Mapped[list[str]] = mapped_column(JSON_TYPE, nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -389,184 +386,64 @@ class OrganizationApiKey(Base):
     )
 
 
-class RoutingApiKey(Base):
-    """One API key for the standalone routing service."""
+class ModelRouter(Base):
+    """One org-scoped model router configuration."""
 
-    __tablename__ = "routing_api_keys"
+    __tablename__ = "model_routers"
     __table_args__ = (
-        UniqueConstraint("key_hash", name="uq_routing_api_keys_key_hash"),
         Index(
-            "ix_routing_api_keys_user_id_created_at",
-            "user_id",
+            "ix_model_routers_organization_id_created_at",
+            "organization_id",
             "created_at",
         ),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
-    user_id: Mapped[str] = mapped_column(
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_model_routers_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    enabled_models: Mapped[list[str]] = mapped_column(JSON_TYPE, nullable=False)
+    provider_names: Mapped[list[str]] = mapped_column(JSON_TYPE, nullable=False)
+    provider_keys_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    provider_keys_kms_key_name: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by_user_id: Mapped[str] = mapped_column(
         Text,
         ForeignKey(
             "users.id",
-            name="fk_routing_api_keys_user_id_users",
+            name="fk_model_routers_created_by_user_id_users",
             ondelete="RESTRICT",
         ),
         nullable=False,
         index=True,
-    )
-    label: Mapped[str] = mapped_column(Text, nullable=False)
-    key_prefix: Mapped[str] = mapped_column(Text, nullable=False)
-    key_hash: Mapped[str] = mapped_column(Text, nullable=False)
-    last_used_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-    )
-    revoked_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
     )
-
-    user: Mapped[User] = relationship(
-        back_populates="routing_api_keys",
-        foreign_keys=[user_id],
-    )
-    generations: Mapped[list["RoutingGeneration"]] = relationship(
-        back_populates="api_key",
-        foreign_keys="RoutingGeneration.api_key_id",
-    )
-
-
-class RoutingGeneration(Base):
-    """One inbound routing-service generation request."""
-
-    __tablename__ = "routing_generations"
-    __table_args__ = (
-        Index("ix_routing_generations_request_id", "request_id"),
-        Index(
-            "ix_routing_generations_user_id_created_at",
-            "user_id",
-            "created_at",
-        ),
-    )
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    request_id: Mapped[str] = mapped_column(Text, nullable=False)
-    user_id: Mapped[str] = mapped_column(
-        Text,
-        ForeignKey(
-            "users.id",
-            name="fk_routing_generations_user_id_users",
-            ondelete="RESTRICT",
-        ),
-        nullable=False,
-        index=True,
-    )
-    api_key_id: Mapped[str] = mapped_column(
-        Text,
-        ForeignKey(
-            "routing_api_keys.id",
-            name="fk_routing_generations_api_key_id_routing_api_keys",
-            ondelete="RESTRICT",
-        ),
-        nullable=False,
-        index=True,
-    )
-    requested_model: Mapped[str] = mapped_column(Text, nullable=False)
-    selected_model: Mapped[str | None] = mapped_column(Text, nullable=True)
-    status: Mapped[str] = mapped_column(Text, nullable=False)
-    stream: Mapped[bool] = mapped_column(Boolean, nullable=False)
-    error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
-    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
-    prompt_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    completion_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    total_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
+    updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
     )
-    completed_at: Mapped[datetime | None] = mapped_column(
+    deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )
-    metadata_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSON_TYPE,
-        nullable=True,
-    )
 
-    user: Mapped[User] = relationship(
-        back_populates="routing_generations",
-        foreign_keys=[user_id],
+    organization: Mapped[Organization] = relationship(
+        back_populates="model_routers",
+        foreign_keys=[organization_id],
     )
-    api_key: Mapped[RoutingApiKey] = relationship(
-        back_populates="generations",
-        foreign_keys=[api_key_id],
-    )
-    provider_calls: Mapped[list["RoutingProviderCall"]] = relationship(
-        back_populates="generation",
-        foreign_keys="RoutingProviderCall.generation_id",
-    )
-
-
-class RoutingProviderCall(Base):
-    """One upstream provider call made for a routing generation."""
-
-    __tablename__ = "routing_provider_calls"
-    __table_args__ = (
-        Index(
-            "ix_routing_provider_calls_generation_id_created_at",
-            "generation_id",
-            "created_at",
-        ),
-    )
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    generation_id: Mapped[str] = mapped_column(
-        Text,
-        ForeignKey(
-            "routing_generations.id",
-            name="fk_routing_provider_calls_generation_id_routing_generations",
-            ondelete="RESTRICT",
-        ),
-        nullable=False,
-        index=True,
-    )
-    purpose: Mapped[str] = mapped_column(Text, nullable=False)
-    provider: Mapped[str] = mapped_column(Text, nullable=False)
-    api: Mapped[str] = mapped_column(Text, nullable=False)
-    model: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(Text, nullable=False)
-    upstream_generation_id: Mapped[str | None] = mapped_column(Text, nullable=True)
-    upstream_request_id: Mapped[str | None] = mapped_column(Text, nullable=True)
-    upstream_response_id: Mapped[str | None] = mapped_column(Text, nullable=True)
-    error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
-    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
-    prompt_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    completion_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    total_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    latency_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    )
-    completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-    )
-    metadata_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSON_TYPE,
-        nullable=True,
-    )
-
-    generation: Mapped[RoutingGeneration] = relationship(
-        back_populates="provider_calls",
-        foreign_keys=[generation_id],
-    )
+    created_by_user: Mapped[User] = relationship(foreign_keys=[created_by_user_id])
 
 
 class OrganizationCreditGrant(Base):

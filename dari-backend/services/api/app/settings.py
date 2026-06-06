@@ -252,6 +252,10 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="STRIPE_MONTHLY_SUBSCRIPTION_PRICE_ID",
     )
+    routing_internal_token: str | None = Field(
+        default=None,
+        validation_alias="DARI_ROUTING_INTERNAL_TOKEN",
+    )
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod
@@ -326,7 +330,12 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         return normalized
 
-    @field_validator("supabase_publishable_key", "resend_api_key", mode="before")
+    @field_validator(
+        "supabase_publishable_key",
+        "resend_api_key",
+        "routing_internal_token",
+        mode="before",
+    )
     @classmethod
     def normalize_secret_like_values(cls, value: object) -> object:
         """Treat empty secret-like config values as unconfigured."""

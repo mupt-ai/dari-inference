@@ -70,6 +70,9 @@ from .invitation_emails import (
 )
 
 MAX_ACTIVE_ORGANIZATION_MEMBERSHIPS_PER_USER = 5
+SUPPORTED_API_KEY_SCOPES = {"platform", "routing"}
+PLATFORM_API_KEY_SCOPES = ("platform",)
+ROUTING_API_KEY_SCOPE = "routing"
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +83,7 @@ class AuthenticatedOrganizationApiKey:
     api_key_id: str
     created_by_user_id: str
     created_for_user_id: str | None
+    scopes: tuple[str, ...]
 
     @property
     def effective_user_id(self) -> str:
@@ -562,6 +566,7 @@ class OrganizationService:
             created_for_user_id=None,
             device_name=None,
             expires_at=request.expires_at,
+            scopes=_normalize_api_key_scopes(request.scopes),
         )
         session.add(issued.record)
         await session.commit()
@@ -609,6 +614,7 @@ class OrganizationService:
             created_for_user_id=user_id,
             device_name=device_name,
             expires_at=None,
+            scopes=PLATFORM_API_KEY_SCOPES,
         )
         session.add(issued.record)
         await session.commit()
@@ -646,6 +652,8 @@ class OrganizationService:
         session: AsyncSession,
         *,
         plaintext_key: str,
+        required_scope: str | None = "platform",
+        organization_id: str | None = None,
     ) -> AuthenticatedOrganizationApiKey | None:
         """Resolve and mark usage for one presented org API key."""
         key_hash = hashlib.sha256(plaintext_key.encode("utf-8")).hexdigest()
@@ -660,6 +668,11 @@ class OrganizationService:
             return None
         if record.expires_at is not None and normalize_utc(record.expires_at) <= now:
             return None
+        scopes = _normalize_api_key_scopes(record.scopes)
+        if required_scope is not None and required_scope not in scopes:
+            return None
+        if organization_id is not None and record.organization_id != organization_id:
+            return None
         organization = await session.get(Organization, record.organization_id)
         if organization is None or organization.deleted_at is not None:
             return None
@@ -670,6 +683,7 @@ class OrganizationService:
             api_key_id=record.id,
             created_by_user_id=record.created_by_user_id,
             created_for_user_id=record.created_for_user_id,
+            scopes=scopes,
         )
 
     async def ensure_test_api_key(
@@ -728,9 +742,11 @@ class OrganizationService:
                 key_prefix=plaintext_key[: min(len(plaintext_key), 16)],
                 key_hash=key_hash,
                 key_kind=OrganizationApiKeyKind.MANUAL,
+                scopes=["platform", "routing"],
                 created_by_user_id=user.id,
             )
             session.add(record)
+        record.scopes = ["platform", "routing"]
         record.revoked_at = None
         record.expires_at = None
         record.last_used_at = datetime.now(tz=UTC)
@@ -749,6 +765,7 @@ class OrganizationService:
             api_key_id=record.id,
             created_by_user_id=record.created_by_user_id,
             created_for_user_id=record.created_for_user_id,
+            scopes=tuple(record.scopes),
         )
 
     async def _create_personal_organization(
@@ -975,6 +992,7 @@ class OrganizationService:
             label=record.label,
             key_prefix=record.key_prefix,
             key_kind=record.key_kind,
+            scopes=tuple(record.scopes),
             created_by_user_id=record.created_by_user_id,
             created_for_user_id=record.created_for_user_id,
             device_name=record.device_name,
@@ -994,6 +1012,7 @@ class OrganizationService:
         created_for_user_id: str | None,
         device_name: str | None,
         expires_at: datetime | None,
+        scopes: tuple[str, ...],
     ) -> "_IssuedApiKeyRecord":
         token = secrets.token_urlsafe(32)
         plaintext_key = f"dari_{token}"
@@ -1006,6 +1025,7 @@ class OrganizationService:
                 key_prefix=plaintext_key[:16],
                 key_hash=hashlib.sha256(plaintext_key.encode("utf-8")).hexdigest(),
                 key_kind=key_kind,
+                scopes=list(scopes),
                 created_by_user_id=created_by_user_id,
                 created_for_user_id=created_for_user_id,
                 device_name=device_name,
@@ -1032,6 +1052,18 @@ def _normalize_email(value: str) -> str:
 def _email_domain(email: str) -> str | None:
     _, sep, domain = email.partition("@")
     return domain if sep and domain else None
+
+
+def _normalize_api_key_scopes(scopes: tuple[str, ...] | list[str]) -> tuple[str, ...]:
+    normalized = tuple(dict.fromkeys(scope.strip().lower() for scope in scopes))
+    if not normalized:
+        raise ValueError("At least one API key scope is required.")
+    unsupported = [
+        scope for scope in normalized if scope not in SUPPORTED_API_KEY_SCOPES
+    ]
+    if unsupported:
+        raise ValueError(f"Unsupported API key scope {unsupported[0]!r}.")
+    return normalized
 
 
 def _optional_string(value: str | None) -> str | None:

@@ -7,6 +7,7 @@ import {
   Shield,
   ChartNoAxesColumn,
   Key,
+  Route as RouteIcon,
   Settings as SettingsIcon,
 } from "lucide-react";
 
@@ -285,6 +286,7 @@ export default function AppLayout({ session }: { session: Session }) {
             <SidebarGroupContent>
               <SidebarMenu>
                 <SidebarNavItem to="/agents" label="Agents" icon={Bot} />
+                <SidebarNavItem to="/routers" label="Routers" icon={RouteIcon} />
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

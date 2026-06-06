@@ -88,6 +88,7 @@ class OrganizationApiKeyResponseBody(BaseModel):
     label: str
     key_prefix: str
     key_kind: OrganizationApiKeyKind
+    scopes: list[str]
     created_by_user_id: str
     created_for_user_id: str | None = None
     device_name: str | None = None
@@ -109,6 +110,7 @@ class CreateOrganizationApiKeyPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     label: str = Field(min_length=1)
+    scopes: list[str] = Field(default_factory=lambda: ["platform"])
     expires_at: datetime | None = None
 
 

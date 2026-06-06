@@ -14,7 +14,7 @@ export class ApiError extends Error {
   readonly detail: string;
 
   constructor(status: number, detail: string) {
-    super(`HTTP ${status}: ${detail}`);
+    super(detail);
     this.status = status;
     this.detail = detail;
   }

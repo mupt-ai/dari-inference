@@ -83,13 +83,13 @@ locals {
   modal_runtime_uses_token               = var.modal_token != null && var.modal_token != ""
   openrouter_runtime_uses_api_key        = var.openrouter_api_key != null && var.openrouter_api_key != ""
   openai_runtime_uses_api_key            = var.openai_api_key != null && var.openai_api_key != ""
+  routing_selector_uses_openai_secret    = contains(var.secret_names, "OPENAI_API_KEY")
   anthropic_runtime_uses_api_key         = var.anthropic_api_key != null && var.anthropic_api_key != ""
   posthog_runtime_uses_api_key           = var.posthog_api_key != null && var.posthog_api_key != ""
   stripe_runtime_configured              = var.stripe_secret_key != null && var.stripe_secret_key != ""
   stripe_webhook_configured              = var.stripe_webhook_secret != null && var.stripe_webhook_secret != ""
   stripe_monthly_subscription_configured = var.stripe_monthly_subscription_price_id != null && var.stripe_monthly_subscription_price_id != ""
   sentry_api_dsn_configured              = var.sentry_dsn_api != null
-  sentry_routing_dsn_configured          = var.sentry_dsn_routing != null
   sentry_worker_dsn_configured           = var.sentry_dsn_worker != null
 
   required_services = toset([
@@ -221,6 +221,11 @@ resource "google_secret_manager_secret" "resend_api_key" {
 }
 
 resource "random_password" "database_password" {
+  length  = 32
+  special = false
+}
+
+resource "random_password" "routing_internal_token" {
   length  = 32
   special = false
 }
@@ -823,6 +828,11 @@ resource "google_cloud_run_v2_service" "api" {
       env {
         name  = "DARI_ENV"
         value = var.environment
+      }
+
+      env {
+        name  = "DARI_ROUTING_INTERNAL_TOKEN"
+        value = random_password.routing_internal_token.result
       }
 
       dynamic "env" {

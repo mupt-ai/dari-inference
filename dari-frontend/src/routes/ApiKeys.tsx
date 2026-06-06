@@ -11,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
@@ -28,6 +29,11 @@ import {
 } from "@/lib/auth";
 import type { AppContext } from "@/routes/AppLayout";
 
+const API_KEY_SCOPES = [
+  { value: "platform", label: "Platform", description: "Dari API and CLI" },
+  { value: "routing", label: "Routing", description: "Router endpoint" },
+] as const;
+
 export default function ApiKeys() {
   const ctx = useOutletContext<AppContext>();
   const [keys, setKeys] = useState<OrganizationApiKey[] | null>(null);
@@ -35,14 +41,14 @@ export default function ApiKeys() {
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [label, setLabel] = useState("");
+  const [scopes, setScopes] = useState<string[]>(["platform"]);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [issued, setIssued] = useState<IssuedOrganizationApiKey | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
 
-  const [pendingRevoke, setPendingRevoke] =
-    useState<OrganizationApiKey | null>(null);
+  const [pendingRevoke, setPendingRevoke] = useState<OrganizationApiKey | null>(null);
   const [revoking, setRevoking] = useState(false);
   const [revokeError, setRevokeError] = useState<string | null>(null);
 
@@ -61,20 +67,21 @@ export default function ApiKeys() {
   }, [ctx.currentOrg.id]);
 
   const visibleKeys = keys?.filter(
-    (k) => k.key_kind === "manual" && k.revoked_at === null
+    (key) => key.key_kind === "manual" && key.revoked_at === null
   );
 
   const handleCreate = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = label.trim();
-    if (!trimmed) return;
+    if (!trimmed || scopes.length === 0) return;
     setCreating(true);
     setCreateError(null);
     try {
-      const result = await createApiKey(ctx.currentOrg.id, trimmed);
+      const result = await createApiKey(ctx.currentOrg.id, trimmed, scopes);
       setIssued(result);
       setKeys((prev) => (prev ? [result, ...prev] : [result]));
       setLabel("");
+      setScopes(["platform"]);
       setShowCreateForm(false);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : String(err));
@@ -87,19 +94,18 @@ export default function ApiKeys() {
     if (creating) return;
     setShowCreateForm(false);
     setLabel("");
+    setScopes(["platform"]);
     setCreateError(null);
   };
 
   const handleCopy = async () => {
     if (!issued) return;
-
     const didCopy = await copyTextToClipboard(issued.api_key);
     if (!didCopy) {
       setCopied(false);
       setCopyError("Copy failed. Select the key and copy it manually.");
       return;
     }
-
     setCopyError(null);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -112,21 +118,12 @@ export default function ApiKeys() {
     setRevokeError(null);
     try {
       await revokeApiKey(ctx.currentOrg.id, target.id);
-      setKeys((prev) =>
-        prev ? prev.filter((k) => k.id !== target.id) : prev
-      );
+      setKeys((prev) => prev?.filter((key) => key.id !== target.id) ?? prev);
       setPendingRevoke(null);
     } catch (err) {
       setRevokeError(err instanceof Error ? err.message : String(err));
     } finally {
       setRevoking(false);
-    }
-  };
-
-  const handleRevokeDialogOpenChange = (open: boolean) => {
-    if (!open && !revoking) {
-      setPendingRevoke(null);
-      setRevokeError(null);
     }
   };
 
@@ -151,23 +148,15 @@ export default function ApiKeys() {
         </Button>
       </div>
 
-      {error && (
-        <div className="mb-6 border border-destructive/50 bg-destructive/10 p-3 text-sm">
-          {error}
-        </div>
-      )}
+      {error && <div className="mb-6 border border-destructive/50 bg-destructive/10 p-3 text-sm">{error}</div>}
 
       <CreateKeyDialog
         open={showCreateForm}
-        onOpenChange={(open) => {
-          if (open) {
-            setShowCreateForm(true);
-          } else {
-            handleCancelCreate();
-          }
-        }}
+        onOpenChange={(open) => (open ? setShowCreateForm(true) : handleCancelCreate())}
         label={label}
+        scopes={scopes}
         onLabelChange={setLabel}
+        onScopesChange={setScopes}
         creating={creating}
         createError={createError}
         onSubmit={handleCreate}
@@ -179,8 +168,7 @@ export default function ApiKeys() {
             <div className="flex flex-col gap-1.5">
               <CardTitle>Copy Your Key Now</CardTitle>
               <CardDescription>
-                This is the only time the full key will be shown. Store it
-                somewhere safe — you won't be able to retrieve it again.
+                This is the only time the full key will be shown. Store it somewhere safe — you won't be able to retrieve it again.
               </CardDescription>
             </div>
             <button
@@ -207,29 +195,12 @@ export default function ApiKeys() {
                 >
                   <code className="break-all">{issued.api_key}</code>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleCopy}
-                  className="h-auto shrink-0"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="mr-1.5 h-3 w-3 text-brand" />
-                      Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="mr-1.5 h-3 w-3" />
-                      Copy
-                    </>
-                  )}
+                <Button type="button" variant="outline" size="sm" onClick={handleCopy} className="h-auto shrink-0">
+                  {copied ? <Check className="mr-1.5 h-3 w-3 text-brand" /> : <Copy className="mr-1.5 h-3 w-3" />}
+                  {copied ? "Copied" : "Copy"}
                 </Button>
               </div>
-              {copyError && (
-                <p className="text-xs text-muted-foreground">{copyError}</p>
-              )}
+              {copyError && <p className="text-xs text-muted-foreground">{copyError}</p>}
             </div>
           </CardContent>
         </Card>
@@ -237,12 +208,13 @@ export default function ApiKeys() {
 
       <ConfirmDialog
         open={pendingRevoke !== null}
-        onOpenChange={handleRevokeDialogOpenChange}
-        title={
-          pendingRevoke
-            ? `Revoke API Key "${pendingRevoke.label}"?`
-            : "Revoke API Key?"
-        }
+        onOpenChange={(open) => {
+          if (!open && !revoking) {
+            setPendingRevoke(null);
+            setRevokeError(null);
+          }
+        }}
+        title={pendingRevoke ? `Revoke API Key "${pendingRevoke.label}"?` : "Revoke API Key?"}
         description="Any client using this key will immediately fail to authenticate. This cannot be undone."
         confirmLabel="Revoke"
         cancelLabel="Cancel"
@@ -255,9 +227,7 @@ export default function ApiKeys() {
       {keys === null && !error ? (
         <div className="text-sm text-muted-foreground">loading…</div>
       ) : visibleKeys && visibleKeys.length === 0 ? (
-        <div className="text-sm text-muted-foreground">
-          No API keys yet. Use Create Key to get started.
-        </div>
+        <div className="text-sm text-muted-foreground">No API keys yet. Use Create Key to get started.</div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {visibleKeys?.map((key) => (
@@ -265,44 +235,28 @@ export default function ApiKeys() {
               <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
                 <div className="flex flex-col gap-1.5">
                   <CardTitle>{key.label}</CardTitle>
-                  <CardDescription>
-                    created {formatDate(key.created_at)}
-                  </CardDescription>
+                  <CardDescription>created {formatDate(key.created_at)}</CardDescription>
                 </div>
                 <DropdownMenu>
-                  <DropdownMenuTrigger
-                    aria-label="API key actions"
-                    className="-mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  >
+                  <DropdownMenuTrigger aria-label="API key actions" className="-mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
                     <MoreVertical className="h-4 w-4" />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                      onSelect={() => setPendingRevoke(key)}
-                      className="text-destructive-foreground focus:bg-destructive/10 focus:text-destructive-foreground"
-                    >
+                    <DropdownMenuItem onSelect={() => setPendingRevoke(key)} className="text-destructive-foreground focus:bg-destructive/10 focus:text-destructive-foreground">
                       Revoke
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               </CardHeader>
               <CardContent className="flex flex-col gap-1 text-xs text-muted-foreground">
-                <div>
-                  <span className="uppercase tracking-widest">prefix</span>{" "}
-                  <code className="text-foreground">{key.key_prefix}…</code>
-                </div>
-                <div>
-                  <span className="uppercase tracking-widest">last used</span>{" "}
-                  <span className="text-foreground">
-                    {key.last_used_at ? formatDate(key.last_used_at) : "never"}
-                  </span>
-                </div>
+                <div><span className="uppercase tracking-widest">prefix</span> <code className="text-foreground">{key.key_prefix}…</code></div>
+                <div><span className="uppercase tracking-widest">scopes</span> <span className="text-foreground">{key.scopes.join(", ")}</span></div>
+                <div><span className="uppercase tracking-widest">last used</span> <span className="text-foreground">{key.last_used_at ? formatDate(key.last_used_at) : "never"}</span></div>
               </CardContent>
             </Card>
           ))}
         </div>
       )}
-
     </div>
   );
 }
@@ -311,7 +265,9 @@ function CreateKeyDialog({
   open,
   onOpenChange,
   label,
+  scopes,
   onLabelChange,
+  onScopesChange,
   creating,
   createError,
   onSubmit,
@@ -319,11 +275,17 @@ function CreateKeyDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   label: string;
+  scopes: string[];
   onLabelChange: (value: string) => void;
+  onScopesChange: (value: string[]) => void;
   creating: boolean;
   createError: string | null;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
+  const toggleScope = (scope: string) => {
+    onScopesChange(scopes.includes(scope) ? scopes.filter((item) => item !== scope) : [...scopes, scope]);
+  };
+
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
@@ -331,62 +293,41 @@ function CreateKeyDialog({
         <DialogPrimitive.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 border border-border bg-card p-6 shadow-lg focus:outline-none">
           <div className="mb-5 flex items-start justify-between gap-4">
             <div>
-              <DialogPrimitive.Title className="text-base font-medium text-foreground">
-                Create API Key
-              </DialogPrimitive.Title>
-              <DialogPrimitive.Description className="mt-2 text-sm text-muted-foreground">
-                Issue a new key for scripts, CI, or other programmatic clients.
-              </DialogPrimitive.Description>
+              <DialogPrimitive.Title className="text-base font-medium text-foreground">Create API Key</DialogPrimitive.Title>
+              <DialogPrimitive.Description className="mt-2 text-sm text-muted-foreground">Issue a new key for programmatic clients.</DialogPrimitive.Description>
             </div>
-            <button
-              type="button"
-              aria-label="Close"
-              onClick={() => onOpenChange(false)}
-              disabled={creating}
-              className="-mr-2 -mt-2 inline-flex h-8 w-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-            >
+            <button type="button" aria-label="Close" onClick={() => onOpenChange(false)} disabled={creating} className="-mr-2 -mt-2 inline-flex h-8 w-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50">
               <X className="h-4 w-4" />
             </button>
           </div>
 
           <form onSubmit={onSubmit} className="space-y-4">
             <div className="space-y-2">
-              <label htmlFor="api-key-label" className="text-sm font-medium">
-                Label
-              </label>
-              <Input
-                id="api-key-label"
-                value={label}
-                onChange={(event) => onLabelChange(event.target.value)}
-                placeholder="e.g. production CI"
-                disabled={creating}
-                maxLength={255}
-                autoFocus
-              />
+              <label htmlFor="api-key-label" className="text-sm font-medium">Label</label>
+              <Input id="api-key-label" value={label} onChange={(event) => onLabelChange(event.target.value)} placeholder="e.g. production CI" disabled={creating} maxLength={255} autoFocus />
             </div>
 
-            {createError && (
-              <p className="text-xs text-destructive-foreground">
-                {createError}
-              </p>
-            )}
+            <div className="space-y-2">
+              <div className="text-sm font-medium">Scopes</div>
+              <div className="space-y-2">
+                {API_KEY_SCOPES.map((scope) => (
+                  <label key={scope.value} className="flex items-start gap-3 border border-border p-3">
+                    <Checkbox checked={scopes.includes(scope.value)} onChange={() => toggleScope(scope.value)} disabled={creating} />
+                    <span className="min-w-0">
+                      <span className="block text-sm text-foreground">{scope.label}</span>
+                      <span className="block text-xs text-muted-foreground">{scope.description}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
 
-            <p className="text-xs leading-5 text-muted-foreground">
-              The full key will only be shown once after creation.
-            </p>
+            {createError && <p className="text-xs text-destructive-foreground">{createError}</p>}
+            <p className="text-xs leading-5 text-muted-foreground">The full key will only be shown once after creation.</p>
 
             <div className="flex justify-end gap-2 pt-1">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onOpenChange(false)}
-                disabled={creating}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={creating || !label.trim()}>
-                {creating ? "Creating…" : "Create Key"}
-              </Button>
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={creating}>Cancel</Button>
+              <Button type="submit" disabled={creating || !label.trim() || scopes.length === 0}>{creating ? "Creating…" : "Create Key"}</Button>
             </div>
           </form>
         </DialogPrimitive.Content>
@@ -412,11 +353,9 @@ async function copyTextToClipboard(value: string): Promise<boolean> {
   textarea.style.top = "0";
   textarea.style.left = "0";
   textarea.style.opacity = "0";
-
   document.body.appendChild(textarea);
   textarea.focus();
   textarea.select();
-
   try {
     return document.execCommand("copy");
   } catch {
@@ -429,9 +368,5 @@ async function copyTextToClipboard(value: string): Promise<boolean> {
 function formatDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }

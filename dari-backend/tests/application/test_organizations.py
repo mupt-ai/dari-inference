@@ -452,6 +452,7 @@ async def test_api_key_revoke_and_authentication_edges() -> None:
                 created_for_user_id=None,
                 device_name=None,
                 expires_at=None,
+                scopes=organization_module.PLATFORM_API_KEY_SCOPES,
             )
             manual.record.revoked_at = datetime.now(tz=UTC)
             session.add(manual.record)

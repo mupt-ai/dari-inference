@@ -72,6 +72,11 @@ from .invitation_emails import (
 from .messages import MessageEventSpec, MessageProcessingResult, MessageService
 from .organizations import AuthenticatedOrganizationApiKey, OrganizationService
 from .publishing import AgentPublishingService, AgentSummary
+from .routing import (
+    ResolvedModelRouter,
+    ModelRouterService,
+    ModelRouterSummary,
+)
 from .session_batches import SessionBatchService
 from .session_execution import SessionExecutionService
 from .session_workflow import (
@@ -151,6 +156,9 @@ __all__ = [
     "PreparedRuntimeBuildError",
     "PreparedRuntimeBuildPlatformError",
     "OrganizationService",
+    "ResolvedModelRouter",
+    "ModelRouterService",
+    "ModelRouterSummary",
     "RuntimeEnvironmentResolutionError",
     "SandboxCostBreakdown",
     "SessionAccessError",

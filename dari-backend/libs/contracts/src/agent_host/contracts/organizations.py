@@ -61,6 +61,7 @@ class OrganizationApiKeySummary:
     label: str
     key_prefix: str
     key_kind: OrganizationApiKeyKind
+    scopes: tuple[str, ...]
     created_by_user_id: str
     created_for_user_id: str | None
     device_name: str | None
@@ -101,6 +102,7 @@ class CreateOrganizationApiKeyRequest:
     """Create a new manual organization API key."""
 
     label: str
+    scopes: tuple[str, ...] = ("platform",)
     expires_at: datetime | None = None
 
 

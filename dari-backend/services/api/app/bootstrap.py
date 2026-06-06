@@ -22,6 +22,7 @@ from agent_host.application import (
     MessageService,
     OrganizationCredentialService,
     OrganizationService,
+    ModelRouterService,
     SessionBatchService,
     SessionService,
     StorageBindingService,
@@ -73,6 +74,7 @@ class ApiDependencies:
     agent_webhook_service: AgentWebhookService
     organization_service: OrganizationService
     organization_credential_service: OrganizationCredentialService
+    model_router_service: ModelRouterService
     message_service: MessageService
     storage_binding_service: StorageBindingService
     session_service: SessionService
@@ -161,6 +163,9 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             runtime_environment_resolver=runtime_environment_resolver,
         ),
     )
+    organization_service = OrganizationService(
+        invitation_email_sender=build_organization_invitation_email_sender(settings),
+    )
 
     return ApiDependencies(
         engine=engine,
@@ -186,13 +191,13 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             prepared_runtime_builder=prepared_runtime_builder,
         ),
         agent_webhook_service=agent_webhook_service,
-        organization_service=OrganizationService(
-            invitation_email_sender=build_organization_invitation_email_sender(
-                settings
-            ),
-        ),
+        organization_service=organization_service,
         organization_credential_service=OrganizationCredentialService(
             cipher=credential_cipher
+        ),
+        model_router_service=ModelRouterService(
+            cipher=credential_cipher,
+            organization_service=organization_service,
         ),
         message_service=message_service,
         storage_binding_service=StorageBindingService(
@@ -235,6 +240,7 @@ def apply_app_state(
     app.state.organization_credential_service = (
         dependencies.organization_credential_service
     )
+    app.state.model_router_service = dependencies.model_router_service
     app.state.message_service = dependencies.message_service
     app.state.storage_binding_service = dependencies.storage_binding_service
     app.state.session_service = dependencies.session_service

@@ -324,6 +324,7 @@ async def create_api_key(
             organization_id,
             CreateOrganizationApiKeyRequest(
                 label=payload.label,
+                scopes=tuple(payload.scopes),
                 expires_at=payload.expires_at,
             ),
             user_id=user_id,

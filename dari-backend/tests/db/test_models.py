@@ -391,6 +391,7 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "expires_at",
         "revoked_at",
         "created_at",
+        "scopes",
     } == set(api_key_table.c.keys())
     assert {
         "ix_organization_api_keys_created_by_user_id",

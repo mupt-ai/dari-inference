@@ -1,0 +1,282 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
+import { ArrowLeft, Check, Copy, Pencil, Trash2 } from "lucide-react";
+
+import {
+  RouterProviderKeysFields,
+  RouterSectionHeader,
+} from "@/components/RouterFormSections";
+import { RouterModelChecklist } from "@/components/RouterModelChecklist";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
+import {
+  deleteRouter,
+  getRouter,
+  updateRouter,
+  type Router as ModelRouter,
+} from "@/lib/auth";
+import { ROUTING_URL } from "@/lib/env";
+import type { AppContext } from "@/routes/AppLayout";
+import { providerForModel } from "@/routes/routerModels";
+
+export default function RouterDetail() {
+  const { routerId } = useParams();
+  const ctx = useOutletContext<AppContext>();
+  const navigate = useNavigate();
+  const [router, setRouter] = useState<ModelRouter | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [models, setModels] = useState<string[]>([]);
+  const [providerKeys, setProviderKeys] = useState<Record<string, string>>({});
+  const [editingName, setEditingName] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!routerId) return;
+    let cancelled = false;
+    getRouter(ctx.currentOrg.id, routerId)
+      .then((item) => {
+        if (cancelled) return;
+        setRouter(item);
+        setName(item.name);
+        setModels(item.enabled_models);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ctx.currentOrg.id, routerId]);
+
+  const providers = [...new Set(models.map(providerForModel))];
+  const endpoint = router && ROUTING_URL ? `${ROUTING_URL}/${router.id}/chat/completions` : "";
+  const hasChanges = router
+    ? name.trim() !== router.name ||
+      !sameModels(models, router.enabled_models) ||
+      Object.values(providerKeys).some((key) => key.trim() !== "")
+    : false;
+
+  async function handleCopyEndpoint() {
+    if (!endpoint) return;
+    await copyText(endpoint);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
+  }
+
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!router || !name.trim() || models.length === 0) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const updated = await updateRouter(ctx.currentOrg.id, router.id, {
+        name: name.trim(),
+        enabled_models: models,
+        provider_keys: Object.fromEntries(
+          providers
+            .map((provider) => [provider, providerKeys[provider]?.trim() ?? ""])
+            .filter(([, key]) => key !== "")
+        ),
+      });
+      setRouter(updated);
+      setName(updated.name);
+      setModels(updated.enabled_models);
+      setProviderKeys({});
+      setEditingName(false);
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!router) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteRouter(ctx.currentOrg.id, router.id);
+      navigate("/routers");
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : String(e));
+      setDeleting(false);
+    }
+  }
+
+  if (error) return <div className="px-6 py-6 text-sm text-muted-foreground">{error}</div>;
+  if (!router) return <div className="px-6 py-6 text-sm text-muted-foreground">loading…</div>;
+
+  return (
+    <div className="px-6 py-6">
+      <Link to="/routers" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="h-4 w-4" />
+        Routers
+      </Link>
+
+      <form id="router-settings-form" onSubmit={handleSave} className="contents" />
+
+      <div className="sticky top-0 z-20 -mx-6 mb-6 flex items-start justify-between gap-4 border-b border-border bg-background/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+        <div className="min-w-0">
+          <div className="flex min-h-8 items-center gap-2">
+            {editingName ? (
+              <Input
+                form="router-settings-form"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Router name"
+                disabled={saving}
+                className="h-8 max-w-sm px-2 text-xl font-medium"
+                autoFocus
+              />
+            ) : (
+              <h1 className="truncate text-xl font-medium">{router.name}</h1>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setEditingName(true)}
+              disabled={saving || editingName}
+              className="h-7 w-7 shrink-0 p-0 text-muted-foreground hover:text-foreground"
+              aria-label="Edit router name"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+          <p className="mt-1 font-mono text-xs text-muted-foreground">{router.id}</p>
+        </div>
+        {hasChanges ? (
+          <Button
+            type="submit"
+            form="router-settings-form"
+            size="sm"
+            disabled={saving || !name.trim() || models.length === 0}
+            className="shrink-0"
+          >
+            {saving ? "Saving…" : "Save"}
+          </Button>
+        ) : null}
+      </div>
+
+      <div>
+        <RouterSectionHeader
+          title="Endpoint"
+          description="Send OpenAI-compatible requests here with a routing-scoped API key."
+        />
+        <div className="flex items-stretch gap-2">
+          <code className="min-w-0 flex-1 overflow-x-auto whitespace-pre border border-border bg-muted/40 px-3 py-2 font-mono text-xs text-foreground">
+            {endpoint || "Routing URL not configured"}
+          </code>
+          <Button type="button" variant="outline" size="sm" onClick={handleCopyEndpoint} className="shrink-0" disabled={!endpoint}>
+            {copied ? (
+              <>
+                <Check className="mr-1.5 h-3 w-3 text-brand" />
+                Copied
+              </>
+            ) : (
+              <>
+                <Copy className="mr-1.5 h-3 w-3" />
+                Copy
+              </>
+            )}
+          </Button>
+        </div>
+
+        <Separator className="my-6" />
+
+        <RouterSectionHeader
+          title="Models"
+          description="Choose the models this router can serve."
+        />
+        <RouterModelChecklist value={models} onChange={setModels} disabled={saving} />
+
+        <Separator className="my-6" />
+
+        <RouterSectionHeader
+          title="Keys"
+          description="Blank fields keep existing keys. Enter a key only when adding or replacing a provider key."
+        />
+        <RouterProviderKeysFields
+          providers={providers}
+          providerKeys={providerKeys}
+          onProviderKeysChange={setProviderKeys}
+          disabled={saving}
+          configuredProviders={router.providers}
+          formId="router-settings-form"
+        />
+
+        {saveError && (
+          <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
+            {saveError}
+          </div>
+        )}
+
+        <Separator className="my-6" />
+
+        <RouterSectionHeader
+          title="Danger Zone"
+          description="Deletes this router endpoint. Clients using it will stop working."
+        />
+        <Button
+          type="button"
+          variant="destructive"
+          size="sm"
+          onClick={() => setDeleteOpen(true)}
+        >
+          <Trash2 className="mr-2 h-3.5 w-3.5" />
+          Delete Router
+        </Button>
+      </div>
+
+      <ConfirmDialog
+        open={deleteOpen}
+        onOpenChange={(open) => {
+          if (!deleting) {
+            setDeleteOpen(open);
+            if (!open) setDeleteError(null);
+          }
+        }}
+        title={`Delete ${router.name}?`}
+        description="Clients using this router endpoint will stop working. This cannot be undone."
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        variant="destructive"
+        confirming={deleting}
+        onConfirm={handleDelete}
+        error={deleteError}
+      />
+    </div>
+  );
+}
+
+async function copyText(value: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(value);
+    return;
+  } catch {
+    const textarea = document.createElement("textarea");
+    textarea.value = value;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.left = "-9999px";
+    document.body.appendChild(textarea);
+    textarea.select();
+    document.execCommand("copy");
+    document.body.removeChild(textarea);
+  }
+}
+
+function sameModels(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const left = [...a].sort();
+  const right = [...b].sort();
+  return left.every((model, index) => model === right[index]);
+}

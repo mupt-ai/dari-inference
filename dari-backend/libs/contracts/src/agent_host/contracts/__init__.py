@@ -89,6 +89,14 @@ from .publishing import (
     PublishAgentVersionResponse,
     PublishInlineAgentVersionRequest,
 )
+from .routing_api import (
+    CreateRouterPayload,
+    ResolveRouterPayload,
+    ResolveRouterResponseBody,
+    RouterResponseBody,
+    RoutersResponseBody,
+    UpdateRouterPayload,
+)
 from .runtime_defaults import (
     DEFAULT_SANDBOX_TIMEOUT_SECONDS,
     DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
@@ -385,6 +393,8 @@ __all__ = [
     "OrganizationMembersResponseBody",
     "OrganizationResponseBody",
     "OrganizationSummary",
+    "ResolveRouterPayload",
+    "ResolveRouterResponseBody",
     "OrganizationsResponseBody",
     "PublishAgentVersionPayload",
     "PublishAgentVersionRequest",
@@ -393,6 +403,10 @@ __all__ = [
     "PublishInlineAgentVersionRequest",
     "ClaimedQueuedMessage",
     "ExternalToolResultSignal",
+    "RouterResponseBody",
+    "RoutersResponseBody",
+    "CreateRouterPayload",
+    "UpdateRouterPayload",
     "RuntimeCompletedToolCall",
     "RuntimeCustomServerConfig",
     "RuntimeTurnPrepared",

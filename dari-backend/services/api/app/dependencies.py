@@ -21,6 +21,7 @@ from agent_host.application import (
     MessageService,
     OrganizationCredentialService,
     OrganizationService,
+    ModelRouterService,
     SessionBatchService,
     SessionService,
     StorageBindingService,
@@ -140,6 +141,14 @@ def get_organization_credential_service(
     service = getattr(request.app.state, "organization_credential_service", None)
     if service is None:
         raise RuntimeError("Organization credential service is not configured.")
+    return service
+
+
+def get_model_router_service(request: Request) -> ModelRouterService:
+    """Return the org-scoped model router service."""
+    service = getattr(request.app.state, "model_router_service", None)
+    if service is None:
+        raise RuntimeError("Model router service is not configured.")
     return service
 
 

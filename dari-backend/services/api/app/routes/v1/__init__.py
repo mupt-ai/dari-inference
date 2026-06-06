@@ -15,6 +15,7 @@ from app.routes.v1.credentials.views import router as credentials_router
 from app.routes.v1.files.views import router as files_router
 from app.routes.v1.messages.views import router as messages_router
 from app.routes.v1.organizations.views import router as organizations_router
+from app.routes.v1.routing.views import router as model_router
 from app.routes.v1.session_batches.views import router as session_batches_router
 from app.routes.v1.sessions.views import router as sessions_router
 from app.routes.v1.source_snapshots.views import router as source_snapshots_router
@@ -26,6 +27,7 @@ router.include_router(organizations_router)
 router.include_router(billing_router)
 router.include_router(credentials_router)
 router.include_router(storage_bindings_router)
+router.include_router(model_router)
 router.include_router(agents_router)
 router.include_router(agents_user_router)
 router.include_router(source_snapshots_router)

@@ -8,11 +8,12 @@ Top-level projects are intentionally side-by-side. Each has its own build, tooli
 
 - `dari-backend/` — private Python control plane and workers. Contains FastAPI API, Temporal session worker, shared `libs/*`, and Terraform. Read `dari-backend/AGENTS.md` before touching anything under this path.
 - `dari-frontend/` — Vite/React frontend for the Dari app. It is served in local Compose behind the Vite dev server and proxies `/v1` and `/_dev` to the API when `VITE_API_URL` is empty.
+- `dari-routing-backend/` — Bun TypeScript routing runtime. Read `dari-routing-backend/AGENTS.md` before touching anything under this path.
 - `dari-cli/` — public Go CLI (`module github.com/mupt-ai/dari-cli`). Mirrored to `mupt-ai/dari-cli` when a GitHub release is published via `.github/workflows/mirror-public.yml`.
 - `dari-dev-examples/` — public runnable agent bundles. Mirrored to `mupt-ai/dari-dev-examples` on GitHub release publish.
 - `dari-skill/` — public AI-coding-tool skill for deploying Dari agents. Mirrored to `mupt-ai/dari-skill` on GitHub release publish.
 - `dari-docs/` — Mintlify public docs at `https://docs.dari.dev`. Entry points are `dari-docs/docs.json` and `dari-docs/manifest.mdx`.
-- `compose.yml` — root local-development stack: postgres, temporal, db-migrate, API, session worker, and web.
+- `compose.yml` — root local-development stack: postgres, temporal, db-migrate, API, session worker, web, and routing backend.
 
 The public `dari` CLI is the one in `dari-cli/`. Do not make `dari-backend/` services, images, tests, or local workflows depend on a sibling CLI checkout except for explicit end-to-end validation commands.
 
@@ -35,6 +36,9 @@ Run commands from the relevant subproject unless shown otherwise.
 # Web frontend
 (cd dari-frontend && bun install && bun run build)
 
+# Routing backend
+(cd dari-routing-backend && bun install --frozen-lockfile && bun run typecheck && bun test)
+
 # Docs
 (cd dari-docs && npm install && npx mint dev)
 ```
@@ -44,7 +48,7 @@ Run commands from the relevant subproject unless shown otherwise.
 Use the root `compose.yml` from the monorepo root.
 
 ```bash
-docker compose up -d --build postgres temporal db-migrate api web
+docker compose up -d --build postgres temporal db-migrate api web routing
 ```
 
 Ports default to Docker-assigned localhost ports so multiple worktrees can run in parallel. Discover them with:
@@ -52,6 +56,7 @@ Ports default to Docker-assigned localhost ports so multiple worktrees can run i
 ```bash
 docker compose port api 8080
 docker compose port web 5173
+docker compose port routing 8080
 ```
 
 ## Local example deploy/run validation

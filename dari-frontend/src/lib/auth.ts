@@ -127,6 +127,7 @@ export type OrganizationApiKey = {
   label: string;
   key_prefix: string;
   key_kind: OrganizationApiKeyKind;
+  scopes: string[];
   created_by_user_id: string;
   created_for_user_id: string | null;
   device_name: string | null;
@@ -137,6 +138,17 @@ export type OrganizationApiKey = {
 };
 
 export type IssuedOrganizationApiKey = OrganizationApiKey & { api_key: string };
+
+export type Router = {
+  id: string;
+  name: string;
+  enabled_models: string[];
+  providers: string[];
+  created_by_user_id: string;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+};
 
 type ApiKeysResponse = {
   api_keys: OrganizationApiKey[];
@@ -153,11 +165,12 @@ export async function listApiKeys(
 
 export async function createApiKey(
   organizationId: string,
-  label: string
+  label: string,
+  scopes: string[] = ["platform"]
 ): Promise<IssuedOrganizationApiKey> {
   return apiFetch<IssuedOrganizationApiKey>(
     `/v1/organizations/${organizationId}/api-keys`,
-    { method: "POST", body: { label } }
+    { method: "POST", body: { label, scopes } }
   );
 }
 
@@ -169,6 +182,53 @@ export async function revokeApiKey(
     `/v1/organizations/${organizationId}/api-keys/${apiKeyId}`,
     { method: "DELETE" }
   );
+}
+
+type RoutersResponse = {
+  routers: Router[];
+};
+
+export async function listRouters(organizationId: string): Promise<Router[]> {
+  const resp = await apiFetch<RoutersResponse>(
+    `/v1/organizations/${organizationId}/routers`
+  );
+  return resp.routers;
+}
+
+export async function getRouter(organizationId: string, routerId: string): Promise<Router> {
+  return apiFetch<Router>(
+    `/v1/organizations/${organizationId}/routers/${routerId}`
+  );
+}
+
+export async function createRouter(
+  organizationId: string,
+  payload: { name: string; enabled_models: string[]; provider_keys: Record<string, string> }
+): Promise<Router> {
+  return apiFetch<Router>(`/v1/organizations/${organizationId}/routers`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function updateRouter(
+  organizationId: string,
+  routerId: string,
+  payload: { name: string; enabled_models: string[]; provider_keys: Record<string, string> }
+): Promise<Router> {
+  return apiFetch<Router>(`/v1/organizations/${organizationId}/routers/${routerId}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export async function deleteRouter(
+  organizationId: string,
+  routerId: string
+): Promise<Router> {
+  return apiFetch<Router>(`/v1/organizations/${organizationId}/routers/${routerId}`, {
+    method: "DELETE",
+  });
 }
 
 export type AuthState =

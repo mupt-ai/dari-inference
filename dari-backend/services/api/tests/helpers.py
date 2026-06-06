@@ -86,6 +86,7 @@ def build_settings(**overrides: Any) -> Settings:
         "openai_api_key": "test-managed-openai-key",
         "anthropic_api_key": "test-managed-anthropic-key",
         "e2b_api_key": "test-managed-e2b-key",
+        "routing_internal_token": "test-routing-internal-token",
     }
     defaults.update(overrides)
     return TestSettings(**defaults)

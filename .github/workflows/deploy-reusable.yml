@@ -64,18 +64,20 @@ jobs:
           python-version: "3.12"
           enable-cache: true
 
+      - uses: oven-sh/setup-bun@v2
+
       - name: Run shared deploy checks
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash dari-backend/scripts/run_predeploy_checks.sh
 
-      - name: Run routing checks
-        working-directory: dari-routing
+      - name: Run routing backend checks
+        working-directory: dari-routing-backend
         run: |
-          uv sync --group dev --frozen
-          uv run ruff format --check .
-          uv run ruff check .
-          uv run pytest -q
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun test
+          bun run build
 
   check-backend:
     name: check-backend
@@ -141,7 +143,6 @@ jobs:
       TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
-      TF_VAR_sentry_dsn_routing: ${{ vars.SENTRY_DSN_ROUTING }}
       TF_VAR_posthog_api_key: ${{ secrets.POSTHOG_API_KEY }}
       TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
       TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
@@ -385,13 +386,10 @@ jobs:
         run: |
           set -eu
           docker buildx build \
-            --build-arg "GIT_SHA=${GITHUB_SHA}" \
-            --build-arg "PI_AI_PACKAGE=@mupt-ai/pi-ai" \
-            --build-arg "PI_AI_NPM_VERSION=0.78.0-mupt.1" \
-            -f dari-routing/Dockerfile \
+            -f dari-routing-backend/Dockerfile \
             -t "${{ steps.routing-image.outputs.routing_image }}" \
             --push \
-            .
+            dari-routing-backend
 
       - name: Set session worker image name
         id: session-worker-image
@@ -577,7 +575,6 @@ jobs:
       TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
-      TF_VAR_sentry_dsn_routing: ${{ vars.SENTRY_DSN_ROUTING }}
       TF_VAR_posthog_api_key: ${{ secrets.POSTHOG_API_KEY }}
       TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
       TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}

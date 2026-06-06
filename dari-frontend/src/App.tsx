@@ -15,6 +15,9 @@ import ApiKeys from "@/routes/ApiKeys";
 import AppLayout from "@/routes/AppLayout";
 import AuthCallback from "@/routes/AuthCallback";
 import Login from "@/routes/Login";
+import Router from "@/routes/Router";
+import RouterDetail from "@/routes/RouterDetail";
+import RouterNew from "@/routes/RouterNew";
 import Settings from "@/routes/Settings";
 import Usage from "@/routes/Usage";
 
@@ -47,6 +50,12 @@ export default function App() {
         <Route element={<AppLayout session={auth.session} />}>
           <Route index element={<Navigate to="/agents" replace />} />
           <Route path="/agents" element={<AgentsIndex />} />
+          <Route path="/router" element={<Navigate to="/routers" replace />} />
+          <Route path="/router/new" element={<Navigate to="/routers/new" replace />} />
+          <Route path="/router/:routerId" element={<RouterDetail />} />
+          <Route path="/routers" element={<Router />} />
+          <Route path="/routers/new" element={<RouterNew />} />
+          <Route path="/routers/:routerId" element={<RouterDetail />} />
           <Route path="/agents/:agentId" element={<AgentSessions />} />
           <Route path="/agents/:agentId/versions" element={<AgentVersions />} />
           <Route path="/agents/:agentId/versions/:versionId" element={<AgentVersionDetail />} />

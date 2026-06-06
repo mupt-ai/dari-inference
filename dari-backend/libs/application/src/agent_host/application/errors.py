@@ -105,6 +105,10 @@ class OrganizationApiKeyNotFoundError(LookupError):
     """Raised when an organization API key does not exist."""
 
 
+class RoutingApiKeyNotFoundError(LookupError):
+    """Raised when a routing API key does not exist."""
+
+
 class OrganizationCredentialNotFoundError(LookupError, ExpectedUserError):
     """Raised when an organization credential does not exist."""
 

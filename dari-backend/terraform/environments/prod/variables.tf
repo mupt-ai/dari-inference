@@ -230,12 +230,6 @@ variable "sentry_dsn_api" {
   default     = null
 }
 
-variable "sentry_dsn_routing" {
-  description = "Sentry DSN for the prod Dari routing service. Not secret; configure through GitHub environment/repository variables."
-  type        = string
-  default     = null
-}
-
 variable "sentry_dsn_worker" {
   description = "Sentry DSN for the prod session worker. Not secret; configure through GitHub environment/repository variables."
   type        = string

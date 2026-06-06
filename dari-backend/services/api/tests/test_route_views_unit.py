@@ -103,6 +103,7 @@ def _api_key() -> OrganizationApiKeySummary:
         label="test key",
         key_prefix="dari_test",
         key_kind=OrganizationApiKeyKind.MANUAL,
+        scopes=("platform",),
         created_by_user_id="user_123",
         created_for_user_id=None,
         device_name=None,
