@@ -166,6 +166,7 @@ jobs:
         uses: google-github-actions/setup-gcloud@v2
         with:
           project_id: ${{ env.GCP_PROJECT_ID }}
+          install_components: beta
 
       - name: Verify bootstrap IAM for Terraform deployer
         env:
@@ -213,14 +214,62 @@ jobs:
               --quiet
           done
 
-      - name: Refresh live Cloud Run image state
-        working-directory: ${{ env.TF_WORKING_DIR }}
+      - name: Resolve live runtime images for Terraform
         run: |
-          terraform apply -refresh-only -auto-approve \
-            -target=module.agent_host_stack.google_cloud_run_v2_service.api \
-            -target=module.agent_host_stack.google_cloud_run_v2_service.routing \
-            -target=module.agent_host_stack.google_cloud_run_v2_worker_pool.worker \
-            -target=module.agent_host_stack.google_cloud_run_v2_job.db_migrate
+          set -euo pipefail
+
+          ready_revision_image() {
+            local service_name="$1"
+            local latest_ready
+            latest_ready="$(gcloud run services describe "${service_name}" \
+              --region "${GCP_REGION}" \
+              --project "${GCP_PROJECT_ID}" \
+              --format='value(status.latestReadyRevisionName)')"
+            if [ -z "${latest_ready}" ]; then
+              echo "Could not determine latest ready revision for ${service_name}." >&2
+              exit 1
+            fi
+            gcloud run revisions describe "${latest_ready}" \
+              --region "${GCP_REGION}" \
+              --project "${GCP_PROJECT_ID}" \
+              --format='value(spec.containers[0].image)'
+          }
+
+          worker_pool_json="$(gcloud beta run worker-pools describe agent-host-session-worker \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format=json)"
+          worker_image="$(jq -r '
+            .template.containers[0].image
+            // .spec.template.spec.containers[0].image
+            // empty
+          ' <<<"${worker_pool_json}")"
+          if [ -z "${worker_image}" ]; then
+            echo "Could not determine live image for agent-host-session-worker." >&2
+            exit 1
+          fi
+
+          migration_job_json="$(gcloud run jobs describe agent-host-db-migrate \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format=json)"
+          migration_image="$(jq -r '
+            .template.template.containers[0].image
+            // .spec.template.spec.template.spec.containers[0].image
+            // .spec.template.template.containers[0].image
+            // empty
+          ' <<<"${migration_job_json}")"
+          if [ -z "${migration_image}" ]; then
+            echo "Could not determine live image for agent-host-db-migrate." >&2
+            exit 1
+          fi
+
+          {
+            echo "TF_VAR_cloud_run_image=$(ready_revision_image agent-host-api)"
+            echo "TF_VAR_routing_cloud_run_image=$(ready_revision_image dari-routing)"
+            echo "TF_VAR_session_worker_pool_image=${worker_image}"
+            echo "TF_VAR_db_migration_image=${migration_image}"
+          } >> "${GITHUB_ENV}"
 
       - name: Detach stale HTTPS proxy certificates
         working-directory: ${{ env.TF_WORKING_DIR }}
