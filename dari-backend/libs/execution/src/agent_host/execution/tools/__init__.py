@@ -1,8 +1,8 @@
 """Sandbox tool execution helpers."""
 
-from .sandbox_executor import ManagedCustomToolExecutionError, SandboxToolExecutor
+from .sandbox_executor import HostCustomToolExecutionError, SandboxToolExecutor
 
 __all__ = [
-    "ManagedCustomToolExecutionError",
+    "HostCustomToolExecutionError",
     "SandboxToolExecutor",
 ]

@@ -32,6 +32,7 @@ from .tool_payload_refs import (
     store_tool_input_by_ref_in_next_action,
 )
 
+
 class PiRuntimeRpcExecutor:
     """Orchestrate one Pi steppable advance against a session sandbox."""
 

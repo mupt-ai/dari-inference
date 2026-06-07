@@ -413,7 +413,7 @@ class SessionSandboxManager:
             # still need the pinned source bundle materialized even when publish
             # stored manifest prepared-runtime metadata. This path targets
             # sandbox.bundle_root and should not be treated as the canonical
-            # main custom-tool source root for prepared runtimes.
+            # host custom-tool source root for prepared runtimes.
             if prepared_runtime is None or isinstance(
                 backend, LocalSessionSandboxBackend
             ):
@@ -422,10 +422,10 @@ class SessionSandboxManager:
                     source_bundle_bucket=source_bundle_bucket,
                     source_bundle_key=version.source_bundle_key,
                 )
-            # Managed bundle-backed resources always get an Agent Host-owned
+            # Bundle-backed runtime resources always get an Agent Host-owned
             # pinned source copy under the workspace-managed source-bundle root
             # so tool and skill access does not depend on image-specific layout.
-            if _needs_managed_source_bundle(version):
+            if _needs_runtime_source_bundle(version):
                 await self._materialize_source_bundle(
                     sandbox=sandbox,
                     source_bundle_bucket=source_bundle_bucket,
@@ -475,7 +475,7 @@ class SessionSandboxManager:
         )
         if result.exit_code != 0 or result.error is not None:
             raise RuntimeError(
-                "Failed to materialize managed extensions: "
+                "Failed to materialize runtime extensions: "
                 + (result.stderr or result.stdout or result.error or "unknown error")
             )
 
@@ -1287,7 +1287,7 @@ def _managed_extension_names(version: Version) -> tuple[str, ...]:
     return tuple(extension.name for extension in manifest.extensions)
 
 
-def _needs_managed_source_bundle(version: Version) -> bool:
+def _needs_runtime_source_bundle(version: Version) -> bool:
     manifest = AgentManifest.from_stored_object(version.manifest_json)
     return (
         bool(manifest.skills)

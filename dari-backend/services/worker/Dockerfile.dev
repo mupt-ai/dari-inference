@@ -10,7 +10,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # The local session-worker dev image doubles as the local sandbox backend.
-# Install tsx so managed TypeScript custom tools can execute in local Compose.
+# Install tsx so host custom TypeScript tools can execute in local Compose.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates nodejs npm \
     && rm -rf /var/lib/apt/lists/* \

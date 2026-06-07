@@ -723,9 +723,6 @@ class CustomTool:
             value.get("execution_mode"),
             label=f"{label}.execution_mode",
         )
-        legacy_client_mode = execution_mode == "client"
-        if legacy_client_mode:
-            execution_mode = "external"
         if execution_mode not in EXECUTION_MODES:
             raise ValueError(
                 "Manifest "
@@ -753,7 +750,7 @@ class CustomTool:
                 label=f"{label}.handler",
                 source_path=source_path,
             )
-        elif not legacy_client_mode:
+        else:
             if value.get("runtime") is not None:
                 raise ValueError(
                     f"Manifest {label}.runtime is not allowed for external tools."

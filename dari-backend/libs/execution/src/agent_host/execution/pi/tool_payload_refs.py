@@ -83,7 +83,7 @@ async def resolve_tool_input_ref(
     snapshot_store: ObjectStorePiWorkflowSnapshotStore,
     payload: object,
 ) -> object:
-    """Resolve one by-ref tool input payload before executing a managed tool."""
+    """Resolve one by-ref tool input payload before executing a host tool."""
     if not isinstance(payload, dict):
         return payload
     ref_payload = payload.get("_dariRef")

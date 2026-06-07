@@ -13,6 +13,10 @@ from .runtime import (
 )
 from .temporal import PreparedSessionExecution
 
+_SUPPORTED_RUNTIME_ACTION_TYPES = frozenset(
+    {"call_llm", "call_tool", "wait_for_user", "error"}
+)
+
 
 @dataclass(frozen=True, slots=True)
 class CustomRuntimeAdvanceResponse:
@@ -69,8 +73,7 @@ def _tools_payload(prepared: RuntimeTurnPrepared) -> list[dict[str, object]]:
         {"kind": "built_in", "name": name} for name in prepared.built_in_tool_names
     ]
     tools.extend(
-        {"kind": "managed_custom", **asdict(tool)}
-        for tool in prepared.managed_custom_tools
+        {"kind": "host_custom", **asdict(tool)} for tool in prepared.host_custom_tools
     )
     tools.extend(
         {"kind": "external_custom", **asdict(tool)}
@@ -98,7 +101,19 @@ def _action_from_response(response: dict[str, object]) -> dict[str, object]:
         return {"type": "wait_for_user"}
     if not isinstance(action, dict):
         raise RuntimeError("custom runtime server response.action must be an object.")
-    return dict(action)
+    parsed = dict(action)
+    action_type = parsed.get("type")
+    if not isinstance(action_type, str) or not action_type:
+        raise RuntimeError(
+            "custom runtime server response.action.type must be a non-empty string."
+        )
+    if action_type not in _SUPPORTED_RUNTIME_ACTION_TYPES:
+        supported = ", ".join(sorted(_SUPPORTED_RUNTIME_ACTION_TYPES))
+        raise RuntimeError(
+            "custom runtime server response.action.type must be one of "
+            f"{supported}; got {action_type!r}."
+        )
+    return parsed
 
 
 def _events_from_response(response: dict[str, object]) -> tuple[SessionTurnEvent, ...]:

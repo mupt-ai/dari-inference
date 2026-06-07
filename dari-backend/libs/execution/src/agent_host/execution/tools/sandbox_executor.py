@@ -1,4 +1,4 @@
-"""External sandbox-backed execution for managed tool calls."""
+"""External sandbox-backed execution for host tool calls."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import PurePosixPath
 
 from agent_host.contracts import (
     RuntimeCompletedToolCall,
-    RuntimeManagedCustomTool,
+    RuntimeHostCustomTool,
     RuntimeToolExecutionContext,
     RuntimeToolCallRequest,
     PreparedSessionExecution,
@@ -80,7 +80,7 @@ class SandboxToolExecutor:
         request: RuntimeToolCallRequest,
         tool_context: RuntimeToolExecutionContext | None = None,
         prepared: PreparedSessionExecution | None = None,
-        raise_on_managed_custom_tool_error: bool = False,
+        raise_on_host_custom_tool_error: bool = False,
     ) -> RuntimeCompletedToolCall:
         """Execute one prepared tool call and normalize the result."""
         started_at = time.monotonic()
@@ -141,8 +141,8 @@ class SandboxToolExecutor:
                 status="error",
                 error_type=type(exc).__name__,
             )
-            if raise_on_managed_custom_tool_error and isinstance(
-                exc, ManagedCustomToolExecutionError
+            if raise_on_host_custom_tool_error and isinstance(
+                exc, HostCustomToolExecutionError
             ):
                 raise
             return RuntimeCompletedToolCall(
@@ -244,7 +244,7 @@ class SandboxToolExecutor:
                     runtime_environment=runtime_environment,
                 )
             case _:
-                custom_tool = _resolve_main_custom_tool(
+                custom_tool = _resolve_host_custom_tool(
                     prepared=prepared,
                     tool_name=request.tool_name,
                 )
@@ -459,7 +459,7 @@ class SandboxToolExecutor:
         sandbox,
         request: RuntimeToolCallRequest,
         runtime_environment: dict[str, str],
-        custom_tool: RuntimeManagedCustomTool,
+        custom_tool: RuntimeHostCustomTool,
     ) -> dict:
         runner_command, runner_environment = await self._prepare_custom_tool_runner(
             sandbox=sandbox,
@@ -490,7 +490,7 @@ class SandboxToolExecutor:
                     custom_tool=custom_tool,
                 )
             except RuntimeError as exc:
-                raise ManagedCustomToolExecutionError(
+                raise HostCustomToolExecutionError(
                     tool_call_id=request.tool_call_id,
                     tool_name=request.tool_name,
                     result=_build_tool_error_result(str(exc)),
@@ -503,7 +503,7 @@ class SandboxToolExecutor:
         self,
         *,
         sandbox,
-        custom_tool: RuntimeManagedCustomTool,
+        custom_tool: RuntimeHostCustomTool,
         request: RuntimeToolCallRequest,
     ) -> tuple[tuple[str, ...], dict[str, str]]:
         handler_relative_path, handler_export = _parse_custom_tool_handler(
@@ -564,11 +564,11 @@ class SandboxToolExecutor:
                 )
             case _:
                 raise RuntimeError(
-                    f"Managed custom tool runtime {custom_tool.runtime!r} is not supported."
+                    f"Host custom tool runtime {custom_tool.runtime!r} is not supported."
                 )
 
 
-class ManagedCustomToolExecutionError(RuntimeError):
+class HostCustomToolExecutionError(RuntimeError):
     def __init__(
         self,
         *,
@@ -625,7 +625,7 @@ async def _normalize_custom_tool_result(
     sandbox,
     result,
     output_path: str,
-    custom_tool: RuntimeManagedCustomTool,
+    custom_tool: RuntimeHostCustomTool,
 ) -> dict[str, object]:
     if result.exit_code != 0:
         raise _custom_tool_process_error(
@@ -638,16 +638,16 @@ async def _normalize_custom_tool_result(
         )
     except FileNotFoundError as exc:
         raise RuntimeError(
-            f"Managed custom tool {custom_tool.name!r} completed without writing an output envelope."
+            f"Host custom tool {custom_tool.name!r} completed without writing an output envelope."
         ) from exc
     except json.JSONDecodeError as exc:
         raise RuntimeError(
-            f"Managed custom tool {custom_tool.name!r} wrote an invalid JSON output envelope."
+            f"Host custom tool {custom_tool.name!r} wrote an invalid JSON output envelope."
         ) from exc
 
     if not isinstance(output_payload, dict) or "result" not in output_payload:
         raise RuntimeError(
-            f"Managed custom tool {custom_tool.name!r} wrote an invalid output envelope."
+            f"Host custom tool {custom_tool.name!r} wrote an invalid output envelope."
         )
 
     raw_output = output_payload.get("result")
@@ -665,7 +665,7 @@ async def _normalize_custom_tool_result(
 
 
 def _custom_tool_process_error(
-    *, custom_tool: RuntimeManagedCustomTool, result
+    *, custom_tool: RuntimeHostCustomTool, result
 ) -> RuntimeError:
     stderr = result.stderr.strip()
     error_text = result.error or ""
@@ -675,7 +675,7 @@ def _custom_tool_process_error(
     if result.exit_code == 127 or "No such file or directory" in error_text:
         interpreter = "python3" if custom_tool.runtime == "python" else "node"
         return RuntimeError(
-            f"Managed custom tool {custom_tool.name!r} requires {interpreter} inside the sandbox."
+            f"Host custom tool {custom_tool.name!r} requires {interpreter} inside the sandbox."
         )
     if custom_tool.runtime == "typescript" and (
         "--experimental-strip-types" in stderr
@@ -683,14 +683,14 @@ def _custom_tool_process_error(
         or "unknown option" in stderr
     ):
         return RuntimeError(
-            "Managed custom TypeScript tools require 'tsx' or a Node runtime that supports '--experimental-strip-types'."
+            "Host custom TypeScript tools require 'tsx' or a Node runtime that supports '--experimental-strip-types'."
         )
     message = _clean_custom_tool_stderr(
         stderr,
         runtime=custom_tool.runtime,
     )
     if not message:
-        message = error_text or stderr or "Managed custom tool execution failed."
+        message = error_text or stderr or "Host custom tool execution failed."
     return RuntimeError(message)
 
 
@@ -819,19 +819,19 @@ def _parse_custom_tool_handler(handler: str) -> tuple[str, str]:
     module_path, separator, export_name = handler.partition(":")
     if not separator or not export_name:
         raise RuntimeError(
-            f"Managed custom tool handler {handler!r} must be formatted as '<path>:<export>'."
+            f"Host custom tool handler {handler!r} must be formatted as '<path>:<export>'."
         )
     return module_path, export_name
 
 
-def _resolve_main_custom_tool(
+def _resolve_host_custom_tool(
     *,
     prepared: PreparedSessionExecution | None,
     tool_name: str,
-) -> RuntimeManagedCustomTool | None:
+) -> RuntimeHostCustomTool | None:
     if prepared is None:
         return None
-    for tool in prepared.managed_custom_tools:
+    for tool in prepared.host_custom_tools:
         if tool.name == tool_name:
             return tool
     return None

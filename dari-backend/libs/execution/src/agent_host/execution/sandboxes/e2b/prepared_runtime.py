@@ -36,11 +36,11 @@ from ...storage.source_snapshots import (
     extract_source_snapshot_archive,
 )
 
-_MANAGED_TYPESCRIPT_RUNTIME = "typescript"
+_HOST_TYPESCRIPT_RUNTIME = "typescript"
 _PINNED_TSX_VERSION = "4.20.6"
 _PI_RUNTIME_PACKAGES_SOURCE_DIR = Path("/opt/dari-pi-sdk-packages")
 _PI_RUNTIME_PACKAGES_BUNDLE_DIR = Path(".dari/pi-runtime-packages")
-_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX = "DARI_MANAGED_TYPESCRIPT_RUNTIME_ERROR:"
+_HOST_TYPESCRIPT_RUNTIME_ERROR_PREFIX = "DARI_HOST_TYPESCRIPT_RUNTIME_ERROR:"
 _MANAGED_PI_RUNTIME_ERROR_PREFIX = "DARI_MANAGED_PI_RUNTIME_ERROR:"
 _AUGMENTED_DOCKERFILE_NAME = "Dockerfile.dari-managed"
 _DEFAULT_BUNDLE_DEST = "/workspace"
@@ -97,7 +97,7 @@ class E2BPreparedRuntimeBuilder:
                 source_archive_bytes=request.source_archive_bytes,
                 dockerfile_path=request.dockerfile_path,
                 prepared_ref=prepared_ref,
-                managed_tool_runtimes=request.managed_tool_runtimes,
+                host_tool_runtimes=request.host_tool_runtimes,
                 install_pi_runtime=request.install_pi_runtime,
                 sandbox_runtimes=request.sandbox_runtimes or {},
                 apt_packages=request.apt_packages,
@@ -148,7 +148,7 @@ class E2BPreparedRuntimeBuilder:
         source_archive_bytes: bytes,
         dockerfile_path: str | None,
         prepared_ref: str,
-        managed_tool_runtimes: tuple[str, ...],
+        host_tool_runtimes: tuple[str, ...],
         install_pi_runtime: bool,
         sandbox_runtimes: dict[str, str],
         apt_packages: tuple[str, ...],
@@ -165,7 +165,7 @@ class E2BPreparedRuntimeBuilder:
             or dockerfile_path is None
         )
         if self._build_template_from_archive_fn is not None and (
-            _MANAGED_TYPESCRIPT_RUNTIME not in managed_tool_runtimes
+            _HOST_TYPESCRIPT_RUNTIME not in host_tool_runtimes
             and not install_pi_runtime
             and not needs_managed_base_template
         ):
@@ -191,7 +191,7 @@ class E2BPreparedRuntimeBuilder:
             if dockerfile_path is None:
                 dockerfile = _write_managed_base_dockerfile(
                     bundle_root=bundle_root,
-                    managed_tool_runtimes=managed_tool_runtimes,
+                    host_tool_runtimes=host_tool_runtimes,
                     install_pi_runtime=install_pi_runtime,
                     sandbox_runtimes=sandbox_runtimes,
                     apt_packages=apt_packages,
@@ -211,14 +211,14 @@ class E2BPreparedRuntimeBuilder:
 
             effective_dockerfile_path = dockerfile_path
             if (
-                _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes
+                _HOST_TYPESCRIPT_RUNTIME in host_tool_runtimes
                 or install_pi_runtime
                 or storage_fuse_provider is not None
             ):
                 effective_dockerfile_path = _write_augmented_dockerfile(
                     bundle_root=bundle_root,
                     dockerfile_path=dockerfile_path,
-                    managed_tool_runtimes=managed_tool_runtimes,
+                    host_tool_runtimes=host_tool_runtimes,
                     install_pi_runtime=install_pi_runtime,
                     storage_fuse_provider=storage_fuse_provider,
                 )
@@ -331,7 +331,7 @@ class E2BPreparedRuntimeBuilder:
 
 def _managed_base_plan(
     *,
-    managed_tool_runtimes: tuple[str, ...],
+    host_tool_runtimes: tuple[str, ...],
     install_pi_runtime: bool,
     sandbox_runtimes: dict[str, str],
     apt_packages: tuple[str, ...],
@@ -343,7 +343,7 @@ def _managed_base_plan(
     go_version = sandbox_runtimes.get("go")
     needs_node = (
         node_version is not None
-        or _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes
+        or _HOST_TYPESCRIPT_RUNTIME in host_tool_runtimes
         or install_pi_runtime
     )
 
@@ -362,7 +362,7 @@ def _managed_base_plan(
     if python_version is not None and not base_image.startswith("python:"):
         _append_unique(system_packages, "curl")
         run_commands.append(_install_python_command(python_version))
-    if _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes:
+    if _HOST_TYPESCRIPT_RUNTIME in host_tool_runtimes:
         run_commands.append(_managed_typescript_install_command())
     if install_pi_runtime:
         run_commands.append(_managed_pi_install_command())
@@ -385,7 +385,7 @@ def _append_unique(items: list[str], item: str) -> None:
 def _write_managed_base_dockerfile(
     *,
     bundle_root: Path,
-    managed_tool_runtimes: tuple[str, ...],
+    host_tool_runtimes: tuple[str, ...],
     install_pi_runtime: bool,
     sandbox_runtimes: dict[str, str],
     apt_packages: tuple[str, ...],
@@ -393,7 +393,7 @@ def _write_managed_base_dockerfile(
     storage_fuse_provider: StorageBindingProvider | None = None,
 ) -> Path:
     plan = _managed_base_plan(
-        managed_tool_runtimes=managed_tool_runtimes,
+        host_tool_runtimes=host_tool_runtimes,
         install_pi_runtime=install_pi_runtime,
         sandbox_runtimes=sandbox_runtimes,
         apt_packages=apt_packages,
@@ -434,7 +434,7 @@ def _write_managed_base_dockerfile(
 def _build_base_image_template(
     *,
     bundle_root: Path,
-    managed_tool_runtimes: tuple[str, ...],
+    host_tool_runtimes: tuple[str, ...],
     install_pi_runtime: bool,
     sandbox_runtimes: dict[str, str],
     apt_packages: tuple[str, ...],
@@ -442,7 +442,7 @@ def _build_base_image_template(
     storage_fuse_provider: StorageBindingProvider | None = None,
 ) -> Any:
     plan = _managed_base_plan(
-        managed_tool_runtimes=managed_tool_runtimes,
+        host_tool_runtimes=host_tool_runtimes,
         install_pi_runtime=install_pi_runtime,
         sandbox_runtimes=sandbox_runtimes,
         apt_packages=apt_packages,
@@ -530,22 +530,22 @@ def _managed_typescript_install_command() -> str:
     return (
         "set -eu; "
         "if ! command -v node >/dev/null 2>&1; then "
-        f"echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image must provide node to run managed TypeScript tools.' >&2; "
+        f"echo '{_HOST_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image must provide node to run host custom TypeScript tools.' >&2; "
         "exit 1; "
         "fi; "
         "if node --experimental-strip-types -e '' >/dev/null 2>&1; then "
         "exit 0; "
         "fi; "
         "if ! command -v npm >/dev/null 2>&1; then "
-        f"echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image must provide npm to install managed TypeScript tools.' >&2; "
+        f"echo '{_HOST_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image must provide npm to install host custom TypeScript tools.' >&2; "
         "exit 1; "
         "fi; "
         f"if ! npm install -g --no-fund --no-audit 'tsx@{_PINNED_TSX_VERSION}'; then "
-        f"echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} failed to install pinned tsx@{_PINNED_TSX_VERSION} in the final runtime image.' >&2; "
+        f"echo '{_HOST_TYPESCRIPT_RUNTIME_ERROR_PREFIX} failed to install pinned tsx@{_PINNED_TSX_VERSION} in the final runtime image.' >&2; "
         "exit 1; "
         "fi; "
         "if ! command -v tsx >/dev/null 2>&1; then "
-        f"echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image did not expose tsx on PATH after installation.' >&2; "
+        f"echo '{_HOST_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image did not expose tsx on PATH after installation.' >&2; "
         "exit 1; "
         "fi"
     )
@@ -555,7 +555,7 @@ def _write_augmented_dockerfile(
     *,
     bundle_root: Path,
     dockerfile_path: str,
-    managed_tool_runtimes: tuple[str, ...],
+    host_tool_runtimes: tuple[str, ...],
     install_pi_runtime: bool,
     storage_fuse_provider: StorageBindingProvider | None = None,
 ) -> str:
@@ -563,7 +563,7 @@ def _write_augmented_dockerfile(
     original = dockerfile.read_text(encoding="utf-8")
     augmented = dockerfile.with_name(_AUGMENTED_DOCKERFILE_NAME)
     managed_blocks = []
-    if _MANAGED_TYPESCRIPT_RUNTIME in managed_tool_runtimes:
+    if _HOST_TYPESCRIPT_RUNTIME in host_tool_runtimes:
         managed_blocks.append(_build_managed_typescript_runtime_block())
     if install_pi_runtime:
         managed_blocks.append(_build_managed_pi_runtime_block())
@@ -591,22 +591,22 @@ def _build_managed_typescript_runtime_block() -> str:
     return (
         "RUN set -eu; \\\n"
         "    if ! command -v node >/dev/null 2>&1; then \\\n"
-        f"        echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image must provide node to run managed TypeScript tools.' >&2; \\\n"
+        f"        echo '{_HOST_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image must provide node to run host custom TypeScript tools.' >&2; \\\n"
         "        exit 1; \\\n"
         "    fi; \\\n"
         "    if node --experimental-strip-types -e '' >/dev/null 2>&1; then \\\n"
         "        exit 0; \\\n"
         "    fi; \\\n"
         "    if ! command -v npm >/dev/null 2>&1; then \\\n"
-        f"        echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image must provide npm to install managed TypeScript tools.' >&2; \\\n"
+        f"        echo '{_HOST_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image must provide npm to install host custom TypeScript tools.' >&2; \\\n"
         "        exit 1; \\\n"
         "    fi; \\\n"
         f"    if ! npm install -g --no-fund --no-audit 'tsx@{_PINNED_TSX_VERSION}'; then \\\n"
-        f"        echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} failed to install pinned tsx@{_PINNED_TSX_VERSION} in the final runtime image.' >&2; \\\n"
+        f"        echo '{_HOST_TYPESCRIPT_RUNTIME_ERROR_PREFIX} failed to install pinned tsx@{_PINNED_TSX_VERSION} in the final runtime image.' >&2; \\\n"
         "        exit 1; \\\n"
         "    fi; \\\n"
         "    if ! command -v tsx >/dev/null 2>&1; then \\\n"
-        f"        echo '{_MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image did not expose tsx on PATH after installation.' >&2; \\\n"
+        f"        echo '{_HOST_TYPESCRIPT_RUNTIME_ERROR_PREFIX} final runtime image did not expose tsx on PATH after installation.' >&2; \\\n"
         "        exit 1; \\\n"
         "    fi\n"
     )
@@ -660,7 +660,7 @@ def _copy_pi_runtime_packages(bundle_root: Path) -> None:
 
 def _extract_managed_runtime_error(message: str) -> str | None:
     for prefix in (
-        _MANAGED_TYPESCRIPT_RUNTIME_ERROR_PREFIX,
+        _HOST_TYPESCRIPT_RUNTIME_ERROR_PREFIX,
         _MANAGED_PI_RUNTIME_ERROR_PREFIX,
     ):
         if prefix in message:

@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from .runtime import (
     RuntimeCustomServerConfig,
     RuntimeExternalCustomTool,
-    RuntimeManagedCustomTool,
+    RuntimeHostCustomTool,
     RuntimeManagedSkill,
     RuntimeStateRef,
     RuntimeToolExecutionContext,
@@ -92,7 +92,7 @@ class PreparedSessionExecution:
     state_ref: RuntimeStateRef | None = None
     llm_config_json: dict | None = None
     managed_skills: tuple[RuntimeManagedSkill, ...] = ()
-    managed_custom_tools: tuple[RuntimeManagedCustomTool, ...] = ()
+    host_custom_tools: tuple[RuntimeHostCustomTool, ...] = ()
     external_custom_tools: tuple[RuntimeExternalCustomTool, ...] = ()
     organization_id: str | None = None
     created_by_user_id: str | None = None
@@ -115,7 +115,7 @@ class PreparedSessionExecution:
             llm_config_json=_runtime_turn_llm_config(self.llm_config_json),
             llm_retry_policy_json=_runtime_turn_llm_retry_policy(self.llm_config_json),
             managed_skills=self.managed_skills,
-            managed_custom_tools=self.managed_custom_tools,
+            host_custom_tools=self.host_custom_tools,
             external_custom_tools=self.external_custom_tools,
         )
 

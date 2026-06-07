@@ -25,7 +25,7 @@ from agent_host.contracts import (
     ExternalToolResultSignal,
     RuntimeCompletedToolCall,
     RuntimeExternalCustomTool,
-    RuntimeManagedCustomTool,
+    RuntimeHostCustomTool,
     RuntimeLlmCallResult,
     RuntimeAdvanceResult,
     RuntimeAdvanceState,
@@ -166,7 +166,7 @@ def _steppable_call_external_tool() -> RuntimeAdvanceResult:
     )
 
 
-def _build_prepared_with_managed_custom_tool(
+def _build_prepared_with_host_custom_tool(
     message_id: str = "msg_1",
 ) -> PreparedSessionExecution:
     return PreparedSessionExecution(
@@ -178,10 +178,10 @@ def _build_prepared_with_managed_custom_tool(
         harness_protocol="dari-runtime-v1",
         message_parts=[{"type": "text", "text": "Run tool"}],
         version_runtime_metadata_json={"agent_host": {"execution_backend": "worker"}},
-        managed_custom_tools=(
-            RuntimeManagedCustomTool(
+        host_custom_tools=(
+            RuntimeHostCustomTool(
                 name="flaky_tool",
-                description="Flaky managed tool",
+                description="Flaky host tool",
                 input_schema_json={"type": "object"},
                 runtime="typescript",
                 handler="tools/flaky.ts:run",
@@ -216,7 +216,7 @@ def _steppable_call_builtin_tool() -> RuntimeAdvanceResult:
     )
 
 
-def _steppable_call_managed_custom_tool() -> RuntimeAdvanceResult:
+def _steppable_call_host_custom_tool() -> RuntimeAdvanceResult:
     return RuntimeAdvanceResult(
         state=RuntimeAdvanceState(
             session_id="sess_123",
@@ -628,13 +628,13 @@ async def test_session_workflow_returns_tool_error_when_builtin_tool_times_out()
 
 
 @pytest.mark.asyncio
-async def test_session_workflow_uses_manifest_retry_policy_for_managed_custom_tools() -> (
+async def test_session_workflow_uses_manifest_retry_policy_for_host_custom_tools() -> (
     None
 ):
     workflow_instance = workflow_module.SessionWorkflow()
     message = _build_message()
     claim_results: list[ClaimedQueuedMessage | None] = [message, None]
-    advance_results = [_steppable_call_managed_custom_tool(), _steppable_completed()]
+    advance_results = [_steppable_call_host_custom_tool(), _steppable_completed()]
     tool_retry_attempts: list[int] = []
     tool_timeouts = []
     advance_inputs: list[dict[str, object]] = []
@@ -643,7 +643,7 @@ async def test_session_workflow_uses_manifest_retry_policy_for_managed_custom_to
         if name == CLAIM_NEXT_QUEUED_MESSAGE_ACTIVITY_NAME:
             return claim_results.pop(0)
         if name == PREPARE_SESSION_EXECUTION_ACTIVITY_NAME:
-            return _build_prepared_with_managed_custom_tool().as_runtime_turn_prepared()
+            return _build_prepared_with_host_custom_tool().as_runtime_turn_prepared()
         if name == PROVISION_SESSION_SANDBOX_ACTIVITY_NAME:
             return None
         if name == RUNTIME_ADVANCE_ACTIVITY_NAME:

@@ -38,9 +38,8 @@ from agent_host.db import (
 from agent_host.domain import MessageStatus, normalize_uploaded_filename
 from agent_host.execution import (
     ObjectStore,
-    build_external_custom_tools,
-    build_managed_custom_tools,
     build_managed_skills,
+    build_runtime_custom_tool_registrations,
 )
 
 from .errors import ManifestValidationError, SessionNotFoundError
@@ -161,11 +160,7 @@ class SessionExecutionService:
                 manifest=manifest,
                 source_archive_bytes=source_archive_bytes,
             )
-            managed_custom_tools = self._build_managed_custom_tools_payload(
-                manifest=manifest,
-                source_archive_bytes=source_archive_bytes,
-            )
-            external_custom_tools = self._build_external_custom_tools_payload(
+            custom_tool_registrations = build_runtime_custom_tool_registrations(
                 manifest=manifest,
                 source_archive_bytes=source_archive_bytes,
             )
@@ -189,8 +184,8 @@ class SessionExecutionService:
                 ),
                 state_ref=state_ref,
                 managed_skills=managed_skills,
-                managed_custom_tools=managed_custom_tools,
-                external_custom_tools=external_custom_tools,
+                host_custom_tools=custom_tool_registrations.host_custom_tools,
+                external_custom_tools=custom_tool_registrations.external_custom_tools,
                 organization_id=session_record.organization_id,
                 created_by_user_id=session_record.created_by_user_id,
             )
@@ -202,17 +197,19 @@ class SessionExecutionService:
         version: Version,
         manifest: AgentManifest,
     ) -> bytes | None:
-        if not manifest.skills and not manifest.custom_tools:
+        if not _runtime_requires_source_snapshot(manifest):
             return None
         if version.source_snapshot_id is None:
             raise RuntimeError(
-                "Bundle-backed managed skills or tools require the version to pin a source snapshot."
+                "Bundle-backed runtime resources require the version to pin a source snapshot."
             )
         source_snapshot = await session.get(SourceSnapshot, version.source_snapshot_id)
         if source_snapshot is None:
             raise RuntimeError(
                 f"Version {version.id!r} references missing source snapshot {version.source_snapshot_id!r}."
             )
+        if not _runtime_bootstrap_needs_source_archive_bytes(manifest):
+            return None
 
         archive_bytes = bytearray()
         async for chunk in self._object_store.read_object_chunks(
@@ -235,40 +232,6 @@ class SessionExecutionService:
                 "Managed skills require the version to pin a source snapshot."
             )
         return build_managed_skills(
-            source_archive_bytes=source_archive_bytes,
-            manifest=manifest,
-        )
-
-    def _build_managed_custom_tools_payload(
-        self,
-        *,
-        manifest: AgentManifest,
-        source_archive_bytes: bytes | None,
-    ):
-        if not any(tool.execution_mode == "main" for tool in manifest.custom_tools):
-            return ()
-        if source_archive_bytes is None:
-            raise RuntimeError(
-                "Managed custom tools require the version to pin a source snapshot."
-            )
-        return build_managed_custom_tools(
-            source_archive_bytes=source_archive_bytes,
-            manifest=manifest,
-        )
-
-    def _build_external_custom_tools_payload(
-        self,
-        *,
-        manifest: AgentManifest,
-        source_archive_bytes: bytes | None,
-    ):
-        if not any(tool.execution_mode == "external" for tool in manifest.custom_tools):
-            return ()
-        if source_archive_bytes is None:
-            raise RuntimeError(
-                "External custom tools require the version to pin a source snapshot."
-            )
-        return build_external_custom_tools(
             source_archive_bytes=source_archive_bytes,
             manifest=manifest,
         )
@@ -641,6 +604,26 @@ class SessionExecutionService:
             if len(prefix) >= 64:
                 break
         return _infer_image_content_type(bytes(prefix))
+
+
+def _runtime_requires_source_snapshot(manifest: AgentManifest) -> bool:
+    if manifest.skills or manifest.extensions:
+        return True
+    return any(
+        tool.execution_mode == "main"
+        or tool.input_schema is not None
+        or tool.output_schema is not None
+        for tool in manifest.custom_tools
+    )
+
+
+def _runtime_bootstrap_needs_source_archive_bytes(manifest: AgentManifest) -> bool:
+    if manifest.skills:
+        return True
+    return any(
+        tool.input_schema is not None or tool.output_schema is not None
+        for tool in manifest.custom_tools
+    )
 
 
 def _extract_llm_config_json(

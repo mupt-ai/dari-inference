@@ -711,59 +711,17 @@ async def test_read_source_bundle_and_payload_builders(
         "build_managed_skills",
         lambda **kwargs: ("skill", kwargs["source_archive_bytes"]),
     )
-    monkeypatch.setattr(
-        session_execution,
-        "build_managed_custom_tools",
-        lambda **kwargs: ("main-tool", kwargs["source_archive_bytes"]),
-    )
-    monkeypatch.setattr(
-        session_execution,
-        "build_external_custom_tools",
-        lambda **kwargs: ("external-tool", kwargs["source_archive_bytes"]),
-    )
     assert service._build_managed_skills_payload(
         manifest=manifest,
         source_archive_bytes=b"archive",
     ) == ("skill", b"archive")
-    assert service._build_managed_custom_tools_payload(
-        manifest=manifest,
-        source_archive_bytes=b"archive",
-    ) == ("main-tool", b"archive")
-    assert service._build_external_custom_tools_payload(
-        manifest=manifest,
-        source_archive_bytes=b"archive",
-    ) == ("external-tool", b"archive")
     with pytest.raises(RuntimeError, match="Managed skills require"):
         service._build_managed_skills_payload(
             manifest=manifest,
             source_archive_bytes=None,
         )
-    with pytest.raises(RuntimeError, match="Managed custom tools require"):
-        service._build_managed_custom_tools_payload(
-            manifest=manifest,
-            source_archive_bytes=None,
-        )
-    with pytest.raises(RuntimeError, match="External custom tools require"):
-        service._build_external_custom_tools_payload(
-            manifest=manifest,
-            source_archive_bytes=None,
-        )
     assert (
         service._build_managed_skills_payload(
-            manifest=plain_manifest,
-            source_archive_bytes=None,
-        )
-        == ()
-    )
-    assert (
-        service._build_managed_custom_tools_payload(
-            manifest=plain_manifest,
-            source_archive_bytes=None,
-        )
-        == ()
-    )
-    assert (
-        service._build_external_custom_tools_payload(
             manifest=plain_manifest,
             source_archive_bytes=None,
         )

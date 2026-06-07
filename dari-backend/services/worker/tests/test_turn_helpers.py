@@ -16,7 +16,7 @@ from agent_host.contracts import (
     ExternalToolResultSignal,
     RuntimeCompletedToolCall,
     RuntimeExternalCustomTool,
-    RuntimeManagedCustomTool,
+    RuntimeHostCustomTool,
     RuntimeAdvanceResult,
     RuntimeTurnPrepared,
     RuntimeAdvanceState,
@@ -25,12 +25,12 @@ from agent_host.contracts import (
 from app.activity_names import RUN_TOOL_CALL_ACTIVITY_NAME
 from app.workflow.activities.retry_policies import (
     llm_provider_retry_policy_from_json,
-    managed_custom_tool_retry_policy,
+    host_custom_tool_retry_policy,
     schedule_to_close_timeout_for_retry_policy,
 )
 import app.workflow.turn.handlers.tools as tool_handlers
 import app.workflow.turn.runner as runner_module
-from app.workflow.turn.handlers.tools import ExternalToolHandler, ManagedToolHandler
+from app.workflow.turn.handlers.tools import ExternalToolHandler, HostToolHandler
 from app.workflow.turn.errors import (
     _activity_timeout_message,
     build_tool_error_result,
@@ -98,7 +98,7 @@ def test_turn_error_helpers_handle_generic_errors_and_fallbacks() -> None:
 
 
 def test_retry_policy_helpers_cover_defaults_and_backoff_caps() -> None:
-    tool = RuntimeManagedCustomTool(
+    tool = RuntimeHostCustomTool(
         name="tool",
         description="Tool",
         input_schema_json={"type": "object"},
@@ -106,7 +106,7 @@ def test_retry_policy_helpers_cover_defaults_and_backoff_caps() -> None:
         handler="tools/tool.py:run",
         retries=2,
     )
-    retry_policy = managed_custom_tool_retry_policy(tool)
+    retry_policy = host_custom_tool_retry_policy(tool)
     assert retry_policy.maximum_attempts == 3
 
     json_policy = llm_provider_retry_policy_from_json(
@@ -216,7 +216,7 @@ class _FakeToolActivities:
 def _prepared(
     *,
     external_tools: tuple[RuntimeExternalCustomTool, ...] = (),
-    managed_tools: tuple[RuntimeManagedCustomTool, ...] = (),
+    host_tools: tuple[RuntimeHostCustomTool, ...] = (),
 ) -> RuntimeTurnPrepared:
     return RuntimeTurnPrepared(
         session_id="sess_123",
@@ -227,7 +227,7 @@ def _prepared(
         message_parts=[],
         version_runtime_metadata_json=None,
         external_custom_tools=external_tools,
-        managed_custom_tools=managed_tools,
+        host_custom_tools=host_tools,
     )
 
 
@@ -392,7 +392,7 @@ async def test_external_tool_handler_timeout_shutdown_and_empty_signal_paths(
 
 
 @pytest.mark.asyncio
-async def test_managed_tool_handler_success_timeout_and_reraise_paths() -> None:
+async def test_host_tool_handler_success_timeout_and_reraise_paths() -> None:
     prepared = _prepared()
     success_activities = _FakeToolActivities(
         run_result=RuntimeCompletedToolCall(
@@ -401,7 +401,7 @@ async def test_managed_tool_handler_success_timeout_and_reraise_paths() -> None:
             is_error=False,
         )
     )
-    handler = ManagedToolHandler(success_activities)  # type: ignore[arg-type]
+    handler = HostToolHandler(success_activities)  # type: ignore[arg-type]
     events: list[SessionTurnEvent] = []
 
     success = await handler.handle(
@@ -421,7 +421,7 @@ async def test_managed_tool_handler_success_timeout_and_reraise_paths() -> None:
     timeout_activities = _FakeToolActivities(
         run_error=_activity_error(retry_state=RetryState.TIMEOUT)
     )
-    timeout_result = await ManagedToolHandler(  # type: ignore[arg-type]
+    timeout_result = await HostToolHandler(  # type: ignore[arg-type]
         timeout_activities
     ).handle(
         session_id="sess_123",
@@ -438,7 +438,7 @@ async def test_managed_tool_handler_success_timeout_and_reraise_paths() -> None:
 
     failing_activities = _FakeToolActivities(run_error=_activity_error())
     with pytest.raises(ActivityError):
-        await ManagedToolHandler(failing_activities).handle(  # type: ignore[arg-type]
+        await HostToolHandler(failing_activities).handle(  # type: ignore[arg-type]
             session_id="sess_123",
             message_id="msg_123",
             prepared=prepared,
@@ -450,8 +450,8 @@ async def test_managed_tool_handler_success_timeout_and_reraise_paths() -> None:
         )
 
 
-def test_managed_custom_tool_helpers_cover_matches_and_fallback_defaults() -> None:
-    tool = RuntimeManagedCustomTool(
+def test_host_custom_tool_helpers_cover_matches_and_fallback_defaults() -> None:
+    tool = RuntimeHostCustomTool(
         name="main_tool",
         description="Tool",
         input_schema_json={"type": "object"},
@@ -459,22 +459,20 @@ def test_managed_custom_tool_helpers_cover_matches_and_fallback_defaults() -> No
         handler="tools/main.ts:handler",
         timeout_seconds=1,
     )
-    prepared = _prepared(managed_tools=(tool,))
+    prepared = _prepared(host_tools=(tool,))
 
-    assert tool_handlers.managed_custom_tool_by_name(prepared, "main_tool") is tool
-    assert tool_handlers.managed_custom_tool_by_name(prepared, "missing") is None
-    assert tool_handlers.managed_custom_tool_attempt_timeout(tool) == timedelta(
-        seconds=3
-    )
+    assert tool_handlers.host_custom_tool_by_name(prepared, "main_tool") is tool
+    assert tool_handlers.host_custom_tool_by_name(prepared, "missing") is None
+    assert tool_handlers.host_custom_tool_attempt_timeout(tool) == timedelta(seconds=3)
 
     error = _activity_error(
         cause=ApplicationError(
             "managed failed",
             {"tool_call_id": "call_from_details"},
-            type="ManagedCustomToolError",
+            type="HostCustomToolError",
         )
     )
-    completed = tool_handlers._managed_custom_tool_fallback(error, "call_original")
+    completed = tool_handlers._host_custom_tool_fallback(error, "call_original")
     assert completed is not None
     assert completed.tool_call_id == "call_from_details"
     assert completed.is_error is True

@@ -814,11 +814,11 @@ def test_manifest_tool_validation_and_serialization_branches() -> None:
             execution_mode="external",
         )
 
-    legacy_client_tool = manifest_contracts.CustomTool.from_object(
-        _custom_tool_payload(execution_mode="client"),
-        label="custom_tools[0]",
-    )
-    assert legacy_client_tool.execution_mode == "external"
+    with pytest.raises(ValueError, match="execution_mode must be one of"):
+        manifest_contracts.CustomTool.from_object(
+            _custom_tool_payload(execution_mode="client"),
+            label="custom_tools[0]",
+        )
 
     main_tool = manifest_contracts.CustomTool.from_object(
         _custom_tool_payload(

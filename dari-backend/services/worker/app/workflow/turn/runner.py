@@ -34,7 +34,7 @@ from app.workflow.activities.retry_policies import (
 )
 from app.workflow.activities.timeouts import PROVIDER_ACTIVITY_TIMEOUT
 from app.workflow.turn.errors import extract_failure_error
-from app.workflow.turn.handlers.tools import ExternalToolHandler, ManagedToolHandler
+from app.workflow.turn.handlers.tools import ExternalToolHandler, HostToolHandler
 from app.workflow.turn.payloads import build_user_message, completed_turn_result
 
 
@@ -51,7 +51,7 @@ class RuntimeTurnRunner:
     ) -> None:
         self._activities = activities
         self._shutdown_requested = shutdown_requested
-        self._managed_tools = ManagedToolHandler(activities)
+        self._host_tools = HostToolHandler(activities)
         self._external_tools = ExternalToolHandler(
             activities=activities,
             shutdown_requested=shutdown_requested,
@@ -198,7 +198,7 @@ class RuntimeTurnRunner:
                         next_input = external_next_input
                     continue
 
-                next_input = await self._managed_tools.handle(
+                next_input = await self._host_tools.handle(
                     session_id=session_id,
                     message_id=message_id,
                     prepared=prepared,

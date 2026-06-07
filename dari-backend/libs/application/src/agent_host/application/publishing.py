@@ -1338,11 +1338,11 @@ def _build_prepared_runtime_request(
     if manifest.harness is None:
         raise RuntimeError("Manifest harness is required.")
     install_plan = build_runtime_install_plan(manifest.harness)
-    managed_tool_runtimes = tuple(
+    host_tool_runtimes = tuple(
         sorted(
             {
-                *install_plan.managed_tool_runtimes,
-                *_collect_managed_tool_runtimes(manifest),
+                *install_plan.host_tool_runtimes,
+                *_collect_host_tool_runtimes(manifest),
             }
         )
     )
@@ -1354,7 +1354,7 @@ def _build_prepared_runtime_request(
             ExecutionBackendProvider.E2B if sandbox is None else sandbox.provider
         ),
         provider_api_key=provider_api_key,
-        managed_tool_runtimes=managed_tool_runtimes,
+        host_tool_runtimes=host_tool_runtimes,
         install_pi_runtime=install_plan.install_pi_runtime,
         sandbox_runtimes=_sandbox_runtimes(sandbox),
         apt_packages=()
@@ -1371,7 +1371,7 @@ def _build_prepared_runtime_request(
     )
 
 
-def _collect_managed_tool_runtimes(manifest: AgentManifest) -> tuple[str, ...]:
+def _collect_host_tool_runtimes(manifest: AgentManifest) -> tuple[str, ...]:
     return tuple(
         sorted(
             {

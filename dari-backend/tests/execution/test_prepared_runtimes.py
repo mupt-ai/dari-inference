@@ -360,7 +360,7 @@ async def test_e2b_prepared_runtime_builder_augments_archive_for_managed_typescr
             dockerfile_path="Dockerfile",
             provider=ExecutionBackendProvider.E2B,
             provider_api_key="manifest-e2b-key",
-            managed_tool_runtimes=("typescript",),
+            host_tool_runtimes=("typescript",),
         )
     )
 
@@ -371,7 +371,7 @@ async def test_e2b_prepared_runtime_builder_augments_archive_for_managed_typescr
     assert members["Dockerfile"] == b"FROM node:20-bookworm\n"
     assert b"tsx@4.20.6" in members["Dockerfile.dari-managed"]
     assert (
-        b"DARI_MANAGED_TYPESCRIPT_RUNTIME_ERROR:" in members["Dockerfile.dari-managed"]
+        b"DARI_HOST_TYPESCRIPT_RUNTIME_ERROR:" in members["Dockerfile.dari-managed"]
     )
 
 
@@ -397,7 +397,7 @@ async def test_e2b_prepared_runtime_builder_surfaces_managed_typescript_build_er
         )
         raise RuntimeError(
             "build failed\n"
-            "DARI_MANAGED_TYPESCRIPT_RUNTIME_ERROR: final runtime image must provide npm to install managed TypeScript tools.\n"
+            "DARI_HOST_TYPESCRIPT_RUNTIME_ERROR: final runtime image must provide npm to install host custom TypeScript tools.\n"
         )
 
     builder = E2BPreparedRuntimeBuilder(
@@ -422,12 +422,12 @@ async def test_e2b_prepared_runtime_builder_surfaces_managed_typescript_build_er
                 dockerfile_path="Dockerfile",
                 provider=ExecutionBackendProvider.E2B,
                 provider_api_key="manifest-e2b-key",
-                managed_tool_runtimes=("typescript",),
+                host_tool_runtimes=("typescript",),
             )
         )
 
     assert str(exc_info.value) == (
-        "DARI_MANAGED_TYPESCRIPT_RUNTIME_ERROR: final runtime image must provide npm to install managed TypeScript tools."
+        "DARI_HOST_TYPESCRIPT_RUNTIME_ERROR: final runtime image must provide npm to install host custom TypeScript tools."
     )
 
 
@@ -438,7 +438,7 @@ def test_e2b_base_image_uses_node_when_managed_runtime_needs_npm(
 
     plain = _build_base_image_template(
         bundle_root=tmp_path,
-        managed_tool_runtimes=(),
+        host_tool_runtimes=(),
         install_pi_runtime=False,
         sandbox_runtimes={},
         apt_packages=(),
@@ -446,7 +446,7 @@ def test_e2b_base_image_uses_node_when_managed_runtime_needs_npm(
     )
     typescript = _build_base_image_template(
         bundle_root=tmp_path,
-        managed_tool_runtimes=("typescript",),
+        host_tool_runtimes=("typescript",),
         install_pi_runtime=False,
         sandbox_runtimes={},
         apt_packages=(),
@@ -454,7 +454,7 @@ def test_e2b_base_image_uses_node_when_managed_runtime_needs_npm(
     )
     pi_runtime = _build_base_image_template(
         bundle_root=tmp_path,
-        managed_tool_runtimes=(),
+        host_tool_runtimes=(),
         install_pi_runtime=True,
         sandbox_runtimes={},
         apt_packages=(),
@@ -475,7 +475,7 @@ def test_e2b_base_image_applies_manifest_sandbox_requirements(tmp_path: Path) ->
 
     template = _build_base_image_template(
         bundle_root=tmp_path,
-        managed_tool_runtimes=(),
+        host_tool_runtimes=(),
         install_pi_runtime=False,
         sandbox_runtimes={"node": "22", "go": "1.23.4"},
         apt_packages=("ripgrep", "git"),
@@ -495,7 +495,7 @@ def test_e2b_managed_base_dockerfile_makes_workspace_writable(
 ) -> None:
     dockerfile = _write_managed_base_dockerfile(
         bundle_root=tmp_path,
-        managed_tool_runtimes=(),
+        host_tool_runtimes=(),
         install_pi_runtime=False,
         sandbox_runtimes={},
         apt_packages=(),
@@ -515,7 +515,7 @@ def test_e2b_base_image_adds_python_when_node_base_is_required(tmp_path: Path) -
 
     template = _build_base_image_template(
         bundle_root=tmp_path,
-        managed_tool_runtimes=("typescript",),
+        host_tool_runtimes=("typescript",),
         install_pi_runtime=False,
         sandbox_runtimes={"node": "20", "python": "3.13"},
         apt_packages=(),
@@ -906,7 +906,7 @@ def test_e2b_prepared_runtime_helper_commands_and_metadata(tmp_path: Path) -> No
 
     dockerfile = _write_managed_base_dockerfile(
         bundle_root=tmp_path,
-        managed_tool_runtimes=("typescript",),
+        host_tool_runtimes=("typescript",),
         install_pi_runtime=True,
         sandbox_runtimes={"python": "3.13"},
         apt_packages=("ripgrep",),
@@ -926,7 +926,7 @@ def test_e2b_augmented_dockerfile_adds_pi_and_fuse_blocks(tmp_path: Path) -> Non
     augmented = _write_augmented_dockerfile(
         bundle_root=tmp_path,
         dockerfile_path="Dockerfile",
-        managed_tool_runtimes=(),
+        host_tool_runtimes=(),
         install_pi_runtime=True,
         storage_fuse_provider=StorageBindingProvider.GCS,
     )

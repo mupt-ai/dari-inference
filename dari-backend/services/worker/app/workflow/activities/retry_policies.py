@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from temporalio.common import RetryPolicy
 
-from agent_host.contracts import ManifestRetryPolicy, RuntimeManagedCustomTool
+from agent_host.contracts import ManifestRetryPolicy, RuntimeHostCustomTool
 
 DB_ACTIVITY_RETRY_POLICY = RetryPolicy(
     initial_interval=timedelta(seconds=1),
@@ -26,7 +26,7 @@ SANDBOX_LIFECYCLE_ACTIVITY_RETRY_POLICY = RetryPolicy(
 # backed by durable idempotency keys. LLM provider requests are the exception: the
 # manifest's llm.retry_policy is converted to a Temporal RetryPolicy per turn.
 SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY = RetryPolicy(maximum_attempts=1)
-MANAGED_CUSTOM_TOOL_BACKOFF_RETRY_POLICY = RetryPolicy(
+HOST_CUSTOM_TOOL_BACKOFF_RETRY_POLICY = RetryPolicy(
     initial_interval=timedelta(seconds=1),
     backoff_coefficient=2.0,
     maximum_interval=timedelta(seconds=30),
@@ -34,17 +34,17 @@ MANAGED_CUSTOM_TOOL_BACKOFF_RETRY_POLICY = RetryPolicy(
 )
 
 
-def managed_custom_tool_retry_policy(
-    tool: RuntimeManagedCustomTool | None,
+def host_custom_tool_retry_policy(
+    tool: RuntimeHostCustomTool | None,
 ) -> RetryPolicy:
     if tool is not None and tool.retry_policy_json is not None:
         return _retry_policy_from_json(tool.retry_policy_json)
     retries = tool.retries if tool is not None else None
     maximum_attempts = 1 if retries is None else max(1, retries + 1)
     return RetryPolicy(
-        initial_interval=MANAGED_CUSTOM_TOOL_BACKOFF_RETRY_POLICY.initial_interval,
-        backoff_coefficient=MANAGED_CUSTOM_TOOL_BACKOFF_RETRY_POLICY.backoff_coefficient,
-        maximum_interval=MANAGED_CUSTOM_TOOL_BACKOFF_RETRY_POLICY.maximum_interval,
+        initial_interval=HOST_CUSTOM_TOOL_BACKOFF_RETRY_POLICY.initial_interval,
+        backoff_coefficient=HOST_CUSTOM_TOOL_BACKOFF_RETRY_POLICY.backoff_coefficient,
+        maximum_interval=HOST_CUSTOM_TOOL_BACKOFF_RETRY_POLICY.maximum_interval,
         maximum_attempts=maximum_attempts,
     )
 
@@ -64,13 +64,13 @@ def schedule_to_close_timeout_for_retry_policy(
     )
 
 
-def managed_custom_tool_schedule_to_close_timeout(
+def host_custom_tool_schedule_to_close_timeout(
     *,
     retry_policy: RetryPolicy,
     per_attempt_timeout: timedelta,
     buffer: timedelta = timedelta(seconds=10),
 ) -> timedelta:
-    """Return a schedule-to-close timeout that covers managed tool retries."""
+    """Return a schedule-to-close timeout that covers host custom tool retries."""
     return schedule_to_close_timeout_for_retry_policy(
         retry_policy=retry_policy,
         per_attempt_timeout=per_attempt_timeout,

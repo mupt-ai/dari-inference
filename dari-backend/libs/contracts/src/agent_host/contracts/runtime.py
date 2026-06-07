@@ -25,8 +25,8 @@ class RuntimeCustomServerConfig:
 
 
 @dataclass(frozen=True, slots=True)
-class RuntimeManagedCustomTool:
-    """One managed main custom tool prepared for runtime bootstrap and execution."""
+class RuntimeHostCustomTool:
+    """One host-executed custom tool prepared for runtime bootstrap and execution."""
 
     name: str
     description: str
@@ -40,7 +40,7 @@ class RuntimeManagedCustomTool:
 
 @dataclass(frozen=True, slots=True)
 class RuntimeExternalCustomTool:
-    """One caller-executed custom tool exposed to the runtime."""
+    """One caller/webhook-executed custom tool exposed to the runtime."""
 
     name: str
     description: str
@@ -78,7 +78,7 @@ class RuntimeTurnPrepared:
     llm_config_json: dict | None = None
     llm_retry_policy_json: dict | None = None
     managed_skills: tuple[RuntimeManagedSkill, ...] = ()
-    managed_custom_tools: tuple[RuntimeManagedCustomTool, ...] = ()
+    host_custom_tools: tuple[RuntimeHostCustomTool, ...] = ()
     external_custom_tools: tuple[RuntimeExternalCustomTool, ...] = ()
 
 
@@ -235,7 +235,7 @@ __all__ = [
     "RuntimeLlmCallRequest",
     "RuntimeLlmCallResult",
     "RuntimeLlmCost",
-    "RuntimeManagedCustomTool",
+    "RuntimeHostCustomTool",
     "RuntimeManagedSkill",
     "RuntimePreparedCompactionRequest",
     "RuntimePreparedProviderRequest",

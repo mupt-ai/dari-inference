@@ -24,7 +24,7 @@ class PreparedRuntimeBuildRequest:
     dockerfile_path: str | None
     provider: ExecutionBackendProvider
     provider_api_key: str
-    managed_tool_runtimes: tuple[str, ...] = ()
+    host_tool_runtimes: tuple[str, ...] = ()
     install_pi_runtime: bool = False
     sandbox_runtimes: dict[str, str] | None = None
     apt_packages: tuple[str, ...] = ()
@@ -48,7 +48,7 @@ class RuntimeInstallPlan:
     """Runtime preparation decisions derived from a manifest harness."""
 
     install_pi_runtime: bool = False
-    managed_tool_runtimes: tuple[str, ...] = ()
+    host_tool_runtimes: tuple[str, ...] = ()
 
 
 _MANAGED_RUNTIME_INSTALL_PLANS: dict[str, RuntimeInstallPlan] = {

@@ -6,11 +6,10 @@ import tarfile
 import pytest
 
 from agent_host.contracts import AgentManifest, BundleSkill, CustomTool
-from agent_host.execution.external_custom_tools import (
-    _read_schema,
-    build_external_custom_tools,
+from agent_host.execution.custom_tool_registrations import (
+    build_runtime_custom_tool_registrations,
+    read_custom_tool_schema,
 )
-from agent_host.execution.managed_custom_tools import build_managed_custom_tools
 from agent_host.execution.managed_skills import (
     _strip_markdown_frontmatter,
     build_managed_skills,
@@ -66,28 +65,43 @@ def _skill(**overrides: object) -> BundleSkill:
     return BundleSkill(**payload)  # type: ignore[arg-type]
 
 
-def test_custom_tool_builders_return_empty_when_manifest_has_no_matching_tools() -> None:
+def test_custom_tool_registrations_return_empty_when_manifest_has_no_tools() -> None:
     archive_bytes = _archive({})
     manifest = AgentManifest()
 
+    registrations = build_runtime_custom_tool_registrations(
+        source_archive_bytes=archive_bytes,
+        manifest=manifest,
+    )
+
+    assert registrations.host_custom_tools == ()
+    assert registrations.external_custom_tools == ()
     assert (
-        build_external_custom_tools(
-            source_archive_bytes=archive_bytes,
-            manifest=manifest,
-        )
+        build_managed_skills(source_archive_bytes=archive_bytes, manifest=manifest)
         == ()
     )
-    assert (
-        build_managed_custom_tools(
-            source_archive_bytes=archive_bytes,
-            manifest=manifest,
+
+
+def test_runtime_custom_tool_registrations_build_both_modes_without_archive() -> None:
+    manifest = AgentManifest(
+        custom_tools=(
+            _main_tool(input_schema=None, input_schema_json={"type": "object"}),
+            _external_tool(input_schema=None, input_schema_json={"type": "object"}),
         )
-        == ()
     )
-    assert build_managed_skills(source_archive_bytes=archive_bytes, manifest=manifest) == ()
+
+    registrations = build_runtime_custom_tool_registrations(
+        source_archive_bytes=None,
+        manifest=manifest,
+    )
+
+    assert [tool.name for tool in registrations.host_custom_tools] == ["repo_search"]
+    assert [tool.name for tool in registrations.external_custom_tools] == [
+        "external_search"
+    ]
 
 
-def test_external_custom_tools_read_inline_and_file_schemas() -> None:
+def test_custom_tool_registrations_read_inline_and_file_schemas() -> None:
     archive_bytes = _archive(
         {
             "tools/external_search/output.schema.json": b'{"type":"object"}',
@@ -103,25 +117,26 @@ def test_external_custom_tools_read_inline_and_file_schemas() -> None:
         )
     )
 
-    (registration,) = build_external_custom_tools(
+    registrations = build_runtime_custom_tool_registrations(
         source_archive_bytes=archive_bytes,
         manifest=manifest,
     )
 
-    assert registration.name == "external_search"
-    assert registration.input_schema_json == {"type": "object"}
-    assert registration.output_schema_json == {"type": "object"}
+    (external_registration,) = registrations.external_custom_tools
+    assert external_registration.name == "external_search"
+    assert external_registration.input_schema_json == {"type": "object"}
+    assert external_registration.output_schema_json == {"type": "object"}
 
 
 def test_external_custom_tools_require_an_input_schema() -> None:
     manifest = AgentManifest(
-        custom_tools=(
-            _external_tool(input_schema=None, input_schema_json=None),
-        )
+        custom_tools=(_external_tool(input_schema=None, input_schema_json=None),)
     )
 
     with pytest.raises(RuntimeError, match="did not declare an input schema"):
-        build_external_custom_tools(source_archive_bytes=_archive({}), manifest=manifest)
+        build_runtime_custom_tool_registrations(
+            source_archive_bytes=_archive({}), manifest=manifest
+        )
 
 
 @pytest.mark.parametrize(
@@ -143,15 +158,16 @@ def test_read_schema_validates_schema_files(
         path.write_bytes(data)
 
     with pytest.raises(RuntimeError, match=message):
-        _read_schema(
+        read_custom_tool_schema(
             tmp_path / "tools/external_search/input.schema.json",
             tool_name="external_search",
             schema_label="input schema",
             schema_path="tools/external_search/input.schema.json",
+            tool_kind="External custom tool",
         )
 
 
-def test_managed_custom_tools_read_inline_schema_and_retry_policy() -> None:
+def test_custom_tool_registrations_read_host_schema_and_retry_policy() -> None:
     manifest = AgentManifest(
         custom_tools=(
             _main_tool(
@@ -162,14 +178,15 @@ def test_managed_custom_tools_read_inline_schema_and_retry_policy() -> None:
         )
     )
 
-    (registration,) = build_managed_custom_tools(
+    registrations = build_runtime_custom_tool_registrations(
         source_archive_bytes=_archive({}),
         manifest=manifest,
     )
 
-    assert registration.name == "repo_search"
-    assert registration.input_schema_json == {"type": "object"}
-    assert registration.retries == 2
+    (host_registration,) = registrations.host_custom_tools
+    assert host_registration.name == "repo_search"
+    assert host_registration.input_schema_json == {"type": "object"}
+    assert host_registration.retries == 2
 
 
 @pytest.mark.parametrize(
@@ -189,7 +206,7 @@ def test_managed_custom_tools_read_inline_schema_and_retry_policy() -> None:
         ),
     ],
 )
-def test_managed_custom_tools_validate_schema_files(
+def test_custom_tool_registrations_validate_host_schema_files(
     tool: CustomTool,
     files: dict[str, bytes],
     message: str,
@@ -197,7 +214,7 @@ def test_managed_custom_tools_validate_schema_files(
     manifest = AgentManifest(custom_tools=(tool,))
 
     with pytest.raises(RuntimeError, match=message):
-        build_managed_custom_tools(
+        build_runtime_custom_tool_registrations(
             source_archive_bytes=_archive(files),
             manifest=manifest,
         )
@@ -206,9 +223,7 @@ def test_managed_custom_tools_validate_schema_files(
 def test_managed_skills_strip_frontmatter_and_build_payload() -> None:
     archive_bytes = _archive(
         {
-            "skills/review/SKILL.md": (
-                b"---\ntitle: Review\n---\nUse this skill.\n"
-            ),
+            "skills/review/SKILL.md": (b"---\ntitle: Review\n---\nUse this skill.\n"),
         }
     )
     manifest = AgentManifest(skills=(_skill(disable_model_invocation=True),))
@@ -239,4 +254,6 @@ def test_managed_skills_validate_skill_files() -> None:
 
 def test_strip_markdown_frontmatter_handles_plain_and_unclosed_blocks() -> None:
     assert _strip_markdown_frontmatter(" plain text ") == "plain text"
-    assert _strip_markdown_frontmatter("---\ntitle: bad\nbody") == "---\ntitle: bad\nbody"
+    assert (
+        _strip_markdown_frontmatter("---\ntitle: bad\nbody") == "---\ntitle: bad\nbody"
+    )

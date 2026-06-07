@@ -1683,7 +1683,7 @@ async def test_provision_new_sandbox_managed_bundle_paths(
 
     manager._materialize_source_bundle = raise_materialize  # type: ignore[method-assign]
     monkeypatch.setattr(
-        session_sandboxes, "_needs_managed_source_bundle", lambda version: True
+        session_sandboxes, "_needs_runtime_source_bundle", lambda version: True
     )
     with pytest.raises(RuntimeError, match="materialize failed"):
         await manager._provision_new_sandbox(

@@ -1,4 +1,4 @@
-"""Runner sources materialized into sandboxes for managed custom tools."""
+"""Runner sources materialized into sandboxes for host custom tools."""
 
 from __future__ import annotations
 

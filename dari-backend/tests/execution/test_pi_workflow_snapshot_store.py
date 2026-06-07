@@ -149,7 +149,7 @@ async def test_snapshot_store_validates_bucket_and_payload_shape() -> None:
 
 
 @pytest.mark.asyncio
-async def test_tool_input_refs_round_trip_large_managed_tool_input() -> None:
+async def test_tool_input_refs_round_trip_large_host_tool_input() -> None:
     object_store = InMemoryObjectStore()
     store = ObjectStorePiWorkflowSnapshotStore(
         object_store=object_store,

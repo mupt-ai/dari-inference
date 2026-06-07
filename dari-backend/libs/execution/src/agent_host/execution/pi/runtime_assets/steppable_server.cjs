@@ -42,7 +42,7 @@ function buildTools(config) {
   if (builtins.has('grep')) defs.push(tool('grep', 'Search file contents for a pattern. Returns matching lines with file paths and line numbers. Respects .gitignore. Output is truncated to 100 matches or 50KB (whichever is hit first). Long lines are truncated to 500 chars.', anyObj));
   if (builtins.has('find')) defs.push(tool('find', 'Search for files by glob pattern. Returns matching file paths relative to the search directory. Respects .gitignore. Output is truncated to 1000 results or 50KB (whichever is hit first).', anyObj));
   if (builtins.has('ls')) defs.push(tool('ls', 'List directory contents. Returns entries sorted alphabetically, with \'/\' suffix for directories. Includes dotfiles. Output is truncated to 500 entries or 50KB (whichever is hit first).', anyObj));
-  for (const custom of [...(config.managedCustomTools || []), ...(config.externalCustomTools || [])]) {
+  for (const custom of [...(config.hostCustomTools || []), ...(config.externalCustomTools || [])]) {
     defs.push(tool(custom.name, custom.description || custom.name, custom.input_schema_json || anyObj));
   }
   return defs;
@@ -284,7 +284,7 @@ async function main() {
     model,
     tools: [
       ...(config.builtinTools || ['read', 'bash', 'edit', 'write']),
-      ...(config.managedCustomTools || []).map((t) => t.name),
+      ...(config.hostCustomTools || []).map((t) => t.name),
       ...(config.externalCustomTools || []).map((t) => t.name),
     ],
     customTools: buildTools(config),

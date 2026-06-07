@@ -118,7 +118,7 @@ class ModalPreparedRuntimeBuilder:
         if request.dockerfile_path is None:
             dockerfile = _write_managed_base_dockerfile(
                 bundle_root=bundle_root,
-                managed_tool_runtimes=request.managed_tool_runtimes,
+                host_tool_runtimes=request.host_tool_runtimes,
                 install_pi_runtime=request.install_pi_runtime,
                 sandbox_runtimes=request.sandbox_runtimes or {},
                 apt_packages=request.apt_packages,
@@ -131,14 +131,14 @@ class ModalPreparedRuntimeBuilder:
                 "Modal sandbox.dockerfile cannot be combined with sandbox.runtimes, sandbox.packages, or sandbox.setup."
             )
         if (
-            request.managed_tool_runtimes
+            request.host_tool_runtimes
             or request.install_pi_runtime
             or request.storage_fuse_provider is not None
         ):
             return _write_augmented_dockerfile(
                 bundle_root=bundle_root,
                 dockerfile_path=request.dockerfile_path,
-                managed_tool_runtimes=request.managed_tool_runtimes,
+                host_tool_runtimes=request.host_tool_runtimes,
                 install_pi_runtime=request.install_pi_runtime,
                 storage_fuse_provider=request.storage_fuse_provider,
             )

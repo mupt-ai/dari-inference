@@ -11,7 +11,7 @@ from temporalio.exceptions import ActivityError, ApplicationError, CancelledErro
 from agent_host.contracts import (
     ExternalToolResultSignal,
     RuntimeCompletedToolCall,
-    RuntimeManagedCustomTool,
+    RuntimeHostCustomTool,
     RuntimeToolCallRequest,
     RuntimeTurnPrepared,
     SessionTurnEvent,
@@ -24,8 +24,8 @@ from agent_host.contracts.external_custom_tools import (
 from app.workflow.activities.client import SessionWorkflowActivityClient
 from app.workflow.activities.retry_policies import (
     SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY,
-    managed_custom_tool_retry_policy,
-    managed_custom_tool_schedule_to_close_timeout,
+    host_custom_tool_retry_policy,
+    host_custom_tool_schedule_to_close_timeout,
 )
 from app.workflow.activities.timeouts import (
     TOOL_ACTIVITY_TIMEOUT,
@@ -212,8 +212,8 @@ class ExternalToolHandler:
         )
 
 
-class ManagedToolHandler:
-    """Executes built-in and manifest-managed custom tools."""
+class HostToolHandler:
+    """Executes built-in and manifest host custom tools."""
 
     def __init__(self, activities: SessionWorkflowActivityClient) -> None:
         self._activities = activities
@@ -246,17 +246,15 @@ class ManagedToolHandler:
             events=(request_event,),
         )
 
-        managed_custom_tool = managed_custom_tool_by_name(prepared, tool_name)
-        if managed_custom_tool is None:
+        host_custom_tool = host_custom_tool_by_name(prepared, tool_name)
+        if host_custom_tool is None:
             tool_retry_policy = SINGLE_ATTEMPT_ACTIVITY_RETRY_POLICY
             per_attempt_timeout = TOOL_ACTIVITY_TIMEOUT
             schedule_timeout = TOOL_SCHEDULE_TIMEOUT
         else:
-            tool_retry_policy = managed_custom_tool_retry_policy(managed_custom_tool)
-            per_attempt_timeout = managed_custom_tool_attempt_timeout(
-                managed_custom_tool
-            )
-            schedule_timeout = managed_custom_tool_schedule_to_close_timeout(
+            tool_retry_policy = host_custom_tool_retry_policy(host_custom_tool)
+            per_attempt_timeout = host_custom_tool_attempt_timeout(host_custom_tool)
+            schedule_timeout = host_custom_tool_schedule_to_close_timeout(
                 retry_policy=tool_retry_policy,
                 per_attempt_timeout=per_attempt_timeout,
             )
@@ -275,7 +273,7 @@ class ManagedToolHandler:
                 retry_policy=tool_retry_policy,
             )
         except ActivityError as exc:
-            completed = _managed_custom_tool_fallback(exc, tool_call_id)
+            completed = _host_custom_tool_fallback(exc, tool_call_id)
             if completed is None and activity_timed_out(exc):
                 error = extract_failure_error(exc)
                 error_message = tool_activity_failure_message(
@@ -314,19 +312,19 @@ class ManagedToolHandler:
         }
 
 
-def managed_custom_tool_by_name(
+def host_custom_tool_by_name(
     prepared: RuntimeTurnPrepared,
     tool_name: str,
-) -> RuntimeManagedCustomTool | None:
-    """Return the prepared managed custom tool matching ``tool_name``."""
-    for tool in prepared.managed_custom_tools:
+) -> RuntimeHostCustomTool | None:
+    """Return the prepared host custom tool matching ``tool_name``."""
+    for tool in prepared.host_custom_tools:
         if tool.name == tool_name:
             return tool
     return None
 
 
-def managed_custom_tool_attempt_timeout(tool: RuntimeManagedCustomTool) -> timedelta:
-    """Return the per-attempt timeout for a managed custom tool activity."""
+def host_custom_tool_attempt_timeout(tool: RuntimeHostCustomTool) -> timedelta:
+    """Return the per-attempt timeout for a host custom tool activity."""
     requested = (
         timedelta(seconds=tool.timeout_seconds + 2)
         if tool.timeout_seconds
@@ -335,14 +333,14 @@ def managed_custom_tool_attempt_timeout(tool: RuntimeManagedCustomTool) -> timed
     return min(requested, TOOL_ACTIVITY_TIMEOUT)
 
 
-def _managed_custom_tool_fallback(
+def _host_custom_tool_fallback(
     exc: ActivityError,
     tool_call_id: str,
 ) -> RuntimeCompletedToolCall | None:
     cause = exc.cause
     if not (
         isinstance(cause, ApplicationError)
-        and cause.type == "ManagedCustomToolError"
+        and cause.type == "HostCustomToolError"
         and cause.details
         and isinstance(cause.details[0], dict)
     ):
@@ -357,10 +355,10 @@ def _managed_custom_tool_fallback(
                 "content": [
                     {
                         "type": "text",
-                        "text": "Managed custom tool failed.",
+                        "text": "Host custom tool failed.",
                     }
                 ],
-                "details": {"error": "Managed custom tool failed."},
+                "details": {"error": "Host custom tool failed."},
             },
         ),
         is_error=True,

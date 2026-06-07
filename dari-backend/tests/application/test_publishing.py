@@ -1139,9 +1139,7 @@ async def test_create_agent_surfaces_prepared_runtime_platform_failure() -> None
 
 
 @pytest.mark.asyncio
-async def test_create_agent_only_requests_managed_tool_runtimes_for_main_tools() -> (
-    None
-):
+async def test_create_agent_only_requests_host_tool_runtimes_for_main_tools() -> None:
     session, engine, object_store = await build_session()
     try:
         manifest_yaml = _manifest_yaml(
@@ -1233,7 +1231,7 @@ async def test_create_agent_only_requests_managed_tool_runtimes_for_main_tools()
         )
 
         assert len(builder.requests) == 1
-        assert builder.requests[0].managed_tool_runtimes == ("python", "typescript")
+        assert builder.requests[0].host_tool_runtimes == ("python", "typescript")
     finally:
         await session.close()
         await engine.dispose()

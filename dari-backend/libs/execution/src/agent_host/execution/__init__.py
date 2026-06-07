@@ -24,8 +24,11 @@ from .source_bundle_paths import (
     build_managed_extensions_root,
     build_managed_source_bundle_root,
 )
-from .external_custom_tools import build_external_custom_tools
-from .managed_custom_tools import build_managed_custom_tools
+from .custom_tool_registrations import (
+    RuntimeCustomToolRegistrations,
+    build_runtime_custom_tool_registrations,
+    read_custom_tool_schema,
+)
 from .cost_tracking import (
     CostAttribution,
     CostEvent,
@@ -222,11 +225,12 @@ __all__ = [
     "PiRuntimeAdapter",
     "RuntimeAdapter",
     "RuntimeAdapterRegistry",
+    "RuntimeCustomToolRegistrations",
     "SUPPORTED_MANAGED_BUILTIN_TOOLS",
     "build_managed_skills",
     "build_managed_runtime_manifest",
-    "build_external_custom_tools",
-    "build_managed_custom_tools",
+    "build_runtime_custom_tool_registrations",
+    "read_custom_tool_schema",
     "build_managed_extensions_root",
     "build_managed_source_bundle_root",
     "build_prepared_runtime_ref",

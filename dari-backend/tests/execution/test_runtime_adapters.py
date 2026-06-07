@@ -12,7 +12,7 @@ from agent_host.contracts import (
     PreparedSessionExecution,
     RuntimeCustomServerConfig,
     RuntimeExternalCustomTool,
-    RuntimeManagedCustomTool,
+    RuntimeHostCustomTool,
     RuntimeManagedSkill,
     RuntimeAdvanceRequest,
     RuntimeAdvanceResult,
@@ -113,8 +113,8 @@ def _prepared() -> PreparedSessionExecution:
             }
         },
         llm_config_json={"model": "openai/gpt-5.5"},
-        managed_custom_tools=(
-            RuntimeManagedCustomTool(
+        host_custom_tools=(
+            RuntimeHostCustomTool(
                 name="summarize",
                 description="Summarize a file.",
                 input_schema_json={
@@ -249,7 +249,7 @@ async def test_custom_runtime_server_adapter_starts_server_and_normalizes_respon
                     {"kind": "built_in", "name": "read"},
                     {"kind": "built_in", "name": "bash"},
                     {
-                        "kind": "managed_custom",
+                        "kind": "host_custom",
                         "name": "summarize",
                         "description": "Summarize a file.",
                         "input_schema_json": {
@@ -505,6 +505,10 @@ def test_custom_runtime_server_response_validation_errors() -> None:
         parse_custom_runtime_advance_response({"text": ["bad"]})
     with pytest.raises(RuntimeError, match="response.action must be an object"):
         parse_custom_runtime_advance_response({"action": "bad"})
+    with pytest.raises(RuntimeError, match="action.type must be a non-empty string"):
+        parse_custom_runtime_advance_response({"action": {"type": ""}})
+    with pytest.raises(RuntimeError, match="action.type must be one of"):
+        parse_custom_runtime_advance_response({"action": {"type": "sidequest"}})
     for state in [
         "bad",
         {"json": "bad"},

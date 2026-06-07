@@ -203,7 +203,7 @@ def _build_steppable_config(
         if builtin_tools is not None
         else ["read", "bash", "edit", "write"],
         "llmConfig": prepared.llm_config_json,
-        "managedCustomTools": [asdict(tool) for tool in prepared.managed_custom_tools],
+        "hostCustomTools": [asdict(tool) for tool in prepared.host_custom_tools],
         "externalCustomTools": [
             asdict(tool) for tool in prepared.external_custom_tools
         ],

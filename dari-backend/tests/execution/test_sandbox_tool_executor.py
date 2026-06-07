@@ -10,7 +10,7 @@ import pytest
 
 from agent_host.contracts import (
     RuntimeToolExecutionContext,
-    RuntimeManagedCustomTool,
+    RuntimeHostCustomTool,
     RuntimeToolCallRequest,
     PreparedSessionExecution,
 )
@@ -24,7 +24,7 @@ from agent_host.execution import (
 from agent_host.execution.pi import tool_payload_refs as tool_payload_refs_module
 from agent_host.execution.pi.snapshot_store import ObjectStorePiWorkflowSnapshotStore
 from agent_host.execution.tools.sandbox_executor import (
-    ManagedCustomToolExecutionError,
+    HostCustomToolExecutionError,
     _custom_tool_process_error,
 )
 from agent_host.execution.tools import sandbox_executor as sandbox_tool_executor_module
@@ -93,10 +93,8 @@ def _build_prepared() -> PreparedSessionExecution:
     )
 
 
-def _build_managed_custom_tool(
-    *, runtime: str, handler: str
-) -> RuntimeManagedCustomTool:
-    return RuntimeManagedCustomTool(
+def _build_host_custom_tool(*, runtime: str, handler: str) -> RuntimeHostCustomTool:
+    return RuntimeHostCustomTool(
         name="repo_search",
         description="Search the repository for matching content.",
         input_schema_json={"type": "object"},
@@ -894,8 +892,8 @@ async def test_sandbox_tool_executor_runs_python_custom_tools_in_sandbox() -> No
     )
     prepared = replace(
         _build_prepared(),
-        managed_custom_tools=(
-            _build_managed_custom_tool(
+        host_custom_tools=(
+            _build_host_custom_tool(
                 runtime="python",
                 handler="tools/repo_search/handler.py:main",
             ),
@@ -963,8 +961,8 @@ async def test_sandbox_tool_executor_runs_python_custom_tools_with_relative_impo
     )
     prepared = replace(
         _build_prepared(),
-        managed_custom_tools=(
-            _build_managed_custom_tool(
+        host_custom_tools=(
+            _build_host_custom_tool(
                 runtime="python",
                 handler="tools/repo_search/handler.py:main",
             ),
@@ -1037,8 +1035,8 @@ async def test_sandbox_tool_executor_runs_typescript_custom_tools_in_sandbox() -
     )
     prepared = replace(
         _build_prepared(),
-        managed_custom_tools=(
-            _build_managed_custom_tool(
+        host_custom_tools=(
+            _build_host_custom_tool(
                 runtime="typescript",
                 handler="tools/repo_search/handler.ts:main",
             ),
@@ -1127,8 +1125,8 @@ async def test_sandbox_tool_executor_cleans_up_custom_tool_result_file_after_pro
     )
     prepared = replace(
         _build_prepared(),
-        managed_custom_tools=(
-            _build_managed_custom_tool(
+        host_custom_tools=(
+            _build_host_custom_tool(
                 runtime="python",
                 handler="tools/repo_search/handler.py:main",
             ),
@@ -1193,8 +1191,8 @@ async def test_sandbox_tool_executor_cleans_up_custom_tool_result_file_when_outp
     )
     prepared = replace(
         _build_prepared(),
-        managed_custom_tools=(
-            _build_managed_custom_tool(
+        host_custom_tools=(
+            _build_host_custom_tool(
                 runtime="python",
                 handler="tools/repo_search/handler.py:main",
             ),
@@ -1227,14 +1225,14 @@ async def test_sandbox_tool_executor_cleans_up_custom_tool_result_file_when_outp
             {
                 "type": "text",
                 "text": (
-                    "Managed custom tool 'repo_search' completed without writing "
+                    "Host custom tool 'repo_search' completed without writing "
                     "an output envelope."
                 ),
             }
         ],
         "details": {
             "error": (
-                "Managed custom tool 'repo_search' completed without writing "
+                "Host custom tool 'repo_search' completed without writing "
                 "an output envelope."
             )
         },
@@ -1273,8 +1271,8 @@ async def test_sandbox_tool_executor_cleans_up_custom_tool_result_file_when_outp
     )
     prepared = replace(
         _build_prepared(),
-        managed_custom_tools=(
-            _build_managed_custom_tool(
+        host_custom_tools=(
+            _build_host_custom_tool(
                 runtime="python",
                 handler="tools/repo_search/handler.py:main",
             ),
@@ -1310,15 +1308,14 @@ async def test_sandbox_tool_executor_cleans_up_custom_tool_result_file_when_outp
             {
                 "type": "text",
                 "text": (
-                    "Managed custom tool 'repo_search' wrote an invalid JSON "
+                    "Host custom tool 'repo_search' wrote an invalid JSON "
                     "output envelope."
                 ),
             }
         ],
         "details": {
             "error": (
-                "Managed custom tool 'repo_search' wrote an invalid JSON "
-                "output envelope."
+                "Host custom tool 'repo_search' wrote an invalid JSON output envelope."
             )
         },
     }
@@ -1359,8 +1356,8 @@ async def test_sandbox_tool_executor_cleans_up_custom_tool_result_file_when_outp
     )
     prepared = replace(
         _build_prepared(),
-        managed_custom_tools=(
-            _build_managed_custom_tool(
+        host_custom_tools=(
+            _build_host_custom_tool(
                 runtime="python",
                 handler="tools/repo_search/handler.py:main",
             ),
@@ -1396,14 +1393,13 @@ async def test_sandbox_tool_executor_cleans_up_custom_tool_result_file_when_outp
             {
                 "type": "text",
                 "text": (
-                    "Managed custom tool 'repo_search' wrote an invalid output "
-                    "envelope."
+                    "Host custom tool 'repo_search' wrote an invalid output envelope."
                 ),
             }
         ],
         "details": {
             "error": (
-                "Managed custom tool 'repo_search' wrote an invalid output envelope."
+                "Host custom tool 'repo_search' wrote an invalid output envelope."
             )
         },
     }
@@ -1450,9 +1446,9 @@ async def test_sandbox_tool_executor_retries_invalid_custom_tool_output_after_cl
     )
     prepared = replace(
         _build_prepared(),
-        managed_custom_tools=(
+        host_custom_tools=(
             replace(
-                _build_managed_custom_tool(
+                _build_host_custom_tool(
                     runtime="python",
                     handler="tools/repo_search/handler.py:main",
                 ),
@@ -1517,8 +1513,8 @@ async def test_sandbox_tool_executor_raise_mode_emits_event_and_raises_typed_err
     )
     prepared = replace(
         _build_prepared(),
-        managed_custom_tools=(
-            _build_managed_custom_tool(
+        host_custom_tools=(
+            _build_host_custom_tool(
                 runtime="python",
                 handler="tools/repo_search/handler.py:main",
             ),
@@ -1542,7 +1538,7 @@ async def test_sandbox_tool_executor_raise_mode_emits_event_and_raises_typed_err
         capture_event_stub,
     )
     try:
-        with pytest.raises(ManagedCustomToolExecutionError) as exc_info:
+        with pytest.raises(HostCustomToolExecutionError) as exc_info:
             await executor.execute_tool_call(
                 prepared=prepared,
                 request=RuntimeToolCallRequest(
@@ -1551,7 +1547,7 @@ async def test_sandbox_tool_executor_raise_mode_emits_event_and_raises_typed_err
                     raw_arguments={"query": "needle"},
                     args={"query": "needle"},
                 ),
-                raise_on_managed_custom_tool_error=True,
+                raise_on_host_custom_tool_error=True,
             )
     finally:
         await sandbox.close()
@@ -1559,7 +1555,7 @@ async def test_sandbox_tool_executor_raise_mode_emits_event_and_raises_typed_err
     assert captured_events
     assert captured_events[-1][0] == "tool.call"
     assert captured_events[-1][1]["status"] == "error"
-    assert captured_events[-1][1]["error_type"] == "ManagedCustomToolExecutionError"
+    assert captured_events[-1][1]["error_type"] == "HostCustomToolExecutionError"
 
 
 @pytest.mark.asyncio
@@ -1598,8 +1594,8 @@ async def test_sandbox_tool_executor_preserves_success_when_post_attempt_cleanup
     )
     prepared = replace(
         _build_prepared(),
-        managed_custom_tools=(
-            _build_managed_custom_tool(
+        host_custom_tools=(
+            _build_host_custom_tool(
                 runtime="python",
                 handler="tools/repo_search/handler.py:main",
             ),
@@ -1677,8 +1673,8 @@ async def test_sandbox_tool_executor_preserves_process_failure_when_post_attempt
     )
     prepared = replace(
         _build_prepared(),
-        managed_custom_tools=(
-            _build_managed_custom_tool(
+        host_custom_tools=(
+            _build_host_custom_tool(
                 runtime="python",
                 handler="tools/repo_search/handler.py:main",
             ),
@@ -1716,7 +1712,7 @@ async def test_sandbox_tool_executor_preserves_process_failure_when_post_attempt
 
 
 def test_custom_tool_process_error_strips_typescript_shell_noise() -> None:
-    custom_tool = RuntimeManagedCustomTool(
+    custom_tool = RuntimeHostCustomTool(
         name="repo_search",
         description="Search the repository for matching content.",
         input_schema_json={"type": "object"},
@@ -2038,8 +2034,8 @@ def test_tool_context_and_custom_tool_resolution_branches() -> None:
     module = sandbox_tool_executor_module
     prepared = replace(
         _build_prepared(),
-        managed_custom_tools=(
-            _build_managed_custom_tool(
+        host_custom_tools=(
+            _build_host_custom_tool(
                 runtime="python",
                 handler="tools/repo_search/handler.py:main",
             ),
@@ -2068,13 +2064,13 @@ def test_tool_context_and_custom_tool_resolution_branches() -> None:
     with pytest.raises(RuntimeError, match="requires tool_context or prepared"):
         module._resolve_tool_context(tool_context=None, prepared=None)
     assert (
-        module._resolve_main_custom_tool(prepared=None, tool_name="repo_search") is None
+        module._resolve_host_custom_tool(prepared=None, tool_name="repo_search") is None
     )
     assert (
-        module._resolve_main_custom_tool(prepared=prepared, tool_name="missing") is None
+        module._resolve_host_custom_tool(prepared=prepared, tool_name="missing") is None
     )
     assert (
-        module._resolve_main_custom_tool(
+        module._resolve_host_custom_tool(
             prepared=prepared, tool_name="repo_search"
         ).name
         == "repo_search"
@@ -2083,11 +2079,11 @@ def test_tool_context_and_custom_tool_resolution_branches() -> None:
 
 def test_custom_tool_error_classification_branches() -> None:
     module = sandbox_tool_executor_module
-    python_tool = _build_managed_custom_tool(
+    python_tool = _build_host_custom_tool(
         runtime="python",
         handler="tools/repo_search/handler.py:main",
     )
-    typescript_tool = _build_managed_custom_tool(
+    typescript_tool = _build_host_custom_tool(
         runtime="typescript",
         handler="tools/repo_search/handler.ts:main",
     )
@@ -2174,7 +2170,7 @@ async def test_prepare_custom_tool_runner_rejects_unsupported_runtime() -> None:
     with pytest.raises(RuntimeError, match="not supported"):
         await executor._prepare_custom_tool_runner(
             sandbox=RunnerSandbox(),
-            custom_tool=_build_managed_custom_tool(
+            custom_tool=_build_host_custom_tool(
                 runtime="ruby",
                 handler="tools/repo_search/handler.rb:main",
             ),
@@ -2224,8 +2220,8 @@ async def test_sandbox_tool_executor_surfaces_clean_typescript_failure_text() ->
     sandbox = FailingSandbox()
     prepared = replace(
         _build_prepared(),
-        managed_custom_tools=(
-            _build_managed_custom_tool(
+        host_custom_tools=(
+            _build_host_custom_tool(
                 runtime="typescript",
                 handler="tools/repo_search/handler.ts:main",
             ),

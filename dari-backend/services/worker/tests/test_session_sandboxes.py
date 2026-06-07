@@ -69,6 +69,21 @@ def _build_manager(*, object_store: InMemoryObjectStore) -> SessionSandboxManage
 
 
 def _build_version(*, execution_mode: str) -> Version:
+    custom_tool = {
+        "name": "repo_search",
+        "source_name": "repo_search",
+        "source_path": "tools/repo_search",
+        "description": "Search the repository for matching content.",
+        "input_schema": "tools/repo_search/input.schema.json",
+        "execution_mode": execution_mode,
+    }
+    if execution_mode == "main":
+        custom_tool.update(
+            {
+                "runtime": "python",
+                "handler": "tools/repo_search/handler.py:main",
+            }
+        )
     return Version(
         id="ver_123",
         agent_id="agt_123",
@@ -79,18 +94,7 @@ def _build_version(*, execution_mode: str) -> Version:
             "instructions": {"system": "prompts/system.md"},
             "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
-            "custom_tools": [
-                {
-                    "name": "repo_search",
-                    "source_name": "repo_search",
-                    "source_path": "tools/repo_search",
-                    "description": "Search the repository for matching content.",
-                    "input_schema": "tools/repo_search/input.schema.json",
-                    "runtime": "python",
-                    "handler": "tools/repo_search/handler.py:main",
-                    "execution_mode": execution_mode,
-                }
-            ],
+            "custom_tools": [custom_tool],
             "sandbox": {
                 "provider": "e2b",
                 "provider_api_key_secret": "E2B_API_KEY",
@@ -219,7 +223,7 @@ async def test_prepared_runtime_session_skips_bundle_when_no_main_custom_tools()
     None
 ):
     object_store = InMemoryObjectStore()
-    version = _build_version(execution_mode="client")
+    version = _build_version(execution_mode="external")
     await _write_source_bundle(
         object_store,
         bucket="test-source-snapshots",
@@ -260,7 +264,7 @@ async def test_prepared_runtime_session_materializes_bundle_for_managed_skills()
     None
 ):
     object_store = InMemoryObjectStore()
-    version = _build_version(execution_mode="client")
+    version = _build_version(execution_mode="external")
     version.manifest_json["skills"] = [
         {
             "name": "review",

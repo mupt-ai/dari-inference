@@ -23,7 +23,7 @@ from agent_host.contracts import (
     ClaimedQueuedMessage,
     MessageResponse,
     RuntimeCompletedToolCall,
-    RuntimeManagedCustomTool,
+    RuntimeHostCustomTool,
     RuntimeManagedSkill,
     RuntimeLlmCallRequest,
     RuntimeLlmCallResult,
@@ -71,7 +71,7 @@ from agent_host.execution import (
     SessionSandboxAcquireResult,
 )
 from agent_host.execution.tools.sandbox_executor import (
-    ManagedCustomToolExecutionError,
+    HostCustomToolExecutionError,
 )
 from app.activities.session import SessionWorkflowActivities
 import app.activities.session as session_activities_module
@@ -104,7 +104,7 @@ class FakeSandboxToolExecutor:
     def __init__(
         self,
         *,
-        execution_error: ManagedCustomToolExecutionError | None = None,
+        execution_error: HostCustomToolExecutionError | None = None,
     ) -> None:
         self.calls: list[
             tuple[
@@ -133,7 +133,7 @@ class FakeSandboxToolExecutor:
         tool_context: RuntimeToolExecutionContext | None = None,
         prepared: PreparedSessionExecution | None = None,
         request: RuntimeToolCallRequest,
-        raise_on_managed_custom_tool_error: bool = False,
+        raise_on_host_custom_tool_error: bool = False,
     ):
         self.calls.append(((prepared or tool_context), request))
         if self.execution_error is not None:
@@ -1137,7 +1137,7 @@ async def test_prepare_session_execution_builds_managed_skills_payload(
 
 
 @pytest.mark.asyncio
-async def test_prepare_session_execution_builds_managed_custom_tool_payload(
+async def test_prepare_session_execution_builds_host_custom_tool_payload(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     seeded = await _seed_session_context(session_factory)
@@ -1185,11 +1185,9 @@ async def test_prepare_session_execution_builds_managed_custom_tool_payload(
                     "name": "local_only",
                     "source_name": "local_only",
                     "source_path": "tools/local_only",
-                    "description": "Client-side tool that should not be registered.",
+                    "description": "Caller-executed tool that should not be registered as a host tool.",
                     "input_schema": "tools/local_only/input.schema.json",
-                    "runtime": "typescript",
-                    "handler": "tools/local_only/handler.ts:main",
-                    "execution_mode": "client",
+                    "execution_mode": "external",
                 },
             ],
         }
@@ -1221,8 +1219,8 @@ async def test_prepare_session_execution_builds_managed_custom_tool_payload(
 
     prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
 
-    assert prepared.managed_custom_tools == (
-        RuntimeManagedCustomTool(
+    assert prepared.host_custom_tools == (
+        RuntimeHostCustomTool(
             name="repo_search",
             description="Search the repository for matching content.",
             input_schema_json={
@@ -1698,7 +1696,7 @@ async def test_run_tool_call_loads_context_from_session_and_message_id(
 
 
 @pytest.mark.asyncio
-async def test_run_tool_call_wraps_managed_custom_tool_errors(
+async def test_run_tool_call_wraps_host_custom_tool_errors(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     seeded = await _seed_session_context(session_factory)
@@ -1760,7 +1758,7 @@ async def test_run_tool_call_wraps_managed_custom_tool_errors(
         "content": [{"type": "text", "text": "boom"}],
         "details": {"error": "boom"},
     }
-    execution_error = ManagedCustomToolExecutionError(
+    execution_error = HostCustomToolExecutionError(
         tool_call_id="tool_custom_fail",
         tool_name="repo_search",
         result=error_result,
@@ -1782,7 +1780,7 @@ async def test_run_tool_call_wraps_managed_custom_tool_errors(
     with pytest.raises(ApplicationError) as exc_info:
         await activities.run_tool_call("sess_123", "msg_1", request)
 
-    assert exc_info.value.type == "ManagedCustomToolError"
+    assert exc_info.value.type == "HostCustomToolError"
     assert exc_info.value.non_retryable is False
     assert exc_info.value.details == (
         {

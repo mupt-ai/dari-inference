@@ -46,7 +46,7 @@ from agent_host.execution import (
     SessionSandboxManager,
 )
 from agent_host.execution.tools.sandbox_executor import (
-    ManagedCustomToolExecutionError,
+    HostCustomToolExecutionError,
 )
 from agent_host.observability import capture_async as capture_event
 from app.activity_names import (
@@ -473,16 +473,16 @@ class SessionWorkflowActivities:
             session_id=session_id,
             message_id=message_id,
         )
-        is_managed_custom = any(
-            tool.name == request.tool_name for tool in prepared.managed_custom_tools
+        is_host_custom = any(
+            tool.name == request.tool_name for tool in prepared.host_custom_tools
         )
         try:
             return await self._sandbox_tool_executor.execute_tool_call(
                 prepared=prepared,
                 request=request,
-                raise_on_managed_custom_tool_error=is_managed_custom,
+                raise_on_host_custom_tool_error=is_host_custom,
             )
-        except ManagedCustomToolExecutionError as exc:
+        except HostCustomToolExecutionError as exc:
             raise ApplicationError(
                 str(exc),
                 {
@@ -491,7 +491,7 @@ class SessionWorkflowActivities:
                     "result": exc.result,
                     "retryable": exc.retryable,
                 },
-                type="ManagedCustomToolError",
+                type="HostCustomToolError",
                 non_retryable=not exc.retryable,
             ) from exc
 
