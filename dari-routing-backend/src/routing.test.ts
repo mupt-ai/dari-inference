@@ -5,6 +5,9 @@ const originalFetch = globalThis.fetch;
 
 mock.module("./pi", () => ({
   completeModel: async () => selectorMessage,
+  streamModel: async () => {
+    throw new Error("streamModel should not be called in routing tests");
+  },
 }));
 
 const { providerKeyForSelectedModel, resolveRouter, selectModel, validateRoutingRequest } = await import("./routing");
@@ -110,6 +113,7 @@ test("requires a stored provider key for the selected model", () => {
         organization_id: "org_1",
         enabled_models: ["openrouter/google/gemini-2.5-pro"],
         provider_keys: { openrouter: "sk-openrouter" },
+        provider_key_sources: { openrouter: "managed" },
       },
     }),
   ).toBe("sk-openrouter");
@@ -124,4 +128,16 @@ test("requires a stored provider key for the selected model", () => {
       },
     }),
   ).toThrow("No stored Anthropic provider key is configured for this router.");
+
+  expect(() =>
+    providerKeyForSelectedModel({
+      selectedModel: "openai/gpt-4.1-mini",
+      credentials: {
+        organization_id: "org_1",
+        enabled_models: ["openai/gpt-4.1-mini"],
+        provider_keys: {},
+        provider_key_sources: { openai: "managed" },
+      },
+    }),
+  ).toThrow("No Dari-managed OpenAI provider key is configured for this router.");
 });

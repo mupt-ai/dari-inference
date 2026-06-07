@@ -43,11 +43,14 @@ async def resolve_model_router(
             status_code=401, detail="Missing or invalid internal token."
         )
 
-    resolved = await service.resolve_router(
-        session,
-        router_id=router_id,
-        plaintext_api_key=payload.api_key,
-    )
+    try:
+        resolved = await service.resolve_router(
+            session,
+            router_id=router_id,
+            plaintext_api_key=payload.api_key,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     if resolved is None:
         raise HTTPException(
             status_code=401, detail="Missing or invalid router/API key."
@@ -56,4 +59,5 @@ async def resolve_model_router(
         organization_id=resolved.organization_id,
         enabled_models=list(resolved.enabled_models),
         provider_keys=resolved.provider_keys,
+        provider_key_sources=resolved.provider_key_sources,
     )

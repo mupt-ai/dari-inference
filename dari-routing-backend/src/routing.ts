@@ -110,7 +110,9 @@ export function providerKeyForSelectedModel(args: {
   const provider = providerForModel(args.selectedModel);
   const key = args.credentials.provider_keys[provider];
   if (!key) {
-    throw new HttpError(401, `No stored ${providerLabel(provider)} provider key is configured for this router.`, "missing_provider_key");
+    const source = args.credentials.provider_key_sources?.[provider] ?? "user";
+    const prefix = source === "managed" ? "Dari-managed" : "stored";
+    throw new HttpError(401, `No ${prefix} ${providerLabel(provider)} provider key is configured for this router.`, "missing_provider_key");
   }
   return key;
 }

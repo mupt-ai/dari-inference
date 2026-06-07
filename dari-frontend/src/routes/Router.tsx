@@ -66,7 +66,7 @@ export default function Router() {
                   <span className="uppercase tracking-widest">providers</span>
                   {router.providers.map((provider) => (
                     <span key={provider} className="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] text-foreground">
-                      {providerLabel(provider)}
+                      {providerLabel(provider)} · {router.provider_key_sources[provider] === "managed" ? "Managed" : "BYOK"}
                     </span>
                   ))}
                 </div>
@@ -86,7 +86,7 @@ function EmptyState() {
         <div className="space-y-1">
           <h3 className="text-sm font-medium">Create a Router</h3>
           <p className="text-sm text-muted-foreground">
-            Create a model router, select the models it can use, and add provider keys scoped to that router.
+            Create a model router, select the models it can use, and choose Managed or BYOK provider keys.
           </p>
         </div>
         <Button asChild type="button" size="sm" className="w-fit shrink-0">

@@ -1,5 +1,11 @@
 import { Input } from "@/components/ui/input";
+import type { ProviderKeySource } from "@/lib/auth";
 import { providerLabel } from "@/routes/routerModels";
+
+const SOURCE_OPTIONS: { value: ProviderKeySource; label: string }[] = [
+  { value: "managed", label: "Managed" },
+  { value: "user", label: "BYOK" },
+];
 
 export function RouterSectionHeader({
   title,
@@ -19,17 +25,23 @@ export function RouterSectionHeader({
 export function RouterProviderKeysFields({
   providers,
   providerKeys,
-  onProviderKeysChange,
+  providerKeySources,
+  onProviderKeyChange,
+  onProviderKeySourceChange,
   disabled,
   configuredProviders = [],
+  configuredProviderSources = {},
   emptyMessage = "Select at least one model to configure provider keys.",
   formId,
 }: {
   providers: string[];
   providerKeys: Record<string, string>;
-  onProviderKeysChange: (next: Record<string, string>) => void;
+  providerKeySources: Record<string, ProviderKeySource>;
+  onProviderKeyChange: (provider: string, value: string) => void;
+  onProviderKeySourceChange: (provider: string, source: ProviderKeySource) => void;
   disabled?: boolean;
   configuredProviders?: string[];
+  configuredProviderSources?: Record<string, ProviderKeySource>;
   emptyMessage?: string;
   formId: string;
 }) {
@@ -42,37 +54,72 @@ export function RouterProviderKeysFields({
       {providers.map((provider) => {
         const configured = configuredProviders.includes(provider);
         const label = providerLabel(provider);
+        const source =
+          providerKeySources[provider] ??
+          configuredProviderSources[provider] ??
+          "managed";
         return (
           <div
             key={provider}
-            className="grid gap-2 sm:grid-cols-[140px_minmax(0,1fr)_96px] sm:items-center sm:gap-3"
+            className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3"
           >
             <label
               htmlFor={`provider-key-${provider}`}
-              className="text-sm text-foreground"
+              className="text-sm text-foreground sm:w-32 sm:shrink-0"
             >
               {label}
             </label>
-            <Input
-              id={`provider-key-${provider}`}
-              form={formId}
-              type="password"
-              value={providerKeys[provider] ?? ""}
-              onChange={(event) =>
-                onProviderKeysChange({
-                  ...providerKeys,
-                  [provider]: event.target.value,
-                })
-              }
-              placeholder={
-                configured ? "Leave blank to keep current key" : `${label} API key`
-              }
-              disabled={disabled}
-              className="h-8 px-2 font-mono text-sm"
-            />
-            <span className="w-fit rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground sm:justify-self-end">
-              {configured ? "Configured" : "Required"}
-            </span>
+            <div className="inline-flex h-8 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30 text-xs">
+              {SOURCE_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={source === option.value}
+                  className={`h-full border-l border-border px-2.5 transition-colors first:border-l-0 ${
+                    source === option.value
+                      ? "bg-foreground/10 text-foreground shadow-sm"
+                      : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
+                  }`}
+                  onClick={() =>
+                    onProviderKeySourceChange(provider, option.value)
+                  }
+                  disabled={disabled}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              {source === "user" ? (
+                <>
+                  <Input
+                    id={`provider-key-${provider}`}
+                    form={formId}
+                    type="password"
+                    value={providerKeys[provider] ?? ""}
+                    onChange={(event) =>
+                      onProviderKeyChange(provider, event.target.value)
+                    }
+                    placeholder={
+                      configured && configuredProviderSources[provider] === "user"
+                        ? "Leave blank to keep current key"
+                        : `${label} API key`
+                    }
+                    disabled={disabled}
+                    className="h-8 min-w-0 flex-1 px-2 font-mono text-sm"
+                  />
+                  <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
+                    {configured && configuredProviderSources[provider] === "user"
+                      ? "Configured"
+                      : "Required"}
+                  </span>
+                </>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Dari will use its managed {label} key for router traffic.
+                </p>
+              )}
+            </div>
           </div>
         );
       })}

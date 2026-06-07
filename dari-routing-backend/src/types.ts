@@ -1,4 +1,5 @@
 export type Provider = "openai" | "anthropic" | "openrouter";
+export type ProviderKeySource = "user" | "managed";
 
 export type ChatMessage = {
   role: "system" | "user" | "assistant" | "tool";
@@ -50,4 +51,5 @@ export type ResolvedRouter = {
   organization_id: string;
   enabled_models: string[];
   provider_keys: Partial<Record<Provider, string>>;
+  provider_key_sources?: Partial<Record<Provider, ProviderKeySource>>;
 };

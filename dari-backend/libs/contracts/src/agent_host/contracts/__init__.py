@@ -91,6 +91,8 @@ from .publishing import (
 )
 from .routing_api import (
     CreateRouterPayload,
+    ProviderKeySource,
+    ProviderKeySources,
     ResolveRouterPayload,
     ResolveRouterResponseBody,
     RouterResponseBody,
@@ -395,6 +397,8 @@ __all__ = [
     "OrganizationSummary",
     "ResolveRouterPayload",
     "ResolveRouterResponseBody",
+    "ProviderKeySource",
+    "ProviderKeySources",
     "OrganizationsResponseBody",
     "PublishAgentVersionPayload",
     "PublishAgentVersionRequest",

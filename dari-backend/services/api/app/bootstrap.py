@@ -198,6 +198,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         model_router_service=ModelRouterService(
             cipher=credential_cipher,
             organization_service=organization_service,
+            managed_key_resolver=managed_credential_resolver,
         ),
         message_service=message_service,
         storage_binding_service=StorageBindingService(

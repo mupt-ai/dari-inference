@@ -15,6 +15,7 @@ import {
   deleteRouter,
   getRouter,
   updateRouter,
+  type ProviderKeySource,
   type Router as ModelRouter,
 } from "@/lib/auth";
 import { ROUTING_URL } from "@/lib/env";
@@ -30,6 +31,7 @@ export default function RouterDetail() {
   const [name, setName] = useState("");
   const [models, setModels] = useState<string[]>([]);
   const [providerKeys, setProviderKeys] = useState<Record<string, string>>({});
+  const [providerKeySources, setProviderKeySources] = useState<Record<string, ProviderKeySource>>({});
   const [editingName, setEditingName] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -57,12 +59,39 @@ export default function RouterDetail() {
   }, [ctx.currentOrg.id, routerId]);
 
   const providers = [...new Set(models.map(providerForModel))];
-  const endpoint = router && ROUTING_URL ? `${ROUTING_URL}/${router.id}/chat/completions` : "";
+  const providerSource = (provider: string): ProviderKeySource =>
+    providerKeySources[provider] ??
+    router?.provider_key_sources[provider] ??
+    "managed";
+  const missingUserProviderKeys = router
+    ? providers.some(
+        (provider) =>
+          providerSource(provider) === "user" &&
+          router.provider_key_sources[provider] !== "user" &&
+          !providerKeys[provider]?.trim()
+      )
+    : false;
+  const endpoint =
+    router && ROUTING_URL ? `${ROUTING_URL}/${router.id}/chat/completions` : "";
   const hasChanges = router
     ? name.trim() !== router.name ||
       !sameModels(models, router.enabled_models) ||
+      providers.some(
+        (provider) => providerSource(provider) !== router.provider_key_sources[provider]
+      ) ||
       Object.values(providerKeys).some((key) => key.trim() !== "")
     : false;
+
+  function handleProviderKeyChange(provider: string, value: string) {
+    setProviderKeys((current) => ({ ...current, [provider]: value }));
+  }
+
+  function handleProviderKeySourceChange(
+    provider: string,
+    source: ProviderKeySource
+  ) {
+    setProviderKeySources((current) => ({ ...current, [provider]: source }));
+  }
 
   async function handleCopyEndpoint() {
     if (!endpoint) return;
@@ -82,14 +111,19 @@ export default function RouterDetail() {
         enabled_models: models,
         provider_keys: Object.fromEntries(
           providers
+            .filter((provider) => providerSource(provider) === "user")
             .map((provider) => [provider, providerKeys[provider]?.trim() ?? ""])
             .filter(([, key]) => key !== "")
+        ),
+        provider_key_sources: Object.fromEntries(
+          providers.map((provider) => [provider, providerSource(provider)])
         ),
       });
       setRouter(updated);
       setName(updated.name);
       setModels(updated.enabled_models);
       setProviderKeys({});
+      setProviderKeySources({});
       setEditingName(false);
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e));
@@ -158,7 +192,7 @@ export default function RouterDetail() {
             type="submit"
             form="router-settings-form"
             size="sm"
-            disabled={saving || !name.trim() || models.length === 0}
+            disabled={saving || !name.trim() || models.length === 0 || missingUserProviderKeys}
             className="shrink-0"
           >
             {saving ? "Saving…" : "Save"}
@@ -202,14 +236,19 @@ export default function RouterDetail() {
 
         <RouterSectionHeader
           title="Keys"
-          description="Blank fields keep existing keys. Enter a key only when adding or replacing a provider key."
+          description="Choose Managed or BYOK for each provider. Blank BYOK fields keep existing user-supplied keys."
         />
         <RouterProviderKeysFields
           providers={providers}
           providerKeys={providerKeys}
-          onProviderKeysChange={setProviderKeys}
+          providerKeySources={Object.fromEntries(
+            providers.map((provider) => [provider, providerSource(provider)])
+          )}
+          onProviderKeyChange={handleProviderKeyChange}
+          onProviderKeySourceChange={handleProviderKeySourceChange}
           disabled={saving}
           configuredProviders={router.providers}
+          configuredProviderSources={router.provider_key_sources}
           formId="router-settings-form"
         />
 

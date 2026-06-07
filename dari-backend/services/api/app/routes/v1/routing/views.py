@@ -64,6 +64,7 @@ async def create_router(
             name=payload.name,
             enabled_models=payload.enabled_models,
             provider_keys=payload.provider_keys,
+            provider_key_sources=payload.provider_key_sources,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -112,6 +113,7 @@ async def update_router(
             name=payload.name,
             enabled_models=payload.enabled_models,
             provider_keys=payload.provider_keys,
+            provider_key_sources=payload.provider_key_sources,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

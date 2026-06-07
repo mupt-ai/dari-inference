@@ -65,6 +65,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
     assert api_key.json()["scopes"] == ["routing"]
     assert created.status_code == 201
     assert created.json()["enabled_models"] == ["openai/gpt-4.1-mini"]
+    assert created.json()["provider_key_sources"] == {"openai": "user"}
     assert listed.status_code == 200
     assert listed.json()["routers"][0]["id"] == created.json()["id"]
     assert resolved.status_code == 200
@@ -72,10 +73,76 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "organization_id": organization_id,
         "enabled_models": ["openai/gpt-4.1-mini"],
         "provider_keys": {"openai": "sk-openai"},
+        "provider_key_sources": {"openai": "user"},
     }
     assert deleted.status_code == 200
     assert deleted.json()["deleted_at"] is not None
     assert resolved_after_delete.status_code == 401
+
+
+def test_router_can_use_managed_provider_keys() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.managed_user",
+            subject="sup_routing_managed_user",
+            email="routing-managed@example.test",
+        )
+        api_key = client.post(
+            f"/v1/organizations/{organization_id}/api-keys",
+            headers=_auth_headers(token),
+            json={"label": "Router client", "scopes": ["routing"]},
+        )
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Managed router",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_keys": {},
+                "provider_key_sources": {"openai": "managed"},
+            },
+        )
+        resolved = client.post(
+            f"/internal/routing/routers/{created.json()['id']}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"api_key": api_key.json()["api_key"]},
+        )
+
+    assert api_key.status_code == 201
+    assert created.status_code == 201
+    assert created.json()["providers"] == ["openai"]
+    assert created.json()["provider_key_sources"] == {"openai": "managed"}
+    assert resolved.status_code == 200
+    assert resolved.json() == {
+        "organization_id": organization_id,
+        "enabled_models": ["openai/gpt-4.1-mini"],
+        "provider_keys": {"openai": "test-managed-openai-key"},
+        "provider_key_sources": {"openai": "managed"},
+    }
+
+
+def test_managed_provider_keys_require_configured_platform_key() -> None:
+    with build_test_client(openai_api_key=None) as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.missing_managed_user",
+            subject="sup_routing_missing_managed_user",
+            email="routing-missing-managed@example.test",
+        )
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Managed router",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_keys": {},
+                "provider_key_sources": {"openai": "managed"},
+            },
+        )
+
+    assert created.status_code == 400
+    assert "Dari-managed OpenAI" in created.json()["detail"]
 
 
 def test_internal_resolve_requires_routing_scope_and_router_org() -> None:

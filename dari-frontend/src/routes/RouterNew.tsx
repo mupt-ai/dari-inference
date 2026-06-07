@@ -10,7 +10,7 @@ import { RouterModelChecklist } from "@/components/RouterModelChecklist";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
-import { createRouter } from "@/lib/auth";
+import { createRouter, type ProviderKeySource } from "@/lib/auth";
 import type { AppContext } from "@/routes/AppLayout";
 import { providerForModel } from "@/routes/routerModels";
 
@@ -20,10 +20,29 @@ export default function RouterNew() {
   const [name, setName] = useState("Production Router");
   const [models, setModels] = useState<string[]>([]);
   const [providerKeys, setProviderKeys] = useState<Record<string, string>>({});
+  const [providerKeySources, setProviderKeySources] = useState<
+    Record<string, ProviderKeySource>
+  >({});
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const providers = [...new Set(models.map(providerForModel))];
+  const missingUserProviderKeys = providers.some(
+    (provider) =>
+      (providerKeySources[provider] ?? "managed") === "user" &&
+      !providerKeys[provider]?.trim()
+  );
+
+  function handleProviderKeyChange(provider: string, value: string) {
+    setProviderKeys((current) => ({ ...current, [provider]: value }));
+  }
+
+  function handleProviderKeySourceChange(
+    provider: string,
+    source: ProviderKeySource
+  ) {
+    setProviderKeySources((current) => ({ ...current, [provider]: source }));
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -35,7 +54,17 @@ export default function RouterNew() {
         name: name.trim(),
         enabled_models: models,
         provider_keys: Object.fromEntries(
-          providers.map((provider) => [provider, providerKeys[provider]?.trim() ?? ""])
+          providers
+            .filter(
+              (provider) => (providerKeySources[provider] ?? "managed") === "user"
+            )
+            .map((provider) => [provider, providerKeys[provider]?.trim() ?? ""])
+        ),
+        provider_key_sources: Object.fromEntries(
+          providers.map((provider) => [
+            provider,
+            providerKeySources[provider] ?? "managed",
+          ])
         ),
       });
       navigate(`/routers/${router.id}`);
@@ -58,14 +87,16 @@ export default function RouterNew() {
         <div className="min-w-0">
           <h1 className="text-xl font-medium">Create Router</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Select models and add provider keys scoped to this router.
+            Select models and choose Managed or BYOK provider keys for router traffic.
           </p>
         </div>
         <Button
           type="submit"
           form="router-settings-form"
           size="sm"
-          disabled={creating || !name.trim() || models.length === 0}
+          disabled={
+            creating || !name.trim() || models.length === 0 || missingUserProviderKeys
+          }
           className="shrink-0"
         >
           {creating ? (
@@ -92,19 +123,28 @@ export default function RouterNew() {
 
         <Separator className="my-6" />
 
-        <RouterSectionHeader title="Models" description="Choose the models this router can serve." />
-        <RouterModelChecklist value={models} onChange={setModels} disabled={creating} />
+        <RouterSectionHeader
+          title="Models"
+          description="Choose the models this router can serve."
+        />
+        <RouterModelChecklist
+          value={models}
+          onChange={setModels}
+          disabled={creating}
+        />
 
         <Separator className="my-6" />
 
         <RouterSectionHeader
           title="Keys"
-          description="Enter a provider key for every enabled provider. Keys are stored encrypted and scoped to this router."
+          description="Use Managed keys or bring your own provider key for each enabled provider. BYOK keys are stored encrypted and scoped to this router."
         />
         <RouterProviderKeysFields
           providers={providers}
           providerKeys={providerKeys}
-          onProviderKeysChange={setProviderKeys}
+          providerKeySources={providerKeySources}
+          onProviderKeyChange={handleProviderKeyChange}
+          onProviderKeySourceChange={handleProviderKeySourceChange}
           disabled={creating}
           formId="router-settings-form"
         />

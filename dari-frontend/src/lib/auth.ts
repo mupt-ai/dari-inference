@@ -139,11 +139,14 @@ export type OrganizationApiKey = {
 
 export type IssuedOrganizationApiKey = OrganizationApiKey & { api_key: string };
 
+export type ProviderKeySource = "user" | "managed";
+
 export type Router = {
   id: string;
   name: string;
   enabled_models: string[];
   providers: string[];
+  provider_key_sources: Record<string, ProviderKeySource>;
   created_by_user_id: string;
   created_at: string;
   updated_at: string;
@@ -203,7 +206,12 @@ export async function getRouter(organizationId: string, routerId: string): Promi
 
 export async function createRouter(
   organizationId: string,
-  payload: { name: string; enabled_models: string[]; provider_keys: Record<string, string> }
+  payload: {
+    name: string;
+    enabled_models: string[];
+    provider_keys: Record<string, string>;
+    provider_key_sources?: Record<string, ProviderKeySource>;
+  }
 ): Promise<Router> {
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers`, {
     method: "POST",
@@ -214,7 +222,12 @@ export async function createRouter(
 export async function updateRouter(
   organizationId: string,
   routerId: string,
-  payload: { name: string; enabled_models: string[]; provider_keys: Record<string, string> }
+  payload: {
+    name: string;
+    enabled_models: string[];
+    provider_keys: Record<string, string>;
+    provider_key_sources?: Record<string, ProviderKeySource>;
+  }
 ): Promise<Router> {
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers/${routerId}`, {
     method: "PUT",

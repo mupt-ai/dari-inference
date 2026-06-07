@@ -1,0 +1,248 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any
+
+from fastapi import HTTPException, Response
+import pytest
+
+from agent_host.application import (
+    ModelRouterSummary,
+    OrganizationAccessError,
+    OrganizationNotFoundError,
+    OrganizationPermissionError,
+    ResolvedModelRouter,
+)
+from agent_host.contracts import (
+    CreateRouterPayload,
+    ResolveRouterPayload,
+    UpdateRouterPayload,
+)
+from app.routes.internal import routing as internal_routing_views
+from app.routes.v1.routing import views as routing_views
+
+NOW = datetime(2026, 6, 1, tzinfo=UTC)
+
+
+class FakeRouterService:
+    def __init__(self, *, result: Any = None, exc: Exception | None = None) -> None:
+        self.result = result
+        self.exc = exc
+
+    def __getattr__(self, name: str) -> Any:
+        async def method(*args: Any, **kwargs: Any) -> Any:
+            if self.exc is not None:
+                raise self.exc
+            return self.result
+
+        return method
+
+
+def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
+    return ModelRouterSummary(
+        id="rtr_123",
+        name="Router",
+        enabled_models=("openai/gpt-4.1-mini",),
+        providers=("openai",),
+        provider_key_sources={"openai": "managed"},
+        created_by_user_id="user_123",
+        created_at=NOW,
+        updated_at=NOW,
+        deleted_at=NOW if deleted else None,
+    )
+
+
+async def _assert_http(coro: Any, status_code: int) -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        await coro
+    assert exc_info.value.status_code == status_code
+
+
+@pytest.mark.asyncio
+async def test_router_views_translate_successes_and_errors() -> None:
+    summary = _router_summary()
+    payload = CreateRouterPayload(
+        name="Router",
+        enabled_models=["openai/gpt-4.1-mini"],
+        provider_key_sources={"openai": "managed"},
+    )
+    update_payload = UpdateRouterPayload(
+        name="Router",
+        enabled_models=["openai/gpt-4.1-mini"],
+        provider_key_sources={"openai": "managed"},
+    )
+
+    response = Response()
+    created = await routing_views.create_router(
+        "org_123",
+        payload,
+        response,
+        session=object(),
+        user_id="user_123",
+        service=FakeRouterService(result=summary),
+    )
+    listed = await routing_views.list_routers(
+        "org_123",
+        session=object(),
+        user_id="user_123",
+        service=FakeRouterService(result=[summary]),
+    )
+    found = await routing_views.get_router(
+        "org_123",
+        "rtr_123",
+        session=object(),
+        user_id="user_123",
+        service=FakeRouterService(result=summary),
+    )
+    updated = await routing_views.update_router(
+        "org_123",
+        "rtr_123",
+        update_payload,
+        session=object(),
+        user_id="user_123",
+        service=FakeRouterService(result=summary),
+    )
+    deleted = await routing_views.delete_router(
+        "org_123",
+        "rtr_123",
+        session=object(),
+        user_id="user_123",
+        service=FakeRouterService(result=_router_summary(deleted=True)),
+    )
+
+    assert response.status_code == 201
+    assert created.provider_key_sources == {"openai": "managed"}
+    assert listed.routers[0].id == "rtr_123"
+    assert found.id == "rtr_123"
+    assert updated.id == "rtr_123"
+    assert deleted.deleted_at is not None
+
+    route_cases: list[tuple[str, tuple[Any, ...], list[tuple[Exception, int]]]] = [
+        (
+            "list_routers",
+            ("org_123",),
+            [
+                (OrganizationNotFoundError("missing"), 404),
+                (OrganizationAccessError("denied"), 403),
+                (OrganizationPermissionError("admin"), 403),
+            ],
+        ),
+        (
+            "create_router",
+            ("org_123", payload, Response()),
+            [
+                (OrganizationNotFoundError("missing"), 404),
+                (OrganizationAccessError("denied"), 403),
+                (OrganizationPermissionError("admin"), 403),
+                (ValueError("bad router"), 400),
+            ],
+        ),
+        (
+            "get_router",
+            ("org_123", "rtr_123"),
+            [
+                (OrganizationNotFoundError("missing"), 404),
+                (OrganizationAccessError("denied"), 403),
+                (OrganizationPermissionError("admin"), 403),
+            ],
+        ),
+        (
+            "update_router",
+            ("org_123", "rtr_123", update_payload),
+            [
+                (OrganizationNotFoundError("missing"), 404),
+                (OrganizationAccessError("denied"), 403),
+                (OrganizationPermissionError("admin"), 403),
+                (ValueError("bad router"), 400),
+            ],
+        ),
+        (
+            "delete_router",
+            ("org_123", "rtr_123"),
+            [
+                (OrganizationNotFoundError("missing"), 404),
+                (OrganizationAccessError("denied"), 403),
+                (OrganizationPermissionError("admin"), 403),
+            ],
+        ),
+    ]
+    for view_name, args, branches in route_cases:
+        view = getattr(routing_views, view_name)
+        for exc, status_code in branches:
+            await _assert_http(
+                view(
+                    *args,
+                    session=object(),
+                    user_id="user_123",
+                    service=FakeRouterService(exc=exc),
+                ),
+                status_code,
+            )
+
+
+@pytest.mark.asyncio
+async def test_internal_routing_view_translates_resolution_edges() -> None:
+    payload = ResolveRouterPayload(api_key="dak_router")
+    settings = SimpleNamespace(routing_internal_token="internal-token")
+    resolved = ResolvedModelRouter(
+        organization_id="org_123",
+        enabled_models=("openai/gpt-4.1-mini",),
+        provider_keys={"openai": "sk-managed"},
+        provider_key_sources={"openai": "managed"},
+    )
+
+    response = await internal_routing_views.resolve_model_router(
+        "rtr_123",
+        payload,
+        internal_token="internal-token",
+        settings=settings,
+        session=object(),
+        service=FakeRouterService(result=resolved),
+    )
+    assert response.provider_key_sources == {"openai": "managed"}
+
+    await _assert_http(
+        internal_routing_views.resolve_model_router(
+            "rtr_123",
+            payload,
+            internal_token="internal-token",
+            settings=SimpleNamespace(routing_internal_token=None),
+            session=object(),
+            service=FakeRouterService(result=resolved),
+        ),
+        503,
+    )
+    await _assert_http(
+        internal_routing_views.resolve_model_router(
+            "rtr_123",
+            payload,
+            internal_token="wrong-token",
+            settings=settings,
+            session=object(),
+            service=FakeRouterService(result=resolved),
+        ),
+        401,
+    )
+    await _assert_http(
+        internal_routing_views.resolve_model_router(
+            "rtr_123",
+            payload,
+            internal_token="internal-token",
+            settings=settings,
+            session=object(),
+            service=FakeRouterService(result=None),
+        ),
+        401,
+    )
+    await _assert_http(
+        internal_routing_views.resolve_model_router(
+            "rtr_123",
+            payload,
+            internal_token="internal-token",
+            settings=settings,
+            session=object(),
+            service=FakeRouterService(exc=ValueError("managed key missing")),
+        ),
+        503,
+    )

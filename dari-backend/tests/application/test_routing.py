@@ -18,6 +18,14 @@ from agent_host.db import ModelRouter, OrganizationApiKey, metadata
 from agent_host.execution import InsecureTestCredentialCipher
 
 
+class _FakeManagedKeyResolver:
+    def __init__(self, keys: dict[str, str] | None = None) -> None:
+        self._keys = keys or {}
+
+    def managed_key_for(self, name: str) -> str | None:
+        return self._keys.get(name)
+
+
 class _UnexpectedInvitationEmailSender:
     async def send_organization_invitation(self, invitation: object) -> None:
         raise AssertionError("this test should not send invitation emails")
@@ -32,12 +40,16 @@ async def _build_sqlite_engine_and_factory() -> tuple[
     return engine, async_sessionmaker(engine, expire_on_commit=False)
 
 
-def _services() -> tuple[OrganizationService, ModelRouterService]:
+def _services(
+    managed_keys: dict[str, str] | None = None,
+) -> tuple[OrganizationService, ModelRouterService]:
     organization_service = OrganizationService(
         invitation_email_sender=_UnexpectedInvitationEmailSender()
     )
     return organization_service, ModelRouterService(
-        cipher=InsecureTestCredentialCipher(), organization_service=organization_service
+        cipher=InsecureTestCredentialCipher(),
+        organization_service=organization_service,
+        managed_key_resolver=_FakeManagedKeyResolver(managed_keys),
     )
 
 
@@ -159,6 +171,325 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert missing_resolved is None
     assert deleted.deleted_at is not None
     assert deleted_resolved is None
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_uses_managed_provider_keys() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services(
+        {
+            "OPENAI_API_KEY": " managed-openai ",
+            "OPENROUTER_API_KEY": "managed-openrouter",
+        }
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_managed",
+                    email="router-managed@example.test",
+                    display_name="Router Managed",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            routing_key = await organization_service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="routing", scopes=("routing",)),
+                user_id=bootstrapped.user_id,
+            )
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Managed Router",
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_keys={},
+                provider_key_sources={"openai": "managed"},
+            )
+            resolved = await router_service.resolve_router(
+                session,
+                router_id=router.id,
+                plaintext_api_key=routing_key.api_key,
+            )
+            updated = await router_service.update_router(
+                session,
+                organization_id,
+                router.id,
+                user_id=bootstrapped.user_id,
+                name="Mixed Router",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "openrouter/google/gemini-2.5-pro",
+                ],
+                provider_keys={"openrouter": "sk-user-openrouter"},
+                provider_key_sources={
+                    "openai": "managed",
+                    "openrouter": "user",
+                },
+            )
+            mixed_resolved = await router_service.resolve_router(
+                session,
+                router_id=router.id,
+                plaintext_api_key=routing_key.api_key,
+            )
+    finally:
+        await engine.dispose()
+
+    assert router.providers == ("openai",)
+    assert router.provider_key_sources == {"openai": "managed"}
+    assert resolved is not None
+    assert resolved.provider_keys == {"openai": "managed-openai"}
+    assert resolved.provider_key_sources == {"openai": "managed"}
+    assert updated.providers == ("openai", "openrouter")
+    assert updated.provider_key_sources == {
+        "openai": "managed",
+        "openrouter": "user",
+    }
+    assert mixed_resolved is not None
+    assert mixed_resolved.provider_keys == {
+        "openai": "managed-openai",
+        "openrouter": "sk-user-openrouter",
+    }
+    assert mixed_resolved.provider_key_sources == {
+        "openai": "managed",
+        "openrouter": "user",
+    }
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_rejects_missing_managed_provider_key() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services({})
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_missing_managed",
+                    email="router-missing-managed@example.test",
+                    display_name="Router Missing Managed",
+                ),
+            )
+            with pytest.raises(ValueError, match="Dari-managed OpenAI"):
+                await router_service.create_router(
+                    session,
+                    bootstrapped.organizations[0].id,
+                    user_id=bootstrapped.user_id,
+                    name="Managed Router",
+                    enabled_models=["openai/gpt-4.1-mini"],
+                    provider_keys={},
+                    provider_key_sources={"openai": "managed"},
+                )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_provider_source_validation_edges() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_source_edges",
+                    email="router-source-edges@example.test",
+                    display_name="Router Source Edges",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            source_error_cases = [
+                ({"bad": "managed"}, "Unsupported routing provider"),
+                ({"openai": 123}, "must be 'user' or 'managed'"),
+                ({"openai": "bad"}, "must be 'user' or 'managed'"),
+            ]
+            for provider_key_sources, message in source_error_cases:
+                with pytest.raises(ValueError, match=message):
+                    await router_service.create_router(
+                        session,
+                        organization_id,
+                        user_id=bootstrapped.user_id,
+                        name="Router",
+                        enabled_models=["openai/gpt-4.1-mini"],
+                        provider_keys={},
+                        provider_key_sources=provider_key_sources,
+                    )
+
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Router",
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_keys={"openai": "sk-openai"},
+            )
+            routing_key = await organization_service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="resolve", scopes=("routing",)),
+                user_id=bootstrapped.user_id,
+            )
+            record = await session.get(ModelRouter, router.id)
+            assert record is not None
+            stored_error_cases = [
+                (b'{"bad":"sk-bad"}', "Unsupported routing provider"),
+                (
+                    b'{"openai":123}',
+                    "must be a string or object",
+                ),
+                (b'{"openai":{}}', "is missing source"),
+                (
+                    b'{"openai":{"source":"other"}}',
+                    "unsupported source",
+                ),
+                (
+                    b'{"openai":{"source":"user"}}',
+                    "provider key for OpenAI is missing",
+                ),
+                (b"{}", "At least one provider key"),
+            ]
+            for stored, message in stored_error_cases:
+                record.provider_keys_ciphertext = base64.b64encode(stored).decode(
+                    "ascii"
+                )
+                await session.commit()
+                with pytest.raises(ValueError, match=message):
+                    await router_service.resolve_router(
+                        session,
+                        router_id=router.id,
+                        plaintext_api_key=routing_key.api_key,
+                    )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_allows_unrelated_update_after_managed_key_removed() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service = OrganizationService(
+        invitation_email_sender=_UnexpectedInvitationEmailSender()
+    )
+    managed_key_resolver = _FakeManagedKeyResolver({"OPENAI_API_KEY": "managed-openai"})
+    router_service = ModelRouterService(
+        cipher=InsecureTestCredentialCipher(),
+        organization_service=organization_service,
+        managed_key_resolver=managed_key_resolver,
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_managed_unrelated_update",
+                    email="router-managed-unrelated-update@example.test",
+                    display_name="Router Managed Unrelated Update",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            routing_key = await organization_service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="routing", scopes=("routing",)),
+                user_id=bootstrapped.user_id,
+            )
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Mixed Router",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-5",
+                ],
+                provider_keys={"anthropic": "sk-anthropic"},
+                provider_key_sources={
+                    "openai": "managed",
+                    "anthropic": "user",
+                },
+            )
+            managed_key_resolver._keys.clear()
+            updated = await router_service.update_router(
+                session,
+                organization_id,
+                router.id,
+                user_id=bootstrapped.user_id,
+                name="Mixed Router Renamed",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-5",
+                ],
+                provider_keys={"anthropic": "sk-anthropic-rotated"},
+                provider_key_sources={
+                    "openai": "managed",
+                    "anthropic": "user",
+                },
+            )
+            with pytest.raises(ValueError, match="Dari-managed OpenAI"):
+                await router_service.resolve_router(
+                    session,
+                    router_id=router.id,
+                    plaintext_api_key=routing_key.api_key,
+                )
+    finally:
+        await engine.dispose()
+
+    assert updated.name == "Mixed Router Renamed"
+    assert updated.provider_key_sources == {
+        "anthropic": "user",
+        "openai": "managed",
+    }
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_reports_managed_key_removed_after_create() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service = OrganizationService(
+        invitation_email_sender=_UnexpectedInvitationEmailSender()
+    )
+    managed_key_resolver = _FakeManagedKeyResolver({"OPENAI_API_KEY": "managed-openai"})
+    router_service = ModelRouterService(
+        cipher=InsecureTestCredentialCipher(),
+        organization_service=organization_service,
+        managed_key_resolver=managed_key_resolver,
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_managed_removed",
+                    email="router-managed-removed@example.test",
+                    display_name="Router Managed Removed",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            routing_key = await organization_service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="routing", scopes=("routing",)),
+                user_id=bootstrapped.user_id,
+            )
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Managed Router",
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_keys={},
+                provider_key_sources={"openai": "managed"},
+            )
+            managed_key_resolver._keys.clear()
+            with pytest.raises(ValueError, match="Dari-managed OpenAI"):
+                await router_service.resolve_router(
+                    session,
+                    router_id=router.id,
+                    plaintext_api_key=routing_key.api_key,
+                )
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

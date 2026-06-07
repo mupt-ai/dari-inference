@@ -16,7 +16,7 @@ Dari Router uses provider-prefixed model IDs:
 | Anthropic | `anthropic/` | `anthropic/claude-sonnet-4-6` |
 | OpenRouter | `openrouter/` | `openrouter/google/gemini-3.1-pro-preview` |
 
-The provider prefix determines which stored provider key Dari uses after the router selects a model.
+The provider prefix determines which provider key source Dari uses after the router selects a model. That key source can be Dari-managed or a BYOK key stored on the router.
 
 ## Example Model Set
 
@@ -34,8 +34,8 @@ This set gives the router a mix of stronger and faster models across providers.
 
 ## Update Models
 
-Update the model list from the router detail page in the [Dari dashboard](https://deploy.dari.dev). Removing a model takes it out of the router's candidate set for future requests. Adding a model may require adding a provider key if the model uses a provider that is not already configured on the router.
+Update the model list from the router detail page in the [Dari dashboard](https://deploy.dari.dev). Removing a model takes it out of the router's candidate set for future requests. Adding a model may require choosing a provider key source if the model uses a provider that is not already configured on the router.
 
 ## Best Practices
 
-Use separate routers for materially different workloads. A customer-facing chat router, an internal batch-processing router, and a coding-assistant router usually deserve different model sets and provider keys.
+Use separate routers for materially different workloads. A customer-facing chat router, an internal batch-processing router, and a coding-assistant router usually deserve different model sets and provider key sources.

@@ -2,7 +2,7 @@
 
 Minimal Bun runtime for `model: "dari/routing"` chat completions.
 
-The control plane lives in `dari-backend`: org auth, routing API key creation, encrypted provider keys, and internal key resolution. This service is stateless and only handles runtime routing.
+The control plane lives in `dari-backend`: org auth, routing API key creation, managed/BYOK provider keys, and internal key resolution. This service is stateless and only handles runtime routing.
 
 ## Local development
 
