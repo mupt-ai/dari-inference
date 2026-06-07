@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { buildContext } from "./pi";
+import { buildContext } from "./pi_context";
 
 test("maps tool results back to the original function name", () => {
   const context = buildContext({
