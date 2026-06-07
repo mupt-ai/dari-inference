@@ -168,6 +168,12 @@ jobs:
           project_id: ${{ env.GCP_PROJECT_ID }}
           install_components: beta
 
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
       - name: Verify bootstrap IAM for Terraform deployer
         env:
           TERRAFORM_DEPLOYER_SERVICE_ACCOUNT: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
@@ -264,12 +270,35 @@ jobs:
             exit 1
           fi
 
+          api_image="$(ready_revision_image agent-host-api)"
+          if routing_image="$(ready_revision_image dari-routing 2>/dev/null)"; then
+            bootstrap_routing_image=""
+          else
+            bootstrap_routing_image="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/dari-routing:${GITHUB_SHA}"
+            routing_image="${bootstrap_routing_image}"
+            echo "Dari routing service does not exist yet; Terraform will bootstrap it with ${bootstrap_routing_image}."
+          fi
+
           {
-            echo "TF_VAR_cloud_run_image=$(ready_revision_image agent-host-api)"
-            echo "TF_VAR_routing_cloud_run_image=$(ready_revision_image dari-routing)"
+            echo "TF_VAR_cloud_run_image=${api_image}"
+            echo "TF_VAR_routing_cloud_run_image=${routing_image}"
             echo "TF_VAR_session_worker_pool_image=${worker_image}"
             echo "TF_VAR_db_migration_image=${migration_image}"
+            echo "BOOTSTRAP_ROUTING_IMAGE=${bootstrap_routing_image}"
           } >> "${GITHUB_ENV}"
+
+      - name: Build bootstrap routing image for Terraform
+        run: |
+          set -euo pipefail
+          if [ -z "${BOOTSTRAP_ROUTING_IMAGE:-}" ]; then
+            echo "Dari routing service already exists; no bootstrap image build needed."
+            exit 0
+          fi
+          docker buildx build \
+            -f dari-routing-backend/Dockerfile \
+            -t "${BOOTSTRAP_ROUTING_IMAGE}" \
+            --push \
+            dari-routing-backend
 
       - name: Detach stale HTTPS proxy certificates
         working-directory: ${{ env.TF_WORKING_DIR }}
