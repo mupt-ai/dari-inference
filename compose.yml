@@ -84,7 +84,9 @@ services:
       CREDENTIALS_CIPHER_BACKEND: insecure
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
-      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      # Invitation links need a browser-facing app origin; keep Resend disabled
+      # in local Compose unless DARI_WEB_APP_URL is explicitly configured.
+      RESEND_API_KEY: ${DARI_WEB_APP_URL:+${RESEND_API_KEY:-}}
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
       DARI_ENV: ${DARI_ENV:-local}
