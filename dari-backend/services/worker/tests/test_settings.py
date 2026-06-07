@@ -45,10 +45,45 @@ def test_settings_expose_production_policy_environment() -> None:
 
     assert Settings(**base, dari_env="local").is_prod is False
     assert Settings(**base, dari_env="dev").is_prod is False
-    assert Settings(**base, dari_env="prod").is_prod is True
+    assert _prod_safe_settings().is_prod is True
 
     with pytest.raises(ValidationError):
         Settings(**base, dari_env="production")
+
+
+def _prod_safe_settings(**overrides) -> Settings:
+    settings = {
+        "dari_env": "prod",
+        "credentials_cipher_backend": "kms",
+        "credentials_kms_key_name": "projects/test/locations/global/keyRings/r/cryptoKeys/k",
+        "temporal_address": "temporal.example:7233",
+        "temporal_namespace": "prod",
+        "source_snapshot_store_backend": "gcs",
+        "source_snapshot_bucket": "prod-snapshots",
+        "session_sandbox_backend": "e2b",
+        "prepared_runtime_builder_backend": "e2b",
+    }
+    settings.update(overrides)
+    return Settings(**settings)
+
+
+def test_settings_reject_unsafe_production_modes() -> None:
+    cases = [
+        ({"credentials_cipher_backend": "insecure"}, "CREDENTIALS_CIPHER_BACKEND"),
+        ({"source_snapshot_store_backend": "memory"}, "SOURCE_SNAPSHOT_STORE_BACKEND"),
+        (
+            {"source_snapshot_store_backend": "filesystem"},
+            "SOURCE_SNAPSHOT_STORE_BACKEND",
+        ),
+        ({"session_sandbox_backend": "local"}, "SESSION_SANDBOX_BACKEND"),
+        (
+            {"prepared_runtime_builder_backend": "memory"},
+            "PREPARED_RUNTIME_BUILDER_BACKEND",
+        ),
+    ]
+    for overrides, match in cases:
+        with pytest.raises(ValidationError, match=match):
+            _prod_safe_settings(**overrides)
 
 
 def test_settings_use_shared_timeout_defaults() -> None:
@@ -149,6 +184,8 @@ def test_settings_cover_validator_error_edges(monkeypatch) -> None:
         Settings(**base, log_level="TRACE")
     with pytest.raises(ValidationError, match="PI_RUNNER_TIMEOUT_SECONDS"):
         Settings(**base, pi_runner_timeout_seconds=0)
+    with pytest.raises(ValidationError, match="SOURCE_SNAPSHOT_MAX_SIZE_BYTES"):
+        Settings(**base, source_snapshot_max_size_bytes=0)
 
     settings = Settings(
         credentials_cipher_backend="insecure",

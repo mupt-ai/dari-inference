@@ -192,15 +192,16 @@ async function copyText(value: string): Promise<boolean> {
 }
 
 function getDisplayApiUrl(): string {
+  const fallbackUrl =
+    typeof window !== "undefined" && window.location.origin
+      ? window.location.origin.replace(/\/+$/, "")
+      : DEFAULT_API_URL;
   try {
-    const url = new URL(API_URL);
-    if (url.protocol === "http:" || url.protocol === "https:") {
-      return API_URL;
-    }
+    const { protocol } = new URL(API_URL);
+    return protocol === "http:" || protocol === "https:" ? API_URL : fallbackUrl;
   } catch {
-    // Fall back to the production API for unset or malformed env values.
+    return fallbackUrl;
   }
-  return DEFAULT_API_URL;
 }
 
 function shellArg(value: string): string {

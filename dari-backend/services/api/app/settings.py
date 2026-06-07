@@ -15,6 +15,7 @@ from agent_host.contracts import (
     DEFAULT_SANDBOX_TIMEOUT_SECONDS,
     DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
 )
+from agent_host.domain import DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES
 
 
 class Settings(BaseSettings):
@@ -137,6 +138,10 @@ class Settings(BaseSettings):
             "SOURCE_SNAPSHOT_UPLOAD_URL_TTL_SECONDS",
             "DARI_SOURCE_SNAPSHOT_UPLOAD_URL_TTL_SECONDS",
         ),
+    )
+    source_snapshot_max_size_bytes: int = Field(
+        default=DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES,
+        validation_alias="SOURCE_SNAPSHOT_MAX_SIZE_BYTES",
     )
     prepared_runtime_builder_backend: Literal["auto", "e2b", "modal", "memory"] = Field(
         default="auto",
@@ -387,6 +392,8 @@ class Settings(BaseSettings):
             self.file_bucket = self.source_snapshot_bucket
         if self.file_upload_max_size_bytes <= 0:
             raise ValueError("FILE_UPLOAD_MAX_SIZE_BYTES must be positive")
+        if self.source_snapshot_max_size_bytes <= 0:
+            raise ValueError("SOURCE_SNAPSHOT_MAX_SIZE_BYTES must be positive")
         if self.temporal_task_queue is None:
             self.temporal_task_queue = "dari-sessions"
         if self.temporal_client_backend is None:
@@ -423,7 +430,28 @@ class Settings(BaseSettings):
             and self.credentials_kms_key_name is None
         ):
             raise ValueError("CREDENTIALS_KMS_KEY_NAME is required.")
+        if self.is_prod:
+            self._validate_production_policy()
         return self
+
+    def _validate_production_policy(self) -> None:
+        unsafe: list[str] = []
+        if self.allow_test_api_keys:
+            unsafe.append("ALLOW_TEST_API_KEYS must be false")
+        if self.credentials_cipher_backend != "kms":
+            unsafe.append("CREDENTIALS_CIPHER_BACKEND must be kms")
+        if self.source_snapshot_store_backend in {"memory", "filesystem"}:
+            unsafe.append("SOURCE_SNAPSHOT_STORE_BACKEND must be gcs")
+        if self.session_sandbox_backend == "local":
+            unsafe.append("SESSION_SANDBOX_BACKEND must not be local")
+        if self.prepared_runtime_builder_backend == "memory":
+            unsafe.append("PREPARED_RUNTIME_BUILDER_BACKEND must not be memory")
+        if self.temporal_client_backend != "temporal":
+            unsafe.append("TEMPORAL_CLIENT_BACKEND must be temporal")
+        if self.database_backend != "postgres":
+            unsafe.append("DATABASE_BACKEND must be postgres")
+        if unsafe:
+            raise ValueError("Unsafe production configuration: " + "; ".join(unsafe))
 
     @property
     def sandbox_timeout_seconds(self) -> int:

@@ -27,6 +27,7 @@ from agent_host.db import (
     Version,
 )
 from agent_host.domain import (
+    DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES,
     ExecutionBackendProvider,
     SessionSandboxStatus,
     StorageBindingProvider,
@@ -48,6 +49,12 @@ from ..source_bundle_paths import (
 )
 from ..organization_credentials import OrganizationCredentialResolver
 from ..runtime.prepared import extract_manifest_sandbox_prepared_runtime_metadata
+from ..storage.object_integrity import (
+    ObjectIntegrityError,
+    ObjectIntegrityReason,
+    ObjectIntegritySpec,
+    read_verified_object_bytes,
+)
 from ..storage.object_store import ObjectStore
 from .backends import (
     PreparedRuntimeDescriptor,
@@ -84,14 +91,20 @@ class SessionSandboxManager:
         ),
         backend_registry: SessionSandboxBackendRegistry,
         sandbox_timeout_seconds: int = DEFAULT_SANDBOX_TIMEOUT_SECONDS,
+        max_source_snapshot_archive_size_bytes: int = DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES,
         cost_tracker: CostTracker | None = None,
     ) -> None:
+        if max_source_snapshot_archive_size_bytes <= 0:
+            raise ValueError("max_source_snapshot_archive_size_bytes must be positive.")
         self._session_factory = session_factory
         self._object_store = object_store
         self._source_snapshot_bucket = source_snapshot_bucket
         self._credential_resolver = credential_resolver
         self._backend_registry = backend_registry
         self._sandbox_timeout_seconds = sandbox_timeout_seconds
+        self._max_source_snapshot_archive_size_bytes = (
+            max_source_snapshot_archive_size_bytes
+        )
         self._cost_tracker = cost_tracker
 
     async def acquire_for_tool_execution(
@@ -239,6 +252,7 @@ class SessionSandboxManager:
                 source_bundle_bucket=context.source_bundle_bucket,
                 source_bundle_key=context.version.source_bundle_key,
                 source_bundle_sha256=context.source_bundle_sha256,
+                source_bundle_size_bytes=context.source_bundle_size_bytes,
                 internet_access=context.internet_access,
             ),
             provisioned_now=False,
@@ -269,6 +283,8 @@ class SessionSandboxManager:
             attempt=attempt,
             version=context.version,
             source_bundle_bucket=context.source_bundle_bucket,
+            source_bundle_sha256=context.source_bundle_sha256,
+            source_bundle_size_bytes=context.source_bundle_size_bytes,
             credentials=context.credentials,
             prepared_runtime=context.prepared_runtime,
             runtime_environment=runtime_environment,
@@ -304,6 +320,7 @@ class SessionSandboxManager:
                 source_bundle_bucket=context.source_bundle_bucket,
                 source_bundle_key=context.version.source_bundle_key,
                 source_bundle_sha256=context.source_bundle_sha256,
+                source_bundle_size_bytes=context.source_bundle_size_bytes,
                 internet_access=context.internet_access,
             ),
             provisioned_now=True,
@@ -375,6 +392,8 @@ class SessionSandboxManager:
         attempt: int,
         version: Version,
         source_bundle_bucket: str,
+        source_bundle_sha256: str | None,
+        source_bundle_size_bytes: int | None,
         credentials: ResolvedSandboxCredentials,
         prepared_runtime: PreparedRuntimeDescriptor | None,
         runtime_environment: dict[str, str],
@@ -421,6 +440,8 @@ class SessionSandboxManager:
                     sandbox=sandbox,
                     source_bundle_bucket=source_bundle_bucket,
                     source_bundle_key=version.source_bundle_key,
+                    source_bundle_sha256=source_bundle_sha256,
+                    source_bundle_size_bytes=source_bundle_size_bytes,
                 )
             # Bundle-backed runtime resources always get an Agent Host-owned
             # pinned source copy under the workspace-managed source-bundle root
@@ -430,6 +451,8 @@ class SessionSandboxManager:
                     sandbox=sandbox,
                     source_bundle_bucket=source_bundle_bucket,
                     source_bundle_key=version.source_bundle_key,
+                    source_bundle_sha256=source_bundle_sha256,
+                    source_bundle_size_bytes=source_bundle_size_bytes,
                     target_root=build_managed_source_bundle_root(
                         sandbox.workspace_root
                     ),
@@ -485,11 +508,15 @@ class SessionSandboxManager:
         sandbox: RuntimeSandbox,
         source_bundle_bucket: str,
         source_bundle_key: str,
+        source_bundle_sha256: str | None = None,
+        source_bundle_size_bytes: int | None = None,
         target_root: str | None = None,
     ) -> None:
-        archive_bytes = await self._read_object_bytes(
+        archive_bytes = await self._read_source_bundle_bytes(
             bucket=source_bundle_bucket,
             object_key=source_bundle_key,
+            expected_sha256=source_bundle_sha256,
+            expected_size_bytes=source_bundle_size_bytes,
         )
         destination_root = target_root or sandbox.bundle_root
         archive_path = _SESSION_BUNDLE_ARCHIVE_PATH
@@ -579,6 +606,28 @@ class SessionSandboxManager:
         ):
             chunks.append(chunk)
         return b"".join(chunks)
+
+    async def _read_source_bundle_bytes(
+        self,
+        *,
+        bucket: str,
+        object_key: str,
+        expected_sha256: str | None,
+        expected_size_bytes: int | None,
+    ) -> bytes:
+        try:
+            return await read_verified_object_bytes(
+                self._object_store,
+                ObjectIntegritySpec(
+                    bucket=bucket,
+                    object_key=object_key,
+                    expected_sha256=expected_sha256,
+                    expected_size_bytes=expected_size_bytes,
+                    max_size_bytes=self._max_source_snapshot_archive_size_bytes,
+                ),
+            )
+        except ObjectIntegrityError as exc:
+            raise RuntimeError(_source_bundle_integrity_message(exc.reason)) from exc
 
     async def _try_connect_existing(
         self,
@@ -774,6 +823,22 @@ class SessionSandboxManager:
         source_snapshot = await _load_source_snapshot(
             session, version.source_snapshot_id
         )
+        if source_snapshot is None:
+            source_bundle_sha256 = None
+            source_bundle_size_bytes = None
+            source_bundle_bucket = self._source_snapshot_bucket
+            if isinstance(version.source_metadata, dict):
+                archive_sha256 = version.source_metadata.get("archive_sha256")
+                size_bytes = version.source_metadata.get("size_bytes")
+                if isinstance(archive_sha256, str) and archive_sha256:
+                    source_bundle_sha256 = archive_sha256
+                if isinstance(size_bytes, int) and size_bytes >= 0:
+                    source_bundle_size_bytes = size_bytes
+        else:
+            source_bundle_sha256 = source_snapshot.archive_sha256
+            source_bundle_size_bytes = source_snapshot.size_bytes
+            source_bundle_bucket = source_snapshot.bucket
+
         return _LoadedSessionSandboxContext(
             organization_id=session_record.organization_id,
             storage_binding=storage_binding,
@@ -787,14 +852,9 @@ class SessionSandboxManager:
                 if session_sandbox is None
                 else session_sandbox.provider_handle_json
             ),
-            source_bundle_sha256=(
-                None if source_snapshot is None else source_snapshot.archive_sha256
-            ),
-            source_bundle_bucket=(
-                self._source_snapshot_bucket
-                if source_snapshot is None
-                else source_snapshot.bucket
-            ),
+            source_bundle_sha256=source_bundle_sha256,
+            source_bundle_size_bytes=source_bundle_size_bytes,
+            source_bundle_bucket=source_bundle_bucket,
         )
 
     async def _resolve_sandbox_credentials(
@@ -1059,6 +1119,7 @@ class _LoadedSessionSandboxContext:
     prepared_runtime: PreparedRuntimeDescriptor | None
     provider_handle_json: dict[str, Any] | None
     source_bundle_sha256: str | None
+    source_bundle_size_bytes: int | None
     source_bundle_bucket: str
 
 
@@ -1067,6 +1128,7 @@ def _build_session_sandbox_metadata(
     source_bundle_bucket: str,
     source_bundle_key: str,
     source_bundle_sha256: str | None,
+    source_bundle_size_bytes: int | None,
     internet_access: bool,
 ) -> dict[str, Any]:
     metadata: dict[str, Any] = {
@@ -1076,6 +1138,8 @@ def _build_session_sandbox_metadata(
     }
     if source_bundle_sha256:
         metadata["source_bundle_sha256"] = source_bundle_sha256
+    if source_bundle_size_bytes is not None:
+        metadata["source_bundle_size_bytes"] = source_bundle_size_bytes
     return metadata
 
 
@@ -1111,6 +1175,16 @@ async def _load_source_snapshot(
     if source_snapshot_id is None:
         return None
     return await session.get(SourceSnapshot, source_snapshot_id)
+
+
+def _source_bundle_integrity_message(reason: ObjectIntegrityReason) -> str:
+    if reason is ObjectIntegrityReason.MAX_SIZE_EXCEEDED:
+        return "Source bundle exceeds the maximum snapshot size."
+    if reason is ObjectIntegrityReason.SIZE_MISMATCH:
+        return "Source bundle size did not match its verified snapshot."
+    if reason is ObjectIntegrityReason.CHECKSUM_MISMATCH:
+        return "Source bundle checksum did not match its verified snapshot."
+    return "Source bundle failed integrity verification."
 
 
 def _manifest_storage_mount_path(manifest_json: object) -> str:

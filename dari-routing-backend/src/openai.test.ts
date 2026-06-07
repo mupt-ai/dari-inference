@@ -48,6 +48,51 @@ test("maps tool-call messages to OpenAI chat completion shape", () => {
   });
 });
 
+test("streams tool-call arguments once when end includes full arguments", async () => {
+  async function* events() {
+    yield { type: "toolcall_start", index: 0, toolCallId: "call_1", toolName: "get_weather" };
+    yield { type: "toolcall_delta", index: 0, delta: '{"city"' };
+    yield { type: "toolcall_delta", index: 0, delta: ':"Oakland"}' };
+    yield { type: "toolcall_end", index: 0, toolCall: { id: "call_1", name: "get_weather", arguments: { city: "Oakland" } } };
+    yield { type: "done", message: { stopReason: "toolUse" } };
+  }
+
+  const response = new Response(sseStream({ id: "req_tools", model: "openai/gpt-4.1-mini", routing, events: events() }));
+  const argumentChunks = toolCallArgumentChunks(await sseFrames(response));
+
+  expect(argumentChunks.join("")).toBe(JSON.stringify({ city: "Oakland" }));
+});
+
+test("does not duplicate tool-call arguments when delta is keyed by id and end is indexed", async () => {
+  async function* events() {
+    yield { type: "toolcall_delta", toolCallId: "call_1", delta: JSON.stringify({ city: "Oakland" }) };
+    yield { type: "toolcall_end", index: 0, toolCall: { id: "call_1", name: "get_weather", arguments: { city: "Oakland" } } };
+    yield { type: "done", message: { stopReason: "toolUse" } };
+  }
+
+  const response = new Response(sseStream({ id: "req_mixed_tool_key", model: "openai/gpt-4.1-mini", routing, events: events() }));
+  const argumentChunks = toolCallArgumentChunks(await sseFrames(response));
+
+  expect(argumentChunks).toEqual([JSON.stringify({ city: "Oakland" })]);
+});
+
+test("keeps unindexed tool-call argument tracking isolated by tool call id", async () => {
+  async function* events() {
+    yield { type: "toolcall_delta", toolCallId: "call_1", delta: JSON.stringify({ city: "Oakland" }) };
+    yield { type: "toolcall_end", toolCall: { id: "call_1", name: "get_weather", arguments: { city: "Oakland" } } };
+    yield { type: "toolcall_end", toolCall: { id: "call_2", name: "lookup", arguments: { query: "Dari" } } };
+    yield { type: "done", message: { stopReason: "toolUse" } };
+  }
+
+  const response = new Response(sseStream({ id: "req_multi_tools", model: "openai/gpt-4.1-mini", routing, events: events() }));
+  const argumentChunks = toolCallArgumentChunks(await sseFrames(response));
+
+  expect(argumentChunks).toEqual([
+    JSON.stringify({ city: "Oakland" }),
+    JSON.stringify({ query: "Dari" }),
+  ]);
+});
+
 test("streams routing metadata, deltas, final stop, and done", async () => {
   async function* events() {
     yield { type: "text_delta", delta: "hello" };
@@ -63,3 +108,37 @@ test("streams routing metadata, deltas, final stop, and done", async () => {
   expect(frames[3]).toContain('"finish_reason":"stop"');
   expect(frames.at(-1)).toBe("data: [DONE]");
 });
+
+async function sseFrames(response: Response): Promise<Record<string, unknown>[]> {
+  const frames: Record<string, unknown>[] = [];
+  for (const frame of (await response.text()).trim().split("\n\n")) {
+    if (frame === "data: [DONE]") continue;
+    const parsed = JSON.parse(frame.replace(/^data: /, ""));
+    if (isRecord(parsed)) frames.push(parsed);
+  }
+  return frames;
+}
+
+function toolCallArgumentChunks(frames: Record<string, unknown>[]): string[] {
+  const chunks: string[] = [];
+  for (const frame of frames) {
+    const choices = arrayValue(frame.choices);
+    const choice = isRecord(choices[0]) ? choices[0] : {};
+    const delta = isRecord(choice.delta) ? choice.delta : {};
+    const toolCalls = arrayValue(delta.tool_calls);
+    for (const toolCall of toolCalls) {
+      if (!isRecord(toolCall) || !isRecord(toolCall.function)) continue;
+      const value = toolCall.function.arguments;
+      if (typeof value === "string" && value.length > 0) chunks.push(value);
+    }
+  }
+  return chunks;
+}
+
+function arrayValue(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

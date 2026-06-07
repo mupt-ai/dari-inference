@@ -13,6 +13,7 @@ from .storage_bindings import (
     normalize_storage_binding_name,
 )
 from .source_snapshots import (
+    DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES,
     ArchiveFormat,
     SourceSnapshotAuditMetadata,
     SourceSnapshotOrigin,
@@ -22,6 +23,7 @@ from .source_snapshots import (
 )
 
 __all__ = [
+    "DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES",
     "ArchiveFormat",
     "ExecutionBackendProvider",
     "build_file_storage_key",

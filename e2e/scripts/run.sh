@@ -114,6 +114,6 @@ wait_for_http "$E2E_WORKER_HEALTH_URL" "session worker" 180
 wait_for_http "$E2E_WEBHOOK_RECEIVER_URL/healthz" "webhook receiver" 120
 
 echo "running e2e tests"
-(cd e2e && go test -count=1 -v ./cmd/e2e)
+(cd e2e && go test -timeout "${E2E_GO_TEST_TIMEOUT:-60m}" -count=1 -v ./cmd/e2e)
 
 echo "e2e tests passed"

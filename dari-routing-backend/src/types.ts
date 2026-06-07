@@ -2,7 +2,7 @@ export type Provider = "openai" | "anthropic" | "openrouter";
 export type ProviderKeySource = "user" | "managed";
 
 export type ChatMessage = {
-  role: "system" | "user" | "assistant" | "tool";
+  role: string;
   content?: string | Array<Record<string, unknown>> | null;
   tool_call_id?: string;
   tool_calls?: Array<Record<string, unknown>>;

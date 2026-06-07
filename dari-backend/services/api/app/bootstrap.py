@@ -154,6 +154,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             }
         ),
         sandbox_timeout_seconds=settings.sandbox_timeout_seconds,
+        max_source_snapshot_archive_size_bytes=settings.source_snapshot_max_size_bytes,
     )
     temporal_client = await create_temporal_client(
         settings,
@@ -179,6 +180,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         source_snapshot_service=SourceSnapshotService(
             bucket=settings.source_snapshot_bucket,
             object_store=object_store,
+            max_archive_size_bytes=settings.source_snapshot_max_size_bytes,
         ),
         file_service=FileService(
             bucket=settings.file_bucket,
@@ -189,6 +191,9 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             object_store=object_store,
             organization_credential_resolver=managed_credential_resolver,
             prepared_runtime_builder=prepared_runtime_builder,
+            max_source_snapshot_archive_size_bytes=(
+                settings.source_snapshot_max_size_bytes
+            ),
         ),
         agent_webhook_service=agent_webhook_service,
         organization_service=organization_service,

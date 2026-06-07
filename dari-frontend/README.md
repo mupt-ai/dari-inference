@@ -5,6 +5,7 @@ Authed dashboard at `deploy.dari.dev`. Vite + React + shadcn.
 ```bash
 bun install
 cp .env.example .env        # VITE_API_URL can stay empty for local proxying
+# Set VITE_ROUTING_URL if you want router chat-completions snippets locally.
 bun dev                      # http://localhost:5173
 bun run typecheck
 bun run build

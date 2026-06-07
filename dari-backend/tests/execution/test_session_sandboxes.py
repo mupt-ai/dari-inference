@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import tarfile
@@ -257,6 +258,35 @@ async def test_materialize_source_bundle_uses_temp_archive_outside_workspace() -
     )
 
 
+@pytest.mark.asyncio
+async def test_materialize_source_bundle_rechecks_verified_checksum() -> None:
+    archive_bytes = _build_bundle_archive_bytes({"dari.yml": b"name: support-agent\n"})
+    tampered = archive_bytes[:-1] + (b"0" if archive_bytes[-1:] != b"0" else b"1")
+    object_store = InMemoryObjectStore()
+    await object_store.write_object(
+        bucket="source-bucket",
+        object_key="source-snapshots/src_123/source.tar.gz",
+        content_type="application/gzip",
+        payload=tampered,
+    )
+    manager = SessionSandboxManager(
+        session_factory=object(),
+        object_store=object_store,
+        source_snapshot_bucket="source-bucket",
+        credential_resolver=object(),
+        backend_registry=SessionSandboxBackendRegistry({}),
+    )
+
+    with pytest.raises(RuntimeError, match="checksum"):
+        await manager._materialize_source_bundle(
+            sandbox=ArchivePathRecordingSandbox(),
+            source_bundle_bucket="source-bucket",
+            source_bundle_key="source-snapshots/src_123/source.tar.gz",
+            source_bundle_sha256=hashlib.sha256(archive_bytes).hexdigest(),
+            source_bundle_size_bytes=len(archive_bytes),
+        )
+
+
 def _build_stored_manifest_json(
     *,
     sandbox: dict[str, object],
@@ -321,6 +351,8 @@ def _loaded_context(
     provider_handle_json: dict[str, object] | None = None,
     storage_binding: object | None = None,
     credentials: ResolvedSandboxCredentials | None = None,
+    source_bundle_sha256: str | None = None,
+    source_bundle_size_bytes: int | None = None,
 ) -> session_sandboxes._LoadedSessionSandboxContext:
     return session_sandboxes._LoadedSessionSandboxContext(
         organization_id="org_123",
@@ -336,7 +368,8 @@ def _loaded_context(
         ),
         prepared_runtime=None,
         provider_handle_json=provider_handle_json,
-        source_bundle_sha256="sha256-source",
+        source_bundle_sha256=source_bundle_sha256,
+        source_bundle_size_bytes=source_bundle_size_bytes,
         source_bundle_bucket="source-bucket",
     )
 
@@ -424,7 +457,7 @@ async def _seed_context(
             object_key=source_bundle_key,
             archive_format=ArchiveFormat.TAR_GZ,
             size_bytes=len(archive_bytes),
-            archive_sha256="sha256-source",
+            archive_sha256=hashlib.sha256(archive_bytes).hexdigest(),
             origin=SourceSnapshotOrigin.LOCAL_CLI,
             metadata_json=None,
             created_by_api_key_id=None,
@@ -1658,6 +1691,8 @@ async def test_provision_new_sandbox_managed_bundle_paths(
         attempt=1,
         version=version,
         source_bundle_bucket="source-bucket",
+        source_bundle_sha256=None,
+        source_bundle_size_bytes=None,
         credentials=ResolvedSandboxCredentials(
             provider=ExecutionBackendProvider.E2B,
             api_key="sk-test",
@@ -1692,6 +1727,8 @@ async def test_provision_new_sandbox_managed_bundle_paths(
             attempt=1,
             version=version,
             source_bundle_bucket="source-bucket",
+            source_bundle_sha256=None,
+            source_bundle_size_bytes=None,
             credentials=ResolvedSandboxCredentials(
                 provider=ExecutionBackendProvider.E2B,
                 api_key="sk-test",

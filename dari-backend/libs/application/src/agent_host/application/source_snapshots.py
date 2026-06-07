@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import hashlib
 import re
 from typing import Any
 
@@ -20,6 +19,7 @@ from agent_host.db import (
     lookup_source_snapshot_for_principal,
 )
 from agent_host.domain import (
+    DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES,
     ArchiveFormat,
     SourceSnapshotStatus,
     StorageProvider,
@@ -35,6 +35,11 @@ from .errors import (
     SourceSnapshotInUseError,
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
+)
+from .source_snapshot_integrity import (
+    SourceSnapshotIntegrityError,
+    read_verified_source_snapshot_archive,
+    verify_source_snapshot_object,
 )
 from .source_snapshot_metadata import normalize_source_snapshot_metadata
 
@@ -69,9 +74,13 @@ class SourceSnapshotService:
         *,
         bucket: str,
         object_store: SourceSnapshotObjectStore,
+        max_archive_size_bytes: int = DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES,
     ) -> None:
+        if max_archive_size_bytes <= 0:
+            raise ValueError("max_archive_size_bytes must be positive.")
         self._bucket = bucket
         self._object_store = object_store
+        self._max_archive_size_bytes = max_archive_size_bytes
 
     async def create_source_snapshot(
         self,
@@ -119,6 +128,10 @@ class SourceSnapshotService:
     ) -> FinalizeSourceSnapshotResponse:
         """Persist inline archive bytes and mark the snapshot ready."""
         self._validate_create_request(request)
+        if len(archive_bytes) != request.size_bytes:
+            raise ValueError(
+                "archive_bytes length must match the declared source snapshot size."
+            )
         snapshot = await self._reserve_snapshot(
             session,
             request,
@@ -151,10 +164,6 @@ class SourceSnapshotService:
             source_snapshot_id,
             principal_id=principal_id,
         )
-        if snapshot.status is SourceSnapshotStatus.READY:
-            return FinalizeSourceSnapshotResponse(
-                source_snapshot_id=snapshot.id, status=snapshot.status
-            )
         if snapshot.status is SourceSnapshotStatus.FAILED:
             return FinalizeSourceSnapshotResponse(
                 source_snapshot_id=snapshot.id,
@@ -162,23 +171,15 @@ class SourceSnapshotService:
                 failure_reason=snapshot.failure_reason,
             )
 
-        object_metadata = await self._object_store.get_object_metadata(
-            bucket=snapshot.bucket, object_key=snapshot.object_key
-        )
-        if object_metadata is None:
-            snapshot.status = SourceSnapshotStatus.FAILED
-            snapshot.failure_reason = "Uploaded archive not found in object storage."
-            await session.commit()
-            return FinalizeSourceSnapshotResponse(
-                source_snapshot_id=snapshot.id,
-                status=snapshot.status,
-                failure_reason=snapshot.failure_reason,
+        try:
+            await verify_source_snapshot_object(
+                self._object_store,
+                snapshot,
+                max_size_bytes=self._max_archive_size_bytes,
             )
-        if object_metadata.size_bytes != snapshot.size_bytes:
+        except (FileNotFoundError, SourceSnapshotIntegrityError) as exc:
             snapshot.status = SourceSnapshotStatus.FAILED
-            snapshot.failure_reason = (
-                "Uploaded archive size did not match the reserved snapshot size."
-            )
+            snapshot.failure_reason = str(exc)
             await session.commit()
             return FinalizeSourceSnapshotResponse(
                 source_snapshot_id=snapshot.id,
@@ -186,29 +187,13 @@ class SourceSnapshotService:
                 failure_reason=snapshot.failure_reason,
             )
 
-        hasher = hashlib.sha256()
-        async for chunk in self._object_store.read_object_chunks(
-            bucket=snapshot.bucket, object_key=snapshot.object_key
-        ):
-            hasher.update(chunk)
-
-        digest = hasher.hexdigest()
-        if digest != snapshot.archive_sha256:
-            snapshot.status = SourceSnapshotStatus.FAILED
-            snapshot.failure_reason = "Uploaded archive checksum did not match."
+        if snapshot.status is not SourceSnapshotStatus.READY:
+            now = datetime.now(timezone.utc)
+            snapshot.status = SourceSnapshotStatus.READY
+            snapshot.failure_reason = None
+            snapshot.uploaded_at = snapshot.uploaded_at or now
+            snapshot.verified_at = now
             await session.commit()
-            return FinalizeSourceSnapshotResponse(
-                source_snapshot_id=snapshot.id,
-                status=snapshot.status,
-                failure_reason=snapshot.failure_reason,
-            )
-
-        now = datetime.now(timezone.utc)
-        snapshot.status = SourceSnapshotStatus.READY
-        snapshot.failure_reason = None
-        snapshot.uploaded_at = snapshot.uploaded_at or now
-        snapshot.verified_at = now
-        await session.commit()
 
         return FinalizeSourceSnapshotResponse(
             source_snapshot_id=snapshot.id, status=snapshot.status
@@ -232,13 +217,17 @@ class SourceSnapshotService:
                 f"Snapshot {source_snapshot_id!r} is not ready for inspection."
             )
 
-        archive_bytes = bytearray()
-        async for chunk in self._object_store.read_object_chunks(
-            bucket=snapshot.bucket,
-            object_key=snapshot.object_key,
-        ):
-            archive_bytes.extend(chunk)
-        bundle = load_bundle_details_from_archive_bytes(bytes(archive_bytes))
+        try:
+            archive_bytes = await read_verified_source_snapshot_archive(
+                self._object_store,
+                snapshot,
+                max_size_bytes=self._max_archive_size_bytes,
+            )
+        except (FileNotFoundError, SourceSnapshotIntegrityError) as exc:
+            raise SourceSnapshotNotReadyError(
+                f"Snapshot {source_snapshot_id!r} failed integrity verification."
+            ) from exc
+        bundle = load_bundle_details_from_archive_bytes(archive_bytes)
         return bundle.manifest.to_dict(), bundle.system_prompt
 
     async def delete_source_snapshot(
@@ -305,14 +294,18 @@ class SourceSnapshotService:
             )
         return lookup.record
 
-    @staticmethod
-    def _validate_create_request(request: CreateSourceSnapshotRequest) -> None:
+    def _validate_create_request(self, request: CreateSourceSnapshotRequest) -> None:
         if not CHECKSUM_RE.match(request.archive_sha256.lower()):
             raise ValueError(
                 "archive_sha256 must be a lowercase 64-character hex digest."
             )
         if request.size_bytes <= 0:
             raise ValueError("size_bytes must be a positive integer.")
+        if request.size_bytes > self._max_archive_size_bytes:
+            raise ValueError(
+                "size_bytes exceeds the maximum source snapshot archive size of "
+                f"{self._max_archive_size_bytes} bytes."
+            )
         if request.metadata is not None and not isinstance(request.metadata, dict):
             raise ValueError("metadata must be a JSON-like object when provided.")
 

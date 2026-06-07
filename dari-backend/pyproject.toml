@@ -64,36 +64,48 @@ include-package-data = true
 packages = [
   "agent_host",
   "agent_host.application",
+  "agent_host.application.starter_agent_templates",
   "agent_host.contracts",
   "agent_host.contracts.helpers",
   "agent_host.db",
   "agent_host.domain",
   "agent_host.execution",
   "agent_host.execution.adapters",
+  "agent_host.execution.cost_tracking",
+  "agent_host.execution.llm",
+  "agent_host.execution.llm.openrouter",
   "agent_host.execution.pi",
+  "agent_host.execution.pi.runtime_assets",
   "agent_host.execution.runtime",
   "agent_host.execution.sandboxes",
   "agent_host.execution.sandboxes.e2b",
   "agent_host.execution.sandboxes.modal",
   "agent_host.execution.storage",
+  "agent_host.execution.tools",
   "agent_host.observability",
 ]
 
 [tool.setuptools.package-dir]
 agent_host = "libs/db/src/agent_host"
 "agent_host.application" = "libs/application/src/agent_host/application"
+"agent_host.application.starter_agent_templates" = "libs/application/src/agent_host/application/starter_agent_templates"
 "agent_host.contracts" = "libs/contracts/src/agent_host/contracts"
 "agent_host.contracts.helpers" = "libs/contracts/src/agent_host/contracts/helpers"
 "agent_host.db" = "libs/db/src/agent_host/db"
 "agent_host.domain" = "libs/domain/src/agent_host/domain"
 "agent_host.execution" = "libs/execution/src/agent_host/execution"
 "agent_host.execution.adapters" = "libs/execution/src/agent_host/execution/adapters"
+"agent_host.execution.cost_tracking" = "libs/execution/src/agent_host/execution/cost_tracking"
+"agent_host.execution.llm" = "libs/execution/src/agent_host/execution/llm"
+"agent_host.execution.llm.openrouter" = "libs/execution/src/agent_host/execution/llm/openrouter"
 "agent_host.execution.pi" = "libs/execution/src/agent_host/execution/pi"
+"agent_host.execution.pi.runtime_assets" = "libs/execution/src/agent_host/execution/pi/runtime_assets"
 "agent_host.execution.runtime" = "libs/execution/src/agent_host/execution/runtime"
 "agent_host.execution.sandboxes" = "libs/execution/src/agent_host/execution/sandboxes"
 "agent_host.execution.sandboxes.e2b" = "libs/execution/src/agent_host/execution/sandboxes/e2b"
 "agent_host.execution.sandboxes.modal" = "libs/execution/src/agent_host/execution/sandboxes/modal"
 "agent_host.execution.storage" = "libs/execution/src/agent_host/execution/storage"
+"agent_host.execution.tools" = "libs/execution/src/agent_host/execution/tools"
 "agent_host.observability" = "libs/observability/src/agent_host/observability"
 
 [tool.setuptools.package-data]

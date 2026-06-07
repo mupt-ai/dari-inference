@@ -5,6 +5,7 @@ import sys
 
 import pytest
 from pydantic import ValidationError
+from pydantic_settings import PydanticBaseSettingsSource
 
 from agent_host.contracts import (
     DEFAULT_SANDBOX_TIMEOUT_SECONDS,
@@ -13,6 +14,20 @@ from agent_host.contracts import (
 from app import settings as settings_module
 from app.settings import Settings, get_settings
 from tests.helpers import build_settings, build_test_client
+
+
+class ProductionValidationSettings(Settings):
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[Settings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        del settings_cls, env_settings, dotenv_settings, file_secret_settings
+        return (init_settings,)
 
 
 def _set_minimal_runtime_env(monkeypatch) -> None:
@@ -45,10 +60,51 @@ def test_settings_use_shared_timeout_defaults() -> None:
 def test_settings_expose_production_policy_environment() -> None:
     assert build_settings(dari_env="local").is_prod is False
     assert build_settings(dari_env="dev").is_prod is False
-    assert build_settings(dari_env="prod").is_prod is True
+    assert _prod_safe_settings().is_prod is True
 
     with pytest.raises(ValidationError):
         build_settings(dari_env="production")
+
+
+def _prod_safe_settings(**overrides) -> Settings:
+    settings = {
+        "dari_env": "prod",
+        "allow_test_api_keys": False,
+        "credentials_cipher_backend": "kms",
+        "credentials_kms_key_name": "projects/test/locations/global/keyRings/r/cryptoKeys/k",
+        "source_snapshot_store_backend": "gcs",
+        "source_snapshot_bucket": "prod-snapshots",
+        "database_backend": "postgres",
+        "temporal_client_backend": "temporal",
+        "temporal_address": "temporal.example:7233",
+        "temporal_namespace": "prod",
+        "session_sandbox_backend": "e2b",
+        "prepared_runtime_builder_backend": "e2b",
+    }
+    settings.update(overrides)
+    return ProductionValidationSettings(**settings)
+
+
+def test_settings_reject_unsafe_production_modes() -> None:
+    cases = [
+        ({"allow_test_api_keys": True}, "ALLOW_TEST_API_KEYS"),
+        ({"credentials_cipher_backend": "insecure"}, "CREDENTIALS_CIPHER_BACKEND"),
+        ({"source_snapshot_store_backend": "memory"}, "SOURCE_SNAPSHOT_STORE_BACKEND"),
+        (
+            {"source_snapshot_store_backend": "filesystem"},
+            "SOURCE_SNAPSHOT_STORE_BACKEND",
+        ),
+        ({"temporal_client_backend": "disabled"}, "TEMPORAL_CLIENT_BACKEND"),
+        ({"database_backend": "sqlite_memory"}, "DATABASE_BACKEND"),
+        ({"session_sandbox_backend": "local"}, "SESSION_SANDBOX_BACKEND"),
+        (
+            {"prepared_runtime_builder_backend": "memory"},
+            "PREPARED_RUNTIME_BUILDER_BACKEND",
+        ),
+    ]
+    for overrides, match in cases:
+        with pytest.raises(ValidationError, match=match):
+            _prod_safe_settings(**overrides)
 
 
 def test_settings_support_comma_separated_cors_env(monkeypatch) -> None:
@@ -410,10 +466,14 @@ def test_settings_cover_validator_error_edges(monkeypatch) -> None:
 
     for overrides, match in (
         (
-            {"source_snapshot_store_backend": "filesystem", "source_snapshot_bucket": None},
+            {
+                "source_snapshot_store_backend": "filesystem",
+                "source_snapshot_bucket": None,
+            },
             "SOURCE_SNAPSHOT_BUCKET",
         ),
         ({"file_upload_max_size_bytes": 0}, "FILE_UPLOAD_MAX_SIZE_BYTES"),
+        ({"source_snapshot_max_size_bytes": 0}, "SOURCE_SNAPSHOT_MAX_SIZE_BYTES"),
         (
             {"session_workflow_continue_as_new_after_messages": 0},
             "CONTINUE_AS_NEW",

@@ -121,6 +121,7 @@ async def test_gcs_signed_upload_rescopes_non_signing_client_credentials() -> No
             "expiration": signed_upload.expires_at,
             "method": "PUT",
             "content_type": "application/gzip",
+            "query_parameters": {"ifGenerationMatch": "0"},
             "service_account_email": "agent-host-runtime@example.com",
             "access_token": "ya29.test-token",
         }
@@ -151,6 +152,7 @@ async def test_gcs_signed_upload_keeps_direct_signing_credentials_path() -> None
             "expiration": signed_upload.expires_at,
             "method": "PUT",
             "content_type": "application/gzip",
+            "query_parameters": {"ifGenerationMatch": "0"},
             "credentials": credentials,
         }
     ]

@@ -441,6 +441,36 @@ async def test_create_agent_plumbs_modal_sandbox_into_build_request() -> None:
 
 
 @pytest.mark.asyncio
+async def test_publish_rechecks_ready_snapshot_integrity_before_materializing() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session,
+            object_store=object_store,
+            archive_bytes=archive_bytes,
+        )
+        tampered = archive_bytes[:-1] + (b"0" if archive_bytes[-1:] != b"0" else b"1")
+        await object_store.write_object(
+            bucket=snapshot.bucket,
+            object_key=snapshot.object_key,
+            content_type="application/gzip",
+            payload=tampered,
+        )
+        service = _build_publishing_service(session, object_store)
+
+        with pytest.raises(SourceSnapshotNotReadyError, match="integrity"):
+            await service.create_agent(
+                session,
+                CreateAgentRequest(source_snapshot_id=snapshot.id),
+                principal_id=DEFAULT_ORG_ID,
+            )
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_create_agent_publishes_version_with_manifest_sandbox() -> None:
     session, engine, object_store = await build_session()
     try:
@@ -1651,6 +1681,89 @@ async def test_create_agent_recheck_surfaces_ambiguous_name_after_lease_commit()
 
 
 @pytest.mark.asyncio
+async def test_version_and_bundle_views_round_trip_for_published_agent() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(
+            MANIFEST_YAML,
+            b"FROM alpine\n",
+            extra_files={"docs/readme.md": b"Hello docs\n"},
+        )
+        snapshot = await _ingest_snapshot(
+            session,
+            object_store=object_store,
+            archive_bytes=archive_bytes,
+        )
+        await session.commit()
+        service = _build_publishing_service(session, object_store)
+
+        created = await service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=snapshot.id,
+                runtime_metadata=None,
+            ),
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+        versions = await service.list_agent_versions(
+            session,
+            agent_id=created.agent_id,
+            principal_id=DEFAULT_ORG_ID,
+        )
+        assert [version.id for version in versions.versions] == [created.version_id]
+        assert versions.versions[0].archive_sha256 == hashlib.sha256(
+            archive_bytes
+        ).hexdigest()
+        assert versions.versions[0].size_bytes == len(archive_bytes)
+
+        detail = await service.get_agent_version(
+            session,
+            agent_id=created.agent_id,
+            version_id=created.version_id,
+            principal_id=DEFAULT_ORG_ID,
+        )
+        assert detail.manifest["name"] == "support-agent"
+        assert detail.source_metadata is not None
+
+        tree = await service.list_agent_version_bundle_files(
+            session,
+            agent_id=created.agent_id,
+            version_id=created.version_id,
+            principal_id=DEFAULT_ORG_ID,
+        )
+        assert "docs/readme.md" in {entry.path for entry in tree.files}
+
+        file_view = await service.get_agent_version_bundle_file(
+            session,
+            agent_id=created.agent_id,
+            version_id=created.version_id,
+            path=" docs/readme.md ",
+            principal_id=DEFAULT_ORG_ID,
+        )
+        assert file_view.content == "Hello docs\n"
+        assert file_view.size_bytes == len(b"Hello docs\n")
+
+        deleted = await service.delete_agent(
+            session,
+            agent_id=created.agent_id,
+            principal_id=DEFAULT_ORG_ID,
+        )
+        assert deleted.deleted_at is not None
+        assert (
+            await service.delete_agent(
+                session,
+                agent_id=created.agent_id,
+                principal_id=DEFAULT_ORG_ID,
+            )
+        ).deleted_at == deleted.deleted_at
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_bundle_file_view_errors_for_missing_large_and_binary_files() -> None:
     service = AgentPublishingService(
         object_store=InMemorySourceSnapshotObjectStore(),
@@ -1930,6 +2043,44 @@ async def test_publish_lease_helpers_cover_missing_and_rollback_paths() -> None:
     failing = FailingReleaseSession()
     await AgentPublishingService._release_publish_lease(failing, "src_123")
     assert failing.rolled_back is True
+
+
+@pytest.mark.asyncio
+async def test_read_version_archive_uses_version_source_bundle_key() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session,
+            object_store=object_store,
+            archive_bytes=archive_bytes,
+        )
+        legacy_key = "source-snapshots/legacy/location.tar.gz"
+        await object_store.write_object(
+            bucket=snapshot.bucket,
+            object_key=legacy_key,
+            content_type="application/gzip",
+            payload=archive_bytes,
+        )
+        await object_store.delete_object(
+            bucket=snapshot.bucket,
+            object_key=snapshot.object_key,
+        )
+        service = _build_publishing_service(session, object_store)
+
+        result = await service._read_version_archive(
+            session,
+            SimpleNamespace(
+                id="ver_123",
+                source_snapshot_id=snapshot.id,
+                source_bundle_key=legacy_key,
+            ),
+        )
+
+        assert result == archive_bytes
+    finally:
+        await session.close()
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

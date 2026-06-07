@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 
 import { apiFetch } from "@/lib/api";
-import { getSupabaseClient } from "@/lib/supabase";
+import { getSupabaseClient, resetSupabaseClient } from "@/lib/supabase";
 
 export type OrganizationRole = "owner" | "admin" | "member";
 
@@ -246,40 +246,59 @@ export async function deleteRouter(
 
 export type AuthState =
   | { status: "loading" }
+  | { status: "error"; message: string; retry: () => void }
   | { status: "signed_out" }
   | { status: "signed_in"; session: Session };
 
 export function useAuthState(): AuthState {
   const [state, setState] = useState<AuthState>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => {
+    resetSupabaseClient();
+    setState({ status: "loading" });
+    setAttempt((value) => value + 1);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     let unsubscribe: (() => void) | null = null;
 
     (async () => {
-      const client = await getSupabaseClient();
-      const { data } = await client.auth.getSession();
-      if (cancelled) return;
-      setState(
-        data.session
-          ? { status: "signed_in", session: data.session }
-          : { status: "signed_out" }
-      );
-      const sub = client.auth.onAuthStateChange((_event, session) => {
+      try {
+        const client = await getSupabaseClient();
+        const { data } = await client.auth.getSession();
+        if (cancelled) return;
         setState(
-          session
-            ? { status: "signed_in", session }
+          data.session
+            ? { status: "signed_in", session: data.session }
             : { status: "signed_out" }
         );
-      });
-      unsubscribe = () => sub.data.subscription.unsubscribe();
+        const sub = client.auth.onAuthStateChange((_event, session) => {
+          setState(
+            session
+              ? { status: "signed_in", session }
+              : { status: "signed_out" }
+          );
+        });
+        unsubscribe = () => sub.data.subscription.unsubscribe();
+      } catch (error) {
+        if (cancelled) return;
+        setState({
+          status: "error",
+          message:
+            error instanceof Error
+              ? error.message
+              : "Failed to initialize authentication.",
+          retry,
+        });
+      }
     })();
 
     return () => {
       cancelled = true;
       if (unsubscribe) unsubscribe();
     };
-  }, []);
+  }, [attempt, retry]);
 
   return state;
 }

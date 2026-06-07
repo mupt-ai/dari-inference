@@ -13,6 +13,7 @@ from agent_host.contracts import (
     DEFAULT_SANDBOX_TIMEOUT_SECONDS,
     DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
 )
+from agent_host.domain import DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES
 
 
 class Settings(BaseSettings):
@@ -56,6 +57,10 @@ class Settings(BaseSettings):
     source_snapshot_filesystem_root: str = Field(
         default="/tmp/agent-host-object-store",
         validation_alias="SOURCE_SNAPSHOT_FILESYSTEM_ROOT",
+    )
+    source_snapshot_max_size_bytes: int = Field(
+        default=DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES,
+        validation_alias="SOURCE_SNAPSHOT_MAX_SIZE_BYTES",
     )
     session_sandbox_backend: Literal["e2b", "modal", "local"] = Field(
         default="e2b",
@@ -195,12 +200,29 @@ class Settings(BaseSettings):
             raise ValueError(
                 "SOURCE_SNAPSHOT_BUCKET is required for filesystem and gcs storage."
             )
+        if self.source_snapshot_max_size_bytes <= 0:
+            raise ValueError("SOURCE_SNAPSHOT_MAX_SIZE_BYTES must be positive")
         if (
             self.credentials_cipher_backend == "kms"
             and self.credentials_kms_key_name is None
         ):
             raise ValueError("CREDENTIALS_KMS_KEY_NAME is required.")
+        if self.is_prod:
+            self._validate_production_policy()
         return self
+
+    def _validate_production_policy(self) -> None:
+        unsafe: list[str] = []
+        if self.credentials_cipher_backend != "kms":
+            unsafe.append("CREDENTIALS_CIPHER_BACKEND must be kms")
+        if self.source_snapshot_store_backend in {"memory", "filesystem"}:
+            unsafe.append("SOURCE_SNAPSHOT_STORE_BACKEND must be gcs")
+        if self.session_sandbox_backend == "local":
+            unsafe.append("SESSION_SANDBOX_BACKEND must not be local")
+        if self.prepared_runtime_builder_backend == "memory":
+            unsafe.append("PREPARED_RUNTIME_BUILDER_BACKEND must not be memory")
+        if unsafe:
+            raise ValueError("Unsafe production configuration: " + "; ".join(unsafe))
 
     @property
     def sandbox_timeout_seconds(self) -> int:

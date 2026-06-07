@@ -41,6 +41,7 @@ from agent_host.db import (
     lookup_source_snapshot_for_principal,
 )
 from agent_host.domain import (
+    DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES,
     ExecutionBackendProvider,
     SourceSnapshotStatus,
     StorageBindingProvider,
@@ -70,6 +71,10 @@ from agent_host.observability import capture_async as capture_event
 
 from agent_host.contracts.helpers.datetimes import normalize_utc
 from .bundle_inspection import LoadedBundle, load_bundle_details_from_archive_bytes
+from .source_snapshot_integrity import (
+    SourceSnapshotIntegrityError,
+    read_verified_source_snapshot_archive,
+)
 from .errors import (
     AgentAccessError,
     AgentNameAmbiguousError,
@@ -148,10 +153,16 @@ class AgentPublishingService:
         object_store: SourceSnapshotObjectStore,
         organization_credential_resolver: _OrganizationCredentialResolver,
         prepared_runtime_builder: PreparedRuntimeBuilder,
+        max_source_snapshot_archive_size_bytes: int = DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES,
     ) -> None:
+        if max_source_snapshot_archive_size_bytes <= 0:
+            raise ValueError("max_source_snapshot_archive_size_bytes must be positive.")
         self._object_store = object_store
         self._organization_credential_resolver = organization_credential_resolver
         self._prepared_runtime_builder = prepared_runtime_builder
+        self._max_source_snapshot_archive_size_bytes = (
+            max_source_snapshot_archive_size_bytes
+        )
 
     async def create_agent(
         self,
@@ -926,14 +937,16 @@ class AgentPublishingService:
         self,
         snapshot: SourceSnapshot,
     ) -> _ValidatedSnapshotBundle:
-        archive_bytes = bytearray()
-        async for chunk in self._object_store.read_object_chunks(
-            bucket=snapshot.bucket,
-            object_key=snapshot.object_key,
-        ):
-            archive_bytes.extend(chunk)
-
-        archive_bytes_value = bytes(archive_bytes)
+        try:
+            archive_bytes_value = await read_verified_source_snapshot_archive(
+                self._object_store,
+                snapshot,
+                max_size_bytes=self._max_source_snapshot_archive_size_bytes,
+            )
+        except (FileNotFoundError, SourceSnapshotIntegrityError) as exc:
+            raise SourceSnapshotNotReadyError(
+                f"Snapshot {snapshot.id!r} failed integrity verification."
+            ) from exc
         bundle = load_bundle_details_from_archive_bytes(archive_bytes_value)
         return _ValidatedSnapshotBundle(
             bundle=bundle,
@@ -1091,13 +1104,17 @@ class AgentPublishingService:
                 f"Version {version.id!r} references missing source snapshot "
                 f"{version.source_snapshot_id!r}."
             )
-        archive_bytes = bytearray()
-        async for chunk in self._object_store.read_object_chunks(
-            bucket=snapshot.bucket,
-            object_key=version.source_bundle_key or snapshot.object_key,
-        ):
-            archive_bytes.extend(chunk)
-        return bytes(archive_bytes)
+        try:
+            return await read_verified_source_snapshot_archive(
+                self._object_store,
+                snapshot,
+                max_size_bytes=self._max_source_snapshot_archive_size_bytes,
+                object_key=version.source_bundle_key or snapshot.object_key,
+            )
+        except (FileNotFoundError, SourceSnapshotIntegrityError) as exc:
+            raise SourceSnapshotNotReadyError(
+                f"Snapshot {snapshot.id!r} failed integrity verification."
+            ) from exc
 
     @staticmethod
     def _build_source_metadata(snapshot: SourceSnapshot) -> dict[str, Any]:

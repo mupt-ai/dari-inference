@@ -195,6 +195,8 @@ async def test_prepared_runtime_session_materializes_bundle_for_main_custom_tool
         attempt=1,
         version=version,
         source_bundle_bucket="test-source-snapshots",
+        source_bundle_sha256=None,
+        source_bundle_size_bytes=None,
         credentials=ResolvedSandboxCredentials(
             provider=ExecutionBackendProvider.E2B,
             api_key="e2b_api_key",
@@ -237,6 +239,8 @@ async def test_prepared_runtime_session_skips_bundle_when_no_main_custom_tools()
         attempt=1,
         version=version,
         source_bundle_bucket="test-source-snapshots",
+        source_bundle_sha256=None,
+        source_bundle_size_bytes=None,
         credentials=ResolvedSandboxCredentials(
             provider=ExecutionBackendProvider.E2B,
             api_key="e2b_api_key",
@@ -286,6 +290,8 @@ async def test_prepared_runtime_session_materializes_bundle_for_managed_skills()
         attempt=1,
         version=version,
         source_bundle_bucket="test-source-snapshots",
+        source_bundle_sha256=None,
+        source_bundle_size_bytes=None,
         credentials=ResolvedSandboxCredentials(
             provider=ExecutionBackendProvider.E2B,
             api_key="e2b_api_key",

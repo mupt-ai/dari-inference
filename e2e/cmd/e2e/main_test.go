@@ -8,6 +8,11 @@ import (
 )
 
 func TestE2E(t *testing.T) {
+	for _, key := range []string{"E2E_TMPDIR", "DARI_API_URL", "DARI_API_KEY", "DARI_CLI_BIN"} {
+		if os.Getenv(key) == "" {
+			t.Skip("skipping full e2e scenario; set E2E_TMPDIR, DARI_API_URL, DARI_API_KEY, and DARI_CLI_BIN to run")
+		}
+	}
 	env, err := loadTestEnv()
 	if err != nil {
 		t.Fatal(err)

@@ -47,6 +47,27 @@ test("validates requests against saved router models", () => {
   );
 });
 
+test("rejects unsupported message roles and remote image URLs", () => {
+  expect(() =>
+    validateRoutingRequest(
+      { model: "dari/routing", messages: [{ role: "moderator", content: "hello" }] },
+      ["openai/gpt-4.1-mini"],
+    ),
+  ).toThrow("Unsupported message role");
+
+  expect(() =>
+    validateRoutingRequest(
+      {
+        model: "dari/routing",
+        messages: [
+          { role: "user", content: [{ type: "image_url", image_url: { url: "https://example.com/image.png" } }] },
+        ],
+      },
+      ["openai/gpt-4.1-mini"],
+    ),
+  ).toThrow("Unsupported image_url");
+});
+
 test("selects a model returned as strict JSON", async () => {
   const decision = await selectModel({
     request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },

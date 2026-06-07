@@ -119,11 +119,13 @@ def build_worker_dependencies(
     source_snapshot_service = SourceSnapshotService(
         bucket=settings.source_snapshot_bucket,
         object_store=object_store,
+        max_archive_size_bytes=settings.source_snapshot_max_size_bytes,
     )
     agent_publishing_service = AgentPublishingService(
         object_store=object_store,
         organization_credential_resolver=managed_credential_resolver,
         prepared_runtime_builder=prepared_runtime_builder,
+        max_source_snapshot_archive_size_bytes=settings.source_snapshot_max_size_bytes,
     )
     session_sandbox_manager = SessionSandboxManager(
         session_factory,
@@ -149,6 +151,7 @@ def build_worker_dependencies(
             }
         ),
         sandbox_timeout_seconds=settings.sandbox_timeout_seconds,
+        max_source_snapshot_archive_size_bytes=settings.source_snapshot_max_size_bytes,
         cost_tracker=cost_tracker,
     )
     pi_snapshot_store = ObjectStorePiWorkflowSnapshotStore(

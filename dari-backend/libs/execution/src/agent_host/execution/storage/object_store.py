@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
+from io import BytesIO
 from pathlib import Path
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, AsyncIterator, BinaryIO, Protocol
-from uuid import uuid4
 
 import google.auth
 from google.api_core.exceptions import NotFound
 from google.auth import credentials as google_auth_credentials
 from google.auth.transport import requests as google_auth_requests
+
+from .upload_tokens import UploadTarget, UploadTokenRegistry
 
 SIGNED_URL_SIGNING_SCOPES = ("https://www.googleapis.com/auth/cloud-platform",)
 
@@ -87,7 +89,7 @@ class InMemoryObjectStore:
 
     def __init__(self, *, upload_base_url: str | None = None) -> None:
         self._objects: dict[tuple[str, str], bytes] = {}
-        self._uploads: dict[str, tuple[str, str]] = {}
+        self._uploads = UploadTokenRegistry()
         self._upload_base_url = upload_base_url.rstrip("/") if upload_base_url else None
 
     async def create_signed_upload(
@@ -99,10 +101,12 @@ class InMemoryObjectStore:
         size_bytes: int,
     ) -> SignedUpload:
         del content_type
-        del size_bytes
 
-        token = uuid4().hex
-        self._uploads[token] = (bucket, object_key)
+        token = self._uploads.reserve(
+            bucket=bucket,
+            object_key=object_key,
+            size_bytes=size_bytes,
+        )
         if self._upload_base_url is not None:
             upload_url = f"{self._upload_base_url}/_dev/object-upload/{token}"
         else:
@@ -115,11 +119,10 @@ class InMemoryObjectStore:
 
     async def upload_bytes(self, upload_url: str, payload: bytes) -> None:
         token = self._extract_token(upload_url)
-        if token is None or token not in self._uploads:
+        if token is None:
             raise KeyError(f"Unknown upload URL {upload_url!r}.")
-
-        bucket, object_key = self._uploads[token]
-        self._objects[(bucket, object_key)] = payload
+        target = self._uploads.pop(token, actual_size_bytes=len(payload))
+        self._store_new_object(target, payload)
 
     async def accept_upload_token(self, token: str, payload: bytes) -> None:
         """Store one upload by its raw token.
@@ -127,10 +130,33 @@ class InMemoryObjectStore:
         Used by the dev HTTP upload handler so it doesn't have to reconstruct
         the full signed URL just to call ``upload_bytes``.
         """
-        if not token or token not in self._uploads:
-            raise KeyError(f"Unknown upload token {token!r}.")
-        bucket, object_key = self._uploads[token]
-        self._objects[(bucket, object_key)] = payload
+        target = self._uploads.pop(token, actual_size_bytes=len(payload))
+        self._store_new_object(target, payload)
+
+    async def accept_upload_token_file(
+        self,
+        token: str,
+        fileobj: BinaryIO,
+        *,
+        size_bytes: int,
+    ) -> None:
+        target = self._uploads.pop(token, actual_size_bytes=size_bytes)
+        fileobj.seek(0)
+        payload = fileobj.read()
+        if len(payload) != size_bytes:
+            raise ValueError("Uploaded archive stream size changed while reading.")
+        self._store_new_object(target, payload)
+
+    def upload_token_size_bytes(self, token: str) -> int:
+        return self._uploads.size_bytes(token)
+
+    def _store_new_object(self, target: UploadTarget, payload: bytes) -> None:
+        key = (target.bucket, target.object_key)
+        if key in self._objects:
+            raise FileExistsError(
+                f"Object already exists at {target.bucket}/{target.object_key}."
+            )
+        self._objects[key] = payload
 
     @staticmethod
     def _extract_token(upload_url: str) -> str | None:
@@ -193,7 +219,7 @@ class FileSystemObjectStore:
 
     def __init__(self, *, root: str | Path, upload_base_url: str | None = None) -> None:
         self._root = Path(root)
-        self._uploads: dict[str, tuple[str, str]] = {}
+        self._uploads = UploadTokenRegistry()
         self._upload_base_url = upload_base_url.rstrip("/") if upload_base_url else None
 
     async def create_signed_upload(
@@ -204,9 +230,12 @@ class FileSystemObjectStore:
         content_type: str,
         size_bytes: int,
     ) -> SignedUpload:
-        del content_type, size_bytes
-        token = uuid4().hex
-        self._uploads[token] = (bucket, object_key)
+        del content_type
+        token = self._uploads.reserve(
+            bucket=bucket,
+            object_key=object_key,
+            size_bytes=size_bytes,
+        )
         upload_url = (
             f"{self._upload_base_url}/_dev/object-upload/{token}"
             if self._upload_base_url is not None
@@ -219,15 +248,30 @@ class FileSystemObjectStore:
         )
 
     async def accept_upload_token(self, token: str, payload: bytes) -> None:
-        if not token or token not in self._uploads:
-            raise KeyError(f"Unknown upload token {token!r}.")
-        bucket, object_key = self._uploads[token]
-        await self.write_object(
-            bucket=bucket,
-            object_key=object_key,
-            content_type="application/octet-stream",
-            payload=payload,
-        )
+        target = self._uploads.pop(token, actual_size_bytes=len(payload))
+        path = self._path(bucket=target.bucket, object_key=target.object_key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(_write_bytes_exclusive, path, payload)
+
+    async def accept_upload_token_file(
+        self,
+        token: str,
+        fileobj: BinaryIO,
+        *,
+        size_bytes: int,
+    ) -> None:
+        target = self._uploads.pop(token, actual_size_bytes=size_bytes)
+        path = self._path(bucket=target.bucket, object_key=target.object_key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fileobj.seek(0)
+        copied_size = await asyncio.to_thread(_copy_file_exclusive, fileobj, path)
+        if copied_size != size_bytes:
+            with suppress(FileNotFoundError):
+                path.unlink()
+            raise ValueError("Uploaded archive stream size changed while reading.")
+
+    def upload_token_size_bytes(self, token: str) -> int:
+        return self._uploads.size_bytes(token)
 
     async def get_object_metadata(
         self, *, bucket: str, object_key: str
@@ -263,13 +307,10 @@ class FileSystemObjectStore:
         fileobj: BinaryIO,
     ) -> None:
         del content_type
+        path = self._path(bucket=bucket, object_key=object_key)
+        path.parent.mkdir(parents=True, exist_ok=True)
         fileobj.seek(0)
-        await self.write_object(
-            bucket=bucket,
-            object_key=object_key,
-            content_type="application/octet-stream",
-            payload=fileobj.read(),
-        )
+        await asyncio.to_thread(_copy_file, fileobj, path)
 
     async def read_object_chunks(
         self, *, bucket: str, object_key: str, chunk_size: int = 65536
@@ -370,13 +411,24 @@ class GcsObjectStore:
     async def read_object_chunks(
         self, *, bucket: str, object_key: str, chunk_size: int = 65536
     ) -> AsyncIterator[bytes]:
-        payload = await asyncio.to_thread(
-            self._download_bytes_sync,
+        fileobj = await asyncio.to_thread(
+            self._open_blob_reader_sync,
             bucket,
             object_key,
         )
-        for index in range(0, len(payload), chunk_size):
-            yield payload[index : index + chunk_size]
+        try:
+            while True:
+                try:
+                    chunk = await asyncio.to_thread(fileobj.read, chunk_size)
+                except self._get_not_found_error() as exc:
+                    raise FileNotFoundError(
+                        f"No object stored at {bucket}/{object_key}."
+                    ) from exc
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            await asyncio.to_thread(fileobj.close)
 
     def _create_signed_upload_sync(
         self,
@@ -392,6 +444,7 @@ class GcsObjectStore:
             expiration=expires_at,
             method="PUT",
             content_type=content_type,
+            query_parameters={"ifGenerationMatch": "0"},
             **self._get_signed_url_auth_kwargs(client),
         )
         return SignedUpload(
@@ -498,12 +551,46 @@ class GcsObjectStore:
                 f"No object stored at {bucket}/{object_key}."
             ) from exc
 
+    def _open_blob_reader_sync(self, bucket: str, object_key: str) -> BinaryIO:
+        blob = self._get_client().bucket(bucket).blob(object_key)
+        if hasattr(blob, "open"):
+            try:
+                return blob.open("rb")
+            except self._get_not_found_error() as exc:
+                raise FileNotFoundError(
+                    f"No object stored at {bucket}/{object_key}."
+                ) from exc
+        return BytesIO(self._download_bytes_sync(bucket, object_key))
+
     def _get_client(self) -> Any:
         return self._client
 
     @staticmethod
     def _get_not_found_error() -> type[Exception]:
         return NotFound
+
+
+def _write_bytes_exclusive(path: Path, payload: bytes) -> None:
+    with path.open("xb") as fileobj:
+        fileobj.write(payload)
+
+
+def _copy_file(fileobj: BinaryIO, path: Path) -> int:
+    copied_size = 0
+    with path.open("wb") as output:
+        while chunk := fileobj.read(65536):
+            copied_size += len(chunk)
+            output.write(chunk)
+    return copied_size
+
+
+def _copy_file_exclusive(fileobj: BinaryIO, path: Path) -> int:
+    copied_size = 0
+    with path.open("xb") as output:
+        while chunk := fileobj.read(65536):
+            copied_size += len(chunk)
+            output.write(chunk)
+    return copied_size
 
 
 # Backward-compatible aliases while source snapshot code still uses the older names.

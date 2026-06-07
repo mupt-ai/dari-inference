@@ -75,6 +75,28 @@ def test_create_source_snapshot_returns_signed_upload_instructions() -> None:
     assert payload["expires_at"]
 
 
+def test_source_snapshot_upload_url_is_single_use_and_size_checked() -> None:
+    app = build_test_app()
+    archive_bytes = b"123456"
+
+    with TestClient(app) as client:
+        created = client.post(
+            "/v1/source-snapshots",
+            headers={"Authorization": "Bearer test-api-key"},
+            json=_build_reserve_payload(archive_bytes),
+        )
+        assert created.status_code == 201
+        upload_url = created.json()["upload_url"]
+
+        too_large = client.put(upload_url, content=archive_bytes + b"x")
+        assert too_large.status_code == 413
+
+        ok = client.put(upload_url, content=archive_bytes)
+        assert ok.status_code == 200
+        reused = client.put(upload_url, content=archive_bytes)
+        assert reused.status_code == 404
+
+
 def test_finalize_source_snapshot_marks_uploaded_bundle_ready() -> None:
     app = build_test_app()
     archive_bytes = b"123456"
@@ -182,6 +204,41 @@ def test_get_source_snapshot_manifest_returns_parsed_manifest() -> None:
         "protocol": "dari-runtime-v1",
     }
     assert payload["system_prompt"] == "You are a managed API test bundle.\n"
+
+
+def test_get_source_snapshot_manifest_rechecks_snapshot_integrity() -> None:
+    app = build_test_app()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+    tampered = archive_bytes[:-1] + (b"0" if archive_bytes[-1:] != b"0" else b"1")
+
+    with TestClient(app) as client:
+        created_payload = _create_ready_source_snapshot(
+            app=app,
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        store = app.state.object_store
+        assert isinstance(store, InMemorySourceSnapshotObjectStore)
+        snapshot = asyncio.run(
+            _load_source_snapshot(app, created_payload["source_snapshot_id"])
+        )
+        assert snapshot is not None
+        asyncio.run(
+            store.write_object(
+                bucket=snapshot.bucket,
+                object_key=snapshot.object_key,
+                content_type="application/gzip",
+                payload=tampered,
+            )
+        )
+
+        response = client.get(
+            f"/v1/source-snapshots/{created_payload['source_snapshot_id']}/manifest",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+
+    assert response.status_code == 400
+    assert "integrity" in response.json()["detail"]
 
 
 def test_get_source_snapshot_manifest_reports_validation_errors() -> None:

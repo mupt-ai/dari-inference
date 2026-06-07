@@ -25,17 +25,26 @@ export async function fetchAuthConfig(): Promise<AuthConfig> {
 
 export function getSupabaseClient(): Promise<SupabaseClient> {
   if (clientPromise) return clientPromise;
-  clientPromise = fetchAuthConfig().then((cfg) =>
-    createClient(cfg.supabase_url, cfg.supabase_publishable_key, {
-      auth: {
-        flowType: "pkce",
-        detectSessionInUrl: true,
-        persistSession: true,
-        autoRefreshToken: true,
-      },
-    })
-  );
+  clientPromise = fetchAuthConfig()
+    .then((cfg) =>
+      createClient(cfg.supabase_url, cfg.supabase_publishable_key, {
+        auth: {
+          flowType: "pkce",
+          detectSessionInUrl: true,
+          persistSession: true,
+          autoRefreshToken: true,
+        },
+      })
+    )
+    .catch((error) => {
+      clientPromise = null;
+      throw error;
+    });
   return clientPromise;
+}
+
+export function resetSupabaseClient(): void {
+  clientPromise = null;
 }
 
 export async function signInWithGoogle(

@@ -40,6 +40,26 @@ export default function App() {
     );
   }
 
+  if (auth.status === "error") {
+    return (
+      <div className="flex h-screen items-center justify-center bg-background px-6">
+        <div className="max-w-md border border-border bg-card p-6 text-sm">
+          <h1 className="mb-2 text-base font-medium text-foreground">
+            Could not load authentication
+          </h1>
+          <p className="mb-4 text-muted-foreground">{auth.message}</p>
+          <button
+            type="button"
+            onClick={auth.retry}
+            className="border border-border px-3 py-1.5 text-foreground hover:bg-muted"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <Routes>
       <Route path="/auth/callback" element={<AuthCallback />} />

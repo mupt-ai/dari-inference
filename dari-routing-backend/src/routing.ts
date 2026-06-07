@@ -1,7 +1,7 @@
 import { HttpError } from "./errors";
 import { providerForModel, requireCandidateModels } from "./model";
 import { completeModel } from "./pi";
-import type { ChatCompletionRequest, ResolvedRouter, RoutingDecision } from "./types";
+import type { ChatCompletionRequest, ChatMessage, ResolvedRouter, RoutingDecision } from "./types";
 
 export function validateRoutingRequest(request: ChatCompletionRequest, enabledModels: string[]): string[] {
   if (request.model !== "dari/routing") {
@@ -10,7 +10,42 @@ export function validateRoutingRequest(request: ChatCompletionRequest, enabledMo
   if (!Array.isArray(request.messages) || request.messages.length === 0) {
     throw new HttpError(400, "messages must include at least one message.", "invalid_request_error", "messages");
   }
+  validateMessages(request.messages);
   return requireCandidateModels(enabledModels);
+}
+
+function validateMessages(messages: ChatMessage[]): void {
+  messages.forEach((message, messageIndex) => {
+    if (!["system", "developer", "user", "assistant", "tool"].includes(message.role)) {
+      throw new HttpError(400, `Unsupported message role at messages[${messageIndex}].role.`, "invalid_request_error", `messages.${messageIndex}.role`);
+    }
+    const content = message.content;
+    if (!Array.isArray(content)) return;
+    content.forEach((part, partIndex) => {
+      if (part.type !== "text" && part.type !== "image_url") {
+        throw new HttpError(400, `Unsupported content part at messages[${messageIndex}].content[${partIndex}].`, "invalid_request_error", `messages.${messageIndex}.content.${partIndex}.type`);
+      }
+      if (part.type === "image_url") {
+        const imageUrl = part.image_url;
+        const url = isRecord(imageUrl) && typeof imageUrl.url === "string" ? imageUrl.url : "";
+        if (!isSupportedDataImageURL(url)) {
+          throw new HttpError(400, `Unsupported image_url at messages[${messageIndex}].content[${partIndex}]; use a base64 data URL.`, "invalid_request_error", `messages.${messageIndex}.content.${partIndex}.image_url`);
+        }
+      }
+    });
+  });
+}
+
+function isSupportedDataImageURL(url: string): boolean {
+  const commaIndex = url.indexOf(",");
+  if (!url.startsWith("data:") || commaIndex === -1) return false;
+  const header = url.slice(5, commaIndex).toLowerCase();
+  const data = url.slice(commaIndex + 1);
+  return header.startsWith("image/") && header.endsWith(";base64") && data.length > 0;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export async function resolveRouter(args: {

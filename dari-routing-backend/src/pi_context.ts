@@ -7,7 +7,7 @@ export function buildContext(request: ChatCompletionRequest): Record<string, unk
   const timestamp = Date.now();
 
   for (const message of request.messages ?? []) {
-    if (message.role === "system") {
+    if (message.role === "system" || message.role === "developer") {
       const text = messageText(message);
       if (text) systemParts.push(text);
       continue;
@@ -85,9 +85,11 @@ function toolResultContent(value: ChatMessage["content"]): Array<Record<string, 
 function contentPartToPi(part: Record<string, unknown>): Record<string, unknown> {
   if (part.type === "text" && typeof part.text === "string") return { type: "text", text: part.text };
   if (part.type === "image_url" && isRecord(part.image_url) && typeof part.image_url.url === "string") {
-    const [header, data] = part.image_url.url.split(",", 2);
-    const mime = header?.startsWith("data:") ? header.slice(5).replace(/;base64$/, "") : "image/png";
-    return { type: "image", mimeType: mime, data: data ?? "" };
+    const commaIndex = part.image_url.url.indexOf(",");
+    const header = commaIndex === -1 ? "" : part.image_url.url.slice(0, commaIndex);
+    const data = commaIndex === -1 ? "" : part.image_url.url.slice(commaIndex + 1);
+    const mime = header.startsWith("data:") ? header.slice(5).replace(/;base64$/i, "") : "image/png";
+    return { type: "image", mimeType: mime, data };
   }
   return { type: "text", text: "" };
 }

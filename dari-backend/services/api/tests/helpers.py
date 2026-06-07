@@ -42,6 +42,9 @@ class RecordingOrganizationInvitationEmailSender:
 class TestSettings(Settings):
     """Settings variant for tests that ignores ambient environment variables."""
 
+    def _validate_production_policy(self) -> None:
+        return None
+
     @classmethod
     def settings_customise_sources(
         cls,
@@ -79,6 +82,7 @@ def build_settings(**overrides: Any) -> Settings:
         "prepared_runtime_builder_backend": "memory",
         "file_bucket": "test-files",
         "file_upload_max_size_bytes": 50 * 1024 * 1024,
+        "source_snapshot_max_size_bytes": 100 * 1024 * 1024,
         "temporal_address": "temporal.example:7233",
         "temporal_namespace": "test",
         "temporal_task_queue": "dari-sessions-test",
