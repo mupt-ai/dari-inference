@@ -1,5 +1,5 @@
 ---
-title: "GCP"
+title: "Storage"
 description: "Mount a customer-approved Google Cloud Storage prefix into sessions via a storage binding."
 icon: "database"
 ---
@@ -10,7 +10,7 @@ Only GCS-backed `/workspace` mounts on E2B are supported today. S3 and partial w
 
 ## Setup
 
-### 1. Create a GCP service account scoped to your bucket
+### 1. Create A GCP Service Account Scoped To Your Bucket
 
 Recommended: one dedicated bucket or managed folder per environment, one service account per environment, `roles/storage.objectUser`.
 
@@ -30,14 +30,14 @@ gcloud storage managed-folders add-iam-policy-binding gs://BUCKET_NAME/BASE_PREF
 
 If the bucket uses CMEK, also grant the service account access to the KMS key.
 
-### 2. Create a JSON key
+### 2. Create A JSON Key
 
 ```bash
 gcloud iam service-accounts keys create gcs-workspace-key.json \
   --iam-account=GCS_SERVICE_ACCOUNT_EMAIL
 ```
 
-### 3. Connect the bucket to Dari
+### 3. Connect The Bucket To Dari
 
 ```bash
 dari storage connect gcs workspace \
@@ -48,7 +48,7 @@ dari storage connect gcs workspace \
 
 This stores the service account key as an org credential and creates a named storage binding called `workspace`.
 
-### 4. Reference the binding from your manifest
+### 4. Reference The Binding From Your Manifest
 
 ```yaml
 sandbox:

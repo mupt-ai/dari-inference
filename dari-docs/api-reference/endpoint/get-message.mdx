@@ -53,7 +53,7 @@ This is the canonical polling resource for async message execution. The response
 <ResponseField name="output" type="object">
   Structured output when available. Null while the message is still running.
 
-  <Expandable title="output on completed messages">
+  <Expandable title="Output On Completed Messages">
     <ResponseField name="parts" type="array">
       Assistant turn content, in order. Each entry is one of:
 
@@ -65,7 +65,7 @@ This is the canonical polling resource for async message execution. The response
     </ResponseField>
   </Expandable>
 
-  <Expandable title="output on failed messages">
+  <Expandable title="Output On Failed Messages">
     <ResponseField name="error.message" type="string">
       The real upstream error. For provider failures this is the provider's own message (e.g. `"OpenAI Responses request failed with 402: This request requires more credits, or fewer max_tokens."`). The generic `"Pi session execution failed."` fallback is only used when no upstream error was captured.
     </ResponseField>

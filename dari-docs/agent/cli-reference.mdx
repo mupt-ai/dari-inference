@@ -4,7 +4,7 @@ description: "All `dari` commands."
 icon: "terminal"
 ---
 
-Dari runs an agent project as a hosted API. Use the `dari` CLI to create a starter project, publish new versions, manage organization API keys and credentials, and send messages to deployed agents. For a guided first run, start with [Quickstart](/quickstart).
+Dari runs an agent project as a hosted API. Use the `dari` CLI to create a starter project, publish new versions, manage organization API keys and credentials, and send messages to deployed agents. For a guided first run, start with [Quickstart](/agent/quickstart).
 
 ## Install
 
@@ -22,7 +22,7 @@ You can also download a native release archive from [GitHub Releases](https://gi
 
 Most commands require `dari auth login` first. The CLI talks to `https://api.dari.dev`.
 
-In this reference, an agent is a project described by [`dari.yml`](/manifest). Deploying creates a new agent version. A session is one durable conversation with an agent, pinned to the agent version that was active when the session started. The sandbox is the isolated runtime where the agent runs tools and code. Skills are reusable instructions packaged with an agent. An organization owns agents, API keys, and stored credentials.
+In this reference, an agent is a project described by [`dari.yml`](/agent/manifest-reference). Deploying creates a new agent version. A session is one durable conversation with an agent, pinned to the agent version that was active when the session started. The sandbox is the isolated runtime where the agent runs tools and code. Skills are reusable instructions packaged with an agent. An organization owns agents, API keys, and stored credentials.
 
 For headless use, set `DARI_API_KEY` instead of using browser login. When this environment variable is present, supported commands use it as the bearer token and ignore cached login state. Commands that do not list an `--api-key` flag, such as `dari agent list`, still read `DARI_API_KEY` from the environment.
 
@@ -32,7 +32,7 @@ export DARI_API_KEY=dari_...
 
 Create a key from a logged-in shell with `dari api-keys create --name ci`. API-key auth works for deploy, agent, and session commands; org management, API-key management, and stored credential management require an interactive login.
 
-## init
+## Init
 
 ```bash
 dari init [directory]
@@ -49,7 +49,7 @@ Scaffolds a new Dari agent project in the target directory (defaults to `.`). `-
 | `--recursive` | Scaffold an agent that can use Dari from its sandbox to create child agents/sessions. Store the key with `dari credentials add DARI_API_KEY`. |
 | `--force` | Overwrite existing files in the target directory |
 
-## auth
+## Auth
 
 ```bash
 dari auth login      # browser login, caches org key locally
@@ -57,7 +57,7 @@ dari auth logout     # clear local login state
 dari auth status     # show current login and org
 ```
 
-## org
+## Org
 
 ```bash
 dari org list
@@ -67,7 +67,7 @@ dari org members
 dari org invite <email> [--role owner|admin|member]   # default: member
 ```
 
-## deploy
+## Deploy
 
 ```bash
 dari deploy [repo_root]
@@ -82,7 +82,7 @@ Packages the checkout and publishes a new agent version.
 | `--dry-run` | Build the local bundle and print the publish flow without uploading |
 | `--quiet` | Suppress per-stage progress on stderr |
 
-## api-keys
+## API Keys
 
 ```bash
 dari api-keys list
@@ -90,7 +90,7 @@ dari api-keys create --name <name>    # plaintext key returned once
 dari api-keys revoke <key_id>
 ```
 
-## credentials
+## Credentials
 
 Stored secrets that agent projects reference by name. You only need these for explicit bring-your-own-key fields (`llm.api_key_secret`, `sandbox.provider_api_key_secret`) or names listed under `sandbox.secrets`; omitted provider key fields use Dari-managed defaults.
 
@@ -101,7 +101,7 @@ dari credentials add <name> --value-stdin < secret.txt
 dari credentials remove <name>
 ```
 
-## agent
+## Agent
 
 Agent commands require `DARI_API_KEY` or a prior `dari auth login`.
 
@@ -115,9 +115,9 @@ dari agent webhook rotate-secret <agent_id>          # rotate webhook signing se
 dari agent webhook clear <agent_id>                  # remove webhook config
 ```
 
-See [Webhooks](/webhooks) for payloads, signature verification, and result submission.
+See [Webhooks](/agent/webhooks) for payloads, signature verification, and result submission.
 
-## session
+## Session
 
 Drive a conversation with a deployed agent. A session is one durable conversation pinned to the agent version that was active when the session was created.
 

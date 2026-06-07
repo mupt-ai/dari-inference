@@ -23,19 +23,19 @@ Dari-managed Anthropic by default. Everything else uses Dari-managed OpenRouter.
 Set `llm.api_key_secret` when you want to bring your own provider key, and set
 `llm.base_url` only for a custom OpenAI-compatible endpoint.
 
-## Top-level fields
+## Top-Level Fields
 
 | Field | Required | Details |
 | --- | --- | --- |
 | `name` | yes | Agent display name. |
-| `harness` | yes | Harness object with `kind` and `protocol`. See [Harnesses](/harnesses), [Managed harnesses](/harnesses-managed), and [Custom harnesses](/harnesses-custom). |
+| `harness` | yes | Runtime contract with `kind` and `protocol`. See [Runtime Modes](/agent/runtime-modes), [Managed Pi Runtime](/agent/managed-pi-runtime), and [Custom Runtime Server](/agent/custom-runtime-server). |
 | `instructions` | yes | System prompt file path. |
-| `sandbox` | no | Runtime environment config. See [Sandbox Introduction](/sandbox/introduction) and [E2B](/sandbox/e2b). |
-| `llm` | Required for `harness: pi`; optional for `kind: customRuntimeServer` | Model and provider credentials for harnesses that ask Dari to perform model calls. |
-| `built_in_tools` | no | Built-in tool selection. See [Built-in Tools](/tools/built-in). |
-| `custom_tools` | no | Custom tool declarations. See [Dari-Executed Tools](/tools/dari-executed) and [External Tools](/tools/external). |
-| `skills` | no | Bundled skills. See [Skills](/skills/overview). |
-| `extensions` | no | Pi extensions. See [Extensions](/extensions). |
+| `sandbox` | no | Runtime environment config. See [Sandboxes](/agent/sandboxes) and [E2B Sandboxes](/agent/e2b-sandboxes). |
+| `llm` | Required for `harness: pi`; optional for `kind: customRuntimeServer` | Model and provider credentials for runtimes that ask Dari to perform model calls. |
+| `built_in_tools` | no | Built-in tool selection. See [Built-In Tools](/agent/built-in-tools). |
+| `custom_tools` | no | Custom tool declarations. See [Dari-Executed Tools](/agent/dari-executed-tools) and [External Tools](/agent/external-tools). |
+| `skills` | no | Bundled skills. See [Skills](/agent/skills). |
+| `extensions` | no | Pi extensions. See [Pi Extensions](/agent/extensions). |
 
 Unknown top-level keys are rejected.
 
@@ -47,7 +47,7 @@ Use `harness: pi` for the managed Pi harness. Use the object form when you confi
 | --- | --- | --- |
 | `kind` | yes | `pi` or `customRuntimeServer`. |
 | `protocol` | Required for object form | `dari-runtime-v1`. |
-| `customRuntimeServer` | Required when `kind: customRuntimeServer` | Custom runtime server config. See [Custom harnesses](/harnesses-custom). |
+| `customRuntimeServer` | Required when `kind: customRuntimeServer` | Custom runtime server config. See [Custom Runtime Server](/agent/custom-runtime-server). |
 
 ### `harness.customRuntimeServer`
 
@@ -153,7 +153,7 @@ llm:
 | --- | --- | --- |
 | `script` | yes | Repo-relative script path. |
 
-### Complete managed setup example
+### Complete Managed Setup Example
 
 Use `sandbox.runtimes`, `sandbox.packages`, and `sandbox.setup` together when you want Dari to keep managing the base sandbox while you add a few runtime dependencies of your own. The `setup.script` value is repo-relative in your bundle; at build time, that file is available under `/bundle` and runs from `/bundle` as root after the requested apt packages and managed runtimes are installed.
 
@@ -196,7 +196,7 @@ install -m 0755 "$TMP_DIR/yq_linux_amd64" /usr/local/bin/yq
 yq --version
 ```
 
-Commit both files with your agent bundle, then publish the agent normally. See [Agents](/agents) for the publish flow. Use `sandbox.dockerfile` instead of this managed setup flow only when you need full image control; `sandbox.dockerfile` cannot be combined with `sandbox.runtimes`, `sandbox.packages`, or `sandbox.setup`.
+Commit both files with your agent bundle, then publish the agent normally. See [Agents](/agent/agents-and-versions) for the publish flow. Use `sandbox.dockerfile` instead of this managed setup flow only when you need full image control; `sandbox.dockerfile` cannot be combined with `sandbox.runtimes`, `sandbox.packages`, or `sandbox.setup`.
 
 ## `built_in_tools`
 
@@ -238,7 +238,7 @@ Do not put `input_schema_json` or `output_schema_json` in `dari.yml`. Code-first
 | `name` | yes | Skill name. Must match `SKILL.md` frontmatter. |
 | `path` | yes | Repo-relative path under `skills/`. |
 
-### `skills/<name>/SKILL.md` frontmatter
+### `skills/<name>/SKILL.md` Frontmatter
 
 | Field | Required | Value |
 | --- | --- | --- |

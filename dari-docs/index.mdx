@@ -1,51 +1,47 @@
 ---
-title: "Introduction"
-description: "Ship your local agent as a hosted API in one command."
+title: "Overview"
+description: "Choose Dari Router or Dari Agent for your production AI system."
 icon: "flag-checkered"
 ---
 
-Dari takes an agent project and runs it as a hosted API. Describe the agent in `dari.yml`, run `dari deploy`, and you get a stable URL — with sandboxed execution, durable sessions, and replayable history out of the box.
+Dari provides two production AI products: **Dari Router** for OpenAI-compatible model routing, and **Dari Agent** for deploying hosted agents with durable sessions, tools, sandboxes, files, and versioning.
 
-## How it works
+Use Router when your application already calls language models and you want one stable endpoint that can choose between configured models for each request. Use Agent when you have an agent project that should run as a hosted API with persistent conversations and isolated execution.
 
-1. **Describe your agent** in `dari.yml`: the harness, model, sandbox, and any tools or skills it needs.
-2. **`dari deploy`** publishes a new version behind a stable agent URL. Old versions stay addressable, so live sessions keep working.
-3. **Create a session** per conversation. Every message, tool call, and file is recorded and pinned to the version it started on.
-4. **Send messages** over HTTP. The agent runs in an isolated sandbox; events stream back in real time.
-
-## Resources
+## Products
 
 <CardGroup cols={2}>
-  <Card title="Agents">
-    Each publish creates a new agent version behind the same stable URL.
+  <Card title="Dari Router" icon="route" href="/router/overview">
+    Route OpenAI-compatible chat completion requests across OpenAI, Anthropic, and OpenRouter models from one endpoint.
   </Card>
-  <Card title="Sessions">
-    Durable conversations pinned to the agent version at creation time.
-  </Card>
-  <Card title="Messages">
-    Multimodal inputs (text, file, image) appended to a session.
-  </Card>
-  <Card title="Files">
-    Uploaded assets referenced by messages.
+  <Card title="Dari Agent" icon="robot" href="/agent/overview">
+    Deploy stateful agents with sessions, messages, tools, sandboxes, files, webhooks, and versioned releases.
   </Card>
 </CardGroup>
 
-## Start here
+## Start Here
 
 <CardGroup cols={3}>
-  <Card title="Quickstart" icon="rocket" href="/quickstart">
-    Publish your first agent and send a message.
+  <Card title="Router Quickstart" icon="route" href="/router/quickstart">
+    Create a router and send your first routed chat completion.
+  </Card>
+  <Card title="Agent Quickstart" icon="rocket" href="/agent/quickstart">
+    Publish your first agent and send it a message.
   </Card>
   <Card title="Authentication" icon="key" href="/authentication">
-    CLI login and org API keys.
-  </Card>
-  <Card title="Manifest" icon="file-code" href="/manifest">
-    The full `dari.yml` contract.
-  </Card>
-  <Card title="Agents" icon="box" href="/agents">
-    Publishing, versions, and stable URLs.
-  </Card>
-  <Card title="API Reference" icon="brackets-curly" href="/api-reference/overview">
-    HTTP endpoints.
+    Understand CLI login, platform API keys, routing API keys, and provider keys.
   </Card>
 </CardGroup>
+
+## Base URLs
+
+| Product | Base URL | Used For |
+| --- | --- | --- |
+| Dari Router | `https://routing.dari.dev` | OpenAI-compatible chat completions through a router endpoint. |
+| Dari Agent And Platform API | `https://api.dari.dev/v1` | Agent sessions, files, webhooks, router management, organizations, and API keys. |
+
+## Which Product Should I Use?
+
+Choose **Dari Router** if you are integrating model calls into an application and want request-time model selection without changing your chat completions client.
+
+Choose **Dari Agent** if you are deploying an agent that needs conversation state, tool execution, workspace files, sandboxed commands, custom runtimes, or durable session history.

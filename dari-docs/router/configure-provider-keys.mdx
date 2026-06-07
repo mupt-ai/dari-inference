@@ -1,0 +1,37 @@
+---
+title: "Configure Provider Keys"
+description: "Store provider keys that a router uses after selecting a model."
+icon: "key"
+---
+
+A router needs one provider key for each provider represented by its enabled models. Provider keys are stored encrypted and are never shown again after you save them.
+
+## Required Providers
+
+If the router enables these models:
+
+```json
+[
+  "openai/gpt-5.5",
+  "anthropic/claude-sonnet-4-6",
+  "openrouter/google/gemini-3.1-pro-preview"
+]
+```
+
+then it needs keys for:
+
+```json
+{
+  "openai": "sk-...",
+  "anthropic": "sk-ant-...",
+  "openrouter": "sk-or-..."
+}
+```
+
+## Add Or Replace Keys In The Dashboard
+
+Open the router detail page, go to **Keys**, and enter a key for each enabled provider. Blank fields keep existing keys when editing a router. Enter a new key only when adding or replacing that provider's stored key.
+
+## Runtime Behavior
+
+Your application sends only the Dari routing API key to the router endpoint. It does not send provider keys per request. After the router selects a model, Dari uses the stored provider key for that model's provider.

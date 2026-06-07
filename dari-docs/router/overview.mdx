@@ -1,0 +1,50 @@
+---
+title: "Router Overview"
+description: "Route OpenAI-compatible chat completion requests across configured models."
+icon: "route"
+---
+
+Dari Router gives your application one OpenAI-compatible endpoint that can choose the best configured model for each request. You create a router, enable the models it may use, store provider keys for those models, and send requests with `model: "dari/routing"`.
+
+The response uses the standard chat completions shape and includes a `dari_routing` object that shows which model was selected and why.
+
+```bash
+curl https://routing.dari.dev/rtr_123/chat/completions \
+  -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "dari/routing",
+    "messages": [
+      {"role": "user", "content": "Write a concise incident summary."}
+    ]
+  }'
+```
+
+## How It Works
+
+1. **Create A Router** and choose the models it can serve.
+2. **Add Provider Keys** for the providers represented by those models.
+3. **Create A Routing API Key** with the `routing` scope.
+4. **Send Chat Completions** to `https://routing.dari.dev/{router_id}/chat/completions` with `model: "dari/routing"`.
+5. **Read The Routing Result** from `dari_routing.selected_model` in the response.
+
+## Core Concepts
+
+<CardGroup cols={2}>
+  <Card title="Router" href="/router/create-a-router">
+    An organization-scoped endpoint with a stable `rtr_...` ID and a configured model set.
+  </Card>
+  <Card title="Enabled Models" href="/router/configure-models">
+    The candidate models the router is allowed to choose from.
+  </Card>
+  <Card title="Provider Keys" href="/router/configure-provider-keys">
+    Encrypted OpenAI, Anthropic, or OpenRouter keys used after a model is selected.
+  </Card>
+  <Card title="Routing Instructions" href="/router/use-routing-instructions">
+    Per-request guidance that helps the router choose between enabled models.
+  </Card>
+</CardGroup>
+
+## Compatibility
+
+Dari Router accepts OpenAI-style chat completion requests, including non-streaming responses, streaming responses, tool definitions, tool choice, temperature, token limits, stop sequences, metadata, and response formats. See [Send Chat Completions](/router/send-chat-completions), [Stream Responses](/router/stream-responses), and [Use Tool Calls](/router/use-tool-calls).

@@ -1,25 +1,20 @@
 ---
 title: "Authentication"
-description: "Log in with the CLI; use org API keys for direct API calls."
+description: "Understand CLI login, platform API keys, routing API keys, and provider keys."
 icon: "key"
 ---
 
-Dari resources belong to an organization, which is the workspace that owns agents, API keys, and credentials.
+Dari resources belong to an organization. An organization owns routers, agents, API keys, stored credentials, and billing usage.
 
-Two credential types:
+Dari uses three credential types. **CLI login** is for interactive development with the `dari` CLI. **Platform API keys** authenticate requests to `https://api.dari.dev/v1` for agents, sessions, files, webhooks, organizations, API keys, and credentials. **Routing API keys** authenticate traffic sent to router chat completion endpoints. Provider keys, such as OpenAI, Anthropic, or OpenRouter keys, are stored on a router and are used only when that router forwards a selected request to a provider.
 
-- **CLI login** — for user and org management through `dari`
-- **Org API keys** — for direct `/v1` API calls and CI
-
-## CLI login
+## CLI Login
 
 ```bash
 dari auth login
 ```
 
-Opens a browser, bootstraps a personal org on first login, and caches an org API key locally. `dari deploy` uses that cached key by default.
-
-Other org commands:
+This opens a browser, creates a personal organization on first login, and caches credentials locally for the CLI. Commands such as `dari deploy`, `dari agent list`, and `dari session send` use the cached login by default.
 
 ```bash
 dari auth status
@@ -28,18 +23,43 @@ dari org create team-blue
 dari org switch team-blue
 ```
 
-## Org API keys
+## Platform API Keys
 
-For direct API calls and CI:
+Use a platform API key when you call the Dari Platform API directly or run non-interactive CLI commands in CI.
 
 ```bash
 dari api-keys create --name github-actions
 ```
 
-The plaintext `api_key` is returned once — store it as `DARI_API_KEY`:
+The plaintext `api_key` is returned once. Store it securely and pass it as a bearer token:
 
 ```bash
 export DARI_API_KEY=dari_...
+
+curl https://api.dari.dev/v1/agents \
+  -H "Authorization: Bearer $DARI_API_KEY"
 ```
 
-Use it as a bearer token for raw HTTP requests, or leave it in the environment when running supported non-interactive CLI commands such as `dari deploy`, `dari agent list`, and `dari session send`.
+When `DARI_API_KEY` is set, supported CLI commands use it instead of cached login state.
+
+## Routing API Keys
+
+Use a routing API key when your application sends requests to a Dari Router endpoint. Create a key with the **Routing** scope from the [Dari dashboard](https://deploy.dari.dev), then send it as a bearer token to the router endpoint.
+
+```bash
+curl https://routing.dari.dev/rtr_123/chat/completions \
+  -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "dari/routing",
+    "messages": [{"role": "user", "content": "Write a launch checklist."}]
+  }'
+```
+
+A key can include both **Platform** and **Routing** scopes when one service needs both Platform API access and router traffic access.
+
+## Provider Keys
+
+Provider keys are not sent by your application on each request. Add OpenAI, Anthropic, or OpenRouter keys to a router when you create or edit it. Dari stores those keys encrypted and uses the key for the provider that owns the selected model.
+
+See [API Keys](/api-keys) for the scope model and [Configure Provider Keys](/router/configure-provider-keys) for router-specific setup.

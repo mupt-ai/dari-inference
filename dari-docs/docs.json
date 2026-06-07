@@ -15,88 +15,120 @@
   "navigation": {
     "tabs": [
       {
-        "tab": "Documentation",
+        "tab": "Start",
         "groups": [
           {
             "group": "Start Here",
             "pages": [
               "index",
-              "quickstart",
-              "authentication"
+              "authentication",
+              "api-keys"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Dari Router",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "router/overview",
+              "router/quickstart"
             ]
           },
           {
-            "group": "CLI",
+            "group": "Configuration",
             "pages": [
-              "cli"
+              "router/create-a-router",
+              "router/configure-models",
+              "router/configure-provider-keys",
+              "router/use-routing-instructions"
             ]
           },
           {
-            "group": "Harnesses",
+            "group": "Requests",
             "pages": [
-              "harnesses",
-              "harnesses-managed",
-              "harnesses-custom"
+              "router/send-chat-completions",
+              "router/stream-responses",
+              "router/use-tool-calls"
             ]
           },
           {
-            "group": "Harness Examples",
+            "group": "Reference",
             "pages": [
-              "examples/pi-harness",
-              "examples/claude-agent-sdk"
+              "router/api-reference"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Dari Agent",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "agent/overview",
+              "agent/quickstart",
+              "agent/cli-reference"
+            ]
+          },
+          {
+            "group": "Build And Deploy",
+            "pages": [
+              "agent/deploy-an-agent",
+              "agent/manifest-reference",
+              "agent/agents-and-versions",
+              "agent/sessions-and-messages",
+              "agent/files-and-workspaces"
+            ]
+          },
+          {
+            "group": "Runtime Modes",
+            "pages": [
+              "agent/runtime-modes",
+              "agent/managed-pi-runtime",
+              "agent/custom-runtime-server"
             ]
           },
           {
             "group": "Tools",
             "pages": [
-              "tools/built-in",
-              "tools/dari-executed",
-              "tools/external"
+              "agent/built-in-tools",
+              "agent/custom-tools",
+              "agent/dari-executed-tools",
+              "agent/external-tools"
             ]
           },
           {
             "group": "Integrations",
             "pages": [
-              "webhooks"
+              "agent/skills",
+              "agent/extensions",
+              "agent/webhooks"
             ]
           },
           {
-            "group": "Skills",
+            "group": "Sandboxes And Storage",
             "pages": [
-              "skills/overview"
-            ]
-          },
-          {
-            "group": "Extensions",
-            "pages": [
-              "extensions"
-            ]
-          },
-          {
-            "group": "Sandboxes",
-            "pages": [
-              "sandbox/e2b",
-              "sandbox/modal"
-            ]
-          },
-          {
-            "group": "Filesystems",
-            "pages": [
-              "connect-storage"
+              "agent/sandboxes",
+              "agent/e2b-sandboxes",
+              "agent/modal-sandboxes",
+              "agent/storage"
             ]
           },
           {
             "group": "Publishing",
             "pages": [
-              "agents",
-              "manifest",
-              "ci-publishing"
+              "agent/ci-publishing",
+              "agent/source-bundles"
             ]
           },
           {
-            "group": "Concepts",
+            "group": "Examples",
             "pages": [
-              "concepts/source-bundle"
+              "agent/pi-harness-example",
+              "agent/claude-agent-sdk-example"
             ]
           }
         ]
@@ -111,14 +143,20 @@
             ]
           },
           {
-            "group": "Agents",
+            "group": "Router API",
+            "pages": [
+              "api-reference/router/chat-completions"
+            ]
+          },
+          {
+            "group": "Agent API",
             "pages": [
               "api-reference/endpoint/list-agents",
               "api-reference/endpoint/send-agent-message"
             ]
           },
           {
-            "group": "Webhooks",
+            "group": "Agent Webhooks",
             "pages": [
               "api-reference/endpoint/get-agent-webhook",
               "api-reference/endpoint/configure-agent-webhook",
@@ -127,7 +165,7 @@
             ]
           },
           {
-            "group": "Sessions",
+            "group": "Agent Sessions",
             "pages": [
               "api-reference/endpoint/create-session",
               "api-reference/endpoint/create-session-batch",
@@ -140,7 +178,7 @@
             ]
           },
           {
-            "group": "Messages",
+            "group": "Agent Messages",
             "pages": [
               "api-reference/endpoint/list-messages",
               "api-reference/endpoint/get-message",
@@ -148,7 +186,7 @@
             ]
           },
           {
-            "group": "Files",
+            "group": "Agent Files",
             "pages": [
               "api-reference/endpoint/upload-file"
             ]
@@ -156,5 +194,95 @@
         ]
       }
     ]
-  }
+  },
+  "redirects": [
+    {
+      "source": "/quickstart",
+      "destination": "/agent/quickstart"
+    },
+    {
+      "source": "/cli",
+      "destination": "/agent/cli-reference"
+    },
+    {
+      "source": "/agents",
+      "destination": "/agent/agents-and-versions"
+    },
+    {
+      "source": "/manifest",
+      "destination": "/agent/manifest-reference"
+    },
+    {
+      "source": "/harnesses",
+      "destination": "/agent/runtime-modes"
+    },
+    {
+      "source": "/harnesses-managed",
+      "destination": "/agent/managed-pi-runtime"
+    },
+    {
+      "source": "/harnesses-custom",
+      "destination": "/agent/custom-runtime-server"
+    },
+    {
+      "source": "/tools/built-in",
+      "destination": "/agent/built-in-tools"
+    },
+    {
+      "source": "/tools/custom",
+      "destination": "/agent/custom-tools"
+    },
+    {
+      "source": "/tools/dari-executed",
+      "destination": "/agent/dari-executed-tools"
+    },
+    {
+      "source": "/tools/external",
+      "destination": "/agent/external-tools"
+    },
+    {
+      "source": "/skills/overview",
+      "destination": "/agent/skills"
+    },
+    {
+      "source": "/extensions",
+      "destination": "/agent/extensions"
+    },
+    {
+      "source": "/sandbox/introduction",
+      "destination": "/agent/sandboxes"
+    },
+    {
+      "source": "/sandbox/e2b",
+      "destination": "/agent/e2b-sandboxes"
+    },
+    {
+      "source": "/sandbox/modal",
+      "destination": "/agent/modal-sandboxes"
+    },
+    {
+      "source": "/connect-storage",
+      "destination": "/agent/storage"
+    },
+    {
+      "source": "/webhooks",
+      "destination": "/agent/webhooks"
+    },
+    {
+      "source": "/ci-publishing",
+      "destination": "/agent/ci-publishing"
+    },
+    {
+      "source": "/concepts/source-bundle",
+      "destination": "/agent/source-bundles"
+    },
+    {
+      "source": "/examples/pi-harness",
+      "destination": "/agent/pi-harness-example"
+    },
+    {
+      "source": "/examples/claude-agent-sdk",
+      "destination": "/agent/claude-agent-sdk-example"
+    }
+  ]
 }

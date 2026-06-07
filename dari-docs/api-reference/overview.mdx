@@ -1,28 +1,45 @@
 ---
 title: "API Overview"
-description: "How to talk to the Dari API."
+description: "Use Dari Router and Dari Agent over HTTP."
 icon: "brackets-curly"
 ---
 
-## Base URL
+Dari exposes two public HTTP surfaces. Use the routing service for OpenAI-compatible router traffic. Use the Platform API for agent resources, sessions, files, webhooks, organizations, API keys, and credentials.
 
-```text
-https://api.dari.dev/v1
-```
+## Base URLs
+
+| API | Base URL | Authentication |
+| --- | --- | --- |
+| Router Traffic | `https://routing.dari.dev` | Dari API key with the `routing` scope. |
+| Platform API | `https://api.dari.dev/v1` | Dari API key with the `platform` scope. |
 
 ## Authentication
 
-Send an org API key as a bearer token:
+Send the key as a bearer token:
 
 ```http
 Authorization: Bearer $DARI_API_KEY
 ```
 
-See [Authentication](/authentication) for how to create one.
+See [Authentication](/authentication) and [API Keys](/api-keys) for key types and scopes.
 
-## First request
+## Router First Request
 
-List agents to verify that your key works:
+```bash
+curl https://routing.dari.dev/rtr_123/chat/completions \
+  -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "dari/routing",
+    "messages": [{"role": "user", "content": "Write a launch checklist."}]
+  }'
+```
+
+See [Chat Completions](/api-reference/router/chat-completions) for the full request and response shape.
+
+## Agent First Request
+
+List agents to verify that a platform key works:
 
 ```bash
 curl https://api.dari.dev/v1/agents \
@@ -47,42 +64,13 @@ A successful response is `200 OK` and contains an `agents` array:
 }
 ```
 
-## Resources
+## Product Resources
 
 <CardGroup cols={2}>
-  <Card title="Agents" icon="box">
-    A stable URL with a version history. Publish creates new versions.
+  <Card title="Routers" icon="route" href="/router/overview">
+    OpenAI-compatible endpoints that select from configured models per request.
   </Card>
-  <Card title="Source Snapshots" icon="upload">
-    Immutable source bundles used as the publish input for agent versions.
-  </Card>
-  <Card title="Sessions" icon="play">
-    Durable conversations pinned to the agent version at creation time.
-  </Card>
-  <Card title="Messages" icon="comment-dots">
-    Per-turn inputs and outputs within a session.
-  </Card>
-  <Card title="Files" icon="folder">
-    Uploaded assets referenced by messages.
-  </Card>
-  <Card title="Webhooks" icon="plug">
-    Agent-level push delivery for external-tool requests.
+  <Card title="Agents" icon="robot" href="/agent/overview">
+    Hosted agents with versions, sessions, messages, files, tools, and webhooks.
   </Card>
 </CardGroup>
-
-## Sending work
-
-Use the agent message endpoint when you want Dari to create a new session for the first message. Use the session events endpoint when you already have a `session_id` and want to continue that same conversation.
-
-- `POST /v1/agents/{agent_id}/messages` creates a new session and sends its first `user.message` when you do not already have a `session_id`. See [Send Agent Message](/api-reference/endpoint/send-agent-message) for the full request and response shape.
-- `POST /v1/session-batches` creates many sessions and sends one initial message for each item, which is useful for task × LLM matrices.
-- `POST /v1/sessions/{session_id}/events` accepts one `user.message` event and returns `202 Accepted` with the recorded ledger event and derived `message_id`. The same endpoint accepts `tool.result_submitted` to answer a pending external tool call.
-- [Set Agent Webhook](/api-reference/endpoint/configure-agent-webhook) configures where Dari sends selected external-tool and lifecycle events for an agent. See [Webhooks](/webhooks) for setup and signature verification.
-
-## Observing execution
-
-- Poll `GET /v1/sessions/{session_id}`, `GET /v1/session-batches/{batch_id}`, or `GET /v1/messages/{message_id}` for state.
-- Use `GET /v1/sessions?metadata.managed_run_id=...` to recover sessions associated with your own run IDs.
-- Fetch `GET /v1/sessions/{session_id}/transcript` when you need a renderable full-session timeline.
-- Download `GET /v1/sessions/{session_id}/workspace.zip` when you need files created or modified in the session workspace.
-- Stream `GET /v1/sessions/{session_id}/stream` over SSE for live session ledger events.

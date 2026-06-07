@@ -1,0 +1,25 @@
+---
+title: "Router API Reference"
+description: "HTTP endpoint for router traffic."
+icon: "brackets-curly"
+---
+
+Dari Router exposes an OpenAI-compatible chat completions endpoint for model traffic. Create and edit routers from the [Dari dashboard](https://deploy.dari.dev), then send traffic to the router endpoint with a routing-scoped API key.
+
+## Traffic Endpoint
+
+<CardGroup cols={1}>
+  <Card title="Chat Completions" href="/api-reference/router/chat-completions">
+    `POST https://routing.dari.dev/{router_id}/chat/completions`
+  </Card>
+</CardGroup>
+
+## Authentication
+
+Send a Dari API key with the `routing` scope as a bearer token:
+
+```http
+Authorization: Bearer $DARI_ROUTING_API_KEY
+```
+
+See [API Keys](/api-keys) for scope setup.

@@ -1,27 +1,27 @@
 ---
-title: "Harnesses"
+title: "Runtime Modes"
 description: "Choose whether Dari or your code owns the agent loop."
 icon: "gears"
 ---
 
-A harness is the runtime contract for a Dari agent. It answers one important question: **who owns the agent loop?**
+A runtime mode is the contract for a Dari agent. It answers one important question: **who owns the agent loop?**
 
-If Dari owns the loop, use a managed harness. If your code owns the loop, use a custom harness. This is the main design choice for every agent bundle.
+If Dari owns the loop, use the managed Pi runtime. If your code owns the loop, use a custom runtime server. This is the main design choice for every agent bundle.
 
-## Choose a harness
+## Choose A Runtime Mode
 
 <CardGroup cols={2}>
-  <Card title="Managed harnesses" icon="circle-check" href="/harnesses-managed">
+  <Card title="Managed Pi Runtime" icon="circle-check" href="/agent/managed-pi-runtime">
     Use this when you want Dari to call the model, run tools, save checkpoints, and manage the standard coding-agent loop. Today this is `harness: pi`.
   </Card>
-  <Card title="Custom harnesses" icon="server" href="/harnesses-custom">
+  <Card title="Custom Runtime Server" icon="server" href="/agent/custom-runtime-server">
     Use this when your runtime code calls the model or SDK and decides what happens on each turn. Today this is `kind: customRuntimeServer`.
   </Card>
 </CardGroup>
 
-## The difference
+## The Difference
 
-| Question | Managed harness | Custom harness |
+| Question | Managed Pi Runtime | Custom Runtime Server |
 | --- | --- | --- |
 | Who calls the model? | Dari | Your runtime code |
 | Is `llm` required? | Yes | No, unless your runtime wants to use it as configuration |
@@ -30,11 +30,11 @@ If Dari owns the loop, use a managed harness. If your code owns the loop, use a 
 | Best for | Standard coding agents | Existing SDKs, custom planners, provider-specific loops |
 | Current manifest kind | `pi` | `customRuntimeServer` |
 
-A managed harness is configuration-first. You provide prompts, a model, tools, skills, extensions, and sandbox setup. Dari advances the runtime for each session message.
+The managed Pi runtime is configuration-first. You provide prompts, a model, tools, skills, extensions, and sandbox setup. Dari advances the runtime for each session message.
 
-A custom harness is code-first. Dari provides the session input and previous state. Your runtime runs whatever loop it needs and returns text, state, or explicit events.
+A custom runtime server is code-first. Dari provides the session input and previous state. Your runtime runs whatever loop it needs and returns text, state, or explicit events.
 
-## Managed harness example
+## Managed Pi Runtime Example
 
 ```yaml title="dari.yml"
 name: my-agent
@@ -50,9 +50,9 @@ built_in_tools:
   - write
 ```
 
-Use this path when you want a Dari coding agent and do not need to write your own runtime process. See [Managed harnesses](/harnesses-managed) or the [Pi Harness example](/examples/pi-harness).
+Use this path when you want a Dari coding agent and do not need to write your own runtime process. See [Managed Pi Runtime](/agent/managed-pi-runtime) or the [Pi Harness Example](/agent/pi-harness-example).
 
-## Custom harness example
+## Custom Runtime Server Example
 
 ```yaml title="dari.yml"
 name: claude-sdk-runtime
@@ -80,8 +80,8 @@ Use this path when your agent needs to bring its own SDK or loop. For the common
 }
 ```
 
-See [Custom harnesses](/harnesses-custom) or the [Claude Agent SDK example](/examples/claude-agent-sdk).
+See [Custom Runtime Server](/agent/custom-runtime-server) or the [Claude Agent SDK Example](/agent/claude-agent-sdk-example).
 
-## Rule of thumb
+## Rule Of Thumb
 
-Start with a managed harness. Move to a custom harness only when the managed loop is the wrong abstraction: for example, when you need Claude Agent SDK, a provider-specific memory model, a custom planner, or an existing agent framework.
+Start with the managed Pi runtime. Move to a custom runtime server only when the managed loop is the wrong abstraction: for example, when you need Claude Agent SDK, a provider-specific memory model, a custom planner, or an existing agent framework.

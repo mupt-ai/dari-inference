@@ -4,7 +4,7 @@ api: "PUT https://api.dari.dev/v1/agents/{agent_id}/webhook"
 description: "Create or update the webhook URL for one agent"
 ---
 
-Create or update the HTTPS endpoint that receives selected webhook events for one agent. If `event_types` is omitted when creating a webhook, Dari subscribes the endpoint only to `tool.call_requested` for backwards compatibility. Use this endpoint after deploying an agent with external tools or when you want push notifications for session and batch completion. See [Webhooks](/webhooks) for payloads, signature verification, and result submission flow.
+Create or update the HTTPS endpoint that receives selected webhook events for one agent. If `event_types` is omitted when creating a webhook, Dari subscribes the endpoint only to `tool.call_requested` for backwards compatibility. Use this endpoint after deploying an agent with external tools or when you want push notifications for session and batch completion. See [Webhooks](/agent/webhooks) for payloads, signature verification, and result submission flow.
 
 When you set a webhook for the first time, the response includes a `signing_secret`. Store it immediately. Dari does not return that secret again unless you [rotate the webhook secret](/api-reference/endpoint/rotate-agent-webhook-secret).
 

@@ -1,0 +1,43 @@
+---
+title: "Create A Router"
+description: "Create an organization-scoped model router endpoint."
+icon: "circle-plus"
+---
+
+A router is an organization-scoped endpoint with a stable `rtr_...` ID. It contains a name, an enabled model list, and encrypted provider keys for the providers represented by those models.
+
+## Create From The Dashboard
+
+Open the [Dari dashboard](https://deploy.dari.dev), go to **Routers**, and choose **Create Router**. Name the router, select the models it may use, and enter provider keys for every enabled provider.
+
+After creation, copy the router endpoint from the router detail page:
+
+```text
+https://routing.dari.dev/rtr_123/chat/completions
+```
+
+## Required Setup
+
+A production router needs three pieces of configuration:
+
+| Setting | Details |
+| --- | --- |
+| Name | A human-readable name, such as `Production Router`. |
+| Models | The model IDs the router may select, such as `openai/gpt-5.5` or `anthropic/claude-sonnet-4-6`. |
+| Provider Keys | One provider key for every provider represented by the enabled model list. |
+
+## Send Traffic
+
+Use a routing API key, not a platform-only key, when sending requests to the router endpoint.
+
+```bash
+curl https://routing.dari.dev/rtr_123/chat/completions \
+  -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "dari/routing",
+    "messages": [{"role": "user", "content": "Write a launch checklist."}]
+  }'
+```
+
+See [API Keys](/api-keys) for key scopes and [Router API Reference](/router/api-reference) for the traffic endpoint.

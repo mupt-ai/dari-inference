@@ -1,5 +1,5 @@
 ---
-title: "Pi"
+title: "Pi Extensions"
 description: "Bundle Pi extensions with a Dari agent."
 icon: "puzzle-piece"
 ---
@@ -65,13 +65,13 @@ Deploy the agent after adding the extension:
 dari deploy .
 ```
 
-## When to use an extension
+## When To Use An Extension
 
 Use a Pi extension when the behavior needs Pi runtime hooks. Common examples include blocking or rewriting tool calls, adding per-turn context, registering a tool with `pi.registerTool()`, changing the active tool set, responding to model or session events, and storing extension-specific state in the session.
 
 Use a Dari `custom_tools:` entry instead when you only need a declared tool with a JSON schema, especially if your application will execute the tool externally and submit the result back through the API.
 
-## Folder shapes
+## Folder Shapes
 
 Each declared path must be exactly `extensions/<name>`. The folder must contain one of the Pi-discoverable entry points below.
 
@@ -97,7 +97,7 @@ For an extension with npm dependencies, include a `package.json` in the extensio
 }
 ```
 
-## Runtime behavior
+## Runtime Behavior
 
 Extensions run in the session sandbox, not on the machine that ran `dari deploy`. They see the bundled project as the session workspace and can use the same Pi extension APIs they would use locally.
 
@@ -107,7 +107,7 @@ Because Dari sessions are driven through an API rather than the local Pi TUI, do
 Dari uses the top-level `extensions/` directory in your agent bundle. Do not create or rely on `.pi/extensions` inside a Dari agent project.
 </Note>
 
-## Validation rules
+## Validation Rules
 
 Dari validates extensions at publish time:
 
@@ -118,4 +118,4 @@ Dari validates extensions at publish time:
 - Nested extension paths are not supported.
 - The declared folder must contain `index.ts`, `index.js`, or a `package.json` with a non-empty `pi.extensions` array.
 
-See the [Manifest Reference](/manifest#extensions) for the exact `dari.yml` schema.
+See the [Manifest Reference](/agent/manifest-reference#extensions) for the exact `dari.yml` schema.

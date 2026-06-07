@@ -8,7 +8,7 @@ Webhooks let your application receive push notifications from Dari. When the mod
 
 A webhook is optional. Without one, you can still watch the session event stream for `tool.call_requested` events, poll session or batch status, and submit tool results yourself. Configure a webhook when you want Dari to push work and lifecycle updates directly to your server.
 
-## Define an external tool
+## Define An External Tool
 
 First, declare an external tool with `kind: external` in `dari.yml`. External tools include schemas, but no handler code, because your infrastructure runs the tool.
 
@@ -29,7 +29,7 @@ input_schema: input.schema.json
 output_schema: output.schema.json
 ```
 
-## Configure the webhook URL
+## Configure The Webhook URL
 
 Use the CLI after deploying the agent:
 
@@ -72,7 +72,7 @@ curl -X PUT https://api.dari.dev/v1/agents/agt_123/webhook \
 
 In production, webhook URLs must use HTTPS, must not contain username/password information, and must resolve to public IP addresses.
 
-## Webhook requests
+## Webhook Requests
 
 Dari sends a JSON `POST` when an external tool is requested:
 
@@ -130,7 +130,7 @@ Subscribe to lifecycle events by including them in `event_types` when you config
 
 Dari retries failed deliveries with the same webhook ID. Treat the `id` as an idempotency key on your side. Events may be delivered more than once and out of order. Store the `session_id` or `batch_id` from the payload and call the corresponding GET endpoint when you need the current source of truth.
 
-## Verify the signature
+## Verify The Signature
 
 Compute an HMAC-SHA256 over the exact raw request body:
 
@@ -162,7 +162,7 @@ function verifyDariWebhook(rawBody: Buffer, headers: Record<string, string>, sec
 }
 ```
 
-## Submit the tool result
+## Submit The Tool Result
 
 After your server runs the tool, submit the result to `submit_url` with your Dari API key:
 

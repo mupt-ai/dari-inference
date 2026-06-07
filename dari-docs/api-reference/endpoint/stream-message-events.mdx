@@ -28,7 +28,7 @@ The stream stays open while the session is reusable, including while the session
   Optional SSE resume cursor when reconnecting.
 </ParamField>
 
-## Streaming behavior
+## Streaming Behavior
 
 Each SSE event uses the same canonical event envelope returned by `GET /v1/sessions/{session_id}/events`. The SSE `id` is the event ID, and the SSE `event` is the event type.
 

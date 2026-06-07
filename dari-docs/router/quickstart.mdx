@@ -1,0 +1,81 @@
+---
+title: "Router Quickstart"
+description: "Create a model router and send your first routed chat completion."
+icon: "route"
+---
+
+This quickstart creates a Dari Router and sends an OpenAI-compatible chat completion request through it.
+
+## 1. Create A Router
+
+Open the [Dari dashboard](https://deploy.dari.dev) and create a router. Give it a name, choose the models it may serve, and add provider keys for every selected provider.
+
+For example, a router with `openai/gpt-5.5`, `anthropic/claude-sonnet-4-6`, and `openrouter/google/gemini-3.1-pro-preview` needs OpenAI, Anthropic, and OpenRouter provider keys.
+
+## 2. Create A Routing API Key
+
+In the [Dari dashboard](https://deploy.dari.dev), go to **API Keys**, create a key with the **Routing** scope, and store it as an environment variable:
+
+```bash
+export DARI_ROUTING_API_KEY=dari_...
+```
+
+## 3. Copy The Router Endpoint
+
+The router detail page shows an endpoint like this:
+
+```text
+https://routing.dari.dev/rtr_123/chat/completions
+```
+
+Store it as an environment variable:
+
+```bash
+export DARI_ROUTER_URL=https://routing.dari.dev/rtr_123/chat/completions
+```
+
+## 4. Send A Request
+
+```bash
+curl "$DARI_ROUTER_URL" \
+  -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "dari/routing",
+    "messages": [
+      {"role": "user", "content": "Write a launch checklist for a new API."}
+    ]
+  }'
+```
+
+The response is an OpenAI-compatible chat completion with routing metadata:
+
+```json
+{
+  "id": "chatcmpl-req_123",
+  "object": "chat.completion",
+  "model": "anthropic/claude-sonnet-4-6",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "Here is a practical launch checklist..."
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "dari_routing": {
+    "requested_model": "dari/routing",
+    "selected_model": "anthropic/claude-sonnet-4-6",
+    "reason": "The request benefits from strong planning and writing quality."
+  }
+}
+```
+
+## Next Steps
+
+- [Configure Models](/router/configure-models)
+- [Configure Provider Keys](/router/configure-provider-keys)
+- [Send Chat Completions](/router/send-chat-completions)
+- [Stream Responses](/router/stream-responses)

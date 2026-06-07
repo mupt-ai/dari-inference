@@ -40,7 +40,7 @@ output_schema: output.schema.json
 
 The `path` must point under `tools/` and exist in the bundle. For an external tool with no local code, create the directory and commit `tool.yml` plus the referenced schema files.
 
-When the model calls the tool, Dari emits `tool.call_requested` and waits for your app to submit `tool.result_submitted`. You can receive requests by streaming session events or by configuring an agent [webhook](/webhooks).
+When the model calls the tool, Dari emits `tool.call_requested` and waits for your app to submit `tool.result_submitted`. You can receive requests by streaming session events or by configuring an agent [webhook](/agent/webhooks).
 
 ```json
 {

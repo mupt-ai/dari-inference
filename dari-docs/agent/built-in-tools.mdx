@@ -1,5 +1,5 @@
 ---
-title: "Built-in Tools"
+title: "Built-In Tools"
 description: "Pi built-in tools Dari exposes to the agent."
 icon: "wrench"
 ---
@@ -18,7 +18,7 @@ built_in_tools:
   - ls
 ```
 
-## Supported tools
+## Supported Tools
 
 | Name | Purpose |
 | --- | --- |
@@ -41,4 +41,4 @@ If you omit `built_in_tools` entirely, the agent gets the default set:
 - All supported built-in names are reserved; custom tools cannot use `read`, `bash`, `edit`, `write`, `grep`, `find`, or `ls` even when built-ins are disabled.
 - Unknown names fail publish with an error listing the valid set.
 - Duplicate entries are ignored.
-- The `custom_tools:` block is only for [Dari-executed tools](/tools/dari-executed) and [external tools](/tools/external).
+- The `custom_tools:` block is only for [Dari-executed tools](/agent/dari-executed-tools) and [external tools](/agent/external-tools).

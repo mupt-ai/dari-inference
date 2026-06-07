@@ -1,0 +1,43 @@
+---
+title: "Deploy An Agent"
+description: "Publish a local agent project as a versioned hosted API."
+icon: "upload"
+---
+
+Deploying an agent packages the directory containing `dari.yml`, uploads the selected source files, prepares the runtime, and publishes a new version behind the agent's stable URL.
+
+## Deploy From A Local Checkout
+
+```bash
+dari deploy .
+```
+
+The CLI reads `dari.yml`, validates the bundle, uploads the source snapshot, and registers the new version. If an agent with the same name already exists, Dari publishes a new version of that agent. Existing sessions continue running on the version they started on.
+
+## Minimal Manifest
+
+```yaml title="dari.yml"
+name: my-agent
+harness: pi
+instructions:
+  system: prompts/system.md
+llm:
+  model: openai/gpt-5.5
+```
+
+See [Manifest Reference](/agent/manifest-reference) for every supported field.
+
+## Deploy In CI
+
+Use a dedicated platform API key stored in your CI secret manager:
+
+```bash
+export DARI_API_KEY=dari_...
+dari deploy .
+```
+
+See [CI Publishing](/agent/ci-publishing) for a complete GitHub Actions workflow.
+
+## What Gets Uploaded
+
+The deploy root becomes the source bundle for that version. When the deploy root is inside Git, the CLI includes tracked files and unignored untracked files. See [Source Bundles](/agent/source-bundles) for details.

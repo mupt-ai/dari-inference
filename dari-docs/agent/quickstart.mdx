@@ -1,5 +1,5 @@
 ---
-title: "Quickstart"
+title: "Agent Quickstart"
 description: "Create, deploy, and message a Dari agent."
 icon: "rocket"
 ---
@@ -12,7 +12,7 @@ Dari runs an agent project as a hosted API. An agent is described by `dari.yml`,
 curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash
 ```
 
-## 2. Log in
+## 2. Log In
 
 ```bash
 dari auth login
@@ -26,7 +26,7 @@ export DARI_API_KEY=dari_...
 
 See [Authentication](/authentication) for creating and using API keys.
 
-## 3. Make a first API call
+## 3. Make A First API Call
 
 Raw HTTP requests use an org API key as a bearer token. After setting `DARI_API_KEY`, list your agents with:
 
@@ -35,7 +35,7 @@ curl https://api.dari.dev/v1/agents \
   -H "Authorization: Bearer $DARI_API_KEY"
 ```
 
-## 4. Create an agent
+## 4. Create An Agent
 
 ```bash
 dari init my-agent
@@ -52,7 +52,7 @@ dari deploy .
 
 Copy the `agent_id` from the output.
 
-## 6. Send a message
+## 6. Send A Message
 
 ```bash
 dari session send --agent <agent_id> 'hello'

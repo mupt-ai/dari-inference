@@ -59,13 +59,13 @@ For live updates, stream `GET /v1/sessions/{session_id}/stream` and refetch the 
   ISO 8601 timestamp for when this timeline item was created.
 </ResponseField>
 
-### User message items
+### User Message Items
 
 <ResponseField name="timeline.items[].content" type="array">
   For `user_message` items, this is the ordered user-supplied content, such as text, file, or image blocks.
 </ResponseField>
 
-### Assistant message items
+### Assistant Message Items
 
 <ResponseField name="timeline.items[].status" type="string">
   For `assistant_message` items, the current message status: `queued`, `running`, `waiting_for_tool`, `completed`, or `failed`.
@@ -79,7 +79,7 @@ For live updates, stream `GET /v1/sessions/{session_id}/stream` and refetch the 
   For failed assistant messages, the error message if one is available.
 </ResponseField>
 
-### Tool call items
+### Tool Call Items
 
 <ResponseField name="timeline.items[].tool_call_id" type="string">
   For `tool_call` items, the tool call ID.

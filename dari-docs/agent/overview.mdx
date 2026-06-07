@@ -1,0 +1,47 @@
+---
+title: "Agent Overview"
+description: "Deploy stateful agents with sessions, tools, sandboxes, files, and versioning."
+icon: "robot"
+---
+
+Dari Agent takes an agent project and runs it as a hosted API. Describe the agent in `dari.yml`, run `dari deploy`, and you get durable sessions, sandboxed execution, replayable history, webhooks, and versioned releases.
+
+A Dari agent can use the managed Pi runtime for a standard coding-agent loop, or a custom runtime server when your own code owns the loop. In both cases, Dari hosts the session lifecycle, records events, manages files, and keeps existing sessions pinned to the version they started on.
+
+## How It Works
+
+1. **Describe Your Agent** in `dari.yml`: the runtime mode, model configuration, sandbox, tools, skills, and extensions.
+2. **Deploy A Version** with `dari deploy`. New versions go behind the same stable agent URL.
+3. **Create A Session** for each conversation or task. A session is pinned to the active version when it starts.
+4. **Send Messages** over the CLI or HTTP API. The agent runs in an isolated sandbox and streams events back as work happens.
+
+## Core Resources
+
+<CardGroup cols={2}>
+  <Card title="Agents" href="/agent/agents-and-versions">
+    Stable resources with a version history. Publishing creates new versions.
+  </Card>
+  <Card title="Sessions" href="/agent/sessions-and-messages">
+    Durable conversations pinned to the agent version active at creation time.
+  </Card>
+  <Card title="Messages" href="/agent/sessions-and-messages">
+    Per-turn user input and assistant output within a session.
+  </Card>
+  <Card title="Files And Workspaces" href="/agent/files-and-workspaces">
+    Uploaded files and sandbox workspace outputs associated with sessions.
+  </Card>
+</CardGroup>
+
+## Start Here
+
+<CardGroup cols={3}>
+  <Card title="Agent Quickstart" icon="rocket" href="/agent/quickstart">
+    Publish your first agent and send a message.
+  </Card>
+  <Card title="Manifest Reference" icon="file-code" href="/agent/manifest-reference">
+    Learn the full `dari.yml` contract.
+  </Card>
+  <Card title="Runtime Modes" icon="gears" href="/agent/runtime-modes">
+    Choose between the managed Pi runtime and a custom runtime server.
+  </Card>
+</CardGroup>

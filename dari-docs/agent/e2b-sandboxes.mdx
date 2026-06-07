@@ -1,5 +1,5 @@
 ---
-title: "E2B"
+title: "E2B Sandboxes"
 description: "Run agent sessions on E2B-managed sandboxes."
 icon: "cube"
 ---
@@ -28,7 +28,7 @@ Execution sandboxes do not get public internet access by default. Set
 `internet_access: true` only when the agent needs outbound internet access while
 handling sessions.
 
-## Managed runtime
+## Managed Runtime
 
 If you omit `sandbox.dockerfile` in `dari.yml`, Dari uses its managed E2B runtime. Dari infers runtimes required by your harness and tools, materializes source for managed resources under the session workspace, and lets you request more with `sandbox.runtimes`, `sandbox.packages`, and `sandbox.setup`:
 
@@ -93,9 +93,9 @@ sandbox:
   dockerfile: Dockerfile
 ```
 
-`sandbox.dockerfile` cannot be combined with `sandbox.runtimes`, `sandbox.packages`, or `sandbox.setup`. See the [manifest reference](/manifest#sandbox) for the full contract.
+`sandbox.dockerfile` cannot be combined with `sandbox.runtimes`, `sandbox.packages`, or `sandbox.setup`. See the [manifest reference](/agent/manifest-reference#sandbox) for the full contract.
 
-## Resource limits
+## Resource Limits
 
 `sandbox.resources` lets you override the E2B template's CPU and memory
 allocation for every session spawned from your agent:
@@ -111,7 +111,7 @@ sandbox:
 Both fields are optional; E2B defaults apply when they are omitted (2 CPUs,
 1024 MB).
 
-## Getting an API key
+## Getting An API Key
 
 1. Sign up at [e2b.dev](https://e2b.dev).
 2. Create an API key from your E2B dashboard.
