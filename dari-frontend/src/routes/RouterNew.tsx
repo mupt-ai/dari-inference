@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Plus } from "lucide-react";
 
 import {
   RouterProviderKeysFields,
@@ -68,7 +68,14 @@ export default function RouterNew() {
           disabled={creating || !name.trim() || models.length === 0}
           className="shrink-0"
         >
-          {creating ? "Creating…" : "Create"}
+          {creating ? (
+            "Creating…"
+          ) : (
+            <>
+              <Plus className="mr-1 h-4 w-4" />
+              Create
+            </>
+          )}
         </Button>
       </div>
 
