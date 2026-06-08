@@ -98,8 +98,8 @@ export default function RouterDetail() {
     router && ROUTING_URL ? `${ROUTING_URL}/${router.id}/chat/completions` : "";
   const hasChanges = router
     ? name.trim() !== router.name ||
-      !sameIds(models, router.enabled_models) ||
-      !sameIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
+      !sameIdSet(models, router.enabled_models) ||
+      !sameOrderedIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
       providers.some(
         (provider) => providerSource(provider) !== router.provider_key_sources[provider]
       ) ||
@@ -360,9 +360,15 @@ async function copyText(value: string): Promise<void> {
   }
 }
 
-function sameIds(a: string[], b: string[]): boolean {
+function sameIdSet(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
-  const left = [...a].sort();
-  const right = [...b].sort();
-  return left.every((item, index) => item === right[index]);
+  const left = new Set(a);
+  const right = new Set(b);
+  if (left.size !== right.size) return false;
+  return [...left].every((item) => right.has(item));
+}
+
+function sameOrderedIds(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((item, index) => item === b[index]);
 }

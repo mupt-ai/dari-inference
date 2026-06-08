@@ -227,8 +227,12 @@ class EvalService:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
         )
-        record = await self._get_mutable_eval(session, organization_id, eval_id)
         normalized_scores = _normalize_score_rows(scores)
+        record = await self._get_mutable_eval(
+            session, organization_id, eval_id, lock=True
+        )
+        # Serialize score rewrites with appends so row indexes and caps are
+        # computed against a stable score set for this eval.
         await session.execute(delete(EvalScore).where(EvalScore.eval_id == eval_id))
         now = datetime.now(tz=UTC)
         self._add_scores(
