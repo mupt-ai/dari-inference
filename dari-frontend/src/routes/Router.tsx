@@ -1,17 +1,39 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import { Plus } from "lucide-react";
 
+import {
+  ListSearchSortControls,
+  NoSearchResults,
+} from "@/components/ListSearchSortControls";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { listRouters, type Router as ModelRouter } from "@/lib/auth";
 import type { AppContext } from "@/routes/AppLayout";
 import { providerLabel } from "@/routes/routerModels";
+
+const SORT_OPTIONS = [
+  { value: "newest", label: "Newest First" },
+  { value: "oldest", label: "Oldest First" },
+  { value: "updated-desc", label: "Recently Updated" },
+  { value: "updated-asc", label: "Least Recently Updated" },
+  { value: "name-asc", label: "Name A–Z" },
+  { value: "name-desc", label: "Name Z–A" },
+] as const;
+type SortOption = (typeof SORT_OPTIONS)[number]["value"];
 
 export default function Router() {
   const ctx = useOutletContext<AppContext>();
   const [routers, setRouters] = useState<ModelRouter[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<SortOption>("newest");
 
   useEffect(() => {
     let cancelled = false;
@@ -27,15 +49,34 @@ export default function Router() {
     };
   }, [ctx.currentOrg.id]);
 
+  const visibleRouters = useMemo(() => {
+    if (!routers) return [];
+
+    const query = searchQuery.trim().toLowerCase();
+    const filtered = query
+      ? routers.filter((router) => routerMatchesQuery(router, query))
+      : routers;
+
+    return [...filtered].sort((a, b) => compareRouters(a, b, sortBy));
+  }, [routers, searchQuery, sortBy]);
+
   return (
     <div className="px-6 py-6">
       <div className="mb-6 flex items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-medium">Routers</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Model routers for {ctx.currentOrg.name}.</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Model routers for {ctx.currentOrg.name}.
+          </p>
         </div>
         {routers && routers.length > 0 ? (
-          <Button asChild type="button" variant="outline" size="sm" className="shrink-0 bg-white text-black hover:bg-white/90">
+          <Button
+            asChild
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0 bg-white text-black hover:bg-white/90"
+          >
             <Link to="/routers/new">
               <Plus className="mr-1 h-4 w-4" />
               Create Router
@@ -44,37 +85,85 @@ export default function Router() {
         ) : null}
       </div>
 
-      {error && <div className="mb-6 border border-destructive/50 bg-destructive/10 p-3 text-sm">{error}</div>}
+      {error && (
+        <div className="mb-6 border border-destructive/50 bg-destructive/10 p-3 text-sm">
+          {error}
+        </div>
+      )}
 
       {routers === null && !error ? (
         <div className="text-sm text-muted-foreground">loading…</div>
       ) : routers && routers.length === 0 ? (
         <EmptyState />
-      ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {routers?.map((router) => (
-            <Card key={router.id} className="group relative transition-colors hover:border-brand-dark hover:[&_[data-card-title]]:text-brand-dark">
-              <Link to={`/routers/${router.id}`} aria-label={`Open ${router.name}`} className="absolute inset-0 z-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring" />
-              <CardHeader className="pointer-events-none relative z-10 flex flex-col gap-1.5 space-y-0">
-                <CardTitle data-card-title>{router.name}</CardTitle>
-                <CardDescription>created {formatDate(router.created_at)}</CardDescription>
-              </CardHeader>
-              <CardContent className="pointer-events-none relative z-10 flex flex-col gap-1 text-xs text-muted-foreground">
-                <div><span className="uppercase tracking-widest">id</span> <code className="text-foreground">{router.id}</code></div>
-                <div><span className="uppercase tracking-widest">models</span> <span className="text-foreground">{router.enabled_models.length}</span></div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="uppercase tracking-widest">providers</span>
-                  {router.providers.map((provider) => (
-                    <span key={provider} className="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] text-foreground">
-                      {providerLabel(provider)} · {router.provider_key_sources[provider] === "managed" ? "Managed" : "BYOK"}
-                    </span>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
+      ) : routers ? (
+        <>
+          <ListSearchSortControls
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder="Search routers…"
+            searchAriaLabel="Search routers"
+            sortValue={sortBy}
+            onSortChange={setSortBy}
+            sortOptions={SORT_OPTIONS}
+            sortAriaLabel="Sort routers"
+          />
+
+          {visibleRouters.length === 0 ? (
+            <NoSearchResults
+              title="No Routers Found"
+              description="Try another search term or clear the search to see all routers."
+              onClear={() => setSearchQuery("")}
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {visibleRouters.map((router) => (
+                <Card
+                  key={router.id}
+                  className="group relative transition-colors hover:border-brand-dark hover:[&_[data-card-title]]:text-brand-dark"
+                >
+                  <Link
+                    to={`/routers/${router.id}`}
+                    aria-label={`Open ${router.name}`}
+                    className="absolute inset-0 z-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  />
+                  <CardHeader className="pointer-events-none relative z-10 flex flex-col gap-1.5 space-y-0">
+                    <CardTitle data-card-title>{router.name}</CardTitle>
+                    <CardDescription>
+                      created {formatDate(router.created_at)}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="pointer-events-none relative z-10 flex flex-col gap-1 text-xs leading-4 text-muted-foreground">
+                    <div className="flex items-center gap-1.5">
+                      <span className="uppercase tracking-widest">id</span>
+                      <code className="text-foreground">{router.id}</code>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="uppercase tracking-widest">models</span>
+                      <span className="text-foreground">
+                        {router.enabled_models.length}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="uppercase tracking-widest">providers</span>
+                      {router.providers.map((provider) => (
+                        <span
+                          key={provider}
+                          className="inline-flex h-[18px] items-center rounded border border-border bg-muted/40 px-2 text-[11px] leading-none text-foreground"
+                        >
+                          {providerLabel(provider)} ·{" "}
+                          {providerKeySourceLabel(
+                            router.provider_key_sources[provider]
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </>
+      ) : null}
     </div>
   );
 }
@@ -86,7 +175,8 @@ function EmptyState() {
         <div className="space-y-1">
           <h3 className="text-sm font-medium">Create a Router</h3>
           <p className="text-sm text-muted-foreground">
-            Create a model router, select the models it can use, and choose Managed or BYOK provider keys.
+            Create a model router, select the models it can use, and choose
+            Managed or BYOK provider keys.
           </p>
         </div>
         <Button asChild type="button" size="sm" className="w-fit shrink-0">
@@ -100,8 +190,69 @@ function EmptyState() {
   );
 }
 
+function routerMatchesQuery(router: ModelRouter, query: string): boolean {
+  const providerTerms = router.providers.flatMap((provider) => [
+    provider,
+    providerLabel(provider),
+    providerKeySourceLabel(router.provider_key_sources[provider]),
+  ]);
+
+  return [
+    router.name,
+    router.id,
+    String(router.enabled_models.length),
+    ...router.enabled_models,
+    ...providerTerms,
+  ].some((term) => term.toLowerCase().includes(query));
+}
+
+function compareRouters(
+  a: ModelRouter,
+  b: ModelRouter,
+  sortBy: SortOption
+): number {
+  switch (sortBy) {
+    case "updated-asc":
+      return compareTime(a.updated_at, b.updated_at) || compareNames(a, b);
+    case "newest":
+      return compareTime(b.created_at, a.created_at) || compareNames(a, b);
+    case "oldest":
+      return compareTime(a.created_at, b.created_at) || compareNames(a, b);
+    case "name-asc":
+      return compareNames(a, b);
+    case "name-desc":
+      return compareNames(b, a);
+    case "updated-desc":
+    default:
+      return compareTime(b.updated_at, a.updated_at) || compareNames(a, b);
+  }
+}
+
+function compareNames(a: ModelRouter, b: ModelRouter): number {
+  return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+}
+
+function compareTime(leftIso: string, rightIso: string): number {
+  return getTime(leftIso) - getTime(rightIso);
+}
+
+function providerKeySourceLabel(
+  source: ModelRouter["provider_key_sources"][string] | undefined
+): string {
+  return source === "managed" ? "Managed" : "BYOK";
+}
+
+function getTime(iso: string): number {
+  const time = new Date(iso).getTime();
+  return Number.isNaN(time) ? 0 : time;
+}
+
 function formatDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  return d.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
 }

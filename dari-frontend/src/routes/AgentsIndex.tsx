@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router-dom";
-import { Check, ChevronDown, Copy, Plus, Search } from "lucide-react";
+import { Check, Copy, Plus } from "lucide-react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 
 import { cn } from "@/lib/utils";
@@ -14,28 +14,22 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+  ListSearchSortControls,
+  NoSearchResults,
+} from "@/components/ListSearchSortControls";
 import { apiFetch } from "@/lib/api";
 import type { AppContext } from "@/routes/AppLayout";
 
 const STARTER_PROMPT =
   "Using dari.dev/llms.txt, build and deploy me a customer support agent.";
 
-const SORT_OPTIONS = ["newest", "oldest", "name-asc", "name-desc"] as const;
-type SortOption = (typeof SORT_OPTIONS)[number];
-
-const SORT_LABELS: Record<SortOption, string> = {
-  newest: "Newest First",
-  oldest: "Oldest First",
-  "name-asc": "Name A–Z",
-  "name-desc": "Name Z–A",
-};
+const SORT_OPTIONS = [
+  { value: "newest", label: "Newest First" },
+  { value: "oldest", label: "Oldest First" },
+  { value: "name-asc", label: "Name A–Z" },
+  { value: "name-desc", label: "Name Z–A" },
+] as const;
+type SortOption = (typeof SORT_OPTIONS)[number]["value"];
 
 type Agent = {
   id: string;
@@ -154,52 +148,23 @@ export default function AgentsIndex() {
         />
       ) : agents ? (
         <>
-          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative sm:max-w-sm sm:flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                type="search"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Search agents…"
-                aria-label="Search agents"
-                className="pl-9"
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-muted-foreground">Sort</span>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    aria-label="Sort agents"
-                    className="min-w-[160px] justify-between gap-2"
-                  >
-                    <span>{SORT_LABELS[sortBy]}</span>
-                    <ChevronDown className="h-4 w-4 opacity-50" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuRadioGroup
-                    value={sortBy}
-                    onValueChange={(value) =>
-                      setSortBy(value as SortOption)
-                    }
-                  >
-                    {SORT_OPTIONS.map((option) => (
-                      <DropdownMenuRadioItem key={option} value={option}>
-                        {SORT_LABELS[option]}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </div>
+          <ListSearchSortControls
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder="Search agents…"
+            searchAriaLabel="Search agents"
+            sortValue={sortBy}
+            onSortChange={setSortBy}
+            sortOptions={SORT_OPTIONS}
+            sortAriaLabel="Sort agents"
+          />
 
           {visibleAgents.length === 0 ? (
-            <NoSearchResults onClear={() => setSearchQuery("")} />
+            <NoSearchResults
+              title="No Agents Found"
+              description="Try another search term or clear the search to see all agents."
+              onClear={() => setSearchQuery("")}
+            />
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {visibleAgents.map((agent) => (
@@ -242,24 +207,6 @@ export default function AgentsIndex() {
 
       <BuildYourOwnDialog open={addOpen} onOpenChange={setAddOpen} />
     </div>
-  );
-}
-
-function NoSearchResults({ onClear }: { onClear: () => void }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>No Agents Found</CardTitle>
-        <CardDescription>
-          Try another search term or clear the search to see all agents.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <Button type="button" variant="outline" onClick={onClear}>
-          Clear Search
-        </Button>
-      </CardContent>
-    </Card>
   );
 }
 
