@@ -31,6 +31,7 @@ beforeEach(() => {
   process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
   process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
+  delete process.env.DARI_ROUTING_SELECTOR_MODEL;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     expect(String(input)).toBe("https://api.internal/internal/routing/routers/rtr_managed/resolve");
     expect(init?.method).toBe("POST");
@@ -48,6 +49,7 @@ afterEach(() => {
   delete process.env.DARI_BACKEND_INTERNAL_URL;
   delete process.env.DARI_ROUTING_INTERNAL_TOKEN;
   delete process.env.DARI_ROUTING_SELECTOR_API_KEY;
+  delete process.env.DARI_ROUTING_SELECTOR_MODEL;
   globalThis.fetch = originalFetch;
 });
 
@@ -65,7 +67,7 @@ test("chat completions use resolved managed provider keys for selected models", 
   expect(body.dari_routing).toMatchObject({ selected_model: "openai/gpt-4.1-mini" });
   expect(body.choices[0].message.content).toBe("hello");
   expect(providerCalls).toEqual([
-    { model: "openai/gpt-4.1-mini", apiKey: "sk-selector" },
+    { model: "openai/gpt-5.4-nano", apiKey: "sk-selector" },
     { model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" },
   ]);
 });

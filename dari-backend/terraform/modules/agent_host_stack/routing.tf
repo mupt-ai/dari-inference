@@ -58,7 +58,7 @@ resource "google_cloud_run_v2_service" "routing" {
 
       env {
         name  = "DARI_ROUTING_SELECTOR_MODEL"
-        value = "openai/gpt-4.1-mini"
+        value = "openai/gpt-5.4-nano"
       }
 
       dynamic "env" {

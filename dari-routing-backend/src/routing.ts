@@ -79,7 +79,7 @@ export async function selectModel(args: {
   request: ChatCompletionRequest;
   candidateModels: string[];
 }): Promise<RoutingDecision> {
-  const selectorModel = process.env.DARI_ROUTING_SELECTOR_MODEL ?? "openai/gpt-4.1-mini";
+  const selectorModel = process.env.DARI_ROUTING_SELECTOR_MODEL ?? "openai/gpt-5.4-nano";
   const selectorApiKey = process.env.DARI_ROUTING_SELECTOR_API_KEY;
   if (!selectorApiKey) {
     throw new HttpError(500, "DARI_ROUTING_SELECTOR_API_KEY is not configured.", "configuration_error");
