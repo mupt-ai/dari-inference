@@ -14,6 +14,9 @@ import AgentsIndex from "@/routes/AgentsIndex";
 import ApiKeys from "@/routes/ApiKeys";
 import AppLayout from "@/routes/AppLayout";
 import AuthCallback from "@/routes/AuthCallback";
+import EvalDetail from "@/routes/EvalDetail";
+import EvalNew from "@/routes/EvalNew";
+import Evals from "@/routes/Evals";
 import Login from "@/routes/Login";
 import Router from "@/routes/Router";
 import RouterDetail from "@/routes/RouterDetail";
@@ -76,6 +79,9 @@ export default function App() {
           <Route path="/routers" element={<Router />} />
           <Route path="/routers/new" element={<RouterNew />} />
           <Route path="/routers/:routerId" element={<RouterDetail />} />
+          <Route path="/evals" element={<Evals />} />
+          <Route path="/evals/new" element={<EvalNew />} />
+          <Route path="/evals/:evalId" element={<EvalDetail />} />
           <Route path="/agents/:agentId" element={<AgentSessions />} />
           <Route path="/agents/:agentId/versions" element={<AgentVersions />} />
           <Route path="/agents/:agentId/versions/:versionId" element={<AgentVersionDetail />} />

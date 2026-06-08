@@ -5,6 +5,7 @@ from .errors import (
     AgentDeletedError,
     AgentNameAmbiguousError,
     AgentNotFoundError,
+    EvalNotFoundError,
     ExpectedUserError,
     FileAccessError,
     FileNotFoundError,
@@ -57,6 +58,7 @@ from .cost_events import (
     LlmCostBreakdown,
     SandboxCostBreakdown,
 )
+from .evals import EvalDetail, EvalScoreSummary, EvalService, EvalSummary
 from .credentials import (
     CredentialCipher,
     OrganizationCredentialService,
@@ -74,6 +76,9 @@ from .organizations import AuthenticatedOrganizationApiKey, OrganizationService
 from .publishing import AgentPublishingService, AgentSummary
 from .routing import (
     ResolvedModelRouter,
+    ResolvedRouterEval,
+    ResolvedRouterEvalScore,
+    ModelRouterEvalSummary,
     ModelRouterService,
     ModelRouterSummary,
 )
@@ -124,6 +129,11 @@ __all__ = [
     "CostScopeKind",
     "CostSummary",
     "CreatedCheckoutSession",
+    "EvalDetail",
+    "EvalNotFoundError",
+    "EvalScoreSummary",
+    "EvalService",
+    "EvalSummary",
     "ExpectedUserError",
     "FileAccessError",
     "FileService",
@@ -157,6 +167,9 @@ __all__ = [
     "PreparedRuntimeBuildPlatformError",
     "OrganizationService",
     "ResolvedModelRouter",
+    "ResolvedRouterEval",
+    "ResolvedRouterEvalScore",
+    "ModelRouterEvalSummary",
     "ModelRouterService",
     "ModelRouterSummary",
     "RuntimeEnvironmentResolutionError",

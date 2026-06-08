@@ -143,6 +143,12 @@ export default function Router() {
                         {router.enabled_models.length}
                       </span>
                     </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="uppercase tracking-widest">evals</span>
+                      <span className="text-foreground">
+                        {router.evals.length}
+                      </span>
+                    </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="uppercase tracking-widest">providers</span>
                       {router.providers.map((provider) => (
@@ -196,13 +202,21 @@ function routerMatchesQuery(router: ModelRouter, query: string): boolean {
     providerLabel(provider),
     providerKeySourceLabel(router.provider_key_sources[provider]),
   ]);
+  const evalTerms = router.evals.flatMap((evalCard) => [
+    evalCard.name,
+    evalCard.metric_name,
+    evalCard.source_kind,
+    evalCard.visibility,
+  ]);
 
   return [
     router.name,
     router.id,
     String(router.enabled_models.length),
+    String(router.evals.length),
     ...router.enabled_models,
     ...providerTerms,
+    ...evalTerms,
   ].some((term) => term.toLowerCase().includes(query));
 }
 

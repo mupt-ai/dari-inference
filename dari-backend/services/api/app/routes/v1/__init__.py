@@ -12,6 +12,7 @@ from app.routes.v1.agents.views import router as agents_router
 from app.routes.v1.billing.views import router as billing_router
 from app.routes.v1.costs.views import router as costs_router
 from app.routes.v1.credentials.views import router as credentials_router
+from app.routes.v1.evals.views import router as evals_router
 from app.routes.v1.files.views import router as files_router
 from app.routes.v1.messages.views import router as messages_router
 from app.routes.v1.organizations.views import router as organizations_router
@@ -28,6 +29,7 @@ router.include_router(billing_router)
 router.include_router(credentials_router)
 router.include_router(storage_bindings_router)
 router.include_router(model_router)
+router.include_router(evals_router)
 router.include_router(agents_router)
 router.include_router(agents_user_router)
 router.include_router(source_snapshots_router)

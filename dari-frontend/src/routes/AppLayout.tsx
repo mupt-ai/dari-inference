@@ -9,6 +9,7 @@ import {
   Key,
   Route as RouteIcon,
   Settings as SettingsIcon,
+  Trophy,
 } from "lucide-react";
 
 import OrgSwitcher from "@/components/OrgSwitcher";
@@ -287,6 +288,7 @@ export default function AppLayout({ session }: { session: Session }) {
               <SidebarMenu>
                 <SidebarNavItem to="/agents" label="Agents" icon={Bot} />
                 <SidebarNavItem to="/routers" label="Routers" icon={RouteIcon} />
+                <SidebarNavItem to="/evals" label="Evals" icon={Trophy} />
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

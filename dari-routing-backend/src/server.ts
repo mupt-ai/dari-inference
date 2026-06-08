@@ -26,7 +26,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
     const payload = await parseJson(request);
     const credentials = await resolveRouter({ routerId, apiKey });
     const candidateModels = validateRoutingRequest(payload, credentials.enabled_models);
-    const decision = await selectModel({ request: payload, candidateModels });
+    const decision = await selectModel({ request: payload, candidateModels, evals: credentials.evals ?? [] });
     const selectedApiKey = providerKeyForSelectedModel({ selectedModel: decision.selectedModel, credentials });
     const requestId = request.headers.get("x-request-id") ?? randomUUID();
 

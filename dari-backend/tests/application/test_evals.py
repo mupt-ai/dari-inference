@@ -1,0 +1,303 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import StaticPool
+import pytest
+
+from agent_host.application import EvalNotFoundError, EvalService, OrganizationService
+from agent_host.contracts import BootstrapUserRequest
+from agent_host.db import Eval, EvalScore, metadata
+
+NOW = datetime(2026, 6, 1, tzinfo=UTC)
+
+
+class _UnexpectedInvitationEmailSender:
+    async def send_organization_invitation(self, invitation: object) -> None:
+        raise AssertionError("this test should not send invitation emails")
+
+
+async def _build_sqlite_engine_and_factory() -> tuple[
+    AsyncEngine, async_sessionmaker[AsyncSession]
+]:
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
+    async with engine.begin() as connection:
+        await connection.run_sync(metadata.create_all)
+    return engine, async_sessionmaker(engine, expire_on_commit=False)
+
+
+def _services() -> tuple[OrganizationService, EvalService]:
+    return (
+        OrganizationService(invitation_email_sender=_UnexpectedInvitationEmailSender()),
+        EvalService(),
+    )
+
+
+@pytest.mark.asyncio
+async def test_eval_service_lifecycle_and_score_imports() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, eval_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_eval_service",
+                    email="eval-service@example.test",
+                    display_name="Eval Service",
+                ),
+            )
+            other_bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_eval_service_other",
+                    email="eval-service-other@example.test",
+                    display_name="Other Eval Service",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            created = await eval_service.create_eval(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name=" SWE-bench Verified ",
+                description=" public benchmark scores ",
+                metric_name=" resolved ",
+                metric_unit=" % ",
+                higher_is_better=True,
+                scores=[
+                    {
+                        "model_id": " openai/gpt-5.5 ",
+                        "score": 87,
+                        "notes": " best public run ",
+                    },
+                    {
+                        "model_id": "anthropic/claude-sonnet-4-6",
+                        "score": 81.5,
+                    },
+                ],
+            )
+            listed = await eval_service.list_evals(
+                session, organization_id, user_id=bootstrapped.user_id
+            )
+            found = await eval_service.get_eval(
+                session, organization_id, created.id, user_id=bootstrapped.user_id
+            )
+            appended = await eval_service.append_scores(
+                session,
+                organization_id,
+                created.id,
+                user_id=bootstrapped.user_id,
+                scores=[{"model_id": "openai/o3", "score": 74}],
+            )
+            replaced = await eval_service.replace_scores(
+                session,
+                organization_id,
+                created.id,
+                user_id=bootstrapped.user_id,
+                scores=[{"model_id": "openai/gpt-5.5", "score": 88}],
+            )
+            updated = await eval_service.update_eval(
+                session,
+                organization_id,
+                created.id,
+                user_id=bootstrapped.user_id,
+                name="SWE-bench Verified 2026",
+                description=None,
+                metric_name="resolved",
+                metric_unit="percent",
+                higher_is_better=True,
+            )
+            with pytest.raises(EvalNotFoundError):
+                await eval_service.get_eval(
+                    session,
+                    other_bootstrapped.organizations[0].id,
+                    created.id,
+                    user_id=other_bootstrapped.user_id,
+                )
+            deleted = await eval_service.delete_eval(
+                session, organization_id, created.id, user_id=bootstrapped.user_id
+            )
+            listed_after_delete = await eval_service.list_evals(
+                session, organization_id, user_id=bootstrapped.user_id
+            )
+    finally:
+        await engine.dispose()
+
+    assert created.name == "SWE-bench Verified"
+    assert created.description == "public benchmark scores"
+    assert created.metric_name == "resolved"
+    assert created.metric_unit == "%"
+    assert created.visibility == "organization"
+    assert created.source_kind == "user_upload"
+    assert created.row_count == 2
+    assert [(row.row_index, row.model_id, row.score) for row in created.scores] == [
+        (0, "openai/gpt-5.5", 87.0),
+        (1, "anthropic/claude-sonnet-4-6", 81.5),
+    ]
+    assert created.scores[0].notes == "best public run"
+    assert listed[0].id == created.id
+    assert listed[0].row_count == 2
+    assert found.scores[1].model_id == "anthropic/claude-sonnet-4-6"
+    assert [row.row_index for row in appended.scores] == [0, 1, 2]
+    assert appended.row_count == 3
+    assert [(row.row_index, row.model_id) for row in replaced.scores] == [
+        (0, "openai/gpt-5.5")
+    ]
+    assert replaced.row_count == 1
+    assert updated.name == "SWE-bench Verified 2026"
+    assert updated.metric_unit == "percent"
+    assert updated.row_count == 1
+    assert deleted.deleted_at is not None
+    assert listed_after_delete == []
+
+
+@pytest.mark.asyncio
+async def test_eval_service_lists_global_scorecards_for_orgs() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, eval_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_eval_global",
+                    email="eval-global@example.test",
+                    display_name="Eval Global",
+                ),
+            )
+            global_eval = Eval(
+                id="evl_global",
+                organization_id=None,
+                name="Aider Polyglot",
+                description="Dari curated public benchmark.",
+                metric_name="accuracy",
+                metric_unit="percent",
+                higher_is_better=True,
+                visibility="global",
+                source_kind="dari_curated",
+                created_by_user_id=None,
+                created_at=NOW,
+                updated_at=NOW,
+                deleted_at=None,
+            )
+            session.add(global_eval)
+            session.add(
+                EvalScore(
+                    id="evr_global_1",
+                    eval_id=global_eval.id,
+                    row_index=0,
+                    model_id="openai/gpt-5.5",
+                    score=72.0,
+                    notes=None,
+                    metadata_json={},
+                    created_at=NOW,
+                )
+            )
+            await session.commit()
+            listed = await eval_service.list_evals(
+                session,
+                bootstrapped.organizations[0].id,
+                user_id=bootstrapped.user_id,
+            )
+            found = await eval_service.get_eval(
+                session,
+                bootstrapped.organizations[0].id,
+                global_eval.id,
+                user_id=bootstrapped.user_id,
+            )
+            with pytest.raises(EvalNotFoundError):
+                await eval_service.replace_scores(
+                    session,
+                    bootstrapped.organizations[0].id,
+                    global_eval.id,
+                    user_id=bootstrapped.user_id,
+                    scores=[],
+                )
+    finally:
+        await engine.dispose()
+
+    assert [item.id for item in listed] == ["evl_global"]
+    assert listed[0].visibility == "global"
+    assert listed[0].source_kind == "dari_curated"
+    assert listed[0].row_count == 1
+    assert found.scores[0].score == 72.0
+
+
+@pytest.mark.asyncio
+async def test_eval_service_validation_edges() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, eval_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_eval_validation",
+                    email="eval-validation@example.test",
+                    display_name="Eval Validation",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            with pytest.raises(ValueError, match="Eval name"):
+                await eval_service.create_eval(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name=" ",
+                    description=None,
+                    metric_name="score",
+                    metric_unit=None,
+                    higher_is_better=True,
+                    scores=[],
+                )
+            with pytest.raises(ValueError, match="finite number"):
+                await eval_service.create_eval(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Bad Score",
+                    description=None,
+                    metric_name="score",
+                    metric_unit=None,
+                    higher_is_better=True,
+                    scores=[{"model_id": "openai/gpt-5.5", "score": float("nan")}],
+                )
+            with pytest.raises(ValueError, match="finite number"):
+                await eval_service.create_eval(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Boolean Score",
+                    description=None,
+                    metric_name="score",
+                    metric_unit=None,
+                    higher_is_better=True,
+                    scores=[{"model_id": "openai/gpt-5.5", "score": True}],
+                )
+            with pytest.raises(ValueError, match="metadata_json"):
+                await eval_service.create_eval(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Bad Metadata",
+                    description=None,
+                    metric_name="score",
+                    metric_unit=None,
+                    higher_is_better=True,
+                    scores=[
+                        {
+                            "model_id": "openai/gpt-5.5",
+                            "score": 87,
+                            "metadata_json": "",
+                        }
+                    ],
+                )
+    finally:
+        await engine.dispose()

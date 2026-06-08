@@ -47,9 +47,27 @@ export type RoutingDecision = {
   reason: string;
 };
 
+export type RouterEvalScore = {
+  model_id: string;
+  score: number;
+  notes?: string | null;
+};
+
+export type RouterEval = {
+  id: string;
+  name: string;
+  description?: string | null;
+  metric_name: string;
+  metric_unit?: string | null;
+  higher_is_better: boolean;
+  source_kind: "dari_curated" | "user_upload";
+  scores: RouterEvalScore[];
+};
+
 export type ResolvedRouter = {
   organization_id: string;
   enabled_models: string[];
   provider_keys: Partial<Record<Provider, string>>;
   provider_key_sources?: Partial<Record<Provider, ProviderKeySource>>;
+  evals?: RouterEval[];
 };

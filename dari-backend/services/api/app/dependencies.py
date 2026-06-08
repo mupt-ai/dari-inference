@@ -17,6 +17,7 @@ from agent_host.application import (
     AuthenticatedOrganizationApiKey,
     BillingService,
     CostEventService,
+    EvalService,
     FileService,
     MessageService,
     OrganizationCredentialService,
@@ -149,6 +150,14 @@ def get_model_router_service(request: Request) -> ModelRouterService:
     service = getattr(request.app.state, "model_router_service", None)
     if service is None:
         raise RuntimeError("Model router service is not configured.")
+    return service
+
+
+def get_eval_service(request: Request) -> EvalService:
+    """Return the org-visible eval scorecard service."""
+    service = getattr(request.app.state, "eval_service", None)
+    if service is None:
+        raise RuntimeError("Eval service is not configured.")
     return service
 
 

@@ -18,6 +18,7 @@ from agent_host.application import (
     AgentWebhookService,
     BillingService,
     CostEventService,
+    EvalService,
     FileService,
     MessageService,
     OrganizationCredentialService,
@@ -75,6 +76,7 @@ class ApiDependencies:
     organization_service: OrganizationService
     organization_credential_service: OrganizationCredentialService
     model_router_service: ModelRouterService
+    eval_service: EvalService
     message_service: MessageService
     storage_binding_service: StorageBindingService
     session_service: SessionService
@@ -205,6 +207,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             organization_service=organization_service,
             managed_key_resolver=managed_credential_resolver,
         ),
+        eval_service=EvalService(),
         message_service=message_service,
         storage_binding_service=StorageBindingService(
             credential_resolver=organization_credential_resolver,
@@ -247,6 +250,7 @@ def apply_app_state(
         dependencies.organization_credential_service
     )
     app.state.model_router_service = dependencies.model_router_service
+    app.state.eval_service = dependencies.eval_service
     app.state.message_service = dependencies.message_service
     app.state.storage_binding_service = dependencies.storage_binding_service
     app.state.session_service = dependencies.session_service

@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+
+from agent_host.contracts import (
+    CreateRouterPayload,
+    ROUTER_EVAL_IMPORTS_MAX_COUNT,
+    UpdateRouterPayload,
+)
+
+
+def test_router_payload_accepts_imported_eval_ids() -> None:
+    payload = CreateRouterPayload(
+        name="Router",
+        enabled_models=["openai/gpt-5.5"],
+        provider_keys={"openai": "sk-openai"},
+        eval_ids=["evl_swe_bench"],
+    )
+
+    assert payload.eval_ids == ["evl_swe_bench"]
+
+
+def test_update_router_payload_preserves_omitted_eval_ids() -> None:
+    omitted = UpdateRouterPayload(
+        name="Router",
+        enabled_models=["openai/gpt-5.5"],
+        provider_keys={"openai": "sk-openai"},
+    )
+    explicit_clear = UpdateRouterPayload(
+        name="Router",
+        enabled_models=["openai/gpt-5.5"],
+        provider_keys={"openai": "sk-openai"},
+        eval_ids=[],
+    )
+
+    assert omitted.eval_ids is None
+    assert explicit_clear.eval_ids == []
+
+
+def test_router_payload_limits_imported_eval_ids() -> None:
+    with pytest.raises(ValidationError):
+        CreateRouterPayload(
+            name="Router",
+            enabled_models=["openai/gpt-5.5"],
+            provider_keys={"openai": "sk-openai"},
+            eval_ids=[
+                f"evl_{index}" for index in range(ROUTER_EVAL_IMPORTS_MAX_COUNT + 1)
+            ],
+        )

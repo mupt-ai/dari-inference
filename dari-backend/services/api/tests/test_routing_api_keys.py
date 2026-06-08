@@ -33,6 +33,23 @@ def test_router_lifecycle_and_internal_resolve() -> None:
             headers=_auth_headers(token),
             json={"label": "Router client", "scopes": ["routing"]},
         )
+        eval_card = client.post(
+            f"/v1/organizations/{organization_id}/evals",
+            headers=_auth_headers(token),
+            json={
+                "name": "Router Benchmark",
+                "description": "Imported by a router.",
+                "metric_name": "quality",
+                "metric_unit": "percent",
+                "scores": [
+                    {
+                        "model_id": "openai/gpt-4.1-mini",
+                        "score": 91,
+                        "notes": "internal QA",
+                    }
+                ],
+            },
+        )
         created = client.post(
             f"/v1/organizations/{organization_id}/routers",
             headers=_auth_headers(token),
@@ -40,6 +57,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                 "name": "Production router",
                 "enabled_models": ["openai/gpt-4.1-mini"],
                 "provider_keys": {"openai": "sk-openai"},
+                "eval_ids": [eval_card.json()["id"]],
             },
         )
         listed = client.get(
@@ -63,9 +81,11 @@ def test_router_lifecycle_and_internal_resolve() -> None:
 
     assert api_key.status_code == 201
     assert api_key.json()["scopes"] == ["routing"]
+    assert eval_card.status_code == 201
     assert created.status_code == 201
     assert created.json()["enabled_models"] == ["openai/gpt-4.1-mini"]
     assert created.json()["provider_key_sources"] == {"openai": "user"}
+    assert created.json()["evals"][0]["name"] == "Router Benchmark"
     assert listed.status_code == 200
     assert listed.json()["routers"][0]["id"] == created.json()["id"]
     assert resolved.status_code == 200
@@ -74,6 +94,24 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "enabled_models": ["openai/gpt-4.1-mini"],
         "provider_keys": {"openai": "sk-openai"},
         "provider_key_sources": {"openai": "user"},
+        "evals": [
+            {
+                "id": eval_card.json()["id"],
+                "name": "Router Benchmark",
+                "description": "Imported by a router.",
+                "metric_name": "quality",
+                "metric_unit": "percent",
+                "higher_is_better": True,
+                "source_kind": "user_upload",
+                "scores": [
+                    {
+                        "model_id": "openai/gpt-4.1-mini",
+                        "score": 91.0,
+                        "notes": "internal QA",
+                    }
+                ],
+            }
+        ],
     }
     assert deleted.status_code == 200
     assert deleted.json()["deleted_at"] is not None
@@ -119,6 +157,7 @@ def test_router_can_use_managed_provider_keys() -> None:
         "enabled_models": ["openai/gpt-4.1-mini"],
         "provider_keys": {"openai": "test-managed-openai-key"},
         "provider_key_sources": {"openai": "managed"},
+        "evals": [],
     }
 
 
@@ -201,6 +240,62 @@ def test_internal_resolve_requires_routing_scope_and_router_org() -> None:
     assert resolved_without_internal_token.status_code == 401
 
 
+def test_router_update_preserves_omitted_eval_ids_and_allows_explicit_clear() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.eval_update_user",
+            subject="sup_routing_eval_update_user",
+            email="routing-eval-update@example.test",
+        )
+        eval_card = client.post(
+            f"/v1/organizations/{organization_id}/evals",
+            headers=_auth_headers(token),
+            json={
+                "name": "Router Update Benchmark",
+                "metric_name": "quality",
+                "scores": [{"model_id": "openai/gpt-4.1-mini", "score": 91}],
+            },
+        )
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Eval update router",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_keys": {"openai": "sk-openai"},
+                "eval_ids": [eval_card.json()["id"]],
+            },
+        )
+        preserved = client.put(
+            f"/v1/organizations/{organization_id}/routers/{created.json()['id']}",
+            headers=_auth_headers(token),
+            json={
+                "name": "Eval update router renamed",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_keys": {"openai": ""},
+            },
+        )
+        cleared = client.put(
+            f"/v1/organizations/{organization_id}/routers/{created.json()['id']}",
+            headers=_auth_headers(token),
+            json={
+                "name": "Eval update router cleared",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_keys": {"openai": ""},
+                "eval_ids": [],
+            },
+        )
+
+    assert eval_card.status_code == 201
+    assert created.status_code == 201
+    assert created.json()["evals"][0]["id"] == eval_card.json()["id"]
+    assert preserved.status_code == 200
+    assert preserved.json()["evals"][0]["id"] == eval_card.json()["id"]
+    assert cleared.status_code == 200
+    assert cleared.json()["evals"] == []
+
+
 def test_router_update_preserves_blank_keys_and_removes_unused_providers() -> None:
     with build_test_client() as client:
         token, organization_id = _bootstrap_org(
@@ -250,3 +345,4 @@ def test_router_update_preserves_blank_keys_and_removes_unused_providers() -> No
     assert preserved.json()["providers"] == ["openai"]
     assert resolved.status_code == 200
     assert resolved.json()["provider_keys"] == {"openai": "sk-openai-original"}
+    assert resolved.json()["evals"] == []

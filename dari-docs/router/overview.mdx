@@ -23,10 +23,11 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
 ## How It Works
 
 1. **Create A Router** and choose the models it can serve.
-2. **Choose Provider Key Sources** for the providers represented by those models. Use Dari-managed keys or bring your own provider keys.
-3. **Create A Routing API Key** with the `routing` scope.
-4. **Send Chat Completions** to `https://routing.dari.dev/{router_id}/chat/completions` with `model: "dari/routing"`.
-5. **Read The Routing Result** from `dari_routing.selected_model` in the response.
+2. **Import Evals** when you want benchmark scorecards to inform model selection.
+3. **Choose Provider Key Sources** for the providers represented by those models. Use Dari-managed keys or bring your own provider keys.
+4. **Create A Routing API Key** with the `routing` scope.
+5. **Send Chat Completions** to `https://routing.dari.dev/{router_id}/chat/completions` with `model: "dari/routing"`.
+6. **Read The Routing Result** from `dari_routing.selected_model` in the response.
 
 ## Core Concepts
 
@@ -39,6 +40,9 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
   </Card>
   <Card title="Provider Keys" href="/router/configure-provider-keys">
     Managed or encrypted BYOK OpenAI, Anthropic, and OpenRouter keys used after a model is selected.
+  </Card>
+  <Card title="Imported Evals" href="/evals/overview">
+    Structured benchmark scorecards the router can use as model-selection evidence.
   </Card>
   <Card title="Routing Instructions" href="/router/use-routing-instructions">
     Per-request guidance that helps the router choose between enabled models.

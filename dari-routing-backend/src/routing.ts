@@ -1,7 +1,7 @@
 import { HttpError } from "./errors";
 import { providerForModel, requireCandidateModels } from "./model";
 import { completeModel } from "./pi";
-import type { ChatCompletionRequest, ChatMessage, ResolvedRouter, RoutingDecision } from "./types";
+import type { ChatCompletionRequest, ChatMessage, ResolvedRouter, RouterEval, RoutingDecision } from "./types";
 
 export function validateRoutingRequest(request: ChatCompletionRequest, enabledModels: string[]): string[] {
   if (request.model !== "dari/routing") {
@@ -78,6 +78,7 @@ export async function resolveRouter(args: {
 export async function selectModel(args: {
   request: ChatCompletionRequest;
   candidateModels: string[];
+  evals?: RouterEval[];
 }): Promise<RoutingDecision> {
   const selectorModel = process.env.DARI_ROUTING_SELECTOR_MODEL ?? "openai/gpt-5.4-nano";
   const selectorApiKey = process.env.DARI_ROUTING_SELECTOR_API_KEY;
@@ -93,6 +94,7 @@ export async function selectModel(args: {
         content: [
           "You are Dari's model router.",
           "Pick exactly one candidate model for the user's request.",
+          "Use imported eval scorecards as benchmark evidence when relevant.",
           "Return JSON matching the provided schema.",
           "selected_model must exactly match one candidate.",
         ].join("\n"),
@@ -101,6 +103,7 @@ export async function selectModel(args: {
         role: "user",
         content: JSON.stringify({
           candidate_models: args.candidateModels,
+          imported_evals: formatImportedEvals(args.evals ?? []),
           instructions: args.request.routing?.instructions ?? null,
           messages: args.request.messages,
         }),
@@ -150,6 +153,23 @@ export function providerKeyForSelectedModel(args: {
     throw new HttpError(401, `No ${prefix} ${providerLabel(provider)} provider key is configured for this router.`, "missing_provider_key");
   }
   return key;
+}
+
+function formatImportedEvals(evals: RouterEval[]): Array<Record<string, unknown>> {
+  return evals.filter((evalCard) => evalCard.scores.length > 0).map((evalCard) => ({
+    id: evalCard.id,
+    name: evalCard.name,
+    description: evalCard.description ?? null,
+    metric: evalCard.metric_name,
+    unit: evalCard.metric_unit ?? null,
+    higher_is_better: evalCard.higher_is_better,
+    source: evalCard.source_kind,
+    scores: evalCard.scores.map((score) => ({
+      model_id: score.model_id,
+      score: score.score,
+      notes: score.notes ?? null,
+    })),
+  }));
 }
 
 function assistantText(message: Record<string, unknown>): string {

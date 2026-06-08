@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { ArrowLeft, Check, Copy, Pencil, Trash2 } from "lucide-react";
 
+import { RouterEvalChecklist } from "@/components/RouterEvalChecklist";
 import {
   RouterProviderKeysFields,
   RouterSectionHeader,
@@ -14,7 +15,9 @@ import { Separator } from "@/components/ui/separator";
 import {
   deleteRouter,
   getRouter,
+  listEvals,
   updateRouter,
+  type EvalSummary,
   type ProviderKeySource,
   type Router as ModelRouter,
 } from "@/lib/auth";
@@ -31,7 +34,12 @@ export default function RouterDetail() {
   const [name, setName] = useState("");
   const [models, setModels] = useState<string[]>([]);
   const [providerKeys, setProviderKeys] = useState<Record<string, string>>({});
-  const [providerKeySources, setProviderKeySources] = useState<Record<string, ProviderKeySource>>({});
+  const [providerKeySources, setProviderKeySources] = useState<
+    Record<string, ProviderKeySource>
+  >({});
+  const [evals, setEvals] = useState<EvalSummary[] | null>(null);
+  const [evalIds, setEvalIds] = useState<string[]>([]);
+  const [evalsError, setEvalsError] = useState<string | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -49,6 +57,7 @@ export default function RouterDetail() {
         setRouter(item);
         setName(item.name);
         setModels(item.enabled_models);
+        setEvalIds(item.evals.map((evalCard) => evalCard.id));
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -57,6 +66,20 @@ export default function RouterDetail() {
       cancelled = true;
     };
   }, [ctx.currentOrg.id, routerId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    listEvals(ctx.currentOrg.id)
+      .then((items) => {
+        if (!cancelled) setEvals(items);
+      })
+      .catch((e) => {
+        if (!cancelled) setEvalsError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ctx.currentOrg.id]);
 
   const providers = [...new Set(models.map(providerForModel))];
   const providerSource = (provider: string): ProviderKeySource =>
@@ -75,7 +98,8 @@ export default function RouterDetail() {
     router && ROUTING_URL ? `${ROUTING_URL}/${router.id}/chat/completions` : "";
   const hasChanges = router
     ? name.trim() !== router.name ||
-      !sameModels(models, router.enabled_models) ||
+      !sameIds(models, router.enabled_models) ||
+      !sameIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
       providers.some(
         (provider) => providerSource(provider) !== router.provider_key_sources[provider]
       ) ||
@@ -118,10 +142,12 @@ export default function RouterDetail() {
         provider_key_sources: Object.fromEntries(
           providers.map((provider) => [provider, providerSource(provider)])
         ),
+        eval_ids: evalIds,
       });
       setRouter(updated);
       setName(updated.name);
       setModels(updated.enabled_models);
+      setEvalIds(updated.evals.map((evalCard) => evalCard.id));
       setProviderKeys({});
       setProviderKeySources({});
       setEditingName(false);
@@ -235,6 +261,27 @@ export default function RouterDetail() {
         <Separator className="my-6" />
 
         <RouterSectionHeader
+          title="Evals"
+          description="Import benchmark scorecards as structured evidence. Scores are matched by model_id at request time."
+        />
+        {evalsError ? (
+          <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+            {evalsError}
+          </div>
+        ) : evals === null ? (
+          <p className="text-sm text-muted-foreground">loading evals…</p>
+        ) : (
+          <RouterEvalChecklist
+            evals={evals}
+            value={evalIds}
+            onChange={setEvalIds}
+            disabled={saving}
+          />
+        )}
+
+        <Separator className="my-6" />
+
+        <RouterSectionHeader
           title="Keys"
           description="Choose Managed or BYOK for each provider. Blank BYOK fields keep existing user-supplied keys."
         />
@@ -313,9 +360,9 @@ async function copyText(value: string): Promise<void> {
   }
 }
 
-function sameModels(a: string[], b: string[]): boolean {
+function sameIds(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
   const left = [...a].sort();
   const right = [...b].sort();
-  return left.every((model, index) => model === right[index]);
+  return left.every((item, index) => item === right[index]);
 }

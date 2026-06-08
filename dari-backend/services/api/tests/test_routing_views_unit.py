@@ -8,11 +8,15 @@ from fastapi import HTTPException, Response
 import pytest
 
 from agent_host.application import (
+    EvalNotFoundError,
+    ModelRouterEvalSummary,
     ModelRouterSummary,
     OrganizationAccessError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
     ResolvedModelRouter,
+    ResolvedRouterEval,
+    ResolvedRouterEvalScore,
 )
 from agent_host.contracts import (
     CreateRouterPayload,
@@ -46,6 +50,19 @@ def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
         enabled_models=("openai/gpt-4.1-mini",),
         providers=("openai",),
         provider_key_sources={"openai": "managed"},
+        evals=(
+            ModelRouterEvalSummary(
+                id="evl_123",
+                name="SWE-bench Verified",
+                description="Benchmark scores.",
+                metric_name="resolved",
+                metric_unit="percent",
+                higher_is_better=True,
+                visibility="organization",
+                source_kind="user_upload",
+                row_count=1,
+            ),
+        ),
         created_by_user_id="user_123",
         created_at=NOW,
         updated_at=NOW,
@@ -113,6 +130,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
 
     assert response.status_code == 201
     assert created.provider_key_sources == {"openai": "managed"}
+    assert created.evals[0].id == "evl_123"
     assert listed.routers[0].id == "rtr_123"
     assert found.id == "rtr_123"
     assert updated.id == "rtr_123"
@@ -135,6 +153,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
                 (OrganizationNotFoundError("missing"), 404),
                 (OrganizationAccessError("denied"), 403),
                 (OrganizationPermissionError("admin"), 403),
+                (EvalNotFoundError("missing eval"), 404),
                 (ValueError("bad router"), 400),
             ],
         ),
@@ -154,6 +173,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
                 (OrganizationNotFoundError("missing"), 404),
                 (OrganizationAccessError("denied"), 403),
                 (OrganizationPermissionError("admin"), 403),
+                (EvalNotFoundError("missing eval"), 404),
                 (ValueError("bad router"), 400),
             ],
         ),
@@ -190,6 +210,24 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         enabled_models=("openai/gpt-4.1-mini",),
         provider_keys={"openai": "sk-managed"},
         provider_key_sources={"openai": "managed"},
+        evals=(
+            ResolvedRouterEval(
+                id="evl_123",
+                name="SWE-bench Verified",
+                description="Benchmark scores.",
+                metric_name="resolved",
+                metric_unit="percent",
+                higher_is_better=True,
+                source_kind="user_upload",
+                scores=(
+                    ResolvedRouterEvalScore(
+                        model_id="openai/gpt-4.1-mini",
+                        score=87.0,
+                        notes="strong run",
+                    ),
+                ),
+            ),
+        ),
     )
 
     response = await internal_routing_views.resolve_model_router(
@@ -201,6 +239,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         service=FakeRouterService(result=resolved),
     )
     assert response.provider_key_sources == {"openai": "managed"}
+    assert response.evals[0].scores[0].score == 87.0
 
     await _assert_http(
         internal_routing_views.resolve_model_router(

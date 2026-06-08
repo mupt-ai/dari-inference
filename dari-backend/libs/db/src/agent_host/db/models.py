@@ -12,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     Enum as SQLEnum,
     ForeignKey,
+    Float,
     Index,
     Integer,
     JSON,
@@ -164,6 +165,10 @@ class Organization(Base):
     model_routers: Mapped[list["ModelRouter"]] = relationship(
         back_populates="organization",
         foreign_keys="ModelRouter.organization_id",
+    )
+    evals: Mapped[list["Eval"]] = relationship(
+        back_populates="organization",
+        foreign_keys="Eval.organization_id",
     )
     credit_grants: Mapped[list["OrganizationCreditGrant"]] = relationship(
         back_populates="organization",
@@ -444,6 +449,179 @@ class ModelRouter(Base):
         foreign_keys=[organization_id],
     )
     created_by_user: Mapped[User] = relationship(foreign_keys=[created_by_user_id])
+    eval_imports: Mapped[list["ModelRouterEvalImport"]] = relationship(
+        back_populates="router",
+        foreign_keys="ModelRouterEvalImport.router_id",
+        order_by="ModelRouterEvalImport.row_index",
+    )
+
+
+class Eval(Base):
+    """One model-evaluation scorecard."""
+
+    __tablename__ = "evals"
+    __table_args__ = (
+        CheckConstraint(
+            "visibility in ('global', 'organization')",
+            name="ck_evals_visibility_values",
+        ),
+        CheckConstraint(
+            "source_kind in ('dari_curated', 'user_upload')",
+            name="ck_evals_source_kind_values",
+        ),
+        CheckConstraint(
+            "(visibility = 'global' and organization_id is null) or "
+            "(visibility = 'organization' and organization_id is not null)",
+            name="ck_evals_visibility_organization_consistency",
+        ),
+        Index("ix_evals_organization_id_created_at", "organization_id", "created_at"),
+        Index("ix_evals_visibility_created_at", "visibility", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    organization_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_evals_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    metric_name: Mapped[str] = mapped_column(Text, nullable=False)
+    metric_unit: Mapped[str | None] = mapped_column(Text, nullable=True)
+    higher_is_better: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    visibility: Mapped[str] = mapped_column(Text, nullable=False)
+    source_kind: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by_user_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_evals_created_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    organization: Mapped[Organization | None] = relationship(
+        back_populates="evals",
+        foreign_keys=[organization_id],
+    )
+    created_by_user: Mapped[User | None] = relationship(
+        foreign_keys=[created_by_user_id]
+    )
+    scores: Mapped[list["EvalScore"]] = relationship(
+        back_populates="eval",
+        foreign_keys="EvalScore.eval_id",
+        order_by="EvalScore.row_index",
+    )
+    router_imports: Mapped[list["ModelRouterEvalImport"]] = relationship(
+        back_populates="eval",
+        foreign_keys="ModelRouterEvalImport.eval_id",
+    )
+
+
+class EvalScore(Base):
+    """One model score within an eval scorecard."""
+
+    __tablename__ = "eval_scores"
+    __table_args__ = (
+        CheckConstraint("row_index >= 0", name="ck_eval_scores_row_index_nonnegative"),
+        Index("ix_eval_scores_eval_id_row_index", "eval_id", "row_index"),
+        Index("ix_eval_scores_model_id", "model_id"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    eval_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey("evals.id", name="fk_eval_scores_eval_id_evals", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    row_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    model_id: Mapped[str] = mapped_column(Text, nullable=False)
+    score: Mapped[float] = mapped_column(Float, nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    eval: Mapped[Eval] = relationship(
+        back_populates="scores",
+        foreign_keys=[eval_id],
+    )
+
+
+class ModelRouterEvalImport(Base):
+    """One eval scorecard imported into a router."""
+
+    __tablename__ = "model_router_eval_imports"
+    __table_args__ = (
+        CheckConstraint(
+            "row_index >= 0", name="ck_model_router_eval_imports_row_index_nonnegative"
+        ),
+        UniqueConstraint(
+            "router_id",
+            "row_index",
+            name="uq_model_router_eval_imports_router_id_row_index",
+        ),
+        Index("ix_model_router_eval_imports_eval_id", "eval_id"),
+    )
+
+    router_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "model_routers.id",
+            name="fk_model_router_eval_imports_router_id_model_routers",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+    eval_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "evals.id",
+            name="fk_model_router_eval_imports_eval_id_evals",
+            ondelete="RESTRICT",
+        ),
+        primary_key=True,
+    )
+    row_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    router: Mapped[ModelRouter] = relationship(
+        back_populates="eval_imports",
+        foreign_keys=[router_id],
+    )
+    eval: Mapped[Eval] = relationship(
+        back_populates="router_imports",
+        foreign_keys=[eval_id],
+    )
 
 
 class OrganizationCreditGrant(Base):

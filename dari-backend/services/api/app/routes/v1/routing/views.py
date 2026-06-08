@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
+    EvalNotFoundError,
     OrganizationAccessError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
@@ -65,8 +66,9 @@ async def create_router(
             enabled_models=payload.enabled_models,
             provider_keys=payload.provider_keys,
             provider_key_sources=payload.provider_key_sources,
+            eval_ids=payload.eval_ids,
         )
-    except OrganizationNotFoundError as exc:
+    except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -114,8 +116,9 @@ async def update_router(
             enabled_models=payload.enabled_models,
             provider_keys=payload.provider_keys,
             provider_key_sources=payload.provider_key_sources,
+            eval_ids=payload.eval_ids,
         )
-    except OrganizationNotFoundError as exc:
+    except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc

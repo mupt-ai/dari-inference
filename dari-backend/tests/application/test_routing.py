@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -11,11 +12,13 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 import pytest
 
-from agent_host.application import OrganizationService
+from agent_host.application import EvalNotFoundError, OrganizationService
 from agent_host.application.routing import ModelRouterService, provider_for_model
 from agent_host.contracts import BootstrapUserRequest, CreateOrganizationApiKeyRequest
-from agent_host.db import ModelRouter, OrganizationApiKey, metadata
+from agent_host.db import Eval, EvalScore, ModelRouter, OrganizationApiKey, metadata
 from agent_host.execution import InsecureTestCredentialCipher
+
+NOW = datetime(2026, 6, 1, tzinfo=UTC)
 
 
 class _FakeManagedKeyResolver:
@@ -97,6 +100,34 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 CreateOrganizationApiKeyRequest(label="platform", scopes=("platform",)),
                 user_id=bootstrapped.user_id,
             )
+            benchmark = Eval(
+                id="evl_router_benchmark",
+                organization_id=organization_id,
+                name="Router Benchmark",
+                description="Scores for router model choices.",
+                metric_name="quality",
+                metric_unit="percent",
+                higher_is_better=True,
+                visibility="organization",
+                source_kind="user_upload",
+                created_by_user_id=bootstrapped.user_id,
+                created_at=NOW,
+                updated_at=NOW,
+                deleted_at=None,
+            )
+            session.add(benchmark)
+            session.add(
+                EvalScore(
+                    id="evr_router_benchmark_openrouter",
+                    eval_id=benchmark.id,
+                    row_index=0,
+                    model_id="openrouter/google/gemini-2.5-pro",
+                    score=92.0,
+                    notes="best on internal QA",
+                    metadata_json={},
+                    created_at=NOW,
+                )
+            )
             router = await router_service.create_router(
                 session,
                 organization_id,
@@ -108,6 +139,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                     "anthropic/claude-sonnet-4-5",
                 ],
                 provider_keys={"OpenAI": " sk-openai ", "anthropic": "sk-anthropic"},
+                eval_ids=[benchmark.id],
             )
             listed = await router_service.list_routers(
                 session, organization_id, user_id=bootstrapped.user_id
@@ -123,6 +155,16 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 name="Updated Router",
                 enabled_models=["openrouter/google/gemini-2.5-pro"],
                 provider_keys={"openrouter": "sk-openrouter", "openai": ""},
+                eval_ids=[benchmark.id],
+            )
+            preserved_imports = await router_service.update_router(
+                session,
+                organization_id,
+                router.id,
+                user_id=bootstrapped.user_id,
+                name="Updated Router Preserved",
+                enabled_models=["openrouter/google/gemini-2.5-pro"],
+                provider_keys={"openrouter": ""},
             )
             resolved = await router_service.resolve_router(
                 session, router_id=router.id, plaintext_api_key=routing_key.api_key
@@ -156,14 +198,20 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
         "anthropic/claude-sonnet-4-5",
     )
     assert router.providers == ("anthropic", "openai")
+    assert [item.id for item in router.evals] == ["evl_router_benchmark"]
     assert [item.id for item in listed] == [router.id]
     assert found.id == router.id
     assert updated.enabled_models == ("openrouter/google/gemini-2.5-pro",)
     assert updated.providers == ("openrouter",)
+    assert [item.id for item in preserved_imports.evals] == ["evl_router_benchmark"]
     assert resolved is not None
     assert resolved.organization_id == organization_id
     assert resolved.enabled_models == ("openrouter/google/gemini-2.5-pro",)
     assert resolved.provider_keys == {"openrouter": "sk-openrouter"}
+    assert len(resolved.evals) == 1
+    assert resolved.evals[0].name == "Router Benchmark"
+    assert resolved.evals[0].scores[0].model_id == "openrouter/google/gemini-2.5-pro"
+    assert resolved.evals[0].scores[0].score == 92.0
     assert platform_resolved is None
     assert other_org_resolved is None
     assert other_key_record is not None
@@ -367,7 +415,9 @@ async def test_model_router_service_provider_source_validation_edges() -> None:
 
 
 @pytest.mark.asyncio
-async def test_model_router_service_allows_unrelated_update_after_managed_key_removed() -> None:
+async def test_model_router_service_allows_unrelated_update_after_managed_key_removed() -> (
+    None
+):
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service = OrganizationService(
         invitation_email_sender=_UnexpectedInvitationEmailSender()
@@ -507,6 +557,16 @@ async def test_model_router_service_validation_edges() -> None:
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
+            with pytest.raises(EvalNotFoundError):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Router",
+                    enabled_models=["openai/gpt-4.1-mini"],
+                    provider_keys={"openai": "sk-openai"},
+                    eval_ids=["evl_missing"],
+                )
             with pytest.raises(ValueError, match="Router name"):
                 await router_service.create_router(
                     session,

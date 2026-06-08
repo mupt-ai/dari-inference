@@ -1,0 +1,467 @@
+"""Org-visible eval scorecard management."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+import math
+from typing import Literal
+
+from sqlalchemy import delete, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from agent_host.contracts import (
+    EVAL_DESCRIPTION_MAX_CHARS,
+    EVAL_METRIC_NAME_MAX_CHARS,
+    EVAL_METRIC_UNIT_MAX_CHARS,
+    EVAL_NAME_MAX_CHARS,
+    EVAL_SCORE_MODEL_ID_MAX_CHARS,
+    EVAL_SCORE_NOTES_MAX_CHARS,
+    EVAL_SCORE_ROWS_MAX_COUNT,
+)
+from agent_host.contracts.helpers.strings import (
+    normalize_optional_string,
+    normalize_required_string,
+)
+from agent_host.db import Eval, EvalScore
+from agent_host.domain import generate_prefixed_id
+
+from .errors import EvalNotFoundError
+from .organizations import _require_admin_membership
+
+EvalVisibility = Literal["global", "organization"]
+EvalSourceKind = Literal["dari_curated", "user_upload"]
+
+
+@dataclass(frozen=True, slots=True)
+class EvalScoreSummary:
+    id: str
+    row_index: int
+    model_id: str
+    score: float
+    notes: str | None
+    metadata_json: dict[str, object]
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class EvalSummary:
+    id: str
+    name: str
+    description: str | None
+    metric_name: str
+    metric_unit: str | None
+    higher_is_better: bool
+    visibility: EvalVisibility
+    source_kind: EvalSourceKind
+    organization_id: str | None
+    created_by_user_id: str | None
+    row_count: int
+    created_at: datetime
+    updated_at: datetime
+    deleted_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class EvalDetail(EvalSummary):
+    scores: tuple[EvalScoreSummary, ...]
+
+
+class EvalService:
+    async def list_evals(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+    ) -> list[EvalSummary]:
+        await _require_admin_membership(
+            session, organization_id=organization_id, user_id=user_id
+        )
+        result = await session.execute(
+            select(Eval)
+            .where(
+                Eval.deleted_at.is_(None),
+                or_(
+                    Eval.visibility == "global", Eval.organization_id == organization_id
+                ),
+            )
+            .order_by(Eval.created_at.desc(), Eval.id.asc())
+        )
+        return [await self._summary(session, record) for record in result.scalars()]
+
+    async def get_eval(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        eval_id: str,
+        *,
+        user_id: str,
+    ) -> EvalDetail:
+        await _require_admin_membership(
+            session, organization_id=organization_id, user_id=user_id
+        )
+        record = await self._get_visible_eval(session, organization_id, eval_id)
+        return await self._detail(session, record)
+
+    async def create_eval(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+        name: str,
+        description: str | None,
+        metric_name: str,
+        metric_unit: str | None,
+        higher_is_better: bool,
+        scores: list[object] | None = None,
+    ) -> EvalDetail:
+        await _require_admin_membership(
+            session, organization_id=organization_id, user_id=user_id
+        )
+        normalized_scores = _normalize_score_rows(scores or [])
+        now = datetime.now(tz=UTC)
+        record = Eval(
+            id=generate_prefixed_id("evl"),
+            organization_id=organization_id,
+            name=normalize_required_string(
+                name, label="Eval name", max_chars=EVAL_NAME_MAX_CHARS
+            ),
+            description=normalize_optional_string(
+                description,
+                label="Eval description",
+                max_chars=EVAL_DESCRIPTION_MAX_CHARS,
+            ),
+            metric_name=normalize_required_string(
+                metric_name,
+                label="Metric name",
+                max_chars=EVAL_METRIC_NAME_MAX_CHARS,
+            ),
+            metric_unit=normalize_optional_string(
+                metric_unit, label="Metric unit", max_chars=EVAL_METRIC_UNIT_MAX_CHARS
+            ),
+            higher_is_better=higher_is_better,
+            visibility="organization",
+            source_kind="user_upload",
+            created_by_user_id=user_id,
+            created_at=now,
+            updated_at=now,
+            deleted_at=None,
+        )
+        session.add(record)
+        self._add_scores(
+            session,
+            record.id,
+            normalized_scores,
+            start_index=0,
+            created_at=now,
+        )
+        await session.commit()
+        return await self._detail(session, record)
+
+    async def update_eval(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        eval_id: str,
+        *,
+        user_id: str,
+        name: str,
+        description: str | None,
+        metric_name: str,
+        metric_unit: str | None,
+        higher_is_better: bool,
+    ) -> EvalDetail:
+        await _require_admin_membership(
+            session, organization_id=organization_id, user_id=user_id
+        )
+        record = await self._get_mutable_eval(session, organization_id, eval_id)
+        record.name = normalize_required_string(
+            name, label="Eval name", max_chars=EVAL_NAME_MAX_CHARS
+        )
+        record.description = normalize_optional_string(
+            description,
+            label="Eval description",
+            max_chars=EVAL_DESCRIPTION_MAX_CHARS,
+        )
+        record.metric_name = normalize_required_string(
+            metric_name,
+            label="Metric name",
+            max_chars=EVAL_METRIC_NAME_MAX_CHARS,
+        )
+        record.metric_unit = normalize_optional_string(
+            metric_unit, label="Metric unit", max_chars=EVAL_METRIC_UNIT_MAX_CHARS
+        )
+        record.higher_is_better = higher_is_better
+        record.updated_at = datetime.now(tz=UTC)
+        await session.commit()
+        return await self._detail(session, record)
+
+    async def delete_eval(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        eval_id: str,
+        *,
+        user_id: str,
+    ) -> EvalDetail:
+        await _require_admin_membership(
+            session, organization_id=organization_id, user_id=user_id
+        )
+        record = await self._get_mutable_eval(session, organization_id, eval_id)
+        record.deleted_at = datetime.now(tz=UTC)
+        record.updated_at = record.deleted_at
+        await session.commit()
+        return await self._detail(session, record)
+
+    async def replace_scores(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        eval_id: str,
+        *,
+        user_id: str,
+        scores: list[object],
+    ) -> EvalDetail:
+        await _require_admin_membership(
+            session, organization_id=organization_id, user_id=user_id
+        )
+        record = await self._get_mutable_eval(session, organization_id, eval_id)
+        normalized_scores = _normalize_score_rows(scores)
+        await session.execute(delete(EvalScore).where(EvalScore.eval_id == eval_id))
+        now = datetime.now(tz=UTC)
+        self._add_scores(
+            session,
+            record.id,
+            normalized_scores,
+            start_index=0,
+            created_at=now,
+        )
+        record.updated_at = now
+        await session.commit()
+        return await self._detail(session, record)
+
+    async def append_scores(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        eval_id: str,
+        *,
+        user_id: str,
+        scores: list[object],
+    ) -> EvalDetail:
+        await _require_admin_membership(
+            session, organization_id=organization_id, user_id=user_id
+        )
+        normalized_scores = _normalize_score_rows(scores)
+        record = await self._get_mutable_eval(
+            session, organization_id, eval_id, lock=True
+        )
+        # Serialize append requests for one eval so the row-cap count and next
+        # row indexes are computed from the latest committed score set.
+        current_count = await self._score_count(session, record.id)
+        if current_count + len(normalized_scores) > EVAL_SCORE_ROWS_MAX_COUNT:
+            raise ValueError(
+                f"An eval can contain at most {EVAL_SCORE_ROWS_MAX_COUNT} score rows."
+            )
+        now = datetime.now(tz=UTC)
+        self._add_scores(
+            session,
+            record.id,
+            normalized_scores,
+            start_index=await self._next_score_index(session, record.id),
+            created_at=now,
+        )
+        record.updated_at = now
+        await session.commit()
+        return await self._detail(session, record)
+
+    async def _get_visible_eval(
+        self, session: AsyncSession, organization_id: str, eval_id: str
+    ) -> Eval:
+        result = await session.execute(
+            select(Eval).where(
+                Eval.id == eval_id,
+                Eval.deleted_at.is_(None),
+                or_(
+                    Eval.visibility == "global", Eval.organization_id == organization_id
+                ),
+            )
+        )
+        record = result.scalar_one_or_none()
+        if record is None:
+            raise EvalNotFoundError(f"Unknown eval {eval_id!r}.")
+        return record
+
+    async def _get_mutable_eval(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        eval_id: str,
+        *,
+        lock: bool = False,
+    ) -> Eval:
+        statement = select(Eval).where(
+            Eval.id == eval_id,
+            Eval.organization_id == organization_id,
+            Eval.visibility == "organization",
+            Eval.deleted_at.is_(None),
+        )
+        if lock:
+            statement = statement.with_for_update()
+        result = await session.execute(statement)
+        record = result.scalar_one_or_none()
+        if record is None:
+            raise EvalNotFoundError(f"Unknown eval {eval_id!r}.")
+        return record
+
+    async def _summary(self, session: AsyncSession, record: Eval) -> EvalSummary:
+        return EvalSummary(
+            id=record.id,
+            name=record.name,
+            description=record.description,
+            metric_name=record.metric_name,
+            metric_unit=record.metric_unit,
+            higher_is_better=record.higher_is_better,
+            visibility=_eval_visibility(record.visibility),
+            source_kind=_eval_source_kind(record.source_kind),
+            organization_id=record.organization_id,
+            created_by_user_id=record.created_by_user_id,
+            row_count=await self._score_count(session, record.id),
+            created_at=record.created_at,
+            updated_at=record.updated_at,
+            deleted_at=record.deleted_at,
+        )
+
+    async def _detail(self, session: AsyncSession, record: Eval) -> EvalDetail:
+        summary = await self._summary(session, record)
+        return EvalDetail(
+            **asdict(summary),
+            scores=tuple(await self._scores(session, record.id)),
+        )
+
+    async def _score_count(self, session: AsyncSession, eval_id: str) -> int:
+        result = await session.execute(
+            select(func.count())
+            .select_from(EvalScore)
+            .where(EvalScore.eval_id == eval_id)
+        )
+        return int(result.scalar_one())
+
+    async def _scores(
+        self, session: AsyncSession, eval_id: str
+    ) -> list[EvalScoreSummary]:
+        result = await session.execute(
+            select(EvalScore)
+            .where(EvalScore.eval_id == eval_id)
+            .order_by(EvalScore.row_index.asc(), EvalScore.id.asc())
+        )
+        return [
+            EvalScoreSummary(
+                id=score.id,
+                row_index=score.row_index,
+                model_id=score.model_id,
+                score=score.score,
+                notes=score.notes,
+                metadata_json=dict(score.metadata_json),
+                created_at=score.created_at,
+            )
+            for score in result.scalars()
+        ]
+
+    async def _next_score_index(self, session: AsyncSession, eval_id: str) -> int:
+        result = await session.execute(
+            select(func.max(EvalScore.row_index)).where(EvalScore.eval_id == eval_id)
+        )
+        max_index = result.scalar_one_or_none()
+        return 0 if max_index is None else int(max_index) + 1
+
+    def _add_scores(
+        self,
+        session: AsyncSession,
+        eval_id: str,
+        scores: list[dict[str, object]],
+        *,
+        start_index: int,
+        created_at: datetime,
+    ) -> None:
+        for offset, score in enumerate(scores):
+            metadata_json = score["metadata_json"]
+            session.add(
+                EvalScore(
+                    id=generate_prefixed_id("evr"),
+                    eval_id=eval_id,
+                    row_index=start_index + offset,
+                    model_id=str(score["model_id"]),
+                    score=float(score["score"]),
+                    notes=score["notes"] if isinstance(score["notes"], str) else None,
+                    metadata_json=dict(metadata_json)
+                    if isinstance(metadata_json, dict)
+                    else {},
+                    created_at=created_at,
+                )
+            )
+
+
+def _normalize_score_rows(scores: list[object]) -> list[dict[str, object]]:
+    if len(scores) > EVAL_SCORE_ROWS_MAX_COUNT:
+        raise ValueError(
+            f"An eval can contain at most {EVAL_SCORE_ROWS_MAX_COUNT} score rows."
+        )
+    return [_normalize_score_row(score) for score in scores]
+
+
+def _normalize_score_row(value: object) -> dict[str, object]:
+    if not isinstance(value, dict):
+        value = _object_attributes(value)
+    model_id = normalize_required_string(
+        value.get("model_id"),
+        label="Model id",
+        max_chars=EVAL_SCORE_MODEL_ID_MAX_CHARS,
+    )
+    score = value.get("score")
+    if (
+        isinstance(score, bool)
+        or not isinstance(score, int | float)
+        or not math.isfinite(score)
+    ):
+        raise ValueError("Eval score must be a finite number.")
+    raw_metadata_json = value.get("metadata_json")
+    if raw_metadata_json is None:
+        metadata_json: dict[str, object] = {}
+    elif isinstance(raw_metadata_json, dict):
+        metadata_json = raw_metadata_json
+    else:
+        raise ValueError("Eval score metadata_json must be an object.")
+    return {
+        "model_id": model_id,
+        "score": float(score),
+        "notes": normalize_optional_string(
+            value.get("notes"),
+            label="Eval score notes",
+            max_chars=EVAL_SCORE_NOTES_MAX_CHARS,
+        ),
+        "metadata_json": dict(metadata_json),
+    }
+
+
+def _object_attributes(value: object) -> dict[str, object]:
+    return {
+        "model_id": getattr(value, "model_id", None),
+        "score": getattr(value, "score", None),
+        "notes": getattr(value, "notes", None),
+        "metadata_json": getattr(value, "metadata_json", None),
+    }
+
+
+def _eval_visibility(value: str) -> EvalVisibility:
+    if value == "global":
+        return "global"
+    return "organization"
+
+
+def _eval_source_kind(value: str) -> EvalSourceKind:
+    if value == "dari_curated":
+        return "dari_curated"
+    return "user_upload"

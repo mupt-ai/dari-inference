@@ -63,6 +63,17 @@
         ]
       },
       {
+        "tab": "Dari Evals",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "evals/overview"
+            ]
+          }
+        ]
+      },
+      {
         "tab": "Dari Agent",
         "groups": [
           {

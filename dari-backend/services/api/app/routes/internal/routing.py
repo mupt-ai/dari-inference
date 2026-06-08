@@ -60,4 +60,24 @@ async def resolve_model_router(
         enabled_models=list(resolved.enabled_models),
         provider_keys=resolved.provider_keys,
         provider_key_sources=resolved.provider_key_sources,
+        evals=[
+            {
+                "id": eval_record.id,
+                "name": eval_record.name,
+                "description": eval_record.description,
+                "metric_name": eval_record.metric_name,
+                "metric_unit": eval_record.metric_unit,
+                "higher_is_better": eval_record.higher_is_better,
+                "source_kind": eval_record.source_kind,
+                "scores": [
+                    {
+                        "model_id": score.model_id,
+                        "score": score.score,
+                        "notes": score.notes,
+                    }
+                    for score in eval_record.scores
+                ],
+            }
+            for eval_record in resolved.evals
+        ],
     )

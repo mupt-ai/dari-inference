@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import { ArrowLeft, Plus } from "lucide-react";
 
+import { RouterEvalChecklist } from "@/components/RouterEvalChecklist";
 import {
   RouterProviderKeysFields,
   RouterSectionHeader,
@@ -10,7 +11,12 @@ import { RouterModelChecklist } from "@/components/RouterModelChecklist";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
-import { createRouter, type ProviderKeySource } from "@/lib/auth";
+import {
+  createRouter,
+  listEvals,
+  type EvalSummary,
+  type ProviderKeySource,
+} from "@/lib/auth";
 import type { AppContext } from "@/routes/AppLayout";
 import { providerForModel } from "@/routes/routerModels";
 
@@ -23,8 +29,25 @@ export default function RouterNew() {
   const [providerKeySources, setProviderKeySources] = useState<
     Record<string, ProviderKeySource>
   >({});
+  const [evals, setEvals] = useState<EvalSummary[] | null>(null);
+  const [evalIds, setEvalIds] = useState<string[]>([]);
+  const [evalsError, setEvalsError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    listEvals(ctx.currentOrg.id)
+      .then((items) => {
+        if (!cancelled) setEvals(items);
+      })
+      .catch((e) => {
+        if (!cancelled) setEvalsError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ctx.currentOrg.id]);
 
   const providers = [...new Set(models.map(providerForModel))];
   const missingUserProviderKeys = providers.some(
@@ -66,6 +89,7 @@ export default function RouterNew() {
             providerKeySources[provider] ?? "managed",
           ])
         ),
+        eval_ids: evalIds,
       });
       navigate(`/routers/${router.id}`);
     } catch (e) {
@@ -132,6 +156,27 @@ export default function RouterNew() {
           onChange={setModels}
           disabled={creating}
         />
+
+        <Separator className="my-6" />
+
+        <RouterSectionHeader
+          title="Evals"
+          description="Import benchmark scorecards as structured evidence. Scores are matched by model_id at request time."
+        />
+        {evalsError ? (
+          <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+            {evalsError}
+          </div>
+        ) : evals === null ? (
+          <p className="text-sm text-muted-foreground">loading evals…</p>
+        ) : (
+          <RouterEvalChecklist
+            evals={evals}
+            value={evalIds}
+            onChange={setEvalIds}
+            disabled={creating}
+          />
+        )}
 
         <Separator className="my-6" />
 

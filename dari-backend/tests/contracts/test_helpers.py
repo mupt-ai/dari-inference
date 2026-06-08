@@ -21,6 +21,10 @@ from agent_host.contracts.helpers.payload_fields import (
     require_int,
     require_string,
 )
+from agent_host.contracts.helpers.strings import (
+    normalize_optional_string,
+    normalize_required_string,
+)
 from agent_host.contracts.temporal import RuntimeExternalCustomTool, RuntimeTurnPrepared
 
 
@@ -70,6 +74,27 @@ def test_payload_field_helpers_reject_invalid_values(
     kwargs = {"allow_empty": False} if func is optional_string else {}
     with pytest.raises(RuntimeError, match=match):
         func(*args, **kwargs)
+
+
+def test_string_normalization_helpers_trim_and_validate_values() -> None:
+    assert (
+        normalize_required_string("  router  ", label="Name", max_chars=10) == "router"
+    )
+    assert normalize_optional_string(None, label="Description", max_chars=10) is None
+    assert normalize_optional_string("   ", label="Description", max_chars=10) is None
+    assert (
+        normalize_optional_string("  notes  ", label="Description", max_chars=10)
+        == "notes"
+    )
+
+    with pytest.raises(ValueError, match="Name must be a string"):
+        normalize_required_string(1, label="Name", max_chars=10)
+    with pytest.raises(ValueError, match="Name must be non-empty"):
+        normalize_required_string(" ", label="Name", max_chars=10)
+    with pytest.raises(ValueError, match="Name must be at most 3 characters"):
+        normalize_required_string("abcd", label="Name", max_chars=3)
+    with pytest.raises(ValueError, match="Description must be a string"):
+        normalize_optional_string(1, label="Description", max_chars=10)
 
 
 def test_decimal_helpers_coerce_and_default_values() -> None:

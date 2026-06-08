@@ -67,6 +67,10 @@ class OrganizationNotFoundError(LookupError, ExpectedUserError):
     """Raised when an organization does not exist."""
 
 
+class EvalNotFoundError(LookupError, ExpectedUserError):
+    """Raised when an eval scorecard does not exist."""
+
+
 class OrganizationAccessError(PermissionError):
     """Raised when a user cannot access an organization."""
 

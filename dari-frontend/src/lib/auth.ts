@@ -140,6 +140,20 @@ export type OrganizationApiKey = {
 export type IssuedOrganizationApiKey = OrganizationApiKey & { api_key: string };
 
 export type ProviderKeySource = "user" | "managed";
+export type EvalVisibility = "global" | "organization";
+export type EvalSourceKind = "dari_curated" | "user_upload";
+
+export type RouterEvalSummary = {
+  id: string;
+  name: string;
+  description: string | null;
+  metric_name: string;
+  metric_unit: string | null;
+  higher_is_better: boolean;
+  visibility: EvalVisibility;
+  source_kind: EvalSourceKind;
+  row_count: number;
+};
 
 export type Router = {
   id: string;
@@ -147,10 +161,49 @@ export type Router = {
   enabled_models: string[];
   providers: string[];
   provider_key_sources: Record<string, ProviderKeySource>;
+  evals: RouterEvalSummary[];
   created_by_user_id: string;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+};
+
+export type EvalScore = {
+  id: string;
+  row_index: number;
+  model_id: string;
+  score: number;
+  notes: string | null;
+  metadata_json: Record<string, unknown>;
+  created_at: string;
+};
+
+export type EvalScoreInput = {
+  model_id: string;
+  score: number;
+  notes?: string | null;
+  metadata_json?: Record<string, unknown>;
+};
+
+export type EvalSummary = {
+  id: string;
+  name: string;
+  description: string | null;
+  metric_name: string;
+  metric_unit: string | null;
+  higher_is_better: boolean;
+  visibility: EvalVisibility;
+  source_kind: EvalSourceKind;
+  organization_id: string | null;
+  created_by_user_id: string | null;
+  row_count: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+};
+
+export type Eval = EvalSummary & {
+  scores: EvalScore[];
 };
 
 type ApiKeysResponse = {
@@ -211,6 +264,7 @@ export async function createRouter(
     enabled_models: string[];
     provider_keys: Record<string, string>;
     provider_key_sources?: Record<string, ProviderKeySource>;
+    eval_ids?: string[];
   }
 ): Promise<Router> {
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers`, {
@@ -227,6 +281,7 @@ export async function updateRouter(
     enabled_models: string[];
     provider_keys: Record<string, string>;
     provider_key_sources?: Record<string, ProviderKeySource>;
+    eval_ids?: string[];
   }
 ): Promise<Router> {
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers/${routerId}`, {
@@ -242,6 +297,86 @@ export async function deleteRouter(
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers/${routerId}`, {
     method: "DELETE",
   });
+}
+
+type EvalsResponse = {
+  evals: EvalSummary[];
+};
+
+export async function listEvals(organizationId: string): Promise<EvalSummary[]> {
+  const resp = await apiFetch<EvalsResponse>(
+    `/v1/organizations/${organizationId}/evals`
+  );
+  return resp.evals;
+}
+
+export async function getEval(
+  organizationId: string,
+  evalId: string
+): Promise<Eval> {
+  return apiFetch<Eval>(
+    `/v1/organizations/${organizationId}/evals/${evalId}`
+  );
+}
+
+type EvalMutationPayload = {
+  name: string;
+  description?: string | null;
+  metric_name: string;
+  metric_unit?: string | null;
+  higher_is_better: boolean;
+};
+
+export async function createEval(
+  organizationId: string,
+  payload: EvalMutationPayload & { scores?: EvalScoreInput[] }
+): Promise<Eval> {
+  return apiFetch<Eval>(`/v1/organizations/${organizationId}/evals`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function updateEval(
+  organizationId: string,
+  evalId: string,
+  payload: EvalMutationPayload
+): Promise<Eval> {
+  return apiFetch<Eval>(`/v1/organizations/${organizationId}/evals/${evalId}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export async function deleteEval(
+  organizationId: string,
+  evalId: string
+): Promise<Eval> {
+  return apiFetch<Eval>(`/v1/organizations/${organizationId}/evals/${evalId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function replaceEvalScores(
+  organizationId: string,
+  evalId: string,
+  scores: EvalScoreInput[]
+): Promise<Eval> {
+  return apiFetch<Eval>(
+    `/v1/organizations/${organizationId}/evals/${evalId}/scores`,
+    { method: "PUT", body: { scores } }
+  );
+}
+
+export async function appendEvalScores(
+  organizationId: string,
+  evalId: string,
+  scores: EvalScoreInput[]
+): Promise<Eval> {
+  return apiFetch<Eval>(
+    `/v1/organizations/${organizationId}/evals/${evalId}/scores`,
+    { method: "POST", body: { scores } }
+  );
 }
 
 export type AuthState =

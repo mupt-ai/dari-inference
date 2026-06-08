@@ -4,11 +4,11 @@ description: "Create an organization-scoped model router endpoint."
 icon: "circle-plus"
 ---
 
-A router is an organization-scoped endpoint with a stable `rtr_...` ID. It contains a name, an enabled model list, and a provider key source for each provider represented by those models.
+A router is an organization-scoped endpoint with a stable `rtr_...` ID. It contains a name, an enabled model list, optional imported eval scorecards, and a provider key source for each provider represented by those models.
 
 ## Create From The Dashboard
 
-Open the [Dari dashboard](https://deploy.dari.dev), go to **Routers**, and choose **Create Router**. Name the router, select the models it may use, and choose **Dari-managed** or **BYOK** for every enabled provider. If you choose BYOK, enter that provider's API key.
+Open the [Dari dashboard](https://deploy.dari.dev), go to **Routers**, and choose **Create Router**. Name the router, select the models it may use, optionally import eval scorecards, and choose **Dari-managed** or **BYOK** for every enabled provider. If you choose BYOK, enter that provider's API key.
 
 After creation, copy the router endpoint from the router detail page:
 
@@ -24,6 +24,7 @@ A production router needs three pieces of configuration:
 | --- | --- |
 | Name | A human-readable name, such as `Production Router`. |
 | Models | The model IDs the router may select, such as `openai/gpt-5.5` or `anthropic/claude-sonnet-4-6`. |
+| Evals | Optional benchmark scorecards imported from **Evals**. At request time, the router uses score rows whose `model_id` matches enabled models as structured selection evidence. |
 | Provider Keys | A key source for every provider represented by the enabled model list. Choose Dari-managed keys or store your own encrypted provider keys. |
 
 ## Send Traffic

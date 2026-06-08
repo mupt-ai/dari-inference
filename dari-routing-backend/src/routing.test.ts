@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 let selectorMessage: Record<string, unknown>;
+let selectorRequests: Array<Record<string, unknown>>;
 const originalFetch = globalThis.fetch;
 
 mock.module("./pi", () => ({
-  completeModel: async () => selectorMessage,
+  completeModel: async (args: { request: Record<string, unknown> }) => {
+    selectorRequests.push(args.request);
+    return selectorMessage;
+  },
   streamModel: async () => {
     throw new Error("streamModel should not be called in routing tests");
   },
@@ -14,6 +18,7 @@ const { providerKeyForSelectedModel, resolveRouter, selectModel, validateRouting
 
 beforeEach(() => {
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
+  selectorRequests = [];
   selectorMessage = {
     stopReason: "stop",
     content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reason: "fast" }) }],
@@ -75,6 +80,47 @@ test("selects a model returned as strict JSON", async () => {
   });
 
   expect(decision).toEqual({ selectedModel: "openai/gpt-4.1-mini", reason: "fast" });
+});
+
+test("passes imported eval scorecards to the selector", async () => {
+  await selectModel({
+    request: { model: "dari/routing", messages: [{ role: "user", content: "debug this flaky test" }] },
+    candidateModels: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-5"],
+    evals: [
+      {
+        id: "evl_1",
+        name: "SWE-bench Verified",
+        description: "Resolved tasks.",
+        metric_name: "resolved",
+        metric_unit: "percent",
+        higher_is_better: true,
+        source_kind: "user_upload",
+        scores: [
+          { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },
+          { model_id: "anthropic/claude-sonnet-4-5", score: 81, notes: null },
+        ],
+      },
+    ],
+  });
+
+  const selectorPayload = JSON.parse(
+    String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content)
+  );
+  expect(selectorPayload.imported_evals).toEqual([
+    {
+      id: "evl_1",
+      name: "SWE-bench Verified",
+      description: "Resolved tasks.",
+      metric: "resolved",
+      unit: "percent",
+      higher_is_better: true,
+      source: "user_upload",
+      scores: [
+        { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },
+        { model_id: "anthropic/claude-sonnet-4-5", score: 81, notes: null },
+      ],
+    },
+  ]);
 });
 
 test("rejects invalid selector JSON instead of guessing", async () => {
