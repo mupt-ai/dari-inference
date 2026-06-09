@@ -202,6 +202,8 @@ function captureRoutingResponseMetadata(response, model, routingMetadata) {
 }
 
 function headerValue(headers, name) {
+  const directGet = typeof headers.get === 'function' ? headers.get(name) : undefined;
+  if (typeof directGet === 'string' && directGet) return directGet;
   const wanted = name.toLowerCase();
   for (const [key, value] of Object.entries(headers)) {
     if (key.toLowerCase() === wanted && typeof value === 'string') return value;

@@ -23,7 +23,7 @@ import {
 } from "@/lib/auth";
 import { ROUTING_URL } from "@/lib/env";
 import type { AppContext } from "@/routes/AppLayout";
-import { providerForModel } from "@/routes/routerModels";
+import { providerForModel, providerLabel } from "@/routes/routerModels";
 
 export default function RouterDetail() {
   const { routerId } = useParams();
@@ -43,7 +43,8 @@ export default function RouterDetail() {
   const [editingName, setEditingName] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copiedValue, setCopiedValue] = useState<"curl" | "endpoint" | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -86,14 +87,15 @@ export default function RouterDetail() {
     providerKeySources[provider] ??
     router?.provider_key_sources[provider] ??
     "managed";
-  const missingUserProviderKeys = router
-    ? providers.some(
+  const missingUserKeyProviders = router
+    ? providers.filter(
         (provider) =>
           providerSource(provider) === "user" &&
           router.provider_key_sources[provider] !== "user" &&
           !providerKeys[provider]?.trim()
       )
-    : false;
+    : [];
+  const missingUserProviderKeys = missingUserKeyProviders.length > 0;
   const endpoint =
     router && ROUTING_URL ? `${ROUTING_URL}/${router.id}/chat/completions` : "";
   const curlExample = endpoint
@@ -131,16 +133,36 @@ export default function RouterDetail() {
     setProviderKeySources((current) => ({ ...current, [provider]: source }));
   }
 
+  async function handleCopy(
+    target: "curl" | "endpoint",
+    value: string
+  ) {
+    if (!value) return;
+    setCopyError(null);
+    try {
+      await copyText(value);
+      setCopiedValue(target);
+      window.setTimeout(() => {
+        setCopiedValue((current) => (current === target ? null : current));
+      }, 2000);
+    } catch {
+      setCopyError("Could not copy to clipboard. Select the text and copy it manually.");
+    }
+  }
+
   async function handleCopyCurl() {
-    if (!curlExample) return;
-    await copyText(curlExample);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2000);
+    await handleCopy("curl", curlExample);
+  }
+
+  async function handleCopyEndpoint() {
+    await handleCopy("endpoint", endpoint);
   }
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!router || !name.trim() || models.length === 0) return;
+    if (!router || !name.trim() || models.length === 0 || missingUserProviderKeys) {
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     try {
@@ -186,7 +208,13 @@ export default function RouterDetail() {
   }
 
   if (error) return <div className="px-6 py-6 text-sm text-muted-foreground">{error}</div>;
-  if (!router) return <div className="px-6 py-6 text-sm text-muted-foreground">loading…</div>;
+  if (!router) {
+    return (
+      <div className="px-6 py-6 text-sm text-muted-foreground" aria-live="polite">
+        Loading router…
+      </div>
+    );
+  }
 
   return (
     <div className="px-6 py-6">
@@ -197,7 +225,7 @@ export default function RouterDetail() {
 
       <form id="router-settings-form" onSubmit={handleSave} className="contents" />
 
-      <div className="sticky top-0 z-20 -mx-6 mb-6 flex items-start justify-between gap-4 border-b border-border bg-background/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+      <div className="sticky top-0 z-20 -mx-6 mb-6 flex flex-col gap-4 border-b border-border bg-background/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="flex min-h-8 items-center gap-2">
             {editingName ? (
@@ -233,7 +261,7 @@ export default function RouterDetail() {
             form="router-settings-form"
             size="sm"
             disabled={saving || !name.trim() || models.length === 0 || missingUserProviderKeys}
-            className="shrink-0"
+            className="w-fit shrink-0"
           >
             {saving ? "Saving…" : "Save"}
           </Button>
@@ -246,12 +274,19 @@ export default function RouterDetail() {
           description="Send OpenAI-compatible requests here with a routing-scoped API key."
         />
         <div className="space-y-2">
-          <div className="flex items-start gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
             <pre className="min-w-0 flex-1 overflow-x-auto whitespace-pre border border-border bg-muted/40 px-3 py-2 font-mono text-xs text-foreground">
               <code>{curlExample || "Routing URL not configured"}</code>
             </pre>
-            <Button type="button" variant="outline" size="sm" onClick={handleCopyCurl} className="shrink-0" disabled={!curlExample}>
-              {copied ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleCopyCurl}
+              className="w-fit shrink-0"
+              disabled={!curlExample}
+            >
+              {copiedValue === "curl" ? (
                 <>
                   <Check className="mr-1.5 h-3 w-3 text-brand" />
                   Copied
@@ -265,9 +300,43 @@ export default function RouterDetail() {
             </Button>
           </div>
           {endpoint ? (
-            <p className="text-xs text-muted-foreground">
-              Endpoint URL: <code className="font-mono text-foreground">{endpoint}</code>
-            </p>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+                Endpoint URL:{" "}
+                <code className="break-all font-mono text-foreground">
+                  {endpoint}
+                </code>
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleCopyEndpoint}
+                className="w-fit shrink-0"
+              >
+                {copiedValue === "endpoint" ? (
+                  <>
+                    <Check className="mr-1.5 h-3 w-3 text-brand" />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="mr-1.5 h-3 w-3" />
+                    Copy endpoint
+                  </>
+                )}
+              </Button>
+            </div>
+          ) : null}
+          <p className="text-xs text-muted-foreground">
+            Need a key? Create a Routing-scoped key in{" "}
+            <Link to="/api-keys" className="text-foreground underline underline-offset-2">
+              API Keys
+            </Link>
+            .
+          </p>
+          {copyError ? (
+            <p className="text-xs text-destructive">{copyError}</p>
           ) : null}
         </div>
 
@@ -283,14 +352,16 @@ export default function RouterDetail() {
 
         <RouterSectionHeader
           title="Evals"
-          description="Import benchmark scorecards as structured evidence. Scores are matched by model_id at request time."
+          description="Attach benchmark scorecards as routing evidence. Only rows whose model_id matches an enabled model are used."
         />
         {evalsError ? (
           <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
             {evalsError}
           </div>
         ) : evals === null ? (
-          <p className="text-sm text-muted-foreground">loading evals…</p>
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            Loading evals…
+          </p>
         ) : (
           <RouterEvalChecklist
             evals={evals}
@@ -304,7 +375,7 @@ export default function RouterDetail() {
 
         <RouterSectionHeader
           title="Keys"
-          description="Choose Managed or BYOK for each provider. Blank BYOK fields keep existing user-supplied keys."
+          description="Choose Managed keys or your own provider key for each enabled provider. Blank fields keep existing user-supplied keys."
         />
         <RouterProviderKeysFields
           providers={providers}
@@ -319,6 +390,12 @@ export default function RouterDetail() {
           configuredProviderSources={router.provider_key_sources}
           formId="router-settings-form"
         />
+        {missingUserProviderKeys ? (
+          <p className="mt-3 text-xs text-destructive">
+            Add keys for {formatProviderNames(missingUserKeyProviders)} to save
+            this router.
+          </p>
+        ) : null}
 
         {saveError && (
           <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
@@ -379,6 +456,10 @@ async function copyText(value: string): Promise<void> {
     document.execCommand("copy");
     document.body.removeChild(textarea);
   }
+}
+
+function formatProviderNames(providers: string[]): string {
+  return providers.map(providerLabel).join(", ");
 }
 
 function sameIdSet(a: string[], b: string[]): boolean {

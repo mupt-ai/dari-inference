@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 import pytest
 
+import agent_host.application.evals as evals_module
 from agent_host.application import EvalNotFoundError, EvalService, OrganizationService
 from agent_host.contracts import BootstrapUserRequest
 from agent_host.db import Eval, EvalScore, metadata
@@ -231,6 +232,50 @@ async def test_eval_service_lists_global_scorecards_for_orgs() -> None:
 
 
 @pytest.mark.asyncio
+async def test_eval_service_append_enforces_total_row_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(evals_module, "EVAL_SCORE_ROWS_MAX_COUNT", 2)
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, eval_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_eval_row_limit",
+                    email="eval-row-limit@example.test",
+                    display_name="Eval Row Limit",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            created = await eval_service.create_eval(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Limited Scorecard",
+                description=None,
+                metric_name="score",
+                metric_unit=None,
+                higher_is_better=True,
+                scores=[
+                    {"model_id": "openai/gpt-5.5", "score": 87},
+                    {"model_id": "openai/o3", "score": 74},
+                ],
+            )
+            with pytest.raises(ValueError, match="at most 2 score rows"):
+                await eval_service.append_scores(
+                    session,
+                    organization_id,
+                    created.id,
+                    user_id=bootstrapped.user_id,
+                    scores=[{"model_id": "anthropic/claude", "score": 81}],
+                )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_eval_service_validation_edges() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, eval_service = _services()
@@ -298,6 +343,40 @@ async def test_eval_service_validation_edges() -> None:
                             "metadata_json": "",
                         }
                     ],
+                )
+            with pytest.raises(ValueError, match="Duplicate score row"):
+                await eval_service.create_eval(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Duplicate Scores",
+                    description=None,
+                    metric_name="score",
+                    metric_unit=None,
+                    higher_is_better=True,
+                    scores=[
+                        {"model_id": "openai/gpt-5.5", "score": 87},
+                        {"model_id": " openai/gpt-5.5 ", "score": 88},
+                    ],
+                )
+            created = await eval_service.create_eval(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="One Score",
+                description=None,
+                metric_name="score",
+                metric_unit=None,
+                higher_is_better=True,
+                scores=[{"model_id": "openai/gpt-5.5", "score": 87}],
+            )
+            with pytest.raises(ValueError, match="already contains"):
+                await eval_service.append_scores(
+                    session,
+                    organization_id,
+                    created.id,
+                    user_id=bootstrapped.user_id,
+                    scores=[{"model_id": " openai/gpt-5.5 ", "score": 88}],
                 )
     finally:
         await engine.dispose()

@@ -44,10 +44,12 @@ When `DARI_API_KEY` is set, supported CLI commands use it instead of cached logi
 
 ## Routing API Keys
 
-Use a routing API key when your application sends requests to a Dari Router endpoint. Create one from a logged-in shell with `dari api-keys create --name router-client --scope routing`, or create a key with the **Routing** scope from the [Dari dashboard](https://deploy.dari.dev). Then send it as a bearer token to the router endpoint.
+Use a routing API key when your application sends requests to a Dari Router endpoint. Create one from a logged-in shell with `dari api-keys create --name router-client --scope routing`, or create a key with the **Routing** scope from the [Dari dashboard](https://deploy.dari.dev). Store it separately from platform keys and use a routing key from the same organization as the router.
 
 ```bash
-curl https://routing.dari.dev/rtr_123/chat/completions \
+export DARI_ROUTING_API_KEY="dari_..."
+
+curl "https://routing.dari.dev/rtr_123/chat/completions" \
   -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{

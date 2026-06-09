@@ -2,11 +2,13 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 let selectorMessage: Record<string, unknown>;
 let selectorRequests: Array<Record<string, unknown>>;
+let selectorError: Error | null;
 const originalFetch = globalThis.fetch;
 
 mock.module("./pi", () => ({
   completeModel: async (args: { request: Record<string, unknown> }) => {
     selectorRequests.push(args.request);
+    if (selectorError) throw selectorError;
     return selectorMessage;
   },
   streamModel: async () => {
@@ -19,6 +21,7 @@ const { providerKeyForSelectedModel, resolveRouter, selectModel, validateRouting
 beforeEach(() => {
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
   selectorRequests = [];
+  selectorError = null;
   selectorMessage = {
     stopReason: "stop",
     content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reason: "fast" }) }],
@@ -70,6 +73,54 @@ test("rejects unsupported message roles and remote image URLs", () => {
       ["openai/gpt-4.1-mini"],
     ),
   ).toThrow("Unsupported image_url");
+});
+
+test("rejects malformed message content, options, tool history, and tool definitions", () => {
+  expect(() =>
+    validateRoutingRequest(
+      { model: "dari/routing", messages: [{ role: "user", content: [null] } as any] },
+      ["openai/gpt-4.1-mini"],
+    ),
+  ).toThrow("Unsupported content part");
+
+  expect(() =>
+    validateRoutingRequest(
+      { model: "dari/routing", messages: [{ role: "user", content: { type: "text", text: "hello" } } as any] },
+      ["openai/gpt-4.1-mini"],
+    ),
+  ).toThrow("content must be a string, an array, or null");
+
+  expect(() =>
+    validateRoutingRequest(
+      { model: "dari/routing", messages: [{ role: "user", content: "hello" }], stream: "false" as any },
+      ["openai/gpt-4.1-mini"],
+    ),
+  ).toThrow("stream must be a boolean");
+
+  expect(() =>
+    validateRoutingRequest(
+      { model: "dari/routing", messages: [{ role: "user", content: "hello" }], n: 2 } as any,
+      ["openai/gpt-4.1-mini"],
+    ),
+  ).toThrow("Only n=1 is supported");
+
+  expect(() =>
+    validateRoutingRequest(
+      { model: "dari/routing", messages: [{ role: "tool", content: "72 and sunny" } as any] },
+      ["openai/gpt-4.1-mini"],
+    ),
+  ).toThrow("tool_call_id is required");
+
+  expect(() =>
+    validateRoutingRequest(
+      {
+        model: "dari/routing",
+        messages: [{ role: "user", content: "hello" }],
+        tools: [{ type: "function", function: { parameters: { type: "object" } } } as any],
+      },
+      ["openai/gpt-4.1-mini"],
+    ),
+  ).toThrow("function.name must be a non-empty string");
 });
 
 test("selects a model returned as strict JSON", async () => {
@@ -133,6 +184,27 @@ test("rejects invalid selector JSON instead of guessing", async () => {
   ).rejects.toThrow("Selector returned invalid JSON.");
 });
 
+test("rejects incomplete or thrown selector responses", async () => {
+  selectorMessage = {
+    stopReason: "stop",
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini" }) }],
+  };
+  await expect(
+    selectModel({
+      request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+      candidateModels: ["openai/gpt-4.1-mini"],
+    }),
+  ).rejects.toThrow("Selector response missing reason.");
+
+  selectorError = new Error("sk-selector leaked");
+  await expect(
+    selectModel({
+      request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+      candidateModels: ["openai/gpt-4.1-mini"],
+    }),
+  ).rejects.toThrow("Selector request failed.");
+});
+
 test("rejects selector models outside the router", async () => {
   selectorMessage = {
     stopReason: "stop",
@@ -169,6 +241,12 @@ test("masks backend resolve errors before returning them to clients", async () =
     })) as unknown as typeof fetch;
 
   await expect(resolveRouter({ routerId: "rtr_1", apiKey: "dak_1" })).rejects.toThrow("Router resolution failed.");
+
+  globalThis.fetch = (async () => {
+    throw new Error("network failure with secret detail");
+  }) as unknown as typeof fetch;
+
+  await expect(resolveRouter({ routerId: "rtr_1", apiKey: "dak_1" })).rejects.toThrow("Router resolution failed.");
 });
 
 test("requires a stored provider key for the selected model", () => {
@@ -178,7 +256,7 @@ test("requires a stored provider key for the selected model", () => {
       credentials: {
         organization_id: "org_1",
         enabled_models: ["openrouter/google/gemini-2.5-pro"],
-        provider_keys: { openrouter: "sk-openrouter" },
+        provider_keys: { openrouter: " sk-openrouter " },
         provider_key_sources: { openrouter: "managed" },
       },
     }),

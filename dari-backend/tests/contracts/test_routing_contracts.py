@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from agent_host.contracts import (
     CreateRouterPayload,
+    ResolveRouterPayload,
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
     UpdateRouterPayload,
 )
@@ -48,3 +49,24 @@ def test_router_payload_limits_imported_eval_ids() -> None:
                 f"evl_{index}" for index in range(ROUTER_EVAL_IMPORTS_MAX_COUNT + 1)
             ],
         )
+
+
+def test_router_mutation_payloads_reject_unknown_fields() -> None:
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        CreateRouterPayload(
+            name="Router",
+            enabled_models=["openai/gpt-5.5"],
+            provider_keys={"openai": "sk-openai"},
+            eval_id="evl_singular_typo",
+        )
+
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        UpdateRouterPayload(
+            name="Router",
+            enabled_models=["openai/gpt-5.5"],
+            provider_keys={"openai": "sk-openai"},
+            provider_source={"openai": "user"},
+        )
+
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        ResolveRouterPayload(api_key="dak_router", router_id="rtr_123")

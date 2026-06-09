@@ -18,13 +18,13 @@ https://routing.dari.dev/rtr_123/chat/completions
 
 ## Required Setup
 
-A production router needs three pieces of configuration:
+The dashboard asks for these settings:
 
 | Setting | Details |
 | --- | --- |
 | Name | A human-readable name, such as `Production Router`. |
 | Models | The model IDs the router may select, such as `openai/gpt-5.5` or `anthropic/claude-sonnet-4-6`. |
-| Evals | Optional benchmark scorecards imported from **Evals**. At request time, the router uses score rows whose `model_id` matches enabled models as structured selection evidence. |
+| Evals | Optional benchmark scorecards imported from **Evals**. A router can import up to 10 evals. At request time, the router considers score rows whose `model_id` exactly matches enabled models as structured selection evidence. |
 | Provider Keys | A key source for every provider represented by the enabled model list. Choose Dari-managed keys or store your own encrypted provider keys. |
 
 ## Send Traffic
@@ -32,7 +32,7 @@ A production router needs three pieces of configuration:
 Use a routing API key, not a platform-only key, when sending requests to the router endpoint.
 
 ```bash
-curl https://routing.dari.dev/rtr_123/chat/completions \
+curl "https://routing.dari.dev/rtr_123/chat/completions" \
   -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{

@@ -30,6 +30,9 @@ then it needs a key source for OpenAI, Anthropic, and OpenRouter. You can mix so
 
 Open the router detail page and go to **Keys**. For each enabled provider, choose **Managed** or **BYOK**. If you choose **BYOK**, enter that provider's API key. Blank BYOK fields keep existing user-supplied keys when editing a router, so enter a new key only when adding or replacing that provider's stored key.
 
+When using the Platform API directly, `provider_key_sources[provider] = "managed"` means omit that provider from `provider_keys`; `provider_key_sources[provider] = "user"` means include a non-empty BYOK value in `provider_keys[provider]`.
+Dari rejects payloads that choose a managed source while also sending a provider key for the same provider so a BYOK secret is not silently ignored.
+
 ## Runtime Behavior
 
 Your application sends only the Dari routing API key to the router endpoint. It does not send provider keys per request. After the router selects a model, Dari uses the configured key source for that model's provider. Managed keys are supplied by Dari; BYOK keys use the encrypted provider credential stored on the router.

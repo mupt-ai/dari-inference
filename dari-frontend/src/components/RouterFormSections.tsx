@@ -4,7 +4,7 @@ import { providerLabel } from "@/routes/routerModels";
 
 const SOURCE_OPTIONS: { value: ProviderKeySource; label: string }[] = [
   { value: "managed", label: "Managed" },
-  { value: "user", label: "BYOK" },
+  { value: "user", label: "Use my key" },
 ];
 
 export function RouterSectionHeader({
@@ -63,19 +63,20 @@ export function RouterProviderKeysFields({
             key={provider}
             className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3"
           >
-            <label
-              htmlFor={`provider-key-${provider}`}
-              className="text-sm text-foreground sm:w-32 sm:shrink-0"
-            >
+            <span className="text-sm text-foreground sm:w-32 sm:shrink-0">
               {label}
-            </label>
-            <div className="inline-flex h-8 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30 text-xs">
+            </span>
+            <div
+              className="inline-flex h-8 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30 text-xs"
+              role="group"
+              aria-label={`${label} key source`}
+            >
               {SOURCE_OPTIONS.map((option) => (
                 <button
                   key={option.value}
                   type="button"
                   aria-pressed={source === option.value}
-                  className={`h-full border-l border-border px-2.5 transition-colors first:border-l-0 ${
+                  className={`h-full whitespace-nowrap border-l border-border px-2.5 transition-colors first:border-l-0 ${
                     source === option.value
                       ? "bg-foreground/10 text-foreground shadow-sm"
                       : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
@@ -89,7 +90,7 @@ export function RouterProviderKeysFields({
                 </button>
               ))}
             </div>
-            <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:gap-3">
               {source === "user" ? (
                 <>
                   <Input
@@ -105,8 +106,9 @@ export function RouterProviderKeysFields({
                         ? "Leave blank to keep current key"
                         : `${label} API key`
                     }
+                    aria-label={`${label} API key`}
                     disabled={disabled}
-                    className="h-8 min-w-0 flex-1 px-2 font-mono text-sm"
+                    className="h-8 min-w-0 flex-1 basis-48 px-2 font-mono text-sm"
                   />
                   <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
                     {configured && configuredProviderSources[provider] === "user"

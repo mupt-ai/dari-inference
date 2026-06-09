@@ -100,8 +100,15 @@ def read_model_backend(runtime_metadata: object) -> AgentModelBackend:
 def write_model_backend(
     runtime_metadata: dict[str, Any] | None,
     backend: AgentModelBackend,
+    *,
+    include_direct: bool = False,
 ) -> dict[str, Any]:
-    """Return runtime metadata with the model-backend selection applied."""
+    """Return runtime metadata with the model-backend selection applied.
+
+    Direct is the default when no model_backend metadata is present. Set
+    ``include_direct`` when callers need an explicit direct selection that should
+    take precedence over a manifest ``model_backend`` block.
+    """
     merged: dict[str, Any] = (
         {} if runtime_metadata is None else deepcopy(runtime_metadata)
     )
@@ -111,7 +118,10 @@ def write_model_backend(
         merged[AGENT_HOST_METADATA_KEY] = agent_host
 
     if backend.kind == MODEL_BACKEND_KIND_DIRECT:
-        agent_host.pop(MODEL_BACKEND_METADATA_KEY, None)
+        if include_direct:
+            agent_host[MODEL_BACKEND_METADATA_KEY] = {"kind": MODEL_BACKEND_KIND_DIRECT}
+        else:
+            agent_host.pop(MODEL_BACKEND_METADATA_KEY, None)
         return merged
     if backend.kind != MODEL_BACKEND_KIND_ROUTER or backend.router_id is None:
         raise ValueError("router model backends require router_id.")

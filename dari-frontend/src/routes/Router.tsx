@@ -62,7 +62,7 @@ export default function Router() {
 
   return (
     <div className="px-6 py-6">
-      <div className="mb-6 flex items-start justify-between gap-4">
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-xl font-medium">Routers</h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -75,7 +75,7 @@ export default function Router() {
             type="button"
             variant="outline"
             size="sm"
-            className="shrink-0 bg-white text-black hover:bg-white/90"
+            className="w-fit shrink-0 bg-white text-black hover:bg-white/90"
           >
             <Link to="/routers/new">
               <Plus className="mr-1 h-4 w-4" />
@@ -92,7 +92,9 @@ export default function Router() {
       )}
 
       {routers === null && !error ? (
-        <div className="text-sm text-muted-foreground">loading…</div>
+        <div className="text-sm text-muted-foreground" aria-live="polite">
+          Loading routers…
+        </div>
       ) : routers && routers.length === 0 ? (
         <EmptyState />
       ) : routers ? (
@@ -126,16 +128,20 @@ export default function Router() {
                     aria-label={`Open ${router.name}`}
                     className="absolute inset-0 z-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   />
-                  <CardHeader className="pointer-events-none relative z-10 flex flex-col gap-1.5 space-y-0">
-                    <CardTitle data-card-title>{router.name}</CardTitle>
+                  <CardHeader className="pointer-events-none relative z-10 flex min-w-0 flex-col gap-1.5 space-y-0">
+                    <CardTitle data-card-title className="truncate">
+                      {router.name}
+                    </CardTitle>
                     <CardDescription>
                       created {formatDate(router.created_at)}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="pointer-events-none relative z-10 flex flex-col gap-1 text-xs leading-4 text-muted-foreground">
-                    <div className="flex items-center gap-1.5">
-                      <span className="uppercase tracking-widest">id</span>
-                      <code className="text-foreground">{router.id}</code>
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="shrink-0 uppercase tracking-widest">id</span>
+                      <code className="min-w-0 truncate text-foreground">
+                        {router.id}
+                      </code>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <span className="uppercase tracking-widest">models</span>
@@ -151,17 +157,21 @@ export default function Router() {
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="uppercase tracking-widest">providers</span>
-                      {router.providers.map((provider) => (
-                        <span
-                          key={provider}
-                          className="inline-flex h-[18px] items-center rounded border border-border bg-muted/40 px-2 text-[11px] leading-none text-foreground"
-                        >
-                          {providerLabel(provider)} ·{" "}
-                          {providerKeySourceLabel(
-                            router.provider_key_sources[provider]
-                          )}
-                        </span>
-                      ))}
+                      {router.providers.length > 0 ? (
+                        router.providers.map((provider) => (
+                          <span
+                            key={provider}
+                            className="inline-flex h-[18px] items-center rounded border border-border bg-muted/40 px-2 text-[11px] leading-none text-foreground"
+                          >
+                            {providerLabel(provider)} ·{" "}
+                            {providerKeySourceLabel(
+                              router.provider_key_sources[provider]
+                            )}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-foreground">None</span>
+                      )}
                     </div>
                   </CardContent>
                 </Card>
@@ -177,12 +187,12 @@ export default function Router() {
 function EmptyState() {
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-4 border border-destructive/50 bg-destructive/10 p-4">
+      <div className="flex flex-col gap-4 border border-border bg-card p-4">
         <div className="space-y-1">
-          <h3 className="text-sm font-medium">Create a Router</h3>
+          <h3 className="text-sm font-medium">No routers yet</h3>
           <p className="text-sm text-muted-foreground">
-            Create a model router, select the models it can use, and choose
-            Managed or BYOK provider keys.
+            Create a model router to expose an OpenAI-compatible endpoint,
+            choose the models it can use, and configure provider keys.
           </p>
         </div>
         <Button asChild type="button" size="sm" className="w-fit shrink-0">
@@ -253,7 +263,7 @@ function compareTime(leftIso: string, rightIso: string): number {
 function providerKeySourceLabel(
   source: ModelRouter["provider_key_sources"][string] | undefined
 ): string {
-  return source === "managed" ? "Managed" : "BYOK";
+  return source === "managed" ? "Managed" : "Your key";
 }
 
 function getTime(iso: string): number {

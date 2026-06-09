@@ -274,11 +274,15 @@ export default function AgentSettings() {
   const modelBackendHelp = modelBackend
     ? modelBackendHelpText(modelBackend, routers, draftModelBackend)
     : null;
-  const directModelSelectable =
+  const manifestModelSelectable =
     modelBackend !== null && modelBackend.direct_model !== null;
   const modelBackendOptions = modelBackend
     ? [
-        { value: "direct", label: "Direct", disabled: !directModelSelectable },
+        {
+          value: "direct",
+          label: "Manifest model",
+          disabled: !manifestModelSelectable,
+        },
         ...(currentRouterMissing(modelBackend, routers) &&
         modelBackend.backend.kind === "router"
           ? [
@@ -297,7 +301,7 @@ export default function AgentSettings() {
   const modelBackendSaveDisabled =
     modelBackendSaving ||
     !draftModelBackend ||
-    (draftModelBackend === "direct" && !directModelSelectable);
+    (draftModelBackend === "direct" && !manifestModelSelectable);
   const modelBackendErrorBanner = modelBackendError ? (
     <div className="mb-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
       {modelBackendError}
@@ -324,7 +328,7 @@ export default function AgentSettings() {
       <section>
         <div className="mb-1 flex min-h-8 items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <h2 className="text-base font-medium">Model Backend</h2>
+            <h2 className="text-base font-medium">Model Routing</h2>
             {modelBackend ? <ModelBackendBadge backend={modelBackend} /> : null}
           </div>
           {canManageModelBackend && modelBackendChanged ? (
@@ -339,13 +343,13 @@ export default function AgentSettings() {
           ) : null}
         </div>
         <p className="mb-4 text-xs text-muted-foreground">
-          Choose whether this agent calls its manifest model directly or routes
+          Choose whether this agent uses the model in its manifest or routes
           through one of your Dari Routers. Saving creates a new active version.
         </p>
 
         {!canManageModelBackend ? (
           <div className="mb-4 border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
-            Only organization owners and admins can configure agent model backends.
+            Only organization owners and admins can configure agent model routing.
           </div>
         ) : modelBackend === null ? (
           modelBackendErrorBanner ?? (
@@ -360,7 +364,7 @@ export default function AgentSettings() {
                 onValueChange={setDraftModelBackend}
                 options={modelBackendOptions}
                 disabled={modelBackendSaving}
-                ariaLabel="Model backend"
+                ariaLabel="Model routing"
                 className="w-full"
               />
               {modelBackendHelp ? (
@@ -372,8 +376,8 @@ export default function AgentSettings() {
                 <p className="mt-2 text-xs text-muted-foreground">loading routers…</p>
               ) : routers.length === 0 ? (
                 <p className="mt-2 text-xs text-muted-foreground">
-                  No routers yet. Create one from the Routers page to use it as an
-                  agent backend.
+                  No routers yet. Create one from the Routers page to route this
+                  agent's model calls.
                 </p>
               ) : null}
             </div>
@@ -649,8 +653,8 @@ function modelBackendHelpText(
 ): string | null {
   if (value === "direct") {
     return config.direct_model
-      ? `Uses manifest model ${directModelLabel(config)}.`
-      : "This manifest defines no llm block, so direct mode is unavailable.";
+      ? `Uses the manifest model ${directModelLabel(config)}.`
+      : "This manifest defines no llm block, so manifest-model routing is unavailable.";
   }
 
   if (!value.startsWith("router:")) return null;
@@ -681,7 +685,7 @@ function ModelBackendBadge({
 }) {
   return (
     <span className="inline-flex items-center gap-1.5 border border-border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
-      {backend.backend.kind === "router" ? "Router" : "Direct"}
+      {backend.backend.kind === "router" ? "Router" : "Manifest model"}
     </span>
   );
 }

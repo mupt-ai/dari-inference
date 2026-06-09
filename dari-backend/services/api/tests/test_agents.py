@@ -550,7 +550,9 @@ def test_agent_model_backend_persists_and_updates_router_selection() -> None:
     active_version = next(
         version for version in versions if version.id == agent.active_version_id
     )
-    assert "model_backend" not in active_version.runtime_metadata_json["agent_host"]
+    assert active_version.runtime_metadata_json["agent_host"]["model_backend"] == {
+        "kind": "direct"
+    }
 
 
 def test_create_agent_rejects_unknown_router_model_backend() -> None:

@@ -75,11 +75,14 @@ export async function complete(model, _context, options) {
   };
   if (model.id === 'dari/routing') {
     message.responseModel = 'openai/gpt-4.1-mini';
+    const routingHeaders = {
+      'x-dari-selected-model': 'openai/gpt-4.1-mini',
+      'x-dari-provider-key-source': 'user',
+    };
     await options.onResponse?.({
-      headers: {
-        'x-dari-selected-model': 'openai/gpt-4.1-mini',
-        'x-dari-provider-key-source': 'user',
-      },
+      headers: options.responseHeadersShape === 'headers'
+        ? new Headers(routingHeaders)
+        : routingHeaders,
     });
   }
   return message;
@@ -270,6 +273,37 @@ def test_dari_routing_model_accepts_internal_token_name(tmp_path: Path) -> None:
         },
         "managed": False,
     }
+
+
+def test_dari_routing_cost_metadata_accepts_fetch_headers(tmp_path: Path) -> None:
+    fake_pi_ai = _write_fake_pi_ai(tmp_path / "fake-pi-ai")
+
+    result = _run_provider_runner(
+        fake_pi_ai,
+        {
+            "request": {
+                "kind": "provider",
+                "model_json": {"id": "dari/routing"},
+                "context_json": {"messages": []},
+                "options_json": {"responseHeadersShape": "headers"},
+            },
+            "settings": {
+                "llm_api_key": "internal-routing-token",
+                "llm_api_key_name": "DARI_ROUTING_INTERNAL_TOKEN",
+                "llm_api_key_managed": True,
+                "routing_base_url": "https://routing.example",
+                "routing_router_id": "rtr_123",
+                "routing_organization_id": "org_123",
+            },
+        },
+    )
+
+    assert result["cost_json"]["metadata_json"] == {
+        "provider": "openrouter",
+        "requested_model": "dari/routing",
+        "selected_model": "openai/gpt-4.1-mini",
+    }
+    assert result["cost_json"]["managed"] is False
 
 
 def test_dari_routing_internal_token_ignores_runtime_supplied_target(

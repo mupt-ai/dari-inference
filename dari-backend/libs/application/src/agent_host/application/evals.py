@@ -269,6 +269,14 @@ class EvalService:
             raise ValueError(
                 f"An eval can contain at most {EVAL_SCORE_ROWS_MAX_COUNT} score rows."
             )
+        existing_model_ids = await self._score_model_ids(session, record.id)
+        duplicate_model_ids = sorted(
+            existing_model_ids & {str(score["model_id"]) for score in normalized_scores}
+        )
+        if duplicate_model_ids:
+            raise ValueError(
+                f"An eval scorecard already contains a score for model_id {duplicate_model_ids[0]!r}."
+            )
         now = datetime.now(tz=UTC)
         self._add_scores(
             session,
@@ -353,6 +361,12 @@ class EvalService:
         )
         return int(result.scalar_one())
 
+    async def _score_model_ids(self, session: AsyncSession, eval_id: str) -> set[str]:
+        result = await session.execute(
+            select(EvalScore.model_id).where(EvalScore.eval_id == eval_id)
+        )
+        return {str(model_id) for model_id in result.scalars()}
+
     async def _scores(
         self, session: AsyncSession, eval_id: str
     ) -> list[EvalScoreSummary]:
@@ -413,7 +427,14 @@ def _normalize_score_rows(scores: list[object]) -> list[dict[str, object]]:
         raise ValueError(
             f"An eval can contain at most {EVAL_SCORE_ROWS_MAX_COUNT} score rows."
         )
-    return [_normalize_score_row(score) for score in scores]
+    normalized = [_normalize_score_row(score) for score in scores]
+    seen_model_ids: set[str] = set()
+    for score in normalized:
+        model_id = str(score["model_id"])
+        if model_id in seen_model_ids:
+            raise ValueError(f"Duplicate score row for model_id {model_id!r}.")
+        seen_model_ids.add(model_id)
+    return normalized
 
 
 def _normalize_score_row(value: object) -> dict[str, object]:

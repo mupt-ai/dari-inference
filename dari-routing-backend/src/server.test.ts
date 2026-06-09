@@ -2,11 +2,13 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 const originalFetch = globalThis.fetch;
 let providerCalls: Array<{ model: string; apiKey: string }>;
+let selectorRequests: Array<Record<string, unknown>>;
 
 mock.module("./pi", () => ({
-  completeModel: async (args: { model: string; apiKey: string }) => {
+  completeModel: async (args: { model: string; apiKey: string; request: Record<string, unknown> }) => {
     providerCalls.push({ model: args.model, apiKey: args.apiKey });
     if (args.apiKey === "sk-selector") {
+      selectorRequests.push(args.request);
       return {
         stopReason: "stop",
         content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reason: "fast" }) }],
@@ -28,6 +30,7 @@ const { handleRequest } = await import("./server");
 
 beforeEach(() => {
   providerCalls = [];
+  selectorRequests = [];
   process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
   process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
@@ -71,6 +74,59 @@ test("chat completions use resolved managed provider keys for selected models", 
   expect(providerCalls).toHaveLength(2);
   expect(providerCalls[0].apiKey).toBe("sk-selector");
   expect(providerCalls[1]).toEqual({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
+});
+
+test("passes resolved eval scorecards to the selector", async () => {
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    expect(JSON.parse(String(init?.body))).toEqual({ api_key: "dak_router" });
+    return Response.json({
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-5"],
+      provider_keys: { openai: "sk-managed-openai", anthropic: "sk-anthropic" },
+      provider_key_sources: { openai: "managed", anthropic: "user" },
+      evals: [
+        {
+          id: "evl_swe",
+          name: "SWE-bench Verified",
+          description: "Resolved tasks.",
+          metric_name: "resolved",
+          metric_unit: "percent",
+          higher_is_better: true,
+          source_kind: "user_upload",
+          scores: [
+            { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },
+            { model_id: "anthropic/claude-sonnet-4-5", score: 81, notes: null },
+          ],
+        },
+      ],
+    });
+  }) as unknown as typeof fetch;
+
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "debug this" }] }),
+    }),
+  );
+
+  expect(response.status).toBe(200);
+  const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  expect(selectorPayload.imported_evals).toEqual([
+    {
+      id: "evl_swe",
+      name: "SWE-bench Verified",
+      description: "Resolved tasks.",
+      metric: "resolved",
+      unit: "percent",
+      higher_is_better: true,
+      source: "user_upload",
+      scores: [
+        { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },
+        { model_id: "anthropic/claude-sonnet-4-5", score: 81, notes: null },
+      ],
+    },
+  ]);
 });
 
 test("agent-internal requests resolve routers by organization header", async () => {

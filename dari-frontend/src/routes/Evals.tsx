@@ -138,9 +138,9 @@ function EvalCard({ item }: { item: EvalSummary }) {
 
 function EmptyState() {
   return (
-    <div className="flex flex-col gap-4 border border-destructive/50 bg-destructive/10 p-4">
+    <div className="flex flex-col gap-4 border border-border bg-muted/20 p-4">
       <div className="space-y-1">
-        <h3 className="text-sm font-medium">Create an Eval</h3>
+        <h3 className="text-sm font-medium">Create an eval scorecard</h3>
         <p className="text-sm text-muted-foreground">
           Upload model benchmark scores like SWE-bench results and compare models in
           one scorecard.

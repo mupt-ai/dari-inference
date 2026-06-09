@@ -18,7 +18,7 @@ import {
   type ProviderKeySource,
 } from "@/lib/auth";
 import type { AppContext } from "@/routes/AppLayout";
-import { providerForModel } from "@/routes/routerModels";
+import { providerForModel, providerLabel } from "@/routes/routerModels";
 
 export default function RouterNew() {
   const ctx = useOutletContext<AppContext>();
@@ -52,11 +52,12 @@ export default function RouterNew() {
   const providers = [...new Set(models.map(providerForModel))];
   const resolveProviderKeySource = (provider: string): ProviderKeySource =>
     providerKeySources[provider] ?? "managed";
-  const missingUserProviderKeys = providers.some(
+  const missingUserKeyProviders = providers.filter(
     (provider) =>
       resolveProviderKeySource(provider) === "user" &&
       !providerKeys[provider]?.trim()
   );
+  const missingUserProviderKeys = missingUserKeyProviders.length > 0;
 
   function handleProviderKeyChange(provider: string, value: string) {
     setProviderKeys((current) => ({ ...current, [provider]: value }));
@@ -71,7 +72,7 @@ export default function RouterNew() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!name.trim() || models.length === 0) return;
+    if (!name.trim() || models.length === 0 || missingUserProviderKeys) return;
     setCreating(true);
     setError(null);
     try {
@@ -104,11 +105,11 @@ export default function RouterNew() {
 
       <form id="router-settings-form" onSubmit={handleSubmit} className="contents" />
 
-      <div className="sticky top-0 z-20 -mx-6 mb-6 flex items-start justify-between gap-4 border-b border-border bg-background/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+      <div className="sticky top-0 z-20 -mx-6 mb-6 flex flex-col gap-4 border-b border-border bg-background/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-xl font-medium">Create Router</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Select models and choose Managed or BYOK provider keys for router traffic.
+            Select models and choose Managed keys or your own provider keys for router traffic.
           </p>
         </div>
         <Button
@@ -118,7 +119,7 @@ export default function RouterNew() {
           disabled={
             creating || !name.trim() || models.length === 0 || missingUserProviderKeys
           }
-          className="shrink-0"
+          className="w-fit shrink-0"
         >
           {creating ? (
             "Creating…"
@@ -158,14 +159,16 @@ export default function RouterNew() {
 
         <RouterSectionHeader
           title="Evals"
-          description="Import benchmark scorecards as structured evidence. Scores are matched by model_id at request time."
+          description="Attach benchmark scorecards as routing evidence. Only rows whose model_id matches an enabled model are used."
         />
         {evalsError ? (
           <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
             {evalsError}
           </div>
         ) : evals === null ? (
-          <p className="text-sm text-muted-foreground">loading evals…</p>
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            Loading evals…
+          </p>
         ) : (
           <RouterEvalChecklist
             evals={evals}
@@ -179,7 +182,7 @@ export default function RouterNew() {
 
         <RouterSectionHeader
           title="Keys"
-          description="Use Managed keys or bring your own provider key for each enabled provider. BYOK keys are stored encrypted and scoped to this router."
+          description="Use Managed keys or bring your own provider key for each enabled provider. Your keys are stored encrypted and scoped to this router."
         />
         <RouterProviderKeysFields
           providers={providers}
@@ -190,6 +193,12 @@ export default function RouterNew() {
           disabled={creating}
           formId="router-settings-form"
         />
+        {missingUserProviderKeys ? (
+          <p className="mt-3 text-xs text-destructive">
+            Add keys for {formatProviderNames(missingUserKeyProviders)} to create
+            this router.
+          </p>
+        ) : null}
 
         {error && (
           <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
@@ -199,4 +208,8 @@ export default function RouterNew() {
       </div>
     </div>
   );
+}
+
+function formatProviderNames(providers: string[]): string {
+  return providers.map(providerLabel).join(", ");
 }

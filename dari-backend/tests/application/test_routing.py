@@ -326,6 +326,36 @@ async def test_model_router_service_uses_managed_provider_keys() -> None:
 
 
 @pytest.mark.asyncio
+async def test_model_router_service_rejects_provider_key_with_managed_source() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services(
+        {"OPENAI_API_KEY": "managed-openai"}
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_managed_conflict",
+                    email="router-managed-conflict@example.test",
+                    display_name="Router Managed Conflict",
+                ),
+            )
+            with pytest.raises(ValueError, match="must be omitted"):
+                await router_service.create_router(
+                    session,
+                    bootstrapped.organizations[0].id,
+                    user_id=bootstrapped.user_id,
+                    name="Managed Router",
+                    enabled_models=["openai/gpt-4.1-mini"],
+                    provider_keys={"openai": "sk-user-openai"},
+                    provider_key_sources={"openai": "managed"},
+                )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_model_router_service_rejects_missing_managed_provider_key() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services({})

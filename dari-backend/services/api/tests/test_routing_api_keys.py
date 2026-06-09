@@ -46,7 +46,12 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                         "model_id": "openai/gpt-4.1-mini",
                         "score": 91,
                         "notes": "internal QA",
-                    }
+                    },
+                    {
+                        "model_id": "anthropic/claude-sonnet-4-5",
+                        "score": 84,
+                        "notes": "alternate candidate",
+                    },
                 ],
             },
         )
@@ -92,10 +97,12 @@ def test_router_lifecycle_and_internal_resolve() -> None:
     assert api_key.status_code == 201
     assert api_key.json()["scopes"] == ["routing"]
     assert eval_card.status_code == 201
+    assert eval_card.json()["row_count"] == 2
     assert created.status_code == 201
     assert created.json()["enabled_models"] == ["openai/gpt-4.1-mini"]
     assert created.json()["provider_key_sources"] == {"openai": "user"}
     assert created.json()["evals"][0]["name"] == "Router Benchmark"
+    assert created.json()["evals"][0]["row_count"] == 2
     assert listed.status_code == 200
     assert listed.json()["routers"][0]["id"] == created.json()["id"]
     assert resolved.status_code == 200
@@ -129,6 +136,41 @@ def test_router_lifecycle_and_internal_resolve() -> None:
     assert deleted.status_code == 200
     assert deleted.json()["deleted_at"] is not None
     assert resolved_after_delete.status_code == 401
+
+
+def test_router_create_rejects_misspelled_eval_import_field() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.eval_typo_user",
+            subject="sup_routing_eval_typo_user",
+            email="routing-eval-typo@example.test",
+        )
+        eval_card = client.post(
+            f"/v1/organizations/{organization_id}/evals",
+            headers=_auth_headers(token),
+            json={
+                "name": "Typo Benchmark",
+                "metric_name": "quality",
+                "scores": [{"model_id": "openai/gpt-4.1-mini", "score": 91}],
+            },
+        )
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Typo router",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_keys": {"openai": "sk-openai"},
+                "eval_id": eval_card.json()["id"],
+            },
+        )
+
+    assert eval_card.status_code == 201
+    assert created.status_code == 422
+    assert created.json()["detail"] == "Request validation failed"
+    assert created.json()["errors"][0]["type"] == "extra_forbidden"
+    assert created.json()["errors"][0]["loc"] == ["body", "eval_id"]
 
 
 def test_router_can_use_managed_provider_keys() -> None:
@@ -172,6 +214,29 @@ def test_router_can_use_managed_provider_keys() -> None:
         "provider_key_sources": {"openai": "managed"},
         "evals": [],
     }
+
+
+def test_router_rejects_managed_source_with_provider_key() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.managed_conflict_user",
+            subject="sup_routing_managed_conflict_user",
+            email="routing-managed-conflict@example.test",
+        )
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Managed router",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_keys": {"openai": "sk-user-openai"},
+                "provider_key_sources": {"openai": "managed"},
+            },
+        )
+
+    assert created.status_code == 400
+    assert "must be omitted" in created.json()["detail"]
 
 
 def test_managed_provider_keys_require_configured_platform_key() -> None:

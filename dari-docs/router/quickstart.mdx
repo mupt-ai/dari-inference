@@ -4,20 +4,29 @@ description: "Create a model router and send your first routed chat completion."
 icon: "route"
 ---
 
-This quickstart creates a Dari Router and sends an OpenAI-compatible chat completion request through it.
+This quickstart creates a Dari Router: one OpenAI-compatible endpoint that chooses between the models you enable for each request. You need access to the [Dari dashboard](https://deploy.dari.dev), at least one model to enable when you create the router, a provider key source for every enabled provider, and a Dari API key with the `routing` scope.
 
 ## 1. Create A Router
 
-Open the [Dari dashboard](https://deploy.dari.dev) and create a router. Give it a name, choose the models it may serve, and choose a key source for every selected provider. You can use Dari-managed provider keys or bring your own OpenAI, Anthropic, and OpenRouter keys.
+Open the [Dari dashboard](https://deploy.dari.dev) and create a router. Give it a name, choose the models it may serve from the dashboard model picker, and choose a key source for every selected provider. Model prefixes map to providers: `openai/...` uses OpenAI, `anthropic/...` uses Anthropic, and `openrouter/...` uses OpenRouter. You can use Dari-managed provider keys or bring your own provider keys.
 
 For example, a router with `openai/gpt-5.5`, `anthropic/claude-sonnet-4-6`, and `openrouter/google/gemini-3.1-pro-preview` needs key sources for OpenAI, Anthropic, and OpenRouter. The fastest setup is to leave each provider on **Dari-managed**.
 
 ## 2. Create A Routing API Key
 
-In the [Dari dashboard](https://deploy.dari.dev), go to **API Keys**, create a key with the **Routing** scope, and store it as an environment variable:
+In the [Dari dashboard](https://deploy.dari.dev), go to **API Keys**, create a key with the **Routing** scope, and copy the plaintext key when it is shown. The key is shown only once.
+
+Store it in an environment variable for the curl examples:
 
 ```bash
-export DARI_ROUTING_API_KEY=dari_...
+export DARI_ROUTING_API_KEY="dari_..."
+```
+
+You can also create the same key from a logged-in CLI shell:
+
+```bash
+dari api-keys create --name router-client --scope routing
+export DARI_ROUTING_API_KEY="dari_..."
 ```
 
 ## 3. Copy The Router Endpoint
@@ -28,10 +37,10 @@ The router detail page shows an endpoint like this:
 https://routing.dari.dev/rtr_123/chat/completions
 ```
 
-Store it as an environment variable:
+Store the full endpoint as an environment variable. Use the full `/chat/completions` URL from your router page, not just the `https://routing.dari.dev` base URL.
 
 ```bash
-export DARI_ROUTER_URL=https://routing.dari.dev/rtr_123/chat/completions
+export DARI_ROUTER_URL="https://routing.dari.dev/rtr_123/chat/completions"
 ```
 
 ## 4. Send A Request
@@ -72,6 +81,12 @@ The response is an OpenAI-compatible chat completion with routing metadata:
   }
 }
 ```
+
+## If The Request Fails
+
+A router request usually fails during onboarding because the key, endpoint, or provider setup does not match the router. A `401` usually means the bearer token is missing, not routing-scoped, or from the wrong organization; a platform-only key will not authorize router traffic. Verify that `DARI_ROUTER_URL` includes the router ID and `/chat/completions`. If the router cannot call a provider, check that every enabled provider is set to **Dari-managed** or has a saved **BYOK** key.
+
+The request body must use `"model": "dari/routing"`, which is the virtual model name that tells Dari to route across the router's enabled models. The selected provider model appears in the response as `model` and `dari_routing.selected_model`.
 
 ## Next Steps
 

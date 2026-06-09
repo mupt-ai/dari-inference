@@ -25,12 +25,21 @@ export function RouterModelChecklist({
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return ROUTER_MODEL_GROUPS.map((group) => ({
-      provider: group.provider,
-      models: q
-        ? group.models.filter((model) => model.id.toLowerCase().includes(q))
-        : [...group.models],
-    })).filter((group) => group.models.length > 0);
+    return ROUTER_MODEL_GROUPS.map((group) => {
+      const provider = providerLabel(group.provider).toLowerCase();
+      return {
+        provider: group.provider,
+        models: q
+          ? group.models.filter(
+              (model) =>
+                model.id.toLowerCase().includes(q) ||
+                shortModelName(model.id).toLowerCase().includes(q) ||
+                provider.includes(q) ||
+                modelCostLabel(model).toLowerCase().includes(q)
+            )
+          : [...group.models],
+      };
+    }).filter((group) => group.models.length > 0);
   }, [query]);
 
   const toggle = (model: string) => {
@@ -57,7 +66,7 @@ export function RouterModelChecklist({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -85,6 +94,14 @@ export function RouterModelChecklist({
             const total = group.models.length;
             const count = group.models.filter((model) => selected.has(model.id)).length;
             const allEnabled = count === total;
+            const filtered = query.trim().length > 0;
+            const actionLabel = filtered
+              ? allEnabled
+                ? "Clear shown"
+                : "Select shown"
+              : allEnabled
+                ? "Clear"
+                : "Select All";
             return (
               <div key={group.provider} className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
@@ -100,7 +117,7 @@ export function RouterModelChecklist({
                     disabled={disabled}
                     className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
                   >
-                    {allEnabled ? "Clear" : "Select All"}
+                    {actionLabel}
                   </button>
                 </div>
                 <div className="grid gap-x-6 gap-y-1.5 md:grid-cols-2">

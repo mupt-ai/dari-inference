@@ -71,17 +71,20 @@ def test_manifest_model_backend_accepts_concise_router_shape() -> None:
 
 
 def test_write_direct_backend_removes_only_model_backend_metadata() -> None:
-    metadata = write_model_backend(
-        {
-            "agent_host": {
-                "other": True,
-                "model_backend": {"kind": "router", "router_id": "rtr_123"},
-            }
-        },
-        direct_model_backend(),
-    )
+    base_metadata = {
+        "agent_host": {
+            "other": True,
+            "model_backend": {"kind": "router", "router_id": "rtr_123"},
+        }
+    }
+    metadata = write_model_backend(base_metadata, direct_model_backend())
 
     assert metadata == {"agent_host": {"other": True}}
+    assert write_model_backend(
+        base_metadata,
+        direct_model_backend(),
+        include_direct=True,
+    ) == {"agent_host": {"other": True, "model_backend": {"kind": "direct"}}}
     assert model_backend_to_dict(direct_model_backend()) == {"kind": "direct"}
 
 

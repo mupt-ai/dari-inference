@@ -45,7 +45,7 @@ Run commands from the relevant subproject unless shown otherwise.
 
 ## Local Compose
 
-Use the root `compose.yml` from the monorepo root.
+Use the root `compose.yml` from the monorepo root. When asked to start the frontend/web app, use Docker Compose instead of running Vite/Bun directly from `dari-frontend/`. Include the routing backend when the UI needs router endpoints, and set `VITE_ROUTING_URL` to the browser-facing routing URL (for example, with `ROUTING_HOST_PORT=<port>` and `VITE_ROUTING_URL=http://mac-mini.tailf3cee5.ts.net:<port>`).
 
 ```bash
 docker compose up -d --build postgres temporal db-migrate api web routing

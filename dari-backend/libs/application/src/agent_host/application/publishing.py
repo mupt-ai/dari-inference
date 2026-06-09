@@ -763,6 +763,7 @@ class AgentPublishingService:
         runtime_metadata = write_model_backend(
             active_version.runtime_metadata_json,
             backend,
+            include_direct=True,
         )
         published = await self.publish_agent_version(
             session,
@@ -1343,18 +1344,33 @@ def _resolve_requested_runtime_metadata(
         if request_runtime_metadata is not None
         else prior_runtime_metadata
     )
-    if _contains_model_backend(request_runtime_metadata):
+    if _metadata_has_model_routing_selection(request_runtime_metadata):
         return request_runtime_metadata
+    if _metadata_selects_manifest_model(prior_runtime_metadata):
+        prior_selection = read_model_backend(prior_runtime_metadata)
+        return write_model_backend(base_metadata, prior_selection, include_direct=True)
     if manifest.model_backend is None:
         return base_metadata
     return write_model_backend(base_metadata, manifest.model_backend)
 
 
-def _contains_model_backend(runtime_metadata: dict[str, Any] | None) -> bool:
+def _metadata_has_model_routing_selection(
+    runtime_metadata: dict[str, Any] | None,
+) -> bool:
     if not isinstance(runtime_metadata, dict):
         return False
     agent_host = runtime_metadata.get(AGENT_HOST_METADATA_KEY)
     return isinstance(agent_host, dict) and MODEL_BACKEND_METADATA_KEY in agent_host
+
+
+def _metadata_selects_manifest_model(runtime_metadata: dict[str, Any] | None) -> bool:
+    if not isinstance(runtime_metadata, dict):
+        return False
+    agent_host = runtime_metadata.get(AGENT_HOST_METADATA_KEY)
+    if not isinstance(agent_host, dict):
+        return False
+    selection = agent_host.get(MODEL_BACKEND_METADATA_KEY)
+    return isinstance(selection, dict) and selection.get("kind") == "direct"
 
 
 async def _validate_model_backend(

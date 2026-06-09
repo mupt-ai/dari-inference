@@ -334,6 +334,7 @@ def _build_publishing_service(
 def test_manifest_model_backend_metadata_precedence() -> None:
     manifest = AgentManifest(model_backend=router_model_backend("rtr_manifest"))
     prior = {"agent_host": {"model_backend": {"kind": "router", "router_id": "rtr_ui"}}}
+    prior_direct = {"agent_host": {"model_backend": {"kind": "direct"}}}
     explicit = {"agent_host": {"model_backend": {"kind": "direct"}}}
 
     assert (
@@ -362,6 +363,14 @@ def test_manifest_model_backend_metadata_precedence() -> None:
         )
         == prior
     )
+    resolved_direct = publishing_module._resolve_requested_runtime_metadata(
+        {"agent_host": {"other": True}},
+        prior_runtime_metadata=prior_direct,
+        manifest=manifest,
+    )
+    assert resolved_direct == {
+        "agent_host": {"other": True, "model_backend": {"kind": "direct"}}
+    }
 
 
 @pytest.mark.asyncio
@@ -750,6 +759,70 @@ async def test_create_agent_uses_manifest_router_backend_without_llm() -> None:
             "kind": "router",
             "router_id": "rtr_manifest",
         }
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_update_model_backend_overrides_manifest_router_to_direct() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        await _seed_model_router(session, router_id="rtr_manifest")
+        manifest_yaml = _manifest_yaml(
+            model_backend={"router_id": "rtr_manifest"},
+        )
+        archive_bytes = _build_bundle_archive_bytes(manifest_yaml, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+
+        service = _build_publishing_service(session, object_store)
+        created = await service.create_agent(
+            session,
+            CreateAgentRequest(source_snapshot_id=snapshot.id),
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+        updated = await service.update_agent_model_backend(
+            session,
+            agent_id=created.agent_id,
+            principal_id=DEFAULT_ORG_ID,
+            backend=direct_model_backend(),
+        )
+
+        version = await session.get(Version, updated.active_version_id)
+        assert version is not None
+        assert updated.backend.kind == "direct"
+        assert version.manifest_json["model_backend"] == {
+            "kind": "router",
+            "router_id": "rtr_manifest",
+        }
+        assert version.runtime_metadata_json["agent_host"]["model_backend"] == {
+            "kind": "direct"
+        }
+
+        republish_snapshot = await _ingest_snapshot(
+            session,
+            object_store=object_store,
+            archive_bytes=archive_bytes,
+            snapshot_id="src_direct_republish",
+        )
+        await session.commit()
+        republished = await service.publish_agent_version(
+            session,
+            PublishAgentVersionRequest(
+                agent_id=created.agent_id,
+                source_snapshot_id=republish_snapshot.id,
+            ),
+            principal_id=DEFAULT_ORG_ID,
+        )
+        republished_version = await session.get(Version, republished.version_id)
+        assert republished_version is not None
+        assert republished_version.runtime_metadata_json["agent_host"][
+            "model_backend"
+        ] == {"kind": "direct"}
     finally:
         await session.close()
         await engine.dispose()

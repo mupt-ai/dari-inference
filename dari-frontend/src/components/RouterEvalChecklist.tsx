@@ -21,15 +21,10 @@ export function RouterEvalChecklist({
 }) {
   const [query, setQuery] = useState("");
   const selected = useMemo(() => new Set(value), [value]);
+  const importLimitReached = selected.size >= ROUTER_EVAL_IMPORTS_MAX_COUNT;
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const matching = q
-      ? evals.filter(
-          (item) =>
-            item.name.toLowerCase().includes(q) ||
-            item.metric_name.toLowerCase().includes(q)
-        )
-      : evals;
+    const matching = q ? evals.filter((item) => evalMatchesQuery(item, q)) : evals;
     return [
       {
         label: "Your evals",
@@ -55,21 +50,21 @@ export function RouterEvalChecklist({
   if (evals.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        No eval scorecards yet. Create one from{" "}
+        No eval scorecards yet.{" "}
         <Link
-          to="/evals"
+          to="/evals/new"
           className="text-foreground underline underline-offset-2"
         >
-          Evals
-        </Link>{" "}
-        and import it into this router.
+          Create one
+        </Link>
+        {", then attach it to this router."}
       </p>
     );
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+    <div className="space-y-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -83,9 +78,20 @@ export function RouterEvalChecklist({
           />
         </div>
         <span className="shrink-0 text-xs text-muted-foreground">
-          {value.length}/{ROUTER_EVAL_IMPORTS_MAX_COUNT} imported
+          {value.length}/{ROUTER_EVAL_IMPORTS_MAX_COUNT} selected
         </span>
       </div>
+      <p className="text-xs text-muted-foreground">
+        Attach up to {ROUTER_EVAL_IMPORTS_MAX_COUNT} scorecards. Only rows whose{" "}
+        <code className="font-mono text-foreground">model_id</code> matches an
+        enabled model are used by the router.
+      </p>
+
+      {importLimitReached ? (
+        <p id="router-eval-import-limit" className="text-xs text-muted-foreground">
+          Selection limit reached. Remove an eval before attaching another.
+        </p>
+      ) : null}
 
       <div className="max-h-72 space-y-4 overflow-y-auto pr-1">
         {groups.length === 0 ? (
@@ -99,34 +105,45 @@ export function RouterEvalChecklist({
                 {group.label}
               </div>
               <div className="grid gap-2 md:grid-cols-2">
-                {group.items.map((item) => (
-                  <label
-                    key={item.id}
-                    title={item.description ?? item.name}
-                    className="group/eval flex min-w-0 cursor-pointer items-start gap-2 rounded border border-border bg-muted/10 p-2 text-sm"
-                  >
-                    <Checkbox
-                      checked={selected.has(item.id)}
-                      onChange={() => toggle(item.id)}
-                      disabled={
-                        disabled ||
-                        (!selected.has(item.id) &&
-                          selected.size >= ROUTER_EVAL_IMPORTS_MAX_COUNT)
-                      }
-                      className="mt-0.5"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-foreground">
-                        {item.name}
+                {group.items.map((item) => {
+                  const isSelected = selected.has(item.id);
+                  const atLimit = !isSelected && importLimitReached;
+                  const unavailable = disabled || atLimit;
+                  return (
+                    <label
+                      key={item.id}
+                      title={item.description ?? item.name}
+                      className={`group/eval flex min-w-0 items-start gap-2 rounded border border-border bg-muted/10 p-2 text-sm ${
+                        unavailable
+                          ? "cursor-not-allowed opacity-60"
+                          : "cursor-pointer hover:border-brand/50"
+                      }`}
+                    >
+                      <Checkbox
+                        checked={isSelected}
+                        onChange={() => toggle(item.id)}
+                        disabled={unavailable}
+                        aria-describedby={
+                          atLimit ? "router-eval-import-limit" : undefined
+                        }
+                        className="mt-0.5"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-foreground">
+                          {item.name}
+                        </span>
+                        <span className="mt-1 block truncate text-xs text-muted-foreground">
+                          {item.metric_name}
+                          {item.metric_unit ? ` (${item.metric_unit})` : ""} ·{" "}
+                          {item.row_count} rows
+                        </span>
                       </span>
-                      <span className="mt-1 block truncate text-xs text-muted-foreground">
-                        {item.metric_name}
-                        {item.metric_unit ? ` (${item.metric_unit})` : ""} ·{" "}
-                        {item.row_count} rows
+                      <span className="shrink-0 rounded border border-border bg-background/70 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                        {evalSourceLabel(item)}
                       </span>
-                    </span>
-                  </label>
-                ))}
+                    </label>
+                  );
+                })}
               </div>
             </div>
           ))
@@ -134,4 +151,21 @@ export function RouterEvalChecklist({
       </div>
     </div>
   );
+}
+
+function evalMatchesQuery(item: EvalSummary, query: string): boolean {
+  return [
+    item.id,
+    item.name,
+    item.description ?? "",
+    item.metric_name,
+    item.metric_unit ?? "",
+    item.visibility,
+    item.source_kind,
+    evalSourceLabel(item),
+  ].some((term) => term.toLowerCase().includes(query));
+}
+
+function evalSourceLabel(item: EvalSummary): string {
+  return item.source_kind === "dari_curated" ? "Dari" : "Uploaded";
 }

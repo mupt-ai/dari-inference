@@ -93,6 +93,57 @@ test("keeps unindexed tool-call argument tracking isolated by tool call id", asy
   ]);
 });
 
+test("streams fallback tool-call names for unnamed starts", async () => {
+  async function* events() {
+    yield { type: "toolcall_start", toolCallId: "call_1" };
+    yield { type: "toolcall_end", toolCall: { id: "call_1", name: "get_weather", arguments: { city: "Oakland" } } };
+    yield { type: "done", message: { stopReason: "toolUse" } };
+  }
+
+  const response = new Response(sseStream({ id: "req_unnamed_tool", model: "openai/gpt-4.1-mini", routing, events: events() }));
+  const deltas = toolCallDeltas(await sseFrames(response));
+
+  expect(deltas[0]).toMatchObject({
+    index: 0,
+    id: "call_1",
+    type: "function",
+    function: { name: "tool", arguments: "" },
+  });
+  expect(deltas.some((delta) => isRecord(delta.function) && delta.function.name === "get_weather")).toBe(true);
+});
+
+test("streams Pi tool-call partial details without content-index leakage or duplicate names", async () => {
+  async function* events() {
+    yield { type: "text_delta", contentIndex: 0, delta: "Checking. " };
+    yield {
+      type: "toolcall_start",
+      contentIndex: 1,
+      partial: {
+        content: [
+          { type: "text", text: "Checking. " },
+          { type: "toolCall", id: "call_1", name: "get_weather", arguments: {} },
+        ],
+      },
+    };
+    yield { type: "toolcall_delta", contentIndex: 1, delta: JSON.stringify({ city: "Oakland" }) };
+    yield { type: "toolcall_end", contentIndex: 1, toolCall: { id: "call_1", name: "get_weather", arguments: { city: "Oakland" } } };
+    yield { type: "done", message: { stopReason: "toolUse" } };
+  }
+
+  const response = new Response(sseStream({ id: "req_pi_tool", model: "openai/gpt-4.1-mini", routing, events: events() }));
+  const frames = await sseFrames(response);
+  const deltas = toolCallDeltas(frames);
+
+  expect(deltas[0]).toMatchObject({
+    index: 0,
+    id: "call_1",
+    type: "function",
+    function: { name: "get_weather", arguments: "" },
+  });
+  expect(deltas.filter((delta) => isRecord(delta.function) && delta.function.name === "get_weather")).toHaveLength(1);
+  expect(toolCallArgumentChunks(frames)).toEqual([JSON.stringify({ city: "Oakland" })]);
+});
+
 test("streams routing metadata, deltas, final stop, and done", async () => {
   async function* events() {
     yield { type: "text_delta", delta: "hello" };
@@ -122,18 +173,25 @@ async function sseFrames(response: Response): Promise<Record<string, unknown>[]>
 
 function toolCallArgumentChunks(frames: Record<string, unknown>[]): string[] {
   const chunks: string[] = [];
+  for (const toolCall of toolCallDeltas(frames)) {
+    if (!isRecord(toolCall.function)) continue;
+    const value = toolCall.function.arguments;
+    if (typeof value === "string" && value.length > 0) chunks.push(value);
+  }
+  return chunks;
+}
+
+function toolCallDeltas(frames: Record<string, unknown>[]): Record<string, unknown>[] {
+  const deltas: Record<string, unknown>[] = [];
   for (const frame of frames) {
     const choices = arrayValue(frame.choices);
     const choice = isRecord(choices[0]) ? choices[0] : {};
     const delta = isRecord(choice.delta) ? choice.delta : {};
-    const toolCalls = arrayValue(delta.tool_calls);
-    for (const toolCall of toolCalls) {
-      if (!isRecord(toolCall) || !isRecord(toolCall.function)) continue;
-      const value = toolCall.function.arguments;
-      if (typeof value === "string" && value.length > 0) chunks.push(value);
+    for (const toolCall of arrayValue(delta.tool_calls)) {
+      if (isRecord(toolCall)) deltas.push(toolCall);
     }
   }
-  return chunks;
+  return deltas;
 }
 
 function arrayValue(value: unknown): unknown[] {

@@ -6,7 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { createEval, type EvalScoreInput } from "@/lib/auth";
-import { readEvalScoreCsvFile } from "@/lib/evalCsv";
+import {
+  EVAL_SCORE_CSV_MAX_BYTES,
+  EVAL_SCORE_MAX_ROWS,
+  readEvalScoreCsvFile,
+} from "@/lib/evalCsv";
 import type { AppContext } from "@/routes/AppLayout";
 
 export default function EvalNew() {
@@ -21,6 +25,9 @@ export default function EvalNew() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
+  const csvLimitDescription = `${EVAL_SCORE_MAX_ROWS.toLocaleString()} rows and ${formatBytes(
+    EVAL_SCORE_CSV_MAX_BYTES
+  )} per file`;
 
   async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const input = event.currentTarget;
@@ -163,7 +170,7 @@ export default function EvalNew() {
         <section>
           <SectionHeader
             title="Scores CSV"
-            description="Upload model_id,score,notes rows. score can be a number or percent-like value such as 87%."
+            description={`Upload model_id,score,notes rows. Up to ${csvLimitDescription}. score can be a number or percent-like value such as 87%.`}
           />
           <div className="flex flex-wrap items-center gap-3">
             <input
@@ -187,7 +194,8 @@ export default function EvalNew() {
               Upload CSV
             </label>
             <span className="text-xs text-muted-foreground">
-              Required columns: model_id, score. Optional: notes.
+              Required columns: model_id, score. Optional: notes. Headers like
+              “Model ID” are accepted.
             </span>
           </div>
           {importMessage && (
@@ -224,6 +232,12 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       {children}
     </label>
   );
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1_000_000) return `${bytes / 1_000_000} MB`;
+  if (bytes >= 1_000) return `${bytes / 1_000} KB`;
+  return `${bytes} bytes`;
 }
 
 function ScorePreview({ scores }: { scores: EvalScoreInput[] }) {

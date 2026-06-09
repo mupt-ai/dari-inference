@@ -537,6 +537,11 @@ class ModelRouterService:
             current=current,
         )
         if source == "managed":
+            if key_update is not None:
+                raise ValueError(
+                    f"Provider key for {_provider_label(provider)} must be omitted "
+                    "when using a Dari-managed key source."
+                )
             if current is None or current.source != "managed":
                 self._require_managed_provider_key(provider)
             return _StoredProviderCredential(source="managed")

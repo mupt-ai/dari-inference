@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .evals_api import EvalSourceKind, EvalVisibility
 
@@ -19,6 +19,8 @@ ROUTER_EVAL_IMPORTS_MAX_COUNT = 10
 class CreateRouterPayload(BaseModel):
     """Create one model router."""
 
+    model_config = ConfigDict(extra="forbid")
+
     name: str = Field(min_length=1, max_length=120)
     enabled_models: list[str] = Field(min_length=1)
     provider_keys: ProviderKeys = Field(default_factory=dict)
@@ -31,6 +33,8 @@ class CreateRouterPayload(BaseModel):
 
 class UpdateRouterPayload(BaseModel):
     """Update one model router."""
+
+    model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=120)
     enabled_models: list[str] = Field(min_length=1)
@@ -79,6 +83,8 @@ class RoutersResponseBody(BaseModel):
 
 class ResolveRouterPayload(BaseModel):
     """Internal request to resolve a router for external or agent-runtime use."""
+
+    model_config = ConfigDict(extra="forbid")
 
     api_key: str | None = None
     organization_id: str | None = None

@@ -43,19 +43,51 @@ export function sseStream(args: {
 
       let finalMessage: Record<string, unknown> | null = null;
       const argumentDeltaSeen = new Set<string>();
+      const toolCallIdsSeen = new Set<string>();
+      const toolCallNamesSeen = new Set<string>();
+      const toolCallIndexes = new Map<string, number>();
+      let nextToolCallIndex = 0;
+      const streamIndexFor = (event: Record<string, unknown>): number => {
+        const keys = toolCallStreamKeys(event);
+        for (const key of keys) {
+          const existing = toolCallIndexes.get(key);
+          if (existing !== undefined) return existing;
+        }
+        const index = typeof event.index === "number" ? event.index : nextToolCallIndex++;
+        nextToolCallIndex = Math.max(nextToolCallIndex, index + 1);
+        for (const key of keys) toolCallIndexes.set(key, index);
+        return index;
+      };
+      const markKeys = (event: Record<string, unknown>, target: Set<string>) => {
+        for (const key of toolCallStreamKeys(event)) target.add(key);
+      };
+
       try {
         for await (const event of args.events) {
           const type = event.type;
           if (type === "text_delta" && typeof event.delta === "string" && event.delta) {
             send(chunk({ completion, created, model: args.model, delta: { content: event.delta }, finishReason: null }));
           } else if (type === "toolcall_start") {
-            send(chunk({ completion, created, model: args.model, delta: { tool_calls: [toolCallStartDelta(event)] }, finishReason: null }));
+            const index = streamIndexFor(event);
+            const delta = toolCallStartDelta(event, index);
+            if (typeof delta.id === "string" && delta.id) markKeys(event, toolCallIdsSeen);
+            if (toolCallNameFromEvent(event)) markKeys(event, toolCallNamesSeen);
+            send(chunk({ completion, created, model: args.model, delta: { tool_calls: [delta] }, finishReason: null }));
           } else if (type === "toolcall_delta" && typeof event.delta === "string" && event.delta) {
-            for (const key of toolCallStreamKeys(event)) argumentDeltaSeen.add(key);
-            send(chunk({ completion, created, model: args.model, delta: { tool_calls: [toolCallArgumentsDelta(event)] }, finishReason: null }));
+            const index = streamIndexFor(event);
+            markKeys(event, argumentDeltaSeen);
+            send(chunk({ completion, created, model: args.model, delta: { tool_calls: [toolCallArgumentsDelta(event, index)] }, finishReason: null }));
           } else if (type === "toolcall_end" && isRecord(event.toolCall)) {
-            const argumentsAlreadyStreamed = toolCallStreamKeys(event).some((key) => argumentDeltaSeen.has(key));
-            send(chunk({ completion, created, model: args.model, delta: { tool_calls: [toolCallEndDelta(event, argumentsAlreadyStreamed)] }, finishReason: null }));
+            const index = streamIndexFor(event);
+            const keys = toolCallStreamKeys(event);
+            const delta = toolCallEndDelta(event, index, {
+              includeArguments: !keys.some((key) => argumentDeltaSeen.has(key)),
+              includeId: !keys.some((key) => toolCallIdsSeen.has(key)),
+              includeName: !keys.some((key) => toolCallNamesSeen.has(key)),
+            });
+            if (toolCallDeltaHasPayload(delta)) {
+              send(chunk({ completion, created, model: args.model, delta: { tool_calls: [delta] }, finishReason: null }));
+            }
           } else if (type === "done") {
             if (isRecord(event.message)) finalMessage = event.message;
             send(chunk({ completion, created, model: args.model, delta: {}, finishReason: finishReason(finalMessage ?? {}), usage: usagePayload(finalMessage ?? {}) }));
@@ -173,46 +205,73 @@ function createdSeconds(message: Record<string, unknown>): number {
   return typeof message.timestamp === "number" && message.timestamp > 0 ? Math.floor(message.timestamp / 1000) : Math.floor(Date.now() / 1000);
 }
 
-function toolCallStartDelta(event: Record<string, unknown>): Record<string, unknown> {
+function toolCallStartDelta(event: Record<string, unknown>, index: number): Record<string, unknown> {
+  const toolCall = toolCallFromEvent(event);
+  const id = stringValue(event.toolCallId) ?? stringValue(toolCall.id);
+  const name = toolCallNameFromEvent(event) ?? "tool";
   return {
-    index: eventIndex(event),
-    id: typeof event.toolCallId === "string" ? event.toolCallId : undefined,
+    index,
+    ...(id ? { id } : {}),
     type: "function",
-    function: { name: typeof event.toolName === "string" ? event.toolName : "tool", arguments: "" },
+    function: { name, arguments: "" },
   };
 }
 
-function toolCallArgumentsDelta(event: Record<string, unknown>): Record<string, unknown> {
-  return { index: eventIndex(event), function: { arguments: String(event.delta ?? "") } };
+function toolCallArgumentsDelta(event: Record<string, unknown>, index: number): Record<string, unknown> {
+  return { index, function: { arguments: String(event.delta ?? "") } };
 }
 
-function toolCallEndDelta(event: Record<string, unknown>, argumentsAlreadyStreamed: boolean): Record<string, unknown> {
-  const toolCall = isRecord(event.toolCall) ? event.toolCall : {};
-  const functionDelta: Record<string, unknown> = {
-    name: typeof toolCall.name === "string" ? toolCall.name : "tool",
-  };
-  if (!argumentsAlreadyStreamed) {
+function toolCallEndDelta(
+  event: Record<string, unknown>,
+  index: number,
+  options: { includeArguments: boolean; includeId: boolean; includeName: boolean },
+): Record<string, unknown> {
+  const toolCall = toolCallFromEvent(event);
+  const id = stringValue(toolCall.id);
+  const name = stringValue(toolCall.name);
+  const functionDelta: Record<string, unknown> = {};
+  if (options.includeName && name) functionDelta.name = name;
+  if (options.includeArguments) {
     functionDelta.arguments = JSON.stringify(isRecord(toolCall.arguments) ? toolCall.arguments : {});
   }
   return {
-    index: eventIndex(event),
-    id: typeof toolCall.id === "string" ? toolCall.id : undefined,
-    type: "function",
-    function: functionDelta,
+    index,
+    ...(options.includeId && id ? { id } : {}),
+    ...((options.includeId && id) || (options.includeName && name) ? { type: "function" } : {}),
+    ...(Object.keys(functionDelta).length > 0 ? { function: functionDelta } : {}),
   };
 }
 
-function eventIndex(event: Record<string, unknown>): number {
-  return typeof event.index === "number" ? event.index : typeof event.contentIndex === "number" ? event.contentIndex : 0;
+function toolCallDeltaHasPayload(delta: Record<string, unknown>): boolean {
+  return Boolean(delta.id || delta.type || (isRecord(delta.function) && Object.keys(delta.function).length > 0));
 }
 
 function toolCallStreamKeys(event: Record<string, unknown>): string[] {
   const keys: string[] = [];
+  const toolCall = toolCallFromEvent(event);
   if (typeof event.index === "number") keys.push(`index:${event.index}`);
-  if (typeof event.contentIndex === "number") keys.push(`index:${event.contentIndex}`);
+  if (typeof event.contentIndex === "number") keys.push(`content:${event.contentIndex}`);
   if (typeof event.toolCallId === "string" && event.toolCallId) keys.push(`id:${event.toolCallId}`);
-  if (isRecord(event.toolCall) && typeof event.toolCall.id === "string" && event.toolCall.id) keys.push(`id:${event.toolCall.id}`);
-  return keys.length > 0 ? keys : ["index:0"];
+  if (typeof toolCall.id === "string" && toolCall.id) keys.push(`id:${toolCall.id}`);
+  return keys.length > 0 ? keys : ["unknown"];
+}
+
+function toolCallFromEvent(event: Record<string, unknown>): Record<string, unknown> {
+  if (isRecord(event.toolCall)) return event.toolCall;
+  const partial = isRecord(event.partial) ? event.partial : {};
+  const content = Array.isArray(partial.content) ? partial.content : [];
+  const contentIndex = typeof event.contentIndex === "number" ? event.contentIndex : typeof event.index === "number" ? event.index : undefined;
+  const item = contentIndex === undefined ? undefined : content[contentIndex];
+  return isRecord(item) && item.type === "toolCall" ? item : {};
+}
+
+function toolCallNameFromEvent(event: Record<string, unknown>): string | undefined {
+  const toolCall = toolCallFromEvent(event);
+  return stringValue(event.toolName) ?? stringValue(toolCall.name);
+}
+
+function stringValue(value: unknown): string | undefined {
+  return typeof value === "string" && value ? value : undefined;
 }
 
 function numeric(value: unknown): number {

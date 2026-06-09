@@ -20,7 +20,11 @@ import {
   updateEval,
   type Eval,
 } from "@/lib/auth";
-import { readEvalScoreCsvFile } from "@/lib/evalCsv";
+import {
+  EVAL_SCORE_CSV_MAX_BYTES,
+  EVAL_SCORE_MAX_ROWS,
+  readEvalScoreCsvFile,
+} from "@/lib/evalCsv";
 import type { AppContext } from "@/routes/AppLayout";
 
 export default function EvalDetail() {
@@ -115,6 +119,13 @@ export default function EvalDetail() {
     setImportMessage(null);
     try {
       const scores = await readEvalScoreCsvFile(file);
+      const appendWouldExceedLimit =
+        mode === "append" && evalCard.row_count + scores.length > EVAL_SCORE_MAX_ROWS;
+      if (appendWouldExceedLimit) {
+        throw new Error(
+          `Appending ${scores.length} rows would exceed the ${EVAL_SCORE_MAX_ROWS.toLocaleString()} row limit. Replace the CSV or remove rows before appending.`
+        );
+      }
       const updated =
         mode === "replace"
           ? await replaceEvalScores(ctx.currentOrg.id, evalCard.id, scores)
@@ -187,6 +198,12 @@ export default function EvalDetail() {
           title="Scorecard"
           description="Benchmark metadata for this model leaderboard."
         />
+        {!editable && (
+          <div className="mb-4 border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
+            Shared benchmarks are read-only. Create a new eval to upload or edit
+            your own scores.
+          </div>
+        )}
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Name">
             <Input
@@ -240,7 +257,7 @@ export default function EvalDetail() {
 
         <SectionHeader
           title="Scores"
-          description="Leaderboard rows for each model in this eval."
+          description="Leaderboard rows for each model in this eval. Routers match score rows by model_id."
         />
         {editable && (
           <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -257,7 +274,9 @@ export default function EvalDetail() {
               onChange={(event) => handleScoresFile(event, "append")}
             />
             <span className="text-xs text-muted-foreground">
-              Required columns: model_id, score. Optional: notes.
+              Required columns: model_id, score. Optional: notes. Up to{" "}
+              {EVAL_SCORE_MAX_ROWS.toLocaleString()} rows and{" "}
+              {formatBytes(EVAL_SCORE_CSV_MAX_BYTES)} per file.
             </span>
           </div>
         )}
@@ -335,6 +354,12 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       {children}
     </label>
   );
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1_000_000) return `${bytes / 1_000_000} MB`;
+  if (bytes >= 1_000) return `${bytes / 1_000} KB`;
+  return `${bytes} bytes`;
 }
 
 function ScoreUploadButton({

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 EvalVisibility = Literal["global", "organization"]
 EvalSourceKind = Literal["dari_curated", "user_upload"]
@@ -21,6 +22,8 @@ EVAL_SCORE_ROWS_MAX_COUNT = 5_000
 
 class EvalScorePayload(BaseModel):
     """One model score in an eval scorecard mutation."""
+
+    model_config = ConfigDict(extra="forbid")
 
     model_id: str = Field(min_length=1, max_length=EVAL_SCORE_MODEL_ID_MAX_CHARS)
     score: float = Field(allow_inf_nan=False)
@@ -38,6 +41,8 @@ class EvalScorePayload(BaseModel):
 class CreateEvalPayload(BaseModel):
     """Create an organization-owned eval scorecard."""
 
+    model_config = ConfigDict(extra="forbid")
+
     name: str = Field(min_length=1, max_length=EVAL_NAME_MAX_CHARS)
     description: str | None = Field(default=None, max_length=EVAL_DESCRIPTION_MAX_CHARS)
     metric_name: str = Field(min_length=1, max_length=EVAL_METRIC_NAME_MAX_CHARS)
@@ -48,9 +53,19 @@ class CreateEvalPayload(BaseModel):
         max_length=EVAL_SCORE_ROWS_MAX_COUNT,
     )
 
+    @field_validator("scores")
+    @classmethod
+    def validate_unique_model_ids(
+        cls, value: list[EvalScorePayload]
+    ) -> list[EvalScorePayload]:
+        _require_unique_score_model_ids(value)
+        return value
+
 
 class UpdateEvalPayload(BaseModel):
     """Update eval scorecard metadata."""
+
+    model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=EVAL_NAME_MAX_CHARS)
     description: str | None = Field(default=None, max_length=EVAL_DESCRIPTION_MAX_CHARS)
@@ -62,7 +77,17 @@ class UpdateEvalPayload(BaseModel):
 class SetEvalScoresPayload(BaseModel):
     """Replace or append score rows for one eval."""
 
+    model_config = ConfigDict(extra="forbid")
+
     scores: list[EvalScorePayload] = Field(max_length=EVAL_SCORE_ROWS_MAX_COUNT)
+
+    @field_validator("scores")
+    @classmethod
+    def validate_unique_model_ids(
+        cls, value: list[EvalScorePayload]
+    ) -> list[EvalScorePayload]:
+        _require_unique_score_model_ids(value)
+        return value
 
 
 class EvalScoreResponseBody(BaseModel):
@@ -106,3 +131,14 @@ class EvalsResponseBody(BaseModel):
     """Eval scorecards visible to one organization."""
 
     evals: list[EvalSummaryResponseBody]
+
+
+def _require_unique_score_model_ids(scores: Sequence[EvalScorePayload]) -> None:
+    seen: set[str] = set()
+    for score in scores:
+        model_id = score.model_id.strip()
+        if not model_id:
+            continue
+        if model_id in seen:
+            raise ValueError(f"Duplicate score row for model_id {model_id!r}.")
+        seen.add(model_id)

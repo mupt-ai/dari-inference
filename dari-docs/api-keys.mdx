@@ -4,7 +4,7 @@ description: "Create the right key for platform management or router traffic."
 icon: "key"
 ---
 
-Dari API keys are scoped. Use the narrowest scope that matches the work a client needs to perform.
+Dari API keys are scoped and organization-bound. Use the narrowest scope that matches the work a client needs to perform, and use a key from the same organization as the router or resource you are calling.
 
 ## Scopes
 
@@ -25,15 +25,18 @@ dari api-keys create --name github-actions
 Store the returned `api_key` as `DARI_API_KEY` in your environment or CI secret store.
 
 ```bash
-export DARI_API_KEY=dari_...
+export DARI_API_KEY="dari_..."
 ```
+
+`DARI_API_KEY` is the conventional variable for Platform API calls and non-interactive CLI calls in CI. Keep routing-only keys in `DARI_ROUTING_API_KEY`; platform management calls need the `platform` scope.
 
 ## Create A Routing Key
 
-Use the CLI from a logged-in shell:
+Use the [Dari CLI](/agent/cli-reference) from a logged-in shell:
 
 ```bash
 dari api-keys create --name router-client --scope routing
+export DARI_ROUTING_API_KEY="dari_..."
 ```
 
 You can also open the [Dari dashboard](https://deploy.dari.dev), go to **API Keys**, choose **Create Key**, select the **Routing** scope, and copy the key immediately. The full key is shown only once.
@@ -41,7 +44,7 @@ You can also open the [Dari dashboard](https://deploy.dari.dev), go to **API Key
 Use the key as a bearer token when calling a router endpoint:
 
 ```bash
-curl https://routing.dari.dev/rtr_123/chat/completions \
+curl "https://routing.dari.dev/rtr_123/chat/completions" \
   -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -55,6 +58,8 @@ To create a dual-scope key, repeat `--scope` or pass a comma-separated list:
 ```bash
 dari api-keys create --name backend-service --scope platform --scope routing
 ```
+
+A dual-scope key can be exported as both `DARI_API_KEY` for Platform API calls and `DARI_ROUTING_API_KEY` for router traffic if the same backend service needs both.
 
 ## Provider Keys Are Different
 
