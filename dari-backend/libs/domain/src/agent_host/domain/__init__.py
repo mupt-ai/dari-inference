@@ -4,7 +4,12 @@ from .execution_backends import ExecutionBackendProvider
 from .files import build_file_storage_key, normalize_uploaded_filename
 from .ids import generate_prefixed_id
 from .messages import MessageStatus
-from .organizations import OrganizationApiKeyKind, OrganizationRole, slugify_name
+from .organizations import (
+    OrganizationApiKeyKind,
+    OrganizationRole,
+    UserAccessStatus,
+    slugify_name,
+)
 from .sessions import SessionBatchStatus, SessionSandboxStatus, SessionStatus
 from .storage_bindings import (
     StorageBindingProvider,
@@ -34,6 +39,7 @@ __all__ = [
     "MessageStatus",
     "OrganizationApiKeyKind",
     "OrganizationRole",
+    "UserAccessStatus",
     "SessionBatchStatus",
     "SessionSandboxStatus",
     "SessionStatus",

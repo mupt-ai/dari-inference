@@ -13,7 +13,12 @@ from agent_host.application import (
     OrganizationInvitationEmailError,
     OrganizationService,
 )
-from agent_host.db import Organization, OrganizationCreditGrant, OrganizationInvitation
+from agent_host.db import (
+    Organization,
+    OrganizationCreditGrant,
+    OrganizationInvitation,
+    User,
+)
 
 from agent_host.observability import posthog as posthog_module
 from agent_host.observability import reset_identity_cache
@@ -67,6 +72,7 @@ def _install_recording_invitation_email_sender(
     sender = _RecordingInvitationEmailSender()
     app.state.organization_service = OrganizationService(
         invitation_email_sender=sender,
+        auto_approve_new_users=True,
     )
     return sender
 
@@ -133,6 +139,122 @@ def test_bootstrap_marks_hardcoded_platform_admins() -> None:
     assert admin_bootstrap.json()["is_admin"] is True
     assert user_bootstrap.status_code == 200
     assert user_bootstrap.json()["is_admin"] is False
+    assert admin_bootstrap.json()["access_status"] == "approved"
+    assert user_bootstrap.json()["access_status"] == "approved"
+
+
+def test_waitlisted_user_is_bootstrapped_without_app_access_until_granted() -> None:
+    with build_test_client(auto_approve_new_users=False) as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.pending.payload",
+            subject="sup_pending_access",
+            email="pending-access@example.test",
+            display_name="Pending Access",
+        )
+        admin_token = install_test_supabase_user(
+            client.app,
+            token="header.admin.grant.payload",
+            subject="sup_admin_grant",
+            email="avyay@mupt.ai",
+            display_name="Admin User",
+        )
+
+        pending_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(user_token),
+        )
+        forbidden_list = client.get(
+            "/v1/organizations",
+            headers=_auth_headers(user_token),
+        )
+        admin_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(admin_token),
+        )
+        waitlist = client.get(
+            "/v1/admin/access/users",
+            headers=_auth_headers(admin_token),
+            params={"q": "pending-access"},
+        )
+        grant = client.post(
+            f"/v1/admin/access/users/{pending_bootstrap.json()['user_id']}/grant",
+            headers=_auth_headers(admin_token),
+        )
+        approved_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(user_token),
+        )
+        listed = client.get(
+            "/v1/organizations",
+            headers=_auth_headers(user_token),
+        )
+        approved_users = client.get(
+            "/v1/admin/access/users",
+            headers=_auth_headers(admin_token),
+            params={"q": "pending-access", "access_status": "approved"},
+        )
+        admin_revoke = client.post(
+            f"/v1/admin/access/users/{admin_bootstrap.json()['user_id']}/revoke",
+            headers=_auth_headers(admin_token),
+        )
+        revoke = client.post(
+            f"/v1/admin/access/users/{pending_bootstrap.json()['user_id']}/revoke",
+            headers=_auth_headers(admin_token),
+        )
+        revoked_bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers=_auth_headers(user_token),
+        )
+        forbidden_after_revoke = client.get(
+            "/v1/organizations",
+            headers=_auth_headers(user_token),
+        )
+
+        async def load_user() -> User | None:
+            async with client.app.state.db_session_factory() as session:
+                return await session.get(User, pending_bootstrap.json()["user_id"])
+
+        stored_user = asyncio.run(load_user())
+
+    assert pending_bootstrap.status_code == 200
+    assert pending_bootstrap.json()["access_status"] == "pending"
+    assert pending_bootstrap.json()["organizations"] == []
+    assert forbidden_list.status_code == 403
+    assert "waitlist" in forbidden_list.json()["detail"]
+    assert admin_bootstrap.status_code == 200
+    assert admin_bootstrap.json()["access_status"] == "approved"
+    assert waitlist.status_code == 200
+    assert [user["email"] for user in waitlist.json()["users"]] == [
+        "pending-access@example.test"
+    ]
+    assert grant.status_code == 200
+    assert grant.json()["access_status"] == "approved"
+    assert (
+        grant.json()["access_granted_by_user_id"] == admin_bootstrap.json()["user_id"]
+    )
+    assert approved_bootstrap.status_code == 200
+    assert approved_bootstrap.json()["access_status"] == "approved"
+    assert len(approved_bootstrap.json()["organizations"]) == 1
+    assert listed.status_code == 200
+    assert (
+        listed.json()["organizations"][0]["id"]
+        == approved_bootstrap.json()["organizations"][0]["id"]
+    )
+    assert approved_users.status_code == 200
+    assert "pending-access@example.test" in {
+        user["email"] for user in approved_users.json()["users"]
+    }
+    assert admin_revoke.status_code == 403
+    assert "cannot be revoked" in admin_revoke.json()["detail"]
+    assert revoke.status_code == 200
+    assert revoke.json()["access_status"] == "pending"
+    assert revoked_bootstrap.status_code == 200
+    assert revoked_bootstrap.json()["access_status"] == "pending"
+    assert revoked_bootstrap.json()["organizations"] == []
+    assert forbidden_after_revoke.status_code == 403
+    assert stored_user is not None
+    assert stored_user.access_granted_at is None
 
 
 def test_platform_admin_can_access_non_member_organization_dashboard_routes() -> None:
@@ -645,6 +767,7 @@ def test_invite_member_returns_503_when_invitation_email_fails() -> None:
     with build_test_client() as client:
         client.app.state.organization_service = OrganizationService(
             invitation_email_sender=_FailingInvitationEmailSender(),
+            auto_approve_new_users=True,
         )
         owner_token = install_test_supabase_user(
             client.app,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from agent_host.domain import OrganizationApiKeyKind, OrganizationRole
+from agent_host.domain import OrganizationApiKeyKind, OrganizationRole, UserAccessStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +78,7 @@ class BootstrapUserResponse:
     user_id: str
     email: str
     display_name: str | None
+    access_status: UserAccessStatus
     organizations: tuple[OrganizationSummary, ...]
     is_admin: bool = False
 

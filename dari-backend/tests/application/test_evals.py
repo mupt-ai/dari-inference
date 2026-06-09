@@ -35,7 +35,10 @@ async def _build_sqlite_engine_and_factory() -> tuple[
 
 def _services() -> tuple[OrganizationService, EvalService]:
     return (
-        OrganizationService(invitation_email_sender=_UnexpectedInvitationEmailSender()),
+        OrganizationService(
+            invitation_email_sender=_UnexpectedInvitationEmailSender(),
+            auto_approve_new_users=True,
+        ),
         EvalService(),
     )
 

@@ -70,7 +70,10 @@ def test_missing_dependency_getters_raise_clear_errors() -> None:
 def test_dependency_getters_return_attached_services() -> None:
     service = object()
 
-    assert dependencies.get_source_snapshot_object_store(_request(object_store=service)) is service
+    assert (
+        dependencies.get_source_snapshot_object_store(_request(object_store=service))
+        is service
+    )
     assert dependencies.get_admin_service(_request(admin_service=service)) is service
     assert (
         dependencies.get_source_snapshot_service(
@@ -78,7 +81,10 @@ def test_dependency_getters_return_attached_services() -> None:
         )
         is service
     )
-    assert dependencies.get_organization_service(_request(organization_service=service)) is service
+    assert (
+        dependencies.get_organization_service(_request(organization_service=service))
+        is service
+    )
     assert (
         dependencies.get_organization_credential_service(
             _request(organization_credential_service=service)
@@ -102,17 +108,28 @@ def test_dependency_getters_return_attached_services() -> None:
         dependencies.get_agent_webhook_service(_request(agent_webhook_service=service))
         is service
     )
-    assert dependencies.get_session_service(_request(session_service=service)) is service
-    assert dependencies.get_message_service(_request(message_service=service)) is service
-    assert dependencies.get_cost_event_service(_request(cost_event_service=service)) is service
-    assert dependencies.get_billing_service(_request(billing_service=service)) is service
+    assert (
+        dependencies.get_session_service(_request(session_service=service)) is service
+    )
+    assert (
+        dependencies.get_message_service(_request(message_service=service)) is service
+    )
+    assert (
+        dependencies.get_cost_event_service(_request(cost_event_service=service))
+        is service
+    )
+    assert (
+        dependencies.get_billing_service(_request(billing_service=service)) is service
+    )
     assert (
         dependencies.get_workspace_archive_service(
             _request(workspace_archive_service=service)
         )
         is service
     )
-    assert dependencies.get_temporal_client(_request(temporal_client=service)) is service
+    assert (
+        dependencies.get_temporal_client(_request(temporal_client=service)) is service
+    )
 
 
 def test_auth_context_accessors_and_jwt_detection() -> None:
@@ -167,7 +184,7 @@ class _OrganizationService:
     def __init__(self, error: Exception | None = None) -> None:
         self.error = error
 
-    async def require_user_id(self, *args: object, **kwargs: object) -> str:
+    async def require_approved_user_id(self, *args: object, **kwargs: object) -> str:
         if self.error is not None:
             raise self.error
         return "user_123"

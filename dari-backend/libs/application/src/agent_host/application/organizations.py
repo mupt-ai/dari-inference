@@ -37,6 +37,7 @@ from agent_host.db import (
 from agent_host.domain import (
     OrganizationApiKeyKind,
     OrganizationRole,
+    UserAccessStatus,
     generate_prefixed_id,
     slugify_name,
 )
@@ -102,8 +103,10 @@ class OrganizationService:
         self,
         *,
         invitation_email_sender: OrganizationInvitationEmailSender,
+        auto_approve_new_users: bool = False,
     ) -> None:
         self._invitation_email_sender = invitation_email_sender
+        self._auto_approve_new_users = auto_approve_new_users
 
     async def bootstrap_user(
         self,
@@ -112,16 +115,26 @@ class OrganizationService:
     ) -> BootstrapUserResponse:
         """Upsert a Supabase-authenticated user and ensure a first org exists."""
         normalized_email = _normalize_email(request.email)
+        is_admin = normalized_email in ADMIN_EMAILS
         user, is_new_user = await self._upsert_user(
             session,
             supabase_user_id=request.supabase_user_id,
             email=normalized_email,
             display_name=request.display_name,
         )
-        organizations = await self.list_organizations(session, user.id)
-        if not organizations:
-            await self._create_personal_organization(session, user)
-            organizations = await self.list_organizations(session, user.id)
+        if is_admin or (is_new_user and self._auto_approve_new_users):
+            self._approve_user_access(
+                user,
+                granted_by_user_id=None,
+                granted_at=datetime.now(tz=UTC),
+            )
+
+        organizations: list[OrganizationSummary] = []
+        if user.access_status == UserAccessStatus.APPROVED:
+            organizations = await self._ensure_user_has_initial_organization(
+                session,
+                user,
+            )
         await session.commit()
         primary_org_id = organizations[0].id if organizations else None
         await identify_user(
@@ -148,8 +161,9 @@ class OrganizationService:
             user_id=user.id,
             email=user.email,
             display_name=user.display_name,
+            access_status=user.access_status,
             organizations=tuple(organizations),
-            is_admin=user.email in ADMIN_EMAILS,
+            is_admin=is_admin,
         )
 
     async def sync_posthog_identity(
@@ -210,6 +224,77 @@ class OrganizationService:
                 "User has not been bootstrapped yet. Call POST /v1/me/bootstrap first."
             )
         return user_id
+
+    async def require_approved_user_id(
+        self,
+        session: AsyncSession,
+        *,
+        supabase_user_id: str,
+    ) -> str:
+        """Resolve the local user ID and require platform access approval."""
+        result = await session.execute(
+            select(User.id, User.access_status).where(
+                User.supabase_user_id == supabase_user_id
+            )
+        )
+        row = result.one_or_none()
+        if row is None:
+            raise OrganizationAccessError(
+                "User has not been bootstrapped yet. Call POST /v1/me/bootstrap first."
+            )
+        if row.access_status != UserAccessStatus.APPROVED:
+            raise OrganizationAccessError(
+                "Your account is on the waitlist. An admin must grant access before you can use Dari."
+            )
+        return row.id
+
+    async def grant_user_access(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: str,
+        granted_by_user_id: str,
+    ) -> None:
+        """Approve one bootstrapped user and ensure its initial organization."""
+        user = await session.get(User, user_id)
+        if user is None:
+            raise LookupError(f"Unknown user {user_id!r}.")
+        self._approve_user_access(
+            user,
+            granted_by_user_id=granted_by_user_id,
+            granted_at=datetime.now(tz=UTC),
+        )
+        await self._ensure_user_has_initial_organization(session, user)
+        await session.commit()
+
+    async def revoke_user_access(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: str,
+    ) -> None:
+        """Move one non-admin user back to pending access and revoke CLI keys."""
+        user = await session.get(User, user_id)
+        if user is None:
+            raise LookupError(f"Unknown user {user_id!r}.")
+        if user.email.strip().lower() in ADMIN_EMAILS:
+            raise PermissionError("Platform admin access cannot be revoked.")
+
+        user.access_status = UserAccessStatus.PENDING
+        user.access_granted_at = None
+        user.access_granted_by_user_id = None
+
+        now = datetime.now(tz=UTC)
+        result = await session.execute(
+            select(OrganizationApiKey).where(
+                OrganizationApiKey.created_for_user_id == user_id,
+                OrganizationApiKey.key_kind == OrganizationApiKeyKind.MANAGED_CLI,
+                OrganizationApiKey.revoked_at.is_(None),
+            )
+        )
+        for api_key in result.scalars():
+            api_key.revoked_at = now
+        await session.commit()
 
     async def list_organizations(
         self,
@@ -676,6 +761,14 @@ class OrganizationService:
         organization = await session.get(Organization, record.organization_id)
         if organization is None or organization.deleted_at is not None:
             return None
+        effective_user = await session.get(
+            User, record.created_for_user_id or record.created_by_user_id
+        )
+        if (
+            effective_user is None
+            or effective_user.access_status != UserAccessStatus.APPROVED
+        ):
+            return None
         record.last_used_at = now
         await session.commit()
         return AuthenticatedOrganizationApiKey(
@@ -767,6 +860,17 @@ class OrganizationService:
             created_for_user_id=record.created_for_user_id,
             scopes=tuple(record.scopes),
         )
+
+    async def _ensure_user_has_initial_organization(
+        self,
+        session: AsyncSession,
+        user: User,
+    ) -> list[OrganizationSummary]:
+        organizations = await self.list_organizations(session, user.id)
+        if organizations:
+            return organizations
+        await self._create_personal_organization(session, user)
+        return await self.list_organizations(session, user.id)
 
     async def _create_personal_organization(
         self,
@@ -924,6 +1028,19 @@ class OrganizationService:
         if user is None:
             raise RuntimeError(f"Upserted user {row.id!r} could not be loaded.")
         return user, bool(row.is_new_user)
+
+    @staticmethod
+    def _approve_user_access(
+        user: User,
+        *,
+        granted_by_user_id: str | None,
+        granted_at: datetime,
+    ) -> None:
+        if user.access_status == UserAccessStatus.APPROVED:
+            return
+        user.access_status = UserAccessStatus.APPROVED
+        user.access_granted_at = granted_at
+        user.access_granted_by_user_id = granted_by_user_id
 
     async def _get_user_by_email(
         self,

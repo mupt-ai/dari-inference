@@ -74,6 +74,7 @@ def build_settings(**overrides: Any) -> Settings:
         "database_backend": "sqlite_memory",
         "temporal_client_backend": "in_memory",
         "allow_test_api_keys": True,
+        "auto_approve_new_users": True,
         "supabase_url": "https://supabase.test",
         "supabase_publishable_key": "sb_publishable_test",
         "source_snapshot_store_backend": "memory",
@@ -121,6 +122,7 @@ def install_recording_invitation_email_sender(
     sender = RecordingOrganizationInvitationEmailSender()
     app.state.organization_service = OrganizationService(
         invitation_email_sender=sender,
+        auto_approve_new_users=True,
     )
     return sender
 

@@ -16,7 +16,9 @@ Supabase client from the returned URL + publishable key, and supports Google
 OAuth plus Supabase email magic links. Local sign-in redirects to
 `window.location.origin + "/auth/callback"`, so add the localhost web origin
 shown by Vite/Compose to Supabase's allowed redirect URLs. The resulting
-access token is the Bearer for every API call.
+access token is the Bearer for every API call. After sign-in, `/v1/me/bootstrap`
+returns the user's platform access status. Users with `pending` access see the
+waitlist screen until a platform admin grants access.
 
 `dari auth login` opens this same `/login` page with loopback callback params.
 After web sign-in, the app asks the API for a short-lived one-time CLI auth code

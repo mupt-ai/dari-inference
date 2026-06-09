@@ -283,9 +283,9 @@ async def get_current_user_id(
     verified_user: VerifiedSupabaseUser = Depends(get_verified_user),
     organization_service: OrganizationService = Depends(get_organization_service),
 ) -> str:
-    """Resolve the local user ID for the verified Supabase subject."""
+    """Resolve the local user ID for an approved Supabase subject."""
     try:
-        return await organization_service.require_user_id(
+        return await organization_service.require_approved_user_id(
             session,
             supabase_user_id=verified_user.subject,
         )

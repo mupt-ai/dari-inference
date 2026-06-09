@@ -1,9 +1,4 @@
-import {
-  FormEvent,
-  useEffect,
-  useState,
-  type ReactNode,
-} from "react";
+import { FormEvent, useEffect, useState, type ReactNode } from "react";
 import { useOutletContext } from "react-router-dom";
 import {
   ArrowLeft,
@@ -41,6 +36,7 @@ import {
   type AdminOrganizationSummary,
 } from "@/lib/admin";
 import { formatUsd } from "@/lib/utils";
+import { AdminAccessSection } from "@/routes/admin/AdminAccessSection";
 import type { AppContext } from "@/routes/AppLayout";
 
 type GrantTarget = { id: string; name: string };
@@ -60,6 +56,7 @@ export default function Admin() {
   const [grantOpen, setGrantOpen] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [switchingOrgId, setSwitchingOrgId] = useState<string | null>(null);
+
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -133,6 +130,7 @@ export default function Admin() {
     }
   };
 
+
   const handleGranted = (orgName: string, amount: string) => {
     setError(null);
     setInfo(`Granted ${formatUsd(amount)} to ${orgName}.`);
@@ -170,6 +168,8 @@ export default function Admin() {
           {info}
         </Banner>
       ) : null}
+
+      <AdminAccessSection onInfo={setInfo} onError={setError} />
 
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative flex-1">

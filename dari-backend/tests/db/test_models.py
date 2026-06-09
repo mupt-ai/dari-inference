@@ -5,6 +5,7 @@ from agent_host.db import (
     Agent,
     File,
     MESSAGE_STATUS_VALUES,
+    USER_ACCESS_STATUS_VALUES,
     Message,
     Organization,
     OrganizationApiKey,
@@ -23,7 +24,7 @@ from agent_host.db import (
     Version,
     metadata,
 )
-from agent_host.domain import MessageStatus
+from agent_host.domain import MessageStatus, UserAccessStatus
 
 
 def test_models_are_registered_with_metadata() -> None:
@@ -61,6 +62,12 @@ def test_models_are_registered_with_metadata() -> None:
 
 def test_message_status_values_are_stable() -> None:
     assert tuple(status.value for status in MessageStatus) == MESSAGE_STATUS_VALUES
+
+
+def test_user_access_status_values_are_stable() -> None:
+    assert (
+        tuple(status.value for status in UserAccessStatus) == USER_ACCESS_STATUS_VALUES
+    )
 
 
 def test_version_model_tracks_snapshot_and_runtime_metadata() -> None:
@@ -336,11 +343,27 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
     credit_grant_table = OrganizationCreditGrant.__table__
     user_table = User.__table__
 
-    assert {"id", "supabase_user_id", "email", "display_name", "created_at"} == set(
-        user_table.c.keys()
-    )
-    assert {index.name for index in user_table.indexes} == {"ix_users_email"}
+    assert {
+        "id",
+        "supabase_user_id",
+        "email",
+        "display_name",
+        "access_status",
+        "access_granted_at",
+        "access_granted_by_user_id",
+        "created_at",
+    } == set(user_table.c.keys())
+    assert {index.name for index in user_table.indexes} == {
+        "ix_users_access_granted_by_user_id",
+        "ix_users_email",
+    }
     assert user_table.c.supabase_user_id.unique is True
+    user_constraints = {
+        constraint.name: str(constraint.sqltext)
+        for constraint in user_table.constraints
+        if isinstance(constraint, CheckConstraint)
+    }
+    assert "approved" in user_constraints["ck_users_access_status_valid"]
 
     assert {
         "id",

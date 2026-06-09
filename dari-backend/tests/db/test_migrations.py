@@ -35,6 +35,10 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     sql = render_upgrade_sql()
 
     assert "CREATE TABLE users" in sql
+    assert "ALTER TABLE users ADD COLUMN access_status" in sql
+    assert "UPDATE users SET access_granted_at = created_at" in sql
+    assert "ck_users_access_status_valid" in sql
+    assert "fk_users_access_granted_by_user_id_users" in sql
     assert "CREATE TABLE organizations" in sql
     assert "CREATE TABLE organization_credit_grants" in sql
     assert (
