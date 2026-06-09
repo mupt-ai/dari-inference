@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 
+import { useClickOutside } from "@/hooks/useClickOutside";
 import type { Organization } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
@@ -25,23 +26,13 @@ export default function OrgSwitcher({
 
   const currentOrg = organizations.find((org) => org.id === currentOrgId);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleOutside = (event: MouseEvent) => {
-      if (
-        rootRef.current &&
-        !rootRef.current.contains(event.target as Node)
-      ) {
-        setOpen(false);
-        setCreating(false);
-        setError(null);
-      }
-    };
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
-  }, [open]);
+  useClickOutside(rootRef, open, () => {
+    setOpen(false);
+    setCreating(false);
+    setError(null);
+  });
 
-  const handleCreate = async (event: React.FormEvent) => {
+  const handleCreate = async (event: FormEvent) => {
     event.preventDefault();
     const name = newName.trim();
     if (!name) return;

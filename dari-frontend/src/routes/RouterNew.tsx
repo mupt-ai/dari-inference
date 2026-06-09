@@ -50,9 +50,11 @@ export default function RouterNew() {
   }, [ctx.currentOrg.id]);
 
   const providers = [...new Set(models.map(providerForModel))];
+  const resolveProviderKeySource = (provider: string): ProviderKeySource =>
+    providerKeySources[provider] ?? "managed";
   const missingUserProviderKeys = providers.some(
     (provider) =>
-      (providerKeySources[provider] ?? "managed") === "user" &&
+      resolveProviderKeySource(provider) === "user" &&
       !providerKeys[provider]?.trim()
   );
 
@@ -78,16 +80,11 @@ export default function RouterNew() {
         enabled_models: models,
         provider_keys: Object.fromEntries(
           providers
-            .filter(
-              (provider) => (providerKeySources[provider] ?? "managed") === "user"
-            )
+            .filter((provider) => resolveProviderKeySource(provider) === "user")
             .map((provider) => [provider, providerKeys[provider]?.trim() ?? ""])
         ),
         provider_key_sources: Object.fromEntries(
-          providers.map((provider) => [
-            provider,
-            providerKeySources[provider] ?? "managed",
-          ])
+          providers.map((provider) => [provider, resolveProviderKeySource(provider)])
         ),
         eval_ids: evalIds,
       });

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
+import { formatDate } from "@/lib/utils";
 import {
   inviteOrganizationMember,
   listOrganizationMembers,
@@ -25,16 +26,6 @@ const ROLE_OPTIONS: OrganizationRole[] = ["member", "admin", "owner"];
 
 function formatRole(role: OrganizationRole): string {
   return role.charAt(0).toUpperCase() + role.slice(1);
-}
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
 }
 
 export default function Settings() {

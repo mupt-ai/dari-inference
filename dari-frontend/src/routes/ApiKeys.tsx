@@ -27,6 +27,7 @@ import {
   type IssuedOrganizationApiKey,
   type OrganizationApiKey,
 } from "@/lib/auth";
+import { formatDate } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 const API_KEY_SCOPES = [
@@ -363,10 +364,4 @@ async function copyTextToClipboard(value: string): Promise<boolean> {
   } finally {
     document.body.removeChild(textarea);
   }
-}
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }

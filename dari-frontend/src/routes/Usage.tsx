@@ -409,6 +409,12 @@ export default function Usage() {
   );
 }
 
+const DIALOG_OVERLAY_CLASS_NAME = cn(
+  "fixed inset-0 z-50 bg-black/70 backdrop-blur-sm",
+  "data-[state=open]:animate-in data-[state=closed]:animate-out",
+  "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+);
+
 function CreditExhaustedDialog({
   open,
   onOpenChange,
@@ -431,13 +437,7 @@ function CreditExhaustedDialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay
-          className={cn(
-            "fixed inset-0 z-50 bg-black/70 backdrop-blur-sm",
-            "data-[state=open]:animate-in data-[state=closed]:animate-out",
-            "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
-          )}
-        />
+        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS_NAME} />
         <DialogPrimitive.Content
           className={cn(
             "fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2",
@@ -530,13 +530,7 @@ function BuyCreditsDialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay
-          className={cn(
-            "fixed inset-0 z-50 bg-black/70 backdrop-blur-sm",
-            "data-[state=open]:animate-in data-[state=closed]:animate-out",
-            "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
-          )}
-        />
+        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS_NAME} />
         <DialogPrimitive.Content
           className={cn(
             "fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2",
