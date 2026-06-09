@@ -278,6 +278,24 @@ class ModelRouterService:
         )
         if auth is None:
             return None
+        return await self._resolved_router(session, router)
+
+    async def resolve_router_for_organization(
+        self,
+        session: AsyncSession,
+        *,
+        router_id: str,
+        organization_id: str,
+    ) -> ResolvedModelRouter | None:
+        try:
+            router = await self._get_active_router(session, organization_id, router_id)
+        except OrganizationNotFoundError:
+            return None
+        return await self._resolved_router(session, router)
+
+    async def _resolved_router(
+        self, session: AsyncSession, router: ModelRouter
+    ) -> ResolvedModelRouter:
         credentials = await self._provider_credentials(router)
         return ResolvedModelRouter(
             organization_id=router.organization_id,

@@ -16,7 +16,15 @@ from agent_host.application.source_snapshot_metadata import (
     normalize_source_snapshot_metadata,
 )
 from agent_host.contracts import InlineSourceBundle
-from agent_host.db import Agent, AgentWebhook, Session, SourceSnapshot, Version
+from agent_host.db import (
+    Agent,
+    AgentWebhook,
+    ModelRouter,
+    Organization,
+    Session,
+    SourceSnapshot,
+    Version,
+)
 from agent_host.domain import (
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
@@ -39,6 +47,30 @@ from tests.helpers import (
 )
 
 _MANIFEST_SANDBOX = {"provider": "e2b", "provider_api_key_secret": "E2B_API_KEY"}
+
+
+def _test_api_key_organization_id(api_key: str = "test-api-key") -> str:
+    suffix = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:12]
+    return f"org_test_{suffix}"
+
+
+async def _insert_model_router(app, organization_id: str, router_id: str) -> None:
+    async with app.state.db_session_factory() as session:
+        organization = await session.get(Organization, organization_id)
+        assert organization is not None
+        session.add(
+            ModelRouter(
+                id=router_id,
+                organization_id=organization.id,
+                name="Agent router",
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_names=["openai"],
+                provider_keys_ciphertext=base64.b64encode(b"{}").decode("ascii"),
+                provider_keys_kms_key_name="test-kms://local",
+                created_by_user_id=organization.created_by_user_id,
+            )
+        )
+        await session.commit()
 
 
 def _user_auth_headers(token: str) -> dict[str, str]:
@@ -455,6 +487,101 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
     assert latest_version.manifest_json == build_manifest_payload(
         sandbox=_MANIFEST_SANDBOX
     )
+
+
+def test_agent_model_backend_persists_and_updates_router_selection() -> None:
+    app = build_test_app()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+
+    with TestClient(app, base_url="https://dev-api.dari.dev") as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        organization_id = _test_api_key_organization_id()
+        asyncio.run(_insert_model_router(app, organization_id, "rtr_agent"))
+
+        created = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+                "runtime_metadata": {
+                    "agent_host": {
+                        "model_backend": {
+                            "kind": "router",
+                            "router_id": "rtr_agent",
+                        }
+                    }
+                },
+            },
+        )
+        assert created.status_code == 201
+        agent_id = created.json()["agent_id"]
+
+        backend = client.get(
+            f"/v1/agents/{agent_id}/model-backend",
+            headers={"Authorization": "Bearer test-api-key"},
+        )
+        updated = client.put(
+            f"/v1/agents/{agent_id}/model-backend",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={"kind": "direct"},
+        )
+
+        assert backend.status_code == 200
+        assert backend.json()["backend"] == {"kind": "router", "router_id": "rtr_agent"}
+        assert backend.json()["direct_model"] == {
+            "provider": None,
+            "model": "openai/gpt-5.5",
+            "llm_id": "default",
+        }
+        assert updated.status_code == 200
+        assert updated.json()["backend"] == {"kind": "direct", "router_id": None}
+        assert updated.json()["active_version_id"] != created.json()["version_id"]
+
+        agent, versions, _snapshots = asyncio.run(_load_agent_state(app, agent_id))
+
+    assert agent is not None
+    assert agent.active_version_id == updated.json()["active_version_id"]
+    assert len(versions) == 2
+    active_version = next(
+        version for version in versions if version.id == agent.active_version_id
+    )
+    assert "model_backend" not in active_version.runtime_metadata_json["agent_host"]
+
+
+def test_create_agent_rejects_unknown_router_model_backend() -> None:
+    app = build_test_app()
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
+
+    with TestClient(app) as client:
+        ensure_test_manifest_sandbox_credential(client.app)
+        source_snapshot_id = create_ready_source_snapshot(
+            client=client,
+            archive_bytes=archive_bytes,
+        )
+        response = client.post(
+            "/v1/agents",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={
+                "name": "support-agent",
+                "source_snapshot_id": source_snapshot_id,
+                "runtime_metadata": {
+                    "agent_host": {
+                        "model_backend": {
+                            "kind": "router",
+                            "router_id": "rtr_missing",
+                        }
+                    }
+                },
+            },
+        )
+
+    assert response.status_code == 400
+    assert "Unknown router 'rtr_missing'" in response.json()["detail"]
 
 
 def test_create_agent_rejects_pending_source_snapshot() -> None:

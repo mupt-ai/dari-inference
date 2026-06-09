@@ -139,6 +139,8 @@ services:
         condition: service_completed_successfully
       temporal:
         condition: service_healthy
+      routing:
+        condition: service_started
     environment:
       HEALTH_PORT: 8080
       DATABASE_HOST: postgres
@@ -155,6 +157,8 @@ services:
       SOURCE_SNAPSHOT_BUCKET: local-source-snapshots
       SOURCE_SNAPSHOT_FILESYSTEM_ROOT: /tmp/agent-host-object-store
       PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-}
+      DARI_ROUTING_URL: http://routing:8080
+      DARI_ROUTING_INTERNAL_TOKEN: ${DARI_ROUTING_INTERNAL_TOKEN:-local-routing-internal-token}
       CREDENTIALS_CIPHER_BACKEND: insecure
       SENTRY_DSN: ${SENTRY_DSN:-}
       DARI_ENV: ${DARI_ENV:-local}

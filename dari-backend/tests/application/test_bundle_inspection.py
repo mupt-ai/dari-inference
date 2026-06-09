@@ -117,6 +117,22 @@ def test_load_bundle_from_directory_defaults_built_in_tools_when_omitted(
     )
 
 
+def test_load_bundle_from_directory_accepts_router_backend_without_llm(
+    tmp_path: Path,
+) -> None:
+    manifest = _default_manifest()
+    manifest.pop("llm")
+    manifest["model_backend"] = {"router_id": " rtr_123 "}
+    _write_bundle(tmp_path, manifest=manifest)
+
+    loaded = load_bundle_from_directory(tmp_path)
+
+    assert loaded.llm is None
+    assert loaded.model_backend is not None
+    assert loaded.model_backend.kind == "router"
+    assert loaded.model_backend.router_id == "rtr_123"
+
+
 def test_load_bundle_from_directory_accepts_explicit_empty_built_in_tools(
     tmp_path: Path,
 ) -> None:

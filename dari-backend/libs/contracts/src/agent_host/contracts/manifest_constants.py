@@ -14,6 +14,7 @@ ROOT_FIELDS = {
     "instructions",
     "sandbox",
     "llm",
+    "model_backend",
     "built_in_tools",
     "custom_tools",
     "skills",

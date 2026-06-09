@@ -15,13 +15,20 @@ from agent_host.application import (
     SessionNotFoundError,
 )
 from agent_host.application.starter_agents import StarterAgentPublication
-from agent_host.contracts import AgentWebhookConfigPayload
+from agent_host.contracts import AgentModelBackendPayload, AgentWebhookConfigPayload
+from agent_host.domain import OrganizationRole
 from app.routes.v1.agents import user_views
 
 
 class FakeOrganizationService:
-    def __init__(self, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        error: Exception | None = None,
+        *,
+        role: OrganizationRole = OrganizationRole.ADMIN,
+    ) -> None:
         self.error = error
+        self.role = role
         self.calls: list[object] = []
 
     async def require_membership(
@@ -30,10 +37,11 @@ class FakeOrganizationService:
         *,
         organization_id: str,
         user_id: str,
-    ) -> None:
+    ) -> SimpleNamespace:
         self.calls.append((organization_id, user_id))
         if self.error is not None:
             raise self.error
+        return SimpleNamespace(role=self.role)
 
     async def require_user_id(self, session: object, *, supabase_user_id: str) -> str:
         del session, supabase_user_id
@@ -53,6 +61,16 @@ class FakePublishingService:
 
     async def get_agent_version(self, session: object, **kwargs: object) -> object:
         return await self._call("get_agent_version", kwargs)
+
+    async def get_agent_model_backend(
+        self, session: object, **kwargs: object
+    ) -> object:
+        return await self._call("get_agent_model_backend", kwargs)
+
+    async def update_agent_model_backend(
+        self, session: object, **kwargs: object
+    ) -> object:
+        return await self._call("update_agent_model_backend", kwargs)
 
     async def list_agent_version_bundle_files(
         self, session: object, **kwargs: object
@@ -171,6 +189,20 @@ async def test_require_organization_membership_translates_errors(
 
 
 @pytest.mark.asyncio
+async def test_require_organization_admin_rejects_members() -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        await user_views._require_organization_admin(
+            object(),
+            organization_id="org_123",
+            user_id="usr_123",
+            organization_service=FakeOrganizationService(role=OrganizationRole.MEMBER),
+        )
+
+    assert exc_info.value.status_code == 403
+    assert "cannot manage model backends" in str(exc_info.value.detail)
+
+
+@pytest.mark.asyncio
 async def test_user_agent_views_success_paths(monkeypatch) -> None:
     session = object()
     organization_service = FakeOrganizationService()
@@ -261,6 +293,23 @@ async def test_user_agent_views_success_paths(monkeypatch) -> None:
         organization_service=organization_service,
         publishing_service=publishing_service,
     )
+    model_backend = await user_views.get_organization_agent_model_backend(
+        "org_123",
+        "agt_123",
+        session=session,
+        user_id="usr_123",
+        organization_service=organization_service,
+        publishing_service=publishing_service,
+    )
+    updated_model_backend = await user_views.put_organization_agent_model_backend(
+        "org_123",
+        "agt_123",
+        AgentModelBackendPayload(kind="router", router_id="rtr_123"),
+        session=session,
+        user_id="usr_123",
+        organization_service=organization_service,
+        publishing_service=publishing_service,
+    )
     tree = await user_views.list_organization_agent_version_bundle_files(
         "org_123",
         "agt_123",
@@ -295,9 +344,105 @@ async def test_user_agent_views_success_paths(monkeypatch) -> None:
     assert detail.session is True
     assert versions is publishing_result
     assert version is publishing_result
+    assert model_backend is publishing_result
+    assert updated_model_backend is publishing_result
     assert tree is publishing_result
     assert file_content is publishing_result
     assert deleted.id == "agt_123"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("func", "error", "status_code"),
+    [
+        (
+            user_views.get_organization_agent_model_backend,
+            AgentNotFoundError("missing"),
+            404,
+        ),
+        (
+            user_views.get_organization_agent_model_backend,
+            AgentAccessError("denied"),
+            403,
+        ),
+        (
+            user_views.get_organization_agent_model_backend,
+            user_views.ManifestValidationError("bad backend"),
+            400,
+        ),
+        (
+            user_views.put_organization_agent_model_backend,
+            AgentNotFoundError("missing"),
+            404,
+        ),
+        (
+            user_views.put_organization_agent_model_backend,
+            AgentAccessError("denied"),
+            403,
+        ),
+        (
+            user_views.put_organization_agent_model_backend,
+            user_views.ManifestValidationError("bad backend"),
+            400,
+        ),
+        (
+            user_views.put_organization_agent_model_backend,
+            user_views.PreparedRuntimeBuildError("bad runtime"),
+            422,
+        ),
+        (
+            user_views.put_organization_agent_model_backend,
+            user_views.PreparedRuntimeBuildPlatformError("platform down"),
+            503,
+        ),
+    ],
+)
+async def test_user_agent_model_backend_views_translate_errors(
+    func: object,
+    error: Exception,
+    status_code: int,
+) -> None:
+    args: list[object] = ["org_123", "agt_123"]
+    if func is user_views.put_organization_agent_model_backend:
+        args.append(AgentModelBackendPayload(kind="direct"))
+
+    with pytest.raises(HTTPException) as exc_info:
+        await func(
+            *args,
+            session=object(),
+            user_id="usr_123",
+            organization_service=FakeOrganizationService(),
+            publishing_service=FakePublishingService(error=error),
+        )
+
+    assert exc_info.value.status_code == status_code
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "func",
+    [
+        user_views.get_organization_agent_model_backend,
+        user_views.put_organization_agent_model_backend,
+    ],
+)
+async def test_user_agent_model_backend_views_require_admin(func: object) -> None:
+    args: list[object] = ["org_123", "agt_123"]
+    if func is user_views.put_organization_agent_model_backend:
+        args.append(AgentModelBackendPayload(kind="direct"))
+    publishing_service = FakePublishingService(result=SimpleNamespace(ok=True))
+
+    with pytest.raises(HTTPException) as exc_info:
+        await func(
+            *args,
+            session=object(),
+            user_id="usr_123",
+            organization_service=FakeOrganizationService(role=OrganizationRole.MEMBER),
+            publishing_service=publishing_service,
+        )
+
+    assert exc_info.value.status_code == 403
+    assert publishing_service.calls == []
 
 
 @pytest.mark.asyncio

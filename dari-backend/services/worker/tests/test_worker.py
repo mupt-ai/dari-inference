@@ -79,10 +79,14 @@ def test_build_prepared_runtime_builder_selects_backend(monkeypatch) -> None:
     class FakeMemoryBuilder:
         pass
 
+    class FakeModalBuilder:
+        pass
+
     class FakeE2BBuilder:
         pass
 
     monkeypatch.setattr(bootstrap, "InMemoryPreparedRuntimeBuilder", FakeMemoryBuilder)
+    monkeypatch.setattr(bootstrap, "ModalPreparedRuntimeBuilder", FakeModalBuilder)
     monkeypatch.setattr(bootstrap, "E2BPreparedRuntimeBuilder", FakeE2BBuilder)
 
     assert isinstance(
@@ -93,10 +97,22 @@ def test_build_prepared_runtime_builder_selects_backend(monkeypatch) -> None:
     )
     assert isinstance(
         build_prepared_runtime_builder(
+            _settings(prepared_runtime_builder_backend="modal")
+        ),
+        FakeModalBuilder,
+    )
+    assert isinstance(
+        build_prepared_runtime_builder(
             _settings(prepared_runtime_builder_backend="e2b")
         ),
         FakeE2BBuilder,
     )
+
+
+def test_settings_normalizes_routing_base_url() -> None:
+    settings = _settings(routing_base_url=" https://routing.example/ ")
+
+    assert settings.routing_base_url == "https://routing.example"
 
 
 def test_build_object_store_selects_backend(monkeypatch, tmp_path) -> None:

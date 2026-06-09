@@ -90,6 +90,7 @@ def build_worker_dependencies(
         session_factory,
         credential_resolver=managed_credential_resolver,
         credential_cipher=credential_cipher,
+        routing_internal_token=settings.routing_internal_token,
     )
     object_store = build_object_store(settings)
     agent_webhook_service = AgentWebhookService(
@@ -109,6 +110,7 @@ def build_worker_dependencies(
         session_factory,
         message_service=message_service,
         object_store=object_store,
+        routing_base_url=settings.routing_base_url,
     )
     cost_tracker = DatabaseCostTracker(
         CostEventRepository(session_factory),
@@ -178,6 +180,7 @@ def build_worker_dependencies(
         object_store_filesystem_root=settings.source_snapshot_filesystem_root,
         pi_ai_import=settings.pi_ai_import,
         snapshot_store=pi_snapshot_store,
+        routing_base_url=settings.routing_base_url,
     )
     runtime_adapter_registry = RuntimeAdapterRegistry(
         {

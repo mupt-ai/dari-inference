@@ -20,12 +20,14 @@ from agent_host.contracts import (
     CustomTool,
     ManifestHarness,
     ManifestLlm,
+    AgentModelBackend,
     ManifestRetryPolicy,
     ManifestSandbox,
     ManifestSandboxPackages,
     ManifestSandboxResources,
     ManifestSandboxRuntimes,
     ManifestSandboxSetup,
+    manifest_model_backend_from_object,
 )
 from agent_host.contracts.harnesses import get_harness_definition
 from agent_host.contracts.json_schema_validation import check_json_schema
@@ -52,6 +54,7 @@ TOP_LEVEL_FIELDS = {
     "instructions",
     "sandbox",
     "llm",
+    "model_backend",
     "built_in_tools",
     "custom_tools",
     "skills",
@@ -226,10 +229,12 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
     harness = _require_harness(data, issues)
     instructions = _parse_instructions(data.get("instructions"), repo_root, issues)
     sandbox = _parse_sandbox(data.get("sandbox"), repo_root, issues)
+    model_backend = _parse_model_backend(data.get("model_backend"), issues)
     llm = _parse_llm(
         data.get("llm"),
         issues,
-        required=_harness_requires_llm(harness),
+        required=_harness_requires_llm(harness)
+        and not (model_backend is not None and model_backend.kind == "router"),
     )
     root_built_in_tools = _parse_root_built_in_tools(
         data.get("built_in_tools"),
@@ -284,6 +289,7 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
             instructions=instructions,
             sandbox=sandbox,
             llm=llm,
+            model_backend=model_backend,
             built_in_tools=tuple(built_in_tools),
             custom_tools=tuple(custom_tools),
             skills=tuple(skills),
@@ -373,6 +379,14 @@ def _parse_instructions(
     if system_path is None:
         return None
     return BundleInstructions(system=system_path)
+
+
+def _parse_model_backend(value: Any, issues: list[str]) -> AgentModelBackend | None:
+    try:
+        return manifest_model_backend_from_object(value)
+    except ValueError as exc:
+        issues.append(str(exc).removeprefix("Manifest "))
+        return None
 
 
 def _parse_llm(

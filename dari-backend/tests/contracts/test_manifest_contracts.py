@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 import agent_host.contracts.manifest as manifest_contracts
-from agent_host.contracts import AgentManifest
+from agent_host.contracts import AgentManifest, router_model_backend
 
 _DEFAULT_LLM_RETRY_POLICY = {
     "maximum_attempts": 3,
@@ -885,6 +885,23 @@ def test_manifest_skill_extension_and_duplicate_branches() -> None:
                 "custom_tools": [],
             }
         )
+    router_manifest = AgentManifest.from_mapping(
+        {
+            "name": "support-agent",
+            "harness": "pi",
+            "instructions": {"system": "prompts/system.md"},
+            "model_backend": {"router_id": " rtr_123 "},
+            "built_in_tools": [],
+            "custom_tools": [],
+        }
+    )
+    assert router_manifest.llm is None
+    assert router_manifest.model_backend == router_model_backend("rtr_123")
+    assert router_manifest.to_dict()["model_backend"] == {
+        "kind": "router",
+        "router_id": "rtr_123",
+    }
+
     with pytest.raises(ValueError, match="llm block is required"):
         AgentManifest.from_mapping(
             {

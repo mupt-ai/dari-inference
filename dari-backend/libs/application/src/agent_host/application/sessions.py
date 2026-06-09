@@ -20,6 +20,7 @@ from agent_host.contracts import (
     SessionResponseBody,
     SessionTimelineBody,
     SessionTranscriptResponseBody,
+    read_model_backend,
     TimelineAssistantMessageItemBody,
     TimelineToolCallItemBody,
     TimelineUserMessageItemBody,
@@ -125,6 +126,7 @@ class SessionService:
             selected_version.manifest_json,
             llm_id,
             llm_api_key=llm_api_key,
+            runtime_metadata=selected_version.runtime_metadata_json,
         )
         effective_internet_access = (
             internet_access
@@ -622,6 +624,7 @@ def _resolve_session_llm_id(
     llm_id: str | None,
     *,
     llm_api_key: str | None,
+    runtime_metadata: dict[str, Any] | None = None,
 ) -> str | None:
     manifest = AgentManifest.from_stored_object(manifest_json)
     if manifest.llm is None:
@@ -630,10 +633,15 @@ def _resolve_session_llm_id(
         llm_option = manifest.llm.resolve_option(llm_id)
     except ValueError as exc:
         raise UserInputError(str(exc)) from exc
+    try:
+        model_backend = read_model_backend(runtime_metadata)
+    except ValueError as exc:
+        raise UserInputError(str(exc)) from exc
     if (
         llm_option.base_url is not None
         and llm_option.api_key_secret is None
         and llm_api_key is None
+        and model_backend.kind != "router"
     ):
         raise UserInputError(
             f"LLM option {llm_option.id!r} uses a custom base_url and requires llm_api_key."

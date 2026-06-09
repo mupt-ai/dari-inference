@@ -96,7 +96,7 @@ test("keeps unindexed tool-call argument tracking isolated by tool call id", asy
 test("streams routing metadata, deltas, final stop, and done", async () => {
   async function* events() {
     yield { type: "text_delta", delta: "hello" };
-    yield { type: "done", message: { stopReason: "stop" } };
+    yield { type: "done", message: { stopReason: "stop", usage: { input: 10, output: 3, cacheRead: 2, cacheWrite: 1, totalTokens: 16 } } };
   }
 
   const response = new Response(sseStream({ id: "req_2", model: "openai/gpt-4.1-mini", routing, events: events() }));
@@ -106,6 +106,7 @@ test("streams routing metadata, deltas, final stop, and done", async () => {
   expect(frames[0]).toContain('"dari_routing"');
   expect(frames[2]).toContain('"content":"hello"');
   expect(frames[3]).toContain('"finish_reason":"stop"');
+  expect(frames[3]).toContain('"usage":{"prompt_tokens":13,"completion_tokens":3,"total_tokens":16,"prompt_tokens_details":{"cached_tokens":2,"cache_write_tokens":1}}');
   expect(frames.at(-1)).toBe("data: [DONE]");
 });
 

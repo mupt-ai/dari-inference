@@ -162,12 +162,14 @@ def _manifest(
 def _resolver_service(
     resolver: object,
     *,
-    context: tuple[str, AgentManifest, dict[str, str], str | None],
+    context: tuple[str, AgentManifest, dict[str, str], str | None, dict | None],
+    routing_internal_token: str | None = None,
 ) -> SessionRuntimeEnvironmentResolver:
     service = SessionRuntimeEnvironmentResolver(
         _FakeSessionFactory(object()),  # type: ignore[arg-type]
         credential_resolver=resolver,  # type: ignore[arg-type]
         credential_cipher=InsecureTestCredentialCipher(),
+        routing_internal_token=routing_internal_token,
     )
 
     async def load_session_context(session_id: str):
@@ -235,6 +237,7 @@ async def test_build_sandbox_environment_filters_llm_secrets_and_resolves_missin
                 SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME: "override",
             },
             None,
+            None,
         ),
     )
 
@@ -262,6 +265,7 @@ async def test_build_sandbox_environment_wraps_secret_resolution_errors() -> Non
             ),
             {},
             None,
+            None,
         ),
     )
 
@@ -280,6 +284,7 @@ async def test_resolve_llm_credential_handles_override_managed_and_error_paths()
             _manifest(llm={"model": "openai/gpt-5.5"}),
             {SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME: "override-key"},
             None,
+            None,
         ),
     )
     override = await override_service.resolve_llm_credential("sess_123")
@@ -295,6 +300,7 @@ async def test_resolve_llm_credential_handles_override_managed_and_error_paths()
             _manifest(llm={"model": "openai/gpt-5.5", "api_key_secret": "OPENAI_KEY"}),
             {"OPENAI_KEY": "runtime-key"},
             None,
+            None,
         ),
     )
     runtime_secret = await runtime_secret_service.resolve_llm_credential("sess_123")
@@ -309,6 +315,7 @@ async def test_resolve_llm_credential_handles_override_managed_and_error_paths()
             _manifest(llm={"model": "openai/gpt-5.5"}),
             {},
             None,
+            None,
         ),
     )
     managed = await managed_service.resolve_llm_credential("sess_123")
@@ -316,9 +323,65 @@ async def test_resolve_llm_credential_handles_override_managed_and_error_paths()
     assert managed.value == "managed-key"
     assert managed.managed is True
 
+    router_service = _resolver_service(
+        _FakeResolver(),
+        context=(
+            "org_123",
+            _manifest(llm={"model": "openai/gpt-5.5"}),
+            {},
+            None,
+            {
+                "agent_host": {
+                    "model_backend": {"kind": "router", "router_id": "rtr_123"}
+                }
+            },
+        ),
+        routing_internal_token=" routing-token ",
+    )
+    router_credential = await router_service.resolve_llm_credential("sess_123")
+    assert router_credential.name == "DARI_ROUTING_INTERNAL_TOKEN"
+    assert router_credential.value == "routing-token"
+    assert router_credential.managed is True
+    assert router_credential.routing_router_id == "rtr_123"
+    assert router_credential.routing_organization_id == "org_123"
+
+    missing_router_token_service = _resolver_service(
+        _FakeResolver(),
+        context=(
+            "org_123",
+            _manifest(llm={"model": "openai/gpt-5.5"}),
+            {},
+            None,
+            {
+                "agent_host": {
+                    "model_backend": {"kind": "router", "router_id": "rtr_123"}
+                }
+            },
+        ),
+    )
+    with pytest.raises(
+        RuntimeEnvironmentResolutionError, match="DARI_ROUTING_INTERNAL_TOKEN"
+    ):
+        await missing_router_token_service.resolve_llm_credential("sess_123")
+
+    invalid_backend_service = _resolver_service(
+        _FakeResolver(),
+        context=(
+            "org_123",
+            _manifest(llm={"model": "openai/gpt-5.5"}),
+            {},
+            None,
+            {"agent_host": {"model_backend": {"kind": "unknown"}}},
+        ),
+    )
+    with pytest.raises(
+        RuntimeEnvironmentResolutionError, match="kind must be 'direct' or 'router'"
+    ):
+        await invalid_backend_service.resolve_llm_credential("sess_123")
+
     no_llm_service = _resolver_service(
         _FakeResolver(),
-        context=("org_123", SimpleNamespace(llm=None), {}, None),  # type: ignore[arg-type]
+        context=("org_123", SimpleNamespace(llm=None), {}, None, None),  # type: ignore[arg-type]
     )
     with pytest.raises(RuntimeEnvironmentResolutionError, match="manifest.llm"):
         await no_llm_service.resolve_llm_credential("sess_123")
@@ -330,6 +393,7 @@ async def test_resolve_llm_credential_handles_override_managed_and_error_paths()
             _manifest(llm={"model": "openai/gpt-5.5", "base_url": "https://llm.test"}),
             {},
             None,
+            None,
         ),
     )
     with pytest.raises(RuntimeEnvironmentResolutionError, match="custom base_url"):
@@ -337,7 +401,7 @@ async def test_resolve_llm_credential_handles_override_managed_and_error_paths()
 
     missing_managed_service = _resolver_service(
         _FakeResolver(),
-        context=("org_123", _manifest(llm={"model": "openai/gpt-5.5"}), {}, None),
+        context=("org_123", _manifest(llm={"model": "openai/gpt-5.5"}), {}, None, None),
     )
     with pytest.raises(RuntimeEnvironmentResolutionError, match="not configured"):
         await missing_managed_service.resolve_llm_credential("sess_123")
@@ -348,6 +412,7 @@ async def test_resolve_llm_credential_handles_override_managed_and_error_paths()
             "org_123",
             _manifest(llm={"model": "openai/gpt-5.5", "api_key_secret": "OPENAI_KEY"}),
             {},
+            None,
             None,
         ),
     )

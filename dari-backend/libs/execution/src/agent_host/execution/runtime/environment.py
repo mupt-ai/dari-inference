@@ -16,8 +16,10 @@ from agent_host.application import (
     RuntimeEnvironmentResolutionError,
 )
 from agent_host.contracts import (
+    ROUTING_INTERNAL_TOKEN_CREDENTIAL_NAME,
     SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME,
     AgentManifest,
+    read_model_backend,
 )
 from agent_host.contracts.managed_llm import managed_llm_credential_for
 from agent_host.db import Session, SessionSecret, Version
@@ -36,6 +38,8 @@ class _ResolvedRuntimeCredential:
     name: str
     value: str
     managed: bool
+    routing_router_id: str | None = None
+    routing_organization_id: str | None = None
 
 
 class InsecureTestCredentialCipher:
@@ -106,10 +110,12 @@ class SessionRuntimeEnvironmentResolver:
         *,
         credential_resolver: ManagedCredentialResolver | OrganizationCredentialResolver,
         credential_cipher: CredentialCipher,
+        routing_internal_token: str | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._credential_resolver = credential_resolver
         self._credential_cipher = credential_cipher
+        self._routing_internal_token = _optional_secret(routing_internal_token)
 
     async def build_sandbox_environment(self, session_id: str) -> dict[str, str]:
         """Resolve sandbox env plus decrypted sandbox secrets for one session.
@@ -122,6 +128,7 @@ class SessionRuntimeEnvironmentResolver:
             manifest,
             runtime_secrets,
             _llm_id,
+            _runtime_metadata,
         ) = await self._load_session_context(session_id)
         env_values = {} if manifest.sandbox is None else dict(manifest.sandbox.env)
         sandbox_secrets = () if manifest.sandbox is None else manifest.sandbox.secrets
@@ -185,7 +192,24 @@ class SessionRuntimeEnvironmentResolver:
             manifest,
             runtime_secrets,
             llm_id,
+            runtime_metadata,
         ) = await self._load_session_context(session_id)
+        try:
+            model_backend = read_model_backend(runtime_metadata)
+        except ValueError as exc:
+            raise RuntimeEnvironmentResolutionError(str(exc)) from exc
+        if model_backend.kind == "router":
+            if self._routing_internal_token is None:
+                raise RuntimeEnvironmentResolutionError(
+                    "DARI_ROUTING_INTERNAL_TOKEN is required for router-backed agents."
+                )
+            return _ResolvedRuntimeCredential(
+                name=ROUTING_INTERNAL_TOKEN_CREDENTIAL_NAME,
+                value=self._routing_internal_token,
+                managed=True,
+                routing_router_id=model_backend.router_id,
+                routing_organization_id=organization_id,
+            )
         if manifest.llm is None:
             raise RuntimeEnvironmentResolutionError("manifest.llm is required.")
         llm = manifest.llm.resolve_option(llm_id)
@@ -239,7 +263,7 @@ class SessionRuntimeEnvironmentResolver:
 
     async def _load_session_context(
         self, session_id: str
-    ) -> tuple[str, AgentManifest, dict[str, str], str | None]:
+    ) -> tuple[str, AgentManifest, dict[str, str], str | None, dict | None]:
         async with self._session_factory() as session:
             session_record = await session.get(Session, session_id)
             if session_record is None:
@@ -256,6 +280,7 @@ class SessionRuntimeEnvironmentResolver:
                 _load_manifest(version),
                 await self._load_session_secrets(session, session_id),
                 session_record.llm_id,
+                version.runtime_metadata_json,
             )
 
     async def _load_session_secrets(
@@ -317,6 +342,13 @@ async def _resolve_explicit_many(
         )
         for name, credential in resolved.items()
     }
+
+
+def _optional_secret(value: str | None) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip()
+    return stripped or None
 
 
 def _managed_key_for(

@@ -73,12 +73,23 @@ async function applyBeforeAgentStart(session, input) {
 function resolveModel(piAi, config) {
   const modelId = config.llmConfig?.model || 'openai/gpt-5.5';
   const baseUrl = config.llmConfig?.base_url || config.llmConfig?.baseUrl;
+  const headers = stringRecord(config.llmConfig?.headers);
   const provider = config.llmConfig?.provider || inferProvider(modelId, baseUrl);
   const nativeId = nativeModelId(provider, modelId);
   const normalizedNativeId = normalizeNativeModelId(provider, nativeId);
   const registered = resolveRegisteredModel(piAi, provider, modelId, nativeId, normalizedNativeId);
   const model = registered || { provider, id: normalizedNativeId, api: defaultApi(provider), input: ['text'] };
-  return { ...(baseUrl ? { ...model, baseUrl } : model), dariRequestModelId: modelId };
+  return {
+    ...(baseUrl ? { ...model, baseUrl } : model),
+    ...(headers ? { headers } : {}),
+    dariRequestModelId: modelId,
+  };
+}
+
+function stringRecord(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value).filter(([, entry]) => typeof entry === 'string');
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 function inferProvider(modelId, baseUrl) {

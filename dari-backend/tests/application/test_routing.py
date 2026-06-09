@@ -183,6 +183,21 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
             missing_resolved = await router_service.resolve_router(
                 session, router_id="rtr_missing", plaintext_api_key=routing_key.api_key
             )
+            org_resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+            )
+            wrong_org_resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=other_organization_id,
+            )
+            missing_org_resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id="rtr_missing",
+                organization_id=organization_id,
+            )
             deleted = await router_service.delete_router(
                 session, organization_id, router.id, user_id=bootstrapped.user_id
             )
@@ -217,6 +232,10 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert other_key_record is not None
     assert other_key_record.last_used_at is None
     assert missing_resolved is None
+    assert org_resolved is not None
+    assert org_resolved.provider_keys == {"openrouter": "sk-openrouter"}
+    assert wrong_org_resolved is None
+    assert missing_org_resolved is None
     assert deleted.deleted_at is not None
     assert deleted_resolved is None
 

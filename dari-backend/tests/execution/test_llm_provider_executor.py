@@ -261,6 +261,64 @@ async def test_provider_executor_sends_payload_and_parses_success(
 
 
 @pytest.mark.asyncio
+async def test_provider_executor_passes_expected_routing_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    process = _FakeProcess(
+        returncode=0,
+        stdout=json.dumps(
+            {
+                "kind": "assistant_message",
+                "message_json": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "hello"}],
+                },
+            }
+        ).encode("utf-8"),
+    )
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        del args, kwargs
+        return process
+
+    monkeypatch.setattr(
+        module.asyncio,
+        "create_subprocess_exec",
+        fake_create_subprocess_exec,
+    )
+    resolver = _FakeRuntimeEnvironmentResolver(
+        SimpleNamespace(
+            name="DARI_ROUTING_INTERNAL_TOKEN",
+            value="routing-token",
+            managed=True,
+            routing_router_id="rtr_123",
+            routing_organization_id="org_123",
+        )
+    )
+    executor = LlmProviderExecutor(
+        runner_path="runner.cjs",
+        timeout_seconds=30,
+        runtime_environment_resolver=resolver,  # type: ignore[arg-type]
+        routing_base_url=" https://routing.example/ ",
+    )
+
+    await executor.run_provider_call(_provider_request(), session_id="sess_123")
+
+    payload = json.loads(process.stdin_payloads[0].decode("utf-8"))
+    assert payload["settings"] == {
+        "llm_api_key": "routing-token",
+        "llm_api_key_name": "DARI_ROUTING_INTERNAL_TOKEN",
+        "llm_api_key_managed": True,
+        "timeout_seconds": 30,
+        "object_store_bucket": None,
+        "object_store_filesystem_root": None,
+        "routing_base_url": "https://routing.example",
+        "routing_router_id": "rtr_123",
+        "routing_organization_id": "org_123",
+    }
+
+
+@pytest.mark.asyncio
 async def test_provider_executor_maps_runner_failures(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

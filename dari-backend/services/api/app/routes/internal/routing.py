@@ -44,11 +44,23 @@ async def resolve_model_router(
         )
 
     try:
-        resolved = await service.resolve_router(
-            session,
-            router_id=router_id,
-            plaintext_api_key=payload.api_key,
-        )
+        if payload.api_key is not None:
+            resolved = await service.resolve_router(
+                session,
+                router_id=router_id,
+                plaintext_api_key=payload.api_key,
+            )
+        elif payload.organization_id is not None:
+            resolved = await service.resolve_router_for_organization(
+                session,
+                router_id=router_id,
+                organization_id=payload.organization_id,
+            )
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="Either api_key or organization_id is required.",
+            )
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     if resolved is None:

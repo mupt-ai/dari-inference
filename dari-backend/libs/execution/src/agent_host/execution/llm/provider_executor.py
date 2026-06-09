@@ -40,6 +40,7 @@ class LlmProviderExecutor:
         object_store_filesystem_root: str | None = None,
         pi_ai_import: str | None = None,
         snapshot_store: ProviderRequestStore | None = None,
+        routing_base_url: str | None = None,
     ) -> None:
         self._runner_path = runner_path
         self._timeout_seconds = timeout_seconds
@@ -48,6 +49,7 @@ class LlmProviderExecutor:
         self._object_store_filesystem_root = object_store_filesystem_root
         self._pi_ai_import = pi_ai_import
         self._snapshot_store = snapshot_store
+        self._routing_base_url = _optional_string(routing_base_url)
 
     async def run_provider_call(
         self,
@@ -66,23 +68,26 @@ class LlmProviderExecutor:
             snapshot_store=self._snapshot_store,
             request=request,
         )
-        payload = {
-            "request": asdict(resolved_request),
-            "settings": {
-                "llm_api_key": (
-                    None if llm_credential is None else llm_credential.value
-                ),
-                "llm_api_key_name": (
-                    None if llm_credential is None else llm_credential.name
-                ),
-                "llm_api_key_managed": (
-                    llm_credential is None or llm_credential.managed
-                ),
-                "timeout_seconds": self._timeout_seconds,
-                "object_store_bucket": self._object_store_bucket,
-                "object_store_filesystem_root": self._object_store_filesystem_root,
-            },
+        settings = {
+            "llm_api_key": None if llm_credential is None else llm_credential.value,
+            "llm_api_key_name": None if llm_credential is None else llm_credential.name,
+            "llm_api_key_managed": llm_credential is None or llm_credential.managed,
+            "timeout_seconds": self._timeout_seconds,
+            "object_store_bucket": self._object_store_bucket,
+            "object_store_filesystem_root": self._object_store_filesystem_root,
         }
+        if self._routing_base_url is not None:
+            settings["routing_base_url"] = self._routing_base_url
+        if llm_credential is not None:
+            routing_router_id = getattr(llm_credential, "routing_router_id", None)
+            routing_organization_id = getattr(
+                llm_credential, "routing_organization_id", None
+            )
+            if routing_router_id is not None:
+                settings["routing_router_id"] = routing_router_id
+            if routing_organization_id is not None:
+                settings["routing_organization_id"] = routing_organization_id
+        payload = {"request": asdict(resolved_request), "settings": settings}
         process = await asyncio.create_subprocess_exec(
             "node",
             self._runner_path,
@@ -245,3 +250,10 @@ def default_provider_runner_path() -> str:
         / "runtime_assets"
         / "llm_provider_runner.cjs"
     )
+
+
+def _optional_string(value: str | None) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip().rstrip("/")
+    return stripped or None

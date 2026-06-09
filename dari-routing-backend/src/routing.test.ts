@@ -27,7 +27,6 @@ beforeEach(() => {
 
 afterEach(() => {
   delete process.env.DARI_ROUTING_SELECTOR_API_KEY;
-  delete process.env.DARI_ROUTING_SELECTOR_MODEL;
   delete process.env.DARI_BACKEND_INTERNAL_URL;
   delete process.env.DARI_ROUTING_INTERNAL_TOKEN;
   globalThis.fetch = originalFetch;

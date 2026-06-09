@@ -78,9 +78,10 @@ class RoutersResponseBody(BaseModel):
 
 
 class ResolveRouterPayload(BaseModel):
-    """Internal request to resolve a router and caller key."""
+    """Internal request to resolve a router for external or agent-runtime use."""
 
-    api_key: str
+    api_key: str | None = None
+    organization_id: str | None = None
 
 
 class ResolveRouterEvalScoreBody(BaseModel):

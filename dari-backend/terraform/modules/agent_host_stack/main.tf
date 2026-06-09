@@ -1007,6 +1007,16 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       }
 
       env {
+        name  = "DARI_ROUTING_URL"
+        value = google_cloud_run_v2_service.routing.uri
+      }
+
+      env {
+        name  = "DARI_ROUTING_INTERNAL_TOKEN"
+        value = random_password.routing_internal_token.result
+      }
+
+      env {
         name  = "DATABASE_HOST"
         value = google_sql_database_instance.postgres.private_ip_address
       }

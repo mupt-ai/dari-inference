@@ -144,7 +144,7 @@ def _runtime_turn_llm_config(llm_config: dict | None) -> dict | None:
         return None
     return {
         key: llm_config[key]
-        for key in ("provider", "model", "base_url")
+        for key in ("provider", "model", "base_url", "headers")
         if key in llm_config
     }
 

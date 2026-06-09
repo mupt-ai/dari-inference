@@ -69,6 +69,16 @@ def test_router_lifecycle_and_internal_resolve() -> None:
             headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
             json={"api_key": api_key.json()["api_key"]},
         )
+        resolved_for_agent = client.post(
+            f"/internal/routing/routers/{created.json()['id']}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"organization_id": organization_id},
+        )
+        missing_resolve_identity = client.post(
+            f"/internal/routing/routers/{created.json()['id']}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={},
+        )
         deleted = client.delete(
             f"/v1/organizations/{organization_id}/routers/{created.json()['id']}",
             headers=_auth_headers(token),
@@ -113,6 +123,9 @@ def test_router_lifecycle_and_internal_resolve() -> None:
             }
         ],
     }
+    assert resolved_for_agent.status_code == 200
+    assert resolved_for_agent.json() == resolved.json()
+    assert missing_resolve_identity.status_code == 400
     assert deleted.status_code == 200
     assert deleted.json()["deleted_at"] is not None
     assert resolved_after_delete.status_code == 401

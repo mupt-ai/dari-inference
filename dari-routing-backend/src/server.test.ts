@@ -63,11 +63,41 @@ test("chat completions use resolved managed provider keys for selected models", 
   );
 
   expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-4.1-mini");
+  expect(response.headers.get("x-dari-provider-key-source")).toBe("managed");
   const body = await response.json();
   expect(body.dari_routing).toMatchObject({ selected_model: "openai/gpt-4.1-mini" });
   expect(body.choices[0].message.content).toBe("hello");
-  expect(providerCalls).toEqual([
-    { model: "openai/gpt-5.4-nano", apiKey: "sk-selector" },
-    { model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" },
-  ]);
+  expect(providerCalls).toHaveLength(2);
+  expect(providerCalls[0].apiKey).toBe("sk-selector");
+  expect(providerCalls[1]).toEqual({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
+});
+
+test("agent-internal requests resolve routers by organization header", async () => {
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    expect(JSON.parse(String(init?.body))).toEqual({ organization_id: "org_agent" });
+    return Response.json({
+      organization_id: "org_agent",
+      enabled_models: ["openai/gpt-4.1-mini"],
+      provider_keys: { openai: "sk-agent-openai" },
+      provider_key_sources: { openai: "managed" },
+    });
+  }) as unknown as typeof fetch;
+
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer internal-token",
+        "Content-Type": "application/json",
+        "X-Dari-Organization-Id": "org_agent",
+      },
+      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
+    }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(providerCalls).toHaveLength(2);
+  expect(providerCalls[0].apiKey).toBe("sk-selector");
+  expect(providerCalls[1]).toEqual({ model: "openai/gpt-4.1-mini", apiKey: "sk-agent-openai" });
 });

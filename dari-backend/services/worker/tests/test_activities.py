@@ -1060,6 +1060,53 @@ async def test_prepare_session_execution_keeps_native_provider_for_byok_openai(
 
 
 @pytest.mark.asyncio
+async def test_prepare_session_execution_overrides_llm_for_router_backend(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    seeded = await _seed_session_context(session_factory)
+    async with session_factory() as session:
+        version = await session.get(Version, seeded["version_id"])
+        assert version is not None
+        version.runtime_metadata_json = {
+            "agent_host": {"model_backend": {"kind": "router", "router_id": "rtr_123"}}
+        }
+        await session.commit()
+
+    execution_service = SessionExecutionService(
+        session_factory,
+        message_service=MessageService(
+            CostEventService(),
+            lifecycle_webhook_service=AgentWebhookService(
+                credential_cipher=InsecureTestCredentialCipher(),
+                dispatcher=FakeWebhookDispatcher(),
+                session_factory=session_factory,
+            ),
+        ),
+        object_store=InMemoryObjectStore(),
+        routing_base_url="https://routing.example/",
+    )
+    activities = _build_activities(
+        session_factory,
+        execution_service=execution_service,
+    )
+
+    prepared = await activities.prepare_session_execution(seeded["session_id"], "msg_1")
+
+    assert prepared.llm_config_json == {
+        "model": "dari/routing",
+        "provider": "openrouter",
+        "base_url": "https://routing.example/rtr_123",
+        "headers": {"X-Dari-Organization-Id": "org_123"},
+    }
+    assert prepared.llm_retry_policy_json == {
+        "maximum_attempts": 3,
+        "initial_interval_seconds": 1,
+        "backoff_coefficient": 2.0,
+        "maximum_interval_seconds": 30,
+    }
+
+
+@pytest.mark.asyncio
 async def test_prepare_session_execution_builds_managed_skills_payload(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:

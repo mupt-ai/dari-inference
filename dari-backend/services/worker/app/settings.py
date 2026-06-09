@@ -110,6 +110,14 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="PUBLIC_API_BASE_URL",
     )
+    routing_base_url: str | None = Field(
+        default=None,
+        validation_alias="DARI_ROUTING_URL",
+    )
+    routing_internal_token: str | None = Field(
+        default=None,
+        validation_alias="DARI_ROUTING_INTERNAL_TOKEN",
+    )
     sentry_dsn: str | None = Field(
         default=None,
         validation_alias="SENTRY_DSN",
@@ -150,6 +158,14 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="MODAL_TOKEN",
     )
+
+    @field_validator("routing_base_url", mode="before")
+    @classmethod
+    def normalize_base_url(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        stripped = value.strip().rstrip("/")
+        return stripped or None
 
     @field_validator("log_level", mode="before")
     @classmethod

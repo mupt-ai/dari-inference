@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useNavigate, useOutletContext, useParams } from "react-router-dom";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Check, Copy, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
@@ -6,10 +6,18 @@ import { Check, Copy, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { apiFetch } from "@/lib/api";
-import { deleteAgent } from "@/lib/auth";
+import {
+  deleteAgent,
+  getAgentModelBackend,
+  listRouters,
+  updateAgentModelBackend,
+  type AgentModelBackendResponse,
+  type Router as ModelRouter,
+} from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { AgentLayout } from "@/routes/AgentLayout";
 import type { AppContext } from "@/routes/AppLayout";
@@ -36,6 +44,12 @@ export default function AgentSettings() {
   const navigate = useNavigate();
   const { agentId } = useParams<{ agentId: string }>();
   const [config, setConfig] = useState<WebhookConfig | null>(null);
+  const [modelBackend, setModelBackend] =
+    useState<AgentModelBackendResponse | null>(null);
+  const [routers, setRouters] = useState<ModelRouter[] | null>(null);
+  const [modelBackendError, setModelBackendError] = useState<string | null>(null);
+  const [modelBackendSaving, setModelBackendSaving] = useState(false);
+  const [draftModelBackend, setDraftModelBackend] = useState("direct");
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
@@ -48,6 +62,8 @@ export default function AgentSettings() {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const canManageModelBackend =
+    ctx.currentOrg.role === "owner" || ctx.currentOrg.role === "admin";
 
   useEffect(() => {
     if (!agentId) return;
@@ -67,6 +83,42 @@ export default function AgentSettings() {
       cancelled = true;
     };
   }, [ctx.currentOrg.id, agentId]);
+
+  useEffect(() => {
+    if (!agentId) return;
+    if (!canManageModelBackend) {
+      setModelBackend(null);
+      setRouters([]);
+      setModelBackendError(null);
+      setDraftModelBackend("direct");
+      return;
+    }
+    let cancelled = false;
+    setModelBackend(null);
+    setRouters(null);
+    setModelBackendError(null);
+    getAgentModelBackend(ctx.currentOrg.id, agentId)
+      .then((backendResp) => {
+        if (cancelled) return;
+        setModelBackend(backendResp);
+        setDraftModelBackend(modelBackendValue(backendResp));
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setModelBackendError(e instanceof Error ? e.message : String(e));
+        }
+      });
+    listRouters(ctx.currentOrg.id)
+      .then((routersResp) => {
+        if (!cancelled) setRouters(routersResp);
+      })
+      .catch(() => {
+        if (!cancelled) setRouters([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ctx.currentOrg.id, agentId, canManageModelBackend]);
 
   function startEditing() {
     setDraftUrl(config?.webhook_url ?? "");
@@ -169,6 +221,36 @@ export default function AgentSettings() {
     }
   }
 
+  async function handleSaveModelBackend() {
+    if (!agentId) return;
+    setModelBackendSaving(true);
+    setModelBackendError(null);
+    setInfo(null);
+    try {
+      const nextBackend =
+        draftModelBackend === "direct"
+          ? { kind: "direct" as const }
+          : {
+              kind: "router" as const,
+              router_id: draftModelBackend.slice("router:".length),
+            };
+      const resp = await updateAgentModelBackend(
+        ctx.currentOrg.id,
+        agentId,
+        nextBackend
+      );
+      setModelBackend(resp);
+      setDraftModelBackend(modelBackendValue(resp));
+      setInfo(
+        "Model backend updated. New sessions will use the new active version."
+      );
+    } catch (e) {
+      setModelBackendError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setModelBackendSaving(false);
+    }
+  }
+
   async function handleConfirmDeleteAgent() {
     if (!agentId) return;
     setDeleting(true);
@@ -184,6 +266,43 @@ export default function AgentSettings() {
 
   const isOn = Boolean(config?.webhook_url);
   const webhookEventOptions = config?.event_type_options ?? [];
+  const currentModelBackendValue = modelBackend
+    ? modelBackendValue(modelBackend)
+    : "direct";
+  const modelBackendChanged =
+    modelBackend !== null && draftModelBackend !== currentModelBackendValue;
+  const modelBackendHelp = modelBackend
+    ? modelBackendHelpText(modelBackend, routers, draftModelBackend)
+    : null;
+  const directModelSelectable =
+    modelBackend !== null && modelBackend.direct_model !== null;
+  const modelBackendOptions = modelBackend
+    ? [
+        { value: "direct", label: "Direct", disabled: !directModelSelectable },
+        ...(currentRouterMissing(modelBackend, routers) &&
+        modelBackend.backend.kind === "router"
+          ? [
+              {
+                value: currentModelBackendValue,
+                label: modelBackend.backend.router_id,
+              },
+            ]
+          : []),
+        ...(routers ?? []).map((router) => ({
+          value: `router:${router.id}`,
+          label: router.name,
+        })),
+      ]
+    : [];
+  const modelBackendSaveDisabled =
+    modelBackendSaving ||
+    !draftModelBackend ||
+    (draftModelBackend === "direct" && !directModelSelectable);
+  const modelBackendErrorBanner = modelBackendError ? (
+    <div className="mb-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
+      {modelBackendError}
+    </div>
+  ) : null;
 
   return (
     <AgentLayout activeTab="settings">
@@ -201,6 +320,68 @@ export default function AgentSettings() {
           onDismiss={() => setInfo(null)}
         />
       )}
+
+      <section>
+        <div className="mb-1 flex min-h-8 items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <h2 className="text-base font-medium">Model Backend</h2>
+            {modelBackend ? <ModelBackendBadge backend={modelBackend} /> : null}
+          </div>
+          {canManageModelBackend && modelBackendChanged ? (
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleSaveModelBackend}
+              disabled={modelBackendSaveDisabled}
+            >
+              {modelBackendSaving ? "Saving…" : "Save"}
+            </Button>
+          ) : null}
+        </div>
+        <p className="mb-4 text-xs text-muted-foreground">
+          Choose whether this agent calls its manifest model directly or routes
+          through one of your Dari Routers. Saving creates a new active version.
+        </p>
+
+        {!canManageModelBackend ? (
+          <div className="mb-4 border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
+            Only organization owners and admins can configure agent model backends.
+          </div>
+        ) : modelBackend === null ? (
+          modelBackendErrorBanner ?? (
+            <div className="text-sm text-muted-foreground">loading…</div>
+          )
+        ) : (
+          <>
+            {modelBackendErrorBanner}
+            <div className="max-w-xl">
+              <DropdownSelect
+                value={draftModelBackend}
+                onValueChange={setDraftModelBackend}
+                options={modelBackendOptions}
+                disabled={modelBackendSaving}
+                ariaLabel="Model backend"
+                className="w-full"
+              />
+              {modelBackendHelp ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {modelBackendHelp}
+                </p>
+              ) : null}
+              {routers === null ? (
+                <p className="mt-2 text-xs text-muted-foreground">loading routers…</p>
+              ) : routers.length === 0 ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  No routers yet. Create one from the Routers page to use it as an
+                  agent backend.
+                </p>
+              ) : null}
+            </div>
+          </>
+        )}
+      </section>
+
+      <Separator className="my-5" />
 
       <section>
         <form
@@ -444,6 +625,64 @@ export default function AgentSettings() {
         error={deleteError}
       />
     </AgentLayout>
+  );
+}
+
+function modelBackendValue(config: AgentModelBackendResponse): string {
+  return config.backend.kind === "router"
+    ? `router:${config.backend.router_id}`
+    : "direct";
+}
+
+function directModelLabel(config: AgentModelBackendResponse): string {
+  if (!config.direct_model) return "not configured in manifest";
+  const provider = config.direct_model.provider
+    ? `${config.direct_model.provider}/`
+    : "";
+  return `${provider}${config.direct_model.model}`;
+}
+
+function modelBackendHelpText(
+  config: AgentModelBackendResponse,
+  routers: ModelRouter[] | null,
+  value: string
+): string | null {
+  if (value === "direct") {
+    return config.direct_model
+      ? `Uses manifest model ${directModelLabel(config)}.`
+      : "This manifest defines no llm block, so direct mode is unavailable.";
+  }
+
+  if (!value.startsWith("router:")) return null;
+
+  const routerId = value.slice("router:".length);
+  const router = routers?.find((candidate) => candidate.id === routerId);
+  if (router) {
+    return `${router.id} · ${router.enabled_models.length} models`;
+  }
+  return routers === null
+    ? `Loading router ${routerId}…`
+    : `Router ${routerId} is not visible in this org.`;
+}
+
+function currentRouterMissing(
+  config: AgentModelBackendResponse,
+  routers: ModelRouter[] | null
+): boolean {
+  if (config.backend.kind !== "router") return false;
+  if (routers === null) return true;
+  return !routers.some((router) => router.id === config.backend.router_id);
+}
+
+function ModelBackendBadge({
+  backend,
+}: {
+  backend: AgentModelBackendResponse;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1.5 border border-border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+      {backend.backend.kind === "router" ? "Router" : "Direct"}
+    </span>
   );
 }
 

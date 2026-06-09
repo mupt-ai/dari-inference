@@ -22,6 +22,7 @@ from agent_host.application import (
     VersionNotFoundError,
 )
 from agent_host.contracts import (
+    AgentModelBackendPayload,
     AgentWebhookConfigPayload,
     CreateAgentPayload,
     CreateSessionPayload,
@@ -47,6 +48,14 @@ class FakePublishingService:
         return await self._call()
 
     async def get_agent_version(self, *args: object, **kwargs: object) -> object:
+        return await self._call()
+
+    async def get_agent_model_backend(self, *args: object, **kwargs: object) -> object:
+        return await self._call()
+
+    async def update_agent_model_backend(
+        self, *args: object, **kwargs: object
+    ) -> object:
         return await self._call()
 
     async def list_agent_version_bundle_files(
@@ -277,7 +286,60 @@ async def test_agent_metadata_views_translate_errors(
 @pytest.mark.parametrize(
     ("func", "error", "status_code"),
     [
+        (views.get_agent_model_backend, AgentNotFoundError("missing"), 404),
+        (views.get_agent_model_backend, AgentAccessError("denied"), 403),
+        (views.get_agent_model_backend, ManifestValidationError("bad backend"), 400),
+        (views.put_agent_model_backend, AgentNotFoundError("missing"), 404),
+        (views.put_agent_model_backend, AgentAccessError("denied"), 403),
+        (views.put_agent_model_backend, ManifestValidationError("bad backend"), 400),
+        (views.put_agent_model_backend, PreparedRuntimeBuildError("bad runtime"), 422),
+        (
+            views.put_agent_model_backend,
+            PreparedRuntimeBuildPlatformError("platform down"),
+            503,
+        ),
+    ],
+)
+async def test_agent_model_backend_views_translate_errors(
+    func: object,
+    error: Exception,
+    status_code: int,
+) -> None:
+    args: list[object] = ["agt_123"]
+    if func is views.put_agent_model_backend:
+        args.append(AgentModelBackendPayload(kind="direct"))
+
+    kwargs = {
+        "session": object(),
+        "principal_id": "org_123",
+        "publishing_service": FakePublishingService(error=error),
+    }
+    if func is views.put_agent_model_backend:
+        kwargs["api_key_id"] = "oak_123"
+        kwargs["user_id"] = "usr_123"
+
+    with pytest.raises(HTTPException) as exc_info:
+        await func(*args, **kwargs)
+
+    assert exc_info.value.status_code == status_code
+
+
+def test_model_backend_from_payload_rejects_router_without_id() -> None:
+    payload = AgentModelBackendPayload.model_construct(kind="router", router_id=None)
+
+    with pytest.raises(HTTPException) as exc_info:
+        views._model_backend_from_payload(payload)
+
+    assert exc_info.value.status_code == 400
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("func", "error", "status_code"),
+    [
         (views.get_agent_webhook, AgentNotFoundError("missing"), 404),
+        (views.get_agent_webhook, AgentAccessError("denied"), 403),
+        (views.put_agent_webhook, AgentNotFoundError("missing"), 404),
         (views.put_agent_webhook, AgentAccessError("denied"), 403),
         (views.put_agent_webhook, ValueError("bad url"), 400),
         (views.delete_agent_webhook, AgentNotFoundError("missing"), 404),

@@ -12,6 +12,11 @@ from agent_host.domain import ExecutionBackendProvider, normalize_storage_bindin
 
 from .runtime import RuntimeCustomServerConfig
 from .harnesses import require_harness_definition
+from .model_backend import (
+    AgentModelBackend,
+    manifest_model_backend_from_object,
+    model_backend_to_dict,
+)
 from .json_schema_validation import check_json_schema
 from .manifest_constants import (
     BUILT_IN_EXECUTION_MODES,
@@ -1065,6 +1070,7 @@ class AgentManifest:
     instructions: BundleInstructions | None = None
     sandbox: ManifestSandbox | None = None
     llm: ManifestLlm | None = None
+    model_backend: AgentModelBackend | None = None
     built_in_tools: tuple[BuiltInTool, ...] = ()
     custom_tools: tuple[CustomTool, ...] = ()
     skills: tuple[BundleSkill, ...] = ()
@@ -1084,8 +1090,10 @@ class AgentManifest:
         instructions = BundleInstructions.from_object(value.get("instructions"))
         sandbox = ManifestSandbox.from_object(value.get("sandbox"))
         llm = ManifestLlm.from_object(value.get("llm"))
+        model_backend = manifest_model_backend_from_object(value.get("model_backend"))
         harness_definition = require_harness_definition(harness.kind)
-        if llm is None and harness_definition.requires_llm:
+        router_backed = model_backend is not None and model_backend.kind == "router"
+        if llm is None and harness_definition.requires_llm and not router_backed:
             raise ValueError("Manifest llm block is required.")
 
         built_in_tools = _parse_built_in_tools(value.get("built_in_tools"))
@@ -1105,6 +1113,7 @@ class AgentManifest:
             instructions=instructions,
             sandbox=sandbox,
             llm=llm,
+            model_backend=model_backend,
             built_in_tools=built_in_tools,
             custom_tools=custom_tools,
             skills=skills,
@@ -1139,6 +1148,8 @@ class AgentManifest:
             payload["sandbox"] = self.sandbox.to_dict()
         if self.llm is not None:
             payload["llm"] = self.llm.to_dict()
+        if self.model_backend is not None:
+            payload["model_backend"] = model_backend_to_dict(self.model_backend)
         return payload
 
 

@@ -9,11 +9,13 @@ from agent_host.application.session_execution import (
     _build_attachment_workspace_path,
     _extract_llm_config_json,
     _infer_image_content_type,
+    _manifest_harness_details,
     _normalize_image_content_type,
 )
 from agent_host.contracts import (
     DEFAULT_LLM_BASE_URL,
     AgentManifest,
+    ManifestHarness,
     RuntimeStateRef,
     SessionTurnEvent,
     SessionTurnResult,
@@ -58,6 +60,87 @@ def test_extract_llm_config_adds_openrouter_base_url_for_other_providers() -> No
 
     assert config is not None
     assert config["base_url"] == DEFAULT_LLM_BASE_URL
+
+
+def test_extract_llm_config_uses_router_backend_without_manifest_llm() -> None:
+    config = _extract_llm_config_json(
+        {"name": "tool-only-agent"},
+        runtime_metadata={
+            "agent_host": {"model_backend": {"kind": "router", "router_id": "rtr_123"}}
+        },
+        organization_id="org_123",
+        routing_base_url="https://routing.example/",
+    )
+
+    assert config == {
+        "retry_policy": {
+            "maximum_attempts": 3,
+            "initial_interval_seconds": 1,
+            "backoff_coefficient": 2.0,
+            "maximum_interval_seconds": 30,
+        },
+        "provider": "openrouter",
+        "model": "dari/routing",
+        "base_url": "https://routing.example/rtr_123",
+        "headers": {"X-Dari-Organization-Id": "org_123"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("runtime_metadata", "organization_id", "routing_base_url", "message"),
+    [
+        (
+            {"agent_host": {"model_backend": {"kind": "unknown"}}},
+            "org_123",
+            "https://routing.example",
+            "kind must be 'direct' or 'router'",
+        ),
+        (
+            {
+                "agent_host": {
+                    "model_backend": {"kind": "router", "router_id": "rtr_123"}
+                }
+            },
+            "org_123",
+            None,
+            "DARI_ROUTING_URL is required",
+        ),
+        (
+            {
+                "agent_host": {
+                    "model_backend": {"kind": "router", "router_id": "rtr_123"}
+                }
+            },
+            None,
+            "https://routing.example",
+            "organization_id is required",
+        ),
+    ],
+)
+def test_extract_llm_config_rejects_invalid_router_backend_runtime_config(
+    runtime_metadata: dict,
+    organization_id: str | None,
+    routing_base_url: str | None,
+    message: str,
+) -> None:
+    with pytest.raises(ManifestValidationError, match=message):
+        _extract_llm_config_json(
+            {"llm": {"model": "openai/gpt-5.1"}},
+            runtime_metadata=runtime_metadata,
+            organization_id=organization_id,
+            routing_base_url=routing_base_url,
+        )
+
+
+def test_manifest_harness_details_rejects_missing_or_unknown_harness() -> None:
+    with pytest.raises(ManifestValidationError, match="harness block"):
+        _manifest_harness_details(AgentManifest())
+    with pytest.raises(ManifestValidationError, match="not supported"):
+        _manifest_harness_details(
+            AgentManifest(
+                harness=ManifestHarness(kind="unknown", protocol="runtime/v1")
+            )
+        )
 
 
 @pytest.mark.asyncio

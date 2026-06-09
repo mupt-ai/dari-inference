@@ -13,6 +13,8 @@ const PROVIDER_KEY_ENV = {
   openai: 'OPENAI_API_KEY',
   anthropic: 'ANTHROPIC_API_KEY',
 };
+const ROUTING_INTERNAL_TOKEN_CREDENTIAL_NAME = 'DARI_ROUTING_INTERNAL_TOKEN';
+const ROUTER_ORGANIZATION_HEADER = 'X-Dari-Organization-Id';
 
 async function main() {
   const input = JSON.parse(await fs.readFile('/dev/stdin', 'utf8'));
@@ -32,13 +34,15 @@ async function importPiAi() {
 }
 
 async function runProviderCall(piAi, request, settings) {
-  const model = buildModel(piAi, request.model_json || request.modelJson || {});
+  const rawModel = buildModel(piAi, request.model_json || request.modelJson || {});
+  const model = applyInternalRoutingTarget(settings, rawModel);
   const context = await hydrateImageInputs(buildContext(request.context_json || request.contextJson || {}), settings);
-  const options = buildOptions(request.options_json || request.optionsJson || {}, settings, model);
+  const routingMetadata = {};
+  const options = buildOptions(request.options_json || request.optionsJson || {}, settings, model, routingMetadata);
   const startedAt = new Date();
   const message = await piAi.complete(model, context, options);
   const endedAt = new Date();
-  const cost = buildProviderCost(message, model, startedAt, endedAt, settings);
+  const cost = buildProviderCost(message, model, startedAt, endedAt, settings, piAi, routingMetadata);
   const contextOverflow = typeof piAi.isContextOverflow === 'function'
     ? piAi.isContextOverflow(message, model.contextWindow)
     : false;
@@ -48,7 +52,7 @@ async function runProviderCall(piAi, request, settings) {
 
 function buildModel(piAi, modelJson) {
   const rawId = requireString(modelJson.id, 'model_json.id');
-  const explicitBaseUrl = optionalString(modelJson.baseUrl);
+  const explicitBaseUrl = optionalString(modelJson.baseUrl) || optionalString(modelJson.base_url);
   const provider = optionalString(modelJson.provider) || inferProvider(rawId, explicitBaseUrl);
   const nativeId = nativeModelId(provider, rawId);
   const normalizedNativeId = normalizeNativeModelId(provider, nativeId);
@@ -79,14 +83,15 @@ function buildContext(contextJson) {
   return { systemPrompt: optionalString(contextJson.systemPrompt), messages: contextJson.messages, tools: Array.isArray(contextJson.tools) ? contextJson.tools : undefined };
 }
 
-function buildOptions(optionsJson, settings, model) {
-  const apiKey = resolveApiKey(settings, model.provider);
+function buildOptions(optionsJson, settings, model, routingMetadata) {
+  const apiKey = resolveApiKey(settings, model);
   return {
     ...optionsJson,
     apiKey,
     timeoutMs: (settings.timeout_seconds || 1800) * 1000,
     maxRetries: 0,
     onPayload: async (payload) => prepareProviderPayload(payload, model),
+    onResponse: async (response) => captureRoutingResponseMetadata(response, model, routingMetadata),
   };
 }
 
@@ -151,13 +156,19 @@ async function hydrateImageInputs(context, settings) {
   return { ...context, messages };
 }
 
-function buildProviderCost(message, model, startedAt, endedAt, settings) {
-  const usage = message?.usage; const cost = usage?.cost;
-  if (!usage || !cost || typeof cost.total !== 'number') return null;
-  const provider = normalizeCostProvider(model.provider);
+function buildProviderCost(message, model, startedAt, endedAt, settings, piAi, routingMetadata) {
+  const usage = message?.usage;
+  if (!usage) return null;
+  const routedModelId = isDariRoutingModel(model)
+    ? optionalString(routingMetadata.selectedModel) || optionalString(message.responseModel)
+    : undefined;
+  const cost = routedModelId ? routedUsageCost(piAi, routedModelId, usage) : usage.cost;
+  if (!cost || typeof cost.total !== 'number') return null;
+  const provider = normalizeCostProvider(routedModelId ? inferProvider(routedModelId) : model.provider);
+  const recordedModel = routedModelId || optionalString(model.dariRequestModelId) || optionalString(message.model) || model.id;
   return {
     provider,
-    model: qualifyModelId(provider, optionalString(model.dariRequestModelId) || optionalString(message.model) || model.id),
+    model: qualifyModelId(provider, recordedModel),
     input_tokens: optionalInteger(usage.input) || 0,
     cached_input_tokens: optionalInteger(usage.cacheRead) || 0,
     reasoning_tokens: 0,
@@ -167,9 +178,68 @@ function buildProviderCost(message, model, startedAt, endedAt, settings) {
     provider_request_id: optionalString(message.responseId) || null,
     input_cost_usd: optionalCostString(cost.input), cached_input_cost_usd: optionalCostString(cost.cacheRead),
     reasoning_cost_usd: '0', output_cost_usd: optionalCostString(cost.output),
-    metadata_json: { api: optionalString(message.api), provider: optionalString(message.provider) || model.provider },
-    managed: settings.llm_api_key_managed !== false,
+    metadata_json: {
+      api: optionalString(message.api),
+      provider: optionalString(message.provider) || model.provider,
+      ...(routedModelId ? { requested_model: 'dari/routing', selected_model: routedModelId } : {}),
+    },
+    managed: routedModelId && routingMetadata.providerKeySource
+      ? routingMetadata.providerKeySource === 'managed'
+      : settings.llm_api_key_managed !== false,
   };
+}
+
+function captureRoutingResponseMetadata(response, model, routingMetadata) {
+  if (!isDariRoutingModel(model)) return;
+  const headers = response?.headers;
+  if (!headers || typeof headers !== 'object') return;
+  const selectedModel = headerValue(headers, 'x-dari-selected-model');
+  const providerKeySource = headerValue(headers, 'x-dari-provider-key-source');
+  if (selectedModel) routingMetadata.selectedModel = selectedModel;
+  if (providerKeySource === 'managed' || providerKeySource === 'user') {
+    routingMetadata.providerKeySource = providerKeySource;
+  }
+}
+
+function headerValue(headers, name) {
+  const wanted = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === wanted && typeof value === 'string') return value;
+  }
+  return undefined;
+}
+
+function routedUsageCost(piAi, selectedModelId, usage) {
+  const provider = inferProvider(selectedModelId);
+  const nativeId = costLookupNativeModelId(provider, selectedModelId);
+  const normalizedNativeId = normalizeNativeModelId(provider, nativeId);
+  const registered = resolveRegisteredModel(piAi, provider, selectedModelId, nativeId, normalizedNativeId);
+  const rates = registered?.cost;
+  if (!rates || typeof rates !== 'object') return usage.cost;
+  const input = optionalInteger(usage.input) || 0;
+  const output = optionalInteger(usage.output) || 0;
+  const cacheRead = optionalInteger(usage.cacheRead) || 0;
+  const cacheWrite = optionalInteger(usage.cacheWrite) || 0;
+  const cost = {
+    input: pricedTokens(rates.input, input),
+    output: pricedTokens(rates.output, output),
+    cacheRead: pricedTokens(rates.cacheRead, cacheRead),
+    cacheWrite: pricedTokens(rates.cacheWrite, cacheWrite),
+  };
+  return { ...cost, total: roundedCost(cost.input + cost.output + cost.cacheRead + cost.cacheWrite) };
+}
+
+function pricedTokens(rate, tokens) {
+  return roundedCost((optionalNumber(rate) || 0) * tokens / 1_000_000);
+}
+
+function roundedCost(value) {
+  return Number(value.toPrecision(15));
+}
+
+function costLookupNativeModelId(provider, modelId) {
+  if (provider === 'openrouter' && modelId.startsWith('openrouter/')) return modelId.slice('openrouter/'.length);
+  return nativeModelId(provider, modelId);
 }
 
 function inferProvider(modelId, explicitBaseUrl) {
@@ -215,21 +285,71 @@ function defaultBaseUrl(provider) {
   return OPENROUTER_BASE_URL;
 }
 
-function resolveApiKey(settings, provider) {
+function resolveApiKey(settings, model) {
+  const provider = model.provider;
   const keyEnv = PROVIDER_KEY_ENV[provider] || PROVIDER_KEY_ENV.openrouter;
   const suppliedApiKey = stripOrNone(settings.llm_api_key);
   const suppliedName = normalizeCredentialName(settings.llm_api_key_name);
   const managed = settings.llm_api_key_managed !== false;
 
-  if (suppliedApiKey && managed && suppliedName && suppliedName !== keyEnv) {
-    throw new Error(`${keyEnv} is required for LLM provider execution; managed ${suppliedName} was resolved but the model uses ${provider}.`);
+  if (suppliedApiKey) {
+    if (suppliedName === ROUTING_INTERNAL_TOKEN_CREDENTIAL_NAME) {
+      requireRoutingTokenModel(model);
+      return suppliedApiKey;
+    }
+    if (managed && suppliedName && suppliedName !== keyEnv) {
+      throw new Error(`${keyEnv} is required for LLM provider execution; managed ${suppliedName} was resolved but the model uses ${provider}.`);
+    }
+    return suppliedApiKey;
   }
-  if (suppliedApiKey) return suppliedApiKey;
 
   const providerEnvApiKey = stripOrNone(process.env[keyEnv]);
   if (providerEnvApiKey) return providerEnvApiKey;
 
   throw new Error(`${keyEnv} is required for LLM provider execution.`);
+}
+
+function applyInternalRoutingTarget(settings, model) {
+  if (normalizeCredentialName(settings.llm_api_key_name) !== ROUTING_INTERNAL_TOKEN_CREDENTIAL_NAME) {
+    return model;
+  }
+  requireRoutingTokenModel(model);
+  const target = routingTargetConfig(settings);
+  return {
+    ...model,
+    baseUrl: target.baseUrl,
+    headers: { [ROUTER_ORGANIZATION_HEADER]: target.organizationId },
+  };
+}
+
+function requireRoutingTokenModel(model) {
+  if (!isDariRoutingModel(model)) {
+    throw new Error('DARI_ROUTING_INTERNAL_TOKEN can only be used with the Dari routing model.');
+  }
+}
+
+function routingTargetConfig(settings) {
+  const routingBaseUrl = normalizedRoutingBaseUrl(settings.routing_base_url);
+  const routerId = stripOrNone(settings.routing_router_id);
+  const organizationId = stripOrNone(settings.routing_organization_id);
+  if (!routingBaseUrl || !routerId || !organizationId) {
+    throw new Error('Dari routing target metadata is required for router-backed provider execution.');
+  }
+  return { baseUrl: `${routingBaseUrl}/${routerId}`, organizationId };
+}
+
+function normalizedRoutingBaseUrl(value) {
+  const raw = stripOrNone(value);
+  if (!raw) return undefined;
+  const url = new URL(raw);
+  url.pathname = url.pathname.replace(/\/+$/, '');
+  url.search = '';
+  url.hash = '';
+  return url.toString().replace(/\/+$/, '');
+}
+
+function isDariRoutingModel(model) {
+  return model.dariRequestModelId === 'dari/routing' || model.id === 'dari/routing';
 }
 
 function normalizeCostProvider(provider) {

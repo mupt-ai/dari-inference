@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { errorResponse, HttpError } from "./errors";
+import { providerForModel } from "./model";
 import { providerKeyForSelectedModel, resolveRouter, selectModel, validateRoutingRequest } from "./routing";
 import { chatCompletionResponse, sseStream } from "./openai";
 import { completeModel, streamModel } from "./pi";
@@ -24,10 +25,11 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
   try {
     const apiKey = bearerToken(request.headers);
     const payload = await parseJson(request);
-    const credentials = await resolveRouter({ routerId, apiKey });
+    const credentials = await resolveRouter(resolveArgs({ routerId, apiKey, headers: request.headers }));
     const candidateModels = validateRoutingRequest(payload, credentials.enabled_models);
     const decision = await selectModel({ request: payload, candidateModels, evals: credentials.evals ?? [] });
     const selectedApiKey = providerKeyForSelectedModel({ selectedModel: decision.selectedModel, credentials });
+    const routingHeaders = selectedRoutingHeaders(decision.selectedModel, credentials);
     const requestId = request.headers.get("x-request-id") ?? randomUUID();
 
     if (payload.stream) {
@@ -37,6 +39,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
           "Content-Type": "text/event-stream",
           "Cache-Control": "no-cache",
           "Connection": "keep-alive",
+          ...routingHeaders,
         },
       });
     }
@@ -45,10 +48,33 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
     if (message.stopReason === "error" || message.stopReason === "aborted") {
       throw new HttpError(502, providerErrorMessage(message), "provider_execution_failed");
     }
-    return Response.json(chatCompletionResponse({ id: requestId, model: decision.selectedModel, message, routing: decision }));
+    return Response.json(chatCompletionResponse({ id: requestId, model: decision.selectedModel, message, routing: decision }), {
+      headers: routingHeaders,
+    });
   } catch (error) {
     return errorResponse(error);
   }
+}
+
+function selectedRoutingHeaders(selectedModel: string, credentials: Awaited<ReturnType<typeof resolveRouter>>): Record<string, string> {
+  const provider = providerForModel(selectedModel);
+  return {
+    "X-Dari-Selected-Model": selectedModel,
+    "X-Dari-Provider-Key-Source": credentials.provider_key_sources?.[provider] ?? "user",
+  };
+}
+
+function resolveArgs(args: { routerId: string; apiKey: string; headers: Headers }): {
+  routerId: string;
+  apiKey?: string;
+  organizationId?: string;
+} {
+  const internalToken = process.env.DARI_ROUTING_INTERNAL_TOKEN;
+  const organizationId = args.headers.get("x-dari-organization-id")?.trim();
+  if (internalToken && args.apiKey === internalToken && organizationId) {
+    return { routerId: args.routerId, organizationId };
+  }
+  return { routerId: args.routerId, apiKey: args.apiKey };
 }
 
 function bearerToken(headers: Headers): string {

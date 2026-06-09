@@ -12,9 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.contracts import (
     DEFAULT_LLM_BASE_URL,
+    ROUTER_LLM_MODEL,
+    ROUTER_LLM_PROVIDER,
+    ROUTER_ORGANIZATION_HEADER,
     AgentManifest,
     ManifestLlm,
     ManifestRetryPolicy,
+    read_model_backend,
     ClaimedQueuedMessage,
     MessageResponse,
     RuntimeCustomServerConfig,
@@ -69,10 +73,12 @@ class SessionExecutionService:
         *,
         message_service: MessageService,
         object_store: ObjectStore,
+        routing_base_url: str | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._message_service = message_service
         self._object_store = object_store
+        self._routing_base_url = _normalize_routing_base_url(routing_base_url)
 
     async def claim_next_queued_message(
         self,
@@ -178,6 +184,9 @@ class SessionExecutionService:
                 llm_config_json=_extract_llm_config_json(
                     version.manifest_json,
                     session_record.llm_id,
+                    runtime_metadata=version.runtime_metadata_json,
+                    organization_id=session_record.organization_id,
+                    routing_base_url=self._routing_base_url,
                 ),
                 session_sandbox_id=(
                     None if session_sandbox is None else session_sandbox.id
@@ -629,6 +638,10 @@ def _runtime_bootstrap_needs_source_archive_bytes(manifest: AgentManifest) -> bo
 def _extract_llm_config_json(
     manifest_json: object,
     llm_id: str | None = None,
+    *,
+    runtime_metadata: dict | None = None,
+    organization_id: str | None = None,
+    routing_base_url: str | None = None,
 ) -> dict | None:
     try:
         manifest = AgentManifest.from_stored_object(manifest_json)
@@ -641,18 +654,55 @@ def _extract_llm_config_json(
             llm = ManifestLlm.from_object(llm_config)
         except ValueError:
             return None
+    try:
+        backend = read_model_backend(runtime_metadata)
+    except ValueError as exc:
+        raise ManifestValidationError(str(exc)) from exc
+
     if llm is None:
-        return None
-    llm_option = llm.resolve_option(llm_id)
-    effective = llm_option.to_dict()
-    if "base_url" not in effective and not is_managed_native_llm(
-        llm_option.provider,
-        llm_option.model,
-    ):
-        effective["base_url"] = DEFAULT_LLM_BASE_URL
-    if "retry_policy" not in effective:
-        effective["retry_policy"] = ManifestRetryPolicy.default().to_dict()
+        if backend.kind != "router":
+            return None
+        effective = {"retry_policy": ManifestRetryPolicy.default().to_dict()}
+    else:
+        llm_option = llm.resolve_option(llm_id)
+        effective = llm_option.to_dict()
+        if "base_url" not in effective and not is_managed_native_llm(
+            llm_option.provider,
+            llm_option.model,
+        ):
+            effective["base_url"] = DEFAULT_LLM_BASE_URL
+        if "retry_policy" not in effective:
+            effective["retry_policy"] = ManifestRetryPolicy.default().to_dict()
+
+    if backend.kind == "router":
+        if backend.router_id is None:
+            raise ManifestValidationError("Router model backends require router_id.")
+        normalized_routing_base_url = _normalize_routing_base_url(routing_base_url)
+        if normalized_routing_base_url is None:
+            raise ManifestValidationError(
+                "DARI_ROUTING_URL is required for router-backed agents."
+            )
+        if organization_id is None:
+            raise ManifestValidationError(
+                "organization_id is required for router-backed agents."
+            )
+        effective.update(
+            {
+                "provider": ROUTER_LLM_PROVIDER,
+                "model": ROUTER_LLM_MODEL,
+                "base_url": f"{normalized_routing_base_url}/{backend.router_id}",
+                "headers": {ROUTER_ORGANIZATION_HEADER: organization_id},
+            }
+        )
+        effective.pop("api_key_secret", None)
     return effective
+
+
+def _normalize_routing_base_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip().rstrip("/")
+    return normalized or None
 
 
 def _manifest_harness_details(

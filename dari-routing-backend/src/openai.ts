@@ -58,7 +58,7 @@ export function sseStream(args: {
             send(chunk({ completion, created, model: args.model, delta: { tool_calls: [toolCallEndDelta(event, argumentsAlreadyStreamed)] }, finishReason: null }));
           } else if (type === "done") {
             if (isRecord(event.message)) finalMessage = event.message;
-            send(chunk({ completion, created, model: args.model, delta: {}, finishReason: finishReason(finalMessage ?? {}) }));
+            send(chunk({ completion, created, model: args.model, delta: {}, finishReason: finishReason(finalMessage ?? {}), usage: usagePayload(finalMessage ?? {}) }));
           } else if (type === "error") {
             send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
           }
@@ -88,6 +88,7 @@ function chunk(args: {
   delta: Record<string, unknown>;
   finishReason: string | null;
   routing?: RoutingDecision;
+  usage?: Record<string, unknown>;
 }): Record<string, unknown> {
   return {
     id: args.completion,
@@ -96,6 +97,7 @@ function chunk(args: {
     model: args.model,
     choices: [{ index: 0, delta: args.delta, finish_reason: args.finishReason }],
     ...(args.routing ? { dari_routing: routingPayload(args.routing) } : {}),
+    ...(args.usage ? { usage: args.usage } : {}),
   };
 }
 
@@ -139,14 +141,20 @@ function toolCallMessage(item: Record<string, unknown>, index: number): Record<s
   };
 }
 
-function usagePayload(message: Record<string, unknown>): Record<string, number> {
+function usagePayload(message: Record<string, unknown>): Record<string, unknown> {
   const usage = isRecord(message.usage) ? message.usage : {};
-  const prompt = numeric(usage.input);
+  const input = numeric(usage.input);
+  const cacheRead = numeric(usage.cacheRead);
+  const cacheWrite = numeric(usage.cacheWrite);
+  const prompt = input + cacheRead + cacheWrite;
   const completion = numeric(usage.output);
   return {
     prompt_tokens: prompt,
     completion_tokens: completion,
     total_tokens: numeric(usage.totalTokens) || prompt + completion,
+    ...(cacheRead || cacheWrite
+      ? { prompt_tokens_details: { cached_tokens: cacheRead, cache_write_tokens: cacheWrite } }
+      : {}),
   };
 }
 

@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useOutletContext } from "react-router-dom";
-import { ChevronDown } from "lucide-react";
 
 import {
   Card,
@@ -11,13 +10,7 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
 import {
   inviteOrganizationMember,
@@ -199,34 +192,19 @@ export default function Settings() {
                   disabled={inviting}
                   className="max-w-sm"
                 />
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={inviting}
-                      aria-label="Invite role"
-                      className="w-full justify-between gap-2 md:w-36"
-                    >
-                      <span>{formatRole(inviteRole)}</span>
-                      <ChevronDown className="h-4 w-4 opacity-50" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start">
-                    <DropdownMenuRadioGroup
-                      value={inviteRole}
-                      onValueChange={(value) =>
-                        setInviteRole(value as OrganizationRole)
-                      }
-                    >
-                      {ROLE_OPTIONS.map((role) => (
-                        <DropdownMenuRadioItem key={role} value={role}>
-                          {formatRole(role)}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                <DropdownSelect
+                  value={inviteRole}
+                  onValueChange={(value) =>
+                    setInviteRole(value as OrganizationRole)
+                  }
+                  options={ROLE_OPTIONS.map((role) => ({
+                    value: role,
+                    label: formatRole(role),
+                  }))}
+                  disabled={inviting}
+                  ariaLabel="Invite role"
+                  className="w-full md:w-36"
+                />
                 <Button
                   type="submit"
                   disabled={inviting || inviteEmail.trim().length === 0}

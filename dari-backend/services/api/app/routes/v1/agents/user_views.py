@@ -17,6 +17,9 @@ from agent_host.application import (
     AgentAccessError,
     AgentNotFoundError,
     AgentPublishingService,
+    ManifestValidationError,
+    PreparedRuntimeBuildError,
+    PreparedRuntimeBuildPlatformError,
     AgentWebhookService,
     MessageService,
     ensure_hello_pi_starter_agent,
@@ -28,6 +31,8 @@ from agent_host.application import (
     SessionService,
 )
 from agent_host.contracts import (
+    AgentModelBackendPayload,
+    AgentModelBackendResponseBody,
     AgentResponseBody,
     AgentSessionDetailResponseBody,
     AgentVersionDetailResponseBody,
@@ -40,6 +45,7 @@ from agent_host.contracts import (
     AgentWebhookConfigResponseBody,
     AgentsResponseBody,
 )
+from agent_host.domain import OrganizationRole
 from app.auth import VerifiedSupabaseUser
 from app.dependencies import (
     get_agent_publishing_service,
@@ -56,6 +62,7 @@ from app.dependencies import (
 )
 from app.routes.v1.agents.views import (
     _build_agent_url,
+    _model_backend_from_payload,
     list_agents_for_principal,
 )
 from app.routes.v1.sessions.views import build_session_events_stream_response
@@ -325,6 +332,79 @@ async def get_organization_agent_version(
 
 
 @router.get(
+    "/{organization_id}/agents/{agent_id}/model-backend",
+    response_model=AgentModelBackendResponseBody,
+)
+async def get_organization_agent_model_backend(
+    organization_id: str,
+    agent_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> AgentModelBackendResponseBody:
+    """Return the active model backend for one dashboard agent."""
+    await _require_organization_admin(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+    try:
+        return await publishing_service.get_agent_model_backend(
+            session,
+            agent_id=agent_id,
+            principal_id=organization_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ManifestValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put(
+    "/{organization_id}/agents/{agent_id}/model-backend",
+    response_model=AgentModelBackendResponseBody,
+)
+async def put_organization_agent_model_backend(
+    organization_id: str,
+    agent_id: str,
+    payload: AgentModelBackendPayload,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> AgentModelBackendResponseBody:
+    """Publish a new active version with an updated model backend."""
+    await _require_organization_admin(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+    try:
+        return await publishing_service.update_agent_model_backend(
+            session,
+            agent_id=agent_id,
+            principal_id=organization_id,
+            backend=_model_backend_from_payload(payload),
+            user_id=user_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ManifestValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except PreparedRuntimeBuildError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PreparedRuntimeBuildPlatformError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get(
     "/{organization_id}/agents/{agent_id}/versions/{version_id}/bundle",
     response_model=BundleFileTreeResponseBody,
 )
@@ -568,8 +648,43 @@ async def _require_organization_membership(
     user_id: str,
     organization_service: OrganizationService,
 ) -> None:
+    await _require_organization_membership_record(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+
+
+async def _require_organization_admin(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    user_id: str,
+    organization_service: OrganizationService,
+) -> None:
+    membership = await _require_organization_membership_record(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        organization_service=organization_service,
+    )
+    if membership.role not in {OrganizationRole.OWNER, OrganizationRole.ADMIN}:
+        raise HTTPException(
+            status_code=403,
+            detail=f"User {user_id!r} cannot manage model backends for organization {organization_id!r}.",
+        )
+
+
+async def _require_organization_membership_record(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    user_id: str,
+    organization_service: OrganizationService,
+):
     try:
-        await organization_service.require_membership(
+        return await organization_service.require_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,

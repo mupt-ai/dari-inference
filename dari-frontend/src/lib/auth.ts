@@ -168,6 +168,21 @@ export type Router = {
   deleted_at: string | null;
 };
 
+export type AgentModelBackend =
+  | { kind: "direct"; router_id?: null }
+  | { kind: "router"; router_id: string };
+
+export type AgentModelBackendResponse = {
+  agent_id: string;
+  active_version_id: string;
+  backend: AgentModelBackend;
+  direct_model: {
+    provider: string | null;
+    model: string;
+    llm_id: string | null;
+  } | null;
+};
+
 export type EvalScore = {
   id: string;
   row_index: number;
@@ -297,6 +312,26 @@ export async function deleteRouter(
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers/${routerId}`, {
     method: "DELETE",
   });
+}
+
+export async function getAgentModelBackend(
+  organizationId: string,
+  agentId: string
+): Promise<AgentModelBackendResponse> {
+  return apiFetch<AgentModelBackendResponse>(
+    `/v1/organizations/${organizationId}/agents/${agentId}/model-backend`
+  );
+}
+
+export async function updateAgentModelBackend(
+  organizationId: string,
+  agentId: string,
+  backend: AgentModelBackend
+): Promise<AgentModelBackendResponse> {
+  return apiFetch<AgentModelBackendResponse>(
+    `/v1/organizations/${organizationId}/agents/${agentId}/model-backend`,
+    { method: "PUT", body: backend }
+  );
 }
 
 type EvalsResponse = {

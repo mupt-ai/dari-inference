@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .sessions_api import SessionResponseBody
 
@@ -29,6 +29,77 @@ class PublishAgentVersionPayload(BaseModel):
 
     source_snapshot_id: str = Field(min_length=1)
     runtime_metadata: dict[str, Any] | None = None
+
+
+class AgentModelBackendBody(BaseModel):
+    """Agent model backend selected for one version."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["direct", "router"]
+    router_id: str | None = None
+
+    @field_validator("router_id")
+    @classmethod
+    def validate_router_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("router_id must be non-empty when provided.")
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_backend_shape(self) -> "AgentModelBackendBody":
+        if self.kind == "router" and self.router_id is None:
+            raise ValueError("router_id is required when kind is 'router'.")
+        if self.kind == "direct" and self.router_id is not None:
+            raise ValueError("router_id is only valid when kind is 'router'.")
+        return self
+
+
+class AgentDirectModelBody(BaseModel):
+    """Direct manifest LLM shown when the agent is not router-backed."""
+
+    provider: str | None = None
+    model: str
+    llm_id: str | None = None
+
+
+class AgentModelBackendPayload(BaseModel):
+    """Update an agent's active model backend."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["direct", "router"]
+    router_id: str | None = None
+
+    @field_validator("router_id")
+    @classmethod
+    def validate_router_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("router_id must be non-empty when provided.")
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_backend_shape(self) -> "AgentModelBackendPayload":
+        if self.kind == "router" and self.router_id is None:
+            raise ValueError("router_id is required when kind is 'router'.")
+        if self.kind == "direct" and self.router_id is not None:
+            raise ValueError("router_id is only valid when kind is 'router'.")
+        return self
+
+
+class AgentModelBackendResponseBody(BaseModel):
+    """Current active model backend for an agent."""
+
+    agent_id: str
+    active_version_id: str
+    backend: AgentModelBackendBody
+    direct_model: AgentDirectModelBody | None = None
 
 
 class CreateAgentResponseBody(BaseModel):

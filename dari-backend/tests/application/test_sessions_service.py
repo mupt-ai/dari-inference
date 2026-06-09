@@ -742,11 +742,31 @@ async def test_session_access_helpers_and_validation_edges(
             None,
             llm_api_key=None,
         )
+    assert (
+        sessions_module._resolve_session_llm_id(
+            _manifest(),
+            None,
+            llm_api_key=None,
+            runtime_metadata={
+                "agent_host": {
+                    "model_backend": {"kind": "router", "router_id": "rtr_123"}
+                }
+            },
+        )
+        == "compatible"
+    )
     with pytest.raises(UserInputError, match="Unknown llm_id"):
         sessions_module._resolve_session_llm_id(
             _manifest(),
             "missing",
             llm_api_key="sk-test",
+        )
+    with pytest.raises(UserInputError, match="kind must be 'direct' or 'router'"):
+        sessions_module._resolve_session_llm_id(
+            _manifest(),
+            None,
+            llm_api_key=None,
+            runtime_metadata={"agent_host": {"model_backend": {"kind": "unknown"}}},
         )
     assert sessions_module._manifest_internet_access(_manifest()) is True
 

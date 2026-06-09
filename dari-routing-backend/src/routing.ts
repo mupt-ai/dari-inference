@@ -50,12 +50,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export async function resolveRouter(args: {
   routerId: string;
-  apiKey: string;
+  apiKey?: string;
+  organizationId?: string;
 }): Promise<ResolvedRouter> {
   const baseUrl = process.env.DARI_BACKEND_INTERNAL_URL;
   const internalToken = process.env.DARI_ROUTING_INTERNAL_TOKEN;
   if (!baseUrl) throw new HttpError(500, "DARI_BACKEND_INTERNAL_URL is not configured.", "configuration_error");
   if (!internalToken) throw new HttpError(500, "DARI_ROUTING_INTERNAL_TOKEN is not configured.", "configuration_error");
+  const body = args.organizationId ? { organization_id: args.organizationId } : { api_key: args.apiKey };
 
   const response = await fetch(`${baseUrl.replace(/\/$/, "")}/internal/routing/routers/${encodeURIComponent(args.routerId)}/resolve`, {
     method: "POST",
@@ -64,7 +66,7 @@ export async function resolveRouter(args: {
       "Content-Type": "application/json",
       "X-Dari-Internal-Token": internalToken,
     },
-    body: JSON.stringify({ api_key: args.apiKey }),
+    body: JSON.stringify(body),
   });
   if (!response.ok) {
     if (response.status === 401) {

@@ -25,6 +25,8 @@ from agent_host.application import (
     VersionNotFoundError,
 )
 from agent_host.contracts import (
+    AgentModelBackendPayload,
+    AgentModelBackendResponseBody,
     AgentResponseBody,
     AgentsResponseBody,
     AgentSessionsResponseBody,
@@ -45,6 +47,8 @@ from agent_host.contracts import (
     PublishAgentVersionResponseBody,
     SessionResponseBody,
     UserMessageEventPayload,
+    direct_model_backend,
+    router_model_backend,
 )
 from app.constants import PUBLIC_API_PREFIX
 from app.dependencies import (
@@ -261,6 +265,66 @@ async def get_agent_version(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AgentAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{agent_id}/model-backend",
+    response_model=AgentModelBackendResponseBody,
+)
+async def get_agent_model_backend(
+    agent_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    principal_id: str = Depends(get_principal_id),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> AgentModelBackendResponseBody:
+    """Return the active model backend for one agent."""
+    try:
+        return await publishing_service.get_agent_model_backend(
+            session,
+            agent_id=agent_id,
+            principal_id=principal_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ManifestValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put(
+    "/{agent_id}/model-backend",
+    response_model=AgentModelBackendResponseBody,
+)
+async def put_agent_model_backend(
+    agent_id: str,
+    payload: AgentModelBackendPayload,
+    session: AsyncSession = Depends(get_db_session),
+    principal_id: str = Depends(get_principal_id),
+    api_key_id: str = Depends(get_api_key_id),
+    user_id: str = Depends(get_api_key_user_id),
+    publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
+) -> AgentModelBackendResponseBody:
+    """Publish a new active version with an updated model backend."""
+    try:
+        return await publishing_service.update_agent_model_backend(
+            session,
+            agent_id=agent_id,
+            principal_id=principal_id,
+            backend=_model_backend_from_payload(payload),
+            api_key_id=api_key_id,
+            user_id=user_id,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ManifestValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except PreparedRuntimeBuildError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PreparedRuntimeBuildPlatformError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get(
@@ -567,6 +631,17 @@ async def _create_agent_session(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _model_backend_from_payload(payload: AgentModelBackendPayload):
+    if payload.kind == "direct":
+        return direct_model_backend()
+    if payload.router_id is None:
+        raise HTTPException(
+            status_code=400,
+            detail="router_id is required when kind is 'router'.",
+        )
+    return router_model_backend(payload.router_id)
 
 
 def _build_agent_url(request: Request, agent_id: str) -> str:

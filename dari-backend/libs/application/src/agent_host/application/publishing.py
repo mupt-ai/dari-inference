@@ -17,7 +17,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
+    AGENT_HOST_METADATA_KEY,
+    MODEL_BACKEND_METADATA_KEY,
+    AgentDirectModelBody,
     AgentManifest,
+    AgentModelBackend,
+    AgentModelBackendBody,
+    AgentModelBackendResponseBody,
     AgentResponseBody,
     AgentVersionDetailResponseBody,
     AgentVersionSummaryResponseBody,
@@ -29,9 +35,13 @@ from agent_host.contracts import (
     CreateAgentResponse,
     PublishAgentVersionRequest,
     PublishAgentVersionResponse,
+    model_backend_to_dict,
+    read_model_backend,
+    write_model_backend,
 )
 from agent_host.db import (
     Agent,
+    ModelRouter,
     SourceSnapshot,
     Version,
     get_version,
@@ -239,8 +249,20 @@ class AgentPublishingService:
 
         try:
             await self._acquire_publish_lease(session, snapshot.id)
+            requested_runtime_metadata = _resolve_requested_runtime_metadata(
+                request.runtime_metadata,
+                prior_runtime_metadata=None,
+                manifest=manifest,
+            )
+            model_backend = await _validate_model_backend(
+                session,
+                principal_id=principal_id,
+                runtime_metadata=requested_runtime_metadata,
+            )
             await self._validate_manifest_credentials(
-                principal_id=principal_id, manifest=manifest
+                principal_id=principal_id,
+                manifest=manifest,
+                model_backend=model_backend,
             )
             # Resolve/touch credentials before taking the name lock. Some resolver
             # implementations commit the touch, which would otherwise release the
@@ -344,7 +366,7 @@ class AgentPublishingService:
                 )
             )
             runtime_metadata = _finalize_runtime_metadata(
-                request.runtime_metadata,
+                requested_runtime_metadata,
                 manifest=manifest,
                 system_prompt=bundle.system_prompt,
                 agents_md=bundle.agents_md,
@@ -452,6 +474,7 @@ class AgentPublishingService:
                 "source_snapshot_id": request.source_snapshot_id,
             },
         )
+        leased_snapshot_id: str | None = None
         try:
             agent = await self._require_publishable_agent(
                 session,
@@ -463,6 +486,7 @@ class AgentPublishingService:
                 session, request.source_snapshot_id, principal_id=principal_id
             )
             await self._acquire_publish_lease(session, snapshot.id)
+            leased_snapshot_id = snapshot.id
             validated_bundle = await self._load_snapshot_bundle(snapshot)
             bundle = validated_bundle.bundle
             manifest = bundle.manifest
@@ -471,13 +495,20 @@ class AgentPublishingService:
                 _, prior_runtime_metadata = await self._get_active_version_data(
                     session, agent
                 )
-            requested_runtime_metadata = (
-                request.runtime_metadata
-                if request.runtime_metadata is not None
-                else prior_runtime_metadata
+            requested_runtime_metadata = _resolve_requested_runtime_metadata(
+                request.runtime_metadata,
+                prior_runtime_metadata=prior_runtime_metadata,
+                manifest=manifest,
+            )
+            model_backend = await _validate_model_backend(
+                session,
+                principal_id=principal_id,
+                runtime_metadata=requested_runtime_metadata,
             )
             await self._validate_manifest_credentials(
-                principal_id=principal_id, manifest=manifest
+                principal_id=principal_id,
+                manifest=manifest,
+                model_backend=model_backend,
             )
             await capture_event(
                 "publish.manifest_parsed",
@@ -490,6 +521,8 @@ class AgentPublishingService:
                 ),
             )
         except Exception as exc:
+            if leased_snapshot_id is not None:
+                await self._release_publish_lease(session, leased_snapshot_id)
             await capture_event(
                 "publish.failed",
                 distinct_id=event_user_id,
@@ -688,6 +721,70 @@ class AgentPublishingService:
             source_metadata=deepcopy(version.source_metadata),
         )
 
+    async def get_agent_model_backend(
+        self,
+        session: AsyncSession,
+        *,
+        agent_id: str,
+        principal_id: str,
+    ) -> AgentModelBackendResponseBody:
+        """Return the active version's model backend selection."""
+        agent = await self._require_publishable_agent(
+            session,
+            agent_id,
+            principal_id=principal_id,
+        )
+        version = await self._require_model_backend_active_version(session, agent)
+        return _build_model_backend_response(agent, version)
+
+    async def update_agent_model_backend(
+        self,
+        session: AsyncSession,
+        *,
+        agent_id: str,
+        principal_id: str,
+        backend: AgentModelBackend,
+        api_key_id: str | None = None,
+        user_id: str | None = None,
+    ) -> AgentModelBackendResponseBody:
+        """Publish a new active version with an updated model backend."""
+        agent = await self._require_publishable_agent(
+            session,
+            agent_id,
+            principal_id=principal_id,
+        )
+        active_version = await self._require_model_backend_active_version(
+            session, agent
+        )
+        if active_version.source_snapshot_id is None:
+            raise ManifestValidationError(
+                "Active agent version does not have a source snapshot to republish."
+            )
+        runtime_metadata = write_model_backend(
+            active_version.runtime_metadata_json,
+            backend,
+        )
+        published = await self.publish_agent_version(
+            session,
+            PublishAgentVersionRequest(
+                agent_id=agent.id,
+                source_snapshot_id=active_version.source_snapshot_id,
+                runtime_metadata=runtime_metadata,
+            ),
+            principal_id=principal_id,
+            api_key_id=api_key_id,
+            user_id=user_id,
+        )
+        version = await get_version(session, version_id=published.version_id)
+        if version is None:
+            raise RuntimeError(
+                f"Published version {published.version_id!r} was not found."
+            )
+        refreshed_agent = await session.get(Agent, agent.id)
+        if refreshed_agent is None:
+            raise RuntimeError(f"Agent {agent.id!r} was not found after publish.")
+        return _build_model_backend_response(refreshed_agent, version)
+
     async def list_agent_version_bundle_files(
         self,
         session: AsyncSession,
@@ -860,15 +957,17 @@ class AgentPublishingService:
         *,
         principal_id: str,
         manifest: AgentManifest,
+        model_backend: AgentModelBackend | None = None,
     ) -> None:
         """Verify explicit BYOK credentials and managed defaults before publish."""
         names: list[str] = []
         harness = getattr(manifest, "harness", None)
         definition = None if harness is None else get_harness_definition(harness.kind)
+        router_backed = model_backend is not None and model_backend.kind == "router"
         if manifest.llm is None:
-            if definition is None or definition.requires_llm:
+            if not router_backed and (definition is None or definition.requires_llm):
                 raise ManifestValidationError("manifest.llm is required.")
-        else:
+        elif not router_backed:
             for option_id, llm_option in manifest.llm.options.items():
                 if llm_option.api_key_secret is None:
                     if llm_option.base_url is not None:
@@ -916,9 +1015,9 @@ class AgentPublishingService:
             raise ManifestValidationError(message)
         return value.strip()
 
-    async def _get_active_version_data(
+    async def _require_active_version(
         self, session: AsyncSession, agent: Agent
-    ) -> tuple[AgentManifest, dict[str, Any] | None]:
+    ) -> Version:
         if agent.active_version_id is None:
             raise RuntimeError(f"Agent {agent.id!r} does not have an active version.")
 
@@ -928,6 +1027,20 @@ class AgentPublishingService:
                 f"Active version {agent.active_version_id!r} for agent "
                 f"{agent.id!r} was not found."
             )
+        return version
+
+    async def _require_model_backend_active_version(
+        self, session: AsyncSession, agent: Agent
+    ) -> Version:
+        try:
+            return await self._require_active_version(session, agent)
+        except RuntimeError as exc:
+            raise ManifestValidationError(str(exc)) from exc
+
+    async def _get_active_version_data(
+        self, session: AsyncSession, agent: Agent
+    ) -> tuple[AgentManifest, dict[str, Any] | None]:
+        version = await self._require_active_version(session, agent)
         return (
             AgentManifest.from_stored_object(version.manifest_json),
             version.runtime_metadata_json,
@@ -1186,6 +1299,86 @@ def _build_version_response_body(
         archive_sha256=archive_sha256,
         size_bytes=size_bytes,
     )
+
+
+def _build_model_backend_response(
+    agent: Agent,
+    version: Version,
+) -> AgentModelBackendResponseBody:
+    try:
+        backend = read_model_backend(version.runtime_metadata_json)
+    except ValueError as exc:
+        raise ManifestValidationError(str(exc)) from exc
+    return AgentModelBackendResponseBody(
+        agent_id=agent.id,
+        active_version_id=version.id,
+        backend=AgentModelBackendBody(**model_backend_to_dict(backend)),
+        direct_model=_direct_model_body(version.manifest_json),
+    )
+
+
+def _direct_model_body(manifest_json: object) -> AgentDirectModelBody | None:
+    try:
+        manifest = AgentManifest.from_stored_object(manifest_json)
+    except ValueError:
+        return None
+    if manifest.llm is None:
+        return None
+    option = manifest.llm.default_option
+    return AgentDirectModelBody(
+        provider=option.provider,
+        model=option.model,
+        llm_id=option.id,
+    )
+
+
+def _resolve_requested_runtime_metadata(
+    request_runtime_metadata: dict[str, Any] | None,
+    *,
+    prior_runtime_metadata: dict[str, Any] | None,
+    manifest: AgentManifest,
+) -> dict[str, Any] | None:
+    base_metadata = (
+        request_runtime_metadata
+        if request_runtime_metadata is not None
+        else prior_runtime_metadata
+    )
+    if _contains_model_backend(request_runtime_metadata):
+        return request_runtime_metadata
+    if manifest.model_backend is None:
+        return base_metadata
+    return write_model_backend(base_metadata, manifest.model_backend)
+
+
+def _contains_model_backend(runtime_metadata: dict[str, Any] | None) -> bool:
+    if not isinstance(runtime_metadata, dict):
+        return False
+    agent_host = runtime_metadata.get(AGENT_HOST_METADATA_KEY)
+    return isinstance(agent_host, dict) and MODEL_BACKEND_METADATA_KEY in agent_host
+
+
+async def _validate_model_backend(
+    session: AsyncSession,
+    *,
+    principal_id: str,
+    runtime_metadata: dict[str, Any] | None,
+) -> AgentModelBackend:
+    try:
+        backend = read_model_backend(runtime_metadata)
+    except ValueError as exc:
+        raise ManifestValidationError(str(exc)) from exc
+    if backend.kind == "direct":
+        return backend
+    if backend.router_id is None:
+        raise ManifestValidationError("Router model backends require router_id.")
+    router = await session.get(ModelRouter, backend.router_id)
+    if (
+        router is None
+        or router.organization_id != principal_id
+        or router.deleted_at is not None
+    ):
+        raise ManifestValidationError(f"Unknown router {backend.router_id!r}.")
+    return backend
 
 
 def _load_bundle_members(

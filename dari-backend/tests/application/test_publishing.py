@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import tarfile
@@ -35,21 +36,27 @@ from agent_host.application import (
 )
 from agent_host.application.publishing import (
     PUBLISH_LEASE_DURATION,
+    _build_prepared_runtime_request,
+    _direct_model_body,
     _merge_manifest_agents_md,
     _merge_manifest_tool_profile,
+    _validate_model_backend,
 )
 from agent_host.contracts import (
     AgentManifest,
     BuiltInTool,
     CreateAgentRequest,
+    direct_model_backend,
     CreateInlineAgentRequest,
     InlineSourceBundle,
     ManifestHarness,
     PublishAgentVersionRequest,
     PublishInlineAgentVersionRequest,
+    router_model_backend,
 )
 from agent_host.db import (
     Agent,
+    ModelRouter,
     OrganizationCredential,
     SourceSnapshot,
     Version,
@@ -179,6 +186,26 @@ async def _seed_credential(
     )
 
 
+async def _seed_model_router(
+    session: AsyncSession,
+    *,
+    router_id: str = "rtr_123",
+    organization_id: str = DEFAULT_ORG_ID,
+) -> None:
+    session.add(
+        ModelRouter(
+            id=router_id,
+            organization_id=organization_id,
+            name="Agent router",
+            enabled_models=["openai/gpt-4.1-mini"],
+            provider_names=["openai"],
+            provider_keys_ciphertext=base64.b64encode(b"{}").decode("ascii"),
+            provider_keys_kms_key_name="test-kms://local",
+            created_by_user_id=f"usr_{organization_id}",
+        )
+    )
+
+
 def _build_bundle_archive_bytes(
     manifest_yaml: bytes,
     dockerfile: bytes,
@@ -302,6 +329,216 @@ def _build_publishing_service(
         prepared_runtime_builder=prepared_runtime_builder
         or InMemoryPreparedRuntimeBuilder(),
     )
+
+
+def test_manifest_model_backend_metadata_precedence() -> None:
+    manifest = AgentManifest(model_backend=router_model_backend("rtr_manifest"))
+    prior = {"agent_host": {"model_backend": {"kind": "router", "router_id": "rtr_ui"}}}
+    explicit = {"agent_host": {"model_backend": {"kind": "direct"}}}
+
+    assert (
+        publishing_module._resolve_requested_runtime_metadata(
+            explicit,
+            prior_runtime_metadata=prior,
+            manifest=manifest,
+        )
+        == explicit
+    )
+    resolved = publishing_module._resolve_requested_runtime_metadata(
+        None,
+        prior_runtime_metadata=prior,
+        manifest=manifest,
+    )
+    assert resolved is not None
+    assert resolved["agent_host"]["model_backend"] == {
+        "kind": "router",
+        "router_id": "rtr_manifest",
+    }
+    assert (
+        publishing_module._resolve_requested_runtime_metadata(
+            None,
+            prior_runtime_metadata=prior,
+            manifest=AgentManifest(),
+        )
+        == prior
+    )
+
+
+@pytest.mark.asyncio
+async def test_model_backend_helpers_cover_invalid_and_direct_metadata_paths() -> None:
+    assert _direct_model_body("not-a-manifest") is None
+    assert _direct_model_body({"name": "no-llm"}) is None
+
+    session, engine, object_store = await build_session()
+    try:
+        await _validate_model_backend(
+            session,
+            principal_id=DEFAULT_ORG_ID,
+            runtime_metadata={"agent_host": {"model_backend": {"kind": "direct"}}},
+        )
+        with pytest.raises(ManifestValidationError, match="kind must be"):
+            await _validate_model_backend(
+                session,
+                principal_id=DEFAULT_ORG_ID,
+                runtime_metadata={"agent_host": {"model_backend": {"kind": "unknown"}}},
+            )
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_publish_agent_version_releases_lease_when_model_backend_invalid() -> (
+    None
+):
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        agent = Agent(
+            id="agt_invalid_backend_lease",
+            name="support-agent",
+            organization_id=DEFAULT_ORG_ID,
+            active_version_id=None,
+        )
+        session.add(agent)
+        await session.commit()
+
+        service = _build_publishing_service(session, object_store)
+        with pytest.raises(
+            ManifestValidationError, match="Unknown router 'rtr_missing'"
+        ):
+            await service.publish_agent_version(
+                session,
+                PublishAgentVersionRequest(
+                    agent_id=agent.id,
+                    source_snapshot_id=snapshot.id,
+                    runtime_metadata={
+                        "agent_host": {
+                            "model_backend": {
+                                "kind": "router",
+                                "router_id": "rtr_missing",
+                            }
+                        }
+                    },
+                ),
+                principal_id=DEFAULT_ORG_ID,
+            )
+
+        reloaded_snapshot = await session.get(SourceSnapshot, snapshot.id)
+        assert reloaded_snapshot is not None
+        assert reloaded_snapshot.publish_lease_expires_at is None
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+def test_model_backend_response_direct_model_body() -> None:
+    body = _direct_model_body(_build_manifest().to_dict())
+
+    assert body is not None
+    assert body.provider is None
+    assert body.model == "openai/gpt-5.5"
+    assert body.llm_id == "default"
+
+
+def test_publishing_service_rejects_invalid_local_limits() -> None:
+    resolver = OrganizationCredentialResolver(
+        lambda: object(),
+        cipher=InsecureTestCredentialCipher(),
+    )
+    with pytest.raises(ValueError, match="max_source_snapshot_archive_size_bytes"):
+        AgentPublishingService(
+            object_store=InMemorySourceSnapshotObjectStore(),
+            organization_credential_resolver=resolver,
+            prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
+            max_source_snapshot_archive_size_bytes=0,
+        )
+
+
+def test_prepared_runtime_request_requires_manifest_harness() -> None:
+    with pytest.raises(RuntimeError, match="Manifest harness is required"):
+        _build_prepared_runtime_request(
+            manifest=AgentManifest(),
+            source_archive_bytes=b"archive",
+            version_id="ver_123",
+            provider_api_key="secret",
+        )
+
+
+@pytest.mark.asyncio
+async def test_model_backend_rejects_agent_without_active_version() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        agent = Agent(
+            id="agt_no_active_version",
+            name="agent",
+            name_normalized="agent",
+            organization_id=DEFAULT_ORG_ID,
+            active_version_id=None,
+        )
+        session.add(agent)
+        await session.commit()
+        service = _build_publishing_service(session, object_store)
+
+        with pytest.raises(ManifestValidationError, match="active version"):
+            await service.get_agent_model_backend(
+                session,
+                agent_id=agent.id,
+                principal_id=DEFAULT_ORG_ID,
+            )
+        with pytest.raises(ManifestValidationError, match="active version"):
+            await service.update_agent_model_backend(
+                session,
+                agent_id=agent.id,
+                principal_id=DEFAULT_ORG_ID,
+                backend=direct_model_backend(),
+            )
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_update_agent_model_backend_rejects_active_version_without_snapshot() -> (
+    None
+):
+    session, engine, object_store = await build_session()
+    try:
+        agent = Agent(
+            id="agt_no_snapshot",
+            name="agent",
+            name_normalized="agent",
+            organization_id=DEFAULT_ORG_ID,
+            active_version_id=None,
+        )
+        version = Version(
+            id="ver_no_snapshot",
+            agent_id=agent.id,
+            source_snapshot_id=None,
+            manifest_json={"llm": {"model": "openai/gpt-5.5"}},
+            source_bundle_key="bundle.tgz",
+            source_metadata=None,
+            runtime_metadata_json=None,
+        )
+        session.add_all([agent, version])
+        await session.flush()
+        agent.active_version_id = version.id
+        await session.commit()
+        service = _build_publishing_service(session, object_store)
+
+        with pytest.raises(ManifestValidationError, match="source snapshot"):
+            await service.update_agent_model_backend(
+                session,
+                agent_id=agent.id,
+                principal_id=DEFAULT_ORG_ID,
+                backend=direct_model_backend(),
+            )
+    finally:
+        await session.close()
+        await engine.dispose()
 
 
 class _SessionFactoryShim:
@@ -465,6 +702,54 @@ async def test_publish_rechecks_ready_snapshot_integrity_before_materializing() 
                 CreateAgentRequest(source_snapshot_id=snapshot.id),
                 principal_id=DEFAULT_ORG_ID,
             )
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_uses_manifest_router_backend_without_llm() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        await _seed_model_router(session, router_id="rtr_manifest")
+        manifest_yaml = yaml.safe_dump(
+            {
+                "name": "router-agent",
+                "harness": "pi",
+                "instructions": {"system": "prompts/system.md"},
+                "model_backend": {"router_id": "rtr_manifest"},
+                "sandbox": {
+                    "provider": "e2b",
+                    "provider_api_key_secret": "E2B_API_KEY",
+                    "dockerfile": "Dockerfile",
+                },
+            },
+            sort_keys=False,
+        ).encode("utf-8")
+        archive_bytes = _build_bundle_archive_bytes(manifest_yaml, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await session.commit()
+
+        service = _build_publishing_service(session, object_store)
+        result = await service.create_agent(
+            session,
+            CreateAgentRequest(source_snapshot_id=snapshot.id),
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+        version = await session.get(Version, result.version_id)
+        assert version is not None
+        assert "llm" not in version.manifest_json
+        assert version.manifest_json["model_backend"] == {
+            "kind": "router",
+            "router_id": "rtr_manifest",
+        }
+        assert version.runtime_metadata_json["agent_host"]["model_backend"] == {
+            "kind": "router",
+            "router_id": "rtr_manifest",
+        }
     finally:
         await session.close()
         await engine.dispose()
@@ -1713,9 +1998,10 @@ async def test_version_and_bundle_views_round_trip_for_published_agent() -> None
             principal_id=DEFAULT_ORG_ID,
         )
         assert [version.id for version in versions.versions] == [created.version_id]
-        assert versions.versions[0].archive_sha256 == hashlib.sha256(
-            archive_bytes
-        ).hexdigest()
+        assert (
+            versions.versions[0].archive_sha256
+            == hashlib.sha256(archive_bytes).hexdigest()
+        )
         assert versions.versions[0].size_bytes == len(archive_bytes)
 
         detail = await service.get_agent_version(
@@ -2311,6 +2597,34 @@ async def test_publish_lookup_and_manifest_validation_edge_branches(
     await service._validate_manifest_credentials(
         principal_id=DEFAULT_ORG_ID,
         manifest=no_explicit_names_manifest,  # type: ignore[arg-type]
+    )
+
+    direct_llm_without_credentials = SimpleNamespace(
+        llm=SimpleNamespace(
+            options={
+                "default": SimpleNamespace(
+                    api_key_secret=None,
+                    base_url=None,
+                    provider="openai",
+                    model="gpt-5.5",
+                )
+            }
+        ),
+        sandbox=SimpleNamespace(
+            provider=ExecutionBackendProvider.E2B,
+            provider_api_key_secret=E2B_CREDENTIAL_NAME,
+            secrets=(),
+        ),
+    )
+    with pytest.raises(ManifestValidationError, match="managed OpenAI"):
+        await service._validate_manifest_credentials(
+            principal_id=DEFAULT_ORG_ID,
+            manifest=direct_llm_without_credentials,  # type: ignore[arg-type]
+        )
+    await service._validate_manifest_credentials(
+        principal_id=DEFAULT_ORG_ID,
+        manifest=direct_llm_without_credentials,  # type: ignore[arg-type]
+        model_backend=router_model_backend("rtr_123"),
     )
 
     no_managed_key_service = AgentPublishingService(
