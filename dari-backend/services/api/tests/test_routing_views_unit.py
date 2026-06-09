@@ -17,6 +17,9 @@ from agent_host.application import (
     ResolvedModelRouter,
     ResolvedRouterEval,
     ResolvedRouterEvalScore,
+    RouterModelCatalogEntry,
+    RouterModelCatalogGroup,
+    RouterModelCost,
 )
 from agent_host.contracts import (
     CreateRouterPayload,
@@ -55,9 +58,8 @@ def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
                 id="evl_123",
                 name="SWE-bench Verified",
                 description="Benchmark scores.",
-                metric_name="resolved",
-                metric_unit="percent",
-                higher_is_better=True,
+                min_score=0,
+                max_score=100,
                 visibility="organization",
                 source_kind="user_upload",
                 row_count=1,
@@ -127,6 +129,27 @@ async def test_router_views_translate_successes_and_errors() -> None:
         user_id="user_123",
         service=FakeRouterService(result=_router_summary(deleted=True)),
     )
+    catalog = await routing_views.list_router_model_catalog(
+        "org_123",
+        session=object(),
+        user_id="user_123",
+        service=FakeRouterService(
+            result=(
+                RouterModelCatalogGroup(
+                    provider="openai",
+                    provider_label="OpenAI",
+                    models=(
+                        RouterModelCatalogEntry(
+                            id="openai/gpt-5.5",
+                            provider="openai",
+                            display_name="gpt-5.5",
+                            cost=RouterModelCost(input=5, output=30),
+                        ),
+                    ),
+                ),
+            )
+        ),
+    )
 
     assert response.status_code == 201
     assert created.provider_key_sources == {"openai": "managed"}
@@ -135,6 +158,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
     assert found.id == "rtr_123"
     assert updated.id == "rtr_123"
     assert deleted.deleted_at is not None
+    assert catalog.groups[0].models[0].display_name == "gpt-5.5"
 
     route_cases: list[tuple[str, tuple[Any, ...], list[tuple[Exception, int]]]] = [
         (
@@ -155,6 +179,15 @@ async def test_router_views_translate_successes_and_errors() -> None:
                 (OrganizationPermissionError("admin"), 403),
                 (EvalNotFoundError("missing eval"), 404),
                 (ValueError("bad router"), 400),
+            ],
+        ),
+        (
+            "list_router_model_catalog",
+            ("org_123",),
+            [
+                (OrganizationNotFoundError("missing"), 404),
+                (OrganizationAccessError("denied"), 403),
+                (OrganizationPermissionError("admin"), 403),
             ],
         ),
         (
@@ -215,9 +248,8 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
                 id="evl_123",
                 name="SWE-bench Verified",
                 description="Benchmark scores.",
-                metric_name="resolved",
-                metric_unit="percent",
-                higher_is_better=True,
+                min_score=0,
+                max_score=100,
                 source_kind="user_upload",
                 scores=(
                     ResolvedRouterEvalScore(

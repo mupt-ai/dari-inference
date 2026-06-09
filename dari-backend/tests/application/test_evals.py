@@ -72,9 +72,6 @@ async def test_eval_service_lifecycle_and_score_imports() -> None:
                 user_id=bootstrapped.user_id,
                 name=" SWE-bench Verified ",
                 description=" public benchmark scores ",
-                metric_name=" resolved ",
-                metric_unit=" % ",
-                higher_is_better=True,
                 scores=[
                     {
                         "model_id": " openai/gpt-5.5 ",
@@ -114,9 +111,8 @@ async def test_eval_service_lifecycle_and_score_imports() -> None:
                 user_id=bootstrapped.user_id,
                 name="SWE-bench Verified 2026",
                 description=None,
-                metric_name="resolved",
-                metric_unit="percent",
-                higher_is_better=True,
+                min_score=0,
+                max_score=200,
             )
             with pytest.raises(EvalNotFoundError):
                 await eval_service.get_eval(
@@ -136,8 +132,8 @@ async def test_eval_service_lifecycle_and_score_imports() -> None:
 
     assert created.name == "SWE-bench Verified"
     assert created.description == "public benchmark scores"
-    assert created.metric_name == "resolved"
-    assert created.metric_unit == "%"
+    assert created.min_score == 0
+    assert created.max_score == 100
     assert created.visibility == "organization"
     assert created.source_kind == "user_upload"
     assert created.row_count == 2
@@ -156,7 +152,8 @@ async def test_eval_service_lifecycle_and_score_imports() -> None:
     ]
     assert replaced.row_count == 1
     assert updated.name == "SWE-bench Verified 2026"
-    assert updated.metric_unit == "percent"
+    assert updated.min_score == 0
+    assert updated.max_score == 200
     assert updated.row_count == 1
     assert deleted.deleted_at is not None
     assert listed_after_delete == []
@@ -181,9 +178,8 @@ async def test_eval_service_lists_global_scorecards_for_orgs() -> None:
                 organization_id=None,
                 name="Aider Polyglot",
                 description="Dari curated public benchmark.",
-                metric_name="accuracy",
-                metric_unit="percent",
-                higher_is_better=True,
+                min_score=0,
+                max_score=100,
                 visibility="global",
                 source_kind="dari_curated",
                 created_by_user_id=None,
@@ -258,9 +254,6 @@ async def test_eval_service_append_enforces_total_row_limit(
                 user_id=bootstrapped.user_id,
                 name="Limited Scorecard",
                 description=None,
-                metric_name="score",
-                metric_unit=None,
-                higher_is_better=True,
                 scores=[
                     {"model_id": "openai/gpt-5.5", "score": 87},
                     {"model_id": "openai/o3", "score": 74},
@@ -300,9 +293,6 @@ async def test_eval_service_validation_edges() -> None:
                     user_id=bootstrapped.user_id,
                     name=" ",
                     description=None,
-                    metric_name="score",
-                    metric_unit=None,
-                    higher_is_better=True,
                     scores=[],
                 )
             with pytest.raises(ValueError, match="finite number"):
@@ -312,9 +302,6 @@ async def test_eval_service_validation_edges() -> None:
                     user_id=bootstrapped.user_id,
                     name="Bad Score",
                     description=None,
-                    metric_name="score",
-                    metric_unit=None,
-                    higher_is_better=True,
                     scores=[{"model_id": "openai/gpt-5.5", "score": float("nan")}],
                 )
             with pytest.raises(ValueError, match="finite number"):
@@ -324,10 +311,27 @@ async def test_eval_service_validation_edges() -> None:
                     user_id=bootstrapped.user_id,
                     name="Boolean Score",
                     description=None,
-                    metric_name="score",
-                    metric_unit=None,
-                    higher_is_better=True,
                     scores=[{"model_id": "openai/gpt-5.5", "score": True}],
+                )
+            with pytest.raises(ValueError, match="min_score"):
+                await eval_service.create_eval(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Bad Range",
+                    description=None,
+                    min_score=100,
+                    max_score=0,
+                    scores=[],
+                )
+            with pytest.raises(ValueError, match="between 0.0 and 100.0"):
+                await eval_service.create_eval(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Out of Range",
+                    description=None,
+                    scores=[{"model_id": "openai/gpt-5.5", "score": 101}],
                 )
             with pytest.raises(ValueError, match="metadata_json"):
                 await eval_service.create_eval(
@@ -336,9 +340,6 @@ async def test_eval_service_validation_edges() -> None:
                     user_id=bootstrapped.user_id,
                     name="Bad Metadata",
                     description=None,
-                    metric_name="score",
-                    metric_unit=None,
-                    higher_is_better=True,
                     scores=[
                         {
                             "model_id": "openai/gpt-5.5",
@@ -354,9 +355,6 @@ async def test_eval_service_validation_edges() -> None:
                     user_id=bootstrapped.user_id,
                     name="Duplicate Scores",
                     description=None,
-                    metric_name="score",
-                    metric_unit=None,
-                    higher_is_better=True,
                     scores=[
                         {"model_id": "openai/gpt-5.5", "score": 87},
                         {"model_id": " openai/gpt-5.5 ", "score": 88},
@@ -368,9 +366,6 @@ async def test_eval_service_validation_edges() -> None:
                 user_id=bootstrapped.user_id,
                 name="One Score",
                 description=None,
-                metric_name="score",
-                metric_unit=None,
-                higher_is_better=True,
                 scores=[{"model_id": "openai/gpt-5.5", "score": 87}],
             )
             with pytest.raises(ValueError, match="already contains"):

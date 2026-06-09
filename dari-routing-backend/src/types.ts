@@ -57,9 +57,8 @@ export type RouterEval = {
   id: string;
   name: string;
   description?: string | null;
-  metric_name: string;
-  metric_unit?: string | null;
-  higher_is_better: boolean;
+  min_score: number;
+  max_score: number;
   source_kind: "dari_curated" | "user_upload";
   scores: RouterEvalScore[];
 };

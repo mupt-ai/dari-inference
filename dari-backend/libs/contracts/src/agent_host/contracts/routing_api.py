@@ -46,15 +46,44 @@ class UpdateRouterPayload(BaseModel):
     )
 
 
+class RouterModelCostResponseBody(BaseModel):
+    """Per-token-unit router model cost metadata."""
+
+    input: float
+    output: float
+
+
+class RouterModelResponseBody(BaseModel):
+    """One model available for router selection."""
+
+    id: str
+    provider: str
+    display_name: str
+    cost: RouterModelCostResponseBody
+
+
+class RouterModelGroupResponseBody(BaseModel):
+    """One provider group in the router model catalog."""
+
+    provider: str
+    provider_label: str
+    models: list[RouterModelResponseBody]
+
+
+class RouterModelCatalogResponseBody(BaseModel):
+    """Models available for router selection."""
+
+    groups: list[RouterModelGroupResponseBody]
+
+
 class RouterEvalSummaryResponseBody(BaseModel):
     """One eval scorecard imported into a router response."""
 
     id: str
     name: str
     description: str | None
-    metric_name: str
-    metric_unit: str | None
-    higher_is_better: bool
+    min_score: float
+    max_score: float
     visibility: EvalVisibility
     source_kind: EvalSourceKind
     row_count: int
@@ -104,9 +133,8 @@ class ResolveRouterEvalBody(BaseModel):
     id: str
     name: str
     description: str | None
-    metric_name: str
-    metric_unit: str | None
-    higher_is_better: bool
+    min_score: float
+    max_score: float
     source_kind: EvalSourceKind
     scores: list[ResolveRouterEvalScoreBody]
 

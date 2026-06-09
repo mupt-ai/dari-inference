@@ -5,6 +5,16 @@ export const EVAL_SCORE_MAX_ROWS = 5_000;
 export const EVAL_SCORE_MODEL_ID_MAX_CHARS = 200;
 export const EVAL_SCORE_NOTES_MAX_CHARS = 2_000;
 
+export type EvalCsvRouterModelCatalogEntry = {
+  id: string;
+  display_name: string;
+};
+
+export type EvalCsvMissingRouterModel = {
+  id: string;
+  displayName: string;
+};
+
 export async function readEvalScoreCsvFile(file: File): Promise<EvalScoreInput[]> {
   if (file.size > EVAL_SCORE_CSV_MAX_BYTES) {
     throw new Error("CSV file must be 1 MB or smaller.");
@@ -12,25 +22,54 @@ export async function readEvalScoreCsvFile(file: File): Promise<EvalScoreInput[]
   return parseEvalScoreCsv(await file.text());
 }
 
+export function missingRouterModelsForScores(
+  scores: readonly Pick<EvalScoreInput, "model_id">[],
+  catalog: readonly EvalCsvRouterModelCatalogEntry[]
+): EvalCsvMissingRouterModel[] {
+  const scoreModelIds = new Set(
+    scores
+      .map((score) => normalizeEvalScoreModelId(score.model_id))
+      .filter((modelId) => modelId !== "")
+  );
+  return catalog
+    .filter((model) => !scoreModelIds.has(normalizeEvalScoreModelId(model.id)))
+    .map((model) => ({
+      id: normalizeEvalScoreModelId(model.id),
+      displayName: displayNameForRouterModel(model),
+    }));
+}
+
+export function normalizeEvalScoreModelId(modelId: string): string {
+  return modelId.trim();
+}
+
 export function parseEvalScoreCsv(source: string): EvalScoreInput[] {
   const records = parseCsvRecords(source);
   if (records.length === 0) {
     throw new Error("CSV must include model_id and score columns.");
   }
-  const headers = records[0].map(normalizeHeader);
-  const modelIndex = headers.indexOf("model_id");
-  const scoreIndex = firstHeaderIndex(headers, ["score", "eval_result"]);
-  const notesIndex = firstHeaderIndex(headers, ["notes", "eval_description"]);
-  if (modelIndex === -1 || scoreIndex === -1) {
-    throw new Error("CSV must include model_id and score columns.");
+  const headers = [...records[0]];
+  if (headers.length > 0) headers[0] = headers[0].replace(/^\uFEFF/, "");
+  const includesNotes = headers.length === 3 && headers[2] === "notes";
+  const hasExactHeaders =
+    (headers.length === 2 || includesNotes) &&
+    headers[0] === "model_id" &&
+    headers[1] === "score";
+  if (!hasExactHeaders) {
+    throw new Error(
+      "CSV header must be exactly model_id,score or model_id,score,notes."
+    );
   }
+  const modelIndex = 0;
+  const scoreIndex = 1;
+  const notesIndex = includesNotes ? 2 : -1;
 
   const scores: EvalScoreInput[] = [];
   const seenModelIds = new Set<string>();
   for (const [offset, record] of records.slice(1).entries()) {
     if (record.every((cell) => cell.trim() === "")) continue;
     const rowNumber = offset + 2;
-    const modelId = (record[modelIndex] ?? "").trim();
+    const modelId = normalizeEvalScoreModelId(record[modelIndex] ?? "");
     const rawScore = (record[scoreIndex] ?? "").trim().replace(/%$/, "").trim();
     const score = Number(rawScore);
     if (!modelId) throw new Error(`CSV row ${rowNumber} is missing model_id.`);
@@ -62,20 +101,10 @@ export function parseEvalScoreCsv(source: string): EvalScoreInput[] {
   return scores;
 }
 
-function normalizeHeader(header: string): string {
-  return header
-    .replace(/^\uFEFF/, "")
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, "_");
-}
-
-function firstHeaderIndex(headers: string[], names: string[]): number {
-  for (const name of names) {
-    const index = headers.indexOf(name);
-    if (index !== -1) return index;
-  }
-  return -1;
+function displayNameForRouterModel(model: EvalCsvRouterModelCatalogEntry): string {
+  const displayName = model.display_name.trim();
+  if (displayName) return displayName;
+  return normalizeEvalScoreModelId(model.id);
 }
 
 function parseCsvRecords(source: string): string[][] {

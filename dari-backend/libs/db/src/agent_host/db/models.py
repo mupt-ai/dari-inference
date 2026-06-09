@@ -510,6 +510,7 @@ class Eval(Base):
             "(visibility = 'organization' and organization_id is not null)",
             name="ck_evals_visibility_organization_consistency",
         ),
+        CheckConstraint("min_score < max_score", name="ck_evals_score_range_valid"),
         Index("ix_evals_organization_id_created_at", "organization_id", "created_at"),
         Index("ix_evals_visibility_created_at", "visibility", "created_at"),
     )
@@ -527,9 +528,8 @@ class Eval(Base):
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    metric_name: Mapped[str] = mapped_column(Text, nullable=False)
-    metric_unit: Mapped[str | None] = mapped_column(Text, nullable=True)
-    higher_is_better: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    min_score: Mapped[float] = mapped_column(Float, nullable=False)
+    max_score: Mapped[float] = mapped_column(Float, nullable=False)
     visibility: Mapped[str] = mapped_column(Text, nullable=False)
     source_kind: Mapped[str] = mapped_column(Text, nullable=False)
     created_by_user_id: Mapped[str | None] = mapped_column(

@@ -8,10 +8,16 @@ import {
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { ArrowLeft, Save, Trash2, Upload } from "lucide-react";
 
+import { EvalCsvMissingRouterModelsWarning } from "@/components/EvalCsvMissingRouterModelsWarning";
+import {
+  EvalScoreRangeLabel,
+  EvalSectionHeader,
+} from "@/components/EvalFormSections";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
+import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
 import {
   appendEvalScores,
   deleteEval,
@@ -21,10 +27,11 @@ import {
   type Eval,
 } from "@/lib/auth";
 import {
-  EVAL_SCORE_CSV_MAX_BYTES,
   EVAL_SCORE_MAX_ROWS,
+  missingRouterModelsForScores,
   readEvalScoreCsvFile,
 } from "@/lib/evalCsv";
+import { formatScore as formatEvalScore, parseEvalScoreRange } from "@/lib/evalScoreRange";
 import type { AppContext } from "@/routes/AppLayout";
 
 export default function EvalDetail() {
@@ -35,13 +42,17 @@ export default function EvalDetail() {
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [metricName, setMetricName] = useState("");
-  const [metricUnit, setMetricUnit] = useState("");
-  const [higherIsBetter, setHigherIsBetter] = useState(true);
+  const [minScore, setMinScore] = useState("");
+  const [maxScore, setMaxScore] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [importMessage, setImportMessage] = useState<string | null>(null);
+  const {
+    groups: modelGroups,
+    models: routerModels,
+    error: modelCatalogError,
+  } = useRouterModelCatalog(ctx.currentOrg.id);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -49,15 +60,18 @@ export default function EvalDetail() {
   useEffect(() => {
     if (!evalId) return;
     let cancelled = false;
+    setEvalCard(null);
+    setError(null);
+    setSaveError(null);
+    setImportMessage(null);
     getEval(ctx.currentOrg.id, evalId)
       .then((item) => {
         if (cancelled) return;
         setEvalCard(item);
         setName(item.name);
         setDescription(item.description ?? "");
-        setMetricName(item.metric_name);
-        setMetricUnit(item.metric_unit ?? "");
-        setHigherIsBetter(item.higher_is_better);
+        setMinScore(String(item.min_score));
+        setMaxScore(String(item.max_score));
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -68,38 +82,43 @@ export default function EvalDetail() {
   }, [ctx.currentOrg.id, evalId]);
 
   const editable = evalCard?.visibility === "organization";
+  const scoreRange = parseEvalScoreRange(minScore, maxScore);
+  const scoreRangeChanged = evalCard
+    ? scoreRange?.min_score !== evalCard.min_score ||
+      scoreRange?.max_score !== evalCard.max_score
+    : false;
   const hasChanges = evalCard
     ? name.trim() !== evalCard.name ||
       (description.trim() || null) !== (evalCard.description ?? null) ||
-      metricName.trim() !== evalCard.metric_name ||
-      (metricUnit.trim() || null) !== (evalCard.metric_unit ?? null) ||
-      higherIsBetter !== evalCard.higher_is_better
+      scoreRangeChanged
     : false;
   const sortedScores = evalCard
-    ? [...evalCard.scores].sort((left, right) =>
-        evalCard.higher_is_better ? right.score - left.score : left.score - right.score
-      )
+    ? [...evalCard.scores].sort((left, right) => right.score - left.score)
     : [];
+  const shouldCheckMissingRouterModels = Boolean(evalCard && evalCard.scores.length > 0);
+  const modelCatalogLoading = shouldCheckMissingRouterModels && modelGroups === null;
+  const missingRouterModels =
+    shouldCheckMissingRouterModels && evalCard && modelGroups !== null
+      ? missingRouterModelsForScores(evalCard.scores, routerModels)
+      : [];
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!evalCard || !editable || !name.trim() || !metricName.trim()) return;
+    if (!evalCard || !editable || !name.trim() || !scoreRange) return;
     setSaving(true);
     setSaveError(null);
     try {
       const updated = await updateEval(ctx.currentOrg.id, evalCard.id, {
         name: name.trim(),
         description: description.trim() || null,
-        metric_name: metricName.trim(),
-        metric_unit: metricUnit.trim() || null,
-        higher_is_better: higherIsBetter,
+        min_score: scoreRange.min_score,
+        max_score: scoreRange.max_score,
       });
       setEvalCard(updated);
       setName(updated.name);
       setDescription(updated.description ?? "");
-      setMetricName(updated.metric_name);
-      setMetricUnit(updated.metric_unit ?? "");
-      setHigherIsBetter(updated.higher_is_better);
+      setMinScore(String(updated.min_score));
+      setMaxScore(String(updated.max_score));
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -185,7 +204,7 @@ export default function EvalDetail() {
             type="submit"
             form="eval-form"
             size="sm"
-            disabled={saving || !name.trim() || !metricName.trim()}
+            disabled={saving || !name.trim() || !scoreRange}
             className="shrink-0"
           >
             {saving ? "Saving…" : <><Save className="mr-1 h-4 w-4" />Save</>}
@@ -194,17 +213,14 @@ export default function EvalDetail() {
       </div>
 
       <div>
-        <SectionHeader
-          title="Scorecard"
-          description="Benchmark metadata for this model leaderboard."
-        />
+        <EvalSectionHeader title="Scorecard" />
         {!editable && (
           <div className="mb-4 border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
             Shared benchmarks are read-only. Create a new eval to upload or edit
             your own scores.
           </div>
         )}
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="space-y-4">
           <Field label="Name">
             <Input
               form="eval-form"
@@ -213,34 +229,26 @@ export default function EvalDetail() {
               disabled={!editable || saving}
             />
           </Field>
-          <Field label="Metric">
-            <Input
-              form="eval-form"
-              value={metricName}
-              onChange={(event) => setMetricName(event.target.value)}
-              disabled={!editable || saving}
-            />
-          </Field>
-          <Field label="Unit">
-            <Input
-              form="eval-form"
-              value={metricUnit}
-              onChange={(event) => setMetricUnit(event.target.value)}
-              disabled={!editable || saving}
-            />
-          </Field>
-          <label className="flex items-center gap-2 self-end text-sm text-muted-foreground">
-            <input
-              form="eval-form"
-              type="checkbox"
-              checked={higherIsBetter}
-              onChange={(event) => setHigherIsBetter(event.target.checked)}
-              disabled={!editable || saving}
-            />
-            Higher score is better
-          </label>
-        </div>
-        <div className="mt-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <Field label={<EvalScoreRangeLabel>Minimum Score</EvalScoreRangeLabel>}>
+              <Input
+                form="eval-form"
+                type="number"
+                value={minScore}
+                onChange={(event) => setMinScore(event.target.value)}
+                disabled={!editable || saving}
+              />
+            </Field>
+            <Field label={<EvalScoreRangeLabel>Maximum Score</EvalScoreRangeLabel>}>
+              <Input
+                form="eval-form"
+                type="number"
+                value={maxScore}
+                onChange={(event) => setMaxScore(event.target.value)}
+                disabled={!editable || saving}
+              />
+            </Field>
+          </div>
           <Field label="Description">
             <textarea
               form="eval-form"
@@ -255,29 +263,36 @@ export default function EvalDetail() {
 
         <Separator className="my-6" />
 
-        <SectionHeader
+        <EvalSectionHeader
           title="Scores"
-          description="Leaderboard rows for each model in this eval. Routers match score rows by model_id."
+          compact
+          help={
+            <>
+              CSV header must be exactly <code>model_id,score,notes</code>. Use{" "}
+              <code>model_id,score</code> if notes are omitted. No alternate
+              headers or extra columns.
+            </>
+          }
         />
         {editable && (
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <ScoreUploadButton
               id="replace-scores-csv"
               label="Replace CSV"
-              disabled={importing}
+              disabled={importing || scoreRangeChanged || !scoreRange}
               onChange={(event) => handleScoresFile(event, "replace")}
             />
             <ScoreUploadButton
               id="append-scores-csv"
               label="Append CSV"
-              disabled={importing}
+              disabled={importing || scoreRangeChanged || !scoreRange}
               onChange={(event) => handleScoresFile(event, "append")}
             />
-            <span className="text-xs text-muted-foreground">
-              Required columns: model_id, score. Optional: notes. Up to{" "}
-              {EVAL_SCORE_MAX_ROWS.toLocaleString()} rows and{" "}
-              {formatBytes(EVAL_SCORE_CSV_MAX_BYTES)} per file.
-            </span>
+            {scoreRangeChanged ? (
+              <span className="text-xs text-muted-foreground">
+                Save the score range before uploading scores.
+              </span>
+            ) : null}
           </div>
         )}
         {importMessage && (
@@ -285,11 +300,21 @@ export default function EvalDetail() {
             {importMessage}
           </div>
         )}
-        <ScoresTable
-          scores={sortedScores}
-          metricUnit={evalCard.metric_unit}
-          rowCount={evalCard.row_count}
+        {modelCatalogLoading && !modelCatalogError ? (
+          <div className="mb-4 border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
+            Checking router model coverage…
+          </div>
+        ) : null}
+        {shouldCheckMissingRouterModels && modelCatalogError ? (
+          <div className="mb-4 border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
+            Missing router model warnings unavailable: {modelCatalogError}
+          </div>
+        ) : null}
+        <EvalCsvMissingRouterModelsWarning
+          missingModels={missingRouterModels}
+          className="mb-4"
         />
+        <ScoresTable scores={sortedScores} rowCount={evalCard.row_count} />
 
         {saveError && (
           <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
@@ -300,7 +325,7 @@ export default function EvalDetail() {
         {editable && (
           <>
             <Separator className="my-6" />
-            <SectionHeader
+            <EvalSectionHeader
               title="Danger Zone"
               description="Deletes this eval scorecard for your organization."
             />
@@ -338,28 +363,13 @@ export default function EvalDetail() {
   );
 }
 
-function SectionHeader({ title, description }: { title: string; description: string }) {
-  return (
-    <div className="mb-4 min-h-8">
-      <h2 className="text-base font-medium">{title}</h2>
-      <p className="mt-1 text-xs text-muted-foreground">{description}</p>
-    </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <label className="block space-y-1.5 text-sm">
       <span className="text-muted-foreground">{label}</span>
       {children}
     </label>
   );
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes >= 1_000_000) return `${bytes / 1_000_000} MB`;
-  if (bytes >= 1_000) return `${bytes / 1_000} KB`;
-  return `${bytes} bytes`;
 }
 
 function ScoreUploadButton({
@@ -401,11 +411,9 @@ function ScoreUploadButton({
 
 function ScoresTable({
   scores,
-  metricUnit,
   rowCount,
 }: {
   scores: Eval["scores"];
-  metricUnit: string | null;
   rowCount: number;
 }) {
   if (scores.length === 0) {
@@ -431,7 +439,7 @@ function ScoresTable({
             <tr key={score.id} className="border-t border-border">
               <td className="px-3 py-2 text-muted-foreground">#{index + 1}</td>
               <td className="px-3 py-2 font-mono text-xs">{score.model_id}</td>
-              <td className="px-3 py-2">{formatScore(score.score, metricUnit)}</td>
+              <td className="px-3 py-2">{formatEvalScore(score.score)}</td>
               <td className="px-3 py-2 text-muted-foreground">{score.notes || "—"}</td>
             </tr>
           ))}
@@ -442,13 +450,4 @@ function ScoresTable({
       </div>
     </div>
   );
-}
-
-function formatScore(score: number, metricUnit: string | null): string {
-  const formatted = Number.isInteger(score) ? String(score) : score.toFixed(2);
-  if (!metricUnit) return formatted;
-  if (metricUnit === "%" || metricUnit.toLowerCase() === "percent") {
-    return `${formatted}%`;
-  }
-  return `${formatted} ${metricUnit}`;
 }

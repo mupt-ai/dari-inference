@@ -32,7 +32,6 @@ def test_eval_lifecycle_with_score_imports() -> None:
             headers=_auth_headers(token),
             json={
                 "name": "Invalid",
-                "metric_name": "score",
                 "scores": [{"model_id": "openai/gpt-5.5", "score": True}],
             },
         )
@@ -42,9 +41,6 @@ def test_eval_lifecycle_with_score_imports() -> None:
             json={
                 "name": "SWE-bench Verified",
                 "description": "Public benchmark scores.",
-                "metric_name": "resolved",
-                "metric_unit": "percent",
-                "higher_is_better": True,
                 "scores": [
                     {
                         "model_id": "openai/gpt-5.5",
@@ -80,9 +76,8 @@ def test_eval_lifecycle_with_score_imports() -> None:
             json={
                 "name": "SWE-bench Verified 2026",
                 "description": None,
-                "metric_name": "resolved",
-                "metric_unit": "%",
-                "higher_is_better": True,
+                "min_score": 0,
+                "max_score": 200,
             },
         )
         deleted = client.delete(
@@ -99,6 +94,8 @@ def test_eval_lifecycle_with_score_imports() -> None:
     assert created.json()["visibility"] == "organization"
     assert created.json()["source_kind"] == "user_upload"
     assert created.json()["row_count"] == 2
+    assert created.json()["min_score"] == 0
+    assert created.json()["max_score"] == 100
     assert [row["model_id"] for row in created.json()["scores"]] == [
         "openai/gpt-5.5",
         "anthropic/claude-sonnet-4-6",
@@ -116,7 +113,7 @@ def test_eval_lifecycle_with_score_imports() -> None:
     assert replaced.json()["scores"][0]["score"] == 88
     assert updated.status_code == 200
     assert updated.json()["name"] == "SWE-bench Verified 2026"
-    assert updated.json()["metric_unit"] == "%"
+    assert updated.json()["max_score"] == 200
     assert deleted.status_code == 200
     assert deleted.json()["deleted_at"] is not None
     assert found_after_delete.status_code == 404

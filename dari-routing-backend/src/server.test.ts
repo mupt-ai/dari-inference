@@ -89,9 +89,8 @@ test("passes resolved eval scorecards to the selector", async () => {
           id: "evl_swe",
           name: "SWE-bench Verified",
           description: "Resolved tasks.",
-          metric_name: "resolved",
-          metric_unit: "percent",
-          higher_is_better: true,
+          min_score: 0,
+          max_score: 100,
           source_kind: "user_upload",
           scores: [
             { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },
@@ -117,9 +116,8 @@ test("passes resolved eval scorecards to the selector", async () => {
       id: "evl_swe",
       name: "SWE-bench Verified",
       description: "Resolved tasks.",
-      metric: "resolved",
-      unit: "percent",
-      higher_is_better: true,
+      min_score: 0,
+      max_score: 100,
       source: "user_upload",
       scores: [
         { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },

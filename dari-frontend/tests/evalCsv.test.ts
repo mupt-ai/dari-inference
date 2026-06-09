@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 
-import { EVAL_SCORE_MAX_ROWS, parseEvalScoreCsv } from "../src/lib/evalCsv";
+import {
+  EVAL_SCORE_MAX_ROWS,
+  missingRouterModelsForScores,
+  parseEvalScoreCsv,
+} from "../src/lib/evalCsv";
 
 test("parses eval score CSV rows with quoted fields and percent scores", () => {
   expect(
@@ -10,6 +14,26 @@ test("parses eval score CSV rows with quoted fields and percent scores", () => {
   ).toEqual([
     { model_id: "openai/gpt-4.1-mini", score: 87, notes: "fast, cheap" },
   ]);
+});
+
+test("accepts exact eval score CSV headers with UTF-8 BOM", () => {
+  expect(parseEvalScoreCsv("\uFEFFmodel_id,score\nopenai/gpt-4.1-mini,87\n")).toEqual([
+    { model_id: "openai/gpt-4.1-mini", score: 87, notes: null },
+  ]);
+});
+
+test("rejects non-exact eval score CSV headers", () => {
+  const expected = "CSV header must be exactly model_id,score or model_id,score,notes.";
+
+  expect(() => parseEvalScoreCsv("Model ID,score\nopenai/gpt-4.1-mini,87\n")).toThrow(
+    expected
+  );
+  expect(() =>
+    parseEvalScoreCsv("model_id,score,eval_description\nopenai/gpt-4.1-mini,87,ok\n")
+  ).toThrow(expected);
+  expect(() =>
+    parseEvalScoreCsv("model_id,score,notes,source\nopenai/gpt-4.1-mini,87,ok,manual\n")
+  ).toThrow(expected);
 });
 
 test("rejects duplicate model score rows", () => {
@@ -28,6 +52,28 @@ test("rejects malformed quoted CSV fields", () => {
   expect(() =>
     parseEvalScoreCsv('model_id,score\nopenai/"gpt-4.1-mini",87\n')
   ).toThrow("unexpected quote in an unquoted field");
+});
+
+test("warns for router models missing from parsed score rows", () => {
+  expect(
+    missingRouterModelsForScores(
+      parseEvalScoreCsv("model_id,score\n openai/gpt-5.5 ,91\n"),
+      [
+        { id: "openai/gpt-5.5", display_name: "GPT 5.5" },
+        { id: "anthropic/claude-sonnet-4-6", display_name: "Claude Sonnet" },
+      ]
+    )
+  ).toEqual([
+    { id: "anthropic/claude-sonnet-4-6", displayName: "Claude Sonnet" },
+  ]);
+});
+
+test("uses exact router model ids when checking missing score warnings", () => {
+  expect(
+    missingRouterModelsForScores([{ model_id: "gpt-5.5" }], [
+      { id: "openai/gpt-5.5", display_name: "GPT 5.5" },
+    ])
+  ).toEqual([{ id: "openai/gpt-5.5", displayName: "GPT 5.5" }]);
 });
 
 test("enforces the frontend eval score row cap", () => {

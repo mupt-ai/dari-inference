@@ -77,9 +77,8 @@ async def resolve_model_router(
                 "id": eval_record.id,
                 "name": eval_record.name,
                 "description": eval_record.description,
-                "metric_name": eval_record.metric_name,
-                "metric_unit": eval_record.metric_unit,
-                "higher_is_better": eval_record.higher_is_better,
+                "min_score": eval_record.min_score,
+                "max_score": eval_record.max_score,
                 "source_kind": eval_record.source_kind,
                 "scores": [
                     {

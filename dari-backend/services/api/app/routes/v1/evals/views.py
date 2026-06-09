@@ -62,9 +62,8 @@ async def create_eval(
             user_id=user_id,
             name=payload.name,
             description=payload.description,
-            metric_name=payload.metric_name,
-            metric_unit=payload.metric_unit,
-            higher_is_better=payload.higher_is_better,
+            min_score=payload.min_score,
+            max_score=payload.max_score,
             scores=payload.scores,
         )
     except OrganizationNotFoundError as exc:
@@ -113,9 +112,8 @@ async def update_eval(
             user_id=user_id,
             name=payload.name,
             description=payload.description,
-            metric_name=payload.metric_name,
-            metric_unit=payload.metric_unit,
-            higher_is_better=payload.higher_is_better,
+            min_score=payload.min_score,
+            max_score=payload.max_score,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

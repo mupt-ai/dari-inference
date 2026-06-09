@@ -11,9 +11,9 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
+    EVAL_DEFAULT_MAX_SCORE,
+    EVAL_DEFAULT_MIN_SCORE,
     EVAL_DESCRIPTION_MAX_CHARS,
-    EVAL_METRIC_NAME_MAX_CHARS,
-    EVAL_METRIC_UNIT_MAX_CHARS,
     EVAL_NAME_MAX_CHARS,
     EVAL_SCORE_MODEL_ID_MAX_CHARS,
     EVAL_SCORE_NOTES_MAX_CHARS,
@@ -49,9 +49,8 @@ class EvalSummary:
     id: str
     name: str
     description: str | None
-    metric_name: str
-    metric_unit: str | None
-    higher_is_better: bool
+    min_score: float
+    max_score: float
     visibility: EvalVisibility
     source_kind: EvalSourceKind
     organization_id: str | None
@@ -112,15 +111,15 @@ class EvalService:
         user_id: str,
         name: str,
         description: str | None,
-        metric_name: str,
-        metric_unit: str | None,
-        higher_is_better: bool,
+        min_score: float = EVAL_DEFAULT_MIN_SCORE,
+        max_score: float = EVAL_DEFAULT_MAX_SCORE,
         scores: list[object] | None = None,
     ) -> EvalDetail:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
         )
-        normalized_scores = _normalize_score_rows(scores or [])
+        score_range = _normalize_score_range(min_score, max_score)
+        normalized_scores = _normalize_score_rows(scores or [], score_range=score_range)
         now = datetime.now(tz=UTC)
         record = Eval(
             id=generate_prefixed_id("evl"),
@@ -133,15 +132,8 @@ class EvalService:
                 label="Eval description",
                 max_chars=EVAL_DESCRIPTION_MAX_CHARS,
             ),
-            metric_name=normalize_required_string(
-                metric_name,
-                label="Metric name",
-                max_chars=EVAL_METRIC_NAME_MAX_CHARS,
-            ),
-            metric_unit=normalize_optional_string(
-                metric_unit, label="Metric unit", max_chars=EVAL_METRIC_UNIT_MAX_CHARS
-            ),
-            higher_is_better=higher_is_better,
+            min_score=score_range[0],
+            max_score=score_range[1],
             visibility="organization",
             source_kind="user_upload",
             created_by_user_id=user_id,
@@ -169,9 +161,8 @@ class EvalService:
         user_id: str,
         name: str,
         description: str | None,
-        metric_name: str,
-        metric_unit: str | None,
-        higher_is_better: bool,
+        min_score: float,
+        max_score: float,
     ) -> EvalDetail:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
@@ -185,15 +176,10 @@ class EvalService:
             label="Eval description",
             max_chars=EVAL_DESCRIPTION_MAX_CHARS,
         )
-        record.metric_name = normalize_required_string(
-            metric_name,
-            label="Metric name",
-            max_chars=EVAL_METRIC_NAME_MAX_CHARS,
-        )
-        record.metric_unit = normalize_optional_string(
-            metric_unit, label="Metric unit", max_chars=EVAL_METRIC_UNIT_MAX_CHARS
-        )
-        record.higher_is_better = higher_is_better
+        score_range = _normalize_score_range(min_score, max_score)
+        await self._ensure_existing_scores_in_range(session, record.id, score_range)
+        record.min_score = score_range[0]
+        record.max_score = score_range[1]
         record.updated_at = datetime.now(tz=UTC)
         await session.commit()
         return await self._detail(session, record)
@@ -227,9 +213,11 @@ class EvalService:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
         )
-        normalized_scores = _normalize_score_rows(scores)
         record = await self._get_mutable_eval(
             session, organization_id, eval_id, lock=True
+        )
+        normalized_scores = _normalize_score_rows(
+            scores, score_range=(record.min_score, record.max_score)
         )
         # Serialize score rewrites with appends so row indexes and caps are
         # computed against a stable score set for this eval.
@@ -258,9 +246,11 @@ class EvalService:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
         )
-        normalized_scores = _normalize_score_rows(scores)
         record = await self._get_mutable_eval(
             session, organization_id, eval_id, lock=True
+        )
+        normalized_scores = _normalize_score_rows(
+            scores, score_range=(record.min_score, record.max_score)
         )
         # Serialize append requests for one eval so the row-cap count and next
         # row indexes are computed from the latest committed score set.
@@ -333,9 +323,8 @@ class EvalService:
             id=record.id,
             name=record.name,
             description=record.description,
-            metric_name=record.metric_name,
-            metric_unit=record.metric_unit,
-            higher_is_better=record.higher_is_better,
+            min_score=record.min_score,
+            max_score=record.max_score,
             visibility=_eval_visibility(record.visibility),
             source_kind=_eval_source_kind(record.source_kind),
             organization_id=record.organization_id,
@@ -366,6 +355,23 @@ class EvalService:
             select(EvalScore.model_id).where(EvalScore.eval_id == eval_id)
         )
         return {str(model_id) for model_id in result.scalars()}
+
+    async def _ensure_existing_scores_in_range(
+        self, session: AsyncSession, eval_id: str, score_range: tuple[float, float]
+    ) -> None:
+        min_score, max_score = score_range
+        result = await session.execute(
+            select(func.count())
+            .select_from(EvalScore)
+            .where(
+                EvalScore.eval_id == eval_id,
+                or_(EvalScore.score < min_score, EvalScore.score > max_score),
+            )
+        )
+        if int(result.scalar_one()) > 0:
+            raise ValueError(
+                "Existing eval scores must fall within the requested score range."
+            )
 
     async def _scores(
         self, session: AsyncSession, eval_id: str
@@ -422,12 +428,16 @@ class EvalService:
             )
 
 
-def _normalize_score_rows(scores: list[object]) -> list[dict[str, object]]:
+def _normalize_score_rows(
+    scores: list[object], *, score_range: tuple[float, float]
+) -> list[dict[str, object]]:
     if len(scores) > EVAL_SCORE_ROWS_MAX_COUNT:
         raise ValueError(
             f"An eval can contain at most {EVAL_SCORE_ROWS_MAX_COUNT} score rows."
         )
-    normalized = [_normalize_score_row(score) for score in scores]
+    normalized = [
+        _normalize_score_row(score, score_range=score_range) for score in scores
+    ]
     seen_model_ids: set[str] = set()
     for score in normalized:
         model_id = str(score["model_id"])
@@ -437,7 +447,9 @@ def _normalize_score_rows(scores: list[object]) -> list[dict[str, object]]:
     return normalized
 
 
-def _normalize_score_row(value: object) -> dict[str, object]:
+def _normalize_score_row(
+    value: object, *, score_range: tuple[float, float]
+) -> dict[str, object]:
     if not isinstance(value, dict):
         value = _object_attributes(value)
     model_id = normalize_required_string(
@@ -452,6 +464,12 @@ def _normalize_score_row(value: object) -> dict[str, object]:
         or not math.isfinite(score)
     ):
         raise ValueError("Eval score must be a finite number.")
+    normalized_score = float(score)
+    min_score, max_score = score_range
+    if normalized_score < min_score or normalized_score > max_score:
+        raise ValueError(
+            f"Eval score for model_id {model_id!r} must be between {min_score} and {max_score}."
+        )
     raw_metadata_json = value.get("metadata_json")
     if raw_metadata_json is None:
         metadata_json: dict[str, object] = {}
@@ -461,7 +479,7 @@ def _normalize_score_row(value: object) -> dict[str, object]:
         raise ValueError("Eval score metadata_json must be an object.")
     return {
         "model_id": model_id,
-        "score": float(score),
+        "score": normalized_score,
         "notes": normalize_optional_string(
             value.get("notes"),
             label="Eval score notes",
@@ -469,6 +487,23 @@ def _normalize_score_row(value: object) -> dict[str, object]:
         ),
         "metadata_json": dict(metadata_json),
     }
+
+
+def _normalize_score_range(min_score: object, max_score: object) -> tuple[float, float]:
+    if (
+        isinstance(min_score, bool)
+        or isinstance(max_score, bool)
+        or not isinstance(min_score, int | float)
+        or not isinstance(max_score, int | float)
+        or not math.isfinite(min_score)
+        or not math.isfinite(max_score)
+    ):
+        raise ValueError("Eval score range values must be finite numbers.")
+    normalized_min = float(min_score)
+    normalized_max = float(max_score)
+    if normalized_min >= normalized_max:
+        raise ValueError("Eval min_score must be less than max_score.")
+    return normalized_min, normalized_max
 
 
 def _object_attributes(value: object) -> dict[str, object]:

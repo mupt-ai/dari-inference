@@ -4,21 +4,21 @@ description: "Create model benchmark scorecards such as SWE-bench results."
 icon: "trophy"
 ---
 
-Evals are first-party model scorecards. Use them to track benchmark results for models your team cares about, such as SWE-bench scores, internal support-quality scores, or latency-adjusted quality metrics. Routers can import evals and use matching score rows as structured evidence when choosing between enabled models.
+Evals are first-party model scorecards. Use them to track benchmark results for models your team cares about, such as SWE-bench scores or internal support-quality scores. Routers can import evals and use matching score rows as structured evidence when choosing between enabled models.
 
 An eval contains metadata about the benchmark and a table of model scores:
 
 | Field | Example |
 | --- | --- |
 | Name | `SWE-bench Verified` |
-| Metric | `resolved` |
-| Unit | `percent` |
+| Minimum Score | `0` |
+| Maximum Score | `100` |
 | Model | `openai/gpt-5.5` |
 | Score | `87` |
 
 ## Upload Scores
 
-Open **Evals** in the Dari dashboard and create a new eval. Give it a name, metric name, metric unit, and score direction. Leave **Higher score is better** on for quality and benchmark pass-rate metrics. Turn it off for metrics where lower values are better, such as latency, cost, or error rate.
+Open **Evals** in the Dari dashboard and create a new eval. Give it a name and numeric score range, such as `0` to `100`. Higher scores are better by convention.
 
 Upload a CSV with these columns:
 
@@ -29,7 +29,7 @@ anthropic/claude-sonnet-4-6,81,
 openai/o3,74,
 ```
 
-`model_id` and `score` are required. `notes` is optional. The dashboard also accepts `eval_result` as the score column and `eval_description` as the notes column. Scores must be finite numbers; a trailing percent sign such as `87%` is accepted and stored as `87`. A CSV can contain up to 5,000 score rows.
+The header must be exactly `model_id,score,notes`, or `model_id,score` when omitting notes. Alternate headers and extra columns are rejected. Scores must be finite numbers; a trailing percent sign such as `87%` is accepted and stored as `87`. A CSV can contain up to 5,000 score rows.
 
 ## Dari and Team Evals
 

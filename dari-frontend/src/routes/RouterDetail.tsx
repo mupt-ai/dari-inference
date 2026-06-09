@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
+import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
 import {
   deleteRouter,
   getRouter,
@@ -23,7 +24,7 @@ import {
 } from "@/lib/auth";
 import { ROUTING_URL } from "@/lib/env";
 import type { AppContext } from "@/routes/AppLayout";
-import { providerForModel, providerLabel } from "@/routes/routerModels";
+import { providerLabel, providersForModels } from "@/routes/routerModels";
 
 export default function RouterDetail() {
   const { routerId } = useParams();
@@ -40,6 +41,10 @@ export default function RouterDetail() {
   const [evals, setEvals] = useState<EvalSummary[] | null>(null);
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [evalsError, setEvalsError] = useState<string | null>(null);
+  const {
+    groups: modelGroups,
+    error: modelCatalogError,
+  } = useRouterModelCatalog(ctx.currentOrg.id);
   const [editingName, setEditingName] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -82,7 +87,7 @@ export default function RouterDetail() {
     };
   }, [ctx.currentOrg.id]);
 
-  const providers = [...new Set(models.map(providerForModel))];
+  const providers = providersForModels(models, modelGroups);
   const providerSource = (provider: string): ProviderKeySource =>
     providerKeySources[provider] ??
     router?.provider_key_sources[provider] ??
@@ -346,7 +351,22 @@ export default function RouterDetail() {
           title="Models"
           description="Choose the models this router can serve."
         />
-        <RouterModelChecklist value={models} onChange={setModels} disabled={saving} />
+        {modelCatalogError ? (
+          <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+            {modelCatalogError}
+          </div>
+        ) : modelGroups === null ? (
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            Loading models…
+          </p>
+        ) : (
+          <RouterModelChecklist
+            groups={modelGroups}
+            value={models}
+            onChange={setModels}
+            disabled={saving}
+          />
+        )}
 
         <Separator className="my-6" />
 

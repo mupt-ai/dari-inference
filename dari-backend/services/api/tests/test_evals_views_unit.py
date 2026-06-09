@@ -45,9 +45,8 @@ def _summary(*, deleted: bool = False) -> EvalSummary:
         id="evl_123",
         name="SWE-bench Verified",
         description="Public benchmark scores.",
-        metric_name="resolved",
-        metric_unit="percent",
-        higher_is_better=True,
+        min_score=0,
+        max_score=100,
         visibility="organization",
         source_kind="user_upload",
         organization_id="org_123",
@@ -89,15 +88,13 @@ async def test_eval_views_translate_successes_and_errors() -> None:
     create_payload = CreateEvalPayload(
         name="SWE-bench Verified",
         description="Public benchmark scores.",
-        metric_name="resolved",
-        metric_unit="percent",
         scores=[{"model_id": "openai/gpt-5.5", "score": 87}],
     )
     update_payload = UpdateEvalPayload(
         name="SWE-bench Verified",
         description=None,
-        metric_name="resolved",
-        metric_unit="percent",
+        min_score=0,
+        max_score=100,
     )
     scores_payload = SetEvalScoresPayload(
         scores=[{"model_id": "openai/gpt-5.5", "score": 87}]

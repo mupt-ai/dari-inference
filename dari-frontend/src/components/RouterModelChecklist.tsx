@@ -3,19 +3,16 @@ import { Search } from "lucide-react";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import {
-  ROUTER_MODEL_GROUPS,
-  modelCostLabel,
-  providerLabel,
-  shortModelName,
-  type RouterModel,
-} from "@/routes/routerModels";
+import type { RouterModel, RouterModelGroup } from "@/lib/auth";
+import { modelCostLabel, modelDisplayName } from "@/routes/routerModels";
 
 export function RouterModelChecklist({
+  groups: catalogGroups,
   value,
   onChange,
   disabled,
 }: {
+  groups: RouterModelGroup[];
   value: string[];
   onChange: (next: string[]) => void;
   disabled?: boolean;
@@ -25,22 +22,45 @@ export function RouterModelChecklist({
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return ROUTER_MODEL_GROUPS.map((group) => {
-      const provider = providerLabel(group.provider).toLowerCase();
+    const catalogIds = new Set(
+      catalogGroups.flatMap((group) => group.models.map((model) => model.id))
+    );
+    const unavailableModels = value
+      .filter((modelId) => !catalogIds.has(modelId))
+      .map((modelId) => ({
+        id: modelId,
+        provider: "unavailable",
+        display_name: modelId,
+        cost: { input: 0, output: 0 },
+      }));
+    return [
+      ...catalogGroups,
+      ...(unavailableModels.length > 0
+        ? [
+            {
+              provider: "unavailable",
+              provider_label: "Unavailable models",
+              models: unavailableModels,
+            },
+          ]
+        : []),
+    ].map((group) => {
+      const provider = group.provider_label.toLowerCase();
       return {
         provider: group.provider,
+        provider_label: group.provider_label,
         models: q
           ? group.models.filter(
               (model) =>
                 model.id.toLowerCase().includes(q) ||
-                shortModelName(model.id).toLowerCase().includes(q) ||
+                modelDisplayName(model).toLowerCase().includes(q) ||
                 provider.includes(q) ||
                 modelCostLabel(model).toLowerCase().includes(q)
             )
           : [...group.models],
       };
     }).filter((group) => group.models.length > 0);
-  }, [query]);
+  }, [catalogGroups, query, value]);
 
   const toggle = (model: string) => {
     const next = new Set(selected);
@@ -95,6 +115,7 @@ export function RouterModelChecklist({
             const count = group.models.filter((model) => selected.has(model.id)).length;
             const allEnabled = count === total;
             const filtered = query.trim().length > 0;
+            const unavailable = group.provider === "unavailable";
             const actionLabel = filtered
               ? allEnabled
                 ? "Clear shown"
@@ -106,25 +127,25 @@ export function RouterModelChecklist({
               <div key={group.provider} className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
                   <div className="flex items-center gap-2 text-sm font-medium">
-                    {providerLabel(group.provider)}
+                    {group.provider_label}
                     <span className="text-xs font-normal text-muted-foreground">
                       {count}/{total}
                     </span>
                   </div>
                   <button
                     type="button"
-                    onClick={() => setGroup(group.models, !allEnabled)}
+                    onClick={() => setGroup(group.models, unavailable ? false : !allEnabled)}
                     disabled={disabled}
                     className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
                   >
-                    {actionLabel}
+                    {unavailable ? "Clear" : actionLabel}
                   </button>
                 </div>
                 <div className="grid gap-x-6 gap-y-1.5 md:grid-cols-2">
                   {group.models.map((model) => (
                     <label
                       key={model.id}
-                      title={`${model.id}\n${modelCostLabel(model)}`}
+                      title={unavailable ? model.id : `${model.id}\n${modelCostLabel(model)}`}
                       className="group/model flex h-7 min-w-0 cursor-pointer items-center gap-2 text-sm"
                     >
                       <Checkbox
@@ -133,11 +154,13 @@ export function RouterModelChecklist({
                         disabled={disabled}
                       />
                       <code className="min-w-0 flex-1 truncate font-mono text-sm leading-none text-foreground">
-                        {shortModelName(model.id)}
+                        {modelDisplayName(model)}
                       </code>
-                      <span className="hidden shrink-0 text-xs text-muted-foreground opacity-0 transition-opacity group-hover/model:opacity-100 lg:inline">
-                        {modelCostLabel(model)}
-                      </span>
+                      {!unavailable ? (
+                        <span className="hidden shrink-0 text-xs text-muted-foreground opacity-0 transition-opacity group-hover/model:opacity-100 lg:inline">
+                          {modelCostLabel(model)}
+                        </span>
+                      ) : null}
                     </label>
                   ))}
                 </div>

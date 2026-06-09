@@ -7,8 +7,30 @@ from agent_host.contracts import (
     CreateRouterPayload,
     ResolveRouterPayload,
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
+    RouterModelCatalogResponseBody,
     UpdateRouterPayload,
 )
+
+
+def test_router_model_catalog_response_accepts_provider_groups() -> None:
+    response = RouterModelCatalogResponseBody(
+        groups=[
+            {
+                "provider": "openai",
+                "provider_label": "OpenAI",
+                "models": [
+                    {
+                        "id": "openai/gpt-5.5",
+                        "provider": "openai",
+                        "display_name": "gpt-5.5",
+                        "cost": {"input": 5, "output": 30},
+                    }
+                ],
+            }
+        ]
+    )
+
+    assert response.groups[0].models[0].display_name == "gpt-5.5"
 
 
 def test_router_payload_accepts_imported_eval_ids() -> None:

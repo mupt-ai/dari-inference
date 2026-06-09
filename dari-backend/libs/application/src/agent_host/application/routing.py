@@ -22,8 +22,15 @@ from .organizations import (
     ROUTING_API_KEY_SCOPE,
     _require_admin_membership,
 )
+from .routing_model_catalog import (
+    RouterModelCatalogGroup,
+    provider_for_model,
+    provider_label,
+    router_model_catalog_groups,
+    supported_routing_providers,
+)
 
-SUPPORTED_ROUTING_PROVIDERS = {"openai", "anthropic", "openrouter"}
+SUPPORTED_ROUTING_PROVIDERS = supported_routing_providers()
 SUPPORTED_PROVIDER_KEY_SOURCES = {"user", "managed"}
 ProviderKeySource = Literal["user", "managed"]
 
@@ -37,9 +44,8 @@ class ModelRouterEvalSummary:
     id: str
     name: str
     description: str | None
-    metric_name: str
-    metric_unit: str | None
-    higher_is_better: bool
+    min_score: float
+    max_score: float
     visibility: str
     source_kind: str
     row_count: int
@@ -71,9 +77,8 @@ class ResolvedRouterEval:
     id: str
     name: str
     description: str | None
-    metric_name: str
-    metric_unit: str | None
-    higher_is_better: bool
+    min_score: float
+    max_score: float
     source_kind: str
     scores: tuple[ResolvedRouterEvalScore, ...]
 
@@ -127,6 +132,18 @@ class ModelRouterService:
         for record in result.scalars():
             summaries.append(await self._summary(session, record))
         return summaries
+
+    async def list_model_catalog(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+    ) -> tuple[RouterModelCatalogGroup, ...]:
+        await _require_admin_membership(
+            session, organization_id=organization_id, user_id=user_id
+        )
+        return router_model_catalog_groups()
 
     async def get_router(
         self,
@@ -209,7 +226,10 @@ class ModelRouterService:
             session, organization_id=organization_id, user_id=user_id
         )
         record = await self._get_active_router(session, organization_id, router_id)
-        normalized_models = _normalize_models(enabled_models)
+        normalized_models = _normalize_models(
+            enabled_models,
+            existing_models=tuple(record.enabled_models),
+        )
         current_provider_credentials = await self._provider_credentials(record)
         provider_credentials = self._build_provider_credentials(
             normalized_models,
@@ -401,9 +421,8 @@ class ModelRouterService:
                     id=eval_record.id,
                     name=eval_record.name,
                     description=eval_record.description,
-                    metric_name=eval_record.metric_name,
-                    metric_unit=eval_record.metric_unit,
-                    higher_is_better=eval_record.higher_is_better,
+                    min_score=eval_record.min_score,
+                    max_score=eval_record.max_score,
                     visibility=eval_record.visibility,
                     source_kind=eval_record.source_kind,
                     row_count=await self._eval_score_count(session, eval_record.id),
@@ -431,9 +450,8 @@ class ModelRouterService:
                     id=eval_record.id,
                     name=eval_record.name,
                     description=eval_record.description,
-                    metric_name=eval_record.metric_name,
-                    metric_unit=eval_record.metric_unit,
-                    higher_is_better=eval_record.higher_is_better,
+                    min_score=eval_record.min_score,
+                    max_score=eval_record.max_score,
                     source_kind=eval_record.source_kind,
                     scores=tuple(
                         await self._resolved_eval_scores(
@@ -621,14 +639,22 @@ def _normalize_name(value: str) -> str:
     return normalized
 
 
-def _normalize_models(models: list[str]) -> tuple[str, ...]:
+def _normalize_models(
+    models: list[str],
+    *,
+    existing_models: tuple[str, ...] = (),
+) -> tuple[str, ...]:
     normalized = tuple(
         dict.fromkeys(model.strip() for model in models if model.strip())
     )
     if not normalized:
         raise ValueError("At least one model is required.")
+    previously_enabled = set(existing_models)
     for model in normalized:
-        provider_for_model(model)
+        if model in previously_enabled:
+            _provider_for_catalog_or_prefixed_model(model)
+        else:
+            provider_for_model(model)
     return normalized
 
 
@@ -754,10 +780,17 @@ def _selected_provider_key_source(
 
 
 def _providers_for_models(models: tuple[str, ...]) -> set[str]:
-    return {provider_for_model(model) for model in models}
+    return {_provider_for_catalog_or_prefixed_model(model) for model in models}
 
 
-def provider_for_model(model: str) -> str:
+def _provider_for_catalog_or_prefixed_model(model: str) -> str:
+    try:
+        return provider_for_model(model)
+    except ValueError:
+        return _provider_for_prefixed_model(model)
+
+
+def _provider_for_prefixed_model(model: str) -> str:
     if model.startswith("openai/"):
         return "openai"
     if model.startswith("anthropic/"):
@@ -768,8 +801,4 @@ def provider_for_model(model: str) -> str:
 
 
 def _provider_label(provider: str) -> str:
-    return {
-        "openai": "OpenAI",
-        "anthropic": "Anthropic",
-        "openrouter": "OpenRouter",
-    }.get(provider, provider)
+    return provider_label(provider)

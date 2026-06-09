@@ -214,7 +214,8 @@ function routerMatchesQuery(router: ModelRouter, query: string): boolean {
   ]);
   const evalTerms = router.evals.flatMap((evalCard) => [
     evalCard.name,
-    evalCard.metric_name,
+    String(evalCard.min_score),
+    String(evalCard.max_score),
     evalCard.source_kind,
     evalCard.visibility,
   ]);

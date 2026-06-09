@@ -4,17 +4,17 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 EvalVisibility = Literal["global", "organization"]
 EvalSourceKind = Literal["dari_curated", "user_upload"]
 
 EVAL_NAME_MAX_CHARS = 120
 EVAL_DESCRIPTION_MAX_CHARS = 2_000
-EVAL_METRIC_NAME_MAX_CHARS = 80
-EVAL_METRIC_UNIT_MAX_CHARS = 40
+EVAL_DEFAULT_MIN_SCORE = 0.0
+EVAL_DEFAULT_MAX_SCORE = 100.0
 EVAL_SCORE_MODEL_ID_MAX_CHARS = 200
 EVAL_SCORE_NOTES_MAX_CHARS = 2_000
 EVAL_SCORE_ROWS_MAX_COUNT = 5_000
@@ -38,16 +38,31 @@ class EvalScorePayload(BaseModel):
         return value
 
 
-class CreateEvalPayload(BaseModel):
+class _EvalScoreRangePayload(BaseModel):
+    min_score: float = Field(default=EVAL_DEFAULT_MIN_SCORE, allow_inf_nan=False)
+    max_score: float = Field(default=EVAL_DEFAULT_MAX_SCORE, allow_inf_nan=False)
+
+    @field_validator("min_score", "max_score", mode="before")
+    @classmethod
+    def validate_score_range_type(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("Eval score range values must be numbers, not booleans.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_score_range(self) -> Self:
+        if self.min_score >= self.max_score:
+            raise ValueError("Eval min_score must be less than max_score.")
+        return self
+
+
+class CreateEvalPayload(_EvalScoreRangePayload):
     """Create an organization-owned eval scorecard."""
 
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=EVAL_NAME_MAX_CHARS)
     description: str | None = Field(default=None, max_length=EVAL_DESCRIPTION_MAX_CHARS)
-    metric_name: str = Field(min_length=1, max_length=EVAL_METRIC_NAME_MAX_CHARS)
-    metric_unit: str | None = Field(default=None, max_length=EVAL_METRIC_UNIT_MAX_CHARS)
-    higher_is_better: bool = True
     scores: list[EvalScorePayload] = Field(
         default_factory=list,
         max_length=EVAL_SCORE_ROWS_MAX_COUNT,
@@ -62,16 +77,15 @@ class CreateEvalPayload(BaseModel):
         return value
 
 
-class UpdateEvalPayload(BaseModel):
+class UpdateEvalPayload(_EvalScoreRangePayload):
     """Update eval scorecard metadata."""
 
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=EVAL_NAME_MAX_CHARS)
     description: str | None = Field(default=None, max_length=EVAL_DESCRIPTION_MAX_CHARS)
-    metric_name: str = Field(min_length=1, max_length=EVAL_METRIC_NAME_MAX_CHARS)
-    metric_unit: str | None = Field(default=None, max_length=EVAL_METRIC_UNIT_MAX_CHARS)
-    higher_is_better: bool = True
+    min_score: float = Field(allow_inf_nan=False)
+    max_score: float = Field(allow_inf_nan=False)
 
 
 class SetEvalScoresPayload(BaseModel):
@@ -108,9 +122,8 @@ class EvalSummaryResponseBody(BaseModel):
     id: str
     name: str
     description: str | None
-    metric_name: str
-    metric_unit: str | None
-    higher_is_better: bool
+    min_score: float
+    max_score: float
     visibility: EvalVisibility
     source_kind: EvalSourceKind
     organization_id: str | None

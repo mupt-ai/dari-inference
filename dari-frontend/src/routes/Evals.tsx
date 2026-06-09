@@ -11,6 +11,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { listEvals, type EvalSummary } from "@/lib/auth";
+import { formatScoreRange } from "@/lib/evalScoreRange";
 import type { AppContext } from "@/routes/AppLayout";
 
 export default function Evals() {
@@ -106,21 +107,22 @@ function EvalCard({ item }: { item: EvalSummary }) {
         aria-label={`Open ${item.name}`}
         className="absolute inset-0 z-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       />
-      <CardHeader className="pointer-events-none relative z-10 flex flex-col gap-1.5 space-y-0">
+      <CardHeader className="pointer-events-none relative z-10 flex flex-col gap-0 space-y-0 p-4 pb-3">
         <div className="flex items-start justify-between gap-3">
           <CardTitle data-card-title>{item.name}</CardTitle>
           <span className="shrink-0 rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] text-muted-foreground">
             {item.source_kind === "dari_curated" ? "Dari" : "Uploaded"}
           </span>
         </div>
-        <CardDescription>{item.description || "No description"}</CardDescription>
+        <CardDescription className="text-xs leading-snug">
+          {item.description || "No description"}
+        </CardDescription>
       </CardHeader>
-      <CardContent className="pointer-events-none relative z-10 flex flex-col gap-1 text-xs text-muted-foreground">
+      <CardContent className="pointer-events-none relative z-10 flex flex-col gap-1 p-4 pt-0 text-xs text-muted-foreground">
         <div>
-          <span className="uppercase tracking-widest">metric</span>{" "}
+          <span className="uppercase tracking-widest">range</span>{" "}
           <span className="text-foreground">
-            {item.metric_name}
-            {item.metric_unit ? ` (${item.metric_unit})` : ""}
+            {formatScoreRange(item.min_score, item.max_score)}
           </span>
         </div>
         <div>

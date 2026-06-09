@@ -28,6 +28,10 @@ def test_router_lifecycle_and_internal_resolve() -> None:
             email="routing@example.test",
         )
 
+        catalog = client.get(
+            f"/v1/organizations/{organization_id}/routers/model-catalog",
+            headers=_auth_headers(token),
+        )
         api_key = client.post(
             f"/v1/organizations/{organization_id}/api-keys",
             headers=_auth_headers(token),
@@ -39,8 +43,6 @@ def test_router_lifecycle_and_internal_resolve() -> None:
             json={
                 "name": "Router Benchmark",
                 "description": "Imported by a router.",
-                "metric_name": "quality",
-                "metric_unit": "percent",
                 "scores": [
                     {
                         "model_id": "openai/gpt-4.1-mini",
@@ -94,6 +96,9 @@ def test_router_lifecycle_and_internal_resolve() -> None:
             json={"api_key": api_key.json()["api_key"]},
         )
 
+    assert catalog.status_code == 200
+    assert catalog.json()["groups"][0]["provider"] == "openai"
+    assert catalog.json()["groups"][0]["models"][0]["display_name"] == "gpt-5.5-pro"
     assert api_key.status_code == 201
     assert api_key.json()["scopes"] == ["routing"]
     assert eval_card.status_code == 201
@@ -116,9 +121,8 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                 "id": eval_card.json()["id"],
                 "name": "Router Benchmark",
                 "description": "Imported by a router.",
-                "metric_name": "quality",
-                "metric_unit": "percent",
-                "higher_is_better": True,
+                "min_score": 0.0,
+                "max_score": 100.0,
                 "source_kind": "user_upload",
                 "scores": [
                     {
@@ -151,7 +155,6 @@ def test_router_create_rejects_misspelled_eval_import_field() -> None:
             headers=_auth_headers(token),
             json={
                 "name": "Typo Benchmark",
-                "metric_name": "quality",
                 "scores": [{"model_id": "openai/gpt-4.1-mini", "score": 91}],
             },
         )
@@ -331,7 +334,6 @@ def test_router_update_preserves_omitted_eval_ids_and_allows_explicit_clear() ->
             headers=_auth_headers(token),
             json={
                 "name": "Router Update Benchmark",
-                "metric_name": "quality",
                 "scores": [{"model_id": "openai/gpt-4.1-mini", "score": 91}],
             },
         )

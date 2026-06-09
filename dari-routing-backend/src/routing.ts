@@ -308,9 +308,8 @@ function formatImportedEvals(evals: RouterEval[]): Array<Record<string, unknown>
     id: evalCard.id,
     name: evalCard.name,
     description: evalCard.description ?? null,
-    metric: evalCard.metric_name,
-    unit: evalCard.metric_unit ?? null,
-    higher_is_better: evalCard.higher_is_better,
+    min_score: evalCard.min_score,
+    max_score: evalCard.max_score,
     source: evalCard.source_kind,
     scores: evalCard.scores.map((score) => ({
       model_id: score.model_id,

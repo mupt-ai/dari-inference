@@ -5,6 +5,7 @@ import { Search } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import type { EvalSummary } from "@/lib/auth";
+import { formatScoreRange } from "@/lib/evalScoreRange";
 
 const ROUTER_EVAL_IMPORTS_MAX_COUNT = 10;
 
@@ -133,8 +134,7 @@ export function RouterEvalChecklist({
                           {item.name}
                         </span>
                         <span className="mt-1 block truncate text-xs text-muted-foreground">
-                          {item.metric_name}
-                          {item.metric_unit ? ` (${item.metric_unit})` : ""} ·{" "}
+                          {formatScoreRange(item.min_score, item.max_score)} ·{" "}
                           {item.row_count} rows
                         </span>
                       </span>
@@ -158,8 +158,8 @@ function evalMatchesQuery(item: EvalSummary, query: string): boolean {
     item.id,
     item.name,
     item.description ?? "",
-    item.metric_name,
-    item.metric_unit ?? "",
+    String(item.min_score),
+    String(item.max_score),
     item.visibility,
     item.source_kind,
     evalSourceLabel(item),

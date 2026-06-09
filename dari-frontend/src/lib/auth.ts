@@ -142,6 +142,25 @@ export type OrganizationApiKey = {
 export type IssuedOrganizationApiKey = OrganizationApiKey & { api_key: string };
 
 export type ProviderKeySource = "user" | "managed";
+
+export type RouterModelCost = {
+  input: number;
+  output: number;
+};
+
+export type RouterModel = {
+  id: string;
+  provider: string;
+  display_name: string;
+  cost: RouterModelCost;
+};
+
+export type RouterModelGroup = {
+  provider: string;
+  provider_label: string;
+  models: RouterModel[];
+};
+
 export type EvalVisibility = "global" | "organization";
 export type EvalSourceKind = "dari_curated" | "user_upload";
 
@@ -149,9 +168,8 @@ export type RouterEvalSummary = {
   id: string;
   name: string;
   description: string | null;
-  metric_name: string;
-  metric_unit: string | null;
-  higher_is_better: boolean;
+  min_score: number;
+  max_score: number;
   visibility: EvalVisibility;
   source_kind: EvalSourceKind;
   row_count: number;
@@ -206,9 +224,8 @@ export type EvalSummary = {
   id: string;
   name: string;
   description: string | null;
-  metric_name: string;
-  metric_unit: string | null;
-  higher_is_better: boolean;
+  min_score: number;
+  max_score: number;
   visibility: EvalVisibility;
   source_kind: EvalSourceKind;
   organization_id: string | null;
@@ -261,6 +278,10 @@ type RoutersResponse = {
   routers: Router[];
 };
 
+type RouterModelCatalogResponse = {
+  groups: RouterModelGroup[];
+};
+
 export async function listRouters(organizationId: string): Promise<Router[]> {
   const resp = await apiFetch<RoutersResponse>(
     `/v1/organizations/${organizationId}/routers`
@@ -272,6 +293,15 @@ export async function getRouter(organizationId: string, routerId: string): Promi
   return apiFetch<Router>(
     `/v1/organizations/${organizationId}/routers/${routerId}`
   );
+}
+
+export async function listRouterModelCatalog(
+  organizationId: string
+): Promise<RouterModelGroup[]> {
+  const resp = await apiFetch<RouterModelCatalogResponse>(
+    `/v1/organizations/${organizationId}/routers/model-catalog`
+  );
+  return resp.groups;
 }
 
 export async function createRouter(
@@ -359,9 +389,8 @@ export async function getEval(
 type EvalMutationPayload = {
   name: string;
   description?: string | null;
-  metric_name: string;
-  metric_unit?: string | null;
-  higher_is_better: boolean;
+  min_score: number;
+  max_score: number;
 };
 
 export async function createEval(

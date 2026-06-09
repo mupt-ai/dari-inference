@@ -78,6 +78,9 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 CreateOrganizationApiKeyRequest(label="routing", scopes=("routing",)),
                 user_id=bootstrapped.user_id,
             )
+            catalog = await router_service.list_model_catalog(
+                session, organization_id, user_id=bootstrapped.user_id
+            )
             other_bootstrapped = await organization_service.bootstrap_user(
                 session,
                 BootstrapUserRequest(
@@ -106,9 +109,8 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 organization_id=organization_id,
                 name="Router Benchmark",
                 description="Scores for router model choices.",
-                metric_name="quality",
-                metric_unit="percent",
-                higher_is_better=True,
+                min_score=0,
+                max_score=100,
                 visibility="organization",
                 source_kind="user_upload",
                 created_by_user_id=bootstrapped.user_id,
@@ -208,6 +210,8 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     finally:
         await engine.dispose()
 
+    assert catalog[0].provider == "openai"
+    assert any(model.id == "openai/gpt-5.5" for model in catalog[0].models)
     assert router.name == "Service Router"
     assert router.enabled_models == (
         "openai/gpt-4.1-mini",
@@ -595,6 +599,66 @@ async def test_model_router_service_reports_managed_key_removed_after_create() -
 
 
 @pytest.mark.asyncio
+async def test_model_router_service_preserves_existing_prefixed_models_on_update() -> (
+    None
+):
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_existing_model_update",
+                    email="router-existing-model-update@example.test",
+                    display_name="Router Existing Model Update",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Existing Model Router",
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_keys={"openai": "sk-openai"},
+            )
+            record = await session.get(ModelRouter, router.id)
+            assert record is not None
+            record.enabled_models = ["openai/catalog-removed-model"]
+            await session.commit()
+
+            updated = await router_service.update_router(
+                session,
+                organization_id,
+                router.id,
+                user_id=bootstrapped.user_id,
+                name="Renamed Existing Model Router",
+                enabled_models=["openai/catalog-removed-model"],
+                provider_keys={"openai": ""},
+            )
+            with pytest.raises(ValueError, match="Unsupported routing model"):
+                await router_service.update_router(
+                    session,
+                    organization_id,
+                    router.id,
+                    user_id=bootstrapped.user_id,
+                    name="Bad Existing Model Router",
+                    enabled_models=[
+                        "openai/catalog-removed-model",
+                        "openai/new-catalog-removed-model",
+                    ],
+                    provider_keys={"openai": ""},
+                )
+    finally:
+        await engine.dispose()
+
+    assert updated.name == "Renamed Existing Model Router"
+    assert updated.enabled_models == ("openai/catalog-removed-model",)
+    assert updated.providers == ("openai",)
+
+
+@pytest.mark.asyncio
 async def test_model_router_service_validation_edges() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services()
@@ -637,15 +701,16 @@ async def test_model_router_service_validation_edges() -> None:
                     enabled_models=[],
                     provider_keys={"openai": "sk-openai"},
                 )
-            with pytest.raises(ValueError, match="Unsupported routing model"):
-                await router_service.create_router(
-                    session,
-                    organization_id,
-                    user_id=bootstrapped.user_id,
-                    name="Router",
-                    enabled_models=["bad-model"],
-                    provider_keys={"openai": "sk-openai"},
-                )
+            for model_id in ("bad-model", "openai/not-in-catalog"):
+                with pytest.raises(ValueError, match="Unsupported routing model"):
+                    await router_service.create_router(
+                        session,
+                        organization_id,
+                        user_id=bootstrapped.user_id,
+                        name="Router",
+                        enabled_models=[model_id],
+                        provider_keys={"openai": "sk-openai"},
+                    )
             with pytest.raises(ValueError, match="Unsupported routing provider"):
                 await router_service.create_router(
                     session,

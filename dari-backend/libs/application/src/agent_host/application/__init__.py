@@ -82,6 +82,11 @@ from .routing import (
     ModelRouterService,
     ModelRouterSummary,
 )
+from .routing_model_catalog import (
+    RouterModelCatalogEntry,
+    RouterModelCatalogGroup,
+    RouterModelCost,
+)
 from .session_batches import SessionBatchService
 from .session_execution import SessionExecutionService
 from .session_workflow import (
@@ -169,6 +174,9 @@ __all__ = [
     "ResolvedModelRouter",
     "ResolvedRouterEval",
     "ResolvedRouterEvalScore",
+    "RouterModelCatalogEntry",
+    "RouterModelCatalogGroup",
+    "RouterModelCost",
     "ModelRouterEvalSummary",
     "ModelRouterService",
     "ModelRouterSummary",
