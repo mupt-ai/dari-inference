@@ -1,7 +1,7 @@
 ---
 title: "Webhooks"
 description: "Receive external tool requests and lifecycle events from Dari."
-icon: "plug"
+icon: "satellite-dish"
 ---
 
 Webhooks let your application receive push notifications from Dari. When the model calls an external tool, Dari records a `tool.call_requested` event, sends that event to your agent's webhook URL, and waits for your application to submit a `tool.result_submitted` event back to the session. The same webhook URL also receives session and batch lifecycle events such as `session.completed` and `batch.completed`.
