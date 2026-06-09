@@ -96,6 +96,20 @@ export default function RouterDetail() {
     : false;
   const endpoint =
     router && ROUTING_URL ? `${ROUTING_URL}/${router.id}/chat/completions` : "";
+  const curlExample = endpoint
+    ? `curl -X POST "${endpoint}" \\
+  -H "Authorization: Bearer <ROUTING_API_KEY>" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "dari/routing",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Hello from Dari"
+      }
+    ]
+  }'`
+    : "";
   const hasChanges = router
     ? name.trim() !== router.name ||
       !sameIdSet(models, router.enabled_models) ||
@@ -117,9 +131,9 @@ export default function RouterDetail() {
     setProviderKeySources((current) => ({ ...current, [provider]: source }));
   }
 
-  async function handleCopyEndpoint() {
-    if (!endpoint) return;
-    await copyText(endpoint);
+  async function handleCopyCurl() {
+    if (!curlExample) return;
+    await copyText(curlExample);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 2000);
   }
@@ -231,23 +245,30 @@ export default function RouterDetail() {
           title="Endpoint"
           description="Send OpenAI-compatible requests here with a routing-scoped API key."
         />
-        <div className="flex items-stretch gap-2">
-          <code className="min-w-0 flex-1 overflow-x-auto whitespace-pre border border-border bg-muted/40 px-3 py-2 font-mono text-xs text-foreground">
-            {endpoint || "Routing URL not configured"}
-          </code>
-          <Button type="button" variant="outline" size="sm" onClick={handleCopyEndpoint} className="shrink-0" disabled={!endpoint}>
-            {copied ? (
-              <>
-                <Check className="mr-1.5 h-3 w-3 text-brand" />
-                Copied
-              </>
-            ) : (
-              <>
-                <Copy className="mr-1.5 h-3 w-3" />
-                Copy
-              </>
-            )}
-          </Button>
+        <div className="space-y-2">
+          <div className="flex items-start gap-2">
+            <pre className="min-w-0 flex-1 overflow-x-auto whitespace-pre border border-border bg-muted/40 px-3 py-2 font-mono text-xs text-foreground">
+              <code>{curlExample || "Routing URL not configured"}</code>
+            </pre>
+            <Button type="button" variant="outline" size="sm" onClick={handleCopyCurl} className="shrink-0" disabled={!curlExample}>
+              {copied ? (
+                <>
+                  <Check className="mr-1.5 h-3 w-3 text-brand" />
+                  Copied
+                </>
+              ) : (
+                <>
+                  <Copy className="mr-1.5 h-3 w-3" />
+                  Copy curl
+                </>
+              )}
+            </Button>
+          </div>
+          {endpoint ? (
+            <p className="text-xs text-muted-foreground">
+              Endpoint URL: <code className="font-mono text-foreground">{endpoint}</code>
+            </p>
+          ) : null}
         </div>
 
         <Separator className="my-6" />
