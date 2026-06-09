@@ -240,6 +240,7 @@ function EmptyState({
           disabled={creating}
           className="w-fit shrink-0"
         >
+          {!creating ? <Plus className="mr-1 h-4 w-4" /> : null}
           {creating ? "Creating…" : "Create Sample Agent"}
         </Button>
       </div>

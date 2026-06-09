@@ -283,12 +283,19 @@ export default function AppLayout({ session }: { session: Session }) {
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
-            <SidebarGroupLabel>Dashboard</SidebarGroupLabel>
+            <SidebarGroupLabel>Routing</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarNavItem to="/routers" label="Routers" icon={RouteIcon} />
+                <SidebarNavItem to="/evals" label="Evals" icon={Trophy} />
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+          <SidebarGroup>
+            <SidebarGroupLabel>Deploy</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
                 <SidebarNavItem to="/agents" label="Agents" icon={Bot} />
-                <SidebarNavItem to="/routers" label="Routers" icon={RouteIcon} />
-                <SidebarNavItem to="/evals" label="Evals" icon={Trophy} />
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
