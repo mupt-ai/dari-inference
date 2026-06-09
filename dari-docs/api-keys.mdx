@@ -28,9 +28,15 @@ Store the returned `api_key` as `DARI_API_KEY` in your environment or CI secret 
 export DARI_API_KEY=dari_...
 ```
 
-## Create A Routing Key In The Dashboard
+## Create A Routing Key
 
-Open the [Dari dashboard](https://deploy.dari.dev), go to **API Keys**, choose **Create Key**, select the **Routing** scope, and copy the key immediately. The full key is shown only once.
+Use the CLI from a logged-in shell:
+
+```bash
+dari api-keys create --name router-client --scope routing
+```
+
+You can also open the [Dari dashboard](https://deploy.dari.dev), go to **API Keys**, choose **Create Key**, select the **Routing** scope, and copy the key immediately. The full key is shown only once.
 
 Use the key as a bearer token when calling a router endpoint:
 
@@ -42,6 +48,12 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
     "model": "dari/routing",
     "messages": [{"role": "user", "content": "Summarize this release note."}]
   }'
+```
+
+To create a dual-scope key, repeat `--scope` or pass a comma-separated list:
+
+```bash
+dari api-keys create --name backend-service --scope platform --scope routing
 ```
 
 ## Provider Keys Are Different

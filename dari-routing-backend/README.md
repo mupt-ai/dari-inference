@@ -14,7 +14,7 @@ bun run dev
 Routes:
 
 - `GET /healthz`
-- `POST /v1/chat/completions`
+- `POST /{router_id}/chat/completions`
 
 Runtime env:
 
