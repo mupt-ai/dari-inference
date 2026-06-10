@@ -51,4 +51,3 @@ SWE_ATLAS_TW_MODEL_ALIASES: dict[str, tuple[str, ...]] = {
     "anthropic/claude-sonnet-4-6": ("Sonnet-4.6 (Claude Code)",),
     "openrouter/google/gemini-3.1-pro-preview": ("Gemini-3.1-Pro (Mini-SWE)",),
 }
-

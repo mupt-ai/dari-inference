@@ -60,4 +60,3 @@ def extract_swe_atlas_tw_results(
     source_text: str,
 ) -> tuple[PublicBenchmarkResult, ...]:
     return extract_scale_leaderboard_results(source_text, SWE_ATLAS_TW_MODEL_ALIASES)
-
