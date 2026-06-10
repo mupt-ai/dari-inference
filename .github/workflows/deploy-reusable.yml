@@ -332,7 +332,10 @@ jobs:
           filters: |
             migrations:
               - 'dari-backend/libs/db/**'
+              - 'dari-backend/libs/application/src/agent_host/application/public_benchmark_evals/**'
               - 'dari-backend/Dockerfile.db-migrate'
+              - 'dari-backend/scripts/run_db_job.sh'
+              - 'dari-backend/scripts/sync_public_benchmark_evals.py'
               - 'dari-backend/pyproject.toml'
               - 'dari-backend/uv.lock'
 
@@ -392,6 +395,13 @@ jobs:
 
       - name: Execute migration job
         run: gcloud run jobs execute "${DB_MIGRATION_JOB_NAME}" --region "${GCP_REGION}" --wait
+
+      - name: Sync public benchmark evals
+        run: |
+          gcloud run jobs execute "${DB_MIGRATION_JOB_NAME}" \
+            --region "${GCP_REGION}" \
+            --wait \
+            --args=scripts/run_db_job.sh,sync-public-benchmark-evals
 
   deploy:
     name: deploy

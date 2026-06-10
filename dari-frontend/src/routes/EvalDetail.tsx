@@ -314,6 +314,8 @@ export default function EvalDetail() {
         <EvalCsvMissingRouterModelsWarning
           missingModels={missingRouterModels}
           className="mb-4"
+          collapsible
+          defaultExpanded={false}
         />
         <ScoresTable scores={sortedScores} rowCount={evalCard.row_count} />
 

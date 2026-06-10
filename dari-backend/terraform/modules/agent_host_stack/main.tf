@@ -1246,8 +1246,8 @@ resource "google_cloud_run_v2_job" "db_migrate" {
 
       containers {
         image   = var.db_migration_image
-        command = ["alembic"]
-        args    = ["-c", "libs/db/alembic.ini", "upgrade", "head"]
+        command = ["bash"]
+        args    = ["scripts/run_db_job.sh", "migrate"]
 
         env {
           name  = "DATABASE_HOST"
