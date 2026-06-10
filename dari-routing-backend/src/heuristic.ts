@@ -1,3 +1,4 @@
+import { CHARS_PER_TOKEN } from "./cost";
 import type { ChatCompletionRequest, ChatMessage, HeuristicRouterConfig, RouterEval, RouterModelPrice, RoutingDecision } from "./types";
 
 // Deterministic weighted scoring over normalized eval scores and the estimated
@@ -7,8 +8,6 @@ import type { ChatCompletionRequest, ChatMessage, HeuristicRouterConfig, RouterE
 // that eval; candidates without a known price get a price score of 0 so
 // unknown prices never look free.
 
-// ~4 chars per token keeps the estimate deterministic without a tokenizer dependency.
-const CHARS_PER_TOKEN = 4;
 // Output token budget assumed when the request does not cap completion tokens.
 const DEFAULT_OUTPUT_TOKEN_BUDGET = 1024;
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -87,6 +89,32 @@ async def _bootstrap_org_and_router(
     return organization_id, router.id
 
 
+@dataclass(frozen=True, slots=True)
+class LogEnv:
+    session: AsyncSession
+    object_store: InMemoryObjectStore
+    service: RoutingRequestLogService
+    organization_id: str
+    router_id: str
+
+
+@pytest.fixture
+async def log_env() -> AsyncIterator[LogEnv]:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    object_store = InMemoryObjectStore()
+    service = RoutingRequestLogService(object_store=object_store, bucket=BUCKET)
+    async with session_factory() as session:
+        organization_id, router_id = await _bootstrap_org_and_router(session)
+        yield LogEnv(
+            session=session,
+            object_store=object_store,
+            service=service,
+            organization_id=organization_id,
+            router_id=router_id,
+        )
+    await engine.dispose()
+
+
 def _payload(
     *,
     organization_id: str,
@@ -146,20 +174,14 @@ def _payload(
                 }
             ],
             previous_model="anthropic/claude-sonnet-4-6",
-            selected_model="anthropic/claude-sonnet-4-6",
             reason="warm cache",
             prompt_json='{"messages":[]}',
             output_text='{"selected_model":"anthropic/claude-sonnet-4-6"}',
             usage=usage,
-            latency_ms=120,
         ),
         provider_call=RoutingProviderCallIngest(
-            model="anthropic/claude-sonnet-4-6",
-            provider="anthropic",
-            provider_key_source="user",
             stop_reason="stop",
             usage=usage,
-            latency_ms=900,
         ),
         decision_details={"type": "slm", "note": "test"},
         prefix_entry=RoutingPrefixEntryIngest(
@@ -180,198 +202,151 @@ def _payload(
     )
 
 
-@pytest.mark.asyncio
-async def test_record_request_writes_row_blobs_and_prefix_entry() -> None:
-    engine, session_factory = await _build_sqlite_engine_and_factory()
-    object_store = InMemoryObjectStore()
-    service = RoutingRequestLogService(object_store=object_store, bucket=BUCKET)
-    try:
-        async with session_factory() as session:
-            organization_id, router_id = await _bootstrap_org_and_router(session)
-            result = await service.record_request(
-                session,
-                _payload(organization_id=organization_id, router_id=router_id),
-            )
-            assert result.created is True
-
-            row = (await session.execute(select(RoutingRequest))).scalar_one()
-            assert row.id == result.id
-            assert row.status == "completed"
-            assert row.zdr is False
-            assert row.conversation_id == "c-123"
-            assert row.blob_bucket == BUCKET
-
-            assert row.selector_model == "openai/gpt-5.4-nano"
-            assert row.selector_evals == [{"id": "evl_1", "name": "Benchmark"}]
-            assert row.selector_previous_model == "anthropic/claude-sonnet-4-6"
-            assert row.selector_pricing_known is True
-            assert row.selector_cache_read_tokens == 2000
-
-            assert row.provider_stop_reason == "stop"
-            assert row.decision_details == {"type": "slm", "note": "test"}
-            # Scrubbed (second layer behind the reporter) and truncated.
-            assert row.error_message is not None
-            assert len(row.error_message) == 2000
-            assert "sk-secretkey123" not in row.error_message
-            assert "sk-…" in row.error_message
-            assert row.provider_cache_read_tokens == 2000
-            assert row.provider_total_cost_usd == Decimal("0.003105")
-            assert row.provider_pricing_known is True
-
-            blob_keys = {
-                "client_request": row.request_blob_key,
-                "client_response": row.response_blob_key,
-                "selector_prompt": row.selector_prompt_blob_key,
-                "selector_output": row.selector_output_blob_key,
-            }
-            for kind, key in blob_keys.items():
-                assert key == f"routing/{organization_id}/{result.id}/{kind}.json"
-                stored = await object_store.get_object_metadata(
-                    bucket=BUCKET, object_key=key
-                )
-                assert stored is not None
-
-            entry = (await session.execute(select(RoutingPrefixEntry))).scalar_one()
-            assert entry.prefix_hash == PREFIX_HASH
-            assert entry.router_id == router_id
-            assert entry.prompt_tokens == 2510
-    finally:
-        await engine.dispose()
+def _env_payload(env: LogEnv, **overrides: object) -> RoutingRequestIngestPayload:
+    return _payload(
+        organization_id=env.organization_id,
+        router_id=env.router_id,
+        **overrides,  # type: ignore[arg-type]
+    )
 
 
-@pytest.mark.asyncio
-async def test_record_request_zdr_skips_blobs_but_keeps_row() -> None:
-    engine, session_factory = await _build_sqlite_engine_and_factory()
-    object_store = InMemoryObjectStore()
-    service = RoutingRequestLogService(object_store=object_store, bucket=BUCKET)
-    try:
-        async with session_factory() as session:
-            organization_id, router_id = await _bootstrap_org_and_router(session)
-            result = await service.record_request(
-                session,
-                _payload(
-                    organization_id=organization_id,
-                    router_id=router_id,
-                    zdr=True,
-                ),
-            )
-            assert result.created is True
+async def test_record_request_writes_row_blobs_and_prefix_entry(
+    log_env: LogEnv,
+) -> None:
+    result = await log_env.service.record_request(
+        log_env.session, _env_payload(log_env)
+    )
+    assert result.created is True
 
-            row = (await session.execute(select(RoutingRequest))).scalar_one()
-            assert row.zdr is True
-            assert row.blob_bucket is None
-            assert row.request_blob_key is None
-            assert row.response_blob_key is None
-            assert row.selector_prompt_blob_key is None
-            assert row.selector_output_blob_key is None
-            # Metadata, tokens, and costs are still recorded; reasons are not,
-            # because selector reasons paraphrase user content.
-            assert row.selector_input_tokens == 10
-            assert row.provider_total_cost_usd == Decimal("0.003105")
-            assert row.selector_reason is None
-            assert row.error_message is None
-            assert row.request_metadata == {
-                "message_roles": ["system", "user", "assistant"]
-            }
+    row = (await log_env.session.execute(select(RoutingRequest))).scalar_one()
+    assert row.id == result.id
+    assert row.status == "completed"
+    assert row.zdr is False
+    assert row.conversation_id == "c-123"
+    assert row.blob_bucket == BUCKET
 
-            for kind in BLOB_KINDS:
-                stored = await object_store.get_object_metadata(
-                    bucket=BUCKET,
-                    object_key=f"routing/{organization_id}/{result.id}/{kind}.json",
-                )
-                assert stored is None
+    assert row.selector_model == "openai/gpt-5.4-nano"
+    assert row.selector_evals == [{"id": "evl_1", "name": "Benchmark"}]
+    assert row.selector_previous_model == "anthropic/claude-sonnet-4-6"
+    assert row.selector_pricing_known is True
+    assert row.selector_cache_read_tokens == 2000
 
-            entry = (await session.execute(select(RoutingPrefixEntry))).scalar_one()
-            assert entry.prefix_hash == PREFIX_HASH
-    finally:
-        await engine.dispose()
+    assert row.provider_stop_reason == "stop"
+    assert row.decision_details == {"type": "slm", "note": "test"}
+    # Scrubbed (second layer behind the reporter) and truncated.
+    assert row.error_message is not None
+    assert len(row.error_message) == 2000
+    assert "sk-secretkey123" not in row.error_message
+    assert "sk-…" in row.error_message
+    assert row.provider_cache_read_tokens == 2000
+    assert row.provider_total_cost_usd == Decimal("0.003105")
+    assert row.provider_pricing_known is True
 
+    blob_keys = {
+        "client_request": row.request_blob_key,
+        "client_response": row.response_blob_key,
+        "selector_prompt": row.selector_prompt_blob_key,
+        "selector_output": row.selector_output_blob_key,
+    }
+    for kind, key in blob_keys.items():
+        assert key == f"routing/{log_env.organization_id}/{result.id}/{kind}.json"
+        stored = await log_env.object_store.get_object_metadata(
+            bucket=BUCKET, object_key=key
+        )
+        assert stored is not None
 
-@pytest.mark.asyncio
-async def test_record_request_replaces_oversized_json_with_sentinel() -> None:
-    engine, session_factory = await _build_sqlite_engine_and_factory()
-    object_store = InMemoryObjectStore()
-    service = RoutingRequestLogService(object_store=object_store, bucket=BUCKET)
-    try:
-        async with session_factory() as session:
-            organization_id, router_id = await _bootstrap_org_and_router(session)
-            payload = _payload(organization_id=organization_id, router_id=router_id)
-            oversized = payload.model_copy(
-                update={
-                    "decision_details": {"blob": "x" * (70 * 1024)},
-                }
-            )
-            result = await service.record_request(session, oversized)
-            row = (await session.execute(select(RoutingRequest))).scalar_one()
-            assert result.created is True
-            assert row.decision_details is not None
-            assert row.decision_details["_truncated"] is True
-            assert row.decision_details["size_bytes"] > 64 * 1024
-            # Bounded columns never reject the row.
-            assert row.status == "completed"
-    finally:
-        await engine.dispose()
+    entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
+    assert entry.prefix_hash == PREFIX_HASH
+    assert entry.router_id == log_env.router_id
+    assert entry.prompt_tokens == 2510
 
 
-@pytest.mark.asyncio
-async def test_record_request_is_idempotent_on_request_id() -> None:
-    engine, session_factory = await _build_sqlite_engine_and_factory()
-    object_store = InMemoryObjectStore()
-    service = RoutingRequestLogService(object_store=object_store, bucket=BUCKET)
-    try:
-        async with session_factory() as session:
-            organization_id, router_id = await _bootstrap_org_and_router(session)
-            first = await service.record_request(
-                session,
-                _payload(organization_id=organization_id, router_id=router_id),
-            )
-            replay = await service.record_request(
-                session,
-                _payload(organization_id=organization_id, router_id=router_id),
-            )
-            assert replay.id == first.id
-            assert replay.created is False
-            requests = (await session.execute(select(RoutingRequest))).scalars().all()
-            assert len(requests) == 1
-    finally:
-        await engine.dispose()
+async def test_record_request_zdr_skips_blobs_but_keeps_row(log_env: LogEnv) -> None:
+    result = await log_env.service.record_request(
+        log_env.session, _env_payload(log_env, zdr=True)
+    )
+    assert result.created is True
+
+    row = (await log_env.session.execute(select(RoutingRequest))).scalar_one()
+    assert row.zdr is True
+    assert row.blob_bucket is None
+    assert row.request_blob_key is None
+    assert row.response_blob_key is None
+    assert row.selector_prompt_blob_key is None
+    assert row.selector_output_blob_key is None
+    # Metadata, tokens, and costs are still recorded; reasons are not,
+    # because selector reasons paraphrase user content.
+    assert row.selector_input_tokens == 10
+    assert row.provider_total_cost_usd == Decimal("0.003105")
+    assert row.selector_reason is None
+    assert row.error_message is None
+    assert row.request_metadata == {"message_roles": ["system", "user", "assistant"]}
+
+    for kind in BLOB_KINDS:
+        stored = await log_env.object_store.get_object_metadata(
+            bucket=BUCKET,
+            object_key=f"routing/{log_env.organization_id}/{result.id}/{kind}.json",
+        )
+        assert stored is None
+
+    entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
+    assert entry.prefix_hash == PREFIX_HASH
 
 
-@pytest.mark.asyncio
-async def test_record_request_honors_current_router_zdr_over_snapshot() -> None:
+async def test_record_request_replaces_oversized_json_with_sentinel(
+    log_env: LogEnv,
+) -> None:
+    oversized = _env_payload(log_env).model_copy(
+        update={"decision_details": {"blob": "x" * (70 * 1024)}}
+    )
+    result = await log_env.service.record_request(log_env.session, oversized)
+    row = (await log_env.session.execute(select(RoutingRequest))).scalar_one()
+    assert result.created is True
+    assert row.decision_details is not None
+    assert row.decision_details["_truncated"] is True
+    assert row.decision_details["size_bytes"] > 64 * 1024
+    # Bounded columns never reject the row.
+    assert row.status == "completed"
+
+
+async def test_record_request_is_idempotent_on_request_id(log_env: LogEnv) -> None:
+    first = await log_env.service.record_request(log_env.session, _env_payload(log_env))
+    replay = await log_env.service.record_request(
+        log_env.session, _env_payload(log_env)
+    )
+    assert replay.id == first.id
+    assert replay.created is False
+    requests = (await log_env.session.execute(select(RoutingRequest))).scalars().all()
+    assert len(requests) == 1
+
+
+async def test_record_request_honors_current_router_zdr_over_snapshot(
+    log_env: LogEnv,
+) -> None:
     # A report carrying zdr=False for a router that toggled ZDR on after the
     # request resolved must still be persisted content-free.
-    engine, session_factory = await _build_sqlite_engine_and_factory()
-    object_store = InMemoryObjectStore()
-    service = RoutingRequestLogService(object_store=object_store, bucket=BUCKET)
-    try:
-        async with session_factory() as session:
-            organization_id, router_id = await _bootstrap_org_and_router(session)
-            router = await session.get(ModelRouter, router_id)
-            assert router is not None
-            router.zdr = True
-            await session.commit()
+    router = await log_env.session.get(ModelRouter, log_env.router_id)
+    assert router is not None
+    router.zdr = True
+    await log_env.session.commit()
 
-            result = await service.record_request(
-                session,
-                _payload(organization_id=organization_id, router_id=router_id),
-            )
-            assert result.created is True
+    result = await log_env.service.record_request(
+        log_env.session, _env_payload(log_env)
+    )
+    assert result.created is True
 
-            row = (await session.execute(select(RoutingRequest))).scalar_one()
-            assert row.zdr is True
-            assert row.blob_bucket is None
-            assert row.request_blob_key is None
-            assert row.error_message is None
-            assert row.selector_reason is None
-            for kind in BLOB_KINDS:
-                stored = await object_store.get_object_metadata(
-                    bucket=BUCKET,
-                    object_key=f"routing/{organization_id}/{result.id}/{kind}.json",
-                )
-                assert stored is None
-    finally:
-        await engine.dispose()
+    row = (await log_env.session.execute(select(RoutingRequest))).scalar_one()
+    assert row.zdr is True
+    assert row.blob_bucket is None
+    assert row.request_blob_key is None
+    assert row.error_message is None
+    assert row.selector_reason is None
+    for kind in BLOB_KINDS:
+        stored = await log_env.object_store.get_object_metadata(
+            bucket=BUCKET,
+            object_key=f"routing/{log_env.organization_id}/{result.id}/{kind}.json",
+        )
+        assert stored is None
 
 
 def test_ingest_payload_requires_aware_received_at() -> None:
@@ -384,128 +359,103 @@ def test_ingest_payload_requires_aware_received_at() -> None:
         RoutingRequestIngestPayload.model_validate(data)
 
 
-@pytest.mark.asyncio
-async def test_record_request_concurrent_loser_deletes_its_blobs() -> None:
-    engine, session_factory = await _build_sqlite_engine_and_factory()
-    object_store = InMemoryObjectStore()
-    service = RoutingRequestLogService(object_store=object_store, bucket=BUCKET)
-    try:
-        async with session_factory() as session:
-            organization_id, router_id = await _bootstrap_org_and_router(session)
-            winner = await service.record_request(
-                session,
-                _payload(organization_id=organization_id, router_id=router_id),
-            )
+async def test_record_request_concurrent_loser_deletes_its_blobs(
+    log_env: LogEnv,
+) -> None:
+    service = log_env.service
+    winner = await service.record_request(log_env.session, _env_payload(log_env))
 
-            # Simulate the race: the duplicate pre-check misses because the
-            # winner had not committed yet, so the loser writes blobs and only
-            # collides at commit time on the unique request_id.
-            real_lookup = service._existing_request_id
-            lookups = {"count": 0}
+    # Simulate the race: the duplicate pre-check misses because the winner had
+    # not committed yet, so the loser writes blobs and only collides at commit
+    # time on the unique request_id.
+    real_lookup = service._existing_request_id
+    lookups = {"count": 0}
 
-            async def racy_lookup(session: AsyncSession, request_id: str) -> str | None:
-                lookups["count"] += 1
-                if lookups["count"] == 1:
-                    return None
-                return await real_lookup(session, request_id)
+    async def racy_lookup(session: AsyncSession, request_id: str) -> str | None:
+        lookups["count"] += 1
+        if lookups["count"] == 1:
+            return None
+        return await real_lookup(session, request_id)
 
-            service._existing_request_id = racy_lookup  # type: ignore[method-assign]
+    service._existing_request_id = racy_lookup  # type: ignore[method-assign]
 
-            deleted_keys: list[str] = []
-            real_delete = object_store.delete_object
+    deleted_keys: list[str] = []
+    real_delete = log_env.object_store.delete_object
 
-            async def tracking_delete(*, bucket: str, object_key: str) -> None:
-                deleted_keys.append(object_key)
-                await real_delete(bucket=bucket, object_key=object_key)
+    async def tracking_delete(*, bucket: str, object_key: str) -> None:
+        deleted_keys.append(object_key)
+        await real_delete(bucket=bucket, object_key=object_key)
 
-            object_store.delete_object = tracking_delete  # type: ignore[method-assign]
+    log_env.object_store.delete_object = tracking_delete  # type: ignore[method-assign]
 
-            loser = await service.record_request(
-                session,
-                _payload(organization_id=organization_id, router_id=router_id),
-            )
+    loser = await service.record_request(log_env.session, _env_payload(log_env))
 
-            assert loser.created is False
-            assert loser.id == winner.id
-            requests = (await session.execute(select(RoutingRequest))).scalars().all()
-            assert len(requests) == 1
-            # The loser's four blobs were written under its own (discarded)
-            # request pk and must all be cleaned up.
-            assert len(deleted_keys) == len(BLOB_KINDS)
-            for object_key in deleted_keys:
-                assert winner.id not in object_key
-                stored = await object_store.get_object_metadata(
-                    bucket=BUCKET, object_key=object_key
-                )
-                assert stored is None
-    finally:
-        await engine.dispose()
+    assert loser.created is False
+    assert loser.id == winner.id
+    requests = (await log_env.session.execute(select(RoutingRequest))).scalars().all()
+    assert len(requests) == 1
+    # The loser's four blobs were written under its own (discarded) request pk
+    # and must all be cleaned up.
+    assert len(deleted_keys) == len(BLOB_KINDS)
+    for object_key in deleted_keys:
+        assert winner.id not in object_key
+        stored = await log_env.object_store.get_object_metadata(
+            bucket=BUCKET, object_key=object_key
+        )
+        assert stored is None
 
 
-@pytest.mark.asyncio
-async def test_record_request_touches_and_cleans_prefix_entries() -> None:
-    engine, session_factory = await _build_sqlite_engine_and_factory()
-    object_store = InMemoryObjectStore()
+async def test_record_request_touches_and_cleans_prefix_entries(
+    log_env: LogEnv,
+) -> None:
+    # Sweep on every ingest so the expired-row cleanup is deterministic.
     service = RoutingRequestLogService(
-        object_store=object_store, bucket=BUCKET, cleanup_probability=1.0
+        object_store=log_env.object_store, bucket=BUCKET, cleanup_probability=1.0
     )
-    try:
-        async with session_factory() as session:
-            organization_id, router_id = await _bootstrap_org_and_router(session)
-            await service.record_request(
-                session,
-                _payload(
-                    organization_id=organization_id,
-                    router_id=router_id,
-                    request_id="chatcmpl-turn-1",
-                    prefix_hash=TOUCHED_HASH,
-                ),
-            )
-            stale = datetime.now(tz=UTC) - timedelta(minutes=30)
-            await session.execute(update(RoutingPrefixEntry).values(updated_at=stale))
-            expired = datetime.now(tz=UTC) - timedelta(hours=2)
-            session.add(
-                RoutingPrefixEntry(
-                    prefix_hash="c" * 64,
-                    router_id=router_id,
-                    conversation_id="c-old",
-                    model="openai/gpt-4.1-mini",
-                    message_depth=2,
-                    input_tokens=1,
-                    cache_read_tokens=0,
-                    cache_write_tokens=0,
-                    prompt_tokens=1,
-                    block_depth=2,
-                    tool_choice_fp="t" * 64,
-                    response_format_fp="r" * 64,
-                    updated_at=expired,
-                )
-            )
-            await session.commit()
+    await service.record_request(
+        log_env.session,
+        _env_payload(log_env, request_id="chatcmpl-turn-1", prefix_hash=TOUCHED_HASH),
+    )
+    stale = datetime.now(tz=UTC) - timedelta(minutes=30)
+    await log_env.session.execute(update(RoutingPrefixEntry).values(updated_at=stale))
+    expired = datetime.now(tz=UTC) - timedelta(hours=2)
+    log_env.session.add(
+        RoutingPrefixEntry(
+            prefix_hash="c" * 64,
+            router_id=log_env.router_id,
+            conversation_id="c-old",
+            model="openai/gpt-4.1-mini",
+            message_depth=2,
+            input_tokens=1,
+            cache_read_tokens=0,
+            cache_write_tokens=0,
+            prompt_tokens=1,
+            block_depth=2,
+            tool_choice_fp="t" * 64,
+            response_format_fp="r" * 64,
+            updated_at=expired,
+        )
+    )
+    await log_env.session.commit()
 
-            await service.record_request(
-                session,
-                _payload(
-                    organization_id=organization_id,
-                    router_id=router_id,
-                    request_id="chatcmpl-turn-2",
-                    touched_prefix_hash=TOUCHED_HASH,
-                ),
-            )
+    await service.record_request(
+        log_env.session,
+        _env_payload(
+            log_env, request_id="chatcmpl-turn-2", touched_prefix_hash=TOUCHED_HASH
+        ),
+    )
 
-            entries = {
-                entry.prefix_hash: entry
-                for entry in (
-                    (await session.execute(select(RoutingPrefixEntry))).scalars().all()
-                )
-            }
-            # The expired (>1h) row is cleaned up; the touched row is fresh again.
-            assert "c" * 64 not in entries
-            touched = entries[TOUCHED_HASH]
-            refreshed_at = touched.updated_at
-            if refreshed_at.tzinfo is None:
-                refreshed_at = refreshed_at.replace(tzinfo=UTC)
-            assert datetime.now(tz=UTC) - refreshed_at < timedelta(minutes=5)
-            assert PREFIX_HASH in entries
-    finally:
-        await engine.dispose()
+    entries = {
+        entry.prefix_hash: entry
+        for entry in (
+            (await log_env.session.execute(select(RoutingPrefixEntry))).scalars().all()
+        )
+    }
+    # The expired (>1h) row is cleaned up; the touched row is fresh again.
+    assert "c" * 64 not in entries
+    touched = entries[TOUCHED_HASH]
+    refreshed_at = touched.updated_at
+    if refreshed_at.tzinfo is None:
+        refreshed_at = refreshed_at.replace(tzinfo=UTC)
+    assert datetime.now(tz=UTC) - refreshed_at < timedelta(minutes=5)
+    assert PREFIX_HASH in entries

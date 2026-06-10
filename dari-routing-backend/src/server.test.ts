@@ -80,6 +80,25 @@ function routerFetchMock(args: {
   }) as unknown as typeof fetch;
 }
 
+// The router envelope every resolve response shares; tests spread this and
+// override only the field under test.
+const routerBase = {
+  organization_id: "org_1",
+  enabled_models: ["openai/gpt-4.1-mini"],
+  provider_keys: { openai: "sk-managed-openai" },
+  provider_key_sources: { openai: "managed" },
+};
+
+function postChat(body: Record<string, unknown>, headers?: Record<string, string>): Promise<Response> {
+  return handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
 beforeEach(() => {
   providerCalls = [];
   selectorRequests = [];
@@ -97,10 +116,7 @@ beforeEach(() => {
       expect(Array.isArray(body.prefix_hashes)).toBe(true);
     },
     resolveResponse: {
-      organization_id: "org_1",
-      enabled_models: ["openai/gpt-4.1-mini"],
-      provider_keys: { openai: "sk-managed-openai" },
-      provider_key_sources: { openai: "managed" },
+      ...routerBase,
       evals: [],
     },
   });
@@ -115,13 +131,7 @@ afterEach(() => {
 });
 
 test("chat completions use resolved managed provider keys for selected models", async () => {
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
-    }),
-  );
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
 
   expect(response.status).toBe(200);
   expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-4.1-mini");
@@ -159,13 +169,7 @@ test("passes resolved eval scorecards to the selector", async () => {
     },
   });
 
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "debug this" }] }),
-    }),
-  );
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "debug this" }] });
 
   expect(response.status).toBe(200);
   const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
@@ -220,13 +224,7 @@ test("heuristic routers select deterministically without calling the selector", 
     },
   });
 
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
-    }),
-  );
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
   await Bun.sleep(0);
 
   expect(response.status).toBe(200);
@@ -253,22 +251,13 @@ test("heuristic routers select deterministically without calling the selector", 
 test("heuristic routers without a config fail explicitly", async () => {
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
-      organization_id: "org_1",
-      enabled_models: ["openai/gpt-4.1-mini"],
-      provider_keys: { openai: "sk-managed-openai" },
-      provider_key_sources: { openai: "managed" },
+      ...routerBase,
       routing_strategy: "heuristic",
       evals: [],
     },
   });
 
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
-    }),
-  );
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
   await Bun.sleep(0);
 
   expect(response.status).toBe(502);
@@ -359,16 +348,9 @@ test("agent-internal requests resolve routers by organization header", async () 
     },
   });
 
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: "Bearer internal-token",
-        "Content-Type": "application/json",
-        "X-Dari-Organization-Id": "org_agent",
-      },
-      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
-    }),
+  const response = await postChat(
+    { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    { Authorization: "Bearer internal-token", "X-Dari-Organization-Id": "org_agent" },
   );
 
   expect(response.status).toBe(200);
@@ -378,13 +360,7 @@ test("agent-internal requests resolve routers by organization header", async () 
 });
 
 test("reports completed requests with a prefix entry and conversation id", async () => {
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
-    }),
-  );
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
   await Bun.sleep(0);
 
   expect(response.status).toBe(200);
@@ -411,11 +387,10 @@ test("reports completed requests with a prefix entry and conversation id", async
   const prefixEntry = ingest.prefix_entry as Record<string, unknown>;
   expect(prefixEntry.message_depth).toBe(2);
   expect(prefixEntry.model).toBe("openai/gpt-4.1-mini");
+  expect(ingest.selected_provider).toBe("openai");
   const selector = ingest.selector as Record<string, unknown>;
-  expect(selector.selected_model).toBe("openai/gpt-4.1-mini");
   expect(typeof selector.prompt_json).toBe("string");
   const providerCall = ingest.provider_call as Record<string, unknown>;
-  expect(providerCall.provider).toBe("openai");
   expect((providerCall.usage as Record<string, unknown>).input_tokens).toBe(4);
 });
 
@@ -433,10 +408,7 @@ test("warm second turn reuses the conversation and reports the touched hash", as
   const fps = optionsFingerprints(turn2);
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
-      organization_id: "org_1",
-      enabled_models: ["openai/gpt-4.1-mini"],
-      provider_keys: { openai: "sk-managed-openai" },
-      provider_key_sources: { openai: "managed" },
+      ...routerBase,
       prefix_hits: [
         {
           hash: chain[1],
@@ -456,13 +428,7 @@ test("warm second turn reuses the conversation and reports the touched hash", as
     },
   });
 
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
-      body: JSON.stringify(turn2),
-    }),
-  );
+  const response = await postChat(turn2);
   await Bun.sleep(0);
 
   expect(response.status).toBe(200);
@@ -498,10 +464,7 @@ test("zdr routers report metadata but never content", async () => {
   const fps = optionsFingerprints(turn2);
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
-      organization_id: "org_1",
-      enabled_models: ["openai/gpt-4.1-mini"],
-      provider_keys: { openai: "sk-managed-openai" },
-      provider_key_sources: { openai: "managed" },
+      ...routerBase,
       zdr: true,
       prefix_hits: [
         {
@@ -524,13 +487,7 @@ test("zdr routers report metadata but never content", async () => {
     },
   });
 
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
-      body: JSON.stringify(turn2),
-    }),
-  );
+  const response = await postChat(turn2);
   await Bun.sleep(0);
 
   expect(response.status).toBe(200);
@@ -558,13 +515,7 @@ test("zdr routers report metadata but never content", async () => {
 
 test("selector failures report selector_error without a provider call", async () => {
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "";
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
-    }),
-  );
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
   await Bun.sleep(0);
 
   expect(response.status).toBe(500);
@@ -584,13 +535,7 @@ test("post-selector provider throws are still reported", async () => {
     },
   });
 
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
-    }),
-  );
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
   await Bun.sleep(0);
 
   // providerKeyForSelectedModel throws after a successful selector run.
@@ -598,7 +543,7 @@ test("post-selector provider throws are still reported", async () => {
   expect(ingestPayloads).toHaveLength(1);
   expect(ingestPayloads[0].status).toBe("provider_error");
   expect(ingestPayloads[0].error_code).toBe("missing_provider_key");
-  expect((ingestPayloads[0].selector as Record<string, unknown>).selected_model).toBe("openai/gpt-4.1-mini");
+  expect(ingestPayloads[0].selected_model).toBe("openai/gpt-4.1-mini");
 });
 
 test("switch-back touches the selected model's own hit and logs evals", async () => {
@@ -658,13 +603,7 @@ test("switch-back touches the selected model's own hit and logs evals", async ()
     },
   });
 
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
-      body: JSON.stringify(turn),
-    }),
-  );
+  const response = await postChat(turn);
   await Bun.sleep(0);
 
   expect(response.status).toBe(200);
@@ -689,13 +628,7 @@ test("streamed completions report completed with a prefix entry", async () => {
       };
     })();
 
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] }),
-    }),
-  );
+  const response = await postChat({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] });
 
   expect(response.status).toBe(200);
   expect(response.headers.get("content-type")).toBe("text/event-stream");
@@ -725,13 +658,7 @@ test("client disconnects mid-stream report aborted without a prefix entry", asyn
       });
     })();
 
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] }),
-    }),
-  );
+  const response = await postChat({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] });
   expect(response.status).toBe(200);
   const reader = response.body!.getReader();
   await reader.read();
@@ -766,13 +693,7 @@ test("client disconnect after the provider finishes still reports completed", as
       });
     })();
 
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] }),
-    }),
-  );
+  const response = await postChat({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] });
   expect(response.status).toBe(200);
   // Read until the finish chunk (enqueued after the done event recorded the
   // final message), then disconnect before the stream closes.
@@ -804,13 +725,7 @@ test("streams that end without a done event report provider_error, not aborted",
       // Iterator ends with no done event.
     })();
 
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] }),
-    }),
-  );
+  const response = await postChat({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] });
   expect(response.status).toBe(200);
   await response.text();
   await Bun.sleep(0);
@@ -827,13 +742,7 @@ test("provider errors mid-stream report provider_error", async () => {
       yield { type: "error" };
     })();
 
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] }),
-    }),
-  );
+  const response = await postChat({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] });
   expect(response.status).toBe(200);
   await response.text();
   await Bun.sleep(0);
@@ -855,13 +764,7 @@ test("provider failures report scrubbed error detail", async () => {
     },
   });
 
-  const response = await handleRequest(
-    new Request("https://routing.test/rtr_managed/chat/completions", {
-      method: "POST",
-      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
-    }),
-  );
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
   await Bun.sleep(0);
 
   expect(response.status).toBe(502);

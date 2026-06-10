@@ -257,18 +257,16 @@ export class RequestReporter {
           a.zdr || !outcome.responseBody ? null : JSON.stringify(outcome.responseBody),
         selector: run ? selectorIngest(run, a, this.pricingKnown(run.selectorModel)) : null,
         decision_details: { strategy: a.strategy },
+        // Model/provider/key source and latency live at the top level (they
+        // apply to failures with no provider call too).
         provider_call:
           selectedModel && selectedProvider && outcome.providerMessage
             ? {
-                model: selectedModel,
-                provider: selectedProvider,
-                provider_key_source: keySource ?? "user",
                 stop_reason:
                   typeof outcome.providerMessage.stopReason === "string"
                     ? outcome.providerMessage.stopReason
                     : null,
                 usage: usageIngest(usage, this.pricingKnown(selectedModel)),
-                latency_ms: outcome.providerLatencyMs ?? null,
               }
             : null,
         prefix_entry: prefixEntry,
@@ -319,12 +317,10 @@ function selectorIngest(
     evals: args.evals.map((card) => ({ id: card.id, name: card.name })),
     cost_estimates: args.costEstimates,
     previous_model: args.previousDecision?.model ?? null,
-    selected_model: run.decision.selectedModel,
     reason: args.zdr ? null : run.decision.reason,
     prompt_json: args.zdr ? null : JSON.stringify(run.selectorRequest),
     output_text: args.zdr ? null : run.outputText,
     usage: usageIngest(run.usage, pricingKnown),
-    latency_ms: run.latencyMs,
   };
 }
 

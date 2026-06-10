@@ -130,44 +130,28 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
     });
     const activeReporter = reporter;
 
-    // Heuristic routers decide deterministically without the selector LLM;
-    // both paths attach their decision so provider failures and prefix
-    // entries are attributed correctly.
     let decision: RoutingDecision;
-    if (strategy === "heuristic") {
-      try {
-        if (!credentials.heuristic_config) {
-          throw new HttpError(502, "Router heuristic configuration is missing.", "heuristic_config_missing");
-        }
-        decision = selectModelHeuristic({
-          request: payload,
-          candidateModels,
-          evals: credentials.evals ?? [],
-          config: credentials.heuristic_config,
-          modelPrices: credentials.model_prices ?? {},
-        });
-      } catch (error) {
-        activeReporter.reportSelectorFailure(error);
-        throw error;
+    try {
+      const routed = await routeDecision({
+        strategy,
+        payload,
+        candidateModels,
+        credentials,
+        previousDecision,
+        costEstimates,
+        conversationId,
+      });
+      // Both paths attach their decision so provider failures and prefix
+      // entries are attributed correctly; only SLM has selector telemetry.
+      if (routed.run) {
+        activeReporter.attachSelectorRun(routed.run);
+      } else {
+        activeReporter.attachDecision(routed.decision);
       }
-      activeReporter.attachDecision(decision);
-    } else {
-      let run: SelectorRun;
-      try {
-        run = await selectModel({
-          request: payload,
-          candidateModels,
-          evals: credentials.evals ?? [],
-          previousDecision,
-          costEstimates,
-          sessionId: conversationId,
-        });
-      } catch (error) {
-        activeReporter.reportSelectorFailure(error);
-        throw error;
-      }
-      activeReporter.attachSelectorRun(run);
-      decision = run.decision;
+      decision = routed.decision;
+    } catch (error) {
+      activeReporter.reportSelectorFailure(error);
+      throw error;
     }
 
     const selectedApiKey = providerKeyForSelectedModel({ selectedModel: decision.selectedModel, credentials });
@@ -237,6 +221,41 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
     reporter?.reportFailure(error);
     return errorResponse(error);
   }
+}
+
+// Heuristic routers decide deterministically without the selector LLM.
+async function routeDecision(args: {
+  strategy: "slm" | "heuristic";
+  payload: ChatCompletionRequest;
+  candidateModels: string[];
+  credentials: ResolvedRouter;
+  previousDecision?: PreviousDecision;
+  costEstimates: CandidateCostEstimate[];
+  conversationId: string;
+}): Promise<{ decision: RoutingDecision; run?: SelectorRun }> {
+  if (args.strategy === "heuristic") {
+    if (!args.credentials.heuristic_config) {
+      throw new HttpError(502, "Router heuristic configuration is missing.", "heuristic_config_missing");
+    }
+    return {
+      decision: selectModelHeuristic({
+        request: args.payload,
+        candidateModels: args.candidateModels,
+        evals: args.credentials.evals ?? [],
+        config: args.credentials.heuristic_config,
+        modelPrices: args.credentials.model_prices ?? {},
+      }),
+    };
+  }
+  const run = await selectModel({
+    request: args.payload,
+    candidateModels: args.candidateModels,
+    evals: args.credentials.evals ?? [],
+    previousDecision: args.previousDecision,
+    costEstimates: args.costEstimates,
+    sessionId: args.conversationId,
+  });
+  return { decision: run.decision, run };
 }
 
 function selectedRoutingHeaders(selectedModel: string, credentials: ResolvedRouter): Record<string, string> {

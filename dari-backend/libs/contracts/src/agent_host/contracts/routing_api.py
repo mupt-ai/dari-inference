@@ -241,7 +241,12 @@ class RoutingSelectorIngestEval(BaseModel):
 
 
 class RoutingSelectorIngest(BaseModel):
-    """The selector-model invocation for one routing request."""
+    """The selector-model invocation for one routing request.
+
+    The selected model and the selector latency live on the top-level payload
+    (selected_model/selector_latency_ms); this object carries the selector
+    call's own inputs and outputs.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -250,25 +255,24 @@ class RoutingSelectorIngest(BaseModel):
     evals: list[RoutingSelectorIngestEval] = Field(default_factory=list)
     cost_estimates: list[dict[str, object]] | None = None
     previous_model: str | None = None
-    selected_model: str | None = None
     reason: str | None = None
     prompt_json: str | None = None
     output_text: str | None = None
     usage: RoutingUsageIngest | None = None
-    latency_ms: int | None = None
 
 
 class RoutingProviderCallIngest(BaseModel):
-    """The provider execution for one routing request."""
+    """The provider execution for one routing request.
+
+    The selected model/provider/key source and the call latency live on the
+    top-level payload (they apply to failed requests with no provider call
+    too); this object carries only the call's own outcome.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    model: str
-    provider: str
-    provider_key_source: ProviderKeySource
     stop_reason: str | None = None
     usage: RoutingUsageIngest | None = None
-    latency_ms: int | None = None
 
 
 class RoutingPrefixEntryIngest(BaseModel):

@@ -113,20 +113,14 @@ def _ingest_payload(
                 }
             ],
             "previous_model": "openai/gpt-4.1-mini",
-            "selected_model": "openai/gpt-4.1-mini",
             "reason": "warm cache",
             "prompt_json": '{"messages":[]}',
             "output_text": '{"selected_model":"openai/gpt-4.1-mini"}',
             "usage": usage,
-            "latency_ms": 120,
         },
         "provider_call": {
-            "model": "openai/gpt-4.1-mini",
-            "provider": "openai",
-            "provider_key_source": "user",
             "stop_reason": "stop",
             "usage": usage,
-            "latency_ms": 900,
         },
         "prefix_entry": {
             "prefix_hash": PREFIX_HASH,

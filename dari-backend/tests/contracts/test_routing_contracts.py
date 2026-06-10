@@ -162,3 +162,14 @@ def test_router_mutation_payloads_reject_unknown_fields() -> None:
 
     with pytest.raises(ValidationError, match="extra_forbidden"):
         ResolveRouterPayload(api_key="dak_router", router_id="rtr_123")
+
+
+def test_routing_request_status_matches_db_check_constraint() -> None:
+    # The contract Literal and the DB CHECK constraint are separate literals;
+    # drift would surface as an opaque IntegrityError at ingest commit time.
+    from typing import get_args
+
+    from agent_host.contracts.routing_api import RoutingRequestStatus
+    from agent_host.db.models import ROUTING_REQUEST_STATUS_VALUES
+
+    assert set(get_args(RoutingRequestStatus)) == set(ROUTING_REQUEST_STATUS_VALUES)
