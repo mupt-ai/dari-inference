@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { buildContext } from "./pi_context";
-import { buildOptions } from "./pi";
+import { buildOptions } from "./pi_options";
 import type { ChatCompletionRequest } from "./types";
 
 const modelFixtures: Record<string, Record<string, unknown>> = {
