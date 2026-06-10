@@ -465,6 +465,11 @@ class ModelRouter(Base):
     heuristic_config_json: Mapped[dict[str, Any] | None] = mapped_column(
         JSON_TYPE, nullable=True
     )
+    zdr: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=false(),
+    )
     created_by_user_id: Mapped[str] = mapped_column(
         Text,
         ForeignKey(
@@ -1983,6 +1988,252 @@ class CostEvent(Base):
         nullable=True,
     )
     ended_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    metadata_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
+    )
+
+
+ROUTING_REQUEST_STATUS_VALUES = (
+    "completed",
+    "provider_error",
+    "selector_error",
+    "aborted",
+)
+ROUTING_REQUEST_STATUS_SQL = ", ".join(
+    f"'{status}'" for status in ROUTING_REQUEST_STATUS_VALUES
+)
+
+
+class RoutingPrefixEntry(Base):
+    """Ephemeral per-turn conversation prefix state for the routing runtime.
+
+    Keyed by the routing service's chain hash of one served conversation
+    prefix. Holds only hashes, identifiers, and provider-counted token
+    totals — never message content — so rows are written even for ZDR
+    routers. Rows are logically dead once older than the provider prompt
+    cache TTL (~5 minutes) and physically removed opportunistically.
+    """
+
+    __tablename__ = "routing_prefix_entries"
+    __table_args__ = (
+        Index("ix_routing_prefix_entries_updated_at", "updated_at"),
+        Index("ix_routing_prefix_entries_conversation_id", "conversation_id"),
+    )
+
+    prefix_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    router_id: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    conversation_id: Mapped[str] = mapped_column(Text, nullable=False)
+    model: Mapped[str] = mapped_column(Text, nullable=False)
+    message_depth: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Anthropic content-block position of the serving request's cache
+    # breakpoint (its last user message), used for the lookback gate.
+    block_depth: Mapped[int] = mapped_column(Integer, nullable=False)
+    input_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    cache_read_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    cache_write_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    prompt_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    tool_choice_fp: Mapped[str] = mapped_column(Text, nullable=False)
+    response_format_fp: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class RoutingRequest(Base):
+    """One chat-completions request served by the routing runtime.
+
+    One wide row per request: request metadata, the selector run
+    (``selector_*`` columns), the provider execution (``provider_*``
+    columns), and internal object-store keys for the stored payload blobs.
+    Log/billing row: org and router FKs use ON DELETE SET NULL so rows
+    outlive resource deletion; raw identifiers live in ``metadata_json``.
+    """
+
+    __tablename__ = "routing_requests"
+    __table_args__ = (
+        CheckConstraint(
+            f"status in ({ROUTING_REQUEST_STATUS_SQL})",
+            name="ck_routing_requests_status_valid",
+        ),
+        UniqueConstraint("request_id", name="uq_routing_requests_request_id"),
+        Index(
+            "ix_routing_requests_organization_id_created_at",
+            "organization_id",
+            "created_at",
+        ),
+        Index(
+            "ix_routing_requests_router_id_created_at",
+            "router_id",
+            "created_at",
+        ),
+        Index("ix_routing_requests_conversation_id", "conversation_id"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    organization_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_routing_requests_organization_id_organizations",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+    )
+    router_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "model_routers.id",
+            name="fk_routing_requests_router_id_model_routers",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+    )
+    request_id: Mapped[str] = mapped_column(Text, nullable=False)
+    conversation_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    prefix_match_depth: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    prefix_warm_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Hash of the prefix entry this request created (history + our reply);
+    # NULL when no entry was written. Enables offline chain-linkage analysis.
+    prefix_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    stream: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    zdr: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=false(),
+    )
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Scrubbed, truncated provider/selector error detail; failed requests have
+    # no response blob, so this is their only durable diagnostic. NULL under
+    # ZDR (provider errors can echo request content).
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    message_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    has_tools: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    instructions_present: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # Content-free request shape (message roles, option values, tool counts);
+    # written even for ZDR routers, where it is the only request context left.
+    request_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
+    )
+    selected_model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    selected_provider: Mapped[str | None] = mapped_column(Text, nullable=True)
+    provider_key_source: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Internal object-store locations for stored payloads; all NULL for ZDR
+    # routers. Never exposed through public APIs.
+    blob_bucket: Mapped[str | None] = mapped_column(Text, nullable=True)
+    request_blob_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    response_blob_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    selector_prompt_blob_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    selector_output_blob_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Selector run (NULL when the request failed before/at selection).
+    # The list-valued JSON columns hold a {"_truncated": ...} dict sentinel
+    # instead when the ingested value exceeded the column size bound; readers
+    # must check the shape before iterating.
+    selector_model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    selector_candidate_models: Mapped[list[str] | dict[str, Any] | None] = (
+        mapped_column(JSON_TYPE, nullable=True)
+    )
+    selector_evals: Mapped[list[dict[str, Any]] | dict[str, Any] | None] = (
+        mapped_column(JSON_TYPE, nullable=True)
+    )
+    selector_cost_estimates: Mapped[list[dict[str, Any]] | dict[str, Any] | None] = (
+        mapped_column(JSON_TYPE, nullable=True)
+    )
+    selector_previous_model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    selector_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    selector_input_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    selector_cache_read_tokens: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True
+    )
+    selector_cache_write_tokens: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True
+    )
+    selector_output_tokens: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True
+    )
+    selector_input_cost_usd: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL, nullable=True
+    )
+    selector_cache_read_cost_usd: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL, nullable=True
+    )
+    selector_cache_write_cost_usd: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL, nullable=True
+    )
+    selector_output_cost_usd: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL, nullable=True
+    )
+    selector_total_cost_usd: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL, nullable=True
+    )
+    selector_pricing_known: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # Strategy-specific decision breakdown (e.g. heuristic per-candidate score
+    # tables); NULL for selector-routed requests, whose decision facts live in
+    # the selector_* columns.
+    decision_details: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
+    )
+
+    # Provider execution (NULL when no provider call happened).
+    provider_stop_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    provider_input_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    provider_cache_read_tokens: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True
+    )
+    provider_cache_write_tokens: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True
+    )
+    provider_output_tokens: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True
+    )
+    provider_total_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    provider_input_cost_usd: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL, nullable=True
+    )
+    provider_cache_read_cost_usd: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL, nullable=True
+    )
+    provider_cache_write_cost_usd: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL, nullable=True
+    )
+    provider_output_cost_usd: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL, nullable=True
+    )
+    provider_total_cost_usd: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL, nullable=True
+    )
+    provider_pricing_known: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+
+    selector_latency_ms: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+    )
+    provider_latency_ms: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+    )
+    total_latency_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )
