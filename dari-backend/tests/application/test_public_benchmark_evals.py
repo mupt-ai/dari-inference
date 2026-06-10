@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import html
 import json
 
 from sqlalchemy import select
@@ -22,6 +23,20 @@ from agent_host.application.public_benchmark_evals import (
     SWE_ATLAS_QNA_EVAL_ID,
     SWE_ATLAS_REFACTORING_EVAL_ID,
     SWE_ATLAS_TW_EVAL_ID,
+    VALS_CORP_FIN_V2_EVAL_ID,
+    VALS_FINANCE_AGENT_V2_EVAL_ID,
+    VALS_GPQA_EVAL_ID,
+    VALS_LEGAL_BENCH_EVAL_ID,
+    VALS_LIVE_CODE_BENCH_EVAL_ID,
+    VALS_MEDCODE_EVAL_ID,
+    VALS_MEDSCRIBE_EVAL_ID,
+    VALS_MMLU_PRO_EVAL_ID,
+    VALS_MMMU_PRO_EVAL_ID,
+    VALS_MORTGAGE_TAX_EVAL_ID,
+    VALS_SWE_BENCH_VERIFIED_EVAL_ID,
+    VALS_TAX_EVAL_V2_EVAL_ID,
+    VALS_TERMINAL_BENCH_2_1_EVAL_ID,
+    VALS_VIBE_CODE_BENCH_EVAL_ID,
 )
 from agent_host.application.public_benchmark_evals.benchmarks.hil.extractor import (
     extract_results as extract_hil_results,
@@ -46,6 +61,9 @@ from agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_refactor
 )
 from agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_tw.extractor import (
     extract_results as extract_swe_atlas_tw_results,
+)
+from agent_host.application.public_benchmark_evals.benchmarks.vals_ai.extractor import (
+    extract_results as extract_vals_ai_results,
 )
 from agent_host.application.public_benchmark_evals.service import (
     BenchmarkFetchError,
@@ -324,6 +342,33 @@ def _scale_source_text(entries: list[dict[str, object]]) -> str:
     )
 
 
+def _vals_source_text(rows: dict[str, float], updated: str = "2026-06-09") -> str:
+    overall_rows = {
+        model: [0, {"accuracy": [0, score], "provider": [0, "test"]}]
+        for model, score in rows.items()
+    }
+    props = {
+        "benchmarkView": [
+            0,
+            {
+                "default": [
+                    0,
+                    {
+                        "metadata": [0, {"updated": [0, updated]}],
+                        "tasks": [0, {"overall": [0, overall_rows]}],
+                    },
+                ],
+            },
+        ],
+    }
+    escaped_props = html.escape(json.dumps(props), quote=True)
+    return (
+        '<astro-island component-url="/_astro/BenchmarkView.js" props="'
+        + escaped_props
+        + '"></astro-island>'
+    )
+
+
 SWE_BENCH_PRO_PUBLIC_SOURCE_TEXT = _scale_source_text(SWE_BENCH_PRO_PUBLIC_ENTRIES)
 SWE_BENCH_PRO_PRIVATE_SOURCE_TEXT = _scale_source_text(SWE_BENCH_PRO_PRIVATE_ENTRIES)
 SWE_ATLAS_REFACTORING_SOURCE_TEXT = _scale_source_text(SWE_ATLAS_REFACTORING_ENTRIES)
@@ -331,6 +376,16 @@ SWE_ATLAS_TW_SOURCE_TEXT = _scale_source_text(SWE_ATLAS_TW_ENTRIES)
 SWE_ATLAS_QNA_SOURCE_TEXT = _scale_source_text(SWE_ATLAS_QNA_ENTRIES)
 HIL_SOURCE_TEXT = _scale_source_text(HIL_ENTRIES)
 MCP_ATLAS_SOURCE_TEXT = _scale_source_text(MCP_ATLAS_ENTRIES)
+VALS_SOURCE_TEXT = _vals_source_text(
+    {
+        "openai/gpt-5.5": 91.1,
+        "openai/gpt-5.5-pro": 99.0,
+        "openai/gpt-4.1-mini-2025-04-14": 42.0,
+        "openai/o4-mini-2025-04-16": 55.0,
+        "google/gemini-2.5-pro-exp-03-25": 66.0,
+        "anthropic/claude-haiku-4-5-20251001-thinking": 44.5,
+    }
+)
 PUBLIC_ONLY_CONFIGS = {
     SWE_BENCH_PRO_PUBLIC_EVAL_ID: PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PUBLIC_EVAL_ID]
 }
@@ -353,6 +408,29 @@ SCALE_SOURCE_BY_URL = {
         SWE_ATLAS_REFACTORING_SOURCE_TEXT
     ),
     PUBLIC_BENCHMARK_EVALS[SWE_ATLAS_TW_EVAL_ID].source_url: SWE_ATLAS_TW_SOURCE_TEXT,
+}
+VALS_EVAL_IDS = (
+    VALS_CORP_FIN_V2_EVAL_ID,
+    VALS_FINANCE_AGENT_V2_EVAL_ID,
+    VALS_GPQA_EVAL_ID,
+    VALS_LEGAL_BENCH_EVAL_ID,
+    VALS_LIVE_CODE_BENCH_EVAL_ID,
+    VALS_MEDCODE_EVAL_ID,
+    VALS_MEDSCRIBE_EVAL_ID,
+    VALS_MMLU_PRO_EVAL_ID,
+    VALS_MMMU_PRO_EVAL_ID,
+    VALS_MORTGAGE_TAX_EVAL_ID,
+    VALS_SWE_BENCH_VERIFIED_EVAL_ID,
+    VALS_TAX_EVAL_V2_EVAL_ID,
+    VALS_TERMINAL_BENCH_2_1_EVAL_ID,
+    VALS_VIBE_CODE_BENCH_EVAL_ID,
+)
+PUBLIC_SOURCE_BY_URL = {
+    **SCALE_SOURCE_BY_URL,
+    **{
+        PUBLIC_BENCHMARK_EVALS[eval_id].source_url: VALS_SOURCE_TEXT
+        for eval_id in VALS_EVAL_IDS
+    },
 }
 
 
@@ -466,10 +544,27 @@ def test_mcp_atlas_extractor_uses_only_reviewed_aliases() -> None:
     assert "openai/o3" not in by_model
 
 
+def test_vals_ai_extractor_uses_only_reviewed_aliases() -> None:
+    results = extract_vals_ai_results(VALS_SOURCE_TEXT)
+
+    by_model = {result.model_id: result for result in results}
+    assert by_model["openai/gpt-5.5"].score == 91.1
+    assert by_model["openai/gpt-4.1-mini"].score == 42.0
+    assert by_model["openai/o4-mini"].score == 55.0
+    assert by_model["anthropic/claude-haiku-4-5"].score == 44.5
+    assert by_model["openrouter/google/gemini-2.5-pro"].score == 66.0
+    assert by_model["openrouter/google/gemini-2.5-pro"].row_name == (
+        "google/gemini-2.5-pro-exp-03-25"
+    )
+    assert by_model["openrouter/google/gemini-2.5-pro"].date == "2026-06-09"
+    assert "openai/gpt-5.5-pro" not in by_model
+    assert "openai/gpt-5.4-mini" not in by_model
+
+
 @pytest.mark.asyncio
 async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
-    fetch_client = FakeFetchClient(SCALE_SOURCE_BY_URL)
+    fetch_client = FakeFetchClient(PUBLIC_SOURCE_BY_URL)
     service = PublicBenchmarkEvalService(fetch_client)
     try:
         async with session_factory() as session:
@@ -481,6 +576,7 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
             qna_eval = await session.get(Eval, SWE_ATLAS_QNA_EVAL_ID)
             refactoring_eval = await session.get(Eval, SWE_ATLAS_REFACTORING_EVAL_ID)
             tw_eval = await session.get(Eval, SWE_ATLAS_TW_EVAL_ID)
+            vals_eval = await session.get(Eval, VALS_LIVE_CODE_BENCH_EVAL_ID)
             scores = list(
                 (
                     await session.execute(
@@ -501,7 +597,9 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
     assert by_result[SWE_ATLAS_QNA_EVAL_ID].score_count == 4
     assert by_result[SWE_ATLAS_REFACTORING_EVAL_ID].score_count == 4
     assert by_result[SWE_ATLAS_TW_EVAL_ID].score_count == 4
-    assert fetch_client.calls == 7
+    for eval_id in VALS_EVAL_IDS:
+        assert by_result[eval_id].score_count == 5
+    assert fetch_client.calls == len(PUBLIC_BENCHMARK_EVALS)
     eval_records = [
         hil_eval,
         mcp_eval,
@@ -510,6 +608,7 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         qna_eval,
         refactoring_eval,
         tw_eval,
+        vals_eval,
     ]
     assert all(record is not None for record in eval_records)
     assert all(record.visibility == "global" for record in eval_records if record)
@@ -525,6 +624,7 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         for eval_id in (
             HIL_EVAL_ID,
             MCP_ATLAS_EVAL_ID,
+            VALS_LIVE_CODE_BENCH_EVAL_ID,
             SWE_BENCH_PRO_PRIVATE_EVAL_ID,
             SWE_BENCH_PRO_PUBLIC_EVAL_ID,
             SWE_ATLAS_QNA_EVAL_ID,
@@ -555,6 +655,13 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         "openai/gpt-5.5",
         "openrouter/google/gemini-3.1-pro-preview",
         "openrouter/google/gemini-3.5-flash",
+    ]
+    assert [score.model_id for score in by_eval[VALS_LIVE_CODE_BENCH_EVAL_ID]] == [
+        "anthropic/claude-haiku-4-5",
+        "openai/gpt-4.1-mini",
+        "openai/gpt-5.5",
+        "openai/o4-mini",
+        "openrouter/google/gemini-2.5-pro",
     ]
     assert (
         by_eval[SWE_BENCH_PRO_PUBLIC_EVAL_ID][1].notes

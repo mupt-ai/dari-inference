@@ -1,0 +1,144 @@
+"""Vals AI benchmark extraction."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+import html
+import json
+import re
+
+from agent_host.application.public_benchmark_evals.types import PublicBenchmarkResult
+
+from .model_aliases import VALS_AI_MODEL_ALIASES
+
+PROPS_PATTERN = re.compile(r'<astro-island[^>]+props="(?P<props>[^"]+)"')
+
+
+def extract_results(source_text: str) -> tuple[PublicBenchmarkResult, ...]:
+    return extract_vals_ai_results(source_text, VALS_AI_MODEL_ALIASES)
+
+
+def extract_vals_ai_results(
+    source_text: str, model_aliases: Mapping[str, Sequence[str]]
+) -> tuple[PublicBenchmarkResult, ...]:
+    overall_results, updated_at = _overall_results(source_text)
+    if not overall_results:
+        return ()
+
+    results: list[PublicBenchmarkResult] = []
+    for model_id, aliases in model_aliases.items():
+        row_name = _matching_row_name(overall_results, aliases)
+        if row_name is None:
+            continue
+        score = _accuracy(overall_results[row_name])
+        if score is None:
+            continue
+        results.append(
+            PublicBenchmarkResult(
+                model_id=model_id,
+                score=score,
+                row_name=row_name,
+                date=_date(updated_at),
+            )
+        )
+    return tuple(results)
+
+
+def _overall_results(
+    source_text: str,
+) -> tuple[Mapping[str, object] | None, str | None]:
+    props = _benchmark_view_props(source_text)
+    if props is None:
+        return None, None
+    benchmark_view = _mapping_value(props, "benchmarkView")
+    default_view = _mapping_value(benchmark_view, "default")
+    if default_view is None:
+        return None, None
+    tasks = _mapping_value(default_view, "tasks")
+    overall = _mapping_value(tasks, "overall")
+    metadata = _mapping_value(default_view, "metadata")
+    return overall, _string_value(metadata, "updated")
+
+
+def _benchmark_view_props(source_text: str) -> Mapping[str, object] | None:
+    for match in PROPS_PATTERN.finditer(source_text):
+        decoded = _decode_serialized_props(match.group("props"))
+        if decoded is None:
+            continue
+        benchmark_view = _mapping_value(decoded, "benchmarkView")
+        if benchmark_view is not None:
+            return decoded
+    return None
+
+
+def _decode_serialized_props(raw_props: str) -> Mapping[str, object] | None:
+    try:
+        parsed = json.loads(html.unescape(raw_props))
+    except json.JSONDecodeError:
+        return None
+    decoded = _decode_astro_value(parsed)
+    return decoded if isinstance(decoded, dict) else None
+
+
+def _decode_astro_value(value: object) -> object:
+    if isinstance(value, dict):
+        return {key: _decode_astro_value(item) for key, item in value.items()}
+    if not isinstance(value, list):
+        return value
+    if len(value) == 2 and isinstance(value[0], int):
+        tag, item = value
+        if tag == 1 and isinstance(item, list):
+            return [_decode_astro_value(child) for child in item]
+        if tag == 4 and isinstance(item, list):
+            decoded_map: dict[object, object] = {}
+            for pair in item:
+                if isinstance(pair, list) and len(pair) == 2:
+                    decoded_map[_decode_astro_value(pair[0])] = _decode_astro_value(
+                        pair[1]
+                    )
+            return decoded_map
+        return _decode_astro_value(item)
+    return [_decode_astro_value(item) for item in value]
+
+
+def _matching_row_name(
+    overall_results: Mapping[str, object], aliases: Sequence[str]
+) -> str | None:
+    normalized_aliases = {_normalize_model_slug(alias) for alias in aliases}
+    for row_name in overall_results:
+        if _normalize_model_slug(row_name) in normalized_aliases:
+            return row_name
+    return None
+
+
+def _mapping_value(value: object | None, field: str) -> Mapping[str, object] | None:
+    if not isinstance(value, dict):
+        return None
+    child = value.get(field)
+    return child if isinstance(child, dict) else None
+
+
+def _string_value(value: object | None, field: str) -> str | None:
+    if not isinstance(value, dict):
+        return None
+    child = value.get(field)
+    return child if isinstance(child, str) and child else None
+
+
+def _accuracy(row: object) -> float | None:
+    if not isinstance(row, dict):
+        return None
+    value = row.get("accuracy")
+    if isinstance(value, int | float):
+        return float(value)
+    return None
+
+
+def _date(value: str | None) -> str | None:
+    if not value:
+        return None
+    return value[:10]
+
+
+def _normalize_model_slug(value: str) -> str:
+    return value.strip().lower()
