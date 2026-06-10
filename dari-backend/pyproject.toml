@@ -64,6 +64,15 @@ include-package-data = true
 packages = [
   "agent_host",
   "agent_host.application",
+  "agent_host.application.public_benchmark_evals",
+  "agent_host.application.public_benchmark_evals.benchmarks",
+  "agent_host.application.public_benchmark_evals.benchmarks.hil",
+  "agent_host.application.public_benchmark_evals.benchmarks.mcp_atlas",
+  "agent_host.application.public_benchmark_evals.benchmarks.swe_bench_pro_private",
+  "agent_host.application.public_benchmark_evals.benchmarks.swe_bench_pro_public",
+  "agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_qna",
+  "agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_refactoring",
+  "agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_tw",
   "agent_host.application.starter_agent_templates",
   "agent_host.contracts",
   "agent_host.contracts.helpers",
@@ -88,6 +97,15 @@ packages = [
 [tool.setuptools.package-dir]
 agent_host = "libs/db/src/agent_host"
 "agent_host.application" = "libs/application/src/agent_host/application"
+"agent_host.application.public_benchmark_evals" = "libs/application/src/agent_host/application/public_benchmark_evals"
+"agent_host.application.public_benchmark_evals.benchmarks" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks"
+"agent_host.application.public_benchmark_evals.benchmarks.hil" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/hil"
+"agent_host.application.public_benchmark_evals.benchmarks.mcp_atlas" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/mcp_atlas"
+"agent_host.application.public_benchmark_evals.benchmarks.swe_bench_pro_private" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/swe_bench_pro_private"
+"agent_host.application.public_benchmark_evals.benchmarks.swe_bench_pro_public" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/swe_bench_pro_public"
+"agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_qna" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/swe_atlas_qna"
+"agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_refactoring" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/swe_atlas_refactoring"
+"agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_tw" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/swe_atlas_tw"
 "agent_host.application.starter_agent_templates" = "libs/application/src/agent_host/application/starter_agent_templates"
 "agent_host.contracts" = "libs/contracts/src/agent_host/contracts"
 "agent_host.contracts.helpers" = "libs/contracts/src/agent_host/contracts/helpers"

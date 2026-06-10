@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import { Plus } from "lucide-react";
 
+import { TabButton } from "@/components/TabButton";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -10,32 +11,27 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { listEvals, type EvalSummary } from "@/lib/auth";
+import { useEvals } from "@/hooks/useEvals";
+import type { EvalSummary } from "@/lib/auth";
+import { formatEvalSourceKind } from "@/lib/evalSourceKind";
 import { formatScoreRange } from "@/lib/evalScoreRange";
 import type { AppContext } from "@/routes/AppLayout";
 
 export default function Evals() {
   const ctx = useOutletContext<AppContext>();
-  const [evals, setEvals] = useState<EvalSummary[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    listEvals(ctx.currentOrg.id)
-      .then((items) => {
-        if (!cancelled) setEvals(items);
-      })
-      .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [ctx.currentOrg.id]);
+  const { evals, error } = useEvals(ctx.currentOrg.id);
+  const [activeTab, setActiveTab] = useState<"your" | "public">("your");
 
   const globalEvals = evals?.filter((item) => item.visibility === "global") ?? [];
   const organizationEvals =
     evals?.filter((item) => item.visibility === "organization") ?? [];
+
+  useEffect(() => {
+    if (evals === null) return;
+    if (organizationEvals.length === 0 && globalEvals.length > 0) {
+      setActiveTab("public");
+    }
+  }, [evals, globalEvals.length, organizationEvals.length]);
 
   return (
     <div className="px-6 py-6">
@@ -73,12 +69,33 @@ export default function Evals() {
       ) : evals && evals.length === 0 ? (
         <EmptyState />
       ) : (
-        <div className="space-y-8">
-          {organizationEvals.length > 0 && (
-            <EvalSection title="Your Evals" evals={organizationEvals} />
-          )}
-          {globalEvals.length > 0 && (
-            <EvalSection title="Dari Benchmarks" evals={globalEvals} />
+        <div className="space-y-4">
+          <div className="flex gap-6 border-b border-border">
+            <TabButton
+              active={activeTab === "your"}
+              onClick={() => setActiveTab("your")}
+            >
+              Your Evals
+            </TabButton>
+            <TabButton
+              active={activeTab === "public"}
+              onClick={() => setActiveTab("public")}
+            >
+              Public Evals
+            </TabButton>
+          </div>
+          {activeTab === "your" ? (
+            organizationEvals.length > 0 ? (
+              <EvalGrid evals={organizationEvals} />
+            ) : (
+              <EmptyState />
+            )
+          ) : globalEvals.length > 0 ? (
+            <EvalGrid evals={globalEvals} />
+          ) : (
+            <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+              No Public Evals are available yet.
+            </div>
           )}
         </div>
       )}
@@ -86,16 +103,13 @@ export default function Evals() {
   );
 }
 
-function EvalSection({ title, evals }: { title: string; evals: EvalSummary[] }) {
+function EvalGrid({ evals }: { evals: EvalSummary[] }) {
   return (
-    <section>
-      <h2 className="mb-3 text-sm font-medium text-muted-foreground">{title}</h2>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {evals.map((item) => (
-          <EvalCard key={item.id} item={item} />
-        ))}
-      </div>
-    </section>
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      {evals.map((item) => (
+        <EvalCard key={item.id} item={item} />
+      ))}
+    </div>
   );
 }
 
@@ -111,7 +125,7 @@ function EvalCard({ item }: { item: EvalSummary }) {
         <div className="flex items-start justify-between gap-3">
           <CardTitle data-card-title>{item.name}</CardTitle>
           <span className="shrink-0 rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] text-muted-foreground">
-            {item.source_kind === "dari_curated" ? "Dari" : "Uploaded"}
+            {formatEvalSourceKind(item.source_kind)}
           </span>
         </div>
         <CardDescription className="text-xs leading-snug">

@@ -12,6 +12,12 @@ export type RoutingOptions = {
   instructions?: string;
 };
 
+export type ReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
+
+export type ReasoningOptions = {
+  effort?: ReasoningEffort;
+};
+
 export type ResponseFormat =
   | { type: "text" }
   | { type: "json_object" }
@@ -37,6 +43,8 @@ export type ChatCompletionRequest = {
   tools?: Array<Record<string, unknown>>;
   tool_choice?: string | Record<string, unknown>;
   response_format?: ResponseFormat;
+  reasoning_effort?: ReasoningEffort;
+  reasoning?: ReasoningOptions;
   metadata?: Record<string, unknown>;
   user?: string;
   routing?: RoutingOptions;

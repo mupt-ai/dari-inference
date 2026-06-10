@@ -198,17 +198,19 @@ used for both environments if that key has the required permissions.
   instance documented in `libs/db/README.md`.
 - CI validates the migration chain against an ephemeral Postgres instance in
   the `PR Checks` workflow.
-- The main stack provisions a Cloud Run Job named `agent-host-db-migrate`.
+- The main stack provisions a Cloud Run Job named `agent-host-db-migrate` for
+  Alembic migrations and a separate `agent-host-public-eval-sync` job for
+  public benchmark eval refreshes.
 - `Deploy Dev` runs on pushes to `main` for deploy-relevant changes and performs
   the full sequence for `dev`: tests, Terraform apply, migration image build,
-  migration job execution, runtime deploy, and verification.
+  migration job execution, public eval sync, runtime deploy, and verification.
 - `Deploy Prod` runs when a non-draft, non-prerelease GitHub release is
   published for a tag on a commit already on `main`, and runs the same full
   sequence against `prod`.
-- Terraform continues to own the API service, worker pools, and migration job
-  infrastructure, while runtime image rollouts for the API service, routing
-  service, and worker pools use `gcloud` deploy/update commands because
-  Terraform intentionally ignores those image fields.
+- Terraform continues to own the API service, worker pools, migration job, and
+  public eval sync job infrastructure, while runtime image rollouts for the API
+  service, routing service, worker pools, and jobs use `gcloud` deploy/update
+  commands because Terraform intentionally ignores those image fields.
 - Application rollouts must not assume a new schema is present until the
   matching Alembic migration has been applied in that environment.
 

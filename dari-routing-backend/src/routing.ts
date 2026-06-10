@@ -1,6 +1,7 @@
 import { HttpError } from "./errors";
 import { providerForModel, requireCandidateModels } from "./model";
 import { completeModel } from "./pi";
+import { validateReasoningOptions } from "./reasoning";
 import type { ChatCompletionRequest, ResolvedRouter, RouterEval, RoutingDecision } from "./types";
 
 export function validateRoutingRequest(request: ChatCompletionRequest, enabledModels: string[]): string[] {
@@ -15,6 +16,7 @@ export function validateRoutingRequest(request: ChatCompletionRequest, enabledMo
   validateTools(request.tools);
   validateToolChoice(request.tool_choice);
   validateResponseFormat(request.response_format);
+  validateReasoningOptions(request);
   return requireCandidateModels(enabledModels);
 }
 

@@ -332,7 +332,9 @@ jobs:
           filters: |
             migrations:
               - 'dari-backend/libs/db/**'
+              - 'dari-backend/libs/application/src/agent_host/application/public_benchmark_evals/**'
               - 'dari-backend/Dockerfile.db-migrate'
+              - 'dari-backend/scripts/sync_public_benchmark_evals.py'
               - 'dari-backend/pyproject.toml'
               - 'dari-backend/uv.lock'
 
@@ -353,6 +355,7 @@ jobs:
       GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
       GCP_REGION: ${{ vars.GCP_REGION }}
       DB_MIGRATION_JOB_NAME: agent-host-db-migrate
+      PUBLIC_EVAL_SYNC_JOB_NAME: agent-host-public-eval-sync
 
     steps:
       - name: Check out repository
@@ -390,8 +393,22 @@ jobs:
             --project "${GCP_PROJECT_ID}" \
             --quiet
 
+      - name: Update public eval sync job image
+        run: |
+          gcloud run jobs update "${PUBLIC_EVAL_SYNC_JOB_NAME}" \
+            --image "${{ steps.image.outputs.db_migration_image }}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet
+
       - name: Execute migration job
         run: gcloud run jobs execute "${DB_MIGRATION_JOB_NAME}" --region "${GCP_REGION}" --wait
+
+      - name: Sync public benchmark evals
+        run: |
+          gcloud run jobs execute "${PUBLIC_EVAL_SYNC_JOB_NAME}" \
+            --region "${GCP_REGION}" \
+            --wait
 
   deploy:
     name: deploy

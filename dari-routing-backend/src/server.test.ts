@@ -44,6 +44,7 @@ beforeEach(() => {
       enabled_models: ["openai/gpt-4.1-mini"],
       provider_keys: { openai: "sk-managed-openai" },
       provider_key_sources: { openai: "managed" },
+      evals: [],
     });
   }) as unknown as typeof fetch;
 });

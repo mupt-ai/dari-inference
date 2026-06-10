@@ -1,6 +1,58 @@
 import { expect, test } from "bun:test";
 
 import { buildContext } from "./pi_context";
+import { buildOptions } from "./pi_options";
+import type { ChatCompletionRequest } from "./types";
+
+const modelFixtures: Record<string, Record<string, unknown>> = {
+  "openrouter/google/gemini-3.5-flash": {
+    id: "google/gemini-3.5-flash",
+    provider: "openrouter",
+    api: "openai-completions",
+    baseUrl: "https://openrouter.ai/api/v1",
+    reasoning: true,
+    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
+  },
+  "openrouter/deepseek/deepseek-v4-pro": {
+    id: "deepseek/deepseek-v4-pro",
+    provider: "openrouter",
+    api: "openai-completions",
+    baseUrl: "https://openrouter.ai/api/v1",
+    reasoning: true,
+    thinkingLevelMap: { minimal: null, low: null, medium: null, high: "high", xhigh: "xhigh" },
+    supportedThinkingLevels: ["off", "high", "xhigh"],
+  },
+  "openai/gpt-5.5-pro": {
+    id: "gpt-5.5-pro",
+    provider: "openai",
+    api: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
+    reasoning: true,
+    thinkingLevelMap: { off: null, xhigh: "xhigh", minimal: null, low: null },
+    supportedThinkingLevels: ["medium", "high", "xhigh"],
+  },
+  "openai/gpt-4.1-mini": {
+    id: "gpt-4.1-mini",
+    provider: "openai",
+    api: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
+    reasoning: false,
+    supportedThinkingLevels: ["off"],
+  },
+};
+
+const piFixture = {
+  completeSimple: async () => {
+    throw new Error("completeSimple should not be called in pi option tests");
+  },
+  streamSimple: () => {
+    throw new Error("streamSimple should not be called in pi option tests");
+  },
+  getSupportedThinkingLevels: (model: Record<string, unknown>) => {
+    const levels = model.supportedThinkingLevels;
+    return Array.isArray(levels) ? levels : ["off"];
+  },
+};
 
 test("maps developer prompts and data image content without dropping them", () => {
   const context = buildContext({
@@ -62,3 +114,79 @@ test("maps tool results back to the original function name", () => {
     },
   ]);
 });
+
+test("maps reasoning_effort and OpenRouter reasoning object to Pi reasoning", async () => {
+  const lowOptions = buildReasoningOptions(
+    "openrouter/google/gemini-3.5-flash",
+    requestWithReasoning({ reasoning_effort: "low" })
+  );
+  expect(lowOptions.reasoning).toBe("low");
+
+  const highOptions = buildReasoningOptions(
+    "openrouter/google/gemini-3.5-flash",
+    requestWithReasoning({ reasoning: { effort: "high" } })
+  );
+  expect(highOptions.reasoning).toBe("high");
+});
+
+test("defaults reasoning-required models to medium", async () => {
+  const options = buildReasoningOptions(
+    "openrouter/google/gemini-3.5-flash",
+    requestWithReasoning({})
+  );
+
+  expect(options.reasoning).toBe("medium");
+});
+
+test("rejects unsupported or forced-off reasoning before provider execution", async () => {
+  expect(() =>
+    buildReasoningOptions(
+      "openrouter/google/gemini-3.5-flash",
+      requestWithReasoning({ reasoning_effort: "off" })
+    )
+  ).toThrow("because the model requires reasoning");
+
+  expect(() =>
+    buildReasoningOptions(
+      "openrouter/deepseek/deepseek-v4-pro",
+      requestWithReasoning({ reasoning_effort: "low" })
+    )
+  ).toThrow("Supported values: off, high, xhigh");
+
+  expect(() =>
+    buildReasoningOptions(
+      "openai/gpt-4.1-mini",
+      requestWithReasoning({ reasoning_effort: "low" })
+    )
+  ).toThrow("Supported values: off");
+});
+
+test("explicit off suppresses model defaults", async () => {
+  const options = buildReasoningOptions(
+    "openai/gpt-5.5-pro",
+    requestWithReasoning({ reasoning_effort: "off" })
+  );
+
+  expect(options.reasoning).toBeUndefined();
+});
+
+function buildReasoningOptions(
+  selectedModel: string,
+  request: ChatCompletionRequest
+): Record<string, unknown> {
+  return buildOptions(
+    request,
+    "sk-test",
+    selectedModel,
+    modelFixtures[selectedModel],
+    piFixture
+  );
+}
+
+function requestWithReasoning(reasoning: Partial<Pick<ChatCompletionRequest, "reasoning" | "reasoning_effort">>): ChatCompletionRequest {
+  return {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    ...reasoning,
+  };
+}

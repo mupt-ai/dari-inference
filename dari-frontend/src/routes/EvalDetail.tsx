@@ -31,6 +31,7 @@ import {
   missingRouterModelsForScores,
   readEvalScoreCsvFile,
 } from "@/lib/evalCsv";
+import { formatEvalSourceKind } from "@/lib/evalSourceKind";
 import { formatScore as formatEvalScore, parseEvalScoreRange } from "@/lib/evalScoreRange";
 import type { AppContext } from "@/routes/AppLayout";
 
@@ -194,7 +195,7 @@ export default function EvalDetail() {
           <div className="flex items-center gap-2">
             <h1 className="truncate text-xl font-medium">{evalCard.name}</h1>
             <span className="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] text-muted-foreground">
-              {evalCard.source_kind === "dari_curated" ? "Dari" : "Uploaded"}
+              {formatEvalSourceKind(evalCard.source_kind)}
             </span>
           </div>
           <p className="mt-1 font-mono text-xs text-muted-foreground">{evalCard.id}</p>
@@ -313,6 +314,8 @@ export default function EvalDetail() {
         <EvalCsvMissingRouterModelsWarning
           missingModels={missingRouterModels}
           className="mb-4"
+          collapsible
+          defaultExpanded={false}
         />
         <ScoresTable scores={sortedScores} rowCount={evalCard.row_count} />
 

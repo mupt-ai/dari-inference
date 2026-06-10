@@ -26,6 +26,7 @@ from agent_host.contracts.helpers.strings import (
 from agent_host.db import Eval, EvalScore
 from agent_host.domain import generate_prefixed_id
 
+from .eval_scores import visible_eval_score_count, visible_eval_scores
 from .errors import EvalNotFoundError
 from .organizations import _require_admin_membership
 
@@ -343,12 +344,7 @@ class EvalService:
         )
 
     async def _score_count(self, session: AsyncSession, eval_id: str) -> int:
-        result = await session.execute(
-            select(func.count())
-            .select_from(EvalScore)
-            .where(EvalScore.eval_id == eval_id)
-        )
-        return int(result.scalar_one())
+        return await visible_eval_score_count(session, eval_id)
 
     async def _score_model_ids(self, session: AsyncSession, eval_id: str) -> set[str]:
         result = await session.execute(
@@ -376,11 +372,6 @@ class EvalService:
     async def _scores(
         self, session: AsyncSession, eval_id: str
     ) -> list[EvalScoreSummary]:
-        result = await session.execute(
-            select(EvalScore)
-            .where(EvalScore.eval_id == eval_id)
-            .order_by(EvalScore.row_index.asc(), EvalScore.id.asc())
-        )
         return [
             EvalScoreSummary(
                 id=score.id,
@@ -391,7 +382,7 @@ class EvalService:
                 metadata_json=dict(score.metadata_json),
                 created_at=score.created_at,
             )
-            for score in result.scalars()
+            for score in await visible_eval_scores(session, eval_id)
         ]
 
     async def _next_score_index(self, session: AsyncSession, eval_id: str) -> int:
