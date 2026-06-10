@@ -80,13 +80,13 @@ export default function Evals() {
               active={activeTab === "your"}
               onClick={() => setActiveTab("your")}
             >
-              Your evals
+              Your Evals
             </TabButton>
             <TabButton
               active={activeTab === "public"}
               onClick={() => setActiveTab("public")}
             >
-              Public evals
+              Public Evals
             </TabButton>
           </div>
           {activeTab === "your" ? (
@@ -99,7 +99,7 @@ export default function Evals() {
             <EvalGrid evals={globalEvals} />
           ) : (
             <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
-              No public evals are available yet.
+              No Public Evals are available yet.
             </div>
           )}
         </div>

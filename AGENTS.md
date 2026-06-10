@@ -17,6 +17,10 @@ Top-level projects are intentionally side-by-side. Each has its own build, tooli
 
 The public `dari` CLI is the one in `dari-cli/`. Do not make `dari-backend/` services, images, tests, or local workflows depend on a sibling CLI checkout except for explicit end-to-end validation commands.
 
+## Frontend copy
+
+- Capitalize eval group labels as `Your Evals` and `Public Evals` anywhere they appear in frontend UI.
+
 ## Public mirror caveat
 
 Anything committed under `dari-cli/`, `dari-dev-examples/`, or `dari-skill/` becomes public immediately through subtree mirrors. Do not put secrets, internal-only docs, or private `dari-backend/` implementation details in those paths. Mirror history is rewritten on each push, so external forks/PRs against the mirrors are not durable.

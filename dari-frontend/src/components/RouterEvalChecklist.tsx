@@ -35,12 +35,12 @@ export function RouterEvalChecklist({
     return [
       {
         kind: "organization",
-        label: "Your evals",
+        label: "Your Evals",
         items: matching.filter((item) => item.visibility === "organization"),
       },
       {
         kind: "global",
-        label: "Public evals",
+        label: "Public Evals",
         items: matching.filter((item) => item.visibility === "global"),
       },
     ] satisfies EvalGroup[];
