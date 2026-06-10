@@ -154,6 +154,8 @@ async def test_router_views_translate_successes_and_errors() -> None:
     assert response.status_code == 201
     assert created.provider_key_sources == {"openai": "managed"}
     assert created.evals[0].id == "evl_123"
+    assert created.routing_strategy == "slm"
+    assert created.heuristic_config is None
     assert listed.routers[0].id == "rtr_123"
     assert found.id == "rtr_123"
     assert updated.id == "rtr_123"
@@ -243,6 +245,13 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         enabled_models=("openai/gpt-4.1-mini",),
         provider_keys={"openai": "sk-managed"},
         provider_key_sources={"openai": "managed"},
+        routing_strategy="heuristic",
+        heuristic_config={
+            "performance_weight": 0.6,
+            "price_weight": 0.4,
+            "eval_weights": {"evl_123": 1.0},
+        },
+        model_prices={"openai/gpt-4.1-mini": RouterModelCost(input=0.4, output=1.6)},
         evals=(
             ResolvedRouterEval(
                 id="evl_123",
@@ -272,6 +281,11 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     )
     assert response.provider_key_sources == {"openai": "managed"}
     assert response.evals[0].scores[0].score == 87.0
+    assert response.routing_strategy == "heuristic"
+    assert response.heuristic_config is not None
+    assert response.heuristic_config.eval_weights == {"evl_123": 1.0}
+    assert response.model_prices["openai/gpt-4.1-mini"].input == 0.4
+    assert response.model_prices["openai/gpt-4.1-mini"].output == 1.6
 
     await _assert_http(
         internal_routing_views.resolve_model_router(

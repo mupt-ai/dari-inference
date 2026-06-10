@@ -128,6 +128,83 @@ test("passes resolved eval scorecards to the selector", async () => {
   ]);
 });
 
+test("heuristic routers select deterministically without calling the selector", async () => {
+  delete process.env.DARI_ROUTING_SELECTOR_API_KEY;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    expect(JSON.parse(String(init?.body))).toEqual({ api_key: "dak_router" });
+    return Response.json({
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-5.5", "openai/gpt-4.1-mini"],
+      provider_keys: { openai: "sk-managed-openai" },
+      provider_key_sources: { openai: "managed" },
+      routing_strategy: "heuristic",
+      heuristic_config: {
+        performance_weight: 0.2,
+        price_weight: 0.8,
+        eval_weights: { evl_swe: 1 },
+      },
+      model_prices: {
+        "openai/gpt-5.5": { input: 5, output: 30 },
+        "openai/gpt-4.1-mini": { input: 0.4, output: 1.6 },
+      },
+      evals: [
+        {
+          id: "evl_swe",
+          name: "SWE-bench Verified",
+          min_score: 0,
+          max_score: 100,
+          source_kind: "user_upload",
+          scores: [
+            { model_id: "openai/gpt-5.5", score: 80, notes: null },
+            { model_id: "openai/gpt-4.1-mini", score: 60, notes: null },
+          ],
+        },
+      ],
+    });
+  }) as unknown as typeof fetch;
+
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
+    }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-4.1-mini");
+  const body = await response.json();
+  expect(body.dari_routing.selected_model).toBe("openai/gpt-4.1-mini");
+  expect(body.dari_routing.reason).toContain("Heuristic routing");
+  expect(providerCalls).toHaveLength(1);
+  expect(providerCalls[0]).toEqual({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
+});
+
+test("heuristic routers without a config fail explicitly", async () => {
+  globalThis.fetch = (async () =>
+    Response.json({
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini"],
+      provider_keys: { openai: "sk-managed-openai" },
+      provider_key_sources: { openai: "managed" },
+      routing_strategy: "heuristic",
+      evals: [],
+    })) as unknown as typeof fetch;
+
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
+    }),
+  );
+
+  expect(response.status).toBe(502);
+  const body = await response.json();
+  expect(body.error.code).toBe("heuristic_config_missing");
+  expect(providerCalls).toHaveLength(0);
+});
+
 test("agent-internal requests resolve routers by organization header", async () => {
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
     expect(JSON.parse(String(init?.body))).toEqual({ organization_id: "org_agent" });

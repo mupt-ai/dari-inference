@@ -19,7 +19,14 @@ import {
   updateRouter,
   type ProviderKeySource,
   type Router as ModelRouter,
+  type RoutingStrategy,
 } from "@/lib/auth";
+import {
+  buildHeuristicConfig,
+  heuristicConfigsEqual,
+  heuristicFormStateFromConfig,
+  validateHeuristicForm,
+} from "@/lib/routerHeuristics";
 import { ROUTING_URL } from "@/lib/env";
 import { cn } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
@@ -47,6 +54,8 @@ export default function RouterDetail() {
     Record<string, ProviderKeySource>
   >({});
   const [evalIds, setEvalIds] = useState<string[]>([]);
+  const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
+  const [heuristic, setHeuristic] = useState(heuristicFormStateFromConfig(null));
   const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
   const {
     groups: modelGroups,
@@ -70,6 +79,8 @@ export default function RouterDetail() {
         setName(item.name);
         setModels(item.enabled_models);
         setEvalIds(item.evals.map((evalCard) => evalCard.id));
+        setStrategy(item.routing_strategy);
+        setHeuristic(heuristicFormStateFromConfig(item.heuristic_config));
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -117,10 +128,18 @@ export default function RouterDetail() {
     ]
   }'`
     : "";
+  const heuristicError =
+    strategy === "heuristic" ? validateHeuristicForm(heuristic, evalIds) : null;
+  const heuristicConfig =
+    strategy === "heuristic" ? buildHeuristicConfig(heuristic, evalIds) : null;
+  const routingValid = strategy === "slm" || heuristicError === null;
   const hasChanges = router
     ? name.trim() !== router.name ||
       !sameIdSet(models, router.enabled_models) ||
       !sameOrderedIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
+      strategy !== router.routing_strategy ||
+      (strategy === "heuristic" &&
+        !heuristicConfigsEqual(heuristicConfig, router.heuristic_config)) ||
       providers.some(
         (provider) => providerSource(provider) !== router.provider_key_sources[provider]
       ) ||
@@ -165,7 +184,13 @@ export default function RouterDetail() {
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!router || !name.trim() || models.length === 0 || missingUserProviderKeys) {
+    if (
+      !router ||
+      !name.trim() ||
+      models.length === 0 ||
+      missingUserProviderKeys ||
+      !routingValid
+    ) {
       return;
     }
     setSaving(true);
@@ -182,11 +207,15 @@ export default function RouterDetail() {
         ),
         provider_key_sources: resolvedProviderKeySources,
         eval_ids: evalIds,
+        routing_strategy: strategy,
+        heuristic_config: heuristicConfig ?? undefined,
       });
       setRouter(updated);
       setName(updated.name);
       setModels(updated.enabled_models);
       setEvalIds(updated.evals.map((evalCard) => evalCard.id));
+      setStrategy(updated.routing_strategy);
+      setHeuristic(heuristicFormStateFromConfig(updated.heuristic_config));
       setProviderKeys({});
       setProviderKeySources({});
     } catch (e) {
@@ -237,7 +266,13 @@ export default function RouterDetail() {
             type="submit"
             form="router-settings-form"
             size="sm"
-            disabled={saving || !name.trim() || models.length === 0 || missingUserProviderKeys}
+            disabled={
+              saving ||
+              !name.trim() ||
+              models.length === 0 ||
+              missingUserProviderKeys ||
+              !routingValid
+            }
             className="w-fit shrink-0"
           >
             {saving ? "Saving…" : "Save"}
@@ -345,10 +380,17 @@ export default function RouterDetail() {
 
       {tab === "routing" ? (
         <RouterRoutingSection
+          organizationId={ctx.currentOrg.id}
           evals={evals}
           evalsError={evalsError}
           evalIds={evalIds}
           onEvalIdsChange={setEvalIds}
+          models={models}
+          modelGroups={modelGroups}
+          strategy={strategy}
+          onStrategyChange={setStrategy}
+          heuristic={heuristic}
+          onHeuristicChange={setHeuristic}
           disabled={saving}
         />
       ) : null}

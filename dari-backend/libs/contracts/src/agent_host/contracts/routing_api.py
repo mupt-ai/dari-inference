@@ -14,6 +14,17 @@ ProviderKeySource = Literal["user", "managed"]
 ProviderKeys = dict[str, str]
 ProviderKeySources = dict[str, ProviderKeySource]
 ROUTER_EVAL_IMPORTS_MAX_COUNT = 10
+RoutingStrategy = Literal["slm", "heuristic"]
+
+
+class RouterHeuristicConfigBody(BaseModel):
+    """Weighted scoring config for heuristic routing."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    performance_weight: float = Field(ge=0, le=1)
+    price_weight: float = Field(ge=0, le=1)
+    eval_weights: dict[str, float] = Field(default_factory=dict)
 
 
 class CreateRouterPayload(BaseModel):
@@ -29,6 +40,8 @@ class CreateRouterPayload(BaseModel):
         default_factory=list,
         max_length=ROUTER_EVAL_IMPORTS_MAX_COUNT,
     )
+    routing_strategy: RoutingStrategy = "slm"
+    heuristic_config: RouterHeuristicConfigBody | None = None
 
 
 class UpdateRouterPayload(BaseModel):
@@ -44,6 +57,8 @@ class UpdateRouterPayload(BaseModel):
         default=None,
         max_length=ROUTER_EVAL_IMPORTS_MAX_COUNT,
     )
+    routing_strategy: RoutingStrategy | None = None
+    heuristic_config: RouterHeuristicConfigBody | None = None
 
 
 class RouterModelCostResponseBody(BaseModel):
@@ -98,6 +113,8 @@ class RouterResponseBody(BaseModel):
     providers: list[str]
     provider_key_sources: ProviderKeySources
     evals: list[RouterEvalSummaryResponseBody]
+    routing_strategy: RoutingStrategy
+    heuristic_config: RouterHeuristicConfigBody | None
     created_by_user_id: str
     created_at: datetime
     updated_at: datetime
@@ -147,3 +164,6 @@ class ResolveRouterResponseBody(BaseModel):
     provider_keys: ProviderKeys
     provider_key_sources: ProviderKeySources
     evals: list[ResolveRouterEvalBody]
+    routing_strategy: RoutingStrategy = "slm"
+    heuristic_config: RouterHeuristicConfigBody | None = None
+    model_prices: dict[str, RouterModelCostResponseBody] = Field(default_factory=dict)

@@ -86,6 +86,11 @@ _ROUTER_MODEL_PROVIDERS = {
     for group in ROUTER_MODEL_CATALOG_GROUPS
     for model in group.models
 }
+_ROUTER_MODEL_COSTS = {
+    model.id: model.cost
+    for group in ROUTER_MODEL_CATALOG_GROUPS
+    for model in group.models
+}
 _PROVIDER_LABELS = {
     group.provider: group.provider_label for group in ROUTER_MODEL_CATALOG_GROUPS
 }
@@ -110,3 +115,8 @@ def provider_for_model(model: str) -> str:
 
 def provider_label(provider: str) -> str:
     return _PROVIDER_LABELS.get(provider, provider)
+
+
+def router_model_cost(model: str) -> RouterModelCost | None:
+    """Catalog price for one router model, or None when unknown."""
+    return _ROUTER_MODEL_COSTS.get(model.strip())

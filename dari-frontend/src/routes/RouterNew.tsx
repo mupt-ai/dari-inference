@@ -11,7 +11,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useEvals } from "@/hooks/useEvals";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
-import { createRouter, type ProviderKeySource } from "@/lib/auth";
+import {
+  createRouter,
+  type ProviderKeySource,
+  type RoutingStrategy,
+} from "@/lib/auth";
+import {
+  buildHeuristicConfig,
+  defaultHeuristicFormState,
+  validateHeuristicForm,
+} from "@/lib/routerHeuristics";
 import type { AppContext } from "@/routes/AppLayout";
 import { providersForModels } from "@/routes/routerModels";
 
@@ -34,6 +43,8 @@ export default function RouterNew() {
     Record<string, ProviderKeySource>
   >({});
   const [evalIds, setEvalIds] = useState<string[]>([]);
+  const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
+  const [heuristic, setHeuristic] = useState(defaultHeuristicFormState());
   const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
   const {
     groups: modelGroups,
@@ -58,9 +69,10 @@ export default function RouterNew() {
   const stepValid: Record<StepKey, boolean> = {
     name: name.trim().length > 0,
     models: models.length > 0 && missingUserKeyProviders.length === 0,
-    routing: true,
+    routing:
+      strategy === "slm" || validateHeuristicForm(heuristic, evalIds) === null,
   };
-  const canCreate = stepValid.name && stepValid.models;
+  const canCreate = stepValid.name && stepValid.models && stepValid.routing;
 
   function handleProviderKeyChange(provider: string, value: string) {
     setProviderKeys((current) => ({ ...current, [provider]: value }));
@@ -93,6 +105,10 @@ export default function RouterNew() {
     setCreating(true);
     setError(null);
     try {
+      const heuristicConfig =
+        strategy === "heuristic"
+          ? buildHeuristicConfig(heuristic, evalIds)
+          : null;
       const router = await createRouter(ctx.currentOrg.id, {
         name: name.trim(),
         enabled_models: models,
@@ -103,6 +119,8 @@ export default function RouterNew() {
         ),
         provider_key_sources: resolvedProviderKeySources,
         eval_ids: evalIds,
+        routing_strategy: strategy,
+        heuristic_config: heuristicConfig ?? undefined,
       });
       navigate(`/routers/${router.id}`);
     } catch (e) {
@@ -217,10 +235,17 @@ export default function RouterNew() {
       {step === "routing" ? (
         <div>
           <RouterRoutingSection
+            organizationId={ctx.currentOrg.id}
             evals={evals}
             evalsError={evalsError}
             evalIds={evalIds}
             onEvalIdsChange={setEvalIds}
+            models={models}
+            modelGroups={modelGroups}
+            strategy={strategy}
+            onStrategyChange={setStrategy}
+            heuristic={heuristic}
+            onHeuristicChange={setHeuristic}
             disabled={creating}
           />
           {error && (

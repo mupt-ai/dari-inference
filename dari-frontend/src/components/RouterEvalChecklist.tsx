@@ -40,29 +40,27 @@ export function RouterEvalChecklist({
   return (
     <div className="space-y-3">
       {evals.length > 0 ? (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <>
+          <div className="flex items-center justify-between gap-3">
+            <div className="text-sm font-medium">Evals</div>
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {value.length}/{ROUTER_EVAL_IMPORTS_MAX_COUNT} selected
+            </span>
+          </div>
+          <div className="relative max-w-sm">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Filter evals..."
               aria-label="Filter evals"
-              className="pl-9"
+              className="h-8 pl-8 text-sm"
               disabled={disabled}
             />
           </div>
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {value.length}/{ROUTER_EVAL_IMPORTS_MAX_COUNT} selected
-          </span>
-        </div>
+        </>
       ) : null}
-      <p className="text-xs text-muted-foreground">
-        Attach up to {ROUTER_EVAL_IMPORTS_MAX_COUNT} scorecards. Only rows whose{" "}
-        <code className="font-mono text-foreground">model_id</code> matches an
-        enabled model are used by the router.
-      </p>
       {importLimitReached ? (
         <p id="router-eval-import-limit" className="text-xs text-muted-foreground">
           Selection limit reached. Remove an eval before attaching another.
@@ -74,10 +72,12 @@ export function RouterEvalChecklist({
           const emptyReason = emptyGroupReason(group, query);
           if (group.items.length === 0 && emptyReason === null) return null;
           return (
-            <div key={group.label} className="space-y-2.5">
-              <div className="border-b border-border pb-2 text-sm font-medium">
-                {group.label}
-              </div>
+            <div key={group.label} className="space-y-2">
+              {group.kind === "organization" ? null : (
+                <div className="text-xs font-medium text-muted-foreground">
+                  {group.label}
+                </div>
+              )}
               {emptyReason ? (
                 <p className="text-sm text-muted-foreground">
                   {emptyReason === "no-user-evals" ? (

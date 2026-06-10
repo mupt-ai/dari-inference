@@ -72,6 +72,12 @@ async def resolve_model_router(
         enabled_models=list(resolved.enabled_models),
         provider_keys=resolved.provider_keys,
         provider_key_sources=resolved.provider_key_sources,
+        routing_strategy=resolved.routing_strategy,
+        heuristic_config=resolved.heuristic_config,
+        model_prices={
+            model: {"input": cost.input, "output": cost.output}
+            for model, cost in resolved.model_prices.items()
+        },
         evals=[
             {
                 "id": eval_record.id,

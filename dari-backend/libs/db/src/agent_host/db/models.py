@@ -432,6 +432,10 @@ class ModelRouter(Base):
 
     __tablename__ = "model_routers"
     __table_args__ = (
+        CheckConstraint(
+            "routing_strategy in ('slm', 'heuristic')",
+            name="ck_model_routers_routing_strategy_values",
+        ),
         Index(
             "ix_model_routers_organization_id_created_at",
             "organization_id",
@@ -455,6 +459,12 @@ class ModelRouter(Base):
     provider_names: Mapped[list[str]] = mapped_column(JSON_TYPE, nullable=False)
     provider_keys_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
     provider_keys_kms_key_name: Mapped[str] = mapped_column(Text, nullable=False)
+    routing_strategy: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default="slm"
+    )
+    heuristic_config_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE, nullable=True
+    )
     created_by_user_id: Mapped[str] = mapped_column(
         Text,
         ForeignKey(

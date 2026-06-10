@@ -1,17 +1,53 @@
+import {
+  ArrowRight,
+  BarChart3,
+  DollarSign,
+  Scale,
+  SlidersHorizontal,
+  Trophy,
+} from "lucide-react";
+
 import { RouterEvalChecklist } from "@/components/RouterEvalChecklist";
 import { RouterModelChecklist } from "@/components/RouterModelChecklist";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
+import { useEvalScoreModels } from "@/hooks/useEvalScoreModels";
 import type {
   EvalSummary,
   ProviderKeySource,
   RouterModelGroup,
+  RoutingStrategy,
 } from "@/lib/auth";
-import { providerLabel } from "@/routes/routerModels";
+import {
+  normalizedEvalWeights,
+  rawEvalWeight,
+  validateHeuristicForm,
+  type HeuristicFormState,
+} from "@/lib/routerHeuristics";
+import { providerLabel, shortModelName } from "@/routes/routerModels";
 
 const SOURCE_OPTIONS: { value: ProviderKeySource; label: string }[] = [
   { value: "managed", label: "Managed" },
   { value: "user", label: "Use My Key" },
+];
+
+const STRATEGY_OPTIONS: {
+  value: RoutingStrategy;
+  label: string;
+  description: string;
+}[] = [
+  {
+    value: "slm",
+    label: "SLM Router",
+    description:
+      "A small selector model reads each request and picks among the enabled models, using imported evals and routing instructions as evidence.",
+  },
+  {
+    value: "heuristic",
+    label: "Heuristic Router",
+    description:
+      "A deterministic weighted score over imported eval results and each request's estimated cost picks the model. Input tokens are counted at request time; no selector model call.",
+  },
 ];
 
 export function RouterModelsKeysSection({
@@ -88,39 +124,327 @@ export function RouterModelsKeysSection({
 }
 
 export function RouterRoutingSection({
+  organizationId,
   evals,
   evalsError,
   evalIds,
   onEvalIdsChange,
+  models,
+  modelGroups,
+  strategy,
+  onStrategyChange,
+  heuristic,
+  onHeuristicChange,
   disabled,
 }: {
+  organizationId: string;
   evals: EvalSummary[] | null;
   evalsError: string | null;
   evalIds: string[];
   onEvalIdsChange: (next: string[]) => void;
+  models: string[];
+  modelGroups: RouterModelGroup[] | null;
+  strategy: RoutingStrategy;
+  onStrategyChange: (next: RoutingStrategy) => void;
+  heuristic: HeuristicFormState;
+  onHeuristicChange: (next: HeuristicFormState) => void;
   disabled: boolean;
 }) {
-  if (evalsError) {
-    return (
-      <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
-        {evalsError}
-      </div>
-    );
-  }
-  if (evals === null) {
-    return (
-      <p className="text-sm text-muted-foreground" aria-live="polite">
-        Loading evals…
-      </p>
-    );
-  }
   return (
-    <RouterEvalChecklist
-      evals={evals}
-      value={evalIds}
-      onChange={onEvalIdsChange}
-      disabled={disabled}
-    />
+    <div>
+      <div className="space-y-2">
+        <div className="text-sm font-medium">Routing Strategy</div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {STRATEGY_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={strategy === option.value}
+              onClick={() => onStrategyChange(option.value)}
+              disabled={disabled}
+              className={`rounded-md border p-3 text-left transition-colors ${
+                strategy === option.value
+                  ? "border-foreground/40 bg-foreground/5"
+                  : "border-border hover:bg-foreground/5"
+              }`}
+            >
+              <div className="text-sm font-medium">{option.label}</div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {option.description}
+              </p>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <Separator className="my-6" />
+
+      {evalsError ? (
+        <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+          {evalsError}
+        </div>
+      ) : evals === null ? (
+        <p className="text-sm text-muted-foreground" aria-live="polite">
+          Loading evals…
+        </p>
+      ) : (
+        <RouterEvalChecklist
+          evals={evals}
+          value={evalIds}
+          onChange={onEvalIdsChange}
+          disabled={disabled}
+        />
+      )}
+
+      {strategy === "heuristic" ? (
+        <>
+          <Separator className="my-6" />
+          <RouterHeuristicConfigFields
+            organizationId={organizationId}
+            evals={evals}
+            evalIds={evalIds}
+            models={models}
+            modelGroups={modelGroups}
+            heuristic={heuristic}
+            onHeuristicChange={onHeuristicChange}
+            disabled={disabled}
+          />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function RouterHeuristicConfigFields({
+  organizationId,
+  evals,
+  evalIds,
+  models,
+  modelGroups,
+  heuristic,
+  onHeuristicChange,
+  disabled,
+}: {
+  organizationId: string;
+  evals: EvalSummary[] | null;
+  evalIds: string[];
+  models: string[];
+  modelGroups: RouterModelGroup[] | null;
+  heuristic: HeuristicFormState;
+  onHeuristicChange: (next: HeuristicFormState) => void;
+  disabled: boolean;
+}) {
+  const { scoreModels, error: scoreModelsError } = useEvalScoreModels(
+    organizationId,
+    evalIds,
+    true
+  );
+  const selectedEvals = evalIds.map((evalId) => ({
+    id: evalId,
+    name: evals?.find((item) => item.id === evalId)?.name ?? evalId,
+  }));
+  const validationError = validateHeuristicForm(heuristic, evalIds);
+  const normalizedWeights = normalizedEvalWeights(heuristic, evalIds);
+  const performanceWeight = Number(heuristic.performanceWeight);
+  const performanceWeightValid =
+    heuristic.performanceWeight.trim() !== "" &&
+    Number.isFinite(performanceWeight) &&
+    performanceWeight >= 0 &&
+    performanceWeight <= 1;
+  const performancePercent = performanceWeightValid
+    ? String(Math.round(performanceWeight * 1000) / 10)
+    : heuristic.performanceWeight;
+  const pricePercentLabel = performanceWeightValid
+    ? String(Math.round((1 - performanceWeight) * 1000) / 10)
+    : "–";
+  const handlePerformancePercentChange = (raw: string) => {
+    const parsed = Number(raw.trim());
+    const clamped = Math.min(100, Math.max(0, parsed));
+    onHeuristicChange({
+      ...heuristic,
+      performanceWeight:
+        raw.trim() !== "" && Number.isFinite(parsed)
+          ? String(clamped / 100)
+          : raw,
+    });
+  };
+  const unpricedModels = models.filter(
+    (model) =>
+      !(modelGroups ?? []).some((group) =>
+        group.models.some((item) => item.id === model)
+      )
+  );
+  const missingScoreLines =
+    scoreModels === null
+      ? []
+      : selectedEvals.flatMap((selectedEval) => {
+          const covered = new Set(scoreModels[selectedEval.id] ?? []);
+          const missing = models.filter((model) => !covered.has(model));
+          if (missing.length === 0) return [];
+          return [
+            `${selectedEval.name}: no score for ${missing
+              .map(shortModelName)
+              .join(", ")}.`,
+          ];
+        });
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2 text-sm font-medium">
+        <SlidersHorizontal className="h-4 w-4 text-brand" />
+        Heuristic Flow
+      </div>
+
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:gap-0">
+        <div className="flex w-fit min-w-0 max-w-full flex-col gap-3">
+          <div className="flex items-center">
+            <div className="min-w-0 flex-1 border border-border bg-card p-3">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <BarChart3 className="h-3.5 w-3.5 text-muted-foreground" />
+                Evals
+              </div>
+              {selectedEvals.length === 0 ? (
+                <p className="mt-2 max-w-xs text-xs text-muted-foreground">
+                  No evals imported. Import one above, or set Evals to 0% to
+                  route on price alone.
+                </p>
+              ) : (
+                <div className="mt-3 space-y-2.5">
+                  {selectedEvals.map((selectedEval) => (
+                    <div
+                      key={selectedEval.id}
+                      className="flex items-center gap-3"
+                    >
+                      <span className="min-w-0 max-w-md flex-1 truncate pr-3 text-sm text-foreground">
+                        {selectedEval.name}
+                      </span>
+                      <Input
+                        type="number"
+                        min={0}
+                        step={0.1}
+                        value={rawEvalWeight(heuristic, selectedEval.id)}
+                        onChange={(event) =>
+                          onHeuristicChange({
+                            ...heuristic,
+                            evalWeights: {
+                              ...heuristic.evalWeights,
+                              [selectedEval.id]: event.target.value,
+                            },
+                          })
+                        }
+                        aria-label={`${selectedEval.name} weight`}
+                        disabled={disabled}
+                        className="h-7 w-16 border-brand/60 px-1 text-center text-sm [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                      />
+                      <span className="w-9 shrink-0 text-right text-xs text-muted-foreground">
+                        {normalizedWeights
+                          ? `${Math.round(
+                              normalizedWeights[selectedEval.id] * 100
+                            )}%`
+                          : "–"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="ml-3 flex h-9 w-20 shrink-0 items-center border border-brand/70">
+              <Input
+                type="number"
+                min={0}
+                max={100}
+                step={5}
+                value={performancePercent}
+                onChange={(event) =>
+                  handlePerformancePercentChange(event.target.value)
+                }
+                aria-label="Evals share (%)"
+                disabled={disabled}
+                className="h-7 w-12 shrink-0 border-0 px-0 text-center text-sm focus-visible:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              />
+              <span className="w-8 shrink-0 text-center text-xs text-muted-foreground">
+                %
+              </span>
+            </div>
+            <div className="hidden w-12 shrink-0 justify-center xl:flex">
+              <ArrowRight className="h-4 w-4 text-muted-foreground" />
+            </div>
+          </div>
+
+          <div className="flex items-center">
+            <div className="min-w-0 flex-1 border border-border bg-card p-3">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <DollarSign className="h-3.5 w-3.5 text-muted-foreground" />
+                Input Tokens
+              </div>
+            </div>
+            <div
+              className="ml-3 flex h-9 w-20 shrink-0 items-center border border-brand/70"
+              aria-label="Input Tokens share (%)"
+            >
+              <span className="w-12 shrink-0 text-center text-sm text-foreground">
+                {pricePercentLabel}
+              </span>
+              <span className="w-8 shrink-0 text-center text-xs text-muted-foreground">
+                %
+              </span>
+            </div>
+            <div className="hidden w-12 shrink-0 justify-center xl:flex">
+              <ArrowRight className="h-4 w-4 text-muted-foreground" />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center">
+          <div className="w-44 shrink-0 border border-border bg-card p-3">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <Scale className="h-3.5 w-3.5 text-muted-foreground" />
+              Final Score
+            </div>
+            <div className="mt-2 flex h-8 items-center justify-center border border-border text-xs text-muted-foreground">
+              weighted sum
+            </div>
+          </div>
+          <div className="flex w-12 shrink-0 justify-center">
+            <ArrowRight className="h-4 w-4 text-muted-foreground" />
+          </div>
+          <div className="w-44 shrink-0 border border-border bg-card p-3">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <Trophy className="h-3.5 w-3.5 text-muted-foreground" />
+              Winner
+            </div>
+            <div className="mt-2 flex h-8 items-center justify-center border border-brand bg-brand/15 text-xs text-brand">
+              max score
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {validationError ? (
+        <p className="text-xs text-destructive">{validationError}</p>
+      ) : null}
+
+      {scoreModelsError ? (
+        <p className="text-xs text-destructive">
+          Could not load eval score coverage: {scoreModelsError}
+        </p>
+      ) : null}
+
+      {missingScoreLines.length > 0 || unpricedModels.length > 0 ? (
+        <div className="space-y-1 border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+          {missingScoreLines.map((line) => (
+            <p key={line}>{line} Missing scores count as the lowest score.</p>
+          ))}
+          {unpricedModels.length > 0 ? (
+            <p>
+              No catalog price for{" "}
+              {unpricedModels.map(shortModelName).join(", ")}. Models without a
+              price rank last on price.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 

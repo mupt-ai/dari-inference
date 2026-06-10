@@ -140,6 +140,7 @@ from .routing_api import (
     ResolveRouterPayload,
     ResolveRouterResponseBody,
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
+    RouterHeuristicConfigBody,
     RouterModelCatalogResponseBody,
     RouterModelCostResponseBody,
     RouterModelGroupResponseBody,
@@ -147,6 +148,7 @@ from .routing_api import (
     RouterEvalSummaryResponseBody,
     RouterResponseBody,
     RoutersResponseBody,
+    RoutingStrategy,
     UpdateRouterPayload,
 )
 from .runtime_defaults import (
@@ -470,6 +472,8 @@ __all__ = [
     "ResolveRouterEvalScoreBody",
     "ResolveRouterPayload",
     "ResolveRouterResponseBody",
+    "RouterHeuristicConfigBody",
+    "RoutingStrategy",
     "ROUTER_EVAL_IMPORTS_MAX_COUNT",
     "RouterModelCatalogResponseBody",
     "RouterModelCostResponseBody",

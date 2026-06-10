@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 
 import { errorResponse, HttpError } from "./errors";
+import { selectModelHeuristic } from "./heuristic";
 import { providerForModel } from "./model";
 import { providerKeyForSelectedModel, resolveRouter, selectModel, validateRoutingRequest } from "./routing";
 import { chatCompletionResponse, sseStream } from "./openai";
 import { completeModel, streamModel } from "./pi";
-import type { ChatCompletionRequest } from "./types";
+import type { ChatCompletionRequest, ResolvedRouter, RoutingDecision } from "./types";
 
 const port = Number(process.env.PORT ?? "8080");
 
@@ -27,7 +28,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
     const payload = await parseJson(request);
     const credentials = await resolveRouter(resolveArgs({ routerId, apiKey, headers: request.headers }));
     const candidateModels = validateRoutingRequest(payload, credentials.enabled_models);
-    const decision = await selectModel({ request: payload, candidateModels, evals: credentials.evals ?? [] });
+    const decision = await routeDecision(payload, candidateModels, credentials);
     const selectedApiKey = providerKeyForSelectedModel({ selectedModel: decision.selectedModel, credentials });
     const routingHeaders = selectedRoutingHeaders(decision.selectedModel, credentials);
     const requestId = request.headers.get("x-request-id") ?? randomUUID();
@@ -54,6 +55,26 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
   } catch (error) {
     return errorResponse(error);
   }
+}
+
+async function routeDecision(
+  payload: ChatCompletionRequest,
+  candidateModels: string[],
+  credentials: ResolvedRouter,
+): Promise<RoutingDecision> {
+  if (credentials.routing_strategy === "heuristic") {
+    if (!credentials.heuristic_config) {
+      throw new HttpError(502, "Router heuristic configuration is missing.", "heuristic_config_missing");
+    }
+    return selectModelHeuristic({
+      request: payload,
+      candidateModels,
+      evals: credentials.evals ?? [],
+      config: credentials.heuristic_config,
+      modelPrices: credentials.model_prices ?? {},
+    });
+  }
+  return await selectModel({ request: payload, candidateModels, evals: credentials.evals ?? [] });
 }
 
 function selectedRoutingHeaders(selectedModel: string, credentials: Awaited<ReturnType<typeof resolveRouter>>): Record<string, string> {

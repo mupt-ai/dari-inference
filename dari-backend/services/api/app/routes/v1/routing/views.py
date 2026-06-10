@@ -70,6 +70,12 @@ async def create_router(
             provider_keys=payload.provider_keys,
             provider_key_sources=payload.provider_key_sources,
             eval_ids=payload.eval_ids,
+            routing_strategy=payload.routing_strategy,
+            heuristic_config=(
+                payload.heuristic_config.model_dump()
+                if payload.heuristic_config is not None
+                else None
+            ),
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -150,6 +156,12 @@ async def update_router(
             provider_keys=payload.provider_keys,
             provider_key_sources=payload.provider_key_sources,
             eval_ids=payload.eval_ids,
+            routing_strategy=payload.routing_strategy,
+            heuristic_config=(
+                payload.heuristic_config.model_dump()
+                if payload.heuristic_config is not None
+                else None
+            ),
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

@@ -13,7 +13,13 @@ from sqlalchemy.pool import StaticPool
 import pytest
 
 from agent_host.application import EvalNotFoundError, OrganizationService
-from agent_host.application.routing import ModelRouterService, provider_for_model
+from agent_host.application.routing import (
+    ModelRouterService,
+    _model_prices_for,
+    _stored_heuristic_config,
+    normalize_heuristic_config,
+    provider_for_model,
+)
 from agent_host.contracts import BootstrapUserRequest, CreateOrganizationApiKeyRequest
 from agent_host.db import Eval, EvalScore, ModelRouter, OrganizationApiKey, metadata
 from agent_host.execution import InsecureTestCredentialCipher
@@ -888,3 +894,484 @@ def test_provider_for_model() -> None:
     assert provider_for_model("openrouter/google/gemini-2.5-pro") == "openrouter"
     with pytest.raises(ValueError, match="Unsupported routing model"):
         provider_for_model("gpt-4.1-mini")
+
+
+def test_normalize_heuristic_config_canonicalizes_valid_configs() -> None:
+    canonical = normalize_heuristic_config(
+        {
+            "performance_weight": 1,
+            "price_weight": 0,
+            "eval_weights": {"evl_a": 0.25, "evl_b": 0.75},
+        },
+        ("evl_a", "evl_b"),
+    )
+    assert canonical == {
+        "performance_weight": 1.0,
+        "price_weight": 0.0,
+        "eval_weights": {"evl_a": 0.25, "evl_b": 0.75},
+    }
+
+    within_tolerance = normalize_heuristic_config(
+        {
+            "performance_weight": 0.7,
+            "price_weight": 0.2995,
+            "eval_weights": {
+                "evl_a": 0.333333,
+                "evl_b": 0.333333,
+                "evl_c": 0.333333,
+            },
+        },
+        ("evl_a", "evl_b", "evl_c"),
+    )
+    assert within_tolerance["performance_weight"] == 0.7
+    assert within_tolerance["price_weight"] == 0.2995
+
+    price_only = normalize_heuristic_config(
+        {"performance_weight": 0, "price_weight": 1},
+        (),
+    )
+    assert price_only["eval_weights"] == {}
+
+    price_only_with_evals = normalize_heuristic_config(
+        {"performance_weight": 0, "price_weight": 1, "eval_weights": {}},
+        ("evl_a",),
+    )
+    assert price_only_with_evals["eval_weights"] == {}
+
+
+def test_normalize_heuristic_config_validation_edges() -> None:
+    eval_ids = ("evl_a", "evl_b")
+    valid_weights = {"evl_a": 0.5, "evl_b": 0.5}
+    failures: list[tuple[dict[str, object], tuple[str, ...], str]] = [
+        (
+            {
+                "performance_weight": 0.5,
+                "price_weight": 0.6,
+                "eval_weights": valid_weights,
+            },
+            eval_ids,
+            "performance_weight and price_weight must sum to 1",
+        ),
+        (
+            {
+                "performance_weight": 0.5,
+                "price_weight": 0.5,
+                "price_input_weight": 0.5,
+                "price_output_weight": 0.5,
+                "eval_weights": valid_weights,
+            },
+            eval_ids,
+            "Unknown heuristic_config fields",
+        ),
+        (
+            {
+                "performance_weight": 0.5,
+                "price_weight": 0.5,
+                "eval_weights": {"evl_other": 1.0},
+            },
+            eval_ids,
+            "exactly the router's imported eval ids",
+        ),
+        (
+            {
+                "performance_weight": 0.5,
+                "price_weight": 0.5,
+                "eval_weights": {"evl_a": 0.5, "evl_b": 0.49},
+            },
+            eval_ids,
+            "eval_weights must sum to 1",
+        ),
+        (
+            {
+                "performance_weight": 1.5,
+                "price_weight": -0.5,
+                "eval_weights": valid_weights,
+            },
+            eval_ids,
+            "must be between 0 and 1",
+        ),
+        (
+            {
+                "performance_weight": "high",
+                "price_weight": 0.5,
+                "eval_weights": valid_weights,
+            },
+            eval_ids,
+            "must be a number",
+        ),
+        (
+            {
+                "performance_weight": True,
+                "price_weight": 0,
+                "eval_weights": valid_weights,
+            },
+            eval_ids,
+            "must be a number",
+        ),
+        (
+            {
+                "performance_weight": 0.5,
+                "price_weight": 0.5,
+                "eval_weights": {"evl_a": -0.1, "evl_b": 1.1},
+            },
+            eval_ids,
+            "must be between 0 and 1",
+        ),
+        (
+            {"performance_weight": 1, "price_weight": 0},
+            eval_ids,
+            "a weight for every imported eval",
+        ),
+        (
+            {"performance_weight": 1, "price_weight": 0},
+            (),
+            "at least one imported eval",
+        ),
+        (
+            {"price_weight": 1, "eval_weights": {}},
+            (),
+            "performance_weight is required",
+        ),
+        (
+            {
+                "performance_weight": 0.5,
+                "price_weight": 0.5,
+                "eval_weights": valid_weights,
+                "extra": 1,
+            },
+            eval_ids,
+            "Unknown heuristic_config fields",
+        ),
+        (
+            {
+                "performance_weight": 0.5,
+                "price_weight": 0.5,
+                "eval_weights": [1.0],
+            },
+            eval_ids,
+            "eval_weights must be an object",
+        ),
+    ]
+    for config, ids, match in failures:
+        with pytest.raises(ValueError, match=match):
+            normalize_heuristic_config(config, ids)
+
+
+def test_stored_heuristic_config_drops_legacy_price_weight_fields() -> None:
+    assert _stored_heuristic_config(None) is None
+    assert _stored_heuristic_config(
+        {
+            "performance_weight": 0.6,
+            "price_weight": 0.4,
+            "price_input_weight": 0.5,
+            "price_output_weight": 0.5,
+            "eval_weights": {"evl_a": 1.0},
+        }
+    ) == {
+        "performance_weight": 0.6,
+        "price_weight": 0.4,
+        "eval_weights": {"evl_a": 1.0},
+    }
+
+
+@pytest.mark.asyncio
+async def test_legacy_stored_heuristic_config_round_trips_stripped() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    expected_config = {
+        "performance_weight": 0.6,
+        "price_weight": 0.4,
+        "eval_weights": {"evl_legacy_benchmark": 1.0},
+    }
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_legacy",
+                    email="router-legacy@example.test",
+                    display_name="Router Legacy",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            benchmark = Eval(
+                id="evl_legacy_benchmark",
+                organization_id=organization_id,
+                name="Legacy Benchmark",
+                description=None,
+                min_score=0,
+                max_score=100,
+                visibility="organization",
+                source_kind="user_upload",
+                created_by_user_id=bootstrapped.user_id,
+                created_at=NOW,
+                updated_at=NOW,
+                deleted_at=None,
+            )
+            session.add(benchmark)
+            session.add(
+                EvalScore(
+                    id="evr_legacy_mini",
+                    eval_id=benchmark.id,
+                    row_index=0,
+                    model_id="openai/gpt-4.1-mini",
+                    score=40.0,
+                    notes=None,
+                    metadata_json={},
+                    created_at=NOW,
+                )
+            )
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Legacy Router",
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_keys={"openai": "sk-openai"},
+                eval_ids=[benchmark.id],
+                routing_strategy="heuristic",
+                heuristic_config=dict(expected_config),
+            )
+
+            # Simulate a row written before the price input/output weight
+            # fields were removed from the heuristic config schema.
+            record = await session.get(ModelRouter, router.id)
+            assert record is not None
+            assert record.heuristic_config_json is not None
+            record.heuristic_config_json = {
+                **record.heuristic_config_json,
+                "price_input_weight": 0.5,
+                "price_output_weight": 0.5,
+            }
+            await session.commit()
+
+            fetched = await router_service.get_router(
+                session, organization_id, router.id, user_id=bootstrapped.user_id
+            )
+            assert fetched.heuristic_config == expected_config
+
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+            )
+            assert resolved is not None
+            assert resolved.heuristic_config == expected_config
+
+            renamed = await router_service.update_router(
+                session,
+                organization_id,
+                router.id,
+                user_id=bootstrapped.user_id,
+                name="Legacy Router Renamed",
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_keys={},
+            )
+            assert renamed.routing_strategy == "heuristic"
+            assert renamed.heuristic_config == expected_config
+    finally:
+        await engine.dispose()
+
+
+def test_model_prices_for_skips_unknown_models() -> None:
+    prices = _model_prices_for(("openai/gpt-4.1-mini", "openai/not-in-catalog"))
+    assert set(prices) == {"openai/gpt-4.1-mini"}
+    assert prices["openai/gpt-4.1-mini"].input == 0.4
+    assert prices["openai/gpt-4.1-mini"].output == 1.6
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_heuristic_strategy_lifecycle() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    heuristic_config = {
+        "performance_weight": 0.6,
+        "price_weight": 0.4,
+        "eval_weights": {"evl_heuristic_benchmark": 1},
+    }
+    canonical_config = {
+        "performance_weight": 0.6,
+        "price_weight": 0.4,
+        "eval_weights": {"evl_heuristic_benchmark": 1.0},
+    }
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_heuristic",
+                    email="router-heuristic@example.test",
+                    display_name="Router Heuristic",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            benchmark = Eval(
+                id="evl_heuristic_benchmark",
+                organization_id=organization_id,
+                name="Heuristic Benchmark",
+                description=None,
+                min_score=0,
+                max_score=100,
+                visibility="organization",
+                source_kind="user_upload",
+                created_by_user_id=bootstrapped.user_id,
+                created_at=NOW,
+                updated_at=NOW,
+                deleted_at=None,
+            )
+            session.add(benchmark)
+            session.add(
+                EvalScore(
+                    id="evr_heuristic_mini",
+                    eval_id=benchmark.id,
+                    row_index=0,
+                    model_id="openai/gpt-4.1-mini",
+                    score=40.0,
+                    notes=None,
+                    metadata_json={},
+                    created_at=NOW,
+                )
+            )
+
+            default_router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Default Router",
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_keys={"openai": "sk-openai"},
+            )
+            heuristic_router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Heuristic Router",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
+                eval_ids=[benchmark.id],
+                routing_strategy="heuristic",
+                heuristic_config=dict(heuristic_config),
+            )
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=heuristic_router.id,
+                organization_id=organization_id,
+            )
+            renamed = await router_service.update_router(
+                session,
+                organization_id,
+                heuristic_router.id,
+                user_id=bootstrapped.user_id,
+                name="Heuristic Router Renamed",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                provider_keys={},
+            )
+            with pytest.raises(ValueError, match="imported eval"):
+                await router_service.update_router(
+                    session,
+                    organization_id,
+                    heuristic_router.id,
+                    user_id=bootstrapped.user_id,
+                    name="Heuristic Router Renamed",
+                    enabled_models=[
+                        "openai/gpt-4.1-mini",
+                        "anthropic/claude-sonnet-4-6",
+                    ],
+                    provider_keys={},
+                    eval_ids=[],
+                )
+            switched_to_slm = await router_service.update_router(
+                session,
+                organization_id,
+                heuristic_router.id,
+                user_id=bootstrapped.user_id,
+                name="Heuristic Router Renamed",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                provider_keys={},
+                routing_strategy="slm",
+            )
+            with pytest.raises(ValueError, match="requires a heuristic_config"):
+                await router_service.update_router(
+                    session,
+                    organization_id,
+                    heuristic_router.id,
+                    user_id=bootstrapped.user_id,
+                    name="Heuristic Router Renamed",
+                    enabled_models=[
+                        "openai/gpt-4.1-mini",
+                        "anthropic/claude-sonnet-4-6",
+                    ],
+                    provider_keys={},
+                    routing_strategy="heuristic",
+                )
+            switched_back = await router_service.update_router(
+                session,
+                organization_id,
+                heuristic_router.id,
+                user_id=bootstrapped.user_id,
+                name="Heuristic Router Renamed",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                provider_keys={},
+                routing_strategy="heuristic",
+                heuristic_config=dict(heuristic_config),
+            )
+            with pytest.raises(ValueError, match="routing_strategy is 'heuristic'"):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Bad Router",
+                    enabled_models=["openai/gpt-4.1-mini"],
+                    provider_keys={"openai": "sk-openai"},
+                    heuristic_config=dict(heuristic_config),
+                )
+            with pytest.raises(ValueError, match="requires a heuristic_config"):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Bad Router",
+                    enabled_models=["openai/gpt-4.1-mini"],
+                    provider_keys={"openai": "sk-openai"},
+                    routing_strategy="heuristic",
+                )
+            with pytest.raises(ValueError, match="'slm' or 'heuristic'"):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Bad Router",
+                    enabled_models=["openai/gpt-4.1-mini"],
+                    provider_keys={"openai": "sk-openai"},
+                    routing_strategy="magic",
+                )
+    finally:
+        await engine.dispose()
+
+    assert default_router.routing_strategy == "slm"
+    assert default_router.heuristic_config is None
+    assert heuristic_router.routing_strategy == "heuristic"
+    assert heuristic_router.heuristic_config == canonical_config
+    assert resolved is not None
+    assert resolved.routing_strategy == "heuristic"
+    assert resolved.heuristic_config == canonical_config
+    assert resolved.model_prices["openai/gpt-4.1-mini"].input == 0.4
+    assert resolved.model_prices["anthropic/claude-sonnet-4-6"].output == 15
+    assert renamed.routing_strategy == "heuristic"
+    assert renamed.heuristic_config == canonical_config
+    assert switched_to_slm.routing_strategy == "slm"
+    assert switched_to_slm.heuristic_config is None
+    assert switched_back.routing_strategy == "heuristic"
+    assert switched_back.heuristic_config == canonical_config

@@ -8,7 +8,7 @@ A router is an organization-scoped endpoint with a stable `rtr_...` ID. It conta
 
 ## Create From The Dashboard
 
-Open the [Dari dashboard](https://deploy.dari.dev), go to **Routers**, and choose **Create Router**. Name the router, select the models it may use, optionally import eval scorecards, and choose **Dari-managed** or **BYOK** for every enabled provider. If you choose BYOK, enter that provider's API key.
+Open the [Dari dashboard](https://deploy.dari.dev), go to **Routers**, and choose **Create Router**. Name the router, select the models it may use, choose **Dari-managed** or **BYOK** for every enabled provider, and pick a routing strategy on the **Routing** step. If you choose BYOK, enter that provider's API key.
 
 After creation, copy the router endpoint from the router detail page:
 
@@ -26,6 +26,22 @@ The dashboard asks for these settings:
 | Models | The model IDs the router may select, such as `openai/gpt-5.5` or `anthropic/claude-sonnet-4-6`. |
 | Evals | Optional benchmark scorecards imported from **Evals**. A router can import up to 10 evals. At request time, the router considers score rows whose `model_id` exactly matches enabled models as structured selection evidence. |
 | Provider Keys | A key source for every provider represented by the enabled model list. Choose Dari-managed keys or store your own encrypted provider keys. |
+| Routing Strategy | **SLM router** (default) or **Heuristic router**. See [Routing Strategy](#routing-strategy). |
+
+## Routing Strategy
+
+The **Routing** step offers two strategies:
+
+- **SLM router** (default). A small selector model reads each request and picks one enabled model, using imported evals and per-request routing instructions as evidence. This is the existing behavior; routers created before this option behave this way.
+- **Heuristic router**. A deterministic weighted score picks the model with no selector model call. Every request with the same configuration ranks models the same way; request content does not affect the choice.
+
+Heuristic scoring works like this:
+
+- Each imported eval gets a weight. Weights are normalized to sum to 1. Each model's eval score is normalized by that eval's `min_score` and `max_score`, and out-of-range scores are clamped. A model with no score row in an eval counts as that eval's lowest score, and the dashboard warns about missing rows.
+- Each model gets a price score from the Dari model catalog. Input and output token prices blend through configurable input/output weights that sum to 1 (default 0.5 each). Cheaper models score higher. A model without a catalog price ranks last on price, never free.
+- A top-level performance vs. price weighting (two weights that sum to 1) blends the eval score and the price score into the final ranking. Ties resolve to the model listed first in the enabled models.
+
+To route on price alone, set the performance weight to 0. A non-zero performance weight requires at least one imported eval.
 
 ## Send Traffic
 

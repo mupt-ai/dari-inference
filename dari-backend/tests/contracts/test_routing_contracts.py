@@ -6,7 +6,9 @@ from pydantic import ValidationError
 from agent_host.contracts import (
     CreateRouterPayload,
     ResolveRouterPayload,
+    ResolveRouterResponseBody,
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
+    RouterHeuristicConfigBody,
     RouterModelCatalogResponseBody,
     UpdateRouterPayload,
 )
@@ -71,6 +73,74 @@ def test_router_payload_limits_imported_eval_ids() -> None:
                 f"evl_{index}" for index in range(ROUTER_EVAL_IMPORTS_MAX_COUNT + 1)
             ],
         )
+
+
+def test_router_payloads_accept_routing_strategy_options() -> None:
+    default_strategy = CreateRouterPayload(
+        name="Router",
+        enabled_models=["openai/gpt-5.5"],
+        provider_keys={"openai": "sk-openai"},
+    )
+    heuristic = CreateRouterPayload(
+        name="Router",
+        enabled_models=["openai/gpt-5.5"],
+        provider_keys={"openai": "sk-openai"},
+        eval_ids=["evl_swe_bench"],
+        routing_strategy="heuristic",
+        heuristic_config={
+            "performance_weight": 0.7,
+            "price_weight": 0.3,
+            "eval_weights": {"evl_swe_bench": 1.0},
+        },
+    )
+    update_default = UpdateRouterPayload(
+        name="Router",
+        enabled_models=["openai/gpt-5.5"],
+        provider_keys={"openai": "sk-openai"},
+    )
+
+    assert default_strategy.routing_strategy == "slm"
+    assert default_strategy.heuristic_config is None
+    assert heuristic.heuristic_config is not None
+    assert heuristic.heuristic_config.eval_weights == {"evl_swe_bench": 1.0}
+    assert update_default.routing_strategy is None
+
+    with pytest.raises(ValidationError):
+        CreateRouterPayload(
+            name="Router",
+            enabled_models=["openai/gpt-5.5"],
+            provider_keys={"openai": "sk-openai"},
+            routing_strategy="random",
+        )
+    with pytest.raises(ValidationError):
+        RouterHeuristicConfigBody(performance_weight=1.5, price_weight=-0.5)
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        RouterHeuristicConfigBody(
+            performance_weight=0.5,
+            price_weight=0.5,
+            unknown_weight=1,
+        )
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        RouterHeuristicConfigBody(
+            performance_weight=0.5,
+            price_weight=0.5,
+            price_input_weight=0.5,
+            price_output_weight=0.5,
+        )
+
+
+def test_resolve_router_response_defaults_to_slm_routing() -> None:
+    response = ResolveRouterResponseBody(
+        organization_id="org_1",
+        enabled_models=["openai/gpt-5.5"],
+        provider_keys={"openai": "sk-openai"},
+        provider_key_sources={"openai": "user"},
+        evals=[],
+    )
+
+    assert response.routing_strategy == "slm"
+    assert response.heuristic_config is None
+    assert response.model_prices == {}
 
 
 def test_router_mutation_payloads_reject_unknown_fields() -> None:

@@ -71,10 +71,26 @@ export type RouterEval = {
   scores: RouterEvalScore[];
 };
 
+export type RoutingStrategy = "slm" | "heuristic";
+
+export type HeuristicRouterConfig = {
+  performance_weight: number;
+  price_weight: number;
+  eval_weights?: Record<string, number>;
+};
+
+export type RouterModelPrice = {
+  input: number;
+  output: number;
+};
+
 export type ResolvedRouter = {
   organization_id: string;
   enabled_models: string[];
   provider_keys: Partial<Record<Provider, string>>;
   provider_key_sources?: Partial<Record<Provider, ProviderKeySource>>;
   evals?: RouterEval[];
+  routing_strategy?: RoutingStrategy;
+  heuristic_config?: HeuristicRouterConfig | null;
+  model_prices?: Record<string, RouterModelPrice>;
 };
