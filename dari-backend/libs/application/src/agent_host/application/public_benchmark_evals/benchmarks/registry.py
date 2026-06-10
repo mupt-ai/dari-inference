@@ -6,6 +6,20 @@ from agent_host.application.public_benchmark_evals.types import (
     PublicBenchmarkEvalConfig,
 )
 
+from .artificial_analysis.extractor import (
+    extract_apex_agents_results,
+    extract_critpt_results,
+    extract_gdpval_results,
+    extract_hle_results,
+    extract_ifbench_results,
+    extract_intelligence_index_results,
+    extract_itbench_results,
+    extract_long_context_reasoning_results,
+    extract_omniscience_results,
+    extract_scicode_results,
+    extract_tau2_telecom_results,
+    extract_terminalbench_hard_results,
+)
 from .scale_ai.extractor import (
     extract_hil_results,
     extract_mcp_atlas_results,
@@ -19,9 +33,39 @@ from .vals_ai.extractor import extract_results as extract_vals_ai_results
 
 SCALE_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 SCALE_TIMEOUT_SECONDS = 10.0
+ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES = 12 * 1024 * 1024
+ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS = 10.0
 VALS_AI_MAX_RESPONSE_BYTES = 6 * 1024 * 1024
 VALS_AI_TIMEOUT_SECONDS = 10.0
 
+AA_APEX_AGENTS_EVAL_ID = "evl_public_aa_apex_agents"
+AA_APEX_AGENTS_SOURCE_URL = "https://artificialanalysis.ai/evaluations/apex-agents-aa"
+AA_CRITPT_EVAL_ID = "evl_public_aa_critpt"
+AA_CRITPT_SOURCE_URL = "https://artificialanalysis.ai/evaluations/critpt"
+AA_GDPVAL_EVAL_ID = "evl_public_aa_gdpval"
+AA_GDPVAL_SOURCE_URL = "https://artificialanalysis.ai/evaluations/gdpval-aa"
+AA_HLE_EVAL_ID = "evl_public_aa_hle"
+AA_HLE_SOURCE_URL = "https://artificialanalysis.ai/evaluations/humanitys-last-exam"
+AA_IFBENCH_EVAL_ID = "evl_public_aa_ifbench"
+AA_IFBENCH_SOURCE_URL = "https://artificialanalysis.ai/evaluations/ifbench"
+AA_INTELLIGENCE_INDEX_EVAL_ID = "evl_public_aa_intelligence_index"
+AA_INTELLIGENCE_INDEX_SOURCE_URL = (
+    "https://artificialanalysis.ai/evaluations/artificial-analysis-intelligence-index"
+)
+AA_ITBENCH_EVAL_ID = "evl_public_aa_itbench"
+AA_ITBENCH_SOURCE_URL = "https://artificialanalysis.ai/evaluations/itbench-aa"
+AA_LONG_CONTEXT_REASONING_EVAL_ID = "evl_public_aa_long_context_reasoning"
+AA_LONG_CONTEXT_REASONING_SOURCE_URL = "https://artificialanalysis.ai/evaluations/artificial-analysis-long-context-reasoning"
+AA_OMNISCIENCE_EVAL_ID = "evl_public_aa_omniscience"
+AA_OMNISCIENCE_SOURCE_URL = "https://artificialanalysis.ai/evaluations/omniscience"
+AA_SCICODE_EVAL_ID = "evl_public_aa_scicode"
+AA_SCICODE_SOURCE_URL = "https://artificialanalysis.ai/evaluations/scicode"
+AA_TAU2_TELECOM_EVAL_ID = "evl_public_aa_tau2_telecom"
+AA_TAU2_TELECOM_SOURCE_URL = "https://artificialanalysis.ai/evaluations/tau2-bench"
+AA_TERMINALBENCH_HARD_EVAL_ID = "evl_public_aa_terminalbench_hard"
+AA_TERMINALBENCH_HARD_SOURCE_URL = (
+    "https://artificialanalysis.ai/evaluations/terminalbench-hard"
+)
 SWE_BENCH_PRO_PUBLIC_EVAL_ID = "evl_public_swe_bench_pro_public"
 SWE_BENCH_PRO_PUBLIC_SOURCE_URL = (
     "https://labs.scale.com/leaderboard/swe_bench_pro_public"
@@ -72,6 +116,174 @@ VALS_FINANCE_AGENT_V2_EVAL_ID = "evl_public_vals_finance_agent_v2"
 VALS_FINANCE_AGENT_V2_SOURCE_URL = "https://www.vals.ai/benchmarks/fabv2"
 
 PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
+    AA_APEX_AGENTS_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=AA_APEX_AGENTS_EVAL_ID,
+        name="APEX-Agents-AA",
+        description="APEX-Agents-AA scores.",
+        min_score=0,
+        max_score=100,
+        source_name="Artificial Analysis",
+        source_url=AA_APEX_AGENTS_SOURCE_URL,
+        harness="Artificial Analysis APEX-Agents-AA leaderboard",
+        extractor=extract_apex_agents_results,
+        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
+        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        enabled=True,
+    ),
+    AA_CRITPT_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=AA_CRITPT_EVAL_ID,
+        name="CritPt",
+        description="CritPt scores.",
+        min_score=0,
+        max_score=100,
+        source_name="Artificial Analysis",
+        source_url=AA_CRITPT_SOURCE_URL,
+        harness="Artificial Analysis CritPt leaderboard",
+        extractor=extract_critpt_results,
+        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
+        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        enabled=True,
+    ),
+    AA_GDPVAL_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=AA_GDPVAL_EVAL_ID,
+        name="GDPval-AA",
+        description="GDPval-AA Elo scores.",
+        min_score=0,
+        max_score=2500,
+        source_name="Artificial Analysis",
+        source_url=AA_GDPVAL_SOURCE_URL,
+        harness="Artificial Analysis GDPval-AA leaderboard",
+        extractor=extract_gdpval_results,
+        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
+        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        enabled=True,
+    ),
+    AA_HLE_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=AA_HLE_EVAL_ID,
+        name="Humanity's Last Exam",
+        description="Humanity's Last Exam scores.",
+        min_score=0,
+        max_score=100,
+        source_name="Artificial Analysis",
+        source_url=AA_HLE_SOURCE_URL,
+        harness="Artificial Analysis Humanity's Last Exam leaderboard",
+        extractor=extract_hle_results,
+        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
+        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        enabled=True,
+    ),
+    AA_IFBENCH_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=AA_IFBENCH_EVAL_ID,
+        name="IFBench",
+        description="IFBench scores.",
+        min_score=0,
+        max_score=100,
+        source_name="Artificial Analysis",
+        source_url=AA_IFBENCH_SOURCE_URL,
+        harness="Artificial Analysis IFBench leaderboard",
+        extractor=extract_ifbench_results,
+        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
+        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        enabled=True,
+    ),
+    AA_INTELLIGENCE_INDEX_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=AA_INTELLIGENCE_INDEX_EVAL_ID,
+        name="Artificial Analysis Intelligence Index",
+        description="Artificial Analysis Intelligence Index scores.",
+        min_score=0,
+        max_score=100,
+        source_name="Artificial Analysis",
+        source_url=AA_INTELLIGENCE_INDEX_SOURCE_URL,
+        harness="Artificial Analysis Intelligence Index leaderboard",
+        extractor=extract_intelligence_index_results,
+        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
+        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        enabled=True,
+    ),
+    AA_ITBENCH_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=AA_ITBENCH_EVAL_ID,
+        name="ITBench-AA",
+        description="ITBench-AA scores.",
+        min_score=0,
+        max_score=100,
+        source_name="Artificial Analysis",
+        source_url=AA_ITBENCH_SOURCE_URL,
+        harness="Artificial Analysis ITBench-AA leaderboard",
+        extractor=extract_itbench_results,
+        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
+        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        enabled=True,
+    ),
+    AA_LONG_CONTEXT_REASONING_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=AA_LONG_CONTEXT_REASONING_EVAL_ID,
+        name="AA Long Context Reasoning",
+        description="AA Long Context Reasoning scores.",
+        min_score=0,
+        max_score=100,
+        source_name="Artificial Analysis",
+        source_url=AA_LONG_CONTEXT_REASONING_SOURCE_URL,
+        harness="Artificial Analysis Long Context Reasoning leaderboard",
+        extractor=extract_long_context_reasoning_results,
+        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
+        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        enabled=True,
+    ),
+    AA_OMNISCIENCE_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=AA_OMNISCIENCE_EVAL_ID,
+        name="AA-Omniscience",
+        description="AA-Omniscience index scores.",
+        min_score=-100,
+        max_score=100,
+        source_name="Artificial Analysis",
+        source_url=AA_OMNISCIENCE_SOURCE_URL,
+        harness="Artificial Analysis AA-Omniscience leaderboard",
+        extractor=extract_omniscience_results,
+        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
+        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        enabled=True,
+    ),
+    AA_SCICODE_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=AA_SCICODE_EVAL_ID,
+        name="SciCode",
+        description="SciCode scores.",
+        min_score=0,
+        max_score=100,
+        source_name="Artificial Analysis",
+        source_url=AA_SCICODE_SOURCE_URL,
+        harness="Artificial Analysis SciCode leaderboard",
+        extractor=extract_scicode_results,
+        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
+        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        enabled=True,
+    ),
+    AA_TAU2_TELECOM_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=AA_TAU2_TELECOM_EVAL_ID,
+        name="tau2-Bench Telecom",
+        description="tau2-Bench Telecom scores.",
+        min_score=0,
+        max_score=100,
+        source_name="Artificial Analysis",
+        source_url=AA_TAU2_TELECOM_SOURCE_URL,
+        harness="Artificial Analysis tau2-Bench Telecom leaderboard",
+        extractor=extract_tau2_telecom_results,
+        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
+        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        enabled=True,
+    ),
+    AA_TERMINALBENCH_HARD_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=AA_TERMINALBENCH_HARD_EVAL_ID,
+        name="Terminal-Bench Hard",
+        description="Terminal-Bench Hard scores.",
+        min_score=0,
+        max_score=100,
+        source_name="Artificial Analysis",
+        source_url=AA_TERMINALBENCH_HARD_SOURCE_URL,
+        harness="Artificial Analysis Terminal-Bench Hard leaderboard",
+        extractor=extract_terminalbench_hard_results,
+        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
+        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        enabled=True,
+    ),
     HIL_EVAL_ID: PublicBenchmarkEvalConfig(
         id=HIL_EVAL_ID,
         name="HiL-Bench",

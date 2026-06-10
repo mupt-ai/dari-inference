@@ -1,0 +1,74 @@
+# Artificial Analysis Benchmarks
+
+Current public benchmark IDs:
+
+- `evl_public_aa_apex_agents`
+- `evl_public_aa_critpt`
+- `evl_public_aa_gdpval`
+- `evl_public_aa_hle`
+- `evl_public_aa_ifbench`
+- `evl_public_aa_intelligence_index`
+- `evl_public_aa_itbench`
+- `evl_public_aa_long_context_reasoning`
+- `evl_public_aa_omniscience`
+- `evl_public_aa_scicode`
+- `evl_public_aa_tau2_telecom`
+- `evl_public_aa_terminalbench_hard`
+
+Sources:
+
+- APEX-Agents-AA: `https://artificialanalysis.ai/evaluations/apex-agents-aa`
+- CritPt: `https://artificialanalysis.ai/evaluations/critpt`
+- GDPval-AA: `https://artificialanalysis.ai/evaluations/gdpval-aa`
+- Humanity's Last Exam: `https://artificialanalysis.ai/evaluations/humanitys-last-exam`
+- IFBench: `https://artificialanalysis.ai/evaluations/ifbench`
+- Artificial Analysis Intelligence Index:
+  `https://artificialanalysis.ai/evaluations/artificial-analysis-intelligence-index`
+- ITBench-AA: `https://artificialanalysis.ai/evaluations/itbench-aa`
+- AA Long Context Reasoning:
+  `https://artificialanalysis.ai/evaluations/artificial-analysis-long-context-reasoning`
+- AA-Omniscience: `https://artificialanalysis.ai/evaluations/omniscience`
+- SciCode: `https://artificialanalysis.ai/evaluations/scicode`
+- tau2-Bench Telecom: `https://artificialanalysis.ai/evaluations/tau2-bench`
+- Terminal-Bench Hard:
+  `https://artificialanalysis.ai/evaluations/terminalbench-hard`
+
+Extraction:
+
+1. Fetch the Artificial Analysis evaluation HTML.
+2. Isolate embedded model metadata objects by `model_url`.
+3. Match Dari/Pi model slugs through explicit aliases in `model_aliases.py`.
+4. Read the benchmark-specific model-level scalar field.
+5. Fall back to the page's JSON-LD dataset rows when the metadata field is not
+   present for that benchmark.
+6. Skip models with no explicit alias, no matching upstream row, or no numeric
+   score field.
+
+Score semantics:
+
+- CritPt, AA Long Context Reasoning, SciCode, Terminal-Bench Hard, Humanity's
+  Last Exam, IFBench, tau2-Bench Telecom, ITBench-AA, and APEX-Agents-AA are
+  stored as 0-100 percentages, higher is better.
+- Artificial Analysis Intelligence Index is stored as the published index score,
+  higher is better.
+- GDPval-AA is stored as the published Elo-style midpoint score, higher is
+  better.
+- AA-Omniscience is stored as the published Omniscience index score, which may
+  be negative; higher is better.
+
+Caveats:
+
+- Do not map `openai/gpt-5.5-pro` through `openai/gpt-5.5`; those are distinct
+  router model slugs.
+- Settings rows such as `xhigh`, `high`, `medium`, `max`, `adaptive`,
+  `reasoning`, and `non-reasoning` are mapped only after review. Alias order
+  chooses the strongest reviewed setting first.
+- `openrouter/google/gemini-3.1-pro-preview` maps to Artificial Analysis
+  `gemini-3-1-pro-preview`.
+- Artificial Analysis pages include both top-row JSON-LD and a larger embedded
+  model metadata payload. The JSON-LD block alone is not enough for the router
+  catalog coverage because it only lists the current leaderboard rows.
+- Some router models are present globally on Artificial Analysis but have a
+  missing/null benchmark-specific field on a given eval page. Those are skipped
+  rather than mapped to adjacent model variants.
+
