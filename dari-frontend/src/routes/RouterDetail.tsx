@@ -21,6 +21,7 @@ import {
   type Router as ModelRouter,
 } from "@/lib/auth";
 import { ROUTING_URL } from "@/lib/env";
+import { cn } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import { providersForModels } from "@/routes/routerModels";
 
@@ -270,59 +271,32 @@ export default function RouterDetail() {
           <Separator className="my-6" />
 
           <div className="space-y-2">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-              <pre className="min-w-0 flex-1 overflow-x-auto whitespace-pre border border-border bg-muted/40 px-3 py-2 font-mono text-xs text-foreground">
+            <div className="relative">
+              <pre className="min-w-0 overflow-x-auto whitespace-pre border border-border bg-muted/40 px-3 py-2 pr-12 font-mono text-xs text-foreground">
                 <code>{curlExample || "Routing URL not configured"}</code>
               </pre>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleCopyCurl}
-                className="w-fit shrink-0"
-                disabled={!curlExample}
-              >
-                {copiedValue === "curl" ? (
-                  <>
-                    <Check className="mr-1.5 h-3 w-3 text-brand" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="mr-1.5 h-3 w-3" />
-                    Copy curl
-                  </>
-                )}
-              </Button>
+              {curlExample ? (
+                <CopyIconButton
+                  copied={copiedValue === "curl"}
+                  onClick={handleCopyCurl}
+                  label="Copy curl command"
+                  className="absolute right-1.5 top-1.5 border border-border bg-background"
+                />
+              ) : null}
             </div>
             {endpoint ? (
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <p className="min-w-0 flex-1 text-xs text-muted-foreground">
-                  Endpoint URL:{" "}
-                  <code className="break-all font-mono text-foreground">
-                    {endpoint}
-                  </code>
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
+              <p className="min-w-0 text-xs text-muted-foreground">
+                Endpoint URL:{" "}
+                <code className="break-all font-mono text-foreground">
+                  {endpoint}
+                </code>
+                <CopyIconButton
+                  copied={copiedValue === "endpoint"}
                   onClick={handleCopyEndpoint}
-                  className="w-fit shrink-0"
-                >
-                  {copiedValue === "endpoint" ? (
-                    <>
-                      <Check className="mr-1.5 h-3 w-3 text-brand" />
-                      Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="mr-1.5 h-3 w-3" />
-                      Copy endpoint
-                    </>
-                  )}
-                </Button>
-              </div>
+                  label="Copy endpoint URL"
+                  className="ml-1 h-5 -translate-y-[0.5px] px-1 align-middle"
+                />
+              </p>
             ) : null}
             <p className="text-xs text-muted-foreground">
               Need a key? Create a Routing-scoped key in{" "}
@@ -403,6 +377,45 @@ export default function RouterDetail() {
         error={deleteError}
       />
     </div>
+  );
+}
+
+function CopyIconButton({
+  copied,
+  onClick,
+  label,
+  className,
+}: {
+  copied: boolean;
+  onClick: () => void;
+  label: string;
+  className?: string;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      onClick={onClick}
+      aria-label={label}
+      className={cn(
+        "h-7 gap-1.5 px-1.5 text-xs text-muted-foreground hover:text-foreground",
+        copied && "text-brand hover:text-brand",
+        className
+      )}
+    >
+      {copied ? (
+        <>
+          <Check className="h-3.5 w-3.5" />
+          Copied!
+        </>
+      ) : (
+        <Copy className="h-3.5 w-3.5" />
+      )}
+      <span aria-live="polite" className="sr-only">
+        {copied ? "Copied to clipboard" : ""}
+      </span>
+    </Button>
   );
 }
 
