@@ -28,6 +28,7 @@ locals {
   session_worker_pool_name         = "agent-host-session-worker"
   worker_health_port               = 8080
   db_migration_job_name            = "agent-host-db-migrate"
+  public_eval_sync_job_name        = "agent-host-public-eval-sync"
   artifact_registry_repo_id        = "agent-host"
   api_service_account_id           = "agent-host-api"
   routing_service_account_id       = "dari-routing"
@@ -1246,8 +1247,78 @@ resource "google_cloud_run_v2_job" "db_migrate" {
 
       containers {
         image   = var.db_migration_image
-        command = ["bash"]
-        args    = ["scripts/run_db_job.sh", "migrate"]
+        command = ["alembic"]
+        args    = ["-c", "libs/db/alembic.ini", "upgrade", "head"]
+
+        env {
+          name  = "DATABASE_HOST"
+          value = google_sql_database_instance.postgres.private_ip_address
+        }
+
+        env {
+          name  = "DATABASE_NAME"
+          value = google_sql_database.app.name
+        }
+
+        env {
+          name  = "DATABASE_USER"
+          value = google_sql_user.app.name
+        }
+
+        env {
+          name  = "DATABASE_PORT"
+          value = "5432"
+        }
+
+        env {
+          name = "DATABASE_PASSWORD"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.database_password.secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    google_artifact_registry_repository.main,
+    google_project_iam_member.worker_cloudsql_client,
+    google_secret_manager_secret_iam_member.worker_database_password_access,
+    google_secret_manager_secret_version.database_password,
+  ]
+}
+
+resource "google_cloud_run_v2_job" "public_eval_sync" {
+  name                = local.public_eval_sync_job_name
+  project             = var.project_id
+  location            = var.region
+  deletion_protection = false
+
+  lifecycle {
+    ignore_changes = [
+      template[0].template[0].containers[0].image,
+    ]
+  }
+
+  template {
+    template {
+      service_account = google_service_account.worker.email
+      timeout         = "600s"
+      max_retries     = 0
+
+      vpc_access {
+        connector = google_vpc_access_connector.main.id
+        egress    = "PRIVATE_RANGES_ONLY"
+      }
+
+      containers {
+        image   = var.db_migration_image
+        command = ["python"]
+        args    = ["scripts/sync_public_benchmark_evals.py"]
 
         env {
           name  = "DATABASE_HOST"

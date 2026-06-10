@@ -104,6 +104,11 @@ output "db_migration_job_name" {
   value       = google_cloud_run_v2_job.db_migrate.name
 }
 
+output "public_eval_sync_job_name" {
+  description = "Cloud Run public benchmark eval sync job name."
+  value       = google_cloud_run_v2_job.public_eval_sync.name
+}
+
 output "cloud_sql_connection_name" {
   description = "Cloud SQL connection name."
   value       = google_sql_database_instance.postgres.connection_name

@@ -10,5 +10,6 @@ COPY scripts ./scripts
 RUN uv sync --frozen --no-dev --no-install-project
 
 ENV PATH="/app/.venv/bin:${PATH}"
+ENV PYTHONPATH="/app/libs/application/src:/app/libs/db/src:/app/libs/domain/src:/app/libs/contracts/src:/app/libs/observability/src:/app/libs/execution/src"
 
 CMD ["alembic", "-c", "libs/db/alembic.ini", "upgrade", "head"]
