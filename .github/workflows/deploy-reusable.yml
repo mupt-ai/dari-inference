@@ -17,15 +17,26 @@ on:
         required: false
         type: boolean
         default: false
+      cancel_in_progress:
+        required: false
+        type: boolean
+        default: false
+      fast_session_worker_rollout:
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   id-token: write
   packages: read
 
+env:
+  GCLOUD_VERSION: "561.0.0"
+
 concurrency:
   group: deploy-${{ inputs.target_environment }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ inputs.cancel_in_progress }}
 
 jobs:
   run-tests:
@@ -81,7 +92,6 @@ jobs:
 
   check-backend:
     name: check-backend
-    needs: run-tests
     runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
     outputs:
@@ -100,9 +110,11 @@ jobs:
           service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
 
       - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v2
+        uses: google-github-actions/setup-gcloud@v3
         with:
+          version: ${{ env.GCLOUD_VERSION }}
           project_id: ${{ env.GCP_PROJECT_ID }}
+          cache: true
 
       - name: Check backend bucket
         id: backend
@@ -119,7 +131,9 @@ jobs:
 
   apply-terraform:
     name: apply-terraform
-    needs: check-backend
+    needs:
+      - run-tests
+      - check-backend
     if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
@@ -163,10 +177,12 @@ jobs:
           service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
 
       - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v2
+        uses: google-github-actions/setup-gcloud@v3
         with:
+          version: ${{ env.GCLOUD_VERSION }}
           project_id: ${{ env.GCP_PROJECT_ID }}
           install_components: beta
+          cache: true
 
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
@@ -316,11 +332,11 @@ jobs:
 
   detect-migration-changes:
     name: detect-migration-changes
-    needs: check-backend
-    if: ${{ !inputs.always_run_migrations && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
+    if: ${{ !inputs.always_run_migrations }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     outputs:
-      migration_changed: ${{ steps.filter.outputs.migrations }}
+      db_changed: ${{ steps.filter.outputs.db }}
+      public_evals_changed: ${{ steps.filter.outputs.public_evals }}
 
     steps:
       - name: Check out repository
@@ -330,89 +346,22 @@ jobs:
         id: filter
         with:
           filters: |
-            migrations:
+            db:
               - 'dari-backend/libs/db/**'
+              - 'dari-backend/Dockerfile.db-migrate'
+              - 'dari-backend/pyproject.toml'
+              - 'dari-backend/uv.lock'
+            public_evals:
               - 'dari-backend/libs/application/src/agent_host/application/public_benchmark_evals/**'
               - 'dari-backend/Dockerfile.db-migrate'
               - 'dari-backend/scripts/sync_public_benchmark_evals.py'
               - 'dari-backend/pyproject.toml'
               - 'dari-backend/uv.lock'
 
-  apply-db-migrations:
-    name: apply-db-migrations
-    needs:
-      - check-backend
-      - apply-terraform
-      - detect-migration-changes
-    if: ${{ always() && !cancelled() && needs.check-backend.result == 'success' && needs.apply-terraform.result == 'success' && (inputs.always_run_migrations || needs.detect-migration-changes.outputs.migration_changed == 'true') && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    environment: ${{ inputs.target_environment }}
-    outputs:
-      db_migration_image: ${{ steps.image.outputs.db_migration_image }}
-
-    env:
-      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
-      GCP_REGION: ${{ vars.GCP_REGION }}
-      DB_MIGRATION_JOB_NAME: agent-host-db-migrate
-      PUBLIC_EVAL_SYNC_JOB_NAME: agent-host-public-eval-sync
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
-          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
-
-      - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v2
-        with:
-          project_id: ${{ env.GCP_PROJECT_ID }}
-
-      - name: Configure Docker for Artifact Registry
-        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
-
-      - name: Set migration image name
-        id: image
-        run: |
-          echo "db_migration_image=${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-db-migrate:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-
-      - name: Build and push migration image
-        run: |
-          docker build -f dari-backend/Dockerfile.db-migrate -t "${{ steps.image.outputs.db_migration_image }}" dari-backend
-          docker push "${{ steps.image.outputs.db_migration_image }}"
-
-      - name: Update migration job image
-        run: |
-          gcloud run jobs update "${DB_MIGRATION_JOB_NAME}" \
-            --image "${{ steps.image.outputs.db_migration_image }}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --quiet
-
-      - name: Update public eval sync job image
-        run: |
-          gcloud run jobs update "${PUBLIC_EVAL_SYNC_JOB_NAME}" \
-            --image "${{ steps.image.outputs.db_migration_image }}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --quiet
-
-      - name: Execute migration job
-        run: gcloud run jobs execute "${DB_MIGRATION_JOB_NAME}" --region "${GCP_REGION}" --wait
-
-      - name: Sync public benchmark evals
-        run: |
-          gcloud run jobs execute "${PUBLIC_EVAL_SYNC_JOB_NAME}" \
-            --region "${GCP_REGION}" \
-            --wait
-
   deploy:
     name: deploy
     needs:
+      - run-tests
       - check-backend
       - apply-terraform
       - apply-db-migrations
@@ -443,10 +392,12 @@ jobs:
           service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
 
       - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v2
+        uses: google-github-actions/setup-gcloud@v3
         with:
+          version: ${{ env.GCLOUD_VERSION }}
           project_id: ${{ env.GCP_PROJECT_ID }}
           install_components: beta
+          cache: true
 
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
@@ -467,6 +418,8 @@ jobs:
             --build-arg "GIT_SHA=${GITHUB_SHA}" \
             --build-arg "MUPT_PI_NPM_VERSION=${MUPT_PI_NPM_VERSION}" \
             --build-arg "PI_AI_NPM_VERSION=${PI_AI_NPM_VERSION}" \
+            --cache-from "type=gha,scope=agent-host-api" \
+            --cache-to "type=gha,scope=agent-host-api,mode=max,ignore-error=true" \
             -f dari-backend/services/api/Dockerfile \
             -t "${{ steps.api-image.outputs.api_image }}" \
             --push \
@@ -481,6 +434,8 @@ jobs:
         run: |
           set -eu
           docker buildx build \
+            --cache-from "type=gha,scope=dari-routing" \
+            --cache-to "type=gha,scope=dari-routing,mode=max,ignore-error=true" \
             -f dari-routing-backend/Dockerfile \
             -t "${{ steps.routing-image.outputs.routing_image }}" \
             --push \
@@ -499,6 +454,8 @@ jobs:
             --build-arg "GIT_SHA=${GITHUB_SHA}" \
             --build-arg "MUPT_PI_NPM_VERSION=${MUPT_PI_NPM_VERSION}" \
             --build-arg "PI_AI_NPM_VERSION=${PI_AI_NPM_VERSION}" \
+            --cache-from "type=gha,scope=agent-host-session-worker" \
+            --cache-to "type=gha,scope=agent-host-session-worker,mode=max,ignore-error=true" \
             -f dari-backend/services/worker/Dockerfile \
             -t "${{ steps.session-worker-image.outputs.session_worker_image }}" \
             --push \
@@ -542,8 +499,147 @@ jobs:
             --quiet \
             >/dev/null
 
+      - name: Fast deploy session worker image
+        if: ${{ inputs.fast_session_worker_rollout }}
+        run: |
+          gcloud beta run worker-pools update "${CLOUD_RUN_SESSION_WORKER_POOL_NAME}" \
+            --image "${{ steps.session-worker-image.outputs.session_worker_image }}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet
+          gcloud beta run worker-pools update-instance-split "${CLOUD_RUN_SESSION_WORKER_POOL_NAME}" \
+            --to-latest \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet
+
       - name: Blue/green deploy session worker image
+        if: ${{ !inputs.fast_session_worker_rollout }}
         run: bash dari-backend/scripts/deploy_session_worker_blue_green.sh "${{ steps.session-worker-image.outputs.session_worker_image }}"
+
+  apply-db-migrations:
+    name: apply-db-migrations
+    needs:
+      - check-backend
+      - apply-terraform
+      - detect-migration-changes
+    if: ${{ always() && !cancelled() && needs.check-backend.result == 'success' && needs.apply-terraform.result == 'success' && (inputs.always_run_migrations || needs.detect-migration-changes.outputs.db_changed == 'true') && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    environment: ${{ inputs.target_environment }}
+    outputs:
+      db_migration_image: ${{ steps.image.outputs.db_migration_image }}
+
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+      DB_MIGRATION_JOB_NAME: agent-host-db-migrate
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
+          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v3
+        with:
+          version: ${{ env.GCLOUD_VERSION }}
+          project_id: ${{ env.GCP_PROJECT_ID }}
+          cache: true
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Set migration image name
+        id: image
+        run: |
+          echo "db_migration_image=${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-db-migrate:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push migration image
+        run: |
+          docker build -f dari-backend/Dockerfile.db-migrate -t "${{ steps.image.outputs.db_migration_image }}" dari-backend
+          docker push "${{ steps.image.outputs.db_migration_image }}"
+
+      - name: Update migration job image
+        run: |
+          gcloud run jobs update "${DB_MIGRATION_JOB_NAME}" \
+            --image "${{ steps.image.outputs.db_migration_image }}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet
+
+      - name: Execute migration job
+        run: gcloud run jobs execute "${DB_MIGRATION_JOB_NAME}" --region "${GCP_REGION}" --wait
+
+  sync-public-benchmark-evals:
+    name: sync-public-benchmark-evals
+    needs:
+      - check-backend
+      - apply-terraform
+      - detect-migration-changes
+      - apply-db-migrations
+    if: ${{ always() && !cancelled() && needs.check-backend.result == 'success' && needs.apply-terraform.result == 'success' && needs.apply-db-migrations.result != 'failure' && (inputs.always_run_migrations || needs.detect-migration-changes.outputs.db_changed == 'true' || needs.detect-migration-changes.outputs.public_evals_changed == 'true') && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    environment: ${{ inputs.target_environment }}
+
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+      PUBLIC_EVAL_SYNC_JOB_NAME: agent-host-public-eval-sync
+      DB_MIGRATION_IMAGE: ${{ needs.apply-db-migrations.outputs.db_migration_image }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
+          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v3
+        with:
+          version: ${{ env.GCLOUD_VERSION }}
+          project_id: ${{ env.GCP_PROJECT_ID }}
+          cache: true
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Resolve public eval sync image
+        run: |
+          set -euo pipefail
+          if [ -n "${DB_MIGRATION_IMAGE}" ]; then
+            echo "PUBLIC_EVAL_SYNC_IMAGE=${DB_MIGRATION_IMAGE}" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          image="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-db-migrate:${GITHUB_SHA}"
+          docker build -f dari-backend/Dockerfile.db-migrate -t "${image}" dari-backend
+          docker push "${image}"
+          echo "PUBLIC_EVAL_SYNC_IMAGE=${image}" >> "$GITHUB_ENV"
+
+      - name: Update public eval sync job image
+        run: |
+          gcloud run jobs update "${PUBLIC_EVAL_SYNC_JOB_NAME}" \
+            --image "${PUBLIC_EVAL_SYNC_IMAGE}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet
+
+      - name: Sync public benchmark evals
+        run: |
+          gcloud run jobs execute "${PUBLIC_EVAL_SYNC_JOB_NAME}" \
+            --region "${GCP_REGION}" \
+            --wait
 
   deploy-web:
     name: deploy-web
@@ -577,9 +673,11 @@ jobs:
           service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
 
       - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v2
+        uses: google-github-actions/setup-gcloud@v3
         with:
+          version: ${{ env.GCLOUD_VERSION }}
           project_id: ${{ env.GCP_PROJECT_ID }}
+          cache: true
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
@@ -695,10 +793,12 @@ jobs:
           service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
 
       - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v2
+        uses: google-github-actions/setup-gcloud@v3
         with:
+          version: ${{ env.GCLOUD_VERSION }}
           project_id: ${{ env.GCP_PROJECT_ID }}
           install_components: beta
+          cache: true
 
       - name: Terraform init
         working-directory: ${{ env.TF_WORKING_DIR }}
