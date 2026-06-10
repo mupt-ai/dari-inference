@@ -82,7 +82,7 @@ function defaultBaseUrl(provider: string): string {
   return OPENROUTER_BASE_URL;
 }
 
-function buildOptions(
+export function buildOptions(
   request: ChatCompletionRequest,
   apiKey: string,
   selectedModel: string,

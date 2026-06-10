@@ -1,9 +1,8 @@
-import { beforeEach, expect, mock, test } from "bun:test";
+import { expect, test } from "bun:test";
 
 import { buildContext } from "./pi_context";
+import { buildOptions } from "./pi";
 import type { ChatCompletionRequest } from "./types";
-
-let lastOptions: Record<string, unknown> | null;
 
 const modelFixtures: Record<string, Record<string, unknown>> = {
   "openrouter/google/gemini-3.5-flash": {
@@ -42,26 +41,18 @@ const modelFixtures: Record<string, Record<string, unknown>> = {
   },
 };
 
-mock.module("@mupt-ai/pi-ai", () => ({
-  completeSimple: async (_model: Record<string, unknown>, _context: Record<string, unknown>, options: Record<string, unknown>) => {
-    lastOptions = options;
-    return { stopReason: "stop", content: [{ type: "text", text: "ok" }] };
+const piFixture = {
+  completeSimple: async () => {
+    throw new Error("completeSimple should not be called in pi option tests");
   },
   streamSimple: () => {
     throw new Error("streamSimple should not be called in pi option tests");
   },
-  getModel: (provider: string, id: string) => modelFixtures[`${provider}/${id}`],
   getSupportedThinkingLevels: (model: Record<string, unknown>) => {
     const levels = model.supportedThinkingLevels;
     return Array.isArray(levels) ? levels : ["off"];
   },
-}));
-
-const { completeModel } = await import("./pi");
-
-beforeEach(() => {
-  lastOptions = null;
-});
+};
 
 test("maps developer prompts and data image content without dropping them", () => {
   const context = buildContext({
@@ -125,66 +116,72 @@ test("maps tool results back to the original function name", () => {
 });
 
 test("maps reasoning_effort and OpenRouter reasoning object to Pi reasoning", async () => {
-  await completeModel({
-    model: "openrouter/google/gemini-3.5-flash",
-    apiKey: "sk-test",
-    request: requestWithReasoning({ reasoning_effort: "low" }),
-  });
-  expect(lastOptions?.reasoning).toBe("low");
+  const lowOptions = buildReasoningOptions(
+    "openrouter/google/gemini-3.5-flash",
+    requestWithReasoning({ reasoning_effort: "low" })
+  );
+  expect(lowOptions.reasoning).toBe("low");
 
-  await completeModel({
-    model: "openrouter/google/gemini-3.5-flash",
-    apiKey: "sk-test",
-    request: requestWithReasoning({ reasoning: { effort: "high" } }),
-  });
-  expect(lastOptions?.reasoning).toBe("high");
+  const highOptions = buildReasoningOptions(
+    "openrouter/google/gemini-3.5-flash",
+    requestWithReasoning({ reasoning: { effort: "high" } })
+  );
+  expect(highOptions.reasoning).toBe("high");
 });
 
 test("defaults reasoning-required models to medium", async () => {
-  await completeModel({
-    model: "openrouter/google/gemini-3.5-flash",
-    apiKey: "sk-test",
-    request: requestWithReasoning({}),
-  });
+  const options = buildReasoningOptions(
+    "openrouter/google/gemini-3.5-flash",
+    requestWithReasoning({})
+  );
 
-  expect(lastOptions?.reasoning).toBe("medium");
+  expect(options.reasoning).toBe("medium");
 });
 
 test("rejects unsupported or forced-off reasoning before provider execution", async () => {
-  await expect(
-    completeModel({
-      model: "openrouter/google/gemini-3.5-flash",
-      apiKey: "sk-test",
-      request: requestWithReasoning({ reasoning_effort: "off" }),
-    }),
-  ).rejects.toThrow("because the model requires reasoning");
+  expect(() =>
+    buildReasoningOptions(
+      "openrouter/google/gemini-3.5-flash",
+      requestWithReasoning({ reasoning_effort: "off" })
+    )
+  ).toThrow("because the model requires reasoning");
 
-  await expect(
-    completeModel({
-      model: "openrouter/deepseek/deepseek-v4-pro",
-      apiKey: "sk-test",
-      request: requestWithReasoning({ reasoning_effort: "low" }),
-    }),
-  ).rejects.toThrow("Supported values: off, high, xhigh");
+  expect(() =>
+    buildReasoningOptions(
+      "openrouter/deepseek/deepseek-v4-pro",
+      requestWithReasoning({ reasoning_effort: "low" })
+    )
+  ).toThrow("Supported values: off, high, xhigh");
 
-  await expect(
-    completeModel({
-      model: "openai/gpt-4.1-mini",
-      apiKey: "sk-test",
-      request: requestWithReasoning({ reasoning_effort: "low" }),
-    }),
-  ).rejects.toThrow("Supported values: off");
+  expect(() =>
+    buildReasoningOptions(
+      "openai/gpt-4.1-mini",
+      requestWithReasoning({ reasoning_effort: "low" })
+    )
+  ).toThrow("Supported values: off");
 });
 
 test("explicit off suppresses model defaults", async () => {
-  await completeModel({
-    model: "openai/gpt-5.5-pro",
-    apiKey: "sk-test",
-    request: requestWithReasoning({ reasoning_effort: "off" }),
-  });
+  const options = buildReasoningOptions(
+    "openai/gpt-5.5-pro",
+    requestWithReasoning({ reasoning_effort: "off" })
+  );
 
-  expect(lastOptions?.reasoning).toBeUndefined();
+  expect(options.reasoning).toBeUndefined();
 });
+
+function buildReasoningOptions(
+  selectedModel: string,
+  request: ChatCompletionRequest
+): Record<string, unknown> {
+  return buildOptions(
+    request,
+    "sk-test",
+    selectedModel,
+    modelFixtures[selectedModel],
+    piFixture
+  );
+}
 
 function requestWithReasoning(reasoning: Partial<Pick<ChatCompletionRequest, "reasoning" | "reasoning_effort">>): ChatCompletionRequest {
   return {
