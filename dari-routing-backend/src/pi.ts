@@ -1,5 +1,6 @@
 import { nativeModelId, providerForModel } from "./model";
 import { buildContext } from "./pi_context";
+import { effectiveReasoningForModel, normalizeRequestedReasoning } from "./reasoning";
 import type { ChatCompletionRequest, ResponseFormat } from "./types";
 
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
@@ -11,6 +12,7 @@ type PiAi = {
   completeSimple: (model: Record<string, unknown>, context: Record<string, unknown>, options: Record<string, unknown>) => Promise<Record<string, unknown>>;
   streamSimple: (model: Record<string, unknown>, context: Record<string, unknown>, options: Record<string, unknown>) => AsyncIterable<Record<string, unknown>>;
   getModel?: (provider: string, id: string) => Record<string, unknown> | undefined;
+  getSupportedThinkingLevels?: (model: Record<string, unknown>) => string[];
 };
 
 let piAiPromise: Promise<PiAi> | null = null;
@@ -30,7 +32,7 @@ export async function completeModel(args: {
   return await pi.completeSimple(
     model,
     buildContext(args.request),
-    buildOptions(args.request, args.apiKey, model)
+    buildOptions(args.request, args.apiKey, args.model, model, pi)
   );
 }
 
@@ -44,7 +46,7 @@ export async function streamModel(args: {
   return pi.streamSimple(
     model,
     buildContext(args.request),
-    buildOptions(args.request, args.apiKey, model)
+    buildOptions(args.request, args.apiKey, args.model, model, pi)
   );
 }
 
@@ -80,7 +82,13 @@ function defaultBaseUrl(provider: string): string {
   return OPENROUTER_BASE_URL;
 }
 
-function buildOptions(request: ChatCompletionRequest, apiKey: string, model: Record<string, unknown>): Record<string, unknown> {
+function buildOptions(
+  request: ChatCompletionRequest,
+  apiKey: string,
+  selectedModel: string,
+  model: Record<string, unknown>,
+  pi: PiAi
+): Record<string, unknown> {
   const options: Record<string, unknown> = {
     apiKey,
     maxRetries: 0,
@@ -98,7 +106,17 @@ function buildOptions(request: ChatCompletionRequest, apiKey: string, model: Rec
   if (request.stop !== undefined) options.stop = request.stop;
   if (request.tool_choice !== undefined) options.toolChoice = request.tool_choice;
   if (request.response_format !== undefined) options.responseFormat = responseFormat(request.response_format);
-  if (needsDefaultReasoning(model)) options.reasoning = DEFAULT_OPENAI_RESPONSES_REASONING;
+  const explicitReasoning = normalizeRequestedReasoning(request);
+  const requestedReasoning = effectiveReasoningForModel({
+    request,
+    selectedModel,
+    supportedLevels: supportedThinkingLevels(model, pi),
+  });
+  if (requestedReasoning !== undefined) {
+    options.reasoning = requestedReasoning;
+  } else if (explicitReasoning !== "off" && needsDefaultReasoning(model)) {
+    options.reasoning = DEFAULT_OPENAI_RESPONSES_REASONING;
+  }
   return options;
 }
 
@@ -114,6 +132,12 @@ function needsDefaultReasoning(model: Record<string, unknown>): boolean {
   if (model.api !== "openai-responses" || model.reasoning !== true) return false;
   const thinkingLevelMap = isRecord(model.thinkingLevelMap) ? model.thinkingLevelMap : {};
   return !("off" in thinkingLevelMap);
+}
+
+function supportedThinkingLevels(model: Record<string, unknown>, pi: PiAi): string[] {
+  const levels = pi.getSupportedThinkingLevels?.(model);
+  if (Array.isArray(levels)) return levels.filter((level) => typeof level === "string");
+  return model.reasoning === true ? ["off", "minimal", "low", "medium", "high", "xhigh"] : ["off"];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

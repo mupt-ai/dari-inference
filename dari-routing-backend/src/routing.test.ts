@@ -123,6 +123,53 @@ test("rejects malformed message content, options, tool history, and tool definit
   ).toThrow("function.name must be a non-empty string");
 });
 
+test("validates reasoning request options", () => {
+  expect(() =>
+    validateRoutingRequest(
+      {
+        model: "dari/routing",
+        messages: [{ role: "user", content: "hello" }],
+        reasoning_effort: "turbo" as never,
+      },
+      ["openai/gpt-4.1-mini"],
+    ),
+  ).toThrow("reasoning_effort is not supported.");
+
+  expect(() =>
+    validateRoutingRequest(
+      {
+        model: "dari/routing",
+        messages: [{ role: "user", content: "hello" }],
+        reasoning: "low" as never,
+      },
+      ["openai/gpt-4.1-mini"],
+    ),
+  ).toThrow("reasoning must be an object.");
+
+  expect(() =>
+    validateRoutingRequest(
+      {
+        model: "dari/routing",
+        messages: [{ role: "user", content: "hello" }],
+        reasoning_effort: "low",
+        reasoning: { effort: "high" },
+      },
+      ["openai/gpt-4.1-mini"],
+    ),
+  ).toThrow("reasoning_effort and reasoning.effort must match");
+
+  expect(
+    validateRoutingRequest(
+      {
+        model: "dari/routing",
+        messages: [{ role: "user", content: "hello" }],
+        reasoning_effort: "off",
+      },
+      ["openai/gpt-4.1-mini"],
+    ),
+  ).toEqual(["openai/gpt-4.1-mini"]);
+});
+
 test("selects a model returned as strict JSON", async () => {
   const decision = await selectModel({
     request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
