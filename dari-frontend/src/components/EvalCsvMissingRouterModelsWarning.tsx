@@ -24,7 +24,8 @@ export function EvalCsvMissingRouterModelsWarning({
       <p className="mt-1 text-muted-foreground">
         This scorecard is missing {modelCountLabel}.{" "}
         {singleMissingModel ? "This model" : "These models"} will not have eval
-        scores in this scorecard until included.
+        scores in this scorecard because the source does not include them right
+        now.
       </p>
       <ul className="mt-2 grid gap-1 md:grid-cols-2">
         {missingModels.map((model) => (

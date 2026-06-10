@@ -310,7 +310,7 @@ async def _upsert_scores(
                     row_index=row_index,
                     model_id=score.model_id,
                     score=score.score,
-                    notes=_score_notes(config, score),
+                    notes=_score_notes(score),
                     metadata_json=metadata,
                     created_at=now,
                 )
@@ -318,7 +318,7 @@ async def _upsert_scores(
             continue
         existing_score.row_index = row_index
         existing_score.score = score.score
-        existing_score.notes = _score_notes(config, score)
+        existing_score.notes = _score_notes(score)
         existing_score.metadata_json = metadata
 
     inactive_count = 0
@@ -337,8 +337,6 @@ async def _upsert_scores(
     return inactive_count
 
 
-def _score_notes(
-    config: PublicBenchmarkEvalConfig, score: PublicBenchmarkResult
-) -> str:
+def _score_notes(score: PublicBenchmarkResult) -> str:
     date_suffix = f", {score.date}" if score.date else ""
-    return f"{config.source_name} via {config.harness}: {score.row_name}{date_suffix}"
+    return f"{score.row_name}{date_suffix}"

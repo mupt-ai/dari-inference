@@ -128,6 +128,7 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         "anthropic/claude-haiku-4-5",
         "openai/o3",
     ]
+    assert scores[1].notes == "mini-SWE-agent + o3 (2025-04-16), 2025-07-26"
     assert scores[0].metadata_json["public_benchmark"] is True
     assert scores[0].metadata_json["sync_status"] == "active"
 
