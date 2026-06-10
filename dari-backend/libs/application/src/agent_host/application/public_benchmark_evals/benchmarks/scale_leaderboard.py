@@ -106,12 +106,18 @@ def _entry_matches_any_alias(model: str, aliases: Sequence[str]) -> bool:
 
 
 def _normalize_label(value: str) -> str:
-    return " ".join(value.lower().replace("-", " ").replace("_", " ").split())
+    return " ".join(
+        _clean_label(value).lower().replace("-", " ").replace("_", " ").split()
+    )
 
 
 def _model(entry: Mapping[str, object]) -> str:
     value = entry.get("model")
-    return value if isinstance(value, str) else ""
+    return _clean_label(value) if isinstance(value, str) else ""
+
+
+def _clean_label(value: str) -> str:
+    return " ".join(value.replace("\\n", " ").split())
 
 
 def _date_field(entry: Mapping[str, object], field: str) -> str | None:
