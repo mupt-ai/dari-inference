@@ -29,6 +29,7 @@ from agent_host.domain import generate_prefixed_id
 from .eval_scores import visible_eval_score_count, visible_eval_scores
 from .errors import EvalNotFoundError
 from .organizations import _require_admin_membership
+from .public_benchmark_evals.benchmarks.registry import PUBLIC_BENCHMARK_EVALS
 
 EvalVisibility = Literal["global", "organization"]
 EvalSourceKind = Literal["dari_curated", "user_upload"]
@@ -54,6 +55,7 @@ class EvalSummary:
     max_score: float
     visibility: EvalVisibility
     source_kind: EvalSourceKind
+    source_url: str | None
     organization_id: str | None
     created_by_user_id: str | None
     row_count: int
@@ -328,6 +330,7 @@ class EvalService:
             max_score=record.max_score,
             visibility=_eval_visibility(record.visibility),
             source_kind=_eval_source_kind(record.source_kind),
+            source_url=_public_benchmark_source_url(record.id),
             organization_id=record.organization_id,
             created_by_user_id=record.created_by_user_id,
             row_count=await self._score_count(session, record.id),
@@ -516,3 +519,10 @@ def _eval_source_kind(value: str) -> EvalSourceKind:
     if value == "dari_curated":
         return "dari_curated"
     return "user_upload"
+
+
+def _public_benchmark_source_url(eval_id: str) -> str | None:
+    config = PUBLIC_BENCHMARK_EVALS.get(eval_id)
+    if config is None:
+        return None
+    return config.source_url

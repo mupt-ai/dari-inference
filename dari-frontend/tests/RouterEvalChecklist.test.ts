@@ -81,6 +81,7 @@ function evalSummary(
     description: null,
     min_score: 0,
     max_score: 100,
+    source_url: null,
     organization_id: null,
     created_by_user_id: null,
     row_count: overrides.row_count ?? 1,

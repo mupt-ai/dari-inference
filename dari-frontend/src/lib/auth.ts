@@ -228,6 +228,7 @@ export type EvalSummary = {
   max_score: number;
   visibility: EvalVisibility;
   source_kind: EvalSourceKind;
+  source_url: string | null;
   organization_id: string | null;
   created_by_user_id: string | null;
   row_count: number;

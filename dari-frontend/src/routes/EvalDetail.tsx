@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
-import { ArrowLeft, Save, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ExternalLink, Save, Trash2, Upload } from "lucide-react";
 
 import { EvalCsvMissingRouterModelsWarning } from "@/components/EvalCsvMissingRouterModelsWarning";
 import {
@@ -197,6 +197,17 @@ export default function EvalDetail() {
             <span className="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] text-muted-foreground">
               {formatEvalSourceKind(evalCard.source_kind)}
             </span>
+            {evalCard.source_url ? (
+              <a
+                href={evalCard.source_url}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={`Open ${evalCard.name} source benchmark`}
+                className="inline-flex h-5 w-5 items-center justify-center text-muted-foreground hover:text-foreground"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            ) : null}
           </div>
           <p className="mt-1 font-mono text-xs text-muted-foreground">{evalCard.id}</p>
         </div>

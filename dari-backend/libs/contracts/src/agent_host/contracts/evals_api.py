@@ -126,6 +126,7 @@ class EvalSummaryResponseBody(BaseModel):
     max_score: float
     visibility: EvalVisibility
     source_kind: EvalSourceKind
+    source_url: str | None
     organization_id: str | None
     created_by_user_id: str | None
     row_count: int
