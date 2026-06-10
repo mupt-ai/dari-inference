@@ -126,7 +126,15 @@ async function parseJson(request: Request): Promise<ChatCompletionRequest> {
   return payload as ChatCompletionRequest;
 }
 
+export function startServer(listenPort: number = port) {
+  // The SLM selector runs before the first response byte is written, and
+  // provider streams can stay silent while a routed model reasons. Both can
+  // exceed Bun's default 10s idleTimeout, which closes the socket mid-request,
+  // so disable it; request lifetimes stay bounded by client and infra timeouts.
+  return Bun.serve({ port: listenPort, fetch: handleRequest, idleTimeout: 0 });
+}
+
 if (import.meta.main) {
-  Bun.serve({ port, fetch: handleRequest });
+  startServer();
   console.log(`dari-routing-backend listening on ${port}`);
 }
