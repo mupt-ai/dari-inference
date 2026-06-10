@@ -97,7 +97,12 @@ export function estimateCandidateCosts(args: {
       const withinLookback =
         !anthropicStyle ||
         args.incomingBlockCount - hit.entry.block_depth <= ANTHROPIC_LOOKBACK_BLOCKS;
-      const meetsMinimum = anthropicStyle || estPrompt >= OPENAI_MIN_CACHE_TOKENS;
+      // OpenAI's 1024-token minimum applies to the cached prefix being
+      // re-read — this candidate's own hit, counted by its own provider —
+      // not to the global prompt estimate (which may anchor on another
+      // provider's deeper entry).
+      const meetsMinimum =
+        anthropicStyle || hit.entry.prompt_tokens >= OPENAI_MIN_CACHE_TOKENS;
       if (fingerprintsMatch && withinLookback && meetsMinimum) {
         warmTokens = hit.entry.prompt_tokens;
       }

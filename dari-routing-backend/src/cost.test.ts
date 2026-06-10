@@ -131,6 +131,21 @@ test("openai warmth requires the 1024-token cache minimum", () => {
   expect(gpt.cache_state).toBe("cold");
 });
 
+test("openai minimum gates on the candidate's own prefix, not the global estimate", () => {
+  // Another model's deeper hit inflates the global prompt estimate past 1024,
+  // but this candidate's own 500-token cached prefix is below OpenAI's
+  // minimum and cannot be served from cache.
+  const [gpt] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [
+      hit({ hash: "h3", message_depth: 3, prompt_tokens: 5000 }),
+      hit({ hash: "h2", model: "openai/gpt-5.2", prompt_tokens: 500 }),
+    ],
+  });
+  expect(gpt.est_prompt_tokens).toBeGreaterThan(1024);
+  expect(gpt.cache_state).toBe("cold");
+});
+
 test("tool_choice flip cools anthropic but not openai-style candidates", () => {
   const flipped = estimates({
     hits: [
