@@ -1,5 +1,6 @@
 import type { EvalSummary } from "./auth";
 import { formatEvalSourceKind } from "./evalSourceKind";
+import { sortedPublicEvals } from "./evalOrdering";
 
 export type EvalGroupKind = "organization" | "global";
 
@@ -23,7 +24,9 @@ export function buildEvalGroups(evals: EvalSummary[], query: string): EvalGroup[
     {
       kind: "global",
       label: "Public Evals",
-      items: matching.filter((item) => item.visibility === "global"),
+      items: sortedPublicEvals(
+        matching.filter((item) => item.visibility === "global")
+      ),
       totalItems: evals.filter((item) => item.visibility === "global").length,
     },
   ];
