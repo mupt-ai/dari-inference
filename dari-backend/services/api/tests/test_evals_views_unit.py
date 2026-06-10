@@ -49,6 +49,7 @@ def _summary(*, deleted: bool = False) -> EvalSummary:
         max_score=100,
         visibility="organization",
         source_kind="user_upload",
+        source_url=None,
         organization_id="org_123",
         created_by_user_id="user_123",
         row_count=1,
