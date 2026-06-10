@@ -49,6 +49,7 @@ from agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_tw.extra
 )
 from agent_host.application.public_benchmark_evals.service import (
     BenchmarkFetchError,
+    BenchmarkSyncError,
     BenchmarkSourceTooLargeError,
 )
 from agent_host.db import Eval, EvalScore, metadata
@@ -648,6 +649,25 @@ async def test_public_benchmark_service_sanitizes_size_limit_errors() -> None:
 
     assert results[0].skipped is True
     assert results[0].error == "source_too_large"
+
+
+@pytest.mark.asyncio
+async def test_public_benchmark_service_fails_on_malformed_extraction() -> None:
+    source_text = (
+        'self.__next_f.push([1,"\\"entries\\":'
+        + json.dumps([{"model": "unmapped-model", "score": 1}]).replace('"', '\\"')
+        + ',\\"colorConfig\\":[]"])'
+    )
+    service = PublicBenchmarkEvalService(
+        FakeFetchClient(source_text), configs=PUBLIC_ONLY_CONFIGS
+    )
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    try:
+        async with session_factory() as session:
+            with pytest.raises(BenchmarkSyncError, match="produced no mapped"):
+                await service.sync_all(session)
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

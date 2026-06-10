@@ -39,7 +39,7 @@ export function RouterModelChecklist({
         ? [
             {
               provider: "unavailable",
-              provider_label: "Unavailable models",
+              provider_label: "Unavailable Models",
               models: unavailableModels,
             },
           ]
@@ -104,7 +104,7 @@ export function RouterModelChecklist({
         </span>
       </div>
 
-      <div className="max-h-[420px] space-y-4 overflow-y-auto pr-1">
+      <div className="space-y-4">
         {groups.length === 0 ? (
           <div className="py-6 text-center text-sm text-muted-foreground">
             No models match “{query}”.
@@ -118,8 +118,8 @@ export function RouterModelChecklist({
             const unavailable = group.provider === "unavailable";
             const actionLabel = filtered
               ? allEnabled
-                ? "Clear shown"
-                : "Select shown"
+                ? "Clear Shown"
+                : "Select Shown"
               : allEnabled
                 ? "Clear"
                 : "Select All";

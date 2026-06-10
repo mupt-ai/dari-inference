@@ -50,7 +50,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                         "notes": "internal QA",
                     },
                     {
-                        "model_id": "anthropic/claude-sonnet-4-5",
+                        "model_id": "anthropic/claude-sonnet-4-6",
                         "score": 84,
                         "notes": "alternate candidate",
                     },
@@ -396,7 +396,7 @@ def test_router_update_preserves_blank_keys_and_removes_unused_providers() -> No
                 "name": "Update router",
                 "enabled_models": [
                     "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-5",
+                    "anthropic/claude-sonnet-4-6",
                 ],
                 "provider_keys": {
                     "openai": "sk-openai-original",

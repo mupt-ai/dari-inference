@@ -82,7 +82,7 @@ test("passes resolved eval scorecards to the selector", async () => {
     expect(JSON.parse(String(init?.body))).toEqual({ api_key: "dak_router" });
     return Response.json({
       organization_id: "org_1",
-      enabled_models: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-5"],
+      enabled_models: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
       provider_keys: { openai: "sk-managed-openai", anthropic: "sk-anthropic" },
       provider_key_sources: { openai: "managed", anthropic: "user" },
       evals: [
@@ -95,7 +95,7 @@ test("passes resolved eval scorecards to the selector", async () => {
           source_kind: "user_upload",
           scores: [
             { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },
-            { model_id: "anthropic/claude-sonnet-4-5", score: 81, notes: null },
+            { model_id: "anthropic/claude-sonnet-4-6", score: 81, notes: null },
           ],
         },
       ],
@@ -122,7 +122,7 @@ test("passes resolved eval scorecards to the selector", async () => {
       source: "user_upload",
       scores: [
         { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },
-        { model_id: "anthropic/claude-sonnet-4-5", score: 81, notes: null },
+        { model_id: "anthropic/claude-sonnet-4-6", score: 81, notes: null },
       ],
     },
   ]);

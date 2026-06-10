@@ -4,7 +4,7 @@ import { providerForModel, requireCandidateModels } from "./model";
 
 test("infers providers from model ids", () => {
   expect(providerForModel("openai/gpt-4.1-mini")).toBe("openai");
-  expect(providerForModel("anthropic/claude-sonnet-4-5")).toBe("anthropic");
+  expect(providerForModel("anthropic/claude-sonnet-4-6")).toBe("anthropic");
   expect(providerForModel("openrouter/openai/gpt-4o-mini")).toBe("openrouter");
 });
 

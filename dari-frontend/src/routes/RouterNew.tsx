@@ -1,38 +1,40 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router-dom";
-import { ArrowLeft, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 
-import { RouterEvalChecklist } from "@/components/RouterEvalChecklist";
 import {
-  RouterProviderKeysFields,
-  RouterSectionHeader,
+  RouterModelsKeysSection,
+  RouterRoutingSection,
 } from "@/components/RouterFormSections";
-import { RouterModelChecklist } from "@/components/RouterModelChecklist";
+import { TabButton } from "@/components/TabButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
+import { useEvals } from "@/hooks/useEvals";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
-import {
-  createRouter,
-  listEvals,
-  type EvalSummary,
-  type ProviderKeySource,
-} from "@/lib/auth";
+import { createRouter, type ProviderKeySource } from "@/lib/auth";
 import type { AppContext } from "@/routes/AppLayout";
-import { providerLabel, providersForModels } from "@/routes/routerModels";
+import { providersForModels } from "@/routes/routerModels";
+
+const STEPS = [
+  { key: "name", label: "Name" },
+  { key: "models", label: "Models & Keys" },
+  { key: "routing", label: "Routing" },
+] as const;
+
+type StepKey = (typeof STEPS)[number]["key"];
 
 export default function RouterNew() {
   const ctx = useOutletContext<AppContext>();
   const navigate = useNavigate();
+  const [step, setStep] = useState<StepKey>("name");
   const [name, setName] = useState("Production Router");
   const [models, setModels] = useState<string[]>([]);
   const [providerKeys, setProviderKeys] = useState<Record<string, string>>({});
   const [providerKeySources, setProviderKeySources] = useState<
     Record<string, ProviderKeySource>
   >({});
-  const [evals, setEvals] = useState<EvalSummary[] | null>(null);
   const [evalIds, setEvalIds] = useState<string[]>([]);
-  const [evalsError, setEvalsError] = useState<string | null>(null);
+  const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
   const {
     groups: modelGroups,
     error: modelCatalogError,
@@ -40,29 +42,25 @@ export default function RouterNew() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    listEvals(ctx.currentOrg.id)
-      .then((items) => {
-        if (!cancelled) setEvals(items);
-      })
-      .catch((e) => {
-        if (!cancelled) setEvalsError(e instanceof Error ? e.message : String(e));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [ctx.currentOrg.id]);
-
   const providers = providersForModels(models, modelGroups);
   const resolveProviderKeySource = (provider: string): ProviderKeySource =>
     providerKeySources[provider] ?? "managed";
+  const resolvedProviderKeySources = Object.fromEntries(
+    providers.map((provider) => [provider, resolveProviderKeySource(provider)])
+  );
   const missingUserKeyProviders = providers.filter(
     (provider) =>
       resolveProviderKeySource(provider) === "user" &&
       !providerKeys[provider]?.trim()
   );
-  const missingUserProviderKeys = missingUserKeyProviders.length > 0;
+
+  const stepIndex = STEPS.findIndex((item) => item.key === step);
+  const stepValid: Record<StepKey, boolean> = {
+    name: name.trim().length > 0,
+    models: models.length > 0 && missingUserKeyProviders.length === 0,
+    routing: true,
+  };
+  const canCreate = stepValid.name && stepValid.models;
 
   function handleProviderKeyChange(provider: string, value: string) {
     setProviderKeys((current) => ({ ...current, [provider]: value }));
@@ -75,9 +73,23 @@ export default function RouterNew() {
     setProviderKeySources((current) => ({ ...current, [provider]: source }));
   }
 
+  function goBack() {
+    if (stepIndex > 0) setStep(STEPS[stepIndex - 1].key);
+  }
+
+  function goNext() {
+    if (stepIndex < STEPS.length - 1 && stepValid[step]) {
+      setStep(STEPS[stepIndex + 1].key);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!name.trim() || models.length === 0 || missingUserProviderKeys) return;
+    if (step !== "routing") {
+      goNext();
+      return;
+    }
+    if (!canCreate) return;
     setCreating(true);
     setError(null);
     try {
@@ -89,9 +101,7 @@ export default function RouterNew() {
             .filter((provider) => resolveProviderKeySource(provider) === "user")
             .map((provider) => [provider, providerKeys[provider]?.trim() ?? ""])
         ),
-        provider_key_sources: Object.fromEntries(
-          providers.map((provider) => [provider, resolveProviderKeySource(provider)])
-        ),
+        provider_key_sources: resolvedProviderKeySources,
         eval_ids: evalIds,
       });
       navigate(`/routers/${router.id}`);
@@ -108,124 +118,118 @@ export default function RouterNew() {
         Routers
       </Link>
 
-      <form id="router-settings-form" onSubmit={handleSubmit} className="contents" />
+      <form id="router-create-form" onSubmit={handleSubmit} className="contents" />
 
-      <div className="sticky top-0 z-20 -mx-6 mb-6 flex flex-col gap-4 border-b border-border bg-background/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:flex-row sm:items-start sm:justify-between">
+      <div className="sticky top-0 z-20 -mx-6 mb-4 flex flex-col gap-4 border-b border-border bg-background/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-xl font-medium">Create Router</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Select models and choose Managed keys or your own provider keys for router traffic.
+            Step {stepIndex + 1} of {STEPS.length}: {STEPS[stepIndex].label}
           </p>
         </div>
-        <Button
-          type="submit"
-          form="router-settings-form"
-          size="sm"
-          disabled={
-            creating || !name.trim() || models.length === 0 || missingUserProviderKeys
-          }
-          className="w-fit shrink-0"
-        >
-          {creating ? (
-            "Creating…"
+        <div className="flex shrink-0 items-center gap-2">
+          {stepIndex > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={goBack}
+              disabled={creating}
+            >
+              Back
+            </Button>
+          ) : null}
+          {step === "routing" ? (
+            <Button
+              type="submit"
+              form="router-create-form"
+              size="sm"
+              disabled={creating || !canCreate}
+            >
+              {creating ? (
+                "Creating…"
+              ) : (
+                <>
+                  <Plus className="mr-1 h-4 w-4" />
+                  Create
+                </>
+              )}
+            </Button>
           ) : (
-            <>
-              <Plus className="mr-1 h-4 w-4" />
-              Create
-            </>
+            <Button
+              type="submit"
+              form="router-create-form"
+              size="sm"
+              disabled={!stepValid[step]}
+            >
+              Next
+              <ArrowRight className="ml-1 h-4 w-4" />
+            </Button>
           )}
-        </Button>
+        </div>
       </div>
 
-      <div>
-        <RouterSectionHeader title="Settings" description="Name this router." />
+      <div className="mb-6 flex gap-6 border-b border-border">
+        {STEPS.map((item, index) => (
+          <TabButton
+            key={item.key}
+            active={item.key === step}
+            disabled={index > stepIndex}
+            onClick={() => {
+              if (index < stepIndex) setStep(item.key);
+            }}
+          >
+            {index + 1}. {item.label}
+          </TabButton>
+        ))}
+      </div>
+
+      {step === "name" ? (
         <Input
-          form="router-settings-form"
+          form="router-create-form"
           value={name}
           onChange={(event) => setName(event.target.value)}
           placeholder="Router name"
           disabled={creating}
-          className="h-8 px-2 text-sm"
+          autoFocus
+          className="h-8 max-w-sm px-2 text-sm"
         />
+      ) : null}
 
-        <Separator className="my-6" />
-
-        <RouterSectionHeader
-          title="Models"
-          description="Choose the models this router can serve."
-        />
-        {modelCatalogError ? (
-          <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
-            {modelCatalogError}
-          </div>
-        ) : modelGroups === null ? (
-          <p className="text-sm text-muted-foreground" aria-live="polite">
-            Loading models…
-          </p>
-        ) : (
-          <RouterModelChecklist
-            groups={modelGroups}
-            value={models}
-            onChange={setModels}
-            disabled={creating}
-          />
-        )}
-
-        <Separator className="my-6" />
-
-        <RouterSectionHeader
-          title="Evals"
-          description="Attach benchmark scorecards as routing evidence. Only rows whose model_id matches an enabled model are used."
-        />
-        {evalsError ? (
-          <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
-            {evalsError}
-          </div>
-        ) : evals === null ? (
-          <p className="text-sm text-muted-foreground" aria-live="polite">
-            Loading evals…
-          </p>
-        ) : (
-          <RouterEvalChecklist
-            evals={evals}
-            value={evalIds}
-            onChange={setEvalIds}
-            disabled={creating}
-          />
-        )}
-
-        <Separator className="my-6" />
-
-        <RouterSectionHeader
-          title="Keys"
-          description="Use Managed keys or bring your own provider key for each enabled provider. Your keys are stored encrypted and scoped to this router."
-        />
-        <RouterProviderKeysFields
+      {step === "models" ? (
+        <RouterModelsKeysSection
+          modelGroups={modelGroups}
+          modelCatalogError={modelCatalogError}
+          models={models}
+          onModelsChange={setModels}
           providers={providers}
           providerKeys={providerKeys}
-          providerKeySources={providerKeySources}
+          providerKeySources={resolvedProviderKeySources}
           onProviderKeyChange={handleProviderKeyChange}
           onProviderKeySourceChange={handleProviderKeySourceChange}
+          missingUserKeyProviders={missingUserKeyProviders}
+          missingKeysAction="continue"
           disabled={creating}
-          formId="router-settings-form"
+          formId="router-create-form"
         />
-        {missingUserProviderKeys ? (
-          <p className="mt-3 text-xs text-destructive">
-            Add keys for {formatProviderNames(missingUserKeyProviders)} to create
-            this router.
-          </p>
-        ) : null}
+      ) : null}
 
-        {error && (
-          <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
-            {error}
-          </div>
-        )}
-      </div>
+      {step === "routing" ? (
+        <div>
+          <RouterRoutingSection
+            evals={evals}
+            evalsError={evalsError}
+            evalIds={evalIds}
+            onEvalIdsChange={setEvalIds}
+            disabled={creating}
+          />
+          {error && (
+            <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
+              {error}
+            </div>
+          )}
+        </div>
+      ) : null}
     </div>
   );
-}
-
-function formatProviderNames(providers: string[]): string {
-  return providers.map(providerLabel).join(", ");
 }

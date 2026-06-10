@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import { Plus } from "lucide-react";
 
+import { TabButton } from "@/components/TabButton";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -10,34 +11,27 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { listEvals, type EvalSummary } from "@/lib/auth";
+import { useEvals } from "@/hooks/useEvals";
+import type { EvalSummary } from "@/lib/auth";
 import { formatEvalSourceKind } from "@/lib/evalSourceKind";
 import { formatScoreRange } from "@/lib/evalScoreRange";
 import type { AppContext } from "@/routes/AppLayout";
 
 export default function Evals() {
   const ctx = useOutletContext<AppContext>();
-  const [evals, setEvals] = useState<EvalSummary[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { evals, error } = useEvals(ctx.currentOrg.id);
   const [activeTab, setActiveTab] = useState<"your" | "public">("your");
-
-  useEffect(() => {
-    let cancelled = false;
-    listEvals(ctx.currentOrg.id)
-      .then((items) => {
-        if (!cancelled) setEvals(items);
-      })
-      .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [ctx.currentOrg.id]);
 
   const globalEvals = evals?.filter((item) => item.visibility === "global") ?? [];
   const organizationEvals =
     evals?.filter((item) => item.visibility === "organization") ?? [];
+
+  useEffect(() => {
+    if (evals === null) return;
+    if (organizationEvals.length === 0 && globalEvals.length > 0) {
+      setActiveTab("public");
+    }
+  }, [evals, globalEvals.length, organizationEvals.length]);
 
   return (
     <div className="px-6 py-6">
@@ -106,30 +100,6 @@ export default function Evals() {
         </div>
       )}
     </div>
-  );
-}
-
-function TabButton({
-  active,
-  children,
-  onClick,
-}: {
-  active: boolean;
-  children: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`border-b px-3 py-2 text-sm ${
-        active
-          ? "border-foreground text-foreground"
-          : "border-transparent text-muted-foreground hover:text-foreground"
-      }`}
-    >
-      {children}
-    </button>
   );
 }
 
