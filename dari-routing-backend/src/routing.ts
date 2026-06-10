@@ -2,7 +2,16 @@ import { HttpError } from "./errors";
 import { providerForModel, requireCandidateModels } from "./model";
 import { completeModel } from "./pi";
 import { validateReasoningOptions } from "./reasoning";
-import type { ChatCompletionRequest, ResolvedRouter, RouterEval, RoutingDecision } from "./types";
+import { SELECTOR_MAX_OUTPUT_TOKENS, truncateForContextError } from "./selector_truncation";
+import type {
+  CandidateCostEstimate,
+  ChatCompletionRequest,
+  ChatMessage,
+  PreviousDecision,
+  ResolvedRouter,
+  RouterEval,
+  RoutingDecision,
+} from "./types";
 
 export function validateRoutingRequest(request: ChatCompletionRequest, enabledModels: string[]): string[] {
   if (request.model !== "dari/routing") {
@@ -186,16 +195,30 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// The backend caps prefix_hashes; send the deepest entries, which carry the
+// most recent conversation state. A warm prefix older than 200 messages can
+// fall outside the window, but that gap is ~10x beyond Anthropic's 19-block
+// breakpoint lookback, so the truncated hit could not have been served warm
+// anyway; estimates merely degrade to cold.
+const PREFIX_HASHES_MAX_COUNT = 200;
+
 export async function resolveRouter(args: {
   routerId: string;
   apiKey?: string;
   organizationId?: string;
+  prefixHashes?: string[];
 }): Promise<ResolvedRouter> {
   const baseUrl = process.env.DARI_BACKEND_INTERNAL_URL;
   const internalToken = process.env.DARI_ROUTING_INTERNAL_TOKEN;
   if (!baseUrl) throw new HttpError(500, "DARI_BACKEND_INTERNAL_URL is not configured.", "configuration_error");
   if (!internalToken) throw new HttpError(500, "DARI_ROUTING_INTERNAL_TOKEN is not configured.", "configuration_error");
-  const body = args.organizationId ? { organization_id: args.organizationId } : { api_key: args.apiKey };
+  const identity = args.organizationId ? { organization_id: args.organizationId } : { api_key: args.apiKey };
+  const body = {
+    ...identity,
+    ...(args.prefixHashes?.length
+      ? { prefix_hashes: args.prefixHashes.slice(-PREFIX_HASHES_MAX_COUNT) }
+      : {}),
+  };
 
   let response: Response;
   try {
@@ -220,19 +243,93 @@ export async function resolveRouter(args: {
   return (await response.json()) as ResolvedRouter;
 }
 
+const SELECTOR_MAX_ATTEMPTS = 3;
+const IMAGE_OMITTED_PLACEHOLDER = "<image omitted>";
+
+export type SelectorRun = {
+  decision: RoutingDecision;
+  selectorModel: string;
+  candidateModels: string[];
+  selectorRequest: ChatCompletionRequest;
+  outputText: string;
+  usage: Record<string, unknown> | null;
+  latencyMs: number;
+};
+
 export async function selectModel(args: {
   request: ChatCompletionRequest;
   candidateModels: string[];
   evals?: RouterEval[];
-}): Promise<RoutingDecision> {
+  previousDecision?: PreviousDecision;
+  costEstimates?: CandidateCostEstimate[];
+  sessionId?: string;
+}): Promise<SelectorRun> {
   const selectorModel = process.env.DARI_ROUTING_SELECTOR_MODEL ?? "openai/gpt-5.4-nano";
   const selectorApiKey = process.env.DARI_ROUTING_SELECTOR_API_KEY;
   if (!selectorApiKey) {
     throw new HttpError(500, "DARI_ROUTING_SELECTOR_API_KEY is not configured.", "configuration_error");
   }
 
-  const selectorRequest: ChatCompletionRequest = {
-    model: selectorModel,
+  const startedAt = Date.now();
+  let messages = selectorSafeMessages(args.request.messages ?? []);
+  let selectorRequest = buildSelectorRequest({ ...args, selectorModel, messages });
+
+  let message: Record<string, unknown> | null = null;
+  for (let attempt = 1; attempt <= SELECTOR_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      message = await completeModel({
+        model: selectorModel,
+        request: selectorRequest,
+        apiKey: selectorApiKey,
+        sessionId: args.sessionId,
+      });
+    } catch {
+      throw new HttpError(502, "Selector request failed.", "selector_execution_failed");
+    }
+    if (message.stopReason !== "error" && message.stopReason !== "aborted") break;
+
+    const errorText = typeof message.errorMessage === "string" ? message.errorMessage : "";
+    const trimmed =
+      attempt < SELECTOR_MAX_ATTEMPTS
+        ? await truncateForContextError(messages, errorText, selectorModel)
+        : null;
+    if (trimmed === null) {
+      throw new HttpError(502, "Selector request failed.", "selector_execution_failed");
+    }
+    messages = trimmed;
+    selectorRequest = buildSelectorRequest({ ...args, selectorModel, messages });
+  }
+  if (message === null) {
+    throw new HttpError(502, "Selector request failed.", "selector_execution_failed");
+  }
+
+  const text = assistantText(message);
+  const parsed = parseDecision(text);
+  if (!args.candidateModels.includes(parsed.selectedModel)) {
+    throw new HttpError(502, "Selector returned a model outside this router's enabled models.", "selector_invalid_model");
+  }
+  return {
+    decision: parsed,
+    selectorModel,
+    candidateModels: args.candidateModels,
+    selectorRequest,
+    outputText: text,
+    usage: isRecord(message.usage) ? message.usage : null,
+    latencyMs: Date.now() - startedAt,
+  };
+}
+
+function buildSelectorRequest(args: {
+  request: ChatCompletionRequest;
+  candidateModels: string[];
+  evals?: RouterEval[];
+  previousDecision?: PreviousDecision;
+  costEstimates?: CandidateCostEstimate[];
+  selectorModel: string;
+  messages: ChatMessage[];
+}): ChatCompletionRequest {
+  return {
+    model: args.selectorModel,
     messages: [
       {
         role: "system",
@@ -240,6 +337,8 @@ export async function selectModel(args: {
           "You are Dari's model router.",
           "Pick exactly one candidate model for the user's request.",
           "Use imported eval scorecards as benchmark evidence when relevant.",
+          "First make sure the selected model can reasonably handle the task — capability is never traded away for cost.",
+          "When several candidates are viable on that criterion, use cost_estimates as the deciding factor between them (est_input_cost_usd already accounts for provider prompt caching; output_cost_per_mtok is the model's output rate, and output tokens often dominate total cost), and prefer previous_decision.model when the task hasn't changed.",
           "Return JSON matching the provided schema.",
           "selected_model must exactly match one candidate.",
         ].join("\n"),
@@ -250,12 +349,14 @@ export async function selectModel(args: {
           candidate_models: args.candidateModels,
           imported_evals: formatImportedEvals(args.evals ?? []),
           instructions: args.request.routing?.instructions ?? null,
-          messages: args.request.messages,
+          previous_decision: args.previousDecision ?? null,
+          cost_estimates: args.costEstimates ?? null,
+          messages: args.messages,
         }),
       },
     ],
     temperature: 0,
-    max_tokens: 300,
+    max_tokens: SELECTOR_MAX_OUTPUT_TOKENS,
     response_format: {
       type: "json_schema",
       json_schema: {
@@ -273,22 +374,24 @@ export async function selectModel(args: {
       },
     },
   };
+}
 
-  let message: Record<string, unknown>;
-  try {
-    message = await completeModel({ model: selectorModel, request: selectorRequest, apiKey: selectorApiKey });
-  } catch {
-    throw new HttpError(502, "Selector request failed.", "selector_execution_failed");
-  }
-  if (message.stopReason === "error" || message.stopReason === "aborted") {
-    throw new HttpError(502, "Selector request failed.", "selector_execution_failed");
-  }
-  const text = assistantText(message);
-  const parsed = parseDecision(text);
-  if (!args.candidateModels.includes(parsed.selectedModel)) {
-    throw new HttpError(502, "Selector returned a model outside this router's enabled models.", "selector_invalid_model");
-  }
-  return parsed;
+// Selector-serialization only: the hash chain and the provider call use the
+// raw content, so a changed image still predicts (and causes) a cache miss,
+// while the selector's own prompt stays byte-stable regardless of image
+// bytes and keeps cache-hitting.
+export function selectorSafeMessages(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((message) => {
+    if (!Array.isArray(message.content)) return message;
+    return {
+      ...message,
+      content: message.content.map((part) =>
+        isRecord(part) && part.type === "image_url"
+          ? { type: "image_url", image_url: { url: IMAGE_OMITTED_PLACEHOLDER } }
+          : part
+      ),
+    };
+  });
 }
 
 export function providerKeyForSelectedModel(args: {

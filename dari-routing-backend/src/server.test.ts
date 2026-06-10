@@ -1,16 +1,29 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 const originalFetch = globalThis.fetch;
-let providerCalls: Array<{ model: string; apiKey: string }>;
+let providerCalls: Array<{ model: string; apiKey: string; sessionId?: string }>;
 let selectorRequests: Array<Record<string, unknown>>;
 let selectorDelayMs = 0;
 let streamGapMsByModel: Record<string, number> = {};
+let streamEvents: (() => AsyncIterable<Record<string, unknown>>) | null;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 mock.module("./pi", () => ({
-  completeModel: async (args: { model: string; apiKey: string; request: Record<string, unknown> }) => {
-    providerCalls.push({ model: args.model, apiKey: args.apiKey });
+  completeModel: async (args: {
+    model: string;
+    apiKey: string;
+    request: Record<string, unknown>;
+    sessionId?: string;
+  }) => {
+    providerCalls.push({ model: args.model, apiKey: args.apiKey, sessionId: args.sessionId });
+    if (args.apiKey === "sk-fail") {
+      return {
+        stopReason: "error",
+        errorMessage: "401 invalid x-api-key sk-verysecretkey9876 provided",
+        content: [],
+      };
+    }
     if (args.apiKey === "sk-selector") {
       selectorRequests.push(args.request);
       if (selectorDelayMs > 0) await sleep(selectorDelayMs);
@@ -26,8 +39,9 @@ mock.module("./pi", () => ({
       content: [{ type: "text", text: "hello" }],
     };
   },
-  streamModel: async (args: { model: string; apiKey: string }) => {
-    providerCalls.push({ model: args.model, apiKey: args.apiKey });
+  streamModel: async (args: { model: string; apiKey: string; sessionId?: string }) => {
+    providerCalls.push({ model: args.model, apiKey: args.apiKey, sessionId: args.sessionId });
+    if (streamEvents) return streamEvents();
     const gapMs = streamGapMsByModel[args.model] ?? 0;
     return {
       async *[Symbol.asyncIterator]() {
@@ -41,31 +55,55 @@ mock.module("./pi", () => ({
       },
     };
   },
+  modelContextWindow: async () => 128000,
+  modelPricingLookup: async () => () => null,
 }));
 
 const { handleRequest, startServer } = await import("./server");
+
+let ingestPayloads: Array<Record<string, unknown>>;
+
+function routerFetchMock(args: {
+  resolveBodyCheck?: (body: Record<string, unknown>) => void;
+  resolveResponse: Record<string, unknown>;
+}): typeof fetch {
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith("/internal/routing/requests")) {
+      ingestPayloads.push(JSON.parse(String(init?.body)));
+      return Response.json({ id: "rreq_test" }, { status: 202 });
+    }
+    expect(url).toBe("https://api.internal/internal/routing/routers/rtr_managed/resolve");
+    expect(init?.method).toBe("POST");
+    args.resolveBodyCheck?.(JSON.parse(String(init?.body)));
+    return Response.json(args.resolveResponse);
+  }) as unknown as typeof fetch;
+}
 
 beforeEach(() => {
   providerCalls = [];
   selectorRequests = [];
   selectorDelayMs = 0;
   streamGapMsByModel = {};
+  ingestPayloads = [];
+  streamEvents = null;
   process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
   process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
   delete process.env.DARI_ROUTING_SELECTOR_MODEL;
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    expect(String(input)).toBe("https://api.internal/internal/routing/routers/rtr_managed/resolve");
-    expect(init?.method).toBe("POST");
-    expect(JSON.parse(String(init?.body))).toEqual({ api_key: "dak_router" });
-    return Response.json({
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => {
+      expect(body.api_key).toBe("dak_router");
+      expect(Array.isArray(body.prefix_hashes)).toBe(true);
+    },
+    resolveResponse: {
       organization_id: "org_1",
       enabled_models: ["openai/gpt-4.1-mini"],
       provider_keys: { openai: "sk-managed-openai" },
       provider_key_sources: { openai: "managed" },
       evals: [],
-    });
-  }) as unknown as typeof fetch;
+    },
+  });
 });
 
 afterEach(() => {
@@ -93,13 +131,13 @@ test("chat completions use resolved managed provider keys for selected models", 
   expect(body.choices[0].message.content).toBe("hello");
   expect(providerCalls).toHaveLength(2);
   expect(providerCalls[0].apiKey).toBe("sk-selector");
-  expect(providerCalls[1]).toEqual({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
+  expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
 });
 
 test("passes resolved eval scorecards to the selector", async () => {
-  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-    expect(JSON.parse(String(init?.body))).toEqual({ api_key: "dak_router" });
-    return Response.json({
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => expect(body.api_key).toBe("dak_router"),
+    resolveResponse: {
       organization_id: "org_1",
       enabled_models: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
       provider_keys: { openai: "sk-managed-openai", anthropic: "sk-anthropic" },
@@ -118,8 +156,8 @@ test("passes resolved eval scorecards to the selector", async () => {
           ],
         },
       ],
-    });
-  }) as unknown as typeof fetch;
+    },
+  });
 
   const response = await handleRequest(
     new Request("https://routing.test/rtr_managed/chat/completions", {
@@ -149,9 +187,9 @@ test("passes resolved eval scorecards to the selector", async () => {
 
 test("heuristic routers select deterministically without calling the selector", async () => {
   delete process.env.DARI_ROUTING_SELECTOR_API_KEY;
-  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-    expect(JSON.parse(String(init?.body))).toEqual({ api_key: "dak_router" });
-    return Response.json({
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => expect(body.api_key).toBe("dak_router"),
+    resolveResponse: {
       organization_id: "org_1",
       enabled_models: ["openai/gpt-5.5", "openai/gpt-4.1-mini"],
       provider_keys: { openai: "sk-managed-openai" },
@@ -179,8 +217,8 @@ test("heuristic routers select deterministically without calling the selector", 
           ],
         },
       ],
-    });
-  }) as unknown as typeof fetch;
+    },
+  });
 
   const response = await handleRequest(
     new Request("https://routing.test/rtr_managed/chat/completions", {
@@ -189,6 +227,7 @@ test("heuristic routers select deterministically without calling the selector", 
       body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
     }),
   );
+  await Bun.sleep(0);
 
   expect(response.status).toBe(200);
   expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-4.1-mini");
@@ -196,19 +235,32 @@ test("heuristic routers select deterministically without calling the selector", 
   expect(body.dari_routing.selected_model).toBe("openai/gpt-4.1-mini");
   expect(body.dari_routing.reason).toContain("Heuristic routing");
   expect(providerCalls).toHaveLength(1);
-  expect(providerCalls[0]).toEqual({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
+  expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
+  // The conversation id still rides along as pi-ai sessionId.
+  expect(providerCalls[0].sessionId).toBe(body.dari_routing.conversation_id);
+
+  // Heuristic requests are logged like SLM ones: completed status, the
+  // strategy in decision_details, no selector run, and a prefix entry.
+  expect(ingestPayloads).toHaveLength(1);
+  const ingest = ingestPayloads[0];
+  expect(ingest.status).toBe("completed");
+  expect(ingest.selected_model).toBe("openai/gpt-4.1-mini");
+  expect(ingest.decision_details).toEqual({ strategy: "heuristic" });
+  expect(ingest.selector).toBeNull();
+  expect(ingest.prefix_entry).not.toBeNull();
 });
 
 test("heuristic routers without a config fail explicitly", async () => {
-  globalThis.fetch = (async () =>
-    Response.json({
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
       organization_id: "org_1",
       enabled_models: ["openai/gpt-4.1-mini"],
       provider_keys: { openai: "sk-managed-openai" },
       provider_key_sources: { openai: "managed" },
       routing_strategy: "heuristic",
       evals: [],
-    })) as unknown as typeof fetch;
+    },
+  });
 
   const response = await handleRequest(
     new Request("https://routing.test/rtr_managed/chat/completions", {
@@ -217,11 +269,15 @@ test("heuristic routers without a config fail explicitly", async () => {
       body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
     }),
   );
+  await Bun.sleep(0);
 
   expect(response.status).toBe(502);
   const body = await response.json();
   expect(body.error.code).toBe("heuristic_config_missing");
   expect(providerCalls).toHaveLength(0);
+  expect(ingestPayloads).toHaveLength(1);
+  expect(ingestPayloads[0].status).toBe("selector_error");
+  expect(ingestPayloads[0].error_code).toBe("heuristic_config_missing");
 });
 
 test(
@@ -290,15 +346,18 @@ test(
 );
 
 test("agent-internal requests resolve routers by organization header", async () => {
-  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-    expect(JSON.parse(String(init?.body))).toEqual({ organization_id: "org_agent" });
-    return Response.json({
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => {
+      expect(body.organization_id).toBe("org_agent");
+      expect(body.api_key).toBeUndefined();
+    },
+    resolveResponse: {
       organization_id: "org_agent",
       enabled_models: ["openai/gpt-4.1-mini"],
       provider_keys: { openai: "sk-agent-openai" },
       provider_key_sources: { openai: "managed" },
-    });
-  }) as unknown as typeof fetch;
+    },
+  });
 
   const response = await handleRequest(
     new Request("https://routing.test/rtr_managed/chat/completions", {
@@ -315,5 +374,477 @@ test("agent-internal requests resolve routers by organization header", async () 
   expect(response.status).toBe(200);
   expect(providerCalls).toHaveLength(2);
   expect(providerCalls[0].apiKey).toBe("sk-selector");
-  expect(providerCalls[1]).toEqual({ model: "openai/gpt-4.1-mini", apiKey: "sk-agent-openai" });
+  expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-agent-openai" });
+});
+
+test("reports completed requests with a prefix entry and conversation id", async () => {
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
+    }),
+  );
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  const conversationId = response.headers.get("x-dari-conversation-id") ?? "";
+  expect(conversationId).toBeTruthy();
+  const body = await response.json();
+  expect(body.dari_routing.conversation_id).toBe(conversationId);
+
+  // Both the selector call and the provider call carry the conversation id
+  // as pi-ai sessionId (OpenAI prompt_cache_key).
+  expect(providerCalls).toHaveLength(2);
+  expect(providerCalls[0].sessionId).toBe(conversationId);
+  expect(providerCalls[1].sessionId).toBe(conversationId);
+
+  expect(ingestPayloads).toHaveLength(1);
+  const ingest = ingestPayloads[0];
+  expect(ingest.status).toBe("completed");
+  expect(ingest.organization_id).toBe("org_1");
+  expect(ingest.router_id).toBe("rtr_managed");
+  expect(ingest.conversation_id).toBe(conversationId);
+  expect(ingest.zdr).toBe(false);
+  expect(typeof ingest.client_request_json).toBe("string");
+  expect(typeof ingest.client_response_json).toBe("string");
+  const prefixEntry = ingest.prefix_entry as Record<string, unknown>;
+  expect(prefixEntry.message_depth).toBe(2);
+  expect(prefixEntry.model).toBe("openai/gpt-4.1-mini");
+  const selector = ingest.selector as Record<string, unknown>;
+  expect(selector.selected_model).toBe("openai/gpt-4.1-mini");
+  expect(typeof selector.prompt_json).toBe("string");
+  const providerCall = ingest.provider_call as Record<string, unknown>;
+  expect(providerCall.provider).toBe("openai");
+  expect((providerCall.usage as Record<string, unknown>).input_tokens).toBe(4);
+});
+
+test("warm second turn reuses the conversation and reports the touched hash", async () => {
+  const { optionsFingerprints, prefixChain } = await import("./fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "next question" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini"],
+      provider_keys: { openai: "sk-managed-openai" },
+      provider_key_sources: { openai: "managed" },
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-abc",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "fast",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
+      body: JSON.stringify(turn2),
+    }),
+  );
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-conversation-id")).toBe("c-abc");
+
+  const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  expect(selectorPayload.previous_decision).toEqual({ model: "openai/gpt-4.1-mini", reason: "fast" });
+  expect(selectorPayload.cost_estimates[0]).toMatchObject({
+    model: "openai/gpt-4.1-mini",
+    warm_tokens: 2000,
+  });
+
+  expect(providerCalls[1].sessionId).toBe("c-abc");
+  const ingest = ingestPayloads[0];
+  expect(ingest.prefix_match_depth).toBe(2);
+  expect(ingest.touched_prefix_hash).toBe(chain[1]);
+  const prefixEntry = ingest.prefix_entry as Record<string, unknown>;
+  expect(prefixEntry.conversation_id).toBe("c-abc");
+  expect(prefixEntry.message_depth).toBe(4);
+});
+
+test("zdr routers report metadata but never content", async () => {
+  const { optionsFingerprints, prefixChain } = await import("./fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "next" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini"],
+      provider_keys: { openai: "sk-managed-openai" },
+      provider_key_sources: { openai: "managed" },
+      zdr: true,
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-zdr",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          block_depth: 1,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          // A reason stored before the router toggled ZDR on.
+          reason: "user asked about their medical records",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
+      body: JSON.stringify(turn2),
+    }),
+  );
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  const ingest = ingestPayloads[0];
+  expect(ingest.zdr).toBe(true);
+  expect(ingest.client_request_json).toBeNull();
+  expect(ingest.client_response_json).toBeNull();
+  expect((ingest.selector as Record<string, unknown>).prompt_json).toBeNull();
+  expect((ingest.selector as Record<string, unknown>).output_text).toBeNull();
+  expect((ingest.selector as Record<string, unknown>).reason).toBeNull();
+  // Content-free request shape is retained even under ZDR.
+  expect((ingest.request_metadata as Record<string, unknown>).message_roles).toEqual([
+    "user",
+    "assistant",
+    "user",
+  ]);
+  // The content-free prefix entry is still tracked.
+  expect(ingest.prefix_entry).not.toBeNull();
+  // A pre-ZDR stored reason is never fed back to the selector.
+  const selectorPayload = JSON.parse(
+    String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content),
+  );
+  expect(selectorPayload.previous_decision).toEqual({ model: "openai/gpt-4.1-mini", reason: "" });
+});
+
+test("selector failures report selector_error without a provider call", async () => {
+  process.env.DARI_ROUTING_SELECTOR_API_KEY = "";
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
+    }),
+  );
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(500);
+  expect(ingestPayloads).toHaveLength(1);
+  expect(ingestPayloads[0].status).toBe("selector_error");
+  expect(ingestPayloads[0].provider_call).toBeNull();
+  expect(ingestPayloads[0].prefix_entry).toBeNull();
+});
+
+test("post-selector provider throws are still reported", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini"],
+      provider_keys: {},
+      provider_key_sources: { openai: "managed" },
+    },
+  });
+
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
+    }),
+  );
+  await Bun.sleep(0);
+
+  // providerKeyForSelectedModel throws after a successful selector run.
+  expect(response.status).toBe(401);
+  expect(ingestPayloads).toHaveLength(1);
+  expect(ingestPayloads[0].status).toBe("provider_error");
+  expect(ingestPayloads[0].error_code).toBe("missing_provider_key");
+  expect((ingestPayloads[0].selector as Record<string, unknown>).selected_model).toBe("openai/gpt-4.1-mini");
+});
+
+test("switch-back touches the selected model's own hit and logs evals", async () => {
+  const { optionsFingerprints, prefixChain } = await import("./fingerprint");
+  const turn = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "more" },
+      { role: "assistant", content: "sure" },
+      { role: "user", content: "next" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn);
+  const fps = optionsFingerprints(turn);
+  const hit = (hash: string, model: string, depth: number) => ({
+    hash,
+    conversation_id: "c-sb",
+    model,
+    message_depth: depth,
+    block_depth: depth - 1,
+    prompt_tokens: 1000 * depth,
+    input_tokens: 0,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    tool_choice_fp: fps.tool_choice_fp,
+    response_format_fp: fps.response_format_fp,
+    reason: "r",
+    updated_at: new Date().toISOString(),
+  });
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      // Both models are selectable, so the deeper anthropic hit could have
+      // been chosen; touching the selected model's own shallower hit is the
+      // discriminating behavior.
+      enabled_models: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-5"],
+      provider_keys: { openai: "sk-managed-openai", anthropic: "sk-managed-anthropic" },
+      provider_key_sources: { openai: "managed", anthropic: "managed" },
+      evals: [
+        {
+          id: "evl_sb",
+          name: "Bench",
+          description: null,
+          min_score: 0,
+          max_score: 100,
+          source_kind: "user_upload",
+          scores: [],
+        },
+      ],
+      prefix_hits: [
+        // Selected model's own hit (shallower) and a deeper hit from another model.
+        hit(chain[1], "openai/gpt-4.1-mini", 2),
+        hit(chain[3], "anthropic/claude-sonnet-4-5", 4),
+      ],
+    },
+  });
+
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
+      body: JSON.stringify(turn),
+    }),
+  );
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  const ingest = ingestPayloads[0];
+  // The selected model's own (shallower) entry is the one whose provider
+  // cache was read, so that is the touched hash — not the global deepest.
+  expect(ingest.touched_prefix_hash).toBe(chain[1]);
+  expect((ingest.selector as Record<string, unknown>).evals).toEqual([{ id: "evl_sb", name: "Bench" }]);
+});
+
+test("streamed completions report completed with a prefix entry", async () => {
+  streamEvents = () =>
+    (async function* () {
+      yield { type: "text_delta", delta: "hello" };
+      yield {
+        type: "done",
+        message: {
+          stopReason: "stop",
+          usage: { input: 4, output: 2, totalTokens: 6 },
+          content: [{ type: "text", text: "hello" }],
+        },
+      };
+    })();
+
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] }),
+    }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("text/event-stream");
+  const text = await response.text();
+  expect(text).toContain('"content":"hello"');
+  expect(text).toContain("data: [DONE]");
+  await Bun.sleep(0);
+
+  expect(ingestPayloads).toHaveLength(1);
+  const ingest = ingestPayloads[0];
+  expect(ingest.status).toBe("completed");
+  expect(ingest.stream).toBe(true);
+  // The log's response body is reconstructed from the final stream message.
+  expect(String(ingest.client_response_json)).toContain("hello");
+  expect(ingest.prefix_entry).not.toBeNull();
+  expect((ingest.provider_call as Record<string, unknown>).usage).toMatchObject({ input_tokens: 4 });
+});
+
+test("client disconnects mid-stream report aborted without a prefix entry", async () => {
+  let release: () => void = () => {};
+  streamEvents = () =>
+    (async function* () {
+      yield { type: "text_delta", delta: "hel" };
+      // Hold the stream open until the test releases it so cancel() wins.
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    })();
+
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] }),
+    }),
+  );
+  expect(response.status).toBe(200);
+  const reader = response.body!.getReader();
+  await reader.read();
+  await reader.cancel();
+  release();
+  await Bun.sleep(0);
+
+  expect(ingestPayloads).toHaveLength(1);
+  const ingest = ingestPayloads[0];
+  expect(ingest.status).toBe("aborted");
+  expect(ingest.error_code).toBe("client_disconnected");
+  // The reply never fully reached the client, so no prefix entry is recorded.
+  expect(ingest.prefix_entry).toBeNull();
+});
+
+test("client disconnect after the provider finishes still reports completed", async () => {
+  let release: () => void = () => {};
+  streamEvents = () =>
+    (async function* () {
+      yield { type: "text_delta", delta: "hello" };
+      yield {
+        type: "done",
+        message: {
+          stopReason: "stop",
+          usage: { input: 4, output: 2, totalTokens: 6 },
+          content: [{ type: "text", text: "hello" }],
+        },
+      };
+      // Keep the stream open past done so cancel() races the finally path.
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    })();
+
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] }),
+    }),
+  );
+  expect(response.status).toBe(200);
+  // Read until the finish chunk (enqueued after the done event recorded the
+  // final message), then disconnect before the stream closes.
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let seen = "";
+  while (!seen.includes('"finish_reason":"stop"')) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    seen += decoder.decode(value);
+  }
+  await reader.cancel();
+  release();
+  await Bun.sleep(0);
+
+  // The generation finished and was billed before the disconnect, so the
+  // outcome is completed (with usage and a prefix entry), not aborted.
+  expect(ingestPayloads).toHaveLength(1);
+  const ingest = ingestPayloads[0];
+  expect(ingest.status).toBe("completed");
+  expect(ingest.prefix_entry).not.toBeNull();
+  expect((ingest.provider_call as Record<string, unknown>).usage).toMatchObject({ input_tokens: 4 });
+});
+
+test("provider errors mid-stream report provider_error", async () => {
+  streamEvents = () =>
+    (async function* () {
+      yield { type: "text_delta", delta: "par" };
+      yield { type: "error" };
+    })();
+
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] }),
+    }),
+  );
+  expect(response.status).toBe(200);
+  await response.text();
+  await Bun.sleep(0);
+
+  expect(ingestPayloads).toHaveLength(1);
+  const ingest = ingestPayloads[0];
+  expect(ingest.status).toBe("provider_error");
+  expect(ingest.error_code).toBe("provider_execution_failed");
+  expect(ingest.prefix_entry).toBeNull();
+});
+
+test("provider failures report scrubbed error detail", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini"],
+      provider_keys: { openai: "sk-fail" },
+      provider_key_sources: { openai: "managed" },
+    },
+  });
+
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] }),
+    }),
+  );
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(502);
+  expect(ingestPayloads).toHaveLength(1);
+  const ingest = ingestPayloads[0];
+  expect(ingest.status).toBe("provider_error");
+  expect(String(ingest.error_message)).toContain("sk-…");
+  expect(String(ingest.error_message)).not.toContain("sk-verysecretkey");
 });

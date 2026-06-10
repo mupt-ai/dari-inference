@@ -5,6 +5,7 @@ export function chatCompletionResponse(args: {
   model: string;
   message: Record<string, unknown>;
   routing: RoutingDecision;
+  conversationId?: string;
 }): Record<string, unknown> {
   return {
     id: completionId(args.id),
@@ -19,7 +20,7 @@ export function chatCompletionResponse(args: {
       },
     ],
     usage: usagePayload(args.message),
-    dari_routing: routingPayload(args.routing),
+    dari_routing: routingPayload(args.routing, args.conversationId),
   };
 }
 
@@ -28,17 +29,39 @@ export function sseStream(args: {
   model: string;
   routing: RoutingDecision;
   events: AsyncIterable<Record<string, unknown>>;
+  conversationId?: string;
+  // Invoked exactly once when the stream finishes: with the final message on
+  // success, or null + errored=true on provider failure, or null +
+  // errored=false when the client disconnected (cancel) first.
+  onFinal?: (finalMessage: Record<string, unknown> | null, errored: boolean) => void;
 }): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const completion = completionId(args.id);
   const created = Math.floor(Date.now() / 1000);
+  let finalized = false;
+  let lastMessage: Record<string, unknown> | null = null;
+  let errored = false;
+  const finalize = (message: Record<string, unknown> | null) => {
+    if (finalized) return;
+    finalized = true;
+    args.onFinal?.(message, errored);
+  };
 
   return new ReadableStream({
+    cancel() {
+      // Client disconnected. If the provider already finished (the done event
+      // set lastMessage), the generation completed and was billed — report it
+      // as completed; a prefix entry the client never echoes back is harmless.
+      // Only a disconnect mid-generation (lastMessage still null) is aborted:
+      // the reply never reached the client, so the next request's history
+      // cannot contain it.
+      finalize(lastMessage);
+    },
     async start(controller) {
       const send = (value: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(value)}\n\n`));
       const done = () => controller.enqueue(encoder.encode("data: [DONE]\n\n"));
 
-      send(chunk({ completion, created, model: args.model, delta: {}, finishReason: null, routing: args.routing }));
+      send(chunk({ completion, created, model: args.model, delta: {}, finishReason: null, routing: args.routing, conversationId: args.conversationId }));
       send(chunk({ completion, created, model: args.model, delta: { role: "assistant" }, finishReason: null }));
 
       let finalMessage: Record<string, unknown> | null = null;
@@ -90,26 +113,32 @@ export function sseStream(args: {
             }
           } else if (type === "done") {
             if (isRecord(event.message)) finalMessage = event.message;
+            lastMessage = finalMessage;
             send(chunk({ completion, created, model: args.model, delta: {}, finishReason: finishReason(finalMessage ?? {}), usage: usagePayload(finalMessage ?? {}) }));
           } else if (type === "error") {
+            errored = true;
             send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
           }
         }
       } catch {
+        lastMessage = null;
+        errored = true;
         send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
       } finally {
         done();
         controller.close();
+        finalize(lastMessage);
       }
     },
   });
 }
 
-function routingPayload(decision: RoutingDecision): Record<string, unknown> {
+function routingPayload(decision: RoutingDecision, conversationId?: string): Record<string, unknown> {
   return {
     requested_model: "dari/routing",
     selected_model: decision.selectedModel,
     reason: decision.reason,
+    ...(conversationId ? { conversation_id: conversationId } : {}),
   };
 }
 
@@ -121,6 +150,7 @@ function chunk(args: {
   finishReason: string | null;
   routing?: RoutingDecision;
   usage?: Record<string, unknown>;
+  conversationId?: string;
 }): Record<string, unknown> {
   return {
     id: args.completion,
@@ -128,7 +158,7 @@ function chunk(args: {
     created: args.created,
     model: args.model,
     choices: [{ index: 0, delta: args.delta, finish_reason: args.finishReason }],
-    ...(args.routing ? { dari_routing: routingPayload(args.routing) } : {}),
+    ...(args.routing ? { dari_routing: routingPayload(args.routing, args.conversationId) } : {}),
     ...(args.usage ? { usage: args.usage } : {}),
   };
 }
@@ -144,7 +174,7 @@ function errorChunk(args: { completion: string; created: number; model: string; 
   };
 }
 
-function assistantMessagePayload(message: Record<string, unknown>): Record<string, unknown> {
+export function assistantMessagePayload(message: Record<string, unknown>): Record<string, unknown> {
   const textParts: string[] = [];
   const toolCalls: Array<Record<string, unknown>> = [];
   const content = message.content;

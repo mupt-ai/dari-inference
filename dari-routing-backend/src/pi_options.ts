@@ -12,7 +12,8 @@ export function buildOptions(
   apiKey: string,
   selectedModel: string,
   model: Record<string, unknown>,
-  pi: PiOptionsSupport
+  pi: PiOptionsSupport,
+  sessionId?: string
 ): Record<string, unknown> {
   const options: Record<string, unknown> = {
     apiKey,
@@ -22,6 +23,9 @@ export function buildOptions(
       ...(request.metadata ?? {}),
       ...(request.user ? { user: request.user } : {}),
     },
+    // Feeds OpenAI prompt_cache_key + session-affinity headers inside pi-ai;
+    // ignored by providers without session-based caching.
+    ...(sessionId ? { sessionId } : {}),
   };
   if (request.temperature !== undefined) options.temperature = request.temperature;
   if (request.top_p !== undefined) options.topP = request.top_p;

@@ -1,0 +1,389 @@
+// Fire-and-forget reporting of served routing requests to the control plane.
+// A logging failure must never fail or delay a user request: nothing here is
+// awaited on the request path and nothing throws.
+
+import { HttpError } from "./errors";
+import { extendChain } from "./fingerprint";
+import { providerForModel } from "./model";
+import { assistantMessagePayload, chatCompletionResponse } from "./openai";
+import type { SelectorRun } from "./routing";
+import type { PricingLookup } from "./cost";
+import type {
+  CandidateCostEstimate,
+  ChainHits,
+  ChatCompletionRequest,
+  PreviousDecision,
+  ResolvedRouter,
+  RouterEval,
+  RoutingDecision,
+  RoutingStrategy,
+} from "./types";
+
+export function scrubSecrets(text: string): string {
+  return text.replace(/sk-[A-Za-z0-9_-]+/g, "sk-…");
+}
+
+// Cloud Logging caps entries at 256 KB and the Cloud Run agent splits longer
+// stdout lines into fragments; one guard keeps pathological provider errors
+// (request-payload echoes) from mangling log entries.
+const LOG_TEXT_MAX_CHARS = 64 * 1024;
+
+function guardedLogText(text: string): string {
+  const scrubbed = scrubSecrets(text);
+  return scrubbed.length > LOG_TEXT_MAX_CHARS
+    ? `${scrubbed.slice(0, LOG_TEXT_MAX_CHARS)}…[truncated]`
+    : scrubbed;
+}
+
+function errorText(error: unknown): string | null {
+  if (error instanceof Error && error.message) return error.message;
+  return null;
+}
+
+export class RequestReporter {
+  private selectorRun: SelectorRun | null = null;
+  private decision: RoutingDecision | null = null;
+  private reported = false;
+
+  constructor(
+    private readonly args: {
+      requestId: string;
+      credentials: ResolvedRouter;
+      routerId: string;
+      payload: ChatCompletionRequest;
+      // This request's cache-breakpoint block position (non-system messages).
+      blockDepth: number;
+      zdr: boolean;
+      strategy: RoutingStrategy;
+      receivedAt: Date;
+      startedMs: number;
+      conversationId: string;
+      hits: ChainHits;
+      evals: RouterEval[];
+      costEstimates: CandidateCostEstimate[];
+      previousDecision?: PreviousDecision;
+      pricing: PricingLookup | null;
+      chain: string[];
+      fingerprints: { tool_choice_fp: string; response_format_fp: string };
+    }
+  ) {}
+
+  attachSelectorRun(run: SelectorRun): void {
+    this.selectorRun = run;
+    this.decision = run.decision;
+  }
+
+  // Heuristic routers decide without a selector run; the decision alone
+  // drives selected-model attribution, prefix entries, and error statuses.
+  attachDecision(decision: RoutingDecision): void {
+    this.decision = decision;
+  }
+
+  reportSelectorFailure(error: unknown): void {
+    const code = error instanceof HttpError ? error.code : "selector_execution_failed";
+    this.send({ status: "selector_error", errorCode: code, errorMessage: errorText(error) ?? undefined });
+  }
+
+  // Catch-all for errors that escape the request handler after resolution
+  // (missing provider key, thrown provider calls). send() is idempotent, so
+  // paths that already reported are unaffected.
+  reportFailure(error: unknown): void {
+    const code = error instanceof HttpError ? error.code : "internal_error";
+    this.send({
+      status: this.decision ? "provider_error" : "selector_error",
+      errorCode: code,
+      errorMessage: errorText(error) ?? undefined,
+    });
+  }
+
+  // The single classification point for a provider call's terminal outcome;
+  // stream and non-stream paths both converge here. message=null means the
+  // call produced no reply: a client disconnect, or a provider failure when
+  // errored is set. responseBody is the body already sent to a non-stream
+  // client; streams reconstruct an equivalent one for the log.
+  reportProviderOutcome(args: {
+    message: Record<string, unknown> | null;
+    errored?: boolean;
+    responseBody?: Record<string, unknown>;
+    providerLatencyMs: number;
+  }): void {
+    const message = args.message;
+    if (message === null) {
+      this.send({
+        status: args.errored ? "provider_error" : "aborted",
+        errorCode: args.errored ? "provider_execution_failed" : "client_disconnected",
+        providerLatencyMs: args.providerLatencyMs,
+      });
+      return;
+    }
+    if (message.stopReason === "error" || message.stopReason === "aborted") {
+      this.send({
+        status: "provider_error",
+        errorCode: "provider_execution_failed",
+        errorMessage:
+          typeof message.errorMessage === "string" ? message.errorMessage : undefined,
+        providerMessage: message,
+        providerLatencyMs: args.providerLatencyMs,
+      });
+      return;
+    }
+    const responseBody =
+      args.responseBody ??
+      chatCompletionResponse({
+        id: this.args.requestId,
+        model: this.decision?.selectedModel ?? "",
+        message,
+        routing: this.decision ?? { selectedModel: "", reason: "" },
+        conversationId: this.args.conversationId,
+      });
+    this.send({
+      status: "completed",
+      providerMessage: message,
+      responseBody,
+      providerLatencyMs: args.providerLatencyMs,
+    });
+  }
+
+  private pricingKnown(model: string): boolean {
+    try {
+      return this.args.pricing?.(model) != null;
+    } catch {
+      return false;
+    }
+  }
+
+  private send(outcome: {
+    status: "completed" | "provider_error" | "selector_error" | "aborted";
+    errorCode?: string;
+    errorMessage?: string;
+    providerMessage?: Record<string, unknown>;
+    responseBody?: Record<string, unknown>;
+    providerLatencyMs?: number;
+  }): void {
+    if (this.reported) return;
+    this.reported = true;
+    try {
+      const a = this.args;
+      const scrubbedError = outcome.errorMessage ? guardedLogText(outcome.errorMessage) : null;
+      if (outcome.status !== "completed" && outcome.status !== "aborted") {
+        // Cloud Logging keeps the full (scrubbed) error; provider errors can
+        // echo request content, so ZDR routers log the code only.
+        console.error(
+          "routing request failed",
+          JSON.stringify({
+            request_id: a.requestId,
+            router_id: a.routerId,
+            status: outcome.status,
+            error_code: outcome.errorCode ?? null,
+            error_message: a.zdr ? undefined : (scrubbedError ?? undefined),
+          })
+        );
+      }
+      const run = this.selectorRun;
+      const decision = this.decision;
+      const selectedModel = decision?.selectedModel ?? null;
+      const selectedProvider = selectedModel ? providerForModel(selectedModel) : null;
+      const keySource = selectedModel && selectedProvider
+        ? (a.credentials.provider_key_sources?.[selectedProvider] ?? "user")
+        : null;
+      const selectedEstimate = a.costEstimates.find((item) => item.model === selectedModel);
+      const usage = isRecord(outcome.providerMessage?.usage) ? outcome.providerMessage.usage : null;
+
+      const prefixEntry =
+        outcome.status === "completed" &&
+        outcome.providerMessage &&
+        selectedModel &&
+        a.chain.length > 0
+          ? {
+              prefix_hash: extendChain(
+                a.chain[a.chain.length - 1],
+                assistantMessagePayload(outcome.providerMessage)
+              ),
+              conversation_id: a.conversationId,
+              model: selectedModel,
+              message_depth: a.chain.length + 1,
+              block_depth: a.blockDepth,
+              input_tokens: tokenCount(usage?.input) ?? 0,
+              cache_read_tokens: tokenCount(usage?.cacheRead) ?? 0,
+              cache_write_tokens: tokenCount(usage?.cacheWrite) ?? 0,
+              prompt_tokens:
+                (tokenCount(usage?.input) ?? 0) +
+                (tokenCount(usage?.cacheRead) ?? 0) +
+                (tokenCount(usage?.cacheWrite) ?? 0),
+              tool_choice_fp: a.fingerprints.tool_choice_fp,
+              response_format_fp: a.fingerprints.response_format_fp,
+              // Selector reasons routinely paraphrase user content; ZDR
+              // reports must not carry them.
+              reason: a.zdr ? null : (decision?.reason ?? null),
+            }
+          : null;
+
+      // Touch the SELECTED model's deepest hit: that is the entry whose
+      // provider cache was just read (on a switch-back it is shallower than
+      // the global deepest hit), so its freshness clock must restart.
+      const touchedHash =
+        outcome.status === "completed" && selectedModel
+          ? (a.hits.perModel.get(selectedModel)?.entry.hash ?? null)
+          : null;
+
+      reportRoutingRequest({
+        request_id: this.args.requestId,
+        organization_id: a.credentials.organization_id,
+        router_id: a.routerId,
+        received_at: a.receivedAt.toISOString(),
+        completed_at: new Date().toISOString(),
+        stream: a.payload.stream === true,
+        zdr: a.zdr,
+        status: outcome.status,
+        error_code: outcome.errorCode ?? null,
+        error_message: a.zdr ? null : scrubbedError,
+        conversation_id: a.conversationId,
+        prefix_match_depth: a.hits.deepest?.depth ?? null,
+        prefix_warm_tokens: selectedEstimate?.warm_tokens ?? null,
+        message_count: a.payload.messages?.length ?? 0,
+        has_tools: Boolean(a.payload.tools?.length),
+        instructions_present: typeof a.payload.routing?.instructions === "string",
+        request_metadata: safeRequestMetadata(a.payload),
+        selected_model: selectedModel,
+        selected_provider: selectedProvider,
+        provider_key_source: keySource,
+        selector_latency_ms: run?.latencyMs ?? null,
+        provider_latency_ms: outcome.providerLatencyMs ?? null,
+        total_latency_ms: Date.now() - a.startedMs,
+        client_request_json: a.zdr ? null : JSON.stringify(a.payload),
+        client_response_json:
+          a.zdr || !outcome.responseBody ? null : JSON.stringify(outcome.responseBody),
+        selector: run ? selectorIngest(run, a, this.pricingKnown(run.selectorModel)) : null,
+        decision_details: { strategy: a.strategy },
+        provider_call:
+          selectedModel && selectedProvider && outcome.providerMessage
+            ? {
+                model: selectedModel,
+                provider: selectedProvider,
+                provider_key_source: keySource ?? "user",
+                stop_reason:
+                  typeof outcome.providerMessage.stopReason === "string"
+                    ? outcome.providerMessage.stopReason
+                    : null,
+                usage: usageIngest(usage, this.pricingKnown(selectedModel)),
+                latency_ms: outcome.providerLatencyMs ?? null,
+              }
+            : null,
+        prefix_entry: prefixEntry,
+        touched_prefix_hash: touchedHash,
+      });
+    } catch (error) {
+      console.error("routing report assembly failed", error);
+    }
+  }
+}
+
+// Content-free request shape: roles, counts, and option values, never
+// message or tool content. Safe to persist even for ZDR routers, where it is
+// the only request context retained.
+function safeRequestMetadata(payload: ChatCompletionRequest): Record<string, unknown> {
+  const messages = payload.messages ?? [];
+  const options: Record<string, unknown> = {};
+  if (typeof payload.temperature === "number") options.temperature = payload.temperature;
+  if (typeof payload.top_p === "number") options.top_p = payload.top_p;
+  if (typeof payload.max_tokens === "number") options.max_tokens = payload.max_tokens;
+  if (typeof payload.max_completion_tokens === "number") options.max_completion_tokens = payload.max_completion_tokens;
+  if (payload.response_format?.type) options.response_format = payload.response_format.type;
+  if (payload.tool_choice !== undefined) {
+    options.tool_choice = typeof payload.tool_choice === "string" ? payload.tool_choice : "function";
+  }
+  return {
+    stream: payload.stream === true,
+    message_roles: messages.map((message) => (typeof message.role === "string" ? message.role : "unknown")),
+    tool_count: payload.tools?.length ?? 0,
+    has_routing_instructions: typeof payload.routing?.instructions === "string" && payload.routing.instructions.trim().length > 0,
+    options,
+  };
+}
+
+function selectorIngest(
+  run: SelectorRun,
+  args: {
+    zdr: boolean;
+    evals: RouterEval[];
+    costEstimates: CandidateCostEstimate[];
+    previousDecision?: PreviousDecision;
+  },
+  pricingKnown: boolean
+): Record<string, unknown> {
+  return {
+    selector_model: run.selectorModel,
+    candidate_models: run.candidateModels,
+    evals: args.evals.map((card) => ({ id: card.id, name: card.name })),
+    cost_estimates: args.costEstimates,
+    previous_model: args.previousDecision?.model ?? null,
+    selected_model: run.decision.selectedModel,
+    reason: args.zdr ? null : run.decision.reason,
+    prompt_json: args.zdr ? null : JSON.stringify(run.selectorRequest),
+    output_text: args.zdr ? null : run.outputText,
+    usage: usageIngest(run.usage, pricingKnown),
+    latency_ms: run.latencyMs,
+  };
+}
+
+export function reportRoutingRequest(payload: Record<string, unknown>): void {
+  const baseUrl = process.env.DARI_BACKEND_INTERNAL_URL;
+  const internalToken = process.env.DARI_ROUTING_INTERNAL_TOKEN;
+  if (!baseUrl || !internalToken) {
+    console.error("routing log ingest skipped: internal URL/token not configured");
+    return;
+  }
+  void fetch(`${baseUrl.replace(/\/$/, "")}/internal/routing/requests`, {
+    method: "POST",
+    headers: {
+      "Accept": "application/json",
+      "Content-Type": "application/json",
+      "X-Dari-Internal-Token": internalToken,
+    },
+    body: JSON.stringify(payload),
+  })
+    .then((response) => {
+      if (!response.ok) {
+        console.error(`routing log ingest failed with status ${response.status}`);
+      }
+    })
+    .catch((error) => {
+      console.error("routing log ingest failed", error);
+    });
+}
+
+// pi-ai usage -> RoutingUsageIngest. Costs ride along as strings so the
+// backend's Decimal columns parse them exactly; pricing_known=false marks
+// registry-unknown models whose pi-ai cost would otherwise read as $0.
+export function usageIngest(
+  usage: Record<string, unknown> | null,
+  pricingKnown: boolean
+): Record<string, unknown> | null {
+  if (!usage) return null;
+  const cost = isRecord(usage.cost) ? usage.cost : {};
+  return {
+    input_tokens: tokenCount(usage.input),
+    cache_read_tokens: tokenCount(usage.cacheRead),
+    cache_write_tokens: tokenCount(usage.cacheWrite),
+    output_tokens: tokenCount(usage.output),
+    total_tokens: tokenCount(usage.totalTokens),
+    input_cost_usd: pricingKnown ? costString(cost.input) : null,
+    cache_read_cost_usd: pricingKnown ? costString(cost.cacheRead) : null,
+    cache_write_cost_usd: pricingKnown ? costString(cost.cacheWrite) : null,
+    output_cost_usd: pricingKnown ? costString(cost.output) : null,
+    total_cost_usd: pricingKnown ? costString(cost.total) : null,
+    pricing_known: pricingKnown,
+  };
+}
+
+export function tokenCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : null;
+}
+
+function costString(value: unknown): string | null {
+  return typeof value === "number" && Number.isFinite(value) ? String(value) : null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
