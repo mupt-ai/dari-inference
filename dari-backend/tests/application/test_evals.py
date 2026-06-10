@@ -13,6 +13,10 @@ import pytest
 
 import agent_host.application.evals as evals_module
 from agent_host.application import EvalNotFoundError, EvalService, OrganizationService
+from agent_host.application.public_benchmark_evals import HIL_EVAL_ID
+from agent_host.application.public_benchmark_evals.benchmarks.registry import (
+    HIL_SOURCE_URL,
+)
 from agent_host.contracts import BootstrapUserRequest
 from agent_host.db import Eval, EvalScore, metadata
 
@@ -136,6 +140,7 @@ async def test_eval_service_lifecycle_and_score_imports() -> None:
     assert created.max_score == 100
     assert created.visibility == "organization"
     assert created.source_kind == "user_upload"
+    assert created.source_url is None
     assert created.row_count == 2
     assert [(row.row_index, row.model_id, row.score) for row in created.scores] == [
         (0, "openai/gpt-5.5", 87.0),
@@ -174,7 +179,7 @@ async def test_eval_service_lists_global_scorecards_for_orgs() -> None:
                 ),
             )
             global_eval = Eval(
-                id="evl_global",
+                id=HIL_EVAL_ID,
                 organization_id=None,
                 name="Aider Polyglot",
                 description="Dari curated public benchmark.",
@@ -209,7 +214,7 @@ async def test_eval_service_lists_global_scorecards_for_orgs() -> None:
             found = await eval_service.get_eval(
                 session,
                 bootstrapped.organizations[0].id,
-                global_eval.id,
+                HIL_EVAL_ID,
                 user_id=bootstrapped.user_id,
             )
             with pytest.raises(EvalNotFoundError):
@@ -223,10 +228,12 @@ async def test_eval_service_lists_global_scorecards_for_orgs() -> None:
     finally:
         await engine.dispose()
 
-    assert [item.id for item in listed] == ["evl_global"]
+    assert [item.id for item in listed] == [HIL_EVAL_ID]
     assert listed[0].visibility == "global"
     assert listed[0].source_kind == "dari_curated"
+    assert listed[0].source_url == HIL_SOURCE_URL
     assert listed[0].row_count == 1
+    assert found.source_url == HIL_SOURCE_URL
     assert found.scores[0].score == 72.0
 
 

@@ -31,7 +31,7 @@ export function EvalCsvMissingRouterModelsWarning({
     <div
       role="status"
       aria-live="polite"
-      className={`${className} border border-brand/50 bg-brand/10 p-3 text-sm`}
+      className={`${className} border border-border bg-muted/20 p-3 text-sm`}
     >
       {collapsible ? (
         <button
@@ -46,12 +46,16 @@ export function EvalCsvMissingRouterModelsWarning({
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           )}
           <span className="min-w-0">
-            <span className="block font-medium text-foreground">{title}</span>
+            <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+              <span>{title}</span>
+            </span>
           </span>
         </button>
       ) : (
         <>
-          <p className="font-medium text-foreground">{title}</p>
+          <p className="flex items-center gap-1.5 font-medium text-foreground">
+            <span>{title}</span>
+          </p>
           <p className="mt-1 text-muted-foreground">{description}</p>
         </>
       )}

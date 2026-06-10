@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/card";
 import { useEvals } from "@/hooks/useEvals";
 import type { EvalSummary } from "@/lib/auth";
+import { sortedPublicEvals } from "@/lib/evalOrdering";
 import { formatEvalSourceKind } from "@/lib/evalSourceKind";
 import { formatScoreRange } from "@/lib/evalScoreRange";
 import type { AppContext } from "@/routes/AppLayout";
@@ -22,7 +23,9 @@ export default function Evals() {
   const { evals, error } = useEvals(ctx.currentOrg.id);
   const [activeTab, setActiveTab] = useState<"your" | "public">("your");
 
-  const globalEvals = evals?.filter((item) => item.visibility === "global") ?? [];
+  const globalEvals = sortedPublicEvals(
+    evals?.filter((item) => item.visibility === "global") ?? []
+  );
   const organizationEvals =
     evals?.filter((item) => item.visibility === "organization") ?? [];
 
