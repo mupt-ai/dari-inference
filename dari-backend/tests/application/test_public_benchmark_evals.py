@@ -491,7 +491,7 @@ AA_SOURCE_TEXT = _aa_source_text(
             name="o4-mini (high)",
             fields={
                 "apex_agents": 0.11,
-                "critpt": 0.025,
+                "critpt": None,
                 "hle": 0.2,
                 "ifbench": 0.4,
                 "lcr": 0.33,
@@ -728,7 +728,8 @@ def test_artificial_analysis_fraction_extractor_scales_reviewed_aliases() -> Non
     assert by_model["openai/gpt-5.5-pro"].row_name == "GPT-5.5 Pro (xhigh)"
     assert by_model["openai/gpt-5.5"].score == pytest.approx(27.1428571428571)
     assert by_model["openai/gpt-4.1-mini"].score == 0
-    assert by_model["openai/o4-mini"].score == pytest.approx(2.5)
+    assert by_model["openai/o4-mini"].score == pytest.approx(1.0)
+    assert by_model["openai/o4-mini"].row_name == "o4-mini"
     assert "openai/gpt-5.4-mini" not in by_model
 
 

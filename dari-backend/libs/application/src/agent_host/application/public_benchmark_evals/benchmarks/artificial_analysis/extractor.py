@@ -159,15 +159,17 @@ def _metadata_result(
     if spec.field is None:
         return None, False
     field_pattern = re.compile(rf'\\"{re.escape(spec.field)}\\":(null|-?\d+(?:\.\d+)?)')
+    has_explicit_null_score = False
     for alias in aliases:
         segment = _model_metadata_segment(source_text, alias)
         if segment is None:
             continue
-        score, has_explicit_null_score = _direct_score(
+        score, alias_has_explicit_null_score = _direct_score(
             segment, field_pattern, spec.multiplier
         )
-        if has_explicit_null_score:
-            return None, True
+        has_explicit_null_score = (
+            has_explicit_null_score or alias_has_explicit_null_score
+        )
         if score is None:
             continue
         return PublicBenchmarkResult(
@@ -176,7 +178,7 @@ def _metadata_result(
             row_name=_metadata_row_name(segment, alias),
             date=None,
         ), False
-    return None, False
+    return None, has_explicit_null_score
 
 
 def _model_metadata_segment(source_text: str, alias: str) -> str | None:
