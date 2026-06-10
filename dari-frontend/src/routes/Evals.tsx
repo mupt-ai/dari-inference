@@ -11,6 +11,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { listEvals, type EvalSummary } from "@/lib/auth";
+import { formatEvalSourceKind } from "@/lib/evalSourceKind";
 import { formatScoreRange } from "@/lib/evalScoreRange";
 import type { AppContext } from "@/routes/AppLayout";
 
@@ -154,7 +155,7 @@ function EvalCard({ item }: { item: EvalSummary }) {
         <div className="flex items-start justify-between gap-3">
           <CardTitle data-card-title>{item.name}</CardTitle>
           <span className="shrink-0 rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] text-muted-foreground">
-            {item.source_kind === "dari_curated" ? "Dari" : "Uploaded"}
+            {formatEvalSourceKind(item.source_kind)}
           </span>
         </div>
         <CardDescription className="text-xs leading-snug">

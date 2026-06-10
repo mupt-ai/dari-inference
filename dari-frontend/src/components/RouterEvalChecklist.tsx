@@ -5,6 +5,7 @@ import { Search } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import type { EvalSummary } from "@/lib/auth";
+import { formatEvalSourceKind } from "@/lib/evalSourceKind";
 import { formatScoreRange } from "@/lib/evalScoreRange";
 
 const ROUTER_EVAL_IMPORTS_MAX_COUNT = 10;
@@ -175,7 +176,7 @@ function EvalChecklistItem({
         </span>
       </span>
       <span className="shrink-0 rounded border border-border bg-background/70 px-1.5 py-0.5 text-[11px] text-muted-foreground">
-        {evalSourceLabel(item)}
+        {formatEvalSourceKind(item.source_kind)}
       </span>
     </label>
   );
@@ -190,10 +191,6 @@ function evalMatchesQuery(item: EvalSummary, query: string): boolean {
     String(item.max_score),
     item.visibility,
     item.source_kind,
-    evalSourceLabel(item),
+    formatEvalSourceKind(item.source_kind),
   ].some((term) => term.toLowerCase().includes(query));
-}
-
-function evalSourceLabel(item: EvalSummary): string {
-  return item.source_kind === "dari_curated" ? "Dari" : "Uploaded";
 }
