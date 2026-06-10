@@ -289,7 +289,7 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                         id="evr_public_claude_sonnet",
                         eval_id=public_eval.id,
                         row_index=0,
-                        model_id="anthropic/claude-sonnet-4-5",
+                        model_id="anthropic/claude-sonnet-4-6",
                         score=43.6,
                         notes="active upstream row",
                         metadata_json={
@@ -318,7 +318,7 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Benchmarked Router",
-                enabled_models=["anthropic/claude-sonnet-4-5"],
+                enabled_models=["anthropic/claude-sonnet-4-6"],
                 provider_keys={},
                 provider_key_sources={"anthropic": "managed"},
                 eval_ids=[public_eval.id],
@@ -334,7 +334,7 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
     assert resolved is not None
     assert resolved.evals[0].source_kind == "dari_curated"
     assert [score.model_id for score in resolved.evals[0].scores] == [
-        "anthropic/claude-sonnet-4-5"
+        "anthropic/claude-sonnet-4-6"
     ]
 
 

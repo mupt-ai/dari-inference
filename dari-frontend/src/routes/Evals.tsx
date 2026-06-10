@@ -70,7 +70,7 @@ export default function Evals() {
         <EmptyState />
       ) : (
         <div className="space-y-4">
-          <div className="flex border-b border-border">
+          <div className="flex gap-6 border-b border-border">
             <TabButton
               active={activeTab === "your"}
               onClick={() => setActiveTab("your")}

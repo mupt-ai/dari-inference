@@ -48,7 +48,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     HIL_EVAL_ID: PublicBenchmarkEvalConfig(
         id=HIL_EVAL_ID,
         name="HiL-Bench",
-        description="Scale HiL-Bench scores.",
+        description="HiL-Bench scores.",
         min_score=0,
         max_score=100,
         source_name="Scale AI",
@@ -62,7 +62,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     MCP_ATLAS_EVAL_ID: PublicBenchmarkEvalConfig(
         id=MCP_ATLAS_EVAL_ID,
         name="MCP Atlas",
-        description="Scale MCP Atlas scores.",
+        description="MCP Atlas scores.",
         min_score=0,
         max_score=100,
         source_name="Scale AI",
@@ -76,7 +76,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     SWE_BENCH_PRO_PRIVATE_EVAL_ID: PublicBenchmarkEvalConfig(
         id=SWE_BENCH_PRO_PRIVATE_EVAL_ID,
         name="SWE-Bench Pro Private",
-        description="Scale SWE-Bench Pro private-set resolve rates.",
+        description="SWE-Bench Pro private-set resolve rates.",
         min_score=0,
         max_score=100,
         source_name="Scale AI",
@@ -90,7 +90,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     SWE_BENCH_PRO_PUBLIC_EVAL_ID: PublicBenchmarkEvalConfig(
         id=SWE_BENCH_PRO_PUBLIC_EVAL_ID,
         name="SWE-Bench Pro Public",
-        description="Scale SWE-Bench Pro public-set resolve rates.",
+        description="SWE-Bench Pro public-set resolve rates.",
         min_score=0,
         max_score=100,
         source_name="Scale AI",
@@ -104,7 +104,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     SWE_ATLAS_QNA_EVAL_ID: PublicBenchmarkEvalConfig(
         id=SWE_ATLAS_QNA_EVAL_ID,
         name="SWE Atlas - Codebase QnA",
-        description="Scale SWE Atlas codebase QnA scores.",
+        description="SWE Atlas codebase QnA scores.",
         min_score=0,
         max_score=100,
         source_name="Scale AI",
@@ -118,7 +118,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     SWE_ATLAS_REFACTORING_EVAL_ID: PublicBenchmarkEvalConfig(
         id=SWE_ATLAS_REFACTORING_EVAL_ID,
         name="SWE Atlas - Refactoring",
-        description="Scale SWE Atlas refactoring scores.",
+        description="SWE Atlas refactoring scores.",
         min_score=0,
         max_score=100,
         source_name="Scale AI",
@@ -132,7 +132,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     SWE_ATLAS_TW_EVAL_ID: PublicBenchmarkEvalConfig(
         id=SWE_ATLAS_TW_EVAL_ID,
         name="SWE Atlas - Test Writing",
-        description="Scale SWE Atlas test writing scores.",
+        description="SWE Atlas test writing scores.",
         min_score=0,
         max_score=100,
         source_name="Scale AI",
