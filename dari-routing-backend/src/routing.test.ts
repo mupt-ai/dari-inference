@@ -135,7 +135,7 @@ test("selects a model returned as strict JSON", async () => {
 test("passes imported eval scorecards to the selector", async () => {
   await selectModel({
     request: { model: "dari/routing", messages: [{ role: "user", content: "debug this flaky test" }] },
-    candidateModels: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-5"],
+    candidateModels: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
     evals: [
       {
         id: "evl_1",
@@ -146,7 +146,7 @@ test("passes imported eval scorecards to the selector", async () => {
         source_kind: "user_upload",
         scores: [
           { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },
-          { model_id: "anthropic/claude-sonnet-4-5", score: 81, notes: null },
+          { model_id: "anthropic/claude-sonnet-4-6", score: 81, notes: null },
         ],
       },
     ],
@@ -165,7 +165,7 @@ test("passes imported eval scorecards to the selector", async () => {
       source: "user_upload",
       scores: [
         { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },
-        { model_id: "anthropic/claude-sonnet-4-5", score: 81, notes: null },
+        { model_id: "anthropic/claude-sonnet-4-6", score: 81, notes: null },
       ],
     },
   ]);
@@ -262,10 +262,10 @@ test("requires a stored provider key for the selected model", () => {
 
   expect(() =>
     providerKeyForSelectedModel({
-      selectedModel: "anthropic/claude-sonnet-4-5",
+      selectedModel: "anthropic/claude-sonnet-4-6",
       credentials: {
         organization_id: "org_1",
-        enabled_models: ["anthropic/claude-sonnet-4-5"],
+        enabled_models: ["anthropic/claude-sonnet-4-6"],
         provider_keys: { openai: "sk-openai" },
       },
     }),

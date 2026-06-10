@@ -28,11 +28,11 @@ export function RouterEvalChecklist({
     const matching = q ? evals.filter((item) => evalMatchesQuery(item, q)) : evals;
     return [
       {
-        label: "Your evals",
+        label: "Your Evals",
         items: matching.filter((item) => item.visibility === "organization"),
       },
       {
-        label: "Dari benchmarks",
+        label: "Dari Benchmarks",
         items: matching.filter((item) => item.visibility === "global"),
       },
     ].filter((group) => group.items.length > 0);
@@ -64,7 +64,7 @@ export function RouterEvalChecklist({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -82,19 +82,13 @@ export function RouterEvalChecklist({
           {value.length}/{ROUTER_EVAL_IMPORTS_MAX_COUNT} selected
         </span>
       </div>
-      <p className="text-xs text-muted-foreground">
-        Attach up to {ROUTER_EVAL_IMPORTS_MAX_COUNT} scorecards. Only rows whose{" "}
-        <code className="font-mono text-foreground">model_id</code> matches an
-        enabled model are used by the router.
-      </p>
-
       {importLimitReached ? (
         <p id="router-eval-import-limit" className="text-xs text-muted-foreground">
           Selection limit reached. Remove an eval before attaching another.
         </p>
       ) : null}
 
-      <div className="max-h-72 space-y-4 overflow-y-auto pr-1">
+      <div className="space-y-4">
         {groups.length === 0 ? (
           <div className="py-6 text-center text-sm text-muted-foreground">
             No evals match “{query}”.

@@ -75,10 +75,10 @@ export default function Evals() {
       ) : (
         <div className="space-y-8">
           {organizationEvals.length > 0 && (
-            <EvalSection title="Your evals" evals={organizationEvals} />
+            <EvalSection title="Your Evals" evals={organizationEvals} />
           )}
           {globalEvals.length > 0 && (
-            <EvalSection title="Dari benchmarks" evals={globalEvals} />
+            <EvalSection title="Dari Benchmarks" evals={globalEvals} />
           )}
         </div>
       )}

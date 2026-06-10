@@ -139,7 +139,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 enabled_models=[
                     " openai/gpt-4.1-mini ",
                     "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-5",
+                    "anthropic/claude-sonnet-4-6",
                 ],
                 provider_keys={"OpenAI": " sk-openai ", "anthropic": "sk-anthropic"},
                 eval_ids=[benchmark.id],
@@ -215,7 +215,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert router.name == "Service Router"
     assert router.enabled_models == (
         "openai/gpt-4.1-mini",
-        "anthropic/claude-sonnet-4-5",
+        "anthropic/claude-sonnet-4-6",
     )
     assert router.providers == ("anthropic", "openai")
     assert [item.id for item in router.evals] == ["evl_router_benchmark"]
@@ -507,7 +507,7 @@ async def test_model_router_service_allows_unrelated_update_after_managed_key_re
                 name="Mixed Router",
                 enabled_models=[
                     "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-5",
+                    "anthropic/claude-sonnet-4-6",
                 ],
                 provider_keys={"anthropic": "sk-anthropic"},
                 provider_key_sources={
@@ -524,7 +524,7 @@ async def test_model_router_service_allows_unrelated_update_after_managed_key_re
                 name="Mixed Router Renamed",
                 enabled_models=[
                     "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-5",
+                    "anthropic/claude-sonnet-4-6",
                 ],
                 provider_keys={"anthropic": "sk-anthropic-rotated"},
                 provider_key_sources={
@@ -782,7 +782,7 @@ async def test_model_router_service_validation_edges() -> None:
                     router.id,
                     user_id=bootstrapped.user_id,
                     name="Router",
-                    enabled_models=["anthropic/claude-sonnet-4-5"],
+                    enabled_models=["anthropic/claude-sonnet-4-6"],
                     provider_keys={"anthropic": ""},
                 )
     finally:
@@ -791,7 +791,7 @@ async def test_model_router_service_validation_edges() -> None:
 
 def test_provider_for_model() -> None:
     assert provider_for_model("openai/gpt-4.1-mini") == "openai"
-    assert provider_for_model("anthropic/claude-sonnet-4-5") == "anthropic"
+    assert provider_for_model("anthropic/claude-sonnet-4-6") == "anthropic"
     assert provider_for_model("openrouter/google/gemini-2.5-pro") == "openrouter"
     with pytest.raises(ValueError, match="Unsupported routing model"):
         provider_for_model("gpt-4.1-mini")

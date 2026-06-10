@@ -60,9 +60,9 @@ ROUTER_MODEL_CATALOG_GROUPS: tuple[RouterModelCatalogGroup, ...] = (
         provider="anthropic",
         provider_label="Anthropic",
         models=(
+            _model("anthropic", "anthropic/claude-fable-5", 10, 50),
             _model("anthropic", "anthropic/claude-opus-4-8", 5, 25),
             _model("anthropic", "anthropic/claude-sonnet-4-6", 3, 15),
-            _model("anthropic", "anthropic/claude-sonnet-4-5", 3, 15),
             _model("anthropic", "anthropic/claude-haiku-4-5", 1, 5),
         ),
     ),
