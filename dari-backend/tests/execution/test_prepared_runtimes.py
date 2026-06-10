@@ -370,9 +370,7 @@ async def test_e2b_prepared_runtime_builder_augments_archive_for_managed_typescr
     members = _read_archive_members(observed["source_archive_bytes"])
     assert members["Dockerfile"] == b"FROM node:20-bookworm\n"
     assert b"tsx@4.20.6" in members["Dockerfile.dari-managed"]
-    assert (
-        b"DARI_HOST_TYPESCRIPT_RUNTIME_ERROR:" in members["Dockerfile.dari-managed"]
-    )
+    assert b"DARI_HOST_TYPESCRIPT_RUNTIME_ERROR:" in members["Dockerfile.dari-managed"]
 
 
 @pytest.mark.asyncio

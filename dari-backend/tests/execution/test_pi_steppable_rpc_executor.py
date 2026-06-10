@@ -337,7 +337,8 @@ def test_normalize_events_truncates_large_pi_event_payloads() -> None:
                 "messages": [
                     {
                         "role": "toolResult",
-                        "content": "x" * (event_payloads_module._MAX_EVENT_PAYLOAD_BYTES + 10),
+                        "content": "x"
+                        * (event_payloads_module._MAX_EVENT_PAYLOAD_BYTES + 10),
                     }
                 ],
             }
@@ -352,7 +353,10 @@ def test_normalize_events_truncates_large_pi_event_payloads() -> None:
     content = event.data["messages"][0]["content"]
     assert content.startswith("x" * 100)
     assert "Event field truncated by Dari" in content
-    assert utf8_size(minified_json_dumps(event.data)) < event_payloads_module._MAX_EVENT_PAYLOAD_BYTES
+    assert (
+        utf8_size(minified_json_dumps(event.data))
+        < event_payloads_module._MAX_EVENT_PAYLOAD_BYTES
+    )
 
 
 def test_normalize_events_ignores_invalid_events_and_preserves_small_payloads() -> None:
@@ -376,7 +380,10 @@ def test_normalize_events_marks_omitted_list_items() -> None:
         [
             {
                 "type": "agent_end",
-                "items": ["x" * 1280 for _ in range(event_payloads_module._MAX_EVENT_LIST_ITEMS + 3)],
+                "items": [
+                    "x" * 1280
+                    for _ in range(event_payloads_module._MAX_EVENT_LIST_ITEMS + 3)
+                ],
             }
         ]
     )
@@ -403,7 +410,10 @@ def test_normalize_events_replaces_still_oversized_event_with_preview() -> None:
     assert event.data["_dariTruncated"] is True
     assert event.data["originalBytes"] > event_payloads_module._MAX_EVENT_PAYLOAD_BYTES
     assert "preview" in event.data
-    assert utf8_size(minified_json_dumps(event.data)) < event_payloads_module._MAX_EVENT_PAYLOAD_BYTES
+    assert (
+        utf8_size(minified_json_dumps(event.data))
+        < event_payloads_module._MAX_EVENT_PAYLOAD_BYTES
+    )
 
 
 def test_normalize_events_includes_metadata_in_size_check() -> None:
@@ -423,4 +433,7 @@ def test_normalize_events_includes_metadata_in_size_check() -> None:
     assert event.event_type == "pi.agent_end"
     assert event.data["_dariTruncated"] is True
     assert "preview" in event.data
-    assert utf8_size(minified_json_dumps(event.data)) < event_payloads_module._MAX_EVENT_PAYLOAD_BYTES
+    assert (
+        utf8_size(minified_json_dumps(event.data))
+        < event_payloads_module._MAX_EVENT_PAYLOAD_BYTES
+    )

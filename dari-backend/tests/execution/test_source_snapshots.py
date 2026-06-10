@@ -268,12 +268,15 @@ def test_git_helpers_handle_failures_and_binary_output(
 
     monkeypatch.setattr(subprocess, "run", ok_run)
     assert source_snapshots._run_git(tmp_path, ["ls-files"], check=True) == "text"
-    assert source_snapshots._run_git(
-        tmp_path,
-        ["ls-files", "-z"],
-        check=True,
-        text=False,
-    ) == b"a\x00b\x00"
+    assert (
+        source_snapshots._run_git(
+            tmp_path,
+            ["ls-files", "-z"],
+            check=True,
+            text=False,
+        )
+        == b"a\x00b\x00"
+    )
 
     monkeypatch.setattr(shutil, "which", lambda name: None)
     assert source_snapshots._run_git(tmp_path, ["status"], check=False) is None
@@ -297,7 +300,9 @@ def test_git_snapshot_paths_for_subdirectory_and_invalid_paths(
         if args[:2] == ["rev-parse", "--show-toplevel"]:
             return str(repo)
         if args[:1] == ["ls-files"]:
-            return b"agents/support/dari.yml\x00outside.py\x00agents/support/tool.py\x00"
+            return (
+                b"agents/support/dari.yml\x00outside.py\x00agents/support/tool.py\x00"
+            )
         raise AssertionError(args)
 
     monkeypatch.setattr(source_snapshots, "_run_git", fake_run_git)

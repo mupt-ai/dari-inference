@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from decimal import Decimal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from .evals_api import EvalSourceKind, EvalVisibility
 
@@ -14,6 +15,18 @@ ProviderKeySource = Literal["user", "managed"]
 ProviderKeys = dict[str, str]
 ProviderKeySources = dict[str, ProviderKeySource]
 ROUTER_EVAL_IMPORTS_MAX_COUNT = 10
+ROUTER_ENABLED_MODELS_MAX_COUNT = 100
+ROUTING_PREFIX_HASHES_MAX_COUNT = 200
+RoutingPrefixHash = Annotated[
+    str,
+    StringConstraints(pattern=r"^[0-9a-f]{64}$"),
+]
+RoutingRequestStatus = Literal[
+    "completed",
+    "provider_error",
+    "selector_error",
+    "aborted",
+]
 RoutingStrategy = Literal["slm", "heuristic"]
 
 
@@ -33,9 +46,12 @@ class CreateRouterPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=120)
-    enabled_models: list[str] = Field(min_length=1)
+    enabled_models: list[str] = Field(
+        min_length=1, max_length=ROUTER_ENABLED_MODELS_MAX_COUNT
+    )
     provider_keys: ProviderKeys = Field(default_factory=dict)
     provider_key_sources: ProviderKeySources | None = None
+    zdr: bool = False
     eval_ids: list[str] = Field(
         default_factory=list,
         max_length=ROUTER_EVAL_IMPORTS_MAX_COUNT,
@@ -50,9 +66,12 @@ class UpdateRouterPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=120)
-    enabled_models: list[str] = Field(min_length=1)
+    enabled_models: list[str] = Field(
+        min_length=1, max_length=ROUTER_ENABLED_MODELS_MAX_COUNT
+    )
     provider_keys: ProviderKeys = Field(default_factory=dict)
     provider_key_sources: ProviderKeySources | None = None
+    zdr: bool | None = None
     eval_ids: list[str] | None = Field(
         default=None,
         max_length=ROUTER_EVAL_IMPORTS_MAX_COUNT,
@@ -112,6 +131,7 @@ class RouterResponseBody(BaseModel):
     enabled_models: list[str]
     providers: list[str]
     provider_key_sources: ProviderKeySources
+    zdr: bool
     evals: list[RouterEvalSummaryResponseBody]
     routing_strategy: RoutingStrategy
     heuristic_config: RouterHeuristicConfigBody | None
@@ -134,6 +154,10 @@ class ResolveRouterPayload(BaseModel):
 
     api_key: str | None = None
     organization_id: str | None = None
+    prefix_hashes: list[RoutingPrefixHash] | None = Field(
+        default=None,
+        max_length=ROUTING_PREFIX_HASHES_MAX_COUNT,
+    )
 
 
 class ResolveRouterEvalScoreBody(BaseModel):
@@ -156,6 +180,24 @@ class ResolveRouterEvalBody(BaseModel):
     scores: list[ResolveRouterEvalScoreBody]
 
 
+class ResolveRouterPrefixHitBody(BaseModel):
+    """One fresh stored conversation-prefix entry matching a resolve lookup."""
+
+    hash: RoutingPrefixHash
+    conversation_id: str
+    model: str
+    message_depth: int
+    block_depth: int
+    prompt_tokens: int
+    input_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    tool_choice_fp: str
+    response_format_fp: str
+    reason: str | None
+    updated_at: datetime
+
+
 class ResolveRouterResponseBody(BaseModel):
     """Internal response containing router config and decrypted provider keys."""
 
@@ -163,7 +205,131 @@ class ResolveRouterResponseBody(BaseModel):
     enabled_models: list[str]
     provider_keys: ProviderKeys
     provider_key_sources: ProviderKeySources
+    zdr: bool = False
     evals: list[ResolveRouterEvalBody]
+    prefix_hits: list[ResolveRouterPrefixHitBody] = Field(default_factory=list)
     routing_strategy: RoutingStrategy = "slm"
     heuristic_config: RouterHeuristicConfigBody | None = None
     model_prices: dict[str, RouterModelCostResponseBody] = Field(default_factory=dict)
+
+
+class RoutingUsageIngest(BaseModel):
+    """Token and cost usage reported for one routing LLM call."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    input_tokens: int | None = None
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
+    output_tokens: int | None = None
+    total_tokens: int | None = None
+    input_cost_usd: Decimal | None = None
+    cache_read_cost_usd: Decimal | None = None
+    cache_write_cost_usd: Decimal | None = None
+    output_cost_usd: Decimal | None = None
+    total_cost_usd: Decimal | None = None
+    pricing_known: bool
+
+
+class RoutingSelectorIngestEval(BaseModel):
+    """Snapshot of one eval scorecard shown to the selector."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    name: str
+
+
+class RoutingSelectorIngest(BaseModel):
+    """The selector-model invocation for one routing request."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    selector_model: str
+    candidate_models: list[str]
+    evals: list[RoutingSelectorIngestEval] = Field(default_factory=list)
+    cost_estimates: list[dict[str, object]] | None = None
+    previous_model: str | None = None
+    selected_model: str | None = None
+    reason: str | None = None
+    prompt_json: str | None = None
+    output_text: str | None = None
+    usage: RoutingUsageIngest | None = None
+    latency_ms: int | None = None
+
+
+class RoutingProviderCallIngest(BaseModel):
+    """The provider execution for one routing request."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model: str
+    provider: str
+    provider_key_source: ProviderKeySource
+    stop_reason: str | None = None
+    usage: RoutingUsageIngest | None = None
+    latency_ms: int | None = None
+
+
+class RoutingPrefixEntryIngest(BaseModel):
+    """The new conversation-prefix entry produced by one served turn."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prefix_hash: RoutingPrefixHash
+    conversation_id: str
+    model: str
+    message_depth: int
+    block_depth: int
+    input_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    prompt_tokens: int
+    tool_choice_fp: str
+    response_format_fp: str
+    reason: str | None = None
+
+
+class RoutingRequestIngestPayload(BaseModel):
+    """Internal fire-and-forget report of one served routing request."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: str = Field(min_length=1, max_length=200)
+    organization_id: str
+    router_id: str
+    # received_at stamps prefix-entry freshness, so an ambiguous (naive)
+    # timestamp would silently skew the cache-warmth window; require offsets.
+    received_at: AwareDatetime
+    completed_at: AwareDatetime | None = None
+    stream: bool
+    zdr: bool
+    status: RoutingRequestStatus
+    error_code: str | None = None
+    error_message: str | None = None
+    conversation_id: str | None = None
+    prefix_match_depth: int | None = None
+    prefix_warm_tokens: int | None = None
+    message_count: int
+    has_tools: bool
+    instructions_present: bool
+    request_metadata: dict[str, object] | None = None
+    selected_model: str | None = None
+    selected_provider: str | None = None
+    provider_key_source: ProviderKeySource | None = None
+    selector_latency_ms: int | None = None
+    provider_latency_ms: int | None = None
+    total_latency_ms: int | None = None
+    client_request_json: str | None = None
+    client_response_json: str | None = None
+    selector: RoutingSelectorIngest | None = None
+    decision_details: dict[str, object] | None = None
+    provider_call: RoutingProviderCallIngest | None = None
+    prefix_entry: RoutingPrefixEntryIngest | None = None
+    touched_prefix_hash: RoutingPrefixHash | None = None
+
+
+class RoutingRequestIngestResponseBody(BaseModel):
+    """Acknowledgement for one ingested routing request."""
+
+    id: str

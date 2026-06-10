@@ -79,9 +79,14 @@ from .routing import (
     ResolvedModelRouter,
     ResolvedRouterEval,
     ResolvedRouterEvalScore,
+    ResolvedRoutingPrefixHit,
     ModelRouterEvalSummary,
     ModelRouterService,
     ModelRouterSummary,
+)
+from .routing_logs import (
+    RoutingRequestLogResult,
+    RoutingRequestLogService,
 )
 from .routing_model_catalog import (
     RouterModelCatalogEntry,
@@ -176,6 +181,9 @@ __all__ = [
     "ResolvedModelRouter",
     "ResolvedRouterEval",
     "ResolvedRouterEvalScore",
+    "ResolvedRoutingPrefixHit",
+    "RoutingRequestLogResult",
+    "RoutingRequestLogService",
     "RouterModelCatalogEntry",
     "RouterModelCatalogGroup",
     "RouterModelCost",

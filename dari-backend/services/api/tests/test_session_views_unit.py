@@ -78,7 +78,9 @@ class FakeMessageService:
         self.tool_result = tool_result
         self.snapshots = snapshots or []
 
-    async def send_session_events(self, *args: Any, **kwargs: Any) -> list[SessionEventRecord]:
+    async def send_session_events(
+        self, *args: Any, **kwargs: Any
+    ) -> list[SessionEventRecord]:
         if self.error is not None:
             raise self.error
         return [_event()]
@@ -93,7 +95,9 @@ class FakeMessageService:
     async def get_message(self, *args: Any, **kwargs: Any) -> object:
         return SimpleNamespace(id="msg_123", status=MessageStatus.COMPLETED)
 
-    async def list_session_events(self, *args: Any, **kwargs: Any) -> list[SessionEventRecord]:
+    async def list_session_events(
+        self, *args: Any, **kwargs: Any
+    ) -> list[SessionEventRecord]:
         if self.error is not None:
             raise self.error
         return [_event()]
@@ -314,7 +318,10 @@ async def test_download_session_workspace_archive_success_headers() -> None:
 
     assert response.body == b"zip"
     assert response.headers["content-length"] == "3"
-    assert response.headers["content-disposition"] == 'attachment; filename="workspace.zip"'
+    assert (
+        response.headers["content-disposition"]
+        == 'attachment; filename="workspace.zip"'
+    )
 
 
 @pytest.mark.asyncio
@@ -411,7 +418,9 @@ async def test_build_session_events_stream_response_breaks_on_disconnect() -> No
 
 
 @pytest.mark.asyncio
-async def test_build_session_events_stream_response_emits_until_terminal_event() -> None:
+async def test_build_session_events_stream_response_emits_until_terminal_event() -> (
+    None
+):
     terminal_event = _event(
         event_id="evt_terminal",
         event_type="session.status_changed",

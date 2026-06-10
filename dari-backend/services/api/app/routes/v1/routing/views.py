@@ -69,6 +69,7 @@ async def create_router(
             enabled_models=payload.enabled_models,
             provider_keys=payload.provider_keys,
             provider_key_sources=payload.provider_key_sources,
+            zdr=payload.zdr,
             eval_ids=payload.eval_ids,
             routing_strategy=payload.routing_strategy,
             heuristic_config=(
@@ -155,6 +156,7 @@ async def update_router(
             enabled_models=payload.enabled_models,
             provider_keys=payload.provider_keys,
             provider_key_sources=payload.provider_key_sources,
+            zdr=payload.zdr,
             eval_ids=payload.eval_ids,
             routing_strategy=payload.routing_strategy,
             heuristic_config=(

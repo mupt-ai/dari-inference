@@ -1,0 +1,524 @@
+"""Tests for the internal routing request ingest and prefix-hit flows."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi import HTTPException
+
+from app.routes.internal.routing import ingest_routing_request
+
+from tests.helpers import build_test_client, install_test_supabase_user
+
+INTERNAL_HEADERS = {"X-Dari-Internal-Token": "test-routing-internal-token"}
+PREFIX_HASH = "a" * 64
+
+
+def _auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _bootstrap_org(client, *, token: str, subject: str, email: str) -> tuple[str, str]:
+    auth_token = install_test_supabase_user(
+        client.app,
+        token=token,
+        subject=subject,
+        email=email,
+        display_name="Routing Ingest User",
+    )
+    bootstrapped = client.post("/v1/me/bootstrap", headers=_auth_headers(auth_token))
+    return auth_token, bootstrapped.json()["organizations"][0]["id"]
+
+
+def _create_router(
+    client,
+    *,
+    token: str,
+    organization_id: str,
+    zdr: bool | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "name": "Ingest Router",
+        "enabled_models": ["openai/gpt-4.1-mini"],
+        "provider_keys": {"openai": "sk-openai"},
+    }
+    if zdr is not None:
+        payload["zdr"] = zdr
+    created = client.post(
+        f"/v1/organizations/{organization_id}/routers",
+        headers=_auth_headers(token),
+        json=payload,
+    )
+    assert created.status_code == 201
+    return created.json()
+
+
+def _ingest_payload(
+    *,
+    organization_id: str,
+    router_id: str,
+    request_id: str = "chatcmpl-ingest-1",
+    zdr: bool = False,
+) -> dict[str, Any]:
+    now = datetime.now(tz=UTC).isoformat()
+    usage = {
+        "input_tokens": 10,
+        "cache_read_tokens": 2000,
+        "cache_write_tokens": 500,
+        "output_tokens": 40,
+        "total_tokens": 2550,
+        "input_cost_usd": "0.00003",
+        "cache_read_cost_usd": "0.0006",
+        "cache_write_cost_usd": "0.001875",
+        "output_cost_usd": "0.0006",
+        "total_cost_usd": "0.003105",
+        "pricing_known": True,
+    }
+    return {
+        "request_id": request_id,
+        "organization_id": organization_id,
+        "router_id": router_id,
+        "received_at": now,
+        "completed_at": now,
+        "stream": False,
+        "zdr": zdr,
+        "status": "completed",
+        "conversation_id": "c-123",
+        "prefix_match_depth": 2,
+        "prefix_warm_tokens": 2000,
+        "message_count": 3,
+        "has_tools": False,
+        "instructions_present": False,
+        "selected_model": "openai/gpt-4.1-mini",
+        "selected_provider": "openai",
+        "provider_key_source": "user",
+        "selector_latency_ms": 120,
+        "provider_latency_ms": 900,
+        "total_latency_ms": 1100,
+        "client_request_json": '{"model":"dari/routing"}',
+        "client_response_json": '{"object":"chat.completion"}',
+        "selector": {
+            "selector_model": "openai/gpt-5.4-nano",
+            "candidate_models": ["openai/gpt-4.1-mini"],
+            "evals": [{"id": "evl_1", "name": "Benchmark"}],
+            "cost_estimates": [
+                {
+                    "model": "openai/gpt-4.1-mini",
+                    "cache_state": "warm",
+                    "pricing_known": True,
+                }
+            ],
+            "previous_model": "openai/gpt-4.1-mini",
+            "selected_model": "openai/gpt-4.1-mini",
+            "reason": "warm cache",
+            "prompt_json": '{"messages":[]}',
+            "output_text": '{"selected_model":"openai/gpt-4.1-mini"}',
+            "usage": usage,
+            "latency_ms": 120,
+        },
+        "provider_call": {
+            "model": "openai/gpt-4.1-mini",
+            "provider": "openai",
+            "provider_key_source": "user",
+            "stop_reason": "stop",
+            "usage": usage,
+            "latency_ms": 900,
+        },
+        "prefix_entry": {
+            "prefix_hash": PREFIX_HASH,
+            "conversation_id": "c-123",
+            "model": "openai/gpt-4.1-mini",
+            "message_depth": 4,
+            "block_depth": 3,
+            "input_tokens": 10,
+            "cache_read_tokens": 2000,
+            "cache_write_tokens": 500,
+            "prompt_tokens": 2510,
+            "tool_choice_fp": "t" * 64,
+            "response_format_fp": "r" * 64,
+            "reason": "warm cache",
+        },
+    }
+
+
+def _stored_object(client, *, organization_id: str, ingest_id: str, kind: str):
+    return asyncio.run(
+        client.app.state.object_store.get_object_metadata(
+            bucket="test-routing-logs",
+            object_key=f"routing/{organization_id}/{ingest_id}/{kind}.json",
+        )
+    )
+
+
+def test_ingest_auth_and_unconfigured_bucket() -> None:
+    probe_payload = _ingest_payload(
+        organization_id="org_unknown", router_id="rtr_unknown"
+    )
+    with build_test_client() as client:
+        missing_token = client.post("/internal/routing/requests", json=probe_payload)
+        wrong_token = client.post(
+            "/internal/routing/requests",
+            headers={"X-Dari-Internal-Token": "wrong"},
+            json=probe_payload,
+        )
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.ingest.noconfig",
+            subject="sup_ingest_noconfig",
+            email="ingest-noconfig@example.test",
+        )
+        router = _create_router(client, token=token, organization_id=organization_id)
+        unconfigured_bucket = client.post(
+            "/internal/routing/requests",
+            headers=INTERNAL_HEADERS,
+            json=_ingest_payload(
+                organization_id=organization_id, router_id=router["id"]
+            ),
+        )
+
+    assert missing_token.status_code == 401
+    assert wrong_token.status_code == 401
+    assert unconfigured_bucket.status_code == 503
+
+    with build_test_client(routing_internal_token=None) as client:
+        no_internal_auth = client.post(
+            "/internal/routing/requests",
+            headers=INTERNAL_HEADERS,
+            json=probe_payload,
+        )
+    assert no_internal_auth.status_code == 503
+
+
+def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
+    with build_test_client(routing_log_bucket="test-routing-logs") as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.ingest.happy",
+            subject="sup_ingest_happy",
+            email="ingest-happy@example.test",
+        )
+        router = _create_router(client, token=token, organization_id=organization_id)
+        payload = _ingest_payload(
+            organization_id=organization_id, router_id=router["id"]
+        )
+
+        ingested = client.post(
+            "/internal/routing/requests", headers=INTERNAL_HEADERS, json=payload
+        )
+        replayed = client.post(
+            "/internal/routing/requests", headers=INTERNAL_HEADERS, json=payload
+        )
+        resolved = client.post(
+            f"/internal/routing/routers/{router['id']}/resolve",
+            headers=INTERNAL_HEADERS,
+            json={
+                "organization_id": organization_id,
+                "prefix_hashes": [PREFIX_HASH, "f" * 64],
+            },
+        )
+
+        assert ingested.status_code == 202
+        ingest_id = ingested.json()["id"]
+        assert ingest_id.startswith("rreq")
+        assert replayed.status_code == 202
+        assert replayed.json()["id"] == ingest_id
+
+        for kind in (
+            "client_request",
+            "client_response",
+            "selector_prompt",
+            "selector_output",
+        ):
+            assert (
+                _stored_object(
+                    client,
+                    organization_id=organization_id,
+                    ingest_id=ingest_id,
+                    kind=kind,
+                )
+                is not None
+            )
+
+        assert resolved.status_code == 200
+        body = resolved.json()
+        assert body["zdr"] is False
+        assert len(body["prefix_hits"]) == 1
+        hit = body["prefix_hits"][0]
+        assert hit["hash"] == PREFIX_HASH
+        assert hit["conversation_id"] == "c-123"
+        assert hit["model"] == "openai/gpt-4.1-mini"
+        assert hit["prompt_tokens"] == 2510
+        assert hit["block_depth"] == 3
+        assert hit["tool_choice_fp"] == "t" * 64
+
+
+def test_ingest_zdr_router_skips_blobs() -> None:
+    with build_test_client(routing_log_bucket="test-routing-logs") as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.ingest.zdr",
+            subject="sup_ingest_zdr",
+            email="ingest-zdr@example.test",
+        )
+        router = _create_router(
+            client, token=token, organization_id=organization_id, zdr=True
+        )
+        assert router["zdr"] is True
+
+        resolved = client.post(
+            f"/internal/routing/routers/{router['id']}/resolve",
+            headers=INTERNAL_HEADERS,
+            json={"organization_id": organization_id},
+        )
+        assert resolved.status_code == 200
+        assert resolved.json()["zdr"] is True
+
+        ingested = client.post(
+            "/internal/routing/requests",
+            headers=INTERNAL_HEADERS,
+            json=_ingest_payload(
+                organization_id=organization_id,
+                router_id=router["id"],
+                request_id="chatcmpl-ingest-zdr",
+                zdr=True,
+            ),
+        )
+        assert ingested.status_code == 202
+        ingest_id = ingested.json()["id"]
+        for kind in (
+            "client_request",
+            "client_response",
+            "selector_prompt",
+            "selector_output",
+        ):
+            assert (
+                _stored_object(
+                    client,
+                    organization_id=organization_id,
+                    ingest_id=ingest_id,
+                    kind=kind,
+                )
+                is None
+            )
+
+        # The content-free prefix entry is still served on resolve.
+        resolved_after = client.post(
+            f"/internal/routing/routers/{router['id']}/resolve",
+            headers=INTERNAL_HEADERS,
+            json={
+                "organization_id": organization_id,
+                "prefix_hashes": [PREFIX_HASH],
+            },
+        )
+        assert resolved_after.status_code == 200
+        assert len(resolved_after.json()["prefix_hits"]) == 1
+
+
+def test_router_zdr_create_update_round_trip() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.ingest.crud",
+            subject="sup_ingest_crud",
+            email="ingest-crud@example.test",
+        )
+        created = _create_router(
+            client, token=token, organization_id=organization_id, zdr=True
+        )
+        assert created["zdr"] is True
+
+        update_payload = {
+            "name": "Ingest Router",
+            "enabled_models": ["openai/gpt-4.1-mini"],
+            "provider_keys": {},
+        }
+        unchanged = client.put(
+            f"/v1/organizations/{organization_id}/routers/{created['id']}",
+            headers=_auth_headers(token),
+            json=update_payload,
+        )
+        disabled = client.put(
+            f"/v1/organizations/{organization_id}/routers/{created['id']}",
+            headers=_auth_headers(token),
+            json={**update_payload, "zdr": False},
+        )
+
+    assert unchanged.status_code == 200
+    assert unchanged.json()["zdr"] is True
+    assert disabled.status_code == 200
+    assert disabled.json()["zdr"] is False
+
+
+@pytest.mark.asyncio
+async def test_ingest_rejects_oversized_payload() -> None:
+    settings = SimpleNamespace(routing_internal_token="internal-token")
+    with pytest.raises(HTTPException) as exc_info:
+        await ingest_routing_request(
+            payload=None,  # type: ignore[arg-type]
+            internal_token="internal-token",
+            content_length=65 * 1024 * 1024,
+            settings=settings,  # type: ignore[arg-type]
+            session=None,  # type: ignore[arg-type]
+            service=SimpleNamespace(),  # type: ignore[arg-type]
+        )
+    assert exc_info.value.status_code == 413
+
+
+@pytest.mark.asyncio
+async def test_ingest_requires_content_length() -> None:
+    settings = SimpleNamespace(routing_internal_token="internal-token")
+    with pytest.raises(HTTPException) as exc_info:
+        await ingest_routing_request(
+            payload=None,  # type: ignore[arg-type]
+            internal_token="internal-token",
+            content_length=None,
+            settings=settings,  # type: ignore[arg-type]
+            session=None,  # type: ignore[arg-type]
+            service=SimpleNamespace(),  # type: ignore[arg-type]
+        )
+    assert exc_info.value.status_code == 411
+
+
+def test_resolve_never_serves_reasons_for_zdr_routers() -> None:
+    # Entries written before a router toggles ZDR on can still carry reasons;
+    # resolve must not serve them once the router is ZDR.
+    with build_test_client(routing_log_bucket="test-routing-logs") as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.ingest.zdr-toggle",
+            subject="sup_ingest_zdr_toggle",
+            email="ingest-zdr-toggle@example.test",
+        )
+        router = _create_router(client, token=token, organization_id=organization_id)
+        ingested = client.post(
+            "/internal/routing/requests",
+            headers=INTERNAL_HEADERS,
+            json=_ingest_payload(
+                organization_id=organization_id, router_id=router["id"]
+            ),
+        )
+        assert ingested.status_code == 202
+
+        resolve_body = {
+            "organization_id": organization_id,
+            "prefix_hashes": [PREFIX_HASH],
+        }
+        before = client.post(
+            f"/internal/routing/routers/{router['id']}/resolve",
+            headers=INTERNAL_HEADERS,
+            json=resolve_body,
+        )
+
+        toggled = client.put(
+            f"/v1/organizations/{organization_id}/routers/{router['id']}",
+            headers=_auth_headers(token),
+            json={
+                "name": "Ingest Router",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_keys": {},
+                "zdr": True,
+            },
+        )
+        assert toggled.status_code == 200
+        after = client.post(
+            f"/internal/routing/routers/{router['id']}/resolve",
+            headers=INTERNAL_HEADERS,
+            json=resolve_body,
+        )
+
+    assert before.status_code == 200
+    assert before.json()["prefix_hits"][0]["reason"] == "warm cache"
+    assert after.status_code == 200
+    assert after.json()["prefix_hits"][0]["reason"] is None
+
+
+def test_resolve_excludes_stale_prefix_entries() -> None:
+    # Prefix freshness is stamped from received_at (the provider cache clock),
+    # so an entry whose serving request started beyond the 5-minute window is
+    # stored but never served as a hit.
+    with build_test_client(routing_log_bucket="test-routing-logs") as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.ingest.stale",
+            subject="sup_ingest_stale",
+            email="ingest-stale@example.test",
+        )
+        router = _create_router(client, token=token, organization_id=organization_id)
+        payload = _ingest_payload(
+            organization_id=organization_id, router_id=router["id"]
+        )
+        stale = (datetime.now(tz=UTC) - timedelta(minutes=10)).isoformat()
+        payload["received_at"] = stale
+        payload["completed_at"] = stale
+
+        ingested = client.post(
+            "/internal/routing/requests", headers=INTERNAL_HEADERS, json=payload
+        )
+        resolved = client.post(
+            f"/internal/routing/routers/{router['id']}/resolve",
+            headers=INTERNAL_HEADERS,
+            json={
+                "organization_id": organization_id,
+                "prefix_hashes": [PREFIX_HASH],
+            },
+        )
+
+    assert ingested.status_code == 202
+    assert resolved.status_code == 200
+    assert resolved.json()["prefix_hits"] == []
+
+
+def test_ingest_rejects_naive_received_at() -> None:
+    with build_test_client(routing_log_bucket="test-routing-logs") as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.ingest.naive",
+            subject="sup_ingest_naive",
+            email="ingest-naive@example.test",
+        )
+        router = _create_router(client, token=token, organization_id=organization_id)
+        payload = _ingest_payload(
+            organization_id=organization_id, router_id=router["id"]
+        )
+        payload["received_at"] = "2026-06-10T12:00:00"  # no UTC offset
+
+        response = client.post(
+            "/internal/routing/requests", headers=INTERNAL_HEADERS, json=payload
+        )
+
+    assert response.status_code == 422
+
+
+def test_ingest_rejects_mismatched_org_router_pairing() -> None:
+    with build_test_client(routing_log_bucket="test-routing-logs") as client:
+        token_a, org_a = _bootstrap_org(
+            client,
+            token="header.ingest.org-a",
+            subject="sup_ingest_org_a",
+            email="ingest-org-a@example.test",
+        )
+        _token_b, org_b = _bootstrap_org(
+            client,
+            token="header.ingest.org-b",
+            subject="sup_ingest_org_b",
+            email="ingest-org-b@example.test",
+        )
+        router_a = _create_router(client, token=token_a, organization_id=org_a)
+
+        mismatched = client.post(
+            "/internal/routing/requests",
+            headers=INTERNAL_HEADERS,
+            json=_ingest_payload(organization_id=org_b, router_id=router_a["id"]),
+        )
+        unknown_router = client.post(
+            "/internal/routing/requests",
+            headers=INTERNAL_HEADERS,
+            json=_ingest_payload(organization_id=org_a, router_id="rtr_missing"),
+        )
+
+    assert mismatched.status_code == 400
+    assert unknown_router.status_code == 400

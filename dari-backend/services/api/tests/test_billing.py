@@ -435,9 +435,13 @@ def test_billing_service_config_errors_and_properties() -> None:
             unconfigured.handle_stripe_webhook(object(), payload=b"{}", signature="sig")
         )
     with pytest.raises(RuntimeError, match="Stripe billing is not configured"):
-        asyncio.run(unconfigured.cancel_subscription(object(), organization_id="org_123"))
+        asyncio.run(
+            unconfigured.cancel_subscription(object(), organization_id="org_123")
+        )
     with pytest.raises(RuntimeError, match="Stripe billing is not configured"):
-        asyncio.run(unconfigured.resume_subscription(object(), organization_id="org_123"))
+        asyncio.run(
+            unconfigured.resume_subscription(object(), organization_id="org_123")
+        )
 
     no_web_url = BillingService(stripe_client=FakeStripeClient(), web_app_url=None)
     with pytest.raises(RuntimeError, match="DARI_WEB_APP_URL"):
@@ -1150,7 +1154,9 @@ def test_credit_purchase_webhook_ignores_unknown_organization() -> None:
     assert response.json() == {"received": True, "credited": False}
 
 
-def test_subscription_checkout_webhook_handles_missing_subscription_or_invoice() -> None:
+def test_subscription_checkout_webhook_handles_missing_subscription_or_invoice() -> (
+    None
+):
     fake = FakeStripeClient()
     with build_test_client(web_app_url="https://app.dari.test") as client:
         client.app.state.billing_service = _billing(fake)
@@ -1213,7 +1219,9 @@ def test_subscription_checkout_webhook_handles_missing_subscription_or_invoice()
     assert unknown_kind.json() == {"received": True, "credited": False}
 
 
-def test_invoice_webhook_ignores_invalid_non_subscription_or_unknown_org_events() -> None:
+def test_invoice_webhook_ignores_invalid_non_subscription_or_unknown_org_events() -> (
+    None
+):
     fake = FakeStripeClient()
     with build_test_client(web_app_url="https://app.dari.test") as client:
         client.app.state.billing_service = _billing(fake)

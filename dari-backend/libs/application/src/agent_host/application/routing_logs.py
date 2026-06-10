@@ -1,0 +1,400 @@
+"""Durable logging of routing runtime requests."""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+import json
+
+from agent_host.contracts import RoutingRequestIngestPayload
+from agent_host.contracts.helpers.json_payloads import minified_json_dumps, utf8_size
+from agent_host.contracts.helpers.strings import clip_optional_string
+from agent_host.db import ModelRouter, RoutingPrefixEntry, RoutingRequest
+from agent_host.domain import generate_prefixed_id
+from agent_host.execution import ObjectStore
+
+ROUTING_BLOB_CONTENT_TYPE = "application/json"
+# Prefix entries are useless for warmth prediction after ~5 minutes; rows
+# older than this are deleted opportunistically on ingest.
+ROUTING_PREFIX_RETENTION = timedelta(hours=1)
+# The expired-row sweep piggybacks on a random fraction of ingests (the PHP
+# session-GC pattern) so high request volume does not race redundant DELETEs;
+# expired rows are already invisible to resolve regardless of sweep timing.
+ROUTING_PREFIX_CLEANUP_PROBABILITY = 0.01
+# Column hygiene: blobs are the full-fidelity record, so DB columns are
+# bounded projections. Oversized JSON becomes a sentinel pointing at the
+# blob; text fields are truncated. Reports are never rejected for size.
+ROUTING_JSON_COLUMN_MAX_BYTES = 64 * 1024
+ERROR_MESSAGE_MAX_CHARS = 2000
+MODEL_NAME_MAX_CHARS = 240
+REASON_MAX_CHARS = 2000
+ERROR_CODE_MAX_CHARS = 120
+CONVERSATION_ID_MAX_CHARS = 64
+
+
+def _bounded_json(value: object) -> object:
+    if value is None:
+        return None
+    try:
+        encoded = minified_json_dumps(value)
+    except (TypeError, ValueError):
+        return {"_truncated": True, "reason": "not_json_serializable"}
+    size = utf8_size(encoded)
+    if size > ROUTING_JSON_COLUMN_MAX_BYTES:
+        return {"_truncated": True, "size_bytes": size}
+    return json.loads(encoded)
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingRequestLogResult:
+    id: str
+    created: bool
+
+
+class RoutingRequestLogService:
+    """Persists one routing request report: blobs, the log row, prefix state."""
+
+    def __init__(
+        self,
+        *,
+        object_store: ObjectStore,
+        bucket: str,
+        cleanup_probability: float = ROUTING_PREFIX_CLEANUP_PROBABILITY,
+    ) -> None:
+        self._object_store = object_store
+        self._bucket = bucket
+        self._cleanup_probability = cleanup_probability
+
+    async def record_request(
+        self,
+        session: AsyncSession,
+        payload: RoutingRequestIngestPayload,
+    ) -> RoutingRequestLogResult:
+        existing_id = await self._existing_request_id(session, payload.request_id)
+        if existing_id is not None:
+            return RoutingRequestLogResult(id=existing_id, created=False)
+        await self._require_router_in_organization(session, payload)
+
+        request_pk = generate_prefixed_id("rreq")
+        written_blob_keys: list[str] = []
+        request_blob_key = await self._write_blob(
+            payload,
+            request_pk=request_pk,
+            kind="client_request",
+            text=payload.client_request_json,
+            written_keys=written_blob_keys,
+        )
+        response_blob_key = await self._write_blob(
+            payload,
+            request_pk=request_pk,
+            kind="client_response",
+            text=payload.client_response_json,
+            written_keys=written_blob_keys,
+        )
+        selector = payload.selector
+        selector_prompt_blob_key = None
+        selector_output_blob_key = None
+        if selector is not None:
+            selector_prompt_blob_key = await self._write_blob(
+                payload,
+                request_pk=request_pk,
+                kind="selector_prompt",
+                text=selector.prompt_json,
+                written_keys=written_blob_keys,
+            )
+            selector_output_blob_key = await self._write_blob(
+                payload,
+                request_pk=request_pk,
+                kind="selector_output",
+                text=selector.output_text,
+                written_keys=written_blob_keys,
+            )
+        wrote_blobs = any(
+            key is not None
+            for key in (
+                request_blob_key,
+                response_blob_key,
+                selector_prompt_blob_key,
+                selector_output_blob_key,
+            )
+        )
+        selector_usage = selector.usage if selector is not None else None
+        call = payload.provider_call
+        call_usage = call.usage if call is not None else None
+
+        session.add(
+            RoutingRequest(
+                id=request_pk,
+                organization_id=payload.organization_id,
+                router_id=payload.router_id,
+                request_id=payload.request_id,
+                conversation_id=clip_optional_string(
+                    payload.conversation_id, max_chars=CONVERSATION_ID_MAX_CHARS
+                ),
+                prefix_match_depth=payload.prefix_match_depth,
+                prefix_warm_tokens=payload.prefix_warm_tokens,
+                prefix_hash=(
+                    payload.prefix_entry.prefix_hash
+                    if payload.prefix_entry is not None
+                    else None
+                ),
+                stream=payload.stream,
+                zdr=payload.zdr,
+                status=payload.status,
+                error_code=clip_optional_string(
+                    payload.error_code, max_chars=ERROR_CODE_MAX_CHARS
+                ),
+                # Provider errors can echo request content; ZDR retains the
+                # code only.
+                error_message=(
+                    clip_optional_string(
+                        payload.error_message, max_chars=ERROR_MESSAGE_MAX_CHARS
+                    )
+                    if not payload.zdr
+                    else None
+                ),
+                message_count=payload.message_count,
+                has_tools=payload.has_tools,
+                instructions_present=payload.instructions_present,
+                request_metadata=_bounded_json(payload.request_metadata),
+                selected_model=clip_optional_string(
+                    payload.selected_model, max_chars=MODEL_NAME_MAX_CHARS
+                ),
+                selected_provider=payload.selected_provider,
+                provider_key_source=payload.provider_key_source,
+                blob_bucket=self._bucket if wrote_blobs else None,
+                request_blob_key=request_blob_key,
+                response_blob_key=response_blob_key,
+                selector_prompt_blob_key=selector_prompt_blob_key,
+                selector_output_blob_key=selector_output_blob_key,
+                selector_model=(
+                    clip_optional_string(
+                        selector.selector_model, max_chars=MODEL_NAME_MAX_CHARS
+                    )
+                    if selector
+                    else None
+                ),
+                selector_candidate_models=(
+                    _bounded_json(list(selector.candidate_models)) if selector else None
+                ),
+                selector_evals=(
+                    _bounded_json(
+                        [
+                            {"id": record.id, "name": record.name}
+                            for record in selector.evals
+                        ]
+                    )
+                    if selector
+                    else None
+                ),
+                selector_cost_estimates=(
+                    _bounded_json(selector.cost_estimates) if selector else None
+                ),
+                selector_previous_model=(
+                    clip_optional_string(
+                        selector.previous_model, max_chars=MODEL_NAME_MAX_CHARS
+                    )
+                    if selector
+                    else None
+                ),
+                # Selector reasons routinely paraphrase user content, so ZDR
+                # rows must not retain them.
+                selector_reason=(
+                    clip_optional_string(selector.reason, max_chars=REASON_MAX_CHARS)
+                    if selector and not payload.zdr
+                    else None
+                ),
+                selector_input_tokens=(
+                    selector_usage.input_tokens if selector_usage else None
+                ),
+                selector_cache_read_tokens=(
+                    selector_usage.cache_read_tokens if selector_usage else None
+                ),
+                selector_cache_write_tokens=(
+                    selector_usage.cache_write_tokens if selector_usage else None
+                ),
+                selector_output_tokens=(
+                    selector_usage.output_tokens if selector_usage else None
+                ),
+                selector_input_cost_usd=(
+                    selector_usage.input_cost_usd if selector_usage else None
+                ),
+                selector_cache_read_cost_usd=(
+                    selector_usage.cache_read_cost_usd if selector_usage else None
+                ),
+                selector_cache_write_cost_usd=(
+                    selector_usage.cache_write_cost_usd if selector_usage else None
+                ),
+                selector_output_cost_usd=(
+                    selector_usage.output_cost_usd if selector_usage else None
+                ),
+                selector_total_cost_usd=(
+                    selector_usage.total_cost_usd if selector_usage else None
+                ),
+                selector_pricing_known=(
+                    selector_usage.pricing_known if selector_usage else None
+                ),
+                decision_details=_bounded_json(payload.decision_details),
+                provider_stop_reason=call.stop_reason if call else None,
+                provider_input_tokens=call_usage.input_tokens if call_usage else None,
+                provider_cache_read_tokens=(
+                    call_usage.cache_read_tokens if call_usage else None
+                ),
+                provider_cache_write_tokens=(
+                    call_usage.cache_write_tokens if call_usage else None
+                ),
+                provider_output_tokens=(
+                    call_usage.output_tokens if call_usage else None
+                ),
+                provider_total_tokens=call_usage.total_tokens if call_usage else None,
+                provider_input_cost_usd=(
+                    call_usage.input_cost_usd if call_usage else None
+                ),
+                provider_cache_read_cost_usd=(
+                    call_usage.cache_read_cost_usd if call_usage else None
+                ),
+                provider_cache_write_cost_usd=(
+                    call_usage.cache_write_cost_usd if call_usage else None
+                ),
+                provider_output_cost_usd=(
+                    call_usage.output_cost_usd if call_usage else None
+                ),
+                provider_total_cost_usd=(
+                    call_usage.total_cost_usd if call_usage else None
+                ),
+                provider_pricing_known=(
+                    call_usage.pricing_known if call_usage else None
+                ),
+                selector_latency_ms=payload.selector_latency_ms,
+                provider_latency_ms=payload.provider_latency_ms,
+                total_latency_ms=payload.total_latency_ms,
+                received_at=payload.received_at,
+                completed_at=payload.completed_at,
+                metadata_json={
+                    "organization_id": payload.organization_id,
+                    "router_id": payload.router_id,
+                    "cost_source": "pi_registry",
+                },
+            )
+        )
+
+        now = datetime.now(tz=UTC)
+        # Provider prompt caches are read/written at the START of the serving
+        # request (verified empirically: a probe 6m13s after start but 3m47s
+        # after a long generation's completion misses), so entry freshness is
+        # stamped with received_at, never ingest time.
+        cache_clock = payload.received_at
+        # Everything from here to commit can raise the duplicate-request_id
+        # IntegrityError: the prefix-entry merge and touch queries autoflush
+        # the pending row, so the violation may surface before commit() does.
+        try:
+            if payload.prefix_entry is not None:
+                entry = payload.prefix_entry
+                await session.merge(
+                    RoutingPrefixEntry(
+                        prefix_hash=entry.prefix_hash,
+                        router_id=payload.router_id,
+                        conversation_id=entry.conversation_id,
+                        model=entry.model,
+                        message_depth=entry.message_depth,
+                        block_depth=entry.block_depth,
+                        input_tokens=entry.input_tokens,
+                        cache_read_tokens=entry.cache_read_tokens,
+                        cache_write_tokens=entry.cache_write_tokens,
+                        prompt_tokens=entry.prompt_tokens,
+                        tool_choice_fp=entry.tool_choice_fp,
+                        response_format_fp=entry.response_format_fp,
+                        reason=(
+                            clip_optional_string(
+                                entry.reason, max_chars=REASON_MAX_CHARS
+                            )
+                            if not payload.zdr
+                            else None
+                        ),
+                        updated_at=cache_clock,
+                    )
+                )
+            if payload.touched_prefix_hash is not None:
+                await session.execute(
+                    update(RoutingPrefixEntry)
+                    .where(
+                        RoutingPrefixEntry.prefix_hash == payload.touched_prefix_hash
+                    )
+                    .values(updated_at=cache_clock)
+                )
+            if random.random() < self._cleanup_probability:
+                await session.execute(
+                    delete(RoutingPrefixEntry).where(
+                        RoutingPrefixEntry.updated_at < now - ROUTING_PREFIX_RETENTION
+                    )
+                )
+            await session.commit()
+        except IntegrityError:
+            # Concurrent ingest of the same request_id: keep the first row and
+            # best-effort remove this loser's already-written blobs.
+            await session.rollback()
+            for object_key in written_blob_keys:
+                try:
+                    await self._object_store.delete_object(
+                        bucket=self._bucket, object_key=object_key
+                    )
+                except Exception:  # noqa: BLE001 - cleanup must never fail ingest
+                    pass
+            existing_id = await self._existing_request_id(session, payload.request_id)
+            if existing_id is None:
+                raise
+            return RoutingRequestLogResult(id=existing_id, created=False)
+        return RoutingRequestLogResult(id=request_pk, created=True)
+
+    async def _require_router_in_organization(
+        self,
+        session: AsyncSession,
+        payload: RoutingRequestIngestPayload,
+    ) -> None:
+        """Reject reports whose org/router pairing is wrong.
+
+        FKs only verify each id exists; this stops a buggy reporter from
+        attributing one org's traffic to another org's router. Soft-deleted
+        routers are still accepted: a request served moments before deletion
+        legitimately ingests after it.
+        """
+        router = await session.get(ModelRouter, payload.router_id)
+        if router is None or router.organization_id != payload.organization_id:
+            raise ValueError(
+                "Router does not exist or does not belong to the organization."
+            )
+
+    async def _existing_request_id(
+        self, session: AsyncSession, request_id: str
+    ) -> str | None:
+        result = await session.execute(
+            select(RoutingRequest.id).where(RoutingRequest.request_id == request_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def _write_blob(
+        self,
+        payload: RoutingRequestIngestPayload,
+        *,
+        request_pk: str,
+        kind: str,
+        text: str | None,
+        written_keys: list[str],
+    ) -> str | None:
+        if payload.zdr or text is None:
+            return None
+        object_key = f"routing/{payload.organization_id}/{request_pk}/{kind}.json"
+        await self._object_store.write_object(
+            bucket=self._bucket,
+            object_key=object_key,
+            content_type=ROUTING_BLOB_CONTENT_TYPE,
+            payload=text.encode("utf-8"),
+        )
+        written_keys.append(object_key)
+        return object_key

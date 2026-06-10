@@ -23,6 +23,7 @@ from agent_host.application import (
     OrganizationCredentialService,
     OrganizationService,
     ModelRouterService,
+    RoutingRequestLogService,
     SessionBatchService,
     SessionService,
     StorageBindingService,
@@ -151,6 +152,17 @@ def get_model_router_service(request: Request) -> ModelRouterService:
     if service is None:
         raise RuntimeError("Model router service is not configured.")
     return service
+
+
+def get_routing_request_log_service(
+    request: Request,
+) -> RoutingRequestLogService | None:
+    """Return the routing request log service, or None when unconfigured.
+
+    Missing ROUTING_LOG_BUCKET configuration must fail explicitly at the
+    route (after internal auth) rather than silently dropping reports.
+    """
+    return getattr(request.app.state, "routing_request_log_service", None)
 
 
 def get_eval_service(request: Request) -> EvalService:

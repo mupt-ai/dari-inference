@@ -222,7 +222,9 @@ async def test_source_snapshot_init_and_ingest_validation_edges() -> None:
                 max_archive_size_bytes=0,
             )
 
-        service = SourceSnapshotService(bucket="source-bucket", object_store=object_store)
+        service = SourceSnapshotService(
+            bucket="source-bucket", object_store=object_store
+        )
         with pytest.raises(ValueError, match="archive_bytes length"):
             await service.ingest_source_snapshot(
                 session,
@@ -309,11 +311,14 @@ async def test_source_snapshot_integrity_helper_and_delete_reference_guard() -> 
             ready.source_snapshot_id,
             principal_id="org_123",
         )
-        assert await read_verified_source_snapshot_archive(
-            object_store,
-            snapshot,
-            max_size_bytes=len(archive_bytes),
-        ) == archive_bytes
+        assert (
+            await read_verified_source_snapshot_archive(
+                object_store,
+                snapshot,
+                max_size_bytes=len(archive_bytes),
+            )
+            == archive_bytes
+        )
 
         await object_store.delete_object(
             bucket=snapshot.bucket,

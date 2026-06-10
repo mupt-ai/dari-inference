@@ -265,6 +265,10 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="DARI_ROUTING_INTERNAL_TOKEN",
     )
+    routing_log_bucket: str | None = Field(
+        default=None,
+        validation_alias="ROUTING_LOG_BUCKET",
+    )
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod

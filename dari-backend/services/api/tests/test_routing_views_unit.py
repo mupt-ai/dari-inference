@@ -53,6 +53,7 @@ def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
         enabled_models=("openai/gpt-4.1-mini",),
         providers=("openai",),
         provider_key_sources={"openai": "managed"},
+        zdr=False,
         evals=(
             ModelRouterEvalSummary(
                 id="evl_123",
@@ -245,6 +246,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         enabled_models=("openai/gpt-4.1-mini",),
         provider_keys={"openai": "sk-managed"},
         provider_key_sources={"openai": "managed"},
+        zdr=False,
         routing_strategy="heuristic",
         heuristic_config={
             "performance_weight": 0.6,

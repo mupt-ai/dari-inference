@@ -20,6 +20,8 @@ def test_metadata_export_matches_declarative_base() -> None:
         "organization_memberships",
         "organizations",
         "model_routers",
+        "routing_prefix_entries",
+        "routing_requests",
         "sessions",
         "session_batches",
         "session_batch_items",
