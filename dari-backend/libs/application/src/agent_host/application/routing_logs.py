@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import random
-import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -30,6 +29,8 @@ ROUTING_PREFIX_RETENTION = timedelta(hours=1)
 # The expired-row sweep piggybacks on a random fraction of ingests (the PHP
 # session-GC pattern) so high request volume does not race redundant DELETEs;
 # expired rows are already invisible to resolve regardless of sweep timing.
+# TODO: move this cleanup into a separate deterministic scheduled job instead
+# of piggybacking on ingest transactions.
 ROUTING_PREFIX_CLEANUP_PROBABILITY = 0.01
 # Column hygiene: blobs are the full-fidelity record, so DB columns are
 # bounded projections. Oversized JSON becomes a sentinel pointing at the
@@ -40,16 +41,6 @@ MODEL_NAME_MAX_CHARS = 240
 REASON_MAX_CHARS = 2000
 ERROR_CODE_MAX_CHARS = 120
 CONVERSATION_ID_MAX_CHARS = 64
-
-# Mirrors the routing runtime's reporter-side scrub as a second layer, so a
-# reporter bug or another ingest caller cannot persist raw provider keys.
-_SECRET_KEY_PATTERN = re.compile(r"sk-[A-Za-z0-9+/_=-]{8,}")
-
-
-def _scrub_secrets(value: str | None) -> str | None:
-    if value is None:
-        return None
-    return _SECRET_KEY_PATTERN.sub("sk-…", value)
 
 
 def _bounded_json(value: object) -> object:
@@ -195,10 +186,10 @@ class RoutingRequestLogService:
                 payload.error_code, max_chars=ERROR_CODE_MAX_CHARS
             ),
             # Provider errors can echo request content; ZDR retains the
-            # code only.
+            # code only. Secret scrubbing happens reporter-side.
             error_message=(
                 clip_optional_string(
-                    _scrub_secrets(payload.error_message),
+                    payload.error_message,
                     max_chars=ERROR_MESSAGE_MAX_CHARS,
                 )
                 if not zdr

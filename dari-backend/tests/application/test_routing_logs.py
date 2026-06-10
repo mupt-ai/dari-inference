@@ -233,11 +233,9 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
 
     assert row.provider_stop_reason == "stop"
     assert row.decision_details == {"type": "slm", "note": "test"}
-    # Scrubbed (second layer behind the reporter) and truncated.
+    # Truncated to 2000 chars (secret scrubbing happens reporter-side).
     assert row.error_message is not None
     assert len(row.error_message) == 2000
-    assert "sk-secretkey123" not in row.error_message
-    assert "sk-…" in row.error_message
     assert row.provider_cache_read_tokens == 2000
     assert row.provider_total_cost_usd == Decimal("0.003105")
     assert row.provider_pricing_known is True
