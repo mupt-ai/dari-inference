@@ -116,6 +116,18 @@ class PublicBenchmarkEvalService:
                         error=_safe_fetch_error_code(exc),
                     )
                 )
+            except BenchmarkSyncError:
+                if strict:
+                    raise
+                results.append(
+                    PublicBenchmarkSyncResult(
+                        eval_id=config.id,
+                        score_count=0,
+                        inactive_score_count=0,
+                        skipped=True,
+                        error="sync_failed",
+                    )
+                )
 
         config_state_changed = False
         for config in configs:

@@ -652,7 +652,28 @@ async def test_public_benchmark_service_sanitizes_size_limit_errors() -> None:
 
 
 @pytest.mark.asyncio
-async def test_public_benchmark_service_fails_on_malformed_extraction() -> None:
+async def test_public_benchmark_service_skips_malformed_extraction() -> None:
+    source_text = (
+        'self.__next_f.push([1,"\\"entries\\":'
+        + json.dumps([{"model": "unmapped-model", "score": 1}]).replace('"', '\\"')
+        + ',\\"colorConfig\\":[]"])'
+    )
+    service = PublicBenchmarkEvalService(
+        FakeFetchClient(source_text), configs=PUBLIC_ONLY_CONFIGS
+    )
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    try:
+        async with session_factory() as session:
+            results = await service.sync_all(session)
+    finally:
+        await engine.dispose()
+
+    assert results[0].skipped is True
+    assert results[0].error == "sync_failed"
+
+
+@pytest.mark.asyncio
+async def test_public_benchmark_strict_sync_fails_on_malformed_extraction() -> None:
     source_text = (
         'self.__next_f.push([1,"\\"entries\\":'
         + json.dumps([{"model": "unmapped-model", "score": 1}]).replace('"', '\\"')
@@ -665,7 +686,7 @@ async def test_public_benchmark_service_fails_on_malformed_extraction() -> None:
     try:
         async with session_factory() as session:
             with pytest.raises(BenchmarkSyncError, match="produced no mapped"):
-                await service.sync_all(session)
+                await service.sync_all(session, strict=True)
     finally:
         await engine.dispose()
 
