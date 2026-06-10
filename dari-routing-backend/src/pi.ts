@@ -1,6 +1,7 @@
 import { nativeModelId, providerForModel } from "./model";
 import { buildContext } from "./pi_context";
 import { buildOptions } from "./pi_options";
+import type { ModelPricing, PricingLookup } from "./cost";
 import type { ChatCompletionRequest } from "./types";
 
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
@@ -25,13 +26,14 @@ export async function completeModel(args: {
   model: string;
   request: ChatCompletionRequest;
   apiKey: string;
+  sessionId?: string;
 }): Promise<Record<string, unknown>> {
   const pi = await piAi();
   const model = buildModel(pi, args.model);
   return await pi.completeSimple(
     model,
     buildContext(args.request),
-    buildOptions(args.request, args.apiKey, args.model, model, pi)
+    buildOptions(args.request, args.apiKey, args.model, model, pi, args.sessionId)
   );
 }
 
@@ -39,14 +41,42 @@ export async function streamModel(args: {
   model: string;
   request: ChatCompletionRequest;
   apiKey: string;
+  sessionId?: string;
 }): Promise<AsyncIterable<Record<string, unknown>>> {
   const pi = await piAi();
   const model = buildModel(pi, args.model);
   return pi.streamSimple(
     model,
     buildContext(args.request),
-    buildOptions(args.request, args.apiKey, args.model, model, pi)
+    buildOptions(args.request, args.apiKey, args.model, model, pi, args.sessionId)
   );
+}
+
+export async function modelContextWindow(modelId: string): Promise<number | null> {
+  const pi = await piAi();
+  const provider = providerForModel(modelId);
+  const nativeId = nativeModelId(modelId);
+  const registered = pi.getModel?.(provider, nativeId) ?? pi.getModel?.(provider, modelId);
+  return typeof registered?.contextWindow === "number" ? registered.contextWindow : null;
+}
+
+// Registry-only pricing: a model missing from the registry yields null
+// (unknown), never the zero-cost fallback buildModel uses for execution.
+export async function modelPricingLookup(): Promise<PricingLookup> {
+  const pi = await piAi();
+  return (modelId: string): ModelPricing | null => {
+    const provider = providerForModel(modelId);
+    const nativeId = nativeModelId(modelId);
+    const registered = pi.getModel?.(provider, nativeId) ?? pi.getModel?.(provider, modelId);
+    const cost = registered?.cost as Partial<ModelPricing> | undefined;
+    if (!cost || typeof cost.input !== "number" || typeof cost.output !== "number") return null;
+    return {
+      input: cost.input,
+      output: cost.output,
+      cacheRead: typeof cost.cacheRead === "number" ? cost.cacheRead : 0,
+      cacheWrite: typeof cost.cacheWrite === "number" ? cost.cacheWrite : 0,
+    };
+  };
 }
 
 function buildModel(pi: PiAi, modelId: string): Record<string, unknown> {

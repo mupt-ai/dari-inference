@@ -23,13 +23,17 @@ def test_load_bundle_rejects_missing_instruction_block(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    with pytest.raises(ManifestValidationError, match="instructions: field is required"):
+    with pytest.raises(
+        ManifestValidationError, match="instructions: field is required"
+    ):
         bundle_inspection.load_bundle_details_from_directory(tmp_path)
 
 
 def test_load_custom_runtime_bundle_allows_missing_llm(tmp_path: Path) -> None:
     (tmp_path / "prompts").mkdir()
-    (tmp_path / "prompts" / "system.md").write_text("You are helpful.\n", encoding="utf-8")
+    (tmp_path / "prompts" / "system.md").write_text(
+        "You are helpful.\n", encoding="utf-8"
+    )
     (tmp_path / "dari.yml").write_text(
         "\n".join(
             [

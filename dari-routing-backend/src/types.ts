@@ -71,6 +71,22 @@ export type RouterEval = {
   scores: RouterEvalScore[];
 };
 
+export type ResolvedRouterPrefixHit = {
+  hash: string;
+  conversation_id: string;
+  model: string;
+  message_depth: number;
+  block_depth: number;
+  prompt_tokens: number;
+  input_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  tool_choice_fp: string;
+  response_format_fp: string;
+  reason: string | null;
+  updated_at: string;
+};
+
 export type RoutingStrategy = "slm" | "heuristic";
 
 export type HeuristicRouterConfig = {
@@ -89,8 +105,35 @@ export type ResolvedRouter = {
   enabled_models: string[];
   provider_keys: Partial<Record<Provider, string>>;
   provider_key_sources?: Partial<Record<Provider, ProviderKeySource>>;
+  zdr?: boolean;
   evals?: RouterEval[];
+  prefix_hits?: ResolvedRouterPrefixHit[];
   routing_strategy?: RoutingStrategy;
   heuristic_config?: HeuristicRouterConfig | null;
   model_prices?: Record<string, RouterModelPrice>;
+};
+
+export type PrefixHit = {
+  entry: ResolvedRouterPrefixHit;
+  depth: number;
+};
+
+export type ChainHits = {
+  deepest?: PrefixHit;
+  perModel: Map<string, PrefixHit>;
+};
+
+export type CandidateCostEstimate = {
+  model: string;
+  cache_state: "warm" | "cold";
+  warm_tokens: number;
+  est_prompt_tokens: number;
+  est_input_cost_usd: number | null;
+  output_cost_per_mtok: number | null;
+  pricing_known: boolean;
+};
+
+export type PreviousDecision = {
+  model: string;
+  reason: string;
 };

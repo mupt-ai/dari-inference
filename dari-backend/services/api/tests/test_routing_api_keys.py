@@ -116,6 +116,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "enabled_models": ["openai/gpt-4.1-mini"],
         "provider_keys": {"openai": "sk-openai"},
         "provider_key_sources": {"openai": "user"},
+        "zdr": False,
         "routing_strategy": "slm",
         "heuristic_config": None,
         "model_prices": {"openai/gpt-4.1-mini": {"input": 0.4, "output": 1.6}},
@@ -136,6 +137,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                 ],
             }
         ],
+        "prefix_hits": [],
     }
     assert resolved_for_agent.status_code == 200
     assert resolved_for_agent.json() == resolved.json()
@@ -363,10 +365,12 @@ def test_router_can_use_managed_provider_keys() -> None:
         "enabled_models": ["openai/gpt-4.1-mini"],
         "provider_keys": {"openai": "test-managed-openai-key"},
         "provider_key_sources": {"openai": "managed"},
+        "zdr": False,
         "routing_strategy": "slm",
         "heuristic_config": None,
         "model_prices": {"openai/gpt-4.1-mini": {"input": 0.4, "output": 1.6}},
         "evals": [],
+        "prefix_hits": [],
     }
 
 

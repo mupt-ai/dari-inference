@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from agent_host.application import WorkspaceArchivePathError, WorkspaceArchiveUnavailableError
+from agent_host.application import (
+    WorkspaceArchivePathError,
+    WorkspaceArchiveUnavailableError,
+)
 from agent_host.execution import WorkspaceArchive
 from tests.helpers import build_test_client
 

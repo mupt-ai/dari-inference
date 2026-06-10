@@ -80,6 +80,7 @@ services:
       SOURCE_SNAPSHOT_BUCKET: local-source-snapshots
       SOURCE_SNAPSHOT_FILESYSTEM_ROOT: /tmp/agent-host-object-store
       FILE_BUCKET: local-files
+      ROUTING_LOG_BUCKET: local-routing-logs
       PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-}
       PREPARED_RUNTIME_BUILDER_BACKEND: ${PREPARED_RUNTIME_BUILDER_BACKEND:-memory}
       CREDENTIALS_CIPHER_BACKEND: insecure

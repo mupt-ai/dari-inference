@@ -11,7 +11,9 @@ from app.routes import dev as dev_routes
 
 
 class _FakeRequest:
-    def __init__(self, chunks: list[bytes], *, content_length: str | None = None) -> None:
+    def __init__(
+        self, chunks: list[bytes], *, content_length: str | None = None
+    ) -> None:
         self._chunks = chunks
         self.headers = {}
         if content_length is not None:

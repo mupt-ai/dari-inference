@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import json
 import math
 from typing import Any, Literal, Protocol
@@ -13,7 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import ROUTER_EVAL_IMPORTS_MAX_COUNT
 from agent_host.contracts.managed_llm import managed_llm_credential_for
-from agent_host.db import Eval, ModelRouter, ModelRouterEvalImport
+from agent_host.db import (
+    Eval,
+    ModelRouter,
+    ModelRouterEvalImport,
+    RoutingPrefixEntry,
+)
 from agent_host.domain import generate_prefixed_id
 
 from .credentials import CredentialCipher
@@ -37,6 +42,10 @@ from .routing_model_catalog import (
 SUPPORTED_ROUTING_PROVIDERS = supported_routing_providers()
 SUPPORTED_PROVIDER_KEY_SOURCES = {"user", "managed"}
 ProviderKeySource = Literal["user", "managed"]
+
+# Provider prompt caches expire after ~5 minutes; older prefix entries are
+# useless for warmth prediction and are excluded from resolve responses.
+ROUTING_PREFIX_FRESHNESS = timedelta(minutes=5)
 
 ROUTING_STRATEGY_SLM = "slm"
 ROUTING_STRATEGY_HEURISTIC = "heuristic"
@@ -74,6 +83,7 @@ class ModelRouterSummary:
     enabled_models: tuple[str, ...]
     providers: tuple[str, ...]
     provider_key_sources: dict[str, ProviderKeySource]
+    zdr: bool
     evals: tuple[ModelRouterEvalSummary, ...]
     created_by_user_id: str
     created_at: datetime
@@ -102,12 +112,31 @@ class ResolvedRouterEval:
 
 
 @dataclass(frozen=True, slots=True)
+class ResolvedRoutingPrefixHit:
+    hash: str
+    conversation_id: str
+    model: str
+    message_depth: int
+    block_depth: int
+    prompt_tokens: int
+    input_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    tool_choice_fp: str
+    response_format_fp: str
+    reason: str | None
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class ResolvedModelRouter:
     organization_id: str
     enabled_models: tuple[str, ...]
     provider_keys: dict[str, str]
     provider_key_sources: dict[str, ProviderKeySource]
+    zdr: bool
     evals: tuple[ResolvedRouterEval, ...]
+    prefix_hits: tuple[ResolvedRoutingPrefixHit, ...] = ()
     routing_strategy: str = ROUTING_STRATEGY_SLM
     heuristic_config: dict[str, object] | None = None
     model_prices: dict[str, RouterModelCost] = field(default_factory=dict)
@@ -190,6 +219,7 @@ class ModelRouterService:
         enabled_models: list[str],
         provider_keys: dict[str, object],
         provider_key_sources: dict[str, object] | None = None,
+        zdr: bool = False,
         eval_ids: list[str] | None = None,
         routing_strategy: str | None = None,
         heuristic_config: dict[str, object] | None = None,
@@ -226,6 +256,7 @@ class ModelRouterService:
             provider_keys_kms_key_name=self._cipher.key_name,
             routing_strategy=strategy,
             heuristic_config_json=heuristic_config_json,
+            zdr=zdr,
             created_by_user_id=user_id,
             created_at=now,
             updated_at=now,
@@ -253,6 +284,7 @@ class ModelRouterService:
         enabled_models: list[str],
         provider_keys: dict[str, object],
         provider_key_sources: dict[str, object] | None = None,
+        zdr: bool | None = None,
         eval_ids: list[str] | None = None,
         routing_strategy: str | None = None,
         heuristic_config: dict[str, object] | None = None,
@@ -291,6 +323,8 @@ class ModelRouterService:
             provider_credentials
         )
         record.provider_keys_kms_key_name = self._cipher.key_name
+        if zdr is not None:
+            record.zdr = zdr
         record.routing_strategy = strategy
         record.heuristic_config_json = heuristic_config_json
         now = datetime.now(tz=UTC)
@@ -329,6 +363,7 @@ class ModelRouterService:
         *,
         router_id: str,
         plaintext_api_key: str,
+        prefix_hashes: list[str] | None = None,
     ) -> ResolvedModelRouter | None:
         result = await session.execute(
             select(ModelRouter).where(
@@ -347,7 +382,7 @@ class ModelRouterService:
         )
         if auth is None:
             return None
-        return await self._resolved_router(session, router)
+        return await self._resolved_router(session, router, prefix_hashes=prefix_hashes)
 
     async def resolve_router_for_organization(
         self,
@@ -355,15 +390,20 @@ class ModelRouterService:
         *,
         router_id: str,
         organization_id: str,
+        prefix_hashes: list[str] | None = None,
     ) -> ResolvedModelRouter | None:
         try:
             router = await self._get_active_router(session, organization_id, router_id)
         except OrganizationNotFoundError:
             return None
-        return await self._resolved_router(session, router)
+        return await self._resolved_router(session, router, prefix_hashes=prefix_hashes)
 
     async def _resolved_router(
-        self, session: AsyncSession, router: ModelRouter
+        self,
+        session: AsyncSession,
+        router: ModelRouter,
+        *,
+        prefix_hashes: list[str] | None = None,
     ) -> ResolvedModelRouter:
         credentials = await self._provider_credentials(router)
         return ResolvedModelRouter(
@@ -371,10 +411,57 @@ class ModelRouterService:
             enabled_models=tuple(router.enabled_models),
             provider_keys=self._resolved_provider_keys(credentials),
             provider_key_sources=_provider_key_sources(credentials),
+            zdr=router.zdr,
             evals=tuple(await self._resolved_router_evals(session, router)),
+            prefix_hits=await self._fresh_prefix_hits(
+                session,
+                router_id=router.id,
+                prefix_hashes=prefix_hashes,
+                zdr=router.zdr,
+            ),
             routing_strategy=router.routing_strategy,
             heuristic_config=_stored_heuristic_config(router.heuristic_config_json),
             model_prices=_model_prices_for(tuple(router.enabled_models)),
+        )
+
+    async def _fresh_prefix_hits(
+        self,
+        session: AsyncSession,
+        *,
+        router_id: str,
+        prefix_hashes: list[str] | None,
+        zdr: bool,
+    ) -> tuple[ResolvedRoutingPrefixHit, ...]:
+        if not prefix_hashes:
+            return ()
+        cutoff = datetime.now(tz=UTC) - ROUTING_PREFIX_FRESHNESS
+        result = await session.execute(
+            select(RoutingPrefixEntry).where(
+                RoutingPrefixEntry.prefix_hash.in_(prefix_hashes),
+                RoutingPrefixEntry.router_id == router_id,
+                RoutingPrefixEntry.updated_at > cutoff,
+            )
+        )
+        return tuple(
+            ResolvedRoutingPrefixHit(
+                hash=entry.prefix_hash,
+                conversation_id=entry.conversation_id,
+                model=entry.model,
+                message_depth=entry.message_depth,
+                block_depth=entry.block_depth,
+                prompt_tokens=entry.prompt_tokens,
+                input_tokens=entry.input_tokens,
+                cache_read_tokens=entry.cache_read_tokens,
+                cache_write_tokens=entry.cache_write_tokens,
+                tool_choice_fp=entry.tool_choice_fp,
+                response_format_fp=entry.response_format_fp,
+                # ZDR ingest already stores NULL reasons, but entries written
+                # before a router toggled ZDR on may still carry one; never
+                # serve reasons for a ZDR router.
+                reason=None if zdr else entry.reason,
+                updated_at=entry.updated_at,
+            )
+            for entry in result.scalars()
         )
 
     async def _get_active_router(
@@ -399,6 +486,7 @@ class ModelRouterService:
             enabled_models=tuple(record.enabled_models),
             providers=tuple(sorted(record.provider_names)),
             provider_key_sources=_provider_key_sources(credentials),
+            zdr=record.zdr,
             evals=tuple(await self._router_eval_summaries(session, record.id)),
             created_by_user_id=record.created_by_user_id,
             created_at=record.created_at,

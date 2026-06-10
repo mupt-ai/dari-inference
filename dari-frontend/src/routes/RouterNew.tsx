@@ -8,6 +8,7 @@ import {
 } from "@/components/RouterFormSections";
 import { TabButton } from "@/components/TabButton";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useEvals } from "@/hooks/useEvals";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
@@ -46,6 +47,7 @@ export default function RouterNew() {
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [heuristic, setHeuristic] = useState(defaultHeuristicFormState());
   const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
+  const [zdr, setZdr] = useState(false);
   const {
     groups: modelGroups,
     error: modelCatalogError,
@@ -118,6 +120,7 @@ export default function RouterNew() {
             .map((provider) => [provider, providerKeys[provider]?.trim() ?? ""])
         ),
         provider_key_sources: resolvedProviderKeySources,
+        zdr,
         eval_ids: evalIds,
         routing_strategy: strategy,
         heuristic_config: heuristicConfig ?? undefined,
@@ -248,6 +251,28 @@ export default function RouterNew() {
             onHeuristicChange={setHeuristic}
             disabled={creating}
           />
+          <div className="mt-6">
+            <h2 className="text-sm font-medium">Data retention</h2>
+            <p className="mb-3 mt-1 text-sm text-muted-foreground">
+              Control whether Dari stores routed request and response content.
+            </p>
+            <label className="flex cursor-pointer items-start gap-2.5">
+              <Checkbox
+                form="router-create-form"
+                checked={zdr}
+                onChange={(event) => setZdr(event.target.checked)}
+                disabled={creating}
+                className="mt-0.5"
+              />
+              <span className="min-w-0 text-sm">
+                Zero data retention
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  Don't store request and response content for this router.
+                  Token counts and costs are still recorded.
+                </span>
+              </span>
+            </label>
+          </div>
           {error && (
             <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
               {error}

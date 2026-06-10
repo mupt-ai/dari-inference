@@ -189,6 +189,7 @@ export type Router = {
   enabled_models: string[];
   providers: string[];
   provider_key_sources: Record<string, ProviderKeySource>;
+  zdr: boolean;
   evals: RouterEvalSummary[];
   routing_strategy: RoutingStrategy;
   heuristic_config: RouterHeuristicConfig | null;
@@ -322,6 +323,7 @@ export async function createRouter(
     enabled_models: string[];
     provider_keys: Record<string, string>;
     provider_key_sources?: Record<string, ProviderKeySource>;
+    zdr?: boolean;
     eval_ids?: string[];
     routing_strategy?: RoutingStrategy;
     heuristic_config?: RouterHeuristicConfig;
@@ -341,6 +343,7 @@ export async function updateRouter(
     enabled_models: string[];
     provider_keys: Record<string, string>;
     provider_key_sources?: Record<string, ProviderKeySource>;
+    zdr?: boolean;
     eval_ids?: string[];
     routing_strategy?: RoutingStrategy;
     heuristic_config?: RouterHeuristicConfig;

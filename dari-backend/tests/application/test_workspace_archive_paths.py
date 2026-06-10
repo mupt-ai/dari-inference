@@ -81,7 +81,9 @@ async def test_workspace_archive_service_rejects_missing_and_inaccessible_sessio
     async def missing_lookup(*args: object, **kwargs: object) -> object:
         return SimpleNamespace(record=None, exists=False)
 
-    monkeypatch.setattr(workspace_archives, "lookup_session_for_principal", missing_lookup)
+    monkeypatch.setattr(
+        workspace_archives, "lookup_session_for_principal", missing_lookup
+    )
     with pytest.raises(SessionNotFoundError):
         await service.create_workspace_archive(
             _FakeSession(None),
@@ -151,7 +153,9 @@ async def test_workspace_archive_service_rejects_unavailable_sandboxes(
     async def found_lookup(*args: object, **kwargs: object) -> object:
         return SimpleNamespace(record=object(), exists=True)
 
-    monkeypatch.setattr(workspace_archives, "lookup_session_for_principal", found_lookup)
+    monkeypatch.setattr(
+        workspace_archives, "lookup_session_for_principal", found_lookup
+    )
 
     with pytest.raises(WorkspaceArchiveUnavailableError, match=message):
         await service.create_workspace_archive(
@@ -195,7 +199,9 @@ async def test_workspace_archive_service_translates_archive_errors(
     async def failing_builder(*args: object, **kwargs: object) -> WorkspaceArchive:
         raise builder_exc
 
-    monkeypatch.setattr(workspace_archives, "lookup_session_for_principal", found_lookup)
+    monkeypatch.setattr(
+        workspace_archives, "lookup_session_for_principal", found_lookup
+    )
     monkeypatch.setattr(
         workspace_archives,
         "build_workspace_zip_archive",
@@ -237,7 +243,9 @@ async def test_workspace_archive_service_returns_archive(
             size_bytes=3,
         )
 
-    monkeypatch.setattr(workspace_archives, "lookup_session_for_principal", found_lookup)
+    monkeypatch.setattr(
+        workspace_archives, "lookup_session_for_principal", found_lookup
+    )
     monkeypatch.setattr(workspace_archives, "build_workspace_zip_archive", builder)
 
     archive = await service.create_workspace_archive(

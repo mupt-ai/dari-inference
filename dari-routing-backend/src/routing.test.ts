@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 let selectorMessage: Record<string, unknown>;
+let selectorMessageQueue: Array<Record<string, unknown>>;
 let selectorRequests: Array<Record<string, unknown>>;
 let selectorError: Error | null;
 const originalFetch = globalThis.fetch;
@@ -9,11 +10,13 @@ mock.module("./pi", () => ({
   completeModel: async (args: { request: Record<string, unknown> }) => {
     selectorRequests.push(args.request);
     if (selectorError) throw selectorError;
-    return selectorMessage;
+    return selectorMessageQueue.shift() ?? selectorMessage;
   },
   streamModel: async () => {
     throw new Error("streamModel should not be called in routing tests");
   },
+  modelContextWindow: async () => 128000,
+  modelPricingLookup: async () => () => null,
 }));
 
 const { providerKeyForSelectedModel, resolveRouter, selectModel, validateRoutingRequest } = await import("./routing");
@@ -21,6 +24,7 @@ const { providerKeyForSelectedModel, resolveRouter, selectModel, validateRouting
 beforeEach(() => {
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
   selectorRequests = [];
+  selectorMessageQueue = [];
   selectorError = null;
   selectorMessage = {
     stopReason: "stop",
@@ -171,12 +175,14 @@ test("validates reasoning request options", () => {
 });
 
 test("selects a model returned as strict JSON", async () => {
-  const decision = await selectModel({
+  const run = await selectModel({
     request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
     candidateModels: ["openai/gpt-4.1-mini"],
   });
 
-  expect(decision).toEqual({ selectedModel: "openai/gpt-4.1-mini", reason: "fast" });
+  expect(run.decision).toEqual({ selectedModel: "openai/gpt-4.1-mini", reason: "fast" });
+  expect(run.selectorModel).toBe("openai/gpt-5.4-nano");
+  expect(run.outputText).toContain("openai/gpt-4.1-mini");
 });
 
 test("passes imported eval scorecards to the selector", async () => {
@@ -356,4 +362,95 @@ test("requires a stored provider key for the selected model", () => {
       },
     }),
   ).toThrow("No Dari-managed OpenAI provider key is configured for this router.");
+});
+
+test("selector payload carries previous decision, cost estimates, and the cost directive", async () => {
+  const run = await selectModel({
+    request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    candidateModels: ["openai/gpt-4.1-mini"],
+    previousDecision: { model: "openai/gpt-4.1-mini", reason: "prior turn" },
+    costEstimates: [
+      {
+        model: "openai/gpt-4.1-mini",
+        cache_state: "warm",
+        warm_tokens: 2000,
+        est_prompt_tokens: 2500,
+        est_input_cost_usd: 0.0012,
+        output_cost_per_mtok: 14,
+        pricing_known: true,
+      },
+    ],
+  });
+
+  const systemText = String((selectorRequests[0].messages as Array<Record<string, unknown>>)[0].content);
+  expect(systemText).toContain("capability is never traded away for cost");
+  expect(systemText).toContain("prefer previous_decision.model");
+
+  const payload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  expect(payload.previous_decision).toEqual({ model: "openai/gpt-4.1-mini", reason: "prior turn" });
+  expect(payload.cost_estimates[0]).toMatchObject({ cache_state: "warm", output_cost_per_mtok: 14 });
+  expect(run.decision.selectedModel).toBe("openai/gpt-4.1-mini");
+});
+
+test("selector sees image placeholders, never base64 bytes", async () => {
+  const dataUrl = `data:image/png;base64,${"A".repeat(5000)}`;
+  await selectModel({
+    request: {
+      model: "dari/routing",
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "what is in this image?" },
+            { type: "image_url", image_url: { url: dataUrl } },
+          ],
+        },
+      ],
+    },
+    candidateModels: ["openai/gpt-4.1-mini"],
+  });
+
+  const serialized = String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content);
+  expect(serialized).toContain("<image omitted>");
+  expect(serialized).not.toContain("A".repeat(100));
+  expect(serialized).toContain("what is in this image?");
+});
+
+test("context-length bounce trims oldest messages and retries", async () => {
+  selectorMessageQueue = [
+    {
+      stopReason: "error",
+      errorMessage: "This model's maximum context length is 400000 tokens. However, your messages resulted in 400500 tokens.",
+    },
+  ];
+  const run = await selectModel({
+    request: {
+      model: "dari/routing",
+      messages: [
+        { role: "user", content: "x".repeat(4000) },
+        { role: "assistant", content: "old reply" },
+        { role: "user", content: "the question that matters" },
+      ],
+    },
+    candidateModels: ["openai/gpt-4.1-mini"],
+  });
+
+  expect(run.decision.selectedModel).toBe("openai/gpt-4.1-mini");
+  expect(selectorRequests).toHaveLength(2);
+  const retried = JSON.parse(String((selectorRequests[1].messages as Array<Record<string, unknown>>)[1].content));
+  const texts = retried.messages.map((message: Record<string, unknown>) => String(message.content));
+  expect(texts[0]).toBe("<earlier messages truncated for routing>");
+  expect(texts.some((text: string) => text.includes("the question that matters"))).toBe(true);
+  expect(texts.some((text: string) => text.includes("x".repeat(4000)))).toBe(false);
+});
+
+test("non-context selector errors do not retry", async () => {
+  selectorMessage = { stopReason: "error", errorMessage: "rate limited" };
+  await expect(
+    selectModel({
+      request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+      candidateModels: ["openai/gpt-4.1-mini"],
+    }),
+  ).rejects.toThrow("Selector request failed.");
+  expect(selectorRequests).toHaveLength(1);
 });

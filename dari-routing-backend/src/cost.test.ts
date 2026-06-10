@@ -1,0 +1,196 @@
+import { expect, test } from "bun:test";
+
+import {
+  ANTHROPIC_LOOKBACK_BLOCKS,
+  deriveChainHits,
+  estimateCandidateCosts,
+  isAnthropicFamily,
+  type PricingLookup,
+} from "./cost";
+import type { ResolvedRouterPrefixHit } from "./types";
+
+const TOOL_FP = "t".repeat(64);
+const FORMAT_FP = "r".repeat(64);
+
+const PRICING: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
+  "anthropic/claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+  "openai/gpt-5.2": { input: 1.75, output: 14, cacheRead: 0.175, cacheWrite: 0 },
+  "openrouter/anthropic/claude-sonnet-4.6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+  "openrouter/deepseek/deepseek-chat-v3.1": { input: 0.21, output: 0.79, cacheRead: 0.13, cacheWrite: 0 },
+};
+
+const pricing: PricingLookup = (model) => PRICING[model] ?? null;
+
+function hit(overrides: Partial<ResolvedRouterPrefixHit> = {}): ResolvedRouterPrefixHit {
+  return {
+    hash: "h2",
+    conversation_id: "c-1",
+    model: "anthropic/claude-sonnet-4-6",
+    message_depth: 2,
+    block_depth: 2,
+    prompt_tokens: 2000,
+    input_tokens: 0,
+    cache_read_tokens: 1500,
+    cache_write_tokens: 500,
+    tool_choice_fp: TOOL_FP,
+    response_format_fp: FORMAT_FP,
+    reason: "prior turn",
+    updated_at: new Date().toISOString(),
+    ...overrides,
+  };
+}
+
+function estimates(args: {
+  hits?: ResolvedRouterPrefixHit[];
+  chain?: string[];
+  candidates?: string[];
+  incomingBlockCount?: number;
+  newTailChars?: number;
+  toolChoiceFp?: string;
+  responseFormatFp?: string;
+}) {
+  return estimateCandidateCosts({
+    candidates: args.candidates ?? ["anthropic/claude-sonnet-4-6", "openai/gpt-5.2"],
+    hits: deriveChainHits(args.chain ?? ["h1", "h2", "h3"], args.hits ?? [hit()]),
+    incomingBlockCount: args.incomingBlockCount ?? 3,
+    newTailChars: args.newTailChars ?? 4000,
+    toolChoiceFp: args.toolChoiceFp ?? TOOL_FP,
+    responseFormatFp: args.responseFormatFp ?? FORMAT_FP,
+    pricing,
+  });
+}
+
+test("classifies anthropic family across direct and openrouter", () => {
+  expect(isAnthropicFamily("anthropic/claude-sonnet-4-6")).toBe(true);
+  expect(isAnthropicFamily("openrouter/anthropic/claude-sonnet-4.6")).toBe(true);
+  expect(isAnthropicFamily("openrouter/deepseek/deepseek-chat-v3.1")).toBe(false);
+  expect(isAnthropicFamily("openai/gpt-5.2")).toBe(false);
+});
+
+test("warm anthropic candidate pays read on prefix and write on tail", () => {
+  const [sonnet, gpt] = estimates({});
+  // 4000 chars / 4 = 1000 new tokens; prefix 2000 warm.
+  expect(sonnet.cache_state).toBe("warm");
+  expect(sonnet.warm_tokens).toBe(2000);
+  expect(sonnet.est_prompt_tokens).toBe(3000);
+  expect(sonnet.est_input_cost_usd).toBeCloseTo((2000 * 0.3 + 1000 * 3.75) / 1e6, 10);
+
+  // Cold cross-tokenizer switch: 2000 × 1.1 + 1000 at plain input rate.
+  expect(gpt.cache_state).toBe("cold");
+  expect(gpt.est_prompt_tokens).toBe(3200);
+  expect(gpt.est_input_cost_usd).toBeCloseTo((3200 * 1.75) / 1e6, 10);
+  expect(gpt.output_cost_per_mtok).toBe(14);
+});
+
+test("switch-back uses per-model deepest hits", () => {
+  const sonnetTurn = hit({ hash: "h2", message_depth: 2, prompt_tokens: 2000 });
+  const gptTurn = hit({
+    hash: "h4",
+    model: "openai/gpt-5.2",
+    message_depth: 4,
+    block_depth: 4,
+    prompt_tokens: 2600,
+  });
+  const [sonnet, gpt] = estimates({
+    hits: [sonnetTurn, gptTurn],
+    chain: ["h1", "h2", "h3", "h4", "h5"],
+    incomingBlockCount: 5,
+  });
+  expect(gpt.cache_state).toBe("warm");
+  expect(gpt.warm_tokens).toBe(2600);
+  // Sonnet's older prefix is still warm for the switch-back.
+  expect(sonnet.cache_state).toBe("warm");
+  expect(sonnet.warm_tokens).toBe(2000);
+  // est prompt anchored on the deepest overall hit (gpt, 2600) cross-tokenizer.
+  expect(sonnet.est_prompt_tokens).toBe(Math.round(2600 * 1.1) + 1000);
+});
+
+test("anthropic lookback cap cools stale switch-backs at exactly 20 blocks", () => {
+  // Docs: 20 positions are checked counting the breakpoint itself, so an old
+  // breakpoint exactly 20 blocks back misses and 19 back hits.
+  const [stillWarm] = estimates({
+    hits: [hit({ block_depth: 2 })],
+    incomingBlockCount: 2 + ANTHROPIC_LOOKBACK_BLOCKS,
+  });
+  expect(stillWarm.cache_state).toBe("warm");
+
+  const [cold] = estimates({
+    hits: [hit({ block_depth: 2 })],
+    incomingBlockCount: 2 + ANTHROPIC_LOOKBACK_BLOCKS + 1,
+  });
+  expect(cold.cache_state).toBe("cold");
+  expect(cold.est_input_cost_usd).toBeCloseTo((3000 * 3.75) / 1e6, 10);
+});
+
+test("openai warmth requires the 1024-token cache minimum", () => {
+  const [gpt] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 500 })],
+    newTailChars: 400, // 100 new tokens; est 600 < 1024
+  });
+  expect(gpt.cache_state).toBe("cold");
+});
+
+test("openai minimum gates on the candidate's own prefix, not the global estimate", () => {
+  // Another model's deeper hit inflates the global prompt estimate past 1024,
+  // but this candidate's own 500-token cached prefix is below OpenAI's
+  // minimum and cannot be served from cache.
+  const [gpt] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [
+      hit({ hash: "h3", message_depth: 3, prompt_tokens: 5000 }),
+      hit({ hash: "h2", model: "openai/gpt-5.2", prompt_tokens: 500 }),
+    ],
+  });
+  expect(gpt.est_prompt_tokens).toBeGreaterThan(1024);
+  expect(gpt.cache_state).toBe("cold");
+});
+
+test("tool_choice flip cools anthropic but not openai-style candidates", () => {
+  const flipped = estimates({
+    hits: [
+      hit(),
+      hit({ hash: "h2", model: "openai/gpt-5.2", prompt_tokens: 2000 }),
+    ],
+    toolChoiceFp: "x".repeat(64),
+  });
+  const sonnet = flipped.find((e) => e.model === "anthropic/claude-sonnet-4-6");
+  const gpt = flipped.find((e) => e.model === "openai/gpt-5.2");
+  expect(sonnet?.cache_state).toBe("cold");
+  expect(gpt?.cache_state).toBe("warm");
+});
+
+test("response_format flip cools every candidate", () => {
+  const flipped = estimates({
+    hits: [
+      hit(),
+      hit({ hash: "h2", model: "openai/gpt-5.2", prompt_tokens: 2000 }),
+    ],
+    responseFormatFp: "x".repeat(64),
+  });
+  expect(flipped.every((e) => e.cache_state === "cold")).toBe(true);
+});
+
+test("unknown pricing yields null cost and pricing_known false", () => {
+  const [mystery] = estimates({ candidates: ["openai/gpt-unreleased"] });
+  expect(mystery.pricing_known).toBe(false);
+  expect(mystery.est_input_cost_usd).toBeNull();
+  expect(mystery.output_cost_per_mtok).toBeNull();
+});
+
+test("no hits estimates from raw characters", () => {
+  const [sonnet] = estimates({
+    hits: [],
+    chain: ["h1"],
+    newTailChars: 8000,
+    candidates: ["anthropic/claude-sonnet-4-6"],
+  });
+  expect(sonnet.cache_state).toBe("cold");
+  expect(sonnet.est_prompt_tokens).toBe(2000);
+});
+
+test("hits not present in the incoming chain are ignored", () => {
+  const derived = deriveChainHits(["h1", "h2"], [hit({ hash: "unrelated" })]);
+  expect(derived.deepest).toBeUndefined();
+  expect(derived.perModel.size).toBe(0);
+});

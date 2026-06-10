@@ -1,12 +1,33 @@
 import { randomUUID } from "node:crypto";
 
+import { deriveChainHits, estimateCandidateCosts, type PricingLookup } from "./cost";
 import { errorResponse, HttpError } from "./errors";
+import {
+  conversationBlockCount,
+  conversationMessages,
+  optionsFingerprints,
+  prefixChain,
+} from "./fingerprint";
 import { selectModelHeuristic } from "./heuristic";
 import { providerForModel } from "./model";
-import { providerKeyForSelectedModel, resolveRouter, selectModel, validateRoutingRequest } from "./routing";
+import {
+  providerKeyForSelectedModel,
+  resolveRouter,
+  selectModel,
+  validateRoutingRequest,
+  type SelectorRun,
+} from "./routing";
 import { chatCompletionResponse, sseStream } from "./openai";
-import { completeModel, streamModel } from "./pi";
-import type { ChatCompletionRequest, ResolvedRouter, RoutingDecision } from "./types";
+import { completeModel, modelPricingLookup, streamModel } from "./pi";
+import { RequestReporter, scrubSecrets } from "./report";
+import type {
+  CandidateCostEstimate,
+  ChainHits,
+  ChatCompletionRequest,
+  PreviousDecision,
+  ResolvedRouter,
+  RoutingDecision,
+} from "./types";
 
 const port = Number(process.env.PORT ?? "8080");
 
@@ -23,61 +44,221 @@ export async function handleRequest(request: Request): Promise<Response> {
 }
 
 async function handleChatCompletions(request: Request, routerId: string): Promise<Response> {
+  const receivedAt = new Date();
+  const startedMs = Date.now();
+  let reporter: RequestReporter | null = null;
   try {
     const apiKey = bearerToken(request.headers);
     const payload = await parseJson(request);
-    const credentials = await resolveRouter(resolveArgs({ routerId, apiKey, headers: request.headers }));
+
+    // Fingerprinting must never fail a request; degrade to no tracking.
+    let chain: string[] = [];
+    let fingerprints = { tool_choice_fp: "", response_format_fp: "" };
+    try {
+      chain = prefixChain(routerId, payload);
+      fingerprints = optionsFingerprints(payload);
+    } catch (error) {
+      console.error("prefix fingerprinting failed", error);
+    }
+
+    const credentials = await resolveRouter({
+      ...resolveArgs({ routerId, apiKey, headers: request.headers }),
+      prefixHashes: chain,
+    });
     const candidateModels = validateRoutingRequest(payload, credentials.enabled_models);
-    const decision = await routeDecision(payload, candidateModels, credentials);
-    const selectedApiKey = providerKeyForSelectedModel({ selectedModel: decision.selectedModel, credentials });
-    const routingHeaders = selectedRoutingHeaders(decision.selectedModel, credentials);
+    const zdr = credentials.zdr === true;
+    const strategy = credentials.routing_strategy === "heuristic" ? "heuristic" : "slm";
     const requestId = request.headers.get("x-request-id") ?? randomUUID();
 
-    if (payload.stream) {
-      const events = await streamModel({ model: decision.selectedModel, request: payload, apiKey: selectedApiKey });
-      return new Response(sseStream({ id: requestId, model: decision.selectedModel, routing: decision, events }), {
-        headers: {
-          "Content-Type": "text/event-stream",
-          "Cache-Control": "no-cache",
-          "Connection": "keep-alive",
-          ...routingHeaders,
-        },
+    // Hit derivation and cost estimation also degrade to cold on any error.
+    let hits: ChainHits = { perModel: new Map() };
+    let costEstimates: CandidateCostEstimate[] = [];
+    let previousDecision: PreviousDecision | undefined;
+    let pricing: PricingLookup | null = null;
+    let conversationId: string = randomUUID();
+    const blockDepth = conversationBlockCount(payload);
+    try {
+      hits = deriveChainHits(chain, credentials.prefix_hits);
+      if (hits.deepest) {
+        conversationId = hits.deepest.entry.conversation_id;
+        previousDecision = {
+          model: hits.deepest.entry.model,
+          // Stored reasons can paraphrase user content. The backend already
+          // serves NULL reasons for ZDR routers; this guards the same
+          // invariant runtime-side.
+          reason: zdr ? "" : (hits.deepest.entry.reason ?? ""),
+        };
+      }
+      pricing = await modelPricingLookup();
+      const conversation = conversationMessages(payload);
+      // Cold starts (no hit) deliberately include system messages in the
+      // tail: the provider charges for them, and warm estimates only omit
+      // them because they are already inside the hit's provider-counted
+      // prompt_tokens.
+      const newTail = hits.deepest ? conversation.slice(hits.deepest.depth) : payload.messages ?? [];
+      costEstimates = estimateCandidateCosts({
+        candidates: candidateModels,
+        hits,
+        incomingBlockCount: blockDepth,
+        newTailChars: JSON.stringify(newTail).length,
+        toolChoiceFp: fingerprints.tool_choice_fp,
+        responseFormatFp: fingerprints.response_format_fp,
+        pricing,
       });
+    } catch (error) {
+      console.error("cache cost estimation failed", error);
     }
 
-    const message = await completeModel({ model: decision.selectedModel, request: payload, apiKey: selectedApiKey });
+    reporter = new RequestReporter({
+      requestId,
+      credentials,
+      routerId,
+      payload,
+      blockDepth,
+      zdr,
+      strategy,
+      receivedAt,
+      startedMs,
+      conversationId,
+      hits,
+      evals: credentials.evals ?? [],
+      costEstimates,
+      previousDecision,
+      pricing,
+      chain,
+      fingerprints,
+    });
+    const activeReporter = reporter;
+
+    let decision: RoutingDecision;
+    try {
+      const routed = await routeDecision({
+        strategy,
+        payload,
+        candidateModels,
+        credentials,
+        previousDecision,
+        costEstimates,
+        conversationId,
+      });
+      // Both paths attach their decision so provider failures and prefix
+      // entries are attributed correctly; only SLM has selector telemetry.
+      if (routed.run) {
+        activeReporter.attachSelectorRun(routed.run);
+      } else {
+        activeReporter.attachDecision(routed.decision);
+      }
+      decision = routed.decision;
+    } catch (error) {
+      activeReporter.reportSelectorFailure(error);
+      throw error;
+    }
+
+    const selectedApiKey = providerKeyForSelectedModel({ selectedModel: decision.selectedModel, credentials });
+    const routingHeaders = {
+      ...selectedRoutingHeaders(decision.selectedModel, credentials),
+      "X-Dari-Conversation-Id": conversationId,
+    };
+
+    if (payload.stream) {
+      const providerStartedMs = Date.now();
+      const events = await streamModel({
+        model: decision.selectedModel,
+        request: payload,
+        apiKey: selectedApiKey,
+        sessionId: conversationId,
+      });
+      return new Response(
+        sseStream({
+          id: requestId,
+          model: decision.selectedModel,
+          routing: decision,
+          events,
+          conversationId,
+          onFinal: (finalMessage, errored) => {
+            activeReporter.reportProviderOutcome({
+              message: finalMessage,
+              errored,
+              providerLatencyMs: Date.now() - providerStartedMs,
+            });
+          },
+        }),
+        {
+          headers: {
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            ...routingHeaders,
+          },
+        }
+      );
+    }
+
+    const providerStartedMs = Date.now();
+    const message = await completeModel({
+      model: decision.selectedModel,
+      request: payload,
+      apiKey: selectedApiKey,
+      sessionId: conversationId,
+    });
+    const providerLatencyMs = Date.now() - providerStartedMs;
     if (message.stopReason === "error" || message.stopReason === "aborted") {
+      activeReporter.reportProviderOutcome({ message, providerLatencyMs });
       throw new HttpError(502, providerErrorMessage(message), "provider_execution_failed");
     }
-    return Response.json(chatCompletionResponse({ id: requestId, model: decision.selectedModel, message, routing: decision }), {
-      headers: routingHeaders,
+    const responseBody = chatCompletionResponse({
+      id: requestId,
+      model: decision.selectedModel,
+      message,
+      routing: decision,
+      conversationId,
     });
+    activeReporter.reportProviderOutcome({ message, responseBody, providerLatencyMs });
+    return Response.json(responseBody, { headers: routingHeaders });
   } catch (error) {
+    // Post-resolution failures (missing provider key, thrown provider calls)
+    // are still logged; paths that already reported are no-ops here.
+    reporter?.reportFailure(error);
     return errorResponse(error);
   }
 }
 
-async function routeDecision(
-  payload: ChatCompletionRequest,
-  candidateModels: string[],
-  credentials: ResolvedRouter,
-): Promise<RoutingDecision> {
-  if (credentials.routing_strategy === "heuristic") {
-    if (!credentials.heuristic_config) {
+// Heuristic routers decide deterministically without the selector LLM.
+async function routeDecision(args: {
+  strategy: "slm" | "heuristic";
+  payload: ChatCompletionRequest;
+  candidateModels: string[];
+  credentials: ResolvedRouter;
+  previousDecision?: PreviousDecision;
+  costEstimates: CandidateCostEstimate[];
+  conversationId: string;
+}): Promise<{ decision: RoutingDecision; run?: SelectorRun }> {
+  if (args.strategy === "heuristic") {
+    if (!args.credentials.heuristic_config) {
       throw new HttpError(502, "Router heuristic configuration is missing.", "heuristic_config_missing");
     }
-    return selectModelHeuristic({
-      request: payload,
-      candidateModels,
-      evals: credentials.evals ?? [],
-      config: credentials.heuristic_config,
-      modelPrices: credentials.model_prices ?? {},
-    });
+    return {
+      decision: selectModelHeuristic({
+        request: args.payload,
+        candidateModels: args.candidateModels,
+        evals: args.credentials.evals ?? [],
+        config: args.credentials.heuristic_config,
+        modelPrices: args.credentials.model_prices ?? {},
+      }),
+    };
   }
-  return await selectModel({ request: payload, candidateModels, evals: credentials.evals ?? [] });
+  const run = await selectModel({
+    request: args.payload,
+    candidateModels: args.candidateModels,
+    evals: args.credentials.evals ?? [],
+    previousDecision: args.previousDecision,
+    costEstimates: args.costEstimates,
+    sessionId: args.conversationId,
+  });
+  return { decision: run.decision, run };
 }
 
-function selectedRoutingHeaders(selectedModel: string, credentials: Awaited<ReturnType<typeof resolveRouter>>): Record<string, string> {
+function selectedRoutingHeaders(selectedModel: string, credentials: ResolvedRouter): Record<string, string> {
   const provider = providerForModel(selectedModel);
   return {
     "X-Dari-Selected-Model": selectedModel,
@@ -109,7 +290,7 @@ function bearerToken(headers: Headers): string {
 
 function providerErrorMessage(message: Record<string, unknown>): string {
   return typeof message.errorMessage === "string" && message.errorMessage.trim()
-    ? message.errorMessage.replace(/sk-[A-Za-z0-9_-]+/g, "sk-…")
+    ? scrubSecrets(message.errorMessage)
     : "Provider request failed.";
 }
 

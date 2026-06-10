@@ -5,7 +5,10 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from agent_host.execution.sandboxes.modal import ModalPricing, compute_modal_sandbox_cost
+from agent_host.execution.sandboxes.modal import (
+    ModalPricing,
+    compute_modal_sandbox_cost,
+)
 
 
 _DEFAULT_PRICING = ModalPricing(
@@ -28,13 +31,9 @@ def test_compute_modal_cost_for_typical_sandbox() -> None:
     assert breakdown.memory_mb == 1024
     assert breakdown.duration_ms == 60_000
     # 60 * 2 * (0.0473 / 3600) = 0.001576666...
-    assert breakdown.vcpu_cost_usd == Decimal(
-        "0.001576666666666666666666666667"
-    )
+    assert breakdown.vcpu_cost_usd == Decimal("0.001576666666666666666666666667")
     # 60 * (1024/1024) * (0.008 / 3600) = 0.000133333...
-    assert breakdown.memory_cost_usd == Decimal(
-        "0.0001333333333333333333333333333"
-    )
+    assert breakdown.memory_cost_usd == Decimal("0.0001333333333333333333333333333")
     assert breakdown.total_cost_usd == Decimal("0.001710000000000000000000000000")
 
 

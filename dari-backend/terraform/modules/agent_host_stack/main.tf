@@ -47,6 +47,7 @@ locals {
   connector_name                   = "agent-host-vpc-connector"
   private_service_range_name       = "agent-host-private-services"
   app_bucket_name                  = "${var.project_id}-agent-host-data"
+  routing_logs_bucket_name         = "${var.project_id}-dari-routing-logs"
   api_lb_prefix                    = "agent-host-api-${var.environment}-lb"
   api_lb_ip_name                   = "${local.api_lb_prefix}-ip"
   api_lb_neg_name                  = "${local.api_lb_prefix}-neg"
@@ -184,6 +185,19 @@ resource "google_storage_bucket" "app_data" {
   depends_on = [google_project_service.required]
 }
 
+# Routing log blobs are write-once and never mutated, so versioning (unlike
+# app_data) would only duplicate storage; no lifecycle rule because blobs are
+# retained indefinitely by design.
+resource "google_storage_bucket" "routing_logs" {
+  name                        = local.routing_logs_bucket_name
+  project                     = var.project_id
+  location                    = var.region
+  storage_class               = "STANDARD"
+  uniform_bucket_level_access = true
+
+  depends_on = [google_project_service.required]
+}
+
 resource "google_secret_manager_secret" "runtime" {
   for_each = toset(var.secret_names)
 
@@ -269,6 +283,12 @@ resource "google_service_account" "image_puller" {
 
 resource "google_storage_bucket_iam_member" "api_bucket_access" {
   bucket = google_storage_bucket.app_data.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.api.email}"
+}
+
+resource "google_storage_bucket_iam_member" "api_routing_logs_bucket_access" {
+  bucket = google_storage_bucket.routing_logs.name
   role   = "roles/storage.objectAdmin"
   member = "serviceAccount:${google_service_account.api.email}"
 }
@@ -599,6 +619,11 @@ resource "google_cloud_run_v2_service" "api" {
       env {
         name  = "SOURCE_SNAPSHOT_BUCKET"
         value = google_storage_bucket.app_data.name
+      }
+
+      env {
+        name  = "ROUTING_LOG_BUCKET"
+        value = google_storage_bucket.routing_logs.name
       }
 
       env {
@@ -938,6 +963,7 @@ resource "google_cloud_run_v2_service" "api" {
     google_secret_manager_secret_version.database_password,
     google_storage_bucket_iam_member.image_builder_bucket_access,
     google_storage_bucket_iam_member.api_bucket_access,
+    google_storage_bucket_iam_member.api_routing_logs_bucket_access,
   ]
 }
 

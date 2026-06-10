@@ -409,7 +409,10 @@ async def test_source_snapshot_routes_translate_service_errors() -> None:
             cost_views.get_organization_cost_summary,
             ("org_123",),
             _cost_summary("organization", "org_123"),
-            [(OrganizationAccessError("denied"), 403), (OrganizationNotFoundError("missing"), 404)],
+            [
+                (OrganizationAccessError("denied"), 403),
+                (OrganizationNotFoundError("missing"), 404),
+            ],
         ),
         (
             cost_views.get_agent_cost_summary,
@@ -421,7 +424,10 @@ async def test_source_snapshot_routes_translate_service_errors() -> None:
             cost_views.get_session_cost_summary,
             ("sess_123",),
             _cost_summary("session", "sess_123"),
-            [(SessionNotFoundError("missing"), 404), (SessionAccessError("denied"), 403)],
+            [
+                (SessionNotFoundError("missing"), 404),
+                (SessionAccessError("denied"), 403),
+            ],
         ),
     ],
 )
@@ -474,7 +480,10 @@ async def test_message_routes_translate_service_errors() -> None:
         (
             message_views.list_messages,
             ("sess_123",),
-            [(SessionNotFoundError("missing"), 404), (SessionAccessError("denied"), 403)],
+            [
+                (SessionNotFoundError("missing"), 404),
+                (SessionAccessError("denied"), 403),
+            ],
         ),
         (
             message_views.get_message,

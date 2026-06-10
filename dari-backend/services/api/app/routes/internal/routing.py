@@ -7,30 +7,28 @@ import secrets
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.application import ModelRouterService
+from agent_host.application import ModelRouterService, RoutingRequestLogService
 from agent_host.contracts import (
     ResolveRouterPayload,
+    ResolveRouterPrefixHitBody,
     ResolveRouterResponseBody,
+    RoutingRequestIngestPayload,
+    RoutingRequestIngestResponseBody,
 )
 from app.dependencies import (
     get_app_settings,
     get_db_session,
     get_model_router_service,
+    get_routing_request_log_service,
 )
 from app.settings import Settings
 
 router = APIRouter(prefix="/internal/routing", tags=["internal-routing"])
 
+ROUTING_INGEST_MAX_BYTES = 64 * 1024 * 1024
 
-@router.post("/routers/{router_id}/resolve", response_model=ResolveRouterResponseBody)
-async def resolve_model_router(
-    router_id: str,
-    payload: ResolveRouterPayload,
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    session: AsyncSession = Depends(get_db_session),
-    service: ModelRouterService = Depends(get_model_router_service),
-) -> ResolveRouterResponseBody:
+
+def _require_internal_token(settings: Settings, internal_token: str | None) -> None:
     if not settings.routing_internal_token:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -43,18 +41,32 @@ async def resolve_model_router(
             status_code=401, detail="Missing or invalid internal token."
         )
 
+
+@router.post("/routers/{router_id}/resolve", response_model=ResolveRouterResponseBody)
+async def resolve_model_router(
+    router_id: str,
+    payload: ResolveRouterPayload,
+    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_db_session),
+    service: ModelRouterService = Depends(get_model_router_service),
+) -> ResolveRouterResponseBody:
+    _require_internal_token(settings, internal_token)
+
     try:
         if payload.api_key is not None:
             resolved = await service.resolve_router(
                 session,
                 router_id=router_id,
                 plaintext_api_key=payload.api_key,
+                prefix_hashes=payload.prefix_hashes,
             )
         elif payload.organization_id is not None:
             resolved = await service.resolve_router_for_organization(
                 session,
                 router_id=router_id,
                 organization_id=payload.organization_id,
+                prefix_hashes=payload.prefix_hashes,
             )
         else:
             raise HTTPException(
@@ -72,6 +84,7 @@ async def resolve_model_router(
         enabled_models=list(resolved.enabled_models),
         provider_keys=resolved.provider_keys,
         provider_key_sources=resolved.provider_key_sources,
+        zdr=resolved.zdr,
         routing_strategy=resolved.routing_strategy,
         heuristic_config=resolved.heuristic_config,
         model_prices={
@@ -97,4 +110,60 @@ async def resolve_model_router(
             }
             for eval_record in resolved.evals
         ],
+        prefix_hits=[
+            ResolveRouterPrefixHitBody(
+                hash=hit.hash,
+                conversation_id=hit.conversation_id,
+                model=hit.model,
+                message_depth=hit.message_depth,
+                block_depth=hit.block_depth,
+                prompt_tokens=hit.prompt_tokens,
+                input_tokens=hit.input_tokens,
+                cache_read_tokens=hit.cache_read_tokens,
+                cache_write_tokens=hit.cache_write_tokens,
+                tool_choice_fp=hit.tool_choice_fp,
+                response_format_fp=hit.response_format_fp,
+                reason=hit.reason,
+                updated_at=hit.updated_at,
+            )
+            for hit in resolved.prefix_hits
+        ],
     )
+
+
+@router.post(
+    "/requests",
+    response_model=RoutingRequestIngestResponseBody,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def ingest_routing_request(
+    payload: RoutingRequestIngestPayload,
+    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
+    content_length: int | None = Header(default=None, alias="Content-Length"),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_db_session),
+    service: RoutingRequestLogService | None = Depends(get_routing_request_log_service),
+) -> RoutingRequestIngestResponseBody:
+    _require_internal_token(settings, internal_token)
+    if service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Routing log storage is not configured.",
+        )
+    # The size cap relies on Content-Length, so chunked bodies that omit it
+    # are rejected outright; the routing-service reporter always sends it.
+    if content_length is None:
+        raise HTTPException(
+            status_code=status.HTTP_411_LENGTH_REQUIRED,
+            detail="Content-Length is required.",
+        )
+    if content_length > ROUTING_INGEST_MAX_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Routing ingest payload exceeds the size limit.",
+        )
+    try:
+        result = await service.record_request(session, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return RoutingRequestIngestResponseBody(id=result.id)

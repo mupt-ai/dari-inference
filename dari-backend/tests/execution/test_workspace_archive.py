@@ -5,7 +5,10 @@ import zipfile
 
 import pytest
 
-from agent_host.execution import LocalRuntimeSandboxProvider, build_workspace_zip_archive
+from agent_host.execution import (
+    LocalRuntimeSandboxProvider,
+    build_workspace_zip_archive,
+)
 from agent_host.execution.workspace_archive import (
     WorkspaceArchiveError,
     WorkspaceArchivePathError,

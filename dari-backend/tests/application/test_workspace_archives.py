@@ -7,11 +7,15 @@ from agent_host.application import WorkspaceArchivePathError
 
 
 def test_normalize_workspace_archive_paths_accepts_full_workspace_aliases() -> None:
-    assert normalize_workspace_archive_paths(["", ".", "/workspace/", "reports"]) == [""]
+    assert normalize_workspace_archive_paths(["", ".", "/workspace/", "reports"]) == [
+        ""
+    ]
 
 
 def test_normalize_workspace_archive_paths_accepts_workspace_relative_paths() -> None:
-    assert normalize_workspace_archive_paths(["reports", "/workspace/logs", "reports"]) == [
+    assert normalize_workspace_archive_paths(
+        ["reports", "/workspace/logs", "reports"]
+    ) == [
         "reports",
         "logs",
     ]

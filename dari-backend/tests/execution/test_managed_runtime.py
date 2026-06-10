@@ -81,9 +81,7 @@ def test_parse_managed_runtime_config_handles_worker_backend_and_extensions() ->
         (
             {
                 "agent_host": {
-                    "managed_resources": {
-                        "tool_profile": {"builtin_tools": "read"}
-                    }
+                    "managed_resources": {"tool_profile": {"builtin_tools": "read"}}
                 }
             },
             "builtin_tools must be a list",
@@ -91,9 +89,7 @@ def test_parse_managed_runtime_config_handles_worker_backend_and_extensions() ->
         (
             {
                 "agent_host": {
-                    "managed_resources": {
-                        "tool_profile": {"builtin_tools": [123]}
-                    }
+                    "managed_resources": {"tool_profile": {"builtin_tools": [123]}}
                 }
             },
             "entries must be strings",
@@ -101,9 +97,7 @@ def test_parse_managed_runtime_config_handles_worker_backend_and_extensions() ->
         (
             {
                 "agent_host": {
-                    "managed_resources": {
-                        "tool_profile": {"builtin_tools": [" "]}
-                    }
+                    "managed_resources": {"tool_profile": {"builtin_tools": [" "]}}
                 }
             },
             "entries must not be empty",
