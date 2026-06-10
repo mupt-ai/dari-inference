@@ -69,55 +69,49 @@ export function RouterEvalChecklist({
         </p>
       ) : null}
 
-      <div className="max-h-72 space-y-4 overflow-y-auto pr-1">
-        {evals.length > 0 && groups.every((group) => group.items.length === 0) ? (
-          <div className="py-6 text-center text-sm text-muted-foreground">
-            No evals match "{query}".
-          </div>
-        ) : (
-          groups.map((group) => {
-            const emptyReason = emptyGroupReason(group, query);
-            if (group.items.length === 0 && emptyReason === null) return null;
-            return (
-              <div key={group.label} className="space-y-2.5">
-                <div className="border-b border-border pb-2 text-sm font-medium">
-                  {group.label}
-                </div>
-                {emptyReason ? (
-                  <p className="text-sm text-muted-foreground">
-                    {emptyReason === "no-user-evals" ? (
-                      <>
-                        No eval scorecards yet. Create one from{" "}
-                        <Link
-                          to="/evals"
-                          className="text-foreground underline underline-offset-2"
-                        >
-                          Evals
-                        </Link>{" "}
-                        and import it into this router.
-                      </>
-                    ) : (
-                      <>No {group.label} match "{query.trim()}".</>
-                    )}
-                  </p>
-                ) : (
-                  <div className="grid gap-2 md:grid-cols-2">
-                    {group.items.map((item) => (
-                      <EvalChecklistItem
-                        key={item.id}
-                        item={item}
-                        selected={selected.has(item.id)}
-                        disabled={disabled}
-                        limitReached={importLimitReached}
-                        onToggle={toggle}
-                      />
-                    ))}
-                  </div>
-                )}
+      <div className="space-y-4">
+        {groups.map((group) => {
+          const emptyReason = emptyGroupReason(group, query);
+          if (group.items.length === 0 && emptyReason === null) return null;
+          return (
+            <div key={group.label} className="space-y-2.5">
+              <div className="border-b border-border pb-2 text-sm font-medium">
+                {group.label}
               </div>
-            );
-          })
-        )}
+              {emptyReason ? (
+                <p className="text-sm text-muted-foreground">
+                  {emptyReason === "no-user-evals" ? (
+                    <>
+                      No eval scorecards yet. Create one from{" "}
+                      <Link
+                        to="/evals"
+                        className="text-foreground underline underline-offset-2"
+                      >
+                        Evals
+                      </Link>{" "}
+                      and import it into this router.
+                    </>
+                  ) : (
+                    <>No matches for "{query.trim()}".</>
+                  )}
+                </p>
+              ) : (
+                <div className="grid gap-2 md:grid-cols-2">
+                  {group.items.map((item) => (
+                    <EvalChecklistItem
+                      key={item.id}
+                      item={item}
+                      selected={selected.has(item.id)}
+                      disabled={disabled}
+                      limitReached={importLimitReached}
+                      onToggle={toggle}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
