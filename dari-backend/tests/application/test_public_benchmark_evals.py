@@ -54,7 +54,9 @@ from agent_host.application.public_benchmark_evals.benchmarks.registry import (
     PUBLIC_BENCHMARK_EVALS,
 )
 from agent_host.application.public_benchmark_evals.benchmarks.artificial_analysis.extractor import (
+    CRITPT_SPEC,
     extract_critpt_results,
+    extract_artificial_analysis_results,
     extract_gdpval_results,
     extract_intelligence_index_results,
     extract_itbench_results,
@@ -731,6 +733,27 @@ def test_artificial_analysis_fraction_extractor_scales_reviewed_aliases() -> Non
     assert by_model["openai/o4-mini"].score == pytest.approx(1.0)
     assert by_model["openai/o4-mini"].row_name == "o4-mini"
     assert "openai/gpt-5.4-mini" not in by_model
+
+
+def test_artificial_analysis_metadata_segment_does_not_bleed_neighbors() -> None:
+    source_text = _aa_source_text(
+        [
+            _aa_model_segment(alias="missing-score", name="Missing", fields={})
+            + _aa_model_segment(
+                alias="neighbor-score",
+                name="Neighbor",
+                fields={"critpt": 0.99},
+            )
+        ]
+    )
+
+    results = extract_artificial_analysis_results(
+        source_text,
+        CRITPT_SPEC,
+        {"test/router-model": ("missing-score",)},
+    )
+
+    assert results == ()
 
 
 def test_artificial_analysis_index_extractor_skips_null_scores() -> None:

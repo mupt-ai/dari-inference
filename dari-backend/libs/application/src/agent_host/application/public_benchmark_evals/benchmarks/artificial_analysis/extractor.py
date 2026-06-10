@@ -14,7 +14,7 @@ from .model_aliases import ARTIFICIAL_ANALYSIS_MODEL_ALIASES
 JSON_LD_PATTERN = re.compile(
     r'<script type="application/ld\+json">(?P<payload>.*?)</script>', re.DOTALL
 )
-MODEL_OBJECT_SEPARATOR = '},{\\"additional_'
+MODEL_OBJECT_START = '{\\"additional_'
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,15 +186,37 @@ def _model_metadata_segment(source_text: str, alias: str) -> str | None:
     match = re.search(token, source_text)
     if match is None:
         return None
-    start = source_text.rfind(MODEL_OBJECT_SEPARATOR, 0, match.start())
-    end = source_text.find(MODEL_OBJECT_SEPARATOR, match.end())
+    start = source_text.rfind(MODEL_OBJECT_START, 0, match.start())
     if start == -1:
-        start = max(0, match.start() - 20_000)
-    else:
-        start += 2
-    if end == -1:
-        end = min(len(source_text), match.end() + 20_000)
+        return None
+    end = _escaped_json_object_end(source_text, start)
+    if end is None:
+        return None
     return source_text[start:end]
+
+
+def _escaped_json_object_end(source_text: str, start: int) -> int | None:
+    depth = 0
+    in_string = False
+    index = start
+    while index < len(source_text):
+        if source_text.startswith(r"\\", index):
+            index += 2
+            continue
+        if source_text.startswith(r"\"", index):
+            in_string = not in_string
+            index += 2
+            continue
+        char = source_text[index]
+        if not in_string:
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    return index + 1
+        index += 1
+    return None
 
 
 def _direct_score(
