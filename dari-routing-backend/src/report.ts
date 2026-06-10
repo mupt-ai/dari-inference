@@ -324,6 +324,37 @@ function selectorIngest(
   };
 }
 
+// Matches the backend's ROUTING_INGEST_MAX_BYTES. Reports that would exceed
+// it shed content fields (largest first) instead of losing the whole row:
+// the request blob is the dominant term (provider request caps bound it, but
+// those caps are not ours to control), then the response and selector texts.
+// Metadata, usage, costs, and the prefix entry always survive. Under ZDR the
+// content fields are already null, so shedding never applies.
+const INGEST_MAX_BYTES = 64 * 1024 * 1024;
+
+export function boundedIngestBody(
+  payload: Record<string, unknown>,
+  maxBytes: number = INGEST_MAX_BYTES
+): string {
+  let body = JSON.stringify(payload);
+  if (Buffer.byteLength(body, "utf8") <= maxBytes) return body;
+  console.error(
+    "routing report exceeds ingest cap; dropping client_request_json",
+    JSON.stringify({ request_id: payload.request_id ?? null })
+  );
+  payload = { ...payload, client_request_json: null };
+  body = JSON.stringify(payload);
+  if (Buffer.byteLength(body, "utf8") <= maxBytes) return body;
+  console.error(
+    "routing report still exceeds ingest cap; dropping response and selector texts",
+    JSON.stringify({ request_id: payload.request_id ?? null })
+  );
+  const selector = isRecord(payload.selector)
+    ? { ...payload.selector, prompt_json: null, output_text: null }
+    : payload.selector;
+  return JSON.stringify({ ...payload, client_response_json: null, selector });
+}
+
 export function reportRoutingRequest(payload: Record<string, unknown>): void {
   const baseUrl = process.env.DARI_BACKEND_INTERNAL_URL;
   const internalToken = process.env.DARI_ROUTING_INTERNAL_TOKEN;
@@ -338,7 +369,7 @@ export function reportRoutingRequest(payload: Record<string, unknown>): void {
       "Content-Type": "application/json",
       "X-Dari-Internal-Token": internalToken,
     },
-    body: JSON.stringify(payload),
+    body: boundedIngestBody(payload),
   })
     .then((response) => {
       if (!response.ok) {
