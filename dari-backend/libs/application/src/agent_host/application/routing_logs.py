@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -14,6 +15,7 @@ import json
 
 from agent_host.contracts import RoutingRequestIngestPayload
 from agent_host.contracts.helpers.json_payloads import minified_json_dumps, utf8_size
+from agent_host.contracts.helpers.paths import normalize_non_empty_path_part
 from agent_host.contracts.helpers.strings import clip_optional_string
 from agent_host.db import ModelRouter, RoutingPrefixEntry, RoutingRequest
 from agent_host.domain import generate_prefixed_id
@@ -36,6 +38,17 @@ MODEL_NAME_MAX_CHARS = 240
 REASON_MAX_CHARS = 2000
 ERROR_CODE_MAX_CHARS = 120
 CONVERSATION_ID_MAX_CHARS = 64
+
+
+# Mirrors the routing runtime's reporter-side scrub as a second layer, so a
+# reporter bug or another ingest caller cannot persist raw provider keys.
+_SECRET_KEY_PATTERN = re.compile(r"sk-[A-Za-z0-9+/_=-]{8,}")
+
+
+def _scrub_secrets(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return _SECRET_KEY_PATTERN.sub("sk-…", value)
 
 
 def _bounded_json(value: object) -> object:
@@ -79,12 +92,17 @@ class RoutingRequestLogService:
         existing_id = await self._existing_request_id(session, payload.request_id)
         if existing_id is not None:
             return RoutingRequestLogResult(id=existing_id, created=False)
-        await self._require_router_in_organization(session, payload)
+        router = await self._require_router_in_organization(session, payload)
+        # A router toggled to ZDR after this request resolved but before its
+        # fire-and-forget report landed must not have content persisted; honor
+        # whichever of the snapshot and the current setting is stricter.
+        zdr = payload.zdr or router.zdr
 
         request_pk = generate_prefixed_id("rreq")
         written_blob_keys: list[str] = []
         request_blob_key = await self._write_blob(
             payload,
+            zdr=zdr,
             request_pk=request_pk,
             kind="client_request",
             text=payload.client_request_json,
@@ -92,6 +110,7 @@ class RoutingRequestLogService:
         )
         response_blob_key = await self._write_blob(
             payload,
+            zdr=zdr,
             request_pk=request_pk,
             kind="client_response",
             text=payload.client_response_json,
@@ -103,6 +122,7 @@ class RoutingRequestLogService:
         if selector is not None:
             selector_prompt_blob_key = await self._write_blob(
                 payload,
+                zdr=zdr,
                 request_pk=request_pk,
                 kind="selector_prompt",
                 text=selector.prompt_json,
@@ -110,6 +130,7 @@ class RoutingRequestLogService:
             )
             selector_output_blob_key = await self._write_blob(
                 payload,
+                zdr=zdr,
                 request_pk=request_pk,
                 kind="selector_output",
                 text=selector.output_text,
@@ -145,7 +166,7 @@ class RoutingRequestLogService:
                     else None
                 ),
                 stream=payload.stream,
-                zdr=payload.zdr,
+                zdr=zdr,
                 status=payload.status,
                 error_code=clip_optional_string(
                     payload.error_code, max_chars=ERROR_CODE_MAX_CHARS
@@ -154,9 +175,10 @@ class RoutingRequestLogService:
                 # code only.
                 error_message=(
                     clip_optional_string(
-                        payload.error_message, max_chars=ERROR_MESSAGE_MAX_CHARS
+                        _scrub_secrets(payload.error_message),
+                        max_chars=ERROR_MESSAGE_MAX_CHARS,
                     )
-                    if not payload.zdr
+                    if not zdr
                     else None
                 ),
                 message_count=payload.message_count,
@@ -207,7 +229,7 @@ class RoutingRequestLogService:
                 # rows must not retain them.
                 selector_reason=(
                     clip_optional_string(selector.reason, max_chars=REASON_MAX_CHARS)
-                    if selector and not payload.zdr
+                    if selector and not zdr
                     else None
                 ),
                 selector_input_tokens=(
@@ -300,8 +322,13 @@ class RoutingRequestLogService:
                     RoutingPrefixEntry(
                         prefix_hash=entry.prefix_hash,
                         router_id=payload.router_id,
-                        conversation_id=entry.conversation_id,
-                        model=entry.model,
+                        conversation_id=clip_optional_string(
+                            entry.conversation_id,
+                            max_chars=CONVERSATION_ID_MAX_CHARS,
+                        ),
+                        model=clip_optional_string(
+                            entry.model, max_chars=MODEL_NAME_MAX_CHARS
+                        ),
                         message_depth=entry.message_depth,
                         block_depth=entry.block_depth,
                         input_tokens=entry.input_tokens,
@@ -314,17 +341,20 @@ class RoutingRequestLogService:
                             clip_optional_string(
                                 entry.reason, max_chars=REASON_MAX_CHARS
                             )
-                            if not payload.zdr
+                            if not zdr
                             else None
                         ),
                         updated_at=cache_clock,
                     )
                 )
             if payload.touched_prefix_hash is not None:
+                # Out-of-order ingest must not move a fresher entry's clock
+                # backward; freshness only advances.
                 await session.execute(
                     update(RoutingPrefixEntry)
                     .where(
-                        RoutingPrefixEntry.prefix_hash == payload.touched_prefix_hash
+                        RoutingPrefixEntry.prefix_hash == payload.touched_prefix_hash,
+                        RoutingPrefixEntry.updated_at < cache_clock,
                     )
                     .values(updated_at=cache_clock)
                 )
@@ -356,7 +386,7 @@ class RoutingRequestLogService:
         self,
         session: AsyncSession,
         payload: RoutingRequestIngestPayload,
-    ) -> None:
+    ) -> ModelRouter:
         """Reject reports whose org/router pairing is wrong.
 
         FKs only verify each id exists; this stops a buggy reporter from
@@ -369,6 +399,7 @@ class RoutingRequestLogService:
             raise ValueError(
                 "Router does not exist or does not belong to the organization."
             )
+        return router
 
     async def _existing_request_id(
         self, session: AsyncSession, request_id: str
@@ -382,14 +413,18 @@ class RoutingRequestLogService:
         self,
         payload: RoutingRequestIngestPayload,
         *,
+        zdr: bool,
         request_pk: str,
         kind: str,
         text: str | None,
         written_keys: list[str],
     ) -> str | None:
-        if payload.zdr or text is None:
+        if zdr or text is None:
             return None
-        object_key = f"routing/{payload.organization_id}/{request_pk}/{kind}.json"
+        organization_part = normalize_non_empty_path_part(
+            payload.organization_id, "organization_id"
+        )
+        object_key = f"routing/{organization_part}/{request_pk}/{kind}.json"
         await self._object_store.write_object(
             bucket=self._bucket,
             object_key=object_key,

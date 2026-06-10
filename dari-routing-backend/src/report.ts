@@ -20,7 +20,9 @@ import type {
 } from "./types";
 
 export function scrubSecrets(text: string): string {
-  return text.replace(/sk-[A-Za-z0-9_-]+/g, "sk-…");
+  // Include base64 chars so keys containing +/= are removed whole rather
+  // than leaving a trailing fragment.
+  return text.replace(/sk-[A-Za-z0-9+/_=-]{8,}/g, "sk-…");
 }
 
 // Cloud Logging caps entries at 256 KB and the Cloud Run agent splits longer

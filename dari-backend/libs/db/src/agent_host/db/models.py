@@ -2182,9 +2182,10 @@ class RoutingRequest(Base):
         COST_DECIMAL, nullable=True
     )
     selector_pricing_known: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    # Strategy-specific decision breakdown (e.g. heuristic per-candidate score
-    # tables); NULL for selector-routed requests, whose decision facts live in
-    # the selector_* columns.
+    # Strategy-tagged decision metadata, currently {"strategy": "slm"|
+    # "heuristic"}; free-form JSON so richer breakdowns (e.g. heuristic
+    # per-candidate score tables) can be added without a migration. Selector
+    # decision facts live in the selector_* columns.
     decision_details: Mapped[dict[str, Any] | None] = mapped_column(
         JSON_TYPE,
         nullable=True,

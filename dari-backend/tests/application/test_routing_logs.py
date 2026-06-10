@@ -28,7 +28,7 @@ from agent_host.contracts import (
     RoutingSelectorIngestEval,
     RoutingUsageIngest,
 )
-from agent_host.db import RoutingPrefixEntry, RoutingRequest, metadata
+from agent_host.db import ModelRouter, RoutingPrefixEntry, RoutingRequest, metadata
 from agent_host.execution import InMemoryObjectStore, InsecureTestCredentialCipher
 
 BUCKET = "test-routing-logs"
@@ -209,9 +209,11 @@ async def test_record_request_writes_row_blobs_and_prefix_entry() -> None:
 
             assert row.provider_stop_reason == "stop"
             assert row.decision_details == {"type": "slm", "note": "test"}
-            # Truncated to 2000 chars (scrubbing happens reporter-side).
+            # Scrubbed (second layer behind the reporter) and truncated.
             assert row.error_message is not None
             assert len(row.error_message) == 2000
+            assert "sk-secretkey123" not in row.error_message
+            assert "sk-…" in row.error_message
             assert row.provider_cache_read_tokens == 2000
             assert row.provider_total_cost_usd == Decimal("0.003105")
             assert row.provider_pricing_known is True
@@ -331,6 +333,43 @@ async def test_record_request_is_idempotent_on_request_id() -> None:
             assert replay.created is False
             requests = (await session.execute(select(RoutingRequest))).scalars().all()
             assert len(requests) == 1
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_record_request_honors_current_router_zdr_over_snapshot() -> None:
+    # A report carrying zdr=False for a router that toggled ZDR on after the
+    # request resolved must still be persisted content-free.
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    object_store = InMemoryObjectStore()
+    service = RoutingRequestLogService(object_store=object_store, bucket=BUCKET)
+    try:
+        async with session_factory() as session:
+            organization_id, router_id = await _bootstrap_org_and_router(session)
+            router = await session.get(ModelRouter, router_id)
+            assert router is not None
+            router.zdr = True
+            await session.commit()
+
+            result = await service.record_request(
+                session,
+                _payload(organization_id=organization_id, router_id=router_id),
+            )
+            assert result.created is True
+
+            row = (await session.execute(select(RoutingRequest))).scalar_one()
+            assert row.zdr is True
+            assert row.blob_bucket is None
+            assert row.request_blob_key is None
+            assert row.error_message is None
+            assert row.selector_reason is None
+            for kind in BLOB_KINDS:
+                stored = await object_store.get_object_metadata(
+                    bucket=BUCKET,
+                    object_key=f"routing/{organization_id}/{result.id}/{kind}.json",
+                )
+                assert stored is None
     finally:
         await engine.dispose()
 

@@ -19,7 +19,7 @@ import {
 } from "./routing";
 import { chatCompletionResponse, sseStream } from "./openai";
 import { completeModel, modelPricingLookup, streamModel } from "./pi";
-import { RequestReporter } from "./report";
+import { RequestReporter, scrubSecrets } from "./report";
 import type {
   CandidateCostEstimate,
   ChainHits,
@@ -271,7 +271,7 @@ function bearerToken(headers: Headers): string {
 
 function providerErrorMessage(message: Record<string, unknown>): string {
   return typeof message.errorMessage === "string" && message.errorMessage.trim()
-    ? message.errorMessage.replace(/sk-[A-Za-z0-9_-]+/g, "sk-…")
+    ? scrubSecrets(message.errorMessage)
     : "Provider request failed.";
 }
 

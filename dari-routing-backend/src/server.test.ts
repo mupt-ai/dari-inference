@@ -797,6 +797,29 @@ test("client disconnect after the provider finishes still reports completed", as
   expect((ingest.provider_call as Record<string, unknown>).usage).toMatchObject({ input_tokens: 4 });
 });
 
+test("streams that end without a done event report provider_error, not aborted", async () => {
+  streamEvents = () =>
+    (async function* () {
+      yield { type: "text_delta", delta: "par" };
+      // Iterator ends with no done event.
+    })();
+
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] }),
+    }),
+  );
+  expect(response.status).toBe(200);
+  await response.text();
+  await Bun.sleep(0);
+
+  expect(ingestPayloads).toHaveLength(1);
+  expect(ingestPayloads[0].status).toBe("provider_error");
+  expect(ingestPayloads[0].error_code).toBe("provider_execution_failed");
+});
+
 test("provider errors mid-stream report provider_error", async () => {
   streamEvents = () =>
     (async function* () {

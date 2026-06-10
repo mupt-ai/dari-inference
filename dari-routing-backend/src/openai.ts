@@ -127,6 +127,11 @@ export function sseStream(args: {
       } finally {
         done();
         controller.close();
+        // Reaching here with no final message means the provider stream ended
+        // without a done event — a provider-side anomaly, not a client
+        // disconnect (disconnects arrive via cancel(), which already
+        // finalized).
+        if (lastMessage === null) errored = true;
         finalize(lastMessage);
       }
     },
