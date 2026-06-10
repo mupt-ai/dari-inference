@@ -104,9 +104,12 @@ def _decode_astro_value(value: object) -> object:
 def _matching_row_name(
     overall_results: Mapping[str, object], aliases: Sequence[str]
 ) -> str | None:
-    normalized_aliases = {_normalize_model_slug(alias) for alias in aliases}
+    rows_by_normalized_name: dict[str, str] = {}
     for row_name in overall_results:
-        if _normalize_model_slug(row_name) in normalized_aliases:
+        rows_by_normalized_name.setdefault(_normalize_model_slug(row_name), row_name)
+    for alias in aliases:
+        row_name = rows_by_normalized_name.get(_normalize_model_slug(alias))
+        if row_name is not None:
             return row_name
     return None
 

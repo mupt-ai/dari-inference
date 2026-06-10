@@ -73,6 +73,7 @@ packages = [
   "agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_qna",
   "agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_refactoring",
   "agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_tw",
+  "agent_host.application.public_benchmark_evals.benchmarks.vals_ai",
   "agent_host.application.starter_agent_templates",
   "agent_host.contracts",
   "agent_host.contracts.helpers",
@@ -106,6 +107,7 @@ agent_host = "libs/db/src/agent_host"
 "agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_qna" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/swe_atlas_qna"
 "agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_refactoring" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/swe_atlas_refactoring"
 "agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_tw" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/swe_atlas_tw"
+"agent_host.application.public_benchmark_evals.benchmarks.vals_ai" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/vals_ai"
 "agent_host.application.starter_agent_templates" = "libs/application/src/agent_host/application/starter_agent_templates"
 "agent_host.contracts" = "libs/contracts/src/agent_host/contracts"
 "agent_host.contracts.helpers" = "libs/contracts/src/agent_host/contracts/helpers"

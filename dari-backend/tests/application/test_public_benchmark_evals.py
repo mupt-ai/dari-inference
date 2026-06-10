@@ -383,6 +383,7 @@ VALS_SOURCE_TEXT = _vals_source_text(
         "openai/gpt-4.1-mini-2025-04-14": 42.0,
         "openai/o4-mini-2025-04-16": 55.0,
         "google/gemini-2.5-pro-exp-03-25": 66.0,
+        "google/gemini-2.5-pro": 67.0,
         "anthropic/claude-haiku-4-5-20251001-thinking": 44.5,
     }
 )
@@ -552,9 +553,9 @@ def test_vals_ai_extractor_uses_only_reviewed_aliases() -> None:
     assert by_model["openai/gpt-4.1-mini"].score == 42.0
     assert by_model["openai/o4-mini"].score == 55.0
     assert by_model["anthropic/claude-haiku-4-5"].score == 44.5
-    assert by_model["openrouter/google/gemini-2.5-pro"].score == 66.0
+    assert by_model["openrouter/google/gemini-2.5-pro"].score == 67.0
     assert by_model["openrouter/google/gemini-2.5-pro"].row_name == (
-        "google/gemini-2.5-pro-exp-03-25"
+        "google/gemini-2.5-pro"
     )
     assert by_model["openrouter/google/gemini-2.5-pro"].date == "2026-06-09"
     assert "openai/gpt-5.5-pro" not in by_model
