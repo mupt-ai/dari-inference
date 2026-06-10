@@ -1,6 +1,18 @@
 """Public benchmark eval synchronization."""
 
 from .benchmarks.registry import (
+    AA_APEX_AGENTS_EVAL_ID,
+    AA_CRITPT_EVAL_ID,
+    AA_GDPVAL_EVAL_ID,
+    AA_HLE_EVAL_ID,
+    AA_IFBENCH_EVAL_ID,
+    AA_INTELLIGENCE_INDEX_EVAL_ID,
+    AA_ITBENCH_EVAL_ID,
+    AA_LONG_CONTEXT_REASONING_EVAL_ID,
+    AA_OMNISCIENCE_EVAL_ID,
+    AA_SCICODE_EVAL_ID,
+    AA_TAU2_TELECOM_EVAL_ID,
+    AA_TERMINALBENCH_HARD_EVAL_ID,
     HIL_EVAL_ID,
     MCP_ATLAS_EVAL_ID,
     PUBLIC_BENCHMARK_EVALS,
@@ -38,6 +50,18 @@ from .types import (
 )
 
 __all__ = [
+    "AA_APEX_AGENTS_EVAL_ID",
+    "AA_CRITPT_EVAL_ID",
+    "AA_GDPVAL_EVAL_ID",
+    "AA_HLE_EVAL_ID",
+    "AA_IFBENCH_EVAL_ID",
+    "AA_INTELLIGENCE_INDEX_EVAL_ID",
+    "AA_ITBENCH_EVAL_ID",
+    "AA_LONG_CONTEXT_REASONING_EVAL_ID",
+    "AA_OMNISCIENCE_EVAL_ID",
+    "AA_SCICODE_EVAL_ID",
+    "AA_TAU2_TELECOM_EVAL_ID",
+    "AA_TERMINALBENCH_HARD_EVAL_ID",
     "BenchmarkFetchClient",
     "BenchmarkFetchError",
     "BenchmarkSyncError",

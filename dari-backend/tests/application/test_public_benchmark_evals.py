@@ -15,6 +15,18 @@ from sqlalchemy.pool import StaticPool
 import pytest
 
 from agent_host.application.public_benchmark_evals import (
+    AA_APEX_AGENTS_EVAL_ID,
+    AA_CRITPT_EVAL_ID,
+    AA_GDPVAL_EVAL_ID,
+    AA_HLE_EVAL_ID,
+    AA_IFBENCH_EVAL_ID,
+    AA_INTELLIGENCE_INDEX_EVAL_ID,
+    AA_ITBENCH_EVAL_ID,
+    AA_LONG_CONTEXT_REASONING_EVAL_ID,
+    AA_OMNISCIENCE_EVAL_ID,
+    AA_SCICODE_EVAL_ID,
+    AA_TAU2_TELECOM_EVAL_ID,
+    AA_TERMINALBENCH_HARD_EVAL_ID,
     HIL_EVAL_ID,
     MCP_ATLAS_EVAL_ID,
     PublicBenchmarkEvalService,
@@ -40,6 +52,15 @@ from agent_host.application.public_benchmark_evals import (
 )
 from agent_host.application.public_benchmark_evals.benchmarks.registry import (
     PUBLIC_BENCHMARK_EVALS,
+)
+from agent_host.application.public_benchmark_evals.benchmarks.artificial_analysis.extractor import (
+    CRITPT_SPEC,
+    extract_critpt_results,
+    extract_artificial_analysis_results,
+    extract_gdpval_results,
+    extract_intelligence_index_results,
+    extract_itbench_results,
+    extract_omniscience_results,
 )
 from agent_host.application.public_benchmark_evals.benchmarks.scale_ai.extractor import (
     extract_hil_results,
@@ -357,6 +378,45 @@ def _vals_source_text(rows: dict[str, float], updated: str = "2026-06-09") -> st
     )
 
 
+def _aa_model_segment(
+    *,
+    alias: str,
+    name: str,
+    fields: dict[str, float | None],
+) -> str:
+    field_text = "".join(
+        f',\\"{field}\\":{json.dumps(value)}' for field, value in fields.items()
+    )
+    return (
+        '{\\"additional_cost_data\\":null,'
+        f'\\"model_url\\":\\"/models/{alias}\\",'
+        f'\\"hosts_url\\":\\"/models/{alias}/providers\\",'
+        f'\\"name_and_creator_label\\":\\"{name}, Test\\"'
+        f"{field_text}"
+        "}"
+    )
+
+
+def _aa_source_text(
+    segments: list[str],
+    *,
+    json_ld_field: str = "ITBench-AA Benchmark Leaderboard",
+    json_ld_rows: list[dict[str, object]] | None = None,
+) -> str:
+    json_ld = {
+        "@context": "https://schema.org",
+        "@type": "Dataset",
+        "name": f"{json_ld_field}: Score",
+        "data": [] if json_ld_rows is None else json_ld_rows,
+    }
+    return (
+        '<script type="application/ld+json">'
+        + json.dumps(json_ld)
+        + "</script>"
+        + ",".join(segments)
+    )
+
+
 SWE_BENCH_PRO_PUBLIC_SOURCE_TEXT = _scale_source_text(SWE_BENCH_PRO_PUBLIC_ENTRIES)
 SWE_BENCH_PRO_PRIVATE_SOURCE_TEXT = _scale_source_text(SWE_BENCH_PRO_PRIVATE_ENTRIES)
 SWE_ATLAS_REFACTORING_SOURCE_TEXT = _scale_source_text(SWE_ATLAS_REFACTORING_ENTRIES)
@@ -374,6 +434,100 @@ VALS_SOURCE_TEXT = _vals_source_text(
         "google/gemini-2.5-pro": 67.0,
         "anthropic/claude-haiku-4-5-20251001-thinking": 44.5,
     }
+)
+AA_SOURCE_TEXT = _aa_source_text(
+    [
+        _aa_model_segment(
+            alias="gpt-5-5-pro",
+            name="GPT-5.5 Pro (xhigh)",
+            fields={
+                "apex_agents": 0.22,
+                "critpt": 0.305714285714286,
+                "hle": 0.48,
+                "ifbench": 0.72,
+                "intelligence_index": None,
+                "lcr": 0.66,
+                "gdpval": 1810.5,
+                "omniscience": 30.5,
+                "scicode": 0.5,
+                "tau2": 0.42,
+                "terminalbench_hard": 0.51,
+            },
+        ),
+        _aa_model_segment(
+            alias="gpt-5-5",
+            name="GPT-5.5 (xhigh)",
+            fields={
+                "apex_agents": 0.21,
+                "critpt": 0.271428571428571,
+                "hle": 0.45,
+                "ifbench": 0.7,
+                "intelligence_index": 61.25,
+                "lcr": 0.64,
+                "gdpval": 1769.29,
+                "omniscience": 20.0666666666667,
+                "scicode": 0.49,
+                "tau2": 0.41,
+                "terminalbench_hard": 0.5,
+            },
+        ),
+        _aa_model_segment(
+            alias="gpt-4-1-mini",
+            name="GPT-4.1 mini",
+            fields={
+                "apex_agents": 0.1,
+                "critpt": 0,
+                "hle": 0.15,
+                "ifbench": 0.3,
+                "intelligence_index": 35.0,
+                "lcr": 0.25,
+                "gdpval": 618.922,
+                "omniscience": -50.1333333333333,
+                "scicode": 0.2,
+                "tau2": 0.3,
+                "terminalbench_hard": 0.18,
+            },
+        ),
+        _aa_model_segment(
+            alias="o4-mini-high",
+            name="o4-mini (high)",
+            fields={
+                "apex_agents": 0.11,
+                "critpt": None,
+                "hle": 0.2,
+                "ifbench": 0.4,
+                "lcr": 0.33,
+                "scicode": 0.24,
+                "tau2": 0.31,
+                "terminalbench_hard": 0.22,
+            },
+        ),
+        _aa_model_segment(
+            alias="o4-mini",
+            name="o4-mini",
+            fields={"critpt": 0.01, "lcr": 0.2},
+        ),
+    ],
+    json_ld_rows=[
+        {
+            "label": "Claude Sonnet 4.6 (max)",
+            "ITBench-AA Benchmark Leaderboard": 0.466572504708098,
+            "detailsUrl": "/models/claude-sonnet-4-6-adaptive",
+        },
+        {
+            "label": "Claude Fable 5",
+            "gdpvalAaElo": [
+                {"@type": "PropertyValue", "name": "mid", "value": 1932.47},
+                {"@type": "PropertyValue", "name": "lower", "value": 1900.0},
+            ],
+            "detailsUrl": "/models/claude-fable-5",
+        },
+        {
+            "label": "GPT-5.5 Pro (xhigh)",
+            "Artificial Analysis Intelligence Index": 70.0,
+            "detailsUrl": "/models/gpt-5-5-pro",
+        },
+    ],
 )
 PUBLIC_ONLY_CONFIGS = {
     SWE_BENCH_PRO_PUBLIC_EVAL_ID: PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PUBLIC_EVAL_ID]
@@ -414,8 +568,26 @@ VALS_EVAL_IDS = (
     VALS_TERMINAL_BENCH_2_1_EVAL_ID,
     VALS_VIBE_CODE_BENCH_EVAL_ID,
 )
+AA_EVAL_IDS = (
+    AA_APEX_AGENTS_EVAL_ID,
+    AA_CRITPT_EVAL_ID,
+    AA_GDPVAL_EVAL_ID,
+    AA_HLE_EVAL_ID,
+    AA_IFBENCH_EVAL_ID,
+    AA_INTELLIGENCE_INDEX_EVAL_ID,
+    AA_ITBENCH_EVAL_ID,
+    AA_LONG_CONTEXT_REASONING_EVAL_ID,
+    AA_OMNISCIENCE_EVAL_ID,
+    AA_SCICODE_EVAL_ID,
+    AA_TAU2_TELECOM_EVAL_ID,
+    AA_TERMINALBENCH_HARD_EVAL_ID,
+)
 PUBLIC_SOURCE_BY_URL = {
     **SCALE_SOURCE_BY_URL,
+    **{
+        PUBLIC_BENCHMARK_EVALS[eval_id].source_url: AA_SOURCE_TEXT
+        for eval_id in AA_EVAL_IDS
+    },
     **{
         PUBLIC_BENCHMARK_EVALS[eval_id].source_url: VALS_SOURCE_TEXT
         for eval_id in VALS_EVAL_IDS
@@ -550,6 +722,79 @@ def test_vals_ai_extractor_uses_only_reviewed_aliases() -> None:
     assert "openai/gpt-5.4-mini" not in by_model
 
 
+def test_artificial_analysis_fraction_extractor_scales_reviewed_aliases() -> None:
+    results = extract_critpt_results(AA_SOURCE_TEXT)
+
+    by_model = {result.model_id: result for result in results}
+    assert by_model["openai/gpt-5.5-pro"].score == pytest.approx(30.5714285714286)
+    assert by_model["openai/gpt-5.5-pro"].row_name == "GPT-5.5 Pro (xhigh)"
+    assert by_model["openai/gpt-5.5"].score == pytest.approx(27.1428571428571)
+    assert by_model["openai/gpt-4.1-mini"].score == 0
+    assert by_model["openai/o4-mini"].score == pytest.approx(1.0)
+    assert by_model["openai/o4-mini"].row_name == "o4-mini"
+    assert "openai/gpt-5.4-mini" not in by_model
+
+
+def test_artificial_analysis_metadata_segment_does_not_bleed_neighbors() -> None:
+    source_text = _aa_source_text(
+        [
+            _aa_model_segment(alias="missing-score", name="Missing", fields={})
+            + _aa_model_segment(
+                alias="neighbor-score",
+                name="Neighbor",
+                fields={"critpt": 0.99},
+            )
+        ]
+    )
+
+    results = extract_artificial_analysis_results(
+        source_text,
+        CRITPT_SPEC,
+        {"test/router-model": ("missing-score",)},
+    )
+
+    assert results == ()
+
+
+def test_artificial_analysis_index_extractor_skips_null_scores() -> None:
+    results = extract_intelligence_index_results(AA_SOURCE_TEXT)
+
+    by_model = {result.model_id: result for result in results}
+    assert "openai/gpt-5.5-pro" not in by_model
+    assert by_model["openai/gpt-5.5"].score == 61.25
+    assert by_model["openai/gpt-4.1-mini"].score == 35.0
+
+
+def test_artificial_analysis_gdpval_extractor_uses_elo_points() -> None:
+    results = extract_gdpval_results(AA_SOURCE_TEXT)
+
+    by_model = {result.model_id: result for result in results}
+    assert by_model["openai/gpt-5.5-pro"].score == 1810.5
+    assert by_model["openai/gpt-5.5"].score == 1769.29
+    assert by_model["anthropic/claude-fable-5"].score == 1932.47
+
+
+def test_artificial_analysis_omniscience_extractor_preserves_index_scores() -> None:
+    results = extract_omniscience_results(AA_SOURCE_TEXT)
+
+    by_model = {result.model_id: result for result in results}
+    assert by_model["openai/gpt-5.5-pro"].score == 30.5
+    assert by_model["openai/gpt-4.1-mini"].score == pytest.approx(-50.1333333333333)
+
+
+def test_artificial_analysis_json_ld_fallback_handles_sparse_scorecards() -> None:
+    results = extract_itbench_results(AA_SOURCE_TEXT)
+
+    by_model = {result.model_id: result for result in results}
+    assert by_model["anthropic/claude-sonnet-4-6"].score == pytest.approx(
+        46.6572504708098
+    )
+    assert by_model["anthropic/claude-sonnet-4-6"].row_name == (
+        "Claude Sonnet 4.6 (max)"
+    )
+    assert "openai/gpt-5.5" not in by_model
+
+
 @pytest.mark.asyncio
 async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
@@ -565,6 +810,7 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
             qna_eval = await session.get(Eval, SWE_ATLAS_QNA_EVAL_ID)
             refactoring_eval = await session.get(Eval, SWE_ATLAS_REFACTORING_EVAL_ID)
             tw_eval = await session.get(Eval, SWE_ATLAS_TW_EVAL_ID)
+            aa_eval = await session.get(Eval, AA_CRITPT_EVAL_ID)
             vals_eval = await session.get(Eval, VALS_LIVE_CODE_BENCH_EVAL_ID)
             scores = list(
                 (
@@ -586,6 +832,11 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
     assert by_result[SWE_ATLAS_QNA_EVAL_ID].score_count == 4
     assert by_result[SWE_ATLAS_REFACTORING_EVAL_ID].score_count == 4
     assert by_result[SWE_ATLAS_TW_EVAL_ID].score_count == 4
+    assert by_result[AA_CRITPT_EVAL_ID].score_count == 4
+    assert by_result[AA_GDPVAL_EVAL_ID].score_count == 4
+    assert by_result[AA_INTELLIGENCE_INDEX_EVAL_ID].score_count == 2
+    assert by_result[AA_ITBENCH_EVAL_ID].score_count == 1
+    assert by_result[AA_OMNISCIENCE_EVAL_ID].score_count == 3
     for eval_id in VALS_EVAL_IDS:
         assert by_result[eval_id].score_count == 5
     assert fetch_client.calls == len(PUBLIC_BENCHMARK_EVALS)
@@ -597,6 +848,7 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         qna_eval,
         refactoring_eval,
         tw_eval,
+        aa_eval,
         vals_eval,
     ]
     assert all(record is not None for record in eval_records)
@@ -608,9 +860,11 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
     assert (
         private_eval.name == PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PRIVATE_EVAL_ID].name
     )
+    assert aa_eval.name == PUBLIC_BENCHMARK_EVALS[AA_CRITPT_EVAL_ID].name
     by_eval = {
         eval_id: [score for score in scores if score.eval_id == eval_id]
         for eval_id in (
+            AA_CRITPT_EVAL_ID,
             HIL_EVAL_ID,
             MCP_ATLAS_EVAL_ID,
             VALS_LIVE_CODE_BENCH_EVAL_ID,
@@ -651,6 +905,12 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         "openai/gpt-5.5",
         "openai/o4-mini",
         "openrouter/google/gemini-2.5-pro",
+    ]
+    assert [score.model_id for score in by_eval[AA_CRITPT_EVAL_ID]] == [
+        "openai/gpt-4.1-mini",
+        "openai/gpt-5.5",
+        "openai/gpt-5.5-pro",
+        "openai/o4-mini",
     ]
     assert (
         by_eval[SWE_BENCH_PRO_PUBLIC_EVAL_ID][1].notes
