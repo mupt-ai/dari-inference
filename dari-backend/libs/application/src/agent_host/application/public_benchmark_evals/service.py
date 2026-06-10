@@ -32,6 +32,10 @@ class BenchmarkFetchError(Exception):
     """Raised when a public benchmark source cannot be fetched safely."""
 
 
+class BenchmarkSourceTooLargeError(BenchmarkFetchError):
+    """Raised when a public benchmark source exceeds its configured size cap."""
+
+
 class BenchmarkSyncError(Exception):
     """Raised when a public benchmark extractor/config is malformed."""
 
@@ -63,7 +67,7 @@ class HttpxBenchmarkFetchClient:
                     async for chunk in response.aiter_bytes():
                         total += len(chunk)
                         if total > max_bytes:
-                            raise BenchmarkFetchError(
+                            raise BenchmarkSourceTooLargeError(
                                 "Public benchmark source exceeded size limit."
                             )
                         chunks.append(chunk)
@@ -109,7 +113,7 @@ class PublicBenchmarkEvalService:
                         score_count=0,
                         inactive_score_count=0,
                         skipped=True,
-                        error=str(exc),
+                        error=_safe_fetch_error_code(exc),
                     )
                 )
 
@@ -188,6 +192,12 @@ def _validate_config(config: PublicBenchmarkEvalConfig) -> None:
         raise BenchmarkSyncError(
             f"Public benchmark config {config.id!r} has an invalid score range."
         )
+
+
+def _safe_fetch_error_code(error: BenchmarkFetchError) -> str:
+    if isinstance(error, BenchmarkSourceTooLargeError):
+        return "source_too_large"
+    return "fetch_failed"
 
 
 async def _apply_sync_plan(

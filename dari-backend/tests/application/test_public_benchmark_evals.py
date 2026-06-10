@@ -47,7 +47,10 @@ from agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_refactor
 from agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_tw.extractor import (
     extract_results as extract_swe_atlas_tw_results,
 )
-from agent_host.application.public_benchmark_evals.service import BenchmarkFetchError
+from agent_host.application.public_benchmark_evals.service import (
+    BenchmarkFetchError,
+    BenchmarkSourceTooLargeError,
+)
 from agent_host.db import Eval, EvalScore, metadata
 
 
@@ -622,7 +625,29 @@ async def test_public_benchmark_service_skips_unavailable_sources() -> None:
         await engine.dispose()
 
     assert results[0].skipped is True
-    assert results[0].error == "source unavailable"
+    assert results[0].error == "fetch_failed"
+
+
+@pytest.mark.asyncio
+async def test_public_benchmark_service_sanitizes_size_limit_errors() -> None:
+    class OversizedFetchClient:
+        async def fetch_text(
+            self, url: str, *, max_bytes: int, timeout_seconds: float
+        ) -> str:
+            raise BenchmarkSourceTooLargeError("raw upstream body was too large")
+
+    service = PublicBenchmarkEvalService(
+        OversizedFetchClient(), configs=PUBLIC_ONLY_CONFIGS
+    )
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    try:
+        async with session_factory() as session:
+            results = await service.sync_all(session)
+    finally:
+        await engine.dispose()
+
+    assert results[0].skipped is True
+    assert results[0].error == "source_too_large"
 
 
 @pytest.mark.asyncio
