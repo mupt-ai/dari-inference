@@ -325,7 +325,7 @@ export default function AppLayout({ session }: { session: Session }) {
       <Sidebar className="z-30 border-r border-border">
         <SidebarHeader className="flex h-14 shrink-0 flex-row items-center border-b border-border px-4">
           <Link
-            to="/agents"
+            to="/routers"
             className="flex items-center gap-2 text-sm font-medium tracking-tight"
           >
             <span className="inline-flex h-6 w-6 items-center justify-center rounded-[50%] border border-white/40">

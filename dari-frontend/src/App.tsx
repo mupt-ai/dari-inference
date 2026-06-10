@@ -71,7 +71,7 @@ export default function App() {
         <Route path="*" element={<RedirectToLogin />} />
       ) : (
         <Route element={<AppLayout session={auth.session} />}>
-          <Route index element={<Navigate to="/agents" replace />} />
+          <Route index element={<Navigate to="/routers" replace />} />
           <Route path="/agents" element={<AgentsIndex />} />
           <Route path="/router" element={<Navigate to="/routers" replace />} />
           <Route path="/router/new" element={<Navigate to="/routers/new" replace />} />
@@ -92,7 +92,7 @@ export default function App() {
           <Route path="/invitations/:invitationId/accept" element={<AcceptInvitation />} />
           <Route path="/usage" element={<Usage />} />
           <Route path="/settings" element={<Settings />} />
-          <Route path="*" element={<Navigate to="/agents" replace />} />
+          <Route path="*" element={<Navigate to="/routers" replace />} />
         </Route>
       )}
     </Routes>

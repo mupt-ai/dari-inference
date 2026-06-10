@@ -47,7 +47,7 @@ export default function AcceptInvitation() {
         <p className="mt-4 text-sm text-muted-foreground">{message}</p>
         {status === "accepted" ? (
           <Button asChild className="mt-6">
-            <Link to="/agents">Continue</Link>
+            <Link to="/routers">Continue</Link>
           </Button>
         ) : null}
         {status === "error" ? (
