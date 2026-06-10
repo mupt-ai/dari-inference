@@ -520,6 +520,11 @@ AA_SOURCE_TEXT = _aa_source_text(
             ],
             "detailsUrl": "/models/claude-fable-5",
         },
+        {
+            "label": "GPT-5.5 Pro (xhigh)",
+            "Artificial Analysis Intelligence Index": 70.0,
+            "detailsUrl": "/models/gpt-5-5-pro",
+        },
     ],
 )
 PUBLIC_ONLY_CONFIGS = {
